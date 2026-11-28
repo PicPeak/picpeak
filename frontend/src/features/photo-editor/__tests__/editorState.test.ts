@@ -45,7 +45,7 @@ describe('applyEdit', () => {
   });
 
   it('auto sets tone from the histogram; paste and reset touch only what they say', () => {
-    const dark = { p005: -12, p10: -10, p50: -7, p99: -4.5, p995: -4, mean: -7.2, clipped: 0 };
+    const dark = { p005: -12, p10: -10, p50: -7, p99: -4.5, p995: -4, clipped: 0 };
     expect(applyEdit(base, { type: 'auto', stats: dark }).exposure).toBeGreaterThan(0);
     const source = { ...base, exposure: 1, rotate: 90 as const, crop: { x: 0, y: 0, w: 0.5, h: 0.5 } };
     const pasted = applyEdit(base, { type: 'apply', params: source, parts: ['tone'] });
@@ -100,7 +100,7 @@ describe('editorReducer: undo and redo', () => {
 
   it('covers the one-key overwrites: auto, reset, a preset, paste', () => {
     const start = run([slide(1), { type: 'commit' }]);
-    const stats = { p005: -12, p10: -10, p50: -7, p99: -4.5, p995: -4, mean: -7.2, clipped: 0 };
+    const stats = { p005: -12, p10: -10, p50: -7, p99: -4.5, p995: -4, clipped: 0 };
     const preset = { ...DEFAULT_PARAMS, contrast: 40 };
     for (const action of [{ type: 'auto', stats }, { type: 'resetAll' }, { type: 'apply', params: preset, parts: ['tone'] }] as EditorAction[]) {
       const after = run([action], start);

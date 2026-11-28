@@ -376,6 +376,8 @@ const TUNING = Object.freeze({
   // Shadows and highlights: EV at the slider's end, and their zones in EV from middle grey.
   zoneGain: 1.5,
   highlightZone: Object.freeze([0, 3]),
+  // Highlights to the left on a JPEG fade out over this many EV below white.
+  highlightTaper: 1,
   shadowZone: Object.freeze([-5, 0]),
   shadowFloor: Object.freeze([-12, -8.5]),
   // Contrast: the power curve's exponent in EV at the slider's end.
@@ -385,7 +387,7 @@ const TUNING = Object.freeze({
   whitesWindow: 3,
   blacksGain: 1.5,
   blacksWindow: 4,
-  blacksLift: 0.0025,
+  blacksLift: 0.02,
   blackRange: 10,
   // Vibrance: how much skin is spared, the chroma range it fades over to the
   // left, and the hue (degrees) and width that count as skin.
@@ -396,7 +398,7 @@ const TUNING = Object.freeze({
   // Where the JPEG shoulder starts.
   shoulderKnee: 0.8,
   // White balance: mired and Duv per slider unit, and the range the light stays in.
-  temperatureMired: 1.5,
+  temperatureMired: 1.1,
   tintDuv: 0.0003,
   miredRange: Object.freeze([40, 600]),
 });
@@ -463,7 +465,7 @@ function lightXy(mired, duv) {
 /**
  * The white balance matrix (linear sRGB) for the sliders, relative to the
  * picture as it is: temperature moves the light the picture was taken under
- * by up to 150 mired (left: a warmer light was assumed, so the result is
+ * by up to 110 mired (left: a warmer light was assumed, so the result is
  * cooler), tint by up to 0.03 Duv (right: a greener light, so the result is
  * more magenta). Bradford adaptation, white kept at its luminance. Exactly
  * the identity at 0 / 0.
@@ -537,23 +539,32 @@ function prepare(params, { linear = false, exposureBias = 0 } = {}) {
     bw: Boolean(params.bw),
     whiteLevel: 0,
     blackLevel: 0,
+    whiteZone: 0,
+    whiteLight: 1,
+    lift: 0,
     shoulder: 1,
+    shoulderColour: 1,
   };
   // The white end: where the brightest input (diffuse white, or the sensor's
   // clipping point times the baseline) lands after exposure and contrast.
   const whiteIn = prep.baseline;
   const white = apply3(matrix, [whiteIn, whiteIn, whiteIn]);
-  prep.whiteLevel = levelOf(contrastLuminance(prep, luminance(white[0], white[1], white[2])));
+  const whiteLuminance = luminance(white[0], white[1], white[2]);
+  // Where white sits among the tonal zones, before contrast.
+  prep.whiteZone = levelOf(whiteLuminance) - LOG_G0;
+  prep.whiteLevel = levelOf(contrastLuminance(prep, whiteLuminance));
   prep.blackLevel = prep.whiteLevel - T.blackRange;
+  prep.whiteLight = 2 ** prep.whiteLevel;
+  // Blacks to the right lift black by this much, never by more than half of white.
+  prep.lift = prep.blacks > 0 ? Math.min(T.blacksLift * prep.blacks, 0.5 * prep.whiteLight) : 0;
   if (!linear) {
     // A JPEG keeps its look until an edit pushes something past white: then
-    // the shoulder starts at 0.8 and ends at the brightest probe colour.
-    let peak = 1;
-    for (const probe of [[1, 1, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]]) {
-      const v = scenePixel(prep, probe[0], probe[1], probe[2], 0, 0);
-      peak = Math.max(peak, v[0], v[1], v[2]);
-    }
-    prep.shoulder = peak;
+    // a shoulder starts at the knee and ends at the brightest a probe gets,
+    // white for the neutrals and the strongest colour for the rest. So a
+    // saturation that pushes colours past white leaves the neutrals alone.
+    const peak = (probe) => Math.max(...scenePixel(prep, probe[0], probe[1], probe[2], 0, 0));
+    prep.shoulder = Math.max(1, peak([1, 1, 1]));
+    prep.shoulderColour = Math.max(prep.shoulder, ...[[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]].map(peak));
   }
   return prep;
 }
@@ -602,7 +613,13 @@ function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0]) {
   const zone = level - T.zoneLocal * local - LOG_G0;
   let shift = detail;
   // Left darkens the bright zones (recovery), right brightens them.
-  if (prep.highlights) shift += T.zoneGain * prep.highlights * smoothstep(T.highlightZone[0], T.highlightZone[1], zone);
+  if (prep.highlights) {
+    let weight = smoothstep(T.highlightZone[0], T.highlightZone[1], zone);
+    // To the left on a JPEG the pull ends at white: what clipped has no
+    // detail to bring back and would only turn grey.
+    if (prep.highlights < 0 && !prep.linear) weight *= 1 - smoothstep(prep.whiteZone - T.highlightTaper, prep.whiteZone, zone);
+    shift += T.zoneGain * prep.highlights * weight;
+  }
   if (prep.shadows) {
     shift += T.zoneGain * prep.shadows * (1 - smoothstep(T.shadowZone[0], T.shadowZone[1], zone))
       * (prep.shadows > 0 ? smoothstep(T.shadowFloor[0], T.shadowFloor[1], zone) : 1);
@@ -630,8 +647,9 @@ function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0]) {
       const gain = 2 ** ends;
       r *= gain; g *= gain; b *= gain;
     }
-    if (prep.blacks > 0) {
-      const lift = T.blacksLift * prep.blacks;
+    if (prep.lift) {
+      // Blacks to the right: black is lifted, white is not.
+      const lift = prep.lift * Math.max(0, 1 - luminance(r, g, b) / prep.whiteLight);
       r += lift; g += lift; b += lift;
     }
   }
@@ -676,15 +694,20 @@ function outputPixel(prep, rgb) {
     if (spread) rgb[3 - hi - lo] = rgb[lo] + t * (rgb[hi] - rgb[lo]);
     return rgb;
   }
-  if (prep.shoulder > 1) {
+  if (prep.shoulderColour > 1) {
     const peak = Math.max(r, g, b);
     const knee = T.shoulderKnee;
     if (peak > knee) {
-      const u = (peak - knee) / (1 - knee);
-      const top = (prep.shoulder - knee) / (1 - knee);
-      const mapped = knee + (1 - knee) * (u * (1 + u / (top * top))) / (1 + u);
-      const gain = mapped / peak;
-      r *= gain; g *= gain; b *= gain;
+      // A neutral ends where white went, a colour where the strongest colour went.
+      const chroma = Math.min(1, (peak - Math.max(0, Math.min(r, g, b))) / peak);
+      const end = prep.shoulder + (prep.shoulderColour - prep.shoulder) * chroma;
+      if (end > 1) {
+        const u = (peak - knee) / (1 - knee);
+        const top = (end - knee) / (1 - knee);
+        const mapped = knee + (1 - knee) * (u * (1 + u / (top * top))) / (1 + u);
+        const gain = mapped / peak;
+        r *= gain; g *= gain; b *= gain;
+      }
     }
   }
   rgb[0] = r; rgb[1] = g; rgb[2] = b;
@@ -878,42 +901,74 @@ function renderEdit(src, width, height, channels, params, { maxPixels = Infinity
 
 /**
  * Levels of a picture for Auto tone, from its linear luminances (after the
- * RAW baseline): percentiles and the log mean, in EV. The browser measures
- * its base image; only the resulting slider values are saved.
+ * RAW baseline): percentiles in EV, and the share at white (`white`: the
+ * luminance of white, 1 for a JPEG, the baseline for a RAW). The browser
+ * measures its base image; only the resulting slider values are saved.
  */
-function toneStats(luminances) {
+function toneStats(luminances, white = 1) {
   const levels = Float64Array.from(luminances, (y) => levelOf(y)).sort();
   const at = (q) => levels[Math.min(levels.length - 1, Math.max(0, Math.floor(q * (levels.length - 1))))];
-  let sum = 0;
-  for (const level of levels) sum += level;
+  let clipped = 0;
+  for (let i = 0; i < luminances.length; i++) if (luminances[i] >= AUTO.clipLevel * white) clipped++;
   return {
     p005: at(0.005), p10: at(0.1), p50: at(0.5), p99: at(0.99), p995: at(0.995),
-    mean: levels.length ? sum / levels.length : LOG_G0,
-    clipped: luminances.length ? luminances.filter((y) => y >= 0.999).length / luminances.length : 0,
+    clipped: luminances.length ? clipped / luminances.length : 0,
   };
 }
 
+// Auto tone, by name (the browser's copy is pinned to these by the fixtures).
+const AUTO = Object.freeze({
+  // A luminance from this share of white counts as clipped.
+  clipLevel: 0.999,
+  // Exposure only goes up, for a dark picture with headroom: until the median
+  // is medianFloor EV under middle grey or the brightest half percent is
+  // `headroom` EV under white, by no more than exposureMax.
+  headroom: 0.3,
+  medianFloor: 1.25,
+  exposureMax: 1.5,
+  // A RAW is taken down when more than clipShare of it has clipped: EV per share, at most darkenMax.
+  clipShare: 0.02,
+  darkenGain: 10,
+  darkenMax: 1,
+  // Highlights come down with the share at white: per share above clipFloor.
+  clipFloor: 0.002,
+  highlightsGain: 10,
+  highlightsMax: 0.4,
+  // Shadows open when the darkest tenth lies deeper than shadowDepth EV under middle grey.
+  shadowDepth: 4.5,
+  shadowsSpan: 3,
+  shadowsMax: 0.4,
+  // A little contrast for a flat picture (under flatRange EV between the
+  // tenth and the 99th percentile) whose middle is near middle grey.
+  flatRange: 4,
+  contrastGain: 0.2,
+  contrastMax: 0.1,
+  middleRange: 1.5,
+  // Whites take what is left of the headroom.
+  whitesSpan: 3,
+  whitesMax: 0.3,
+});
+
 /**
- * One-click tone (the order and the "do not brighten what already clips"
- * rule after RapidRAW's auto adjust; the targets are ours): exposure brings
- * the log mean towards middle grey, highlights and shadows pull in what then
- * sits far from it, contrast fits the range into about 8 EV, whites and
- * blacks set the ends. Plain slider values; nothing else is stored.
+ * One-click tone that does no harm (the "do not brighten what already
+ * clips" rule after RapidRAW's auto adjust; the rest is ours). It works from
+ * percentiles: exposure goes up only for a dark picture with headroom, and
+ * never down on a JPEG, whose clipped white has nothing to bring back; a
+ * high-key or a low-key picture stays what it is; contrast and whites move
+ * only for a flat one. Blacks are put back to 0. Plain slider values;
+ * nothing else is stored.
  */
 function autoTone(stats, { linear = false } = {}) {
   const clampTo = (v, min, max) => Math.min(max, Math.max(min, v));
   const white = linear ? RAW_BASELINE_EV : 0;
-  let exposure = 0.7 * (LOG_G0 - stats.mean);
-  if (stats.p995 + exposure > LOG_G0 + 2.3 || stats.clipped > 0.005) {
-    exposure = Math.min(exposure, 0, LOG_G0 + 2.3 - stats.p995);
-  }
-  exposure = clampTo(exposure, -2, 3);
-  const highlights = -clampTo((stats.p99 + exposure - (LOG_G0 + 2)) / 1.5, 0, 0.6);
-  const shadows = clampTo(((LOG_G0 - 4) - (stats.p10 + exposure)) / 3, 0, 0.5);
-  const range = Math.max(0.5, stats.p995 - stats.p005);
-  const contrast = clampTo(2 * Math.log2(8 / range), -0.3, 0.5);
-  const whites = clampTo((white - 0.3 - (stats.p995 + exposure)) / 3, -0.4, 0.4);
-  const blacks = -clampTo(((LOG_G0 - 7) - (stats.p005 + exposure)) / -4, 0, 0.4);
+  const room = white - AUTO.headroom - stats.p995;
+  let exposure = clampTo(Math.min(room, LOG_G0 - AUTO.medianFloor - stats.p50), 0, AUTO.exposureMax);
+  if (linear && stats.clipped > AUTO.clipShare) exposure = -clampTo(AUTO.darkenGain * (stats.clipped - AUTO.clipShare), 0, AUTO.darkenMax);
+  const highlights = -clampTo(AUTO.highlightsGain * (stats.clipped - AUTO.clipFloor), 0, AUTO.highlightsMax);
+  const shadows = clampTo(((LOG_G0 - AUTO.shadowDepth) - (stats.p10 + exposure)) / AUTO.shadowsSpan, 0, AUTO.shadowsMax);
+  const middle = Math.abs(stats.p50 + exposure - LOG_G0) <= AUTO.middleRange;
+  const contrast = middle ? clampTo(AUTO.contrastGain * (1 - (stats.p99 - stats.p10) / AUTO.flatRange), 0, AUTO.contrastMax) : 0;
+  const whites = clampTo((room - exposure) / AUTO.whitesSpan, 0, AUTO.whitesMax);
   const round = (v) => Math.round(v * 100) + 0;
   return {
     exposure: Math.round(exposure * 100) / 100 + 0,
@@ -921,13 +976,14 @@ function autoTone(stats, { linear = false } = {}) {
     highlights: round(highlights),
     shadows: round(shadows),
     whites: round(whites),
-    blacks: round(blacks),
+    blacks: 0,
   };
 }
 
 module.exports = {
   LIMITS,
   TUNING,
+  AUTO,
   LUMA,
   MIN_LEVEL,
   EDIT_VERSION,

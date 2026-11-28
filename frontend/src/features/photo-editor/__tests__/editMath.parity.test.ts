@@ -40,7 +40,7 @@ describe('the parameter schema', () => {
   it('has the server\'s numbers of the pixel math', () => {
     expect({
       g0: math.G0, rawBaselineEv: math.RAW_BASELINE_EV, luma: [...math.LUMA], minLevel: math.MIN_LEVEL, levelScale: math.LEVEL_SCALE,
-      tuning: JSON.parse(JSON.stringify(math.TUNING)),
+      tuning: JSON.parse(JSON.stringify(math.TUNING)), auto: { ...math.AUTO },
     }).toEqual(fixtures.constants);
   });
 
@@ -64,7 +64,10 @@ describe('the parameter schema', () => {
 });
 
 describe('editMath matches the server fixtures', () => {
-  const prepFields = (p: math.Prepared) => ({ matrix: p.matrix, gamma: p.gamma, whiteLevel: p.whiteLevel, blackLevel: p.blackLevel, shoulder: p.shoulder, baseline: p.baseline });
+  const prepFields = (p: math.Prepared) => ({
+    matrix: p.matrix, gamma: p.gamma, whiteLevel: p.whiteLevel, blackLevel: p.blackLevel, whiteZone: p.whiteZone, whiteLight: p.whiteLight,
+    lift: p.lift, shoulder: p.shoulder, shoulderColour: p.shoulderColour, baseline: p.baseline,
+  });
   it.each(fixtures.cases.map((c: { name: string }) => [c.name, c]))('%s', (_name, c) => {
     const params = c.params as math.EditParams;
     deepClose(prepFields(math.prepare(params)), c.prep);
@@ -86,11 +89,11 @@ describe('editMath matches the server fixtures', () => {
   it('white balance, sigmoid, auto tone, statistics, blur boxes and radii', () => {
     deepClose(math.fitSigmoid(), fixtures.sigmoid);
     for (const { in: [t, n], out } of fixtures.whiteBalance) deepClose(math.whiteBalanceMatrix(t, n), out);
-    for (const { stats, out, raw } of fixtures.autoTone) {
+    for (const { stats, rawStats, out, raw } of fixtures.autoTone) {
       expect(math.autoTone(stats)).toEqual(out);
-      expect(math.autoTone(stats, { linear: true })).toEqual(raw);
+      expect(math.autoTone(rawStats, { linear: true })).toEqual(raw);
     }
-    deepClose(math.toneStats(fixtures.toneStats.in), fixtures.toneStats.out);
+    for (const { in: light, white, out } of fixtures.toneStats) deepClose(math.toneStats(light, white), out);
     for (const { sigma, out } of fixtures.boxes) expect(math.boxesForGauss(sigma)).toEqual(out);
     deepClose(math.detailSigmas(fixtures.sigmas.in[0], fixtures.sigmas.in[1]), fixtures.sigmas.out);
   });

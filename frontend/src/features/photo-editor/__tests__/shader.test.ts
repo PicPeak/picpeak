@@ -30,14 +30,13 @@ describe('the fragment shader source', () => {
     const numbers = (value: unknown): number[] => (
       typeof value === 'number' ? [value] : Object.values(value as object).flatMap(numbers)
     );
-    // Each value of TUNING is in the source as written from it; the white
-    // balance numbers are not: that matrix is worked out in JS.
-    const { temperatureMired, tintDuv, miredRange, contrastGain, blackRange, ...inShader } = TUNING;
+    // The matrix, the levels and the lift are worked out in JS (editMath.prepare).
+    const { temperatureMired, tintDuv, miredRange, contrastGain, blackRange, blacksLift, ...inShader } = TUNING;
     for (const value of numbers(inShader)) expect(FRAGMENT_SHADER).toContain(glsl(value));
     expect(FRAGMENT_SHADER).toContain(`const float LOG_G0 = ${glsl(Math.log2(G0))};`);
     expect(FRAGMENT_SHADER).toContain(`limiter(dc, ${glsl(TUNING.localLimit)})`);
-    expect(FRAGMENT_SHADER).toContain(`${glsl(TUNING.blacksLift)} * u_tone.z`);
-    void [temperatureMired, tintDuv, miredRange, contrastGain, blackRange];
+    expect(FRAGMENT_SHADER).toContain(`u_white.x - ${glsl(TUNING.highlightTaper)}`);
+    void [temperatureMired, tintDuv, miredRange, contrastGain, blackRange, blacksLift];
   });
 
   it('has one path: "before" is the same pass with other parameters', () => {

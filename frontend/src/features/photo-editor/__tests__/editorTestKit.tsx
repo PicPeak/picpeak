@@ -48,7 +48,7 @@ vi.mock('../renderer', () => ({
       const { width, height } = mocks.rendererView;
       return { width, height, crop: { left: 0, top: 0, width, height } };
     }
-    toneStats() { return { p005: -8, p10: -6, p50: -3, p99: -0.5, p995: -0.2, mean: -3, clipped: 0 }; }
+    toneStats() { return { p005: -8, p10: -6, p50: -3, p99: -0.5, p995: -0.2, clipped: 0 }; }
     dispose() {}
   },
 }));

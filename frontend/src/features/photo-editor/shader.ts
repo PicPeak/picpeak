@@ -26,7 +26,7 @@ const f = (value: number) => (Number.isInteger(value) ? value.toFixed(1) : Strin
 /** The uniforms the fragment shader declares; the renderer looks up exactly these. */
 export const UNIFORMS = [
   'u_image', 'u_detail', 'u_srcSize', 'u_outSize', 'u_mapX', 'u_mapY', 'u_linear', 'u_baseline', 'u_hasDetail',
-  'u_matrix', 'u_local', 'u_tone', 'u_ends', 'u_shoulder', 'u_sigmoid', 'u_background',
+  'u_matrix', 'u_local', 'u_tone', 'u_ends', 'u_white', 'u_shoulder', 'u_sigmoid', 'u_background',
 ] as const;
 
 export const VERTEX_SHADER = `
@@ -56,7 +56,10 @@ uniform vec4 u_local;
 uniform vec4 u_tone;
 // vibrance, bw, white level, black level
 uniform vec4 u_ends;
-uniform float u_shoulder;
+// white's tonal zone, the lift of black, 1 / white's luminance
+uniform vec3 u_white;
+// where the shoulder ends: for neutrals, for the strongest colour
+uniform vec2 u_shoulder;
 // sigmoid n, phi, e
 uniform vec3 u_sigmoid;
 uniform vec3 u_background;
@@ -132,7 +135,10 @@ void main() {
   }
   float zone = lv - ${f(T.zoneLocal)} * local - LOG_G0;
   float shift = detail;
-  shift += ${f(T.zoneGain)} * u_local.w * smoothstep(${f(T.highlightZone[0])}, ${f(T.highlightZone[1])}, zone);
+  float bright = smoothstep(${f(T.highlightZone[0])}, ${f(T.highlightZone[1])}, zone);
+  // To the left on a JPEG the pull ends at white.
+  if (u_local.w < 0.0 && u_linear < 0.5) bright *= 1.0 - smoothstep(u_white.x - ${f(T.highlightTaper)}, u_white.x, zone);
+  shift += ${f(T.zoneGain)} * u_local.w * bright;
   if (u_local.z != 0.0) {
     shift += ${f(T.zoneGain)} * u_local.z * (1.0 - smoothstep(${f(T.shadowZone[0])}, ${f(T.shadowZone[1])}, zone))
       * (u_local.z > 0.0 ? smoothstep(${f(T.shadowFloor[0])}, ${f(T.shadowFloor[1])}, zone) : 1.0);
@@ -149,7 +155,7 @@ void main() {
     float ends = u_tone.y * smoothstep(u_ends.z - ${f(T.whitesWindow)}, u_ends.z, end);
     if (u_tone.z < 0.0) ends += ${f(T.blacksGain)} * u_tone.z * (1.0 - smoothstep(u_ends.w, u_ends.w + ${f(T.blacksWindow)}, end));
     rgb *= exp2(ends);
-    if (u_tone.z > 0.0) rgb += vec3(${f(T.blacksLift)} * u_tone.z);
+    if (u_white.y > 0.0) rgb += vec3(u_white.y * max(0.0, 1.0 - dot(rgb, LUMA) * u_white.z));
   }
 
   y = dot(rgb, LUMA);
@@ -180,14 +186,19 @@ void main() {
       else if (rgb.b != hi && rgb.b != lo) curved.b = outMid;
     }
     rgb = curved;
-  } else if (u_shoulder > 1.0) {
+  } else if (u_shoulder.y > 1.0) {
     float peak = max(rgb.r, max(rgb.g, rgb.b));
     float knee = ${f(T.shoulderKnee)};
     if (peak > knee) {
-      float u = (peak - knee) / (1.0 - knee);
-      float top = (u_shoulder - knee) / (1.0 - knee);
-      float mapped = knee + (1.0 - knee) * (u * (1.0 + u / (top * top))) / (1.0 + u);
-      rgb *= mapped / peak;
+      // A neutral ends where white went, a colour where the strongest colour went.
+      float low = max(0.0, min(rgb.r, min(rgb.g, rgb.b)));
+      float end = mix(u_shoulder.x, u_shoulder.y, min(1.0, (peak - low) / peak));
+      if (end > 1.0) {
+        float u = (peak - knee) / (1.0 - knee);
+        float top = (end - knee) / (1.0 - knee);
+        float mapped = knee + (1.0 - knee) * (u * (1.0 + u / (top * top))) / (1.0 + u);
+        rgb *= mapped / peak;
+      }
     }
   }
   rgb = clamp(rgb, 0.0, 1.0);

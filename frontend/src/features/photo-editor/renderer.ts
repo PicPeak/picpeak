@@ -138,7 +138,7 @@ export class EditRenderer {
     for (let i = 0; i < this.width * this.height; i += step) {
       values.push((LUMA[0] * this.light[i * 3] + LUMA[1] * this.light[i * 3 + 1] + LUMA[2] * this.light[i * 3 + 2]) * baseline);
     }
-    return toneStats(values);
+    return toneStats(values, baseline);
   }
 
   private initGl(gl: GL, source: Source | RawBase, floats: boolean): boolean {
@@ -263,7 +263,8 @@ export class EditRenderer {
     gl.uniform4f(u.u_local, p.clarity, p.sharpen, p.shadows, p.highlights);
     gl.uniform4f(u.u_tone, p.gamma, p.whites, p.blacks, p.saturation);
     gl.uniform4f(u.u_ends, p.vibrance, p.bw ? 1 : 0, p.whiteLevel, p.blackLevel);
-    gl.uniform1f(u.u_shoulder, p.shoulder);
+    gl.uniform3f(u.u_white, p.whiteZone, p.lift, 1 / p.whiteLight);
+    gl.uniform2f(u.u_shoulder, p.shoulder, p.shoulderColour);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return { width: out.width, height: out.height, crop: mode === 'frame' ? effectiveCrop(params, this.width, this.height) : out.crop };
   }

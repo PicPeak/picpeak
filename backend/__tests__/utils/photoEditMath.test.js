@@ -22,7 +22,10 @@ const deepClose = (actual, expected) => {
 };
 
 describe('shared fixtures', () => {
-  const prepFields = (p) => ({ matrix: p.matrix, gamma: p.gamma, whiteLevel: p.whiteLevel, blackLevel: p.blackLevel, shoulder: p.shoulder, baseline: p.baseline });
+  const prepFields = (p) => ({
+    matrix: p.matrix, gamma: p.gamma, whiteLevel: p.whiteLevel, blackLevel: p.blackLevel, whiteZone: p.whiteZone, whiteLight: p.whiteLight,
+    lift: p.lift, shoulder: p.shoulder, shoulderColour: p.shoulderColour, baseline: p.baseline,
+  });
   it.each(fixtures.cases.map((c) => [c.name, c]))('%s', (_name, c) => {
     expect(math.validateEditParams(c.params)).toEqual({ params: c.params });
     deepClose(prepFields(math.prepare(c.params)), c.prep);
@@ -47,7 +50,7 @@ describe('shared fixtures', () => {
     });
     expect(fixtures.constants).toEqual({
       g0: math.G0, rawBaselineEv: math.RAW_BASELINE_EV, luma: math.LUMA, minLevel: math.MIN_LEVEL, levelScale: math.LEVEL_SCALE,
-      tuning: JSON.parse(JSON.stringify(math.TUNING)),
+      tuning: JSON.parse(JSON.stringify(math.TUNING)), auto: { ...math.AUTO },
     });
   });
 
@@ -63,11 +66,11 @@ describe('shared fixtures', () => {
   it('white balance, sigmoid, auto tone, statistics, blur boxes and radii', () => {
     deepClose(math.fitSigmoid(), fixtures.sigmoid);
     for (const { in: [t, n], out } of fixtures.whiteBalance) deepClose(math.whiteBalanceMatrix(t, n), out);
-    for (const { stats, out, raw } of fixtures.autoTone) {
+    for (const { stats, rawStats, out, raw } of fixtures.autoTone) {
       expect(math.autoTone(stats)).toEqual(out);
-      expect(math.autoTone(stats, { linear: true })).toEqual(raw);
+      expect(math.autoTone(rawStats, { linear: true })).toEqual(raw);
     }
-    deepClose(math.toneStats(fixtures.toneStats.in), fixtures.toneStats.out);
+    for (const { in: light, white, out } of fixtures.toneStats) deepClose(math.toneStats(light, white), out);
     for (const { sigma, out } of fixtures.boxes) expect(math.boxesForGauss(sigma)).toEqual(out);
     deepClose(math.detailSigmas(...fixtures.sigmas.in), fixtures.sigmas.out);
   });
@@ -75,6 +78,85 @@ describe('shared fixtures', () => {
 
 describe('look and guarantees', () => {
   const grey = (params, x, options) => math.referencePixel([x, x, x], params, options)[1];
+  const level8 = (params, v) => math.referencePixel([v / 255, v / 255, v / 255], params).map((c) => Math.round(c * 255));
+  const inOrder = (params) => {
+    const prep = math.prepare(params);
+    let previous = -1;
+    for (let i = 0; i <= 1000; i++) {
+      const y = grey(params, i / 1000, { prep });
+      expect(y).toBeGreaterThanOrEqual(previous - 1e-9);
+      previous = y;
+    }
+  };
+
+  it('highlights to the left leave a JPEG\'s clipped white white, and still darken the bright tones under it', () => {
+    for (const highlights of [-45, -100]) {
+      const params = { ...math.DEFAULT_PARAMS, highlights };
+      expect(level8(params, 255)).toEqual([255, 255, 255]);
+      expect(level8(params, 200)[0]).toBeLessThan(200 - 10);
+      inOrder(params);
+    }
+    // With the exposure up, white is still where the exposure put it.
+    const lifted = { ...math.DEFAULT_PARAMS, exposure: -1 };
+    expect(level8({ ...lifted, highlights: -100 }, 255)).toEqual(level8(lifted, 255));
+  });
+
+  it('temperature acts over its whole range, both ways', () => {
+    const red = (temperature) => math.whiteBalanceMatrix(temperature, 0)[0];
+    for (const [a, b] of [[60, 76], [76, 88], [88, 100], [-60, -76], [-76, -88], [-88, -100]]) {
+      expect(Math.abs(red(a) - red(b))).toBeGreaterThan(0.005);
+    }
+  });
+
+  it('blacks to the right lift black into view and leave white where it is', () => {
+    const params = { ...math.DEFAULT_PARAMS, blacks: 100 };
+    expect(level8(params, 0)[0]).toBeGreaterThanOrEqual(30);
+    expect(level8(params, 0)[0]).toBeLessThanOrEqual(60);
+    expect(level8({ ...math.DEFAULT_PARAMS, blacks: 50 }, 0)[0]).toBeGreaterThanOrEqual(15);
+    expect(level8(params, 255)).toEqual([255, 255, 255]);
+    inOrder(params);
+    inOrder({ ...params, exposure: -5, contrast: 100 });
+  });
+
+  it('saturation and vibrance leave neutrals neutral: white stays white, greys their level', () => {
+    for (const colour of [{ saturation: 50 }, { saturation: 100 }, { vibrance: 100 }, { saturation: 100, vibrance: 100 }]) {
+      const params = { ...math.DEFAULT_PARAMS, ...colour };
+      for (const v of [0, 64, 128, 200, 244, 255]) expect(level8(params, v)).toEqual([v, v, v]);
+    }
+    // A strong colour pushed past white is still brought back under it.
+    const pushed = math.referencePixel([1, 0.2, 0.1], { ...math.DEFAULT_PARAMS, saturation: 100 });
+    for (const c of pushed) expect(c).toBeLessThanOrEqual(1);
+    expect(pushed[1]).toBeLessThan(pushed[0]);
+  });
+
+  it('auto tone does no harm: bounded, and near nothing on a picture that needs nothing', () => {
+    const scene = (name) => fixtures.autoTone.find((entry) => entry.name === name);
+    for (const { out, raw } of fixtures.autoTone) {
+      for (const tone of [out, raw]) {
+        expect(tone.exposure).toBeLessThanOrEqual(1.5);
+        expect(tone.exposure).toBeGreaterThanOrEqual(-1);
+        expect(tone.contrast).toBeGreaterThanOrEqual(0);
+        expect(tone.contrast).toBeLessThanOrEqual(10);
+        expect(tone.highlights).toBeLessThanOrEqual(0);
+        expect(tone.shadows).toBeGreaterThanOrEqual(0);
+      }
+      // A JPEG's clipped white has nothing to bring back: never darker.
+      expect(out.exposure).toBeGreaterThanOrEqual(0);
+    }
+    for (const value of Object.values(scene('a full-range ramp').out)) expect(Math.abs(value)).toBeLessThanOrEqual(5);
+    // Snow, a white dress: stays bright, no contrast piled on.
+    expect(scene('high key').out).toMatchObject({ contrast: 0, highlights: 0 });
+    expect(scene('high key').out.exposure).toBeLessThanOrEqual(0.3);
+    // A dark scene with lights in it is meant to be dark; its shadows open a little.
+    expect(scene('low key with lights').out.exposure).toBeLessThanOrEqual(0.3);
+    expect(scene('low key with lights').out.shadows).toBeGreaterThan(0);
+    // Underexposed: brighter, by no more than a stop and a half.
+    expect(scene('underexposed').out.exposure).toBeGreaterThanOrEqual(0.5);
+    expect(scene('flat').out.contrast).toBeGreaterThan(0);
+    // Only a RAW with a real share clipped is taken down.
+    expect(scene('clipped').raw.exposure).toBeLessThan(0);
+    expect(scene('clipped').out.highlights).toBeLessThan(0);
+  });
 
   it('a JPEG with no edit is unchanged, to the 8-bit level', () => {
     for (let v = 0; v <= 255; v++) {
