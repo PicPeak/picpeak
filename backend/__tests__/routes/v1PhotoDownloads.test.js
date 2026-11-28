@@ -382,6 +382,24 @@ describe('v1 original downloads (issue 1473)', () => {
     expect(await db('activity_logs').where({ event_id: eventId })).toHaveLength(0);
   });
 
+  it('answers HEAD for an edit whose render is not there yet with 503 and Retry-After (issue 2619)', async () => {
+    const jpeg = await require('sharp')({ create: { width: 48, height: 32, channels: 3, background: '#888888' } }).jpeg().toBuffer();
+    await mkPhoto('pendingEdit', eventId, 'dl-main', 'dl-main_pending_edit.jpg', jpeg, {
+      media_type: 'image', processing_status: 'complete',
+      edit_params: JSON.stringify({ v: 1, exposure: 0.5 }), edit_rev: 1, edit_applied_rev: 1,
+    });
+    try {
+      const res = await request(app)
+        .head(`/api/v1/events/${eventId}/photos/${photos.pendingEdit}/download`)
+        .set('Authorization', `Bearer ${readToken}`);
+      expect(res.status).toBe(503);
+      expect(res.headers['retry-after']).toBe('60');
+      expect(res.headers['cache-control']).toBe('no-store');
+    } finally {
+      await db('photos').where({ id: photos.pendingEdit }).delete();
+    }
+  });
+
   describe('notification bell', () => {
     const bell = async () => {
       const res = await request(app).get('/api/admin/notifications?limit=100');

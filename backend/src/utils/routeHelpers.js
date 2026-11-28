@@ -81,6 +81,8 @@ const successResponse = (res, data, statusCode = 200, message = null) => {
 
 // How long a guest is asked to wait for a photo whose edit is not there yet (seconds).
 const EDIT_PENDING_RETRY_AFTER = '60';
+// The error codes editPendingResponse answers.
+const EDIT_UNAVAILABLE = ['EDIT_PENDING', 'EDIT_FAILED', 'EDIT_BUSY'];
 
 /**
  * The answer for a photo that is not to be had for now: its edit is not
@@ -118,7 +120,7 @@ const errorResponse = (res, error, statusCode = 500, publicMessage) => {
     res.set({ 'Retry-After': String(error.retryAfter || 5), 'Cache-Control': 'no-store' });
     return res.status(503).json({ error: 'Image processing is busy, try again shortly', code: error.code });
   }
-  if (['EDIT_PENDING', 'EDIT_FAILED', 'EDIT_BUSY'].includes(error?.code)) return editPendingResponse(res, error.code);
+  if (EDIT_UNAVAILABLE.includes(error?.code)) return editPendingResponse(res, error.code);
   // Deleted while its edit was rendered: gone.
   if (error?.code === 'PHOTO_GONE') {
     res.set('Cache-Control', 'no-store');
@@ -191,6 +193,7 @@ module.exports = {
   successResponse,
   errorResponse,
   editPendingResponse,
+  EDIT_UNAVAILABLE,
   getPagination,
   paginatedResponse
 };

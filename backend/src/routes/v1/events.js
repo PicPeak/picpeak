@@ -18,7 +18,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 const sharp = require('../../services/isolatedSharp');
 const { body, query, validationResult } = require('express-validator');
-const { safeValidationErrors } = require('../../utils/routeHelpers');
+const { safeValidationErrors, editPendingResponse, EDIT_UNAVAILABLE } = require('../../utils/routeHelpers');
 const { db, logActivity } = require('../../database/db');
 const { livePhotos } = require('../../utils/photoVisibility');
 const { parseBooleanInput } = require('../../utils/parsers');
@@ -2112,6 +2112,9 @@ router.get(
       pipeStreamToResponse(source.stream, res, { context: `v1 original ${photo.id}` });
       source.stream.on('data', (chunk) => { streamedBytes += chunk.length; });
     } catch (error) {
+      // An edit whose render is not there (yet): later, as on every other
+      // download path, not a server error.
+      if (!res.headersSent && EDIT_UNAVAILABLE.includes(error?.code)) return editPendingResponse(res, error.code);
       logger.error('v1 GET /events/:id/photos/:photoId/download failed', {
         eventId: req.params.id,
         photoId: req.params.photoId,
