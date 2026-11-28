@@ -13149,7 +13149,18 @@
       "free": "Frei",
       "original": "Original",
       "rotateLeft": "Nach links drehen",
-      "rotateRight": "Nach rechts drehen"
+      "rotateRight": "Nach rechts drehen",
+      "swap": "Hoch- und Querformat tauschen",
+      "handle": {
+        "n": "Obere Kante",
+        "s": "Untere Kante",
+        "e": "Rechte Kante",
+        "w": "Linke Kante",
+        "nw": "Ecke oben links",
+        "ne": "Ecke oben rechts",
+        "se": "Ecke unten rechts",
+        "sw": "Ecke unten links"
+      }
     },
     "presets": {
       "confirmDelete": "Die Vorgabe „{{name}}“ löschen?",
@@ -13165,7 +13176,8 @@
       "detail": "Details",
       "light": "Licht",
       "presets": "Vorgaben",
-      "raw": "Kamera-RAW"
+      "raw": "Kamera-RAW",
+      "reset": "{{section}} zurücksetzen"
     },
     "shortcuts": {
       "previous": "Vorheriges / nächstes Foto",

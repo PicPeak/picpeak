@@ -13184,7 +13184,18 @@
       "free": "Free",
       "original": "Original",
       "rotateLeft": "Rotate left",
-      "rotateRight": "Rotate right"
+      "rotateRight": "Rotate right",
+      "swap": "Swap portrait and landscape",
+      "handle": {
+        "n": "Top edge",
+        "s": "Bottom edge",
+        "e": "Right edge",
+        "w": "Left edge",
+        "nw": "Top left corner",
+        "ne": "Top right corner",
+        "se": "Bottom right corner",
+        "sw": "Bottom left corner"
+      }
     },
     "presets": {
       "confirmDelete": "Delete the preset “{{name}}”?",
@@ -13200,7 +13211,8 @@
       "detail": "Detail",
       "light": "Light",
       "presets": "Presets",
-      "raw": "Camera RAW"
+      "raw": "Camera RAW",
+      "reset": "Reset {{section}}"
     },
     "shortcuts": {
       "previous": "Previous / next photo",

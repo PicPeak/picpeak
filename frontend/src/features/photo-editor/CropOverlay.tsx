@@ -7,13 +7,16 @@ interface CropOverlayProps {
   effective: CropRect;
   /** width / height of the crop in frame fractions that keeps the chosen aspect, or null for free. */
   aspect: number | null;
+  /** A finer grid, while the photo is being straightened. */
+  fineGrid: boolean;
+  /** Whether a crop lies on the straightened photo as it is (one that does not is shrunk about its centre). */
+  fits: (crop: CropRect) => boolean;
   onChange: (crop: CropRect) => void;
   /** A drag ended: one step of the undo history. */
   onCommit: () => void;
 }
 
 type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
-const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /** Drag the crop's edges, corners or middle; with an aspect the corners keep it. */
@@ -44,8 +47,47 @@ export function dragCrop(start: CropRect, handle: Handle, dx: number, dy: number
   return { x, y, w, h };
 }
 
+// How finely a drag is cut back to the edge of a straightened photo.
+const LIMIT_STEPS = 16;
+
+/**
+ * dragCrop held to crops that fit the straightened photo: the drag goes as
+ * far towards the pointer as a fitting crop allows. Asked for more, the crop
+ * would be shrunk about its centre and its handles leave the pointer.
+ */
+export function limitedDrag(start: CropRect, handle: Handle, dx: number, dy: number, aspect: number | null, fits: (crop: CropRect) => boolean): CropRect {
+  const whole = dragCrop(start, handle, dx, dy, aspect);
+  if (fits(whole)) return whole;
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < LIMIT_STEPS; i++) {
+    const middle = (low + high) / 2;
+    if (fits(dragCrop(start, handle, dx * middle, dy * middle, aspect))) low = middle; else high = middle;
+  }
+  return dragCrop(start, handle, dx * low, dy * low, aspect);
+}
+
+// What an arrow key moves the frame or a handle by, as a share of the frame; with Shift.
+const KEY_STEP = 0.01;
+const KEY_STEP_COARSE = 0.05;
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+const CORNERS: Handle[] = ['nw', 'ne', 'se', 'sw'];
+const EDGES: Handle[] = ['n', 'e', 's', 'w'];
+const pct = (v: number) => `${v * 100}%`;
+// A grip is larger than what is drawn of it: 28 px to hit, 12 px to see.
+const CORNER_AT: Record<string, string> = { nw: 'left-0 top-0', ne: 'left-full top-0', se: 'left-full top-full', sw: 'left-0 top-full' };
+const EDGE_AT: Record<string, string> = {
+  n: 'inset-x-3 top-0 h-4 -translate-y-1/2', s: 'inset-x-3 top-full h-4 -translate-y-1/2',
+  w: 'inset-y-3 left-0 w-4 -translate-x-1/2', e: 'inset-y-3 left-full w-4 -translate-x-1/2',
+};
+const thirds = (step: number) => {
+  const line = `transparent calc(${step}% - 0.5px), rgba(255,255,255,0.4) calc(${step}% - 0.5px), rgba(255,255,255,0.4) calc(${step}% + 0.5px), transparent calc(${step}% + 0.5px)`;
+  return `repeating-linear-gradient(to right, transparent 0, ${line}, transparent ${step}%), repeating-linear-gradient(to bottom, transparent 0, ${line}, transparent ${step}%)`;
+};
+
 /** The crop frame drawn over the turned photo in crop mode (issue 2619). */
-export const CropOverlay: React.FC<CropOverlayProps> = ({ effective, aspect, onChange, onCommit }) => {
+export const CropOverlay: React.FC<CropOverlayProps> = ({ effective, aspect, fineGrid, fits, onChange, onCommit }) => {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const start = (handle: Handle) => (event: React.PointerEvent) => {
@@ -61,7 +103,7 @@ export const CropOverlay: React.FC<CropOverlayProps> = ({ effective, aspect, onC
     const target = event.currentTarget as HTMLElement;
     target.setPointerCapture(event.pointerId);
     const move = (e: PointerEvent) => {
-      onChange(dragCrop(from, handle, (e.clientX - origin.x) / box.width, (e.clientY - origin.y) / box.height, aspect));
+      onChange(limitedDrag(from, handle, (e.clientX - origin.x) / box.width, (e.clientY - origin.y) / box.height, aspect, fits));
     };
     const end = () => {
       onCommit();
@@ -73,11 +115,24 @@ export const CropOverlay: React.FC<CropOverlayProps> = ({ effective, aspect, onC
     target.addEventListener('pointerup', end);
     target.addEventListener('pointercancel', end);
   };
-  const pct = (v: number) => `${v * 100}%`;
-  const handlePos: Record<Handle, React.CSSProperties> = {
-    move: {}, nw: { left: 0, top: 0 }, n: { left: '50%', top: 0 }, ne: { left: '100%', top: 0 }, e: { left: '100%', top: '50%' },
-    se: { left: '100%', top: '100%' }, s: { left: '50%', top: '100%' }, sw: { left: 0, top: '100%' }, w: { left: 0, top: '50%' },
+  const key = (handle: Handle) => (event: React.KeyboardEvent) => {
+    const arrow = ARROWS[event.key];
+    if (!arrow) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const by = event.shiftKey ? KEY_STEP_COARSE : KEY_STEP;
+    onChange(limitedDrag(effective, handle, arrow[0] * by, arrow[1] * by, aspect, fits));
   };
+  const grip = (handle: Handle) => ({
+    'data-handle': handle,
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': t(`photoEditor.crop.handle.${handle}`),
+    onPointerDown: start(handle),
+    onKeyDown: key(handle),
+    onKeyUp: onCommit,
+    style: { cursor: `${handle}-resize` },
+  });
   return (
     <div ref={ref} className="absolute inset-0 z-10 select-none touch-none" data-testid="crop-overlay">
       {/* Outside the rendered crop: dimmed, four bands around it. */}
@@ -87,28 +142,25 @@ export const CropOverlay: React.FC<CropOverlayProps> = ({ effective, aspect, onC
         { left: 0, top: pct(effective.y), width: pct(effective.x), height: pct(effective.h) },
         { left: pct(effective.x + effective.w), top: pct(effective.y), width: pct(1 - effective.x - effective.w), height: pct(effective.h) },
       ].map((band, i) => (
-        <div key={i} className="absolute pointer-events-none" style={{ ...band, background: "rgba(0, 0, 0, 0.55)" }} />
+        <div key={i} className="absolute pointer-events-none" style={{ ...band, background: 'rgba(0, 0, 0, 0.55)' }} />
       ))}
       <div
         role="group"
+        tabIndex={0}
         aria-label={t('photoEditor.crop.frame', 'Crop frame')}
-        className="absolute border border-white/90 cursor-move"
+        className="absolute cursor-move border border-white/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ui-accent-strong)]"
         style={{ left: pct(effective.x), top: pct(effective.y), width: pct(effective.w), height: pct(effective.h) }}
         onPointerDown={start('move')}
+        onKeyDown={key('move')}
+        onKeyUp={onCommit}
       >
-        {/* Rule of thirds. */}
-        <div className="absolute inset-0 pointer-events-none" style={{
-          backgroundImage: 'linear-gradient(to right, transparent 33.1%, rgba(255,255,255,0.45) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,0.45) 66.7%, transparent 66.9%), linear-gradient(to bottom, transparent 33.1%, rgba(255,255,255,0.45) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,0.45) 66.7%, transparent 66.9%)',
-        }}
-        />
-        {HANDLES.map((handle) => (
-          <div
-            key={handle}
-            data-handle={handle}
-            onPointerDown={start(handle)}
-            className="absolute w-4 h-4 -ml-2 -mt-2 bg-white rounded-sm shadow"
-            style={{ ...handlePos[handle], cursor: `${handle}-resize` }}
-          />
+        {/* Thirds; a finer grid to judge the horizon by while straightening. */}
+        <div data-testid="crop-grid" data-fine={fineGrid} className="absolute inset-0 pointer-events-none" style={{ backgroundImage: thirds(fineGrid ? 100 / 9 : 100 / 3) }} />
+        {EDGES.map((handle) => <div key={handle} {...grip(handle)} className={`absolute ${EDGE_AT[handle]} focus-visible:bg-white/30 focus-visible:outline-none`} />)}
+        {CORNERS.map((handle) => (
+          <div key={handle} {...grip(handle)} className={`absolute ${CORNER_AT[handle]} flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center focus-visible:outline-none group`}>
+            <span className="h-3 w-3 rounded-sm bg-white shadow group-focus-visible:ring-2 group-focus-visible:ring-[var(--ui-accent-strong)]" />
+          </div>
         ))}
       </div>
     </div>

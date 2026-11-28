@@ -11,24 +11,22 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ChevronLeft, ChevronRight, Copy, ClipboardPaste, Crop, FlipHorizontal2, FlipVertical2, Keyboard, Layers,
-  Redo2, RotateCcw, RotateCw, Save, SplitSquareHorizontal, Undo2, Wand2, X,
+  ChevronLeft, ChevronRight, Copy, ClipboardPaste, Keyboard, Layers, Redo2, Save, SplitSquareHorizontal, Undo2, X,
 } from 'lucide-react';
-import { Badge, Button, Switch } from '../../components/common';
+import { Badge, Button } from '../../components/common';
 import { pushDialogLayer } from '../../components/common/Modal';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
-import { type CropRect, type EditParams, type SliderKey, SLIDERS, STRAIGHTEN_MAX, frameSize, isIdentity } from './editMath';
+import { activeAspect, aspectRatio, swappedAspect } from './aspects';
+import { type CropRect, type EditParams, effectiveCrop, frameSize } from './editMath';
 import { resolveEditorKey, type EditorCommand } from './editorState';
 import { type ViewMode, type ViewSize } from './renderer';
 import { CropOverlay } from './CropOverlay';
 import { BatchCopyDialog } from './BatchCopyDialog';
 import { CloseDialog } from './CloseDialog';
-import { Section, SliderRow } from './controls';
+import { EditorPanel } from './EditorPanel';
 import { BATCH_SIZE } from './limits';
 import { notify } from './notify';
-import { PresetsSection } from './PresetsSection';
-import { RawSection } from './RawSection';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { fitView } from './stageFit';
 import { toParams, usePhotoEditSession } from './usePhotoEditSession';
@@ -43,13 +41,8 @@ export interface PhotoEditorProps {
 }
 
 const CLIPBOARD_KEY = 'picpeak.photoEditor.clipboard';
-const ASPECTS: Array<{ id: string; ratio: number | null | 'original' }> = [
-  { id: 'free', ratio: null }, { id: 'original', ratio: 'original' }, { id: '1:1', ratio: 1 }, { id: '4:5', ratio: 4 / 5 },
-  { id: '5:4', ratio: 5 / 4 }, { id: '3:2', ratio: 3 / 2 }, { id: '2:3', ratio: 2 / 3 }, { id: '16:9', ratio: 16 / 9 },
-];
-const LIGHT: SliderKey[] = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'];
-const COLOUR: SliderKey[] = ['temperature', 'tint', 'vibrance', 'saturation'];
-const DETAIL: SliderKey[] = ['clarity', 'sharpen'];
+// A crop fits the straightened photo when it is drawn within this many base pixels of what was asked.
+const FIT_SLACK = 0.5;
 
 /** What kind of control has the focus, for the keys it keeps to itself. */
 function focusKind(target: EventTarget | null): { inText: boolean; inRange: boolean } {
@@ -102,7 +95,9 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   } = session;
   const [cropMode, setCropMode] = useState(false);
   const [before, setBefore] = useState(false);
-  const [aspect, setAspect] = useState('free');
+  // The aspect chip last picked; shown only while the crop has its shape (activeAspect).
+  const [aspectLock, setAspectLock] = useState('free');
+  const [straightening, setStraightening] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [clipboard, setClipboard] = useState<EditParams | null>(readClipboard);
@@ -117,6 +112,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   useEffect(() => {
     setCropMode(false);
     setBefore(false);
+    setAspectLock('free');
   }, [photo?.id]);
 
   // ---- drawing: at most one frame per animation frame, from the newest state.
@@ -212,6 +208,18 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
 
   const commit = useCallback(() => edit({ type: 'commit' }), [edit]);
   const base = rendererRef.current;
+  // A chip crops to its shape and opens crop mode, where the crop is placed.
+  const chooseAspect = (id: string) => {
+    setAspectLock(id);
+    setCropMode(true);
+    const ratio = base ? aspectRatio(id, params, base) : null;
+    if (ratio && base) edit({ type: 'aspect', ratio, width: base.width, height: base.height });
+  };
+  const swapAspect = () => {
+    if (!base) return;
+    setAspectLock(swappedAspect(aspect));
+    edit({ type: 'swapAspect', width: base.width, height: base.height });
+  };
 
   // ---- keyboard, as a layer of the dialog stack: a confirm on top keeps its keys.
   const commands = useRef<Record<EditorCommand, () => void>>({} as Record<EditorCommand, () => void>);
@@ -222,7 +230,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     crop: () => setCropMode((c) => !c),
     rotateLeft: () => edit({ type: 'rotate', direction: -1 }),
     rotateRight: () => edit({ type: 'rotate', direction: 1 }),
-    swapAspect: () => { if (base) edit({ type: 'swapAspect', width: base.width, height: base.height }); },
+    swapAspect,
     auto,
     reset: () => edit({ type: 'resetAll' }),
     undo: () => edit({ type: 'undo' }),
@@ -261,41 +269,23 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   if (!photo) return null;
 
   const frame = base ? frameSize(params, base.width, base.height) : null;
-  const aspectRatio = (id: string): number | null => {
-    const entry = ASPECTS.find((a) => a.id === id);
-    if (!entry || entry.ratio === null || !base) return null;
-    if (entry.ratio === 'original') return frame ? frame.width / frame.height : null;
-    return entry.ratio;
-  };
-  const chooseAspect = (id: string) => {
-    setAspect(id);
-    const ratio = aspectRatio(id);
-    if (ratio && base) edit({ type: 'aspect', ratio, width: base.width, height: base.height });
-  };
+  const aspect = base ? activeAspect(aspectLock, params, base) : 'free';
   const effective: CropRect | null = cropMode && view && frame
     ? { x: view.crop.left / frame.width, y: view.crop.top / frame.height, w: view.crop.width / frame.width, h: view.crop.height / frame.height }
     : null;
+  // Whether a crop lies on the straightened photo without being shrunk.
+  const cropFits = (crop: CropRect) => {
+    if (!base || !frame || !params.straighten) return true;
+    const drawn = effectiveCrop({ ...params, crop }, base.width, base.height);
+    return drawn.width >= crop.w * frame.width - FIT_SLACK && drawn.height >= crop.h * frame.height - FIT_SLACK
+      && Math.abs(drawn.left - crop.x * frame.width) <= FIT_SLACK && Math.abs(drawn.top - crop.y * frame.height) <= FIT_SLACK;
+  };
+  // The chosen shape as a ratio of frame fractions, which the overlay drags in.
   const overlayAspect = (() => {
-    const ratio = aspectRatio(aspect);
+    const ratio = base ? aspectRatio(aspect, params, base) : null;
     return ratio && frame ? ratio * (frame.height / frame.width) : null;
   })();
-  const slider = (key: SliderKey) => {
-    const [min, max, decimals] = SLIDERS[key];
-    return (
-      <SliderRow
-        key={key}
-        id={`photo-edit-${key}`}
-        label={t(`photoEditor.sliders.${key}`)}
-        value={params[key]}
-        min={min}
-        max={max}
-        step={decimals ? 1 / 10 ** decimals : 1}
-        format={key === 'exposure' ? (v) => `${v > 0 ? '+' : ''}${v.toFixed(2)} EV` : undefined}
-        onChange={(value) => edit({ type: 'slider', key, value })}
-        onCommit={commit}
-      />
-    );
-  };
+
   return (
     <div className="ui-dark fixed inset-0 z-50 flex flex-col bg-canvas text-body" role="dialog" aria-modal="true" aria-label={t('photoEditor.title', 'Edit photo')}>
       {/* Header */}
@@ -352,6 +342,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
               <CropOverlay
                 effective={effective}
                 aspect={overlayAspect}
+                fineGrid={straightening}
+                fits={cropFits}
                 onChange={(crop) => edit({ type: 'crop', crop })}
                 onCommit={commit}
               />
@@ -366,81 +358,18 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           {shortcutsOpen && <ShortcutsHelp />}
         </div>
 
-        {/* Panel */}
-        {/* Stacked under the photo (below lg) it gets at most 45% of the
-            height and scrolls; side by side it takes the full height. */}
-        <aside className="w-full lg:w-80 shrink-0 min-h-0 max-h-[45%] lg:max-h-none overflow-y-auto border-t border-line bg-shell p-4 lg:border-l lg:border-t-0" aria-label={t('photoEditor.panel', 'Adjustments')}>
-          <fieldset disabled={!ready} className="space-y-4 min-w-0 disabled:opacity-60">
-          <Section
-            title={t('photoEditor.sections.crop', 'Crop and rotate')}
-            action={<Button size="sm" variant={cropMode ? 'secondary' : 'ghost'} aria-pressed={cropMode} leftIcon={<Crop className="w-4 h-4" />} onClick={() => setCropMode((c) => !c)}>{cropMode ? t('photoEditor.crop.done', 'Done') : t('photoEditor.crop.start', 'Crop')}</Button>}
-          >
-            <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={t('photoEditor.crop.aspect', 'Aspect ratio')}>
-              {ASPECTS.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={aspect === a.id}
-                  onClick={() => chooseAspect(a.id)}
-                  className={`rounded-lg px-2 py-1 text-xs ${aspect === a.id ? 'tile-selected' : 'border border-line text-body hover:bg-hover'}`}
-                >
-                  {a.id === 'free' ? t('photoEditor.crop.free', 'Free') : a.id === 'original' ? t('photoEditor.crop.original', 'Original') : a.id}
-                </button>
-              ))}
-            </div>
-            <SliderRow
-              id="photo-edit-straighten"
-              label={t('photoEditor.sliders.straighten', 'Straighten')}
-              value={params.straighten}
-              min={-STRAIGHTEN_MAX}
-              max={STRAIGHTEN_MAX}
-              step={0.1}
-              format={(v) => `${v.toFixed(1)}°`}
-              onChange={(value) => edit({ type: 'straighten', value })}
-              onCommit={commit}
-            />
-            <div className="flex flex-wrap gap-1">
-              <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.crop.rotateLeft', 'Rotate left')} title={t('photoEditor.crop.rotateLeft', 'Rotate left')} onClick={() => edit({ type: 'rotate', direction: -1 })}><RotateCcw className="w-4 h-4" /></Button>
-              <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.crop.rotateRight', 'Rotate right')} title={t('photoEditor.crop.rotateRight', 'Rotate right')} onClick={() => edit({ type: 'rotate', direction: 1 })}><RotateCw className="w-4 h-4" /></Button>
-              <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.crop.flipH', 'Flip horizontally')} title={t('photoEditor.crop.flipH', 'Flip horizontally')} onClick={() => edit({ type: 'flip', axis: 'h' })}><FlipHorizontal2 className="w-4 h-4" /></Button>
-              <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.crop.flipV', 'Flip vertically')} title={t('photoEditor.crop.flipV', 'Flip vertically')} onClick={() => edit({ type: 'flip', axis: 'v' })}><FlipVertical2 className="w-4 h-4" /></Button>
-              {params.crop && <Button size="sm" variant="ghost" onClick={() => edit({ type: 'crop', crop: null })}>{t('photoEditor.crop.clear', 'Clear crop')}</Button>}
-            </div>
-          </Section>
-
-          <Section
-            title={t('photoEditor.sections.light', 'Light')}
-            action={<Button size="sm" variant="ghost" leftIcon={<Wand2 className="w-4 h-4" />} onClick={auto}>{t('photoEditor.actions.auto', 'Auto')}</Button>}
-          >
-            {LIGHT.map(slider)}
-          </Section>
-
-          <Section title={t('photoEditor.sections.colour', 'Colour')}>
-            {COLOUR.map(slider)}
-            <Switch checked={params.bw} onChange={(value) => edit({ type: 'bw', value })} label={t('photoEditor.sliders.bw', 'Black & white')} size="sm" />
-          </Section>
-
-          <Section title={t('photoEditor.sections.detail', 'Detail')}>
-            {DETAIL.map(slider)}
-            {(backend === 'canvas' || backend === 'webgl') && <p className="text-xs text-muted">{t('photoEditor.detailNoPreview', 'This browser shows clarity and sharpening only in the saved photo.')}</p>}
-          </Section>
-
-          {raw && (
-            <RawSection eventId={eventId} onChanged={onChanged} onDeveloped={session.takeServerState}>
-              {slider('nr')}
-            </RawSection>
-          )}
-
-          <PresetsSection params={params} onApply={(preset) => edit({ type: 'apply', params: preset, parts: ['tone'] })} />
-
-          <div className="border-t border-line pt-4">
-            <Button size="sm" variant="ghost" leftIcon={<RotateCcw className="w-4 h-4" />} onClick={() => edit({ type: 'resetAll' })} disabled={isIdentity(params)}>
-              {t('photoEditor.actions.reset', 'Reset to original')}
-            </Button>
-          </div>
-          </fieldset>
-        </aside>
+        <EditorPanel
+          eventId={eventId}
+          session={session}
+          cropMode={cropMode}
+          onCropMode={setCropMode}
+          aspect={aspect}
+          onAspect={chooseAspect}
+          onSwapAspect={swapAspect}
+          onAuto={auto}
+          onStraightening={setStraightening}
+          onChanged={onChanged}
+        />
       </div>
 
       <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-shell px-4 py-1.5 text-xs text-muted" aria-live="polite">

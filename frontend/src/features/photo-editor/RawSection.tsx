@@ -13,10 +13,13 @@ interface RawSectionProps {
   onChanged: () => void;
   /** The ids the server developed, for the open photo's saved state. */
   onDeveloped: (photoIds: number[]) => Promise<void>;
+  /** Puts the group's settings back; offered while `changed`. */
+  onReset: () => void;
+  changed: boolean;
 }
 
 /** The panel's Camera RAW group (issue 2619). */
-export const RawSection: React.FC<RawSectionProps> = ({ eventId, children, onChanged, onDeveloped }) => {
+export const RawSection: React.FC<RawSectionProps> = ({ eventId, children, onChanged, onDeveloped, onReset, changed }) => {
   const { t } = useTranslation();
   const [autoDevelop, setAutoDevelop] = useState<boolean | null>(null);
   const [developing, setDeveloping] = useState(false);
@@ -46,7 +49,7 @@ export const RawSection: React.FC<RawSectionProps> = ({ eventId, children, onCha
   };
 
   return (
-    <Section title={t('photoEditor.sections.raw', 'Camera RAW')}>
+    <Section title={t('photoEditor.sections.raw', 'Camera RAW')} onReset={onReset} changed={changed}>
       {children}
       <p className="text-xs text-muted">{t('photoEditor.raw.nrNote', 'Noise reduction is applied in the saved photo; the preview approximates it by leaving it out.')}</p>
       <Button size="sm" variant="secondary" isLoading={developing} onClick={() => void developAll()}>
