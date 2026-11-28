@@ -233,6 +233,10 @@ async function applyPhoto(photo, references) {
         if (!advanced) await dropStaged(stage, live);
       }
       if (advanced) {
+        // Again, now that the revision is applied: an archive whose build
+        // began after the drop above packed the pictures of the revision
+        // before, and nothing else would ever drop it.
+        await require('./downloadZipService').invalidateIfBuilt(Number(row.event_id));
         const storage = getStorage();
         // What the revision applied before showed: its renditions, tiers and render.
         for (const [column, oldKey, newKey] of stage.drops) await renditionRefresh.dropSuperseded(row, column, oldKey, newKey, references);

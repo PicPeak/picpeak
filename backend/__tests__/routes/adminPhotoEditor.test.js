@@ -200,10 +200,17 @@ describe('an edit, saved and applied', () => {
     expect(await jobs.editStamp([photoId], { applied: true })).toBe(0);
     expect(await jobs.editStamp([photoId])).toBe(1);
     const zip = require('../../src/services/downloadZipService');
-    const invalidate = jest.spyOn(zip, 'invalidateIfBuilt');
+    // Which revision was applied each time the event's archive was dropped.
+    const appliedWhenDropped = [];
+    const invalidate = jest.spyOn(zip, 'invalidateIfBuilt').mockImplementation(async () => {
+      appliedWhenDropped.push(Number((await row()).edit_applied_rev));
+    });
     await applyEdits();
     expect(await jobs.editStamp([photoId], { applied: true })).toBe(1);
     expect(invalidate).toHaveBeenCalledWith(event.id);
+    // Once more after the revision is applied: an archive whose build began
+    // in between packed the pictures of the revision before.
+    expect(appliedWhenDropped.at(-1)).toBe(1);
     invalidate.mockRestore();
     expect(await row()).toMatchObject({ edit_rev: 1, edit_applied_rev: 1, edit_width: 300, edit_height: 400 });
   });
