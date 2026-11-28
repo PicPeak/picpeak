@@ -158,6 +158,8 @@ router.get('/events/:eventId/feedback',
           ...withParsedAnnotation(row, {
             width: photo_width, height: photo_height,
             appliedParams: photoEdits.appliedParamsOf({ edit_applied_params: photo_edit_applied_params }),
+            // The same row's: the drawing is placed for the revision the preview URL names.
+            appliedRev: edit_applied_rev,
           }, { original }),
           thumbnail_url: adminThumbnailUrl(eventId, { id: row.photo_id, processing_error, poster_offset_seconds, focal_x, focal_y, edit_applied_rev }),
           edit_applied_rev: Number(edit_applied_rev) || 0,

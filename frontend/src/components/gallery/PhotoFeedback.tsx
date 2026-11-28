@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useMemo, useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { feedbackService } from '../../services/feedback.service';
 import { FEEDBACK_SETTINGS_STALE_TIME, useGalleryFeedbackSettings } from '../../hooks/useGalleryFeedbackSettings';
 import { PhotoReactions } from './PhotoReactions';
 import { PhotoComments } from './PhotoComments';
+import { useDrawingsOnRevision } from './annotation/useDrawingsOnRevision';
 import { Skeleton } from '../common';
 
 interface PhotoFeedbackProps {
@@ -15,7 +16,9 @@ interface PhotoFeedbackProps {
   onFeedbackUpdate?: (toggledPhotoId?: number) => void;
   /**
    * The edit revision of the picture shown: comments are read
-   * again when it changes, their drawings placed on the new picture.
+   * again when it changes, their drawings placed on the new picture. A
+   * drawing the server placed for another revision is not offered on this
+   * one; the gallery's list is read again instead (useDrawingsOnRevision).
    */
   editRevision?: number;
 }
@@ -37,6 +40,13 @@ export const PhotoFeedback: React.FC<PhotoFeedbackProps> = ({
     queryKey: ['photo-feedback', gallerySlug, photoId, editRevision],
     queryFn: () => feedbackService.getPhotoFeedback(gallerySlug, photoId),
     enabled: !!settings?.feedback_enabled,
+  });
+
+  // Drawings and the picture they lie on belong to one revision.
+  const queryClient = useQueryClient();
+  const listedComments = useMemo(() => feedbackData?.feedback?.filter(f => f.feedback_type === 'comment') || [], [feedbackData]);
+  const comments = useDrawingsOnRevision(listedComments, editRevision, photoId, () => {
+    queryClient.invalidateQueries({ queryKey: ['gallery-photos', gallerySlug] });
   });
 
   // Local state for optimistic updates
@@ -105,7 +115,7 @@ export const PhotoFeedback: React.FC<PhotoFeedbackProps> = ({
           <PhotoComments
             photoId={photoId}
             gallerySlug={gallerySlug}
-            comments={feedbackData?.feedback?.filter(f => f.feedback_type === 'comment') || []}
+            comments={comments}
             isEnabled={true}
             requireNameEmail={settings.require_name_email || false}
             showToGuests={settings.show_feedback_to_guests || false}

@@ -101,11 +101,15 @@ function parseStoredAnnotation(text) {
 /**
  * Replace a feedback row's raw `annotation` text with the parsed structure.
  * Only a comment carries one; any other row type gets null. With `photo`
- * ({ width, height, appliedParams }: the original's size and the applied
- * edit), the drawing is moved from the geometry it was made on (the row's
- * annotation_geometry) to the one shown now, and annotation_clipped says
- * whether part of it is outside the current crop. With
- * `original` it is given in the frame of the upright original instead.
+ * ({ width, height, appliedParams, appliedRev }: the original's size, the
+ * applied edit and its revision, read together), the drawing is moved from
+ * the geometry it was made on (the row's annotation_geometry) to the one
+ * shown now, annotation_clipped says whether part of it is outside the
+ * current crop, and annotation_rev names the revision of the picture those
+ * coordinates are for: a reader shows the drawing on a picture of that
+ * revision only (its own may be older, from a list read earlier). With
+ * `original` it is given in the frame of the upright original instead,
+ * which is no revision's.
  */
 function withParsedAnnotation(row, photo = null, { original = false } = {}) {
   const { annotation_geometry: geometry, ...rest } = row;
@@ -114,7 +118,13 @@ function withParsedAnnotation(row, photo = null, { original = false } = {}) {
   // For the photo editor: in the original's frame, nothing left out.
   if (original) return { ...rest, annotation: originalAnnotation(rest.annotation, geometry, photo) };
   const shown = displayAnnotation(rest.annotation, geometry, photo);
-  return { ...rest, annotation: shown.annotation, annotation_clipped: shown.clipped };
+  return {
+    ...rest,
+    annotation: shown.annotation,
+    annotation_clipped: shown.clipped,
+    // With what was placed, and with the note that the crop cut it away.
+    ...(shown.annotation || shown.clipped ? { annotation_rev: Number(photo.appliedRev) || 0 } : {}),
+  };
 }
 
 // ------------------------------------------------- the photo's edit (2619)

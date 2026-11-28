@@ -1,5 +1,5 @@
 import { usePhotoSelection } from '../../hooks/usePhotoSelection';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Download, Trash2, Tag, Calendar, Camera, HardDrive, Eye, MousePointer, MessageSquare, Star, Heart, CheckCircle, XCircle, AlertCircle, UserRound, Euro, ThumbsUp, ThumbsDown, Pencil, Image as ImageIcon, Crosshair, Sparkles, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,7 @@ import { AdminAuthenticatedVideo } from './AdminAuthenticatedVideo';
 import { VideoPosterPicker, formatPosterOffset } from './VideoPosterPicker';
 import { PhotoFocalPointEditor } from './PhotoFocalPointEditor';
 import { ImageAnnotationOverlay } from '../gallery/annotation/ImageAnnotationOverlay';
+import { useDrawingsOnRevision } from '../gallery/annotation/useDrawingsOnRevision';
 import { parseAnnotation } from '../../utils/photoAnnotation';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { COLOR_LABELS, COLOR_LABEL_SWATCHES, type ColorLabel, type KeybindMode } from '../../services/feedback.service';
@@ -171,7 +172,16 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
     enabled: !!currentPhoto
   });
 
-  const comments = (feedbackData?.feedback ?? []).filter((item): item is PhotoFeedback => item.feedback_type === 'comment');
+  const listedComments = useMemo(
+    () => (feedbackData?.feedback ?? []).filter((item): item is PhotoFeedback => item.feedback_type === 'comment'),
+    [feedbackData],
+  );
+  // A drawing is laid over the picture of the revision it was placed for
+  // only. The list this viewer shows may be older than the comments: then
+  // it is read again, and the drawing waits for its picture.
+  const comments = useDrawingsOnRevision(listedComments, currentPhoto.edit_applied_rev ?? 0, String(currentPhoto.id), () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-event-photos'] });
+  });
   // Approve / reject (issue 744): who decided which way, and why. Hidden rows
   // are not counted anywhere else either.
   const decisions = (feedbackData?.feedback ?? []).filter((item) => item.feedback_type === 'decision' && !item.is_hidden);

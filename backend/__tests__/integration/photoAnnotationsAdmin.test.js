@@ -107,8 +107,11 @@ describe('drawn annotations — admin side (issue 1733)', () => {
     const original = await request(app).get(`${base}&annotations=original`);
     expect(original.body.feedback[0].annotation.strokes[0].p).toEqual([[0.1, 0.2], [0.5, 0.5]]);
     expect(original.body.feedback[0]).not.toHaveProperty('annotation_clipped');
-    // Without the parameter: placed on the applied edit, as the viewer shows it.
+    expect(original.body.feedback[0]).not.toHaveProperty('annotation_rev');
+    // Without the parameter: placed on the applied edit, as the viewer shows
+    // it, and named with that revision (the row's own, read with its edit).
     const shown = await request(app).get(base);
     expect(shown.body.feedback[0]).toHaveProperty('annotation_clipped');
+    expect(shown.body.feedback[0]).toMatchObject({ annotation_rev: 2, edit_applied_rev: 2 });
   });
 });

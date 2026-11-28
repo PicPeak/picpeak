@@ -12,11 +12,14 @@ const { scopeToViewer } = selectionSubmissions;
 const favoriteLists = require('./favoriteLists');
 const { serializeAnnotation, withParsedAnnotation, annotationGeometry } = require('../utils/photoAnnotation');
 
-/** The photo as drawings are shown on it: its original size and applied edit. */
+/** The photo as drawings are shown on it: its original size, its applied edit and that edit's revision, from one read. */
 async function photoAsShown(photoId) {
-  const photo = await db('photos').where({ id: photoId }).first('width', 'height', 'edit_applied_params');
+  const photo = await db('photos').where({ id: photoId }).first('width', 'height', 'edit_applied_params', 'edit_applied_rev');
   if (!photo) return null;
-  return { width: photo.width, height: photo.height, appliedParams: require('./photoEdits').appliedParamsOf(photo) };
+  return {
+    width: photo.width, height: photo.height,
+    appliedParams: require('./photoEdits').appliedParamsOf(photo), appliedRev: Number(photo.edit_applied_rev) || 0,
+  };
 }
 const { feedbackTime, lastMutatedFirst } = require('./feedbackIntegrity');
 const { scopeColorLabelsToMode } = require('../utils/photoFilterBuilder');

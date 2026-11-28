@@ -124,6 +124,11 @@ export interface PhotoFeedback {
   annotation?: unknown;
   /** Part of the drawing is outside the photo's current crop. */
   annotation_clipped?: boolean;
+  /**
+   * The edit revision of the picture the listed drawing was placed for: it
+   * is shown on a picture of that revision only (useDrawingsOnRevision).
+   */
+  annotation_rev?: number;
   guest_name?: string;
   guest_email?: string;
   is_approved: boolean;

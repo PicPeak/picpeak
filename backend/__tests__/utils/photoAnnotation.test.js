@@ -121,6 +121,21 @@ describe('photoAnnotation', () => {
     expect(parseStoredAnnotation(stored)).toBeNull();
   });
 
+  it('withParsedAnnotation says which revision of the picture a placed drawing is for', () => {
+    const text = serializeAnnotation(doc(arrow()));
+    const photo = { width: 600, height: 400, appliedParams: null, appliedRev: 4 };
+    const placed = withParsedAnnotation({ id: 1, feedback_type: 'comment', annotation: text, annotation_geometry: null }, photo);
+    expect(placed.annotation).toEqual(doc(arrow()));
+    expect(placed.annotation_rev).toBe(4);
+    // Nothing placed, nothing to say: a comment without a drawing, another row type, the raw structure.
+    expect(withParsedAnnotation({ id: 2, feedback_type: 'comment', annotation: null }, photo)).not.toHaveProperty('annotation_rev');
+    expect(withParsedAnnotation({ id: 3, feedback_type: 'like', annotation: null }, photo)).not.toHaveProperty('annotation_rev');
+    expect(withParsedAnnotation({ id: 4, feedback_type: 'comment', annotation: text })).not.toHaveProperty('annotation_rev');
+    // In the original's frame (the photo editor) a drawing belongs to no revision.
+    expect(withParsedAnnotation({ id: 5, feedback_type: 'comment', annotation: text, annotation_geometry: null }, photo, { original: true }))
+      .not.toHaveProperty('annotation_rev');
+  });
+
   it('withParsedAnnotation only ever yields a parsed annotation on a comment row', () => {
     const text = serializeAnnotation(doc(arrow()));
     expect(withParsedAnnotation({ id: 1, feedback_type: 'comment', annotation: text }).annotation)

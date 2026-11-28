@@ -243,3 +243,40 @@ describe('an open editor stays until it is closed', () => {
     expect(screen.getByRole('heading', { name: 'c.jpg' })).toBeInTheDocument();
   });
 });
+
+describe('a guest\'s drawing in the admin viewer', () => {
+  const drawing = { v: 1, strokes: [{ t: 'arrow', c: 0, p: [[0.2, 0.2], [0.6, 0.6]] }] };
+  const comment = (placedFor: number) => ({
+    id: 1, photo_id: 7, event_id: 42, feedback_type: 'comment', comment_text: 'Crop here', guest_name: 'Ann', is_approved: true, is_hidden: false,
+    created_at: '2026-11-01T10:00:00Z', annotation: drawing, annotation_clipped: true, annotation_rev: placedFor, edit_applied_rev: placedFor,
+  });
+  async function open(placedFor: number, shown: number) {
+    const { feedbackService } = await import('../../../services/feedback.service');
+    vi.mocked(feedbackService.getEventFeedback).mockResolvedValue({ feedback: [comment(placedFor)] } as never);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AdminPhotoViewer photos={[{ ...image, edit_applied_rev: shown } as AdminPhoto]} initialIndex={0} eventId={42} onClose={vi.fn()} onPhotoDeleted={vi.fn()} categories={[]} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Comments/ }));
+    expect(await screen.findByText('Crop here')).toBeInTheDocument();
+    return () => invalidate.mock.calls.filter(([filter]) => JSON.stringify(filter) === JSON.stringify({ queryKey: ['admin-event-photos'] })).length;
+  }
+
+  it('is offered on the revision it was placed for', async () => {
+    const listRefreshes = await open(2, 2);
+    expect(screen.getByRole('button', { name: 'Show drawing' })).toBeInTheDocument();
+    expect(listRefreshes()).toBe(0);
+  });
+
+  it('is not laid over an older picture: the list is read again instead (issue 2619)', async () => {
+    // An edit was applied after the photo list was read: the picture on screen is revision 1.
+    const listRefreshes = await open(2, 1);
+    expect(screen.queryByRole('button', { name: 'Show drawing' })).toBeNull();
+    expect(screen.queryByText('Part of the drawing is outside the current crop.')).toBeNull();
+    await waitFor(() => expect(listRefreshes()).toBe(1));
+  });
+});
+

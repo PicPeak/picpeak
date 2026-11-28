@@ -187,6 +187,26 @@ describe('drawn annotations on a comment (issue 1733)', () => {
     }
   });
 
+  it('says which revision of the picture each listed drawing is placed for (issue 2619)', async () => {
+    expect((await comment('A', ANNOTATION)).status).toBe(200);
+    expect((await comment('B', undefined, 'No drawing')).status).toBe(200);
+    try {
+      const unedited = await commentsFor('A');
+      expect(unedited.find((c) => c.annotation)).toMatchObject({ annotation_rev: 0 });
+      expect(unedited.find((c) => !c.annotation)).not.toHaveProperty('annotation_rev');
+      // The photographer turns the photo while the guest has it open: what
+      // is listed from then on is placed on, and names, the new revision.
+      await db('photos').where({ id: photoId }).update({
+        width: 600, height: 400, edit_rev: 3, edit_applied_rev: 3, edit_applied_params: JSON.stringify({ v: 1, rotate: 90 }),
+      });
+      const turned = (await commentsFor('B')).find((c) => c.annotation);
+      expect(turned.annotation_rev).toBe(3);
+      expect(turned.annotation).not.toEqual(ANNOTATION);
+    } finally {
+      await db('photos').where({ id: photoId }).update({ edit_rev: 0, edit_applied_rev: 0, edit_applied_params: null });
+    }
+  });
+
   it('needs the comment text and a comment type', async () => {
     expect((await comment('A', ANNOTATION, '   ')).status).toBe(400);
     const onLike = await post('A', { feedback_type: 'like', annotation: ANNOTATION });
