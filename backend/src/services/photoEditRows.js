@@ -12,6 +12,9 @@ const math = require('../utils/photoEditMath');
 const { getStorage } = require('./storage');
 const { intEnv } = require('../utils/intEnv');
 const editState = require('./photoEditState');
+// RENDER_KEY: the only keys an edited render is ever read from or deleted at;
+// a row is no authority for anything else (a crafted import could name an
+// original).
 const { RENDER_KEY } = require('./photoResolver');
 
 const EDIT_COLUMNS = ['edit_params', 'edit_rev', 'edit_applied_rev', 'edit_render_path', 'edit_width', 'edit_height'];
