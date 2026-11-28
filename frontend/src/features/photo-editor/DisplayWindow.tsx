@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Maximize, Minimize } from 'lucide-react';
 import { Button } from '../../components/common';
 import { DEFAULT_PARAMS } from './editMath';
-import { resolveEditorKey } from './editorState';
+import { resolveEditorKey } from './keymap';
 import { type DisplayState, openDisplayEnd } from './displaySync';
 import { PaneOverlays, StageStatus } from './StageParts';
 import { useFullscreen } from './useFullscreen';

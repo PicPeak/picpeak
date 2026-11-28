@@ -1,9 +1,9 @@
 /**
- * The editor's state changes and keyboard map (issue 2619).
+ * The editor's state changes (issue 2619).
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PARAMS, type EditParams } from '../editMath';
-import { applyEdit, cropForAspect, editorReducer, initialEditorState, normalizeCrop, resolveEditorKey, type EditorAction, type EditorState } from '../editorState';
+import { applyEdit, cropForAspect, editorReducer, initialEditorState, normalizeCrop, type EditorAction, type EditorState } from '../editorState';
 import { dragCrop } from '../CropOverlay';
 
 const base: EditParams = { ...DEFAULT_PARAMS };
@@ -135,81 +135,5 @@ describe('dragCrop', () => {
     expect(corner.w).toBeCloseTo(0.5);
     expect(corner.h).toBeCloseTo(0.5);
     expect(dragCrop(start, 'w', 0.5, 0, null).w).toBeGreaterThanOrEqual(0.02);
-  });
-});
-
-describe('resolveEditorKey', () => {
-  it.each([
-    [{ key: '\\' }, 'beforeAfter'],
-    [{ key: 'b' }, 'beforeAfter'],
-    [{ key: 'r' }, 'crop'],
-    [{ key: 'R', shiftKey: true }, 'reset'],
-    [{ key: '[' }, 'rotateLeft'],
-    [{ key: ']' }, 'rotateRight'],
-    [{ key: ',' }, 'rotateLeft'],
-    [{ key: '.' }, 'rotateRight'],
-    [{ key: 'a' }, 'auto'],
-    [{ key: 'x' }, 'swapAspect'],
-    [{ key: 'ArrowRight' }, 'next'],
-    [{ key: 'ArrowLeft' }, 'previous'],
-    [{ key: 'C', ctrlKey: true, shiftKey: true }, 'copy'],
-    [{ key: 'v', metaKey: true, shiftKey: true }, 'paste'],
-    [{ key: 's', metaKey: true }, 'save'],
-    [{ key: 'z', ctrlKey: true }, 'undo'],
-    [{ key: 'Z', metaKey: true, shiftKey: true }, 'redo'],
-    [{ key: 'y', ctrlKey: true }, 'redo'],
-    [{ key: 'y' }, 'compareSide'],
-    [{ key: 'Y', shiftKey: true }, 'compareSplit'],
-    [{ key: 'y', altKey: true }, 'compareStack'],
-    [{ key: '¥', altKey: true }, 'compareStack'],
-    [{ key: 'z' }, 'zoomToggle'],
-    [{ key: '+', ctrlKey: true, shiftKey: true }, 'zoomIn'],
-    [{ key: '=', metaKey: true }, 'zoomIn'],
-    [{ key: '-', ctrlKey: true }, 'zoomOut'],
-    [{ key: '0', metaKey: true }, 'zoomFit'],
-    [{ key: 'Escape' }, 'escape'],
-    [{ key: '?' }, 'shortcuts'],
-  ])('%j -> %s', (input, command) => {
-    expect(resolveEditorKey(input)).toBe(command);
-  });
-
-  it('keeps the plain shortcuts after a slider was touched: a slider only owns its own keys', () => {
-    for (const key of ['a', 'r', 'b', '\\', '[', ']', '?']) expect(resolveEditorKey({ key, inRange: true })).not.toBeNull();
-    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) {
-      expect(resolveEditorKey({ key, inRange: true })).toBeNull();
-    }
-  });
-
-  it('reaches before/after and the turns on a German layout', () => {
-    // AltGr (Ctrl+Alt on Windows) or Option types the characters themselves.
-    expect(resolveEditorKey({ key: '\\', ctrlKey: true, altKey: true })).toBe('beforeAfter');
-    expect(resolveEditorKey({ key: '[', altKey: true })).toBe('rotateLeft');
-    expect(resolveEditorKey({ key: ']', ctrlKey: true, altKey: true })).toBe('rotateRight');
-    // The keys in the same place, whatever they type there.
-    expect(resolveEditorKey({ key: '#', code: 'Backslash' })).toBe('beforeAfter');
-    expect(resolveEditorKey({ key: 'ü', code: 'BracketLeft' })).toBe('rotateLeft');
-    expect(resolveEditorKey({ key: '+', code: 'BracketRight' })).toBe('rotateRight');
-  });
-
-  it('takes letters with Caps Lock on: Shift decides, not the case', () => {
-    expect(resolveEditorKey({ key: 'R' })).toBe('crop');
-    expect(resolveEditorKey({ key: 'A' })).toBe('auto');
-    expect(resolveEditorKey({ key: 'r', shiftKey: true })).toBe('reset');
-  });
-
-  it('leaves a text field its keys: typing, its own undo, moving by word, Escape', () => {
-    for (const key of ['a', 'r', 'b', 'ArrowLeft', '?', 'Escape']) expect(resolveEditorKey({ key, inText: true })).toBeNull();
-    expect(resolveEditorKey({ key: 'ArrowLeft', ctrlKey: true, inText: true })).toBeNull();
-    expect(resolveEditorKey({ key: 'ArrowRight', metaKey: true, inText: true })).toBeNull();
-    expect(resolveEditorKey({ key: 'z', ctrlKey: true, inText: true })).toBeNull();
-    expect(resolveEditorKey({ key: 'v', ctrlKey: true, shiftKey: true, inText: true })).toBeNull();
-    // Saving works from anywhere.
-    expect(resolveEditorKey({ key: 's', ctrlKey: true, inText: true })).toBe('save');
-  });
-
-  it('does not take other modified keys', () => {
-    expect(resolveEditorKey({ key: 'c', ctrlKey: true })).toBeNull();
-    expect(resolveEditorKey({ key: 'r', altKey: true })).toBeNull();
-    expect(resolveEditorKey({ key: 'ArrowLeft', ctrlKey: true })).toBe('previous');
   });
 });
