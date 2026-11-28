@@ -10,7 +10,7 @@ import { photoEditorService } from '../../services/photoEditor.service';
 import { type EditParams, DEFAULT_PARAMS, isIdentity } from './editMath';
 import { type EditorAction, editorReducer, initialEditorState } from './editorState';
 import { notify } from './notify';
-import { EditRenderer } from './renderer';
+import { type BaseSource, EditRenderer } from './renderer';
 
 export type LoadState = 'loading' | 'ready' | 'error';
 
@@ -45,37 +45,67 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   const [saving, setSaving] = useState(false);
   const [backend, setBackend] = useState<string>('');
   const [raw, setRaw] = useState(false);
-  // Pixels of the original per pixel of the base the preview is drawn from:
-  // the preview is not enlarged beyond the photo's own pixels.
+  // While a RAW's develop preview is fetched: that takes a few seconds.
+  const [developing, setDeveloping] = useState(false);
+  // A RAW shown through its 8-bit base, the camera's own JPEG: this browser has no WebGL 2.
+  const [rawFallback, setRawFallback] = useState(false);
+  // Pixels of the original per pixel of the base the preview is drawn from.
   const [sourceScale, setSourceScale] = useState(Infinity);
+  // Counts the renderers mounted: the stage draws again when one replaces another.
+  const [epoch, setEpoch] = useState(0);
+  const [attempt, setAttempt] = useState(0);
 
   // Holds the renderer's canvas: the renderer picks it (a fallback needs a
   // fresh one), so React does not own it.
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<EditRenderer | null>(null);
+  // What the renderer was built from, kept to build it again.
+  const sourceRef = useRef<BaseSource | null>(null);
+
+  /** Builds the renderer for `source` and puts its canvas on the stage. Throws when nothing can draw it. */
+  const mount = useCallback((source: BaseSource): EditRenderer => {
+    const renderer = new EditRenderer(source);
+    rendererRef.current?.dispose();
+    renderer.canvas.className = 'block h-full w-full';
+    canvasHostRef.current?.replaceChildren(renderer.canvas);
+    rendererRef.current = renderer;
+    sourceRef.current = source;
+    // The browser took the GPU context away (a driver reset, too many
+    // contexts): the preview is built again from the same base.
+    renderer.onContextLost = () => {
+      try {
+        mount(source);
+      } catch {
+        setLoadState('error');
+      }
+    };
+    setBackend(renderer.backend);
+    setEpoch((n) => n + 1);
+    return renderer;
+  }, []);
 
   // ---- loading a photo: its edit and the unedited base image.
   useEffect(() => {
     if (!photo) return undefined;
     const abort = new AbortController();
+    const gone = () => abort.signal.aborted || !canvasHostRef.current;
     setLoadState('loading');
     setLoadedFor(null);
+    setDeveloping(false);
     (async () => {
       try {
         const state = await photoEditorService.get(eventId, photo.id);
         // An answer for a photo no longer shown changes nothing.
-        if (abort.signal.aborted || !canvasHostRef.current) return;
+        if (gone()) return;
         let renderer: EditRenderer | null = null;
-        rendererRef.current?.dispose();
-        rendererRef.current = null;
-        canvasHostRef.current.replaceChildren();
         // A RAW the server develops: its 16-bit linear develop, on WebGL2.
         // Without WebGL2 it falls back to the 8-bit base (the camera's preview).
         if (state.raw) {
+          setDeveloping(true);
           const develop = await photoEditorService.developPreview(eventId, photo.id, state.source_version, abort.signal);
-          if (abort.signal.aborted || !canvasHostRef.current) return;
+          if (gone()) return;
           try {
-            renderer = new EditRenderer(develop);
+            renderer = mount(develop);
           } catch {
             renderer = null;
           }
@@ -83,16 +113,13 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
         if (!renderer) {
           const blob = await photoEditorService.baseImage(eventId, photo.id, state.source_version, abort.signal);
           const bitmap = await createImageBitmap(blob);
-          if (abort.signal.aborted || !canvasHostRef.current) return;
+          if (gone()) return;
           // Throws when this browser has no way to draw it: a load error.
-          renderer = new EditRenderer(bitmap);
+          renderer = mount(bitmap);
         }
-        renderer.canvas.className = 'block w-full h-full';
-        canvasHostRef.current.replaceChildren(renderer.canvas);
-        rendererRef.current = renderer;
         setRaw(state.raw);
+        setRawFallback(state.raw && !renderer.linear);
         setSourceScale(state.width && state.height ? Math.max(state.width, state.height) / Math.max(renderer.width, renderer.height) : Infinity);
-        setBackend(renderer.backend);
         const start = toParams(state.params);
         dispatch({ type: 'load', params: start });
         setSaved(start);
@@ -105,9 +132,11 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     return () => abort.abort();
   // The photo's id decides; a refetched row of the same photo is no reload.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eventId, photo?.id]);
+  }, [eventId, photo?.id, attempt]);
 
   useEffect(() => () => rendererRef.current?.dispose(), []);
+  /** Loads the photo again, after a load error. */
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   const ready = loadState === 'ready' && loadedFor === photo?.id;
   const readyRef = useRef(ready);
@@ -193,10 +222,23 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     setSaved(next);
   }, [eventId]);
 
+  /**
+   * Develops a RAW with the edit as it is: until then guests see the
+   * camera's own preview, whatever the editor shows.
+   */
+  const develop = useCallback(() => {
+    const next = { ...shown.current.params, develop: true };
+    shown.current.params = next;
+    dispatch({ type: 'replace', params: next });
+    return save();
+  }, [save]);
+
   return {
-    params, saved, dirty: !sameParams(params, saved), ready, loadState, raw, backend, sourceScale, saving,
+    params, saved, dirty: !sameParams(params, saved), ready, loadState, developing, raw, rawFallback, backend, sourceScale, saving, epoch,
+    // A RAW nobody developed yet: the editor shows the develop, guests the camera's preview.
+    undeveloped: ready && raw && isIdentity(saved),
     canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
-    canvasHostRef, rendererRef, edit, save, settle, landed, hasUnsaved, takeServerState,
+    canvasHostRef, rendererRef, edit, save, settle, landed, hasUnsaved, takeServerState, retry, develop,
   };
 }
 

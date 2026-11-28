@@ -13131,7 +13131,6 @@
     "detailNoPreview": "This browser shows clarity and sharpening only in the saved photo.",
     "actions": {
       "auto": "Auto",
-      "beforeAfter": "Before / after",
       "close": "Close",
       "copy": "Copy settings",
       "copyTo": "Copy to photos…",
@@ -13216,7 +13215,7 @@
     },
     "shortcuts": {
       "previous": "Previous / next photo",
-      "beforeAfter": "Before / after",
+      "beforeAfter": "Before only",
       "crop": "Crop",
       "rotateLeft": "Rotate left / right",
       "auto": "Auto tone",
@@ -13228,7 +13227,12 @@
       "undo": "Undo",
       "redo": "Redo",
       "swapAspect": "Swap crop orientation",
-      "escape": "Leave crop mode, close"
+      "escape": "Leave crop mode, close",
+      "compareSide": "Before and after, left / right",
+      "compareStack": "Before and after, top / bottom",
+      "compareSplit": "Split view",
+      "zoomToggle": "Fit / 100%",
+      "zoomIn": "Zoom in / out / fit"
     },
     "sliders": {
       "exposure": "Exposure",
@@ -13280,7 +13284,33 @@
       "queued_one": "{{count}} RAW photo is being developed",
       "queued_other": "{{count}} RAW photos are being developed",
       "auto": "Develop new RAW uploads automatically",
-      "autoNote": "Uses server CPU for every RAW upload. Until a RAW is developed, guests see the camera’s own preview."
-    }
+      "autoNote": "Uses server CPU for every RAW upload. Until a RAW is developed, guests see the camera’s own preview.",
+      "noWebgl2": "This browser cannot preview the RAW develop: the preview shows the camera’s own JPEG. The saved photo is developed from the RAW.",
+      "undeveloped": "Guests see the camera’s own preview of this RAW until it is developed; the editor shows the develop.",
+      "developThis": "Develop this photo"
+    },
+    "compare": {
+      "label": "Before and after",
+      "before": "Before",
+      "after": "After",
+      "divider": "Before / after divider",
+      "modes": {
+        "after": "After only",
+        "before": "Before only",
+        "sideLr": "Side by side left / right",
+        "splitLr": "Split left / right",
+        "sideTb": "Side by side top / bottom",
+        "splitTb": "Split top / bottom"
+      }
+    },
+    "zoom": {
+      "fit": "Fit ({{percent}}%)",
+      "in": "Zoom in",
+      "out": "Zoom out",
+      "toggle": "Fit / 100%",
+      "previewOnly": "Preview, not full resolution"
+    },
+    "loadingRaw": "Developing the RAW preview. This takes a few seconds…",
+    "retryLoad": "Try again"
   }
 }

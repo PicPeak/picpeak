@@ -188,8 +188,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 // ----------------------------------------------------------------- keyboard
 
 export type EditorCommand =
-  | 'previous' | 'next' | 'beforeAfter' | 'crop' | 'rotateLeft' | 'rotateRight' | 'swapAspect' | 'auto' | 'reset'
-  | 'undo' | 'redo' | 'copy' | 'paste' | 'save' | 'escape' | 'shortcuts';
+  | 'previous' | 'next' | 'beforeAfter' | 'compareSide' | 'compareStack' | 'compareSplit' | 'crop' | 'rotateLeft' | 'rotateRight'
+  | 'swapAspect' | 'auto' | 'reset' | 'undo' | 'redo' | 'copy' | 'paste' | 'save' | 'zoomToggle' | 'zoomIn' | 'zoomOut' | 'zoomFit'
+  | 'escape' | 'shortcuts';
 
 interface KeyInput {
   key: string;
@@ -213,8 +214,9 @@ const LAYOUT_CODES: Record<string, EditorCommand> = { Backslash: 'beforeAfter', 
 const RANGE_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'];
 const PLAIN_KEYS: Record<string, EditorCommand> = {
   arrowleft: 'previous', arrowright: 'next', b: 'beforeAfter', r: 'crop', ',': 'rotateLeft', '.': 'rotateRight', x: 'swapAspect',
-  a: 'auto', '?': 'shortcuts',
+  a: 'auto', '?': 'shortcuts', z: 'zoomToggle',
 };
+const ZOOM_KEYS: Record<string, EditorCommand> = { '+': 'zoomIn', '=': 'zoomIn', '-': 'zoomOut', 0: 'zoomFit' };
 
 /**
  * The editor's keyboard map, after Lightroom where it can be. Letters are
@@ -231,15 +233,19 @@ export function resolveEditorKey(input: KeyInput): EditorCommand | null {
     if (lower === 's' && !input.shiftKey) return 'save';
     // The rest would take a text field's own editing keys.
     if (input.inText) return null;
+    if (ZOOM_KEYS[key]) return ZOOM_KEYS[key];
     if (input.shiftKey) return ({ c: 'copy', v: 'paste', z: 'redo' } as Record<string, EditorCommand>)[lower] ?? null;
     return ({ z: 'undo', y: 'redo', arrowleft: 'previous', arrowright: 'next' } as Record<string, EditorCommand>)[lower] ?? null;
   }
   if (input.inText || input.metaKey) return null;
   if (LAYOUT_KEYS[key]) return LAYOUT_KEYS[key];
+  // Alt+Y (Option+Y types a yen sign on a Mac).
+  if (input.altKey && !input.ctrlKey && (lower === 'y' || key === '¥')) return 'compareStack';
   if (input.altKey || input.ctrlKey) return null;
   if (key === 'Escape') return 'escape';
   if (input.inRange && RANGE_KEYS.includes(key)) return null;
   if (lower === 'r' && input.shiftKey) return 'reset';
+  if (lower === 'y') return input.shiftKey ? 'compareSplit' : 'compareSide';
   return PLAIN_KEYS[lower] ?? (input.code ? LAYOUT_CODES[input.code] : undefined) ?? null;
 }
 
@@ -253,6 +259,11 @@ export type KeyToken = string | { code: string; label: string };
 export const SHORTCUTS: Array<{ command: EditorCommand; keys: KeyToken[][] }> = [
   { command: 'previous', keys: [['←'], ['→']] },
   { command: 'beforeAfter', keys: [['B'], [{ code: 'Backslash', label: '\\' }]] },
+  { command: 'compareSide', keys: [['Y']] },
+  { command: 'compareStack', keys: [['Alt', 'Y']] },
+  { command: 'compareSplit', keys: [['Shift', 'Y']] },
+  { command: 'zoomToggle', keys: [['Z']] },
+  { command: 'zoomIn', keys: [['Ctrl/⌘', '+'], ['Ctrl/⌘', '−'], ['Ctrl/⌘', '0']] },
   { command: 'crop', keys: [['R']] },
   { command: 'swapAspect', keys: [['X']] },
   { command: 'rotateLeft', keys: [[','], ['.'], [{ code: 'BracketLeft', label: '[' }], [{ code: 'BracketRight', label: ']' }]] },

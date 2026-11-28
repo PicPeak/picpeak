@@ -13096,7 +13096,6 @@
     "detailNoPreview": "Dieser Browser zeigt Klarheit und Schärfe erst im gespeicherten Foto.",
     "actions": {
       "auto": "Automatisch",
-      "beforeAfter": "Vorher / nachher",
       "close": "Schließen",
       "copy": "Einstellungen kopieren",
       "copyTo": "Auf Fotos übertragen …",
@@ -13181,7 +13180,7 @@
     },
     "shortcuts": {
       "previous": "Vorheriges / nächstes Foto",
-      "beforeAfter": "Vorher / nachher",
+      "beforeAfter": "Nur vorher",
       "crop": "Zuschneiden",
       "rotateLeft": "Nach links / rechts drehen",
       "auto": "Automatische Tonwerte",
@@ -13193,7 +13192,12 @@
       "undo": "Rückgängig",
       "redo": "Wiederholen",
       "swapAspect": "Zuschnitt hoch/quer tauschen",
-      "escape": "Zuschnitt verlassen, schließen"
+      "escape": "Zuschnitt verlassen, schließen",
+      "compareSide": "Vorher und nachher, links / rechts",
+      "compareStack": "Vorher und nachher, oben / unten",
+      "compareSplit": "Geteilte Ansicht",
+      "zoomToggle": "Einpassen / 100 %",
+      "zoomIn": "Vergrößern / verkleinern / einpassen"
     },
     "sliders": {
       "exposure": "Belichtung",
@@ -13245,7 +13249,33 @@
       "queued_one": "{{count}} RAW-Foto wird entwickelt",
       "queued_other": "{{count}} RAW-Fotos werden entwickelt",
       "auto": "Neue RAW-Uploads automatisch entwickeln",
-      "autoNote": "Kostet Rechenzeit auf dem Server für jeden RAW-Upload. Bis ein RAW entwickelt ist, sehen Gäste die Vorschau der Kamera."
-    }
+      "autoNote": "Kostet Rechenzeit auf dem Server für jeden RAW-Upload. Bis ein RAW entwickelt ist, sehen Gäste die Vorschau der Kamera.",
+      "noWebgl2": "Dieser Browser kann die RAW-Entwicklung nicht als Vorschau zeigen: Du siehst das JPEG der Kamera. Das gespeicherte Foto wird aus dem RAW entwickelt.",
+      "undeveloped": "Gäste sehen die Vorschau der Kamera, bis dieses RAW entwickelt ist; der Editor zeigt die Entwicklung.",
+      "developThis": "Dieses Foto entwickeln"
+    },
+    "compare": {
+      "label": "Vorher und nachher",
+      "before": "Vorher",
+      "after": "Nachher",
+      "divider": "Trennlinie vorher / nachher",
+      "modes": {
+        "after": "Nur nachher",
+        "before": "Nur vorher",
+        "sideLr": "Nebeneinander links / rechts",
+        "splitLr": "Geteilt links / rechts",
+        "sideTb": "Übereinander oben / unten",
+        "splitTb": "Geteilt oben / unten"
+      }
+    },
+    "zoom": {
+      "fit": "Einpassen ({{percent}} %)",
+      "in": "Vergrößern",
+      "out": "Verkleinern",
+      "toggle": "Einpassen / 100 %",
+      "previewOnly": "Vorschau, nicht die volle Auflösung"
+    },
+    "loadingRaw": "Die RAW-Vorschau wird entwickelt. Das dauert ein paar Sekunden …",
+    "retryLoad": "Erneut versuchen"
   }
 }

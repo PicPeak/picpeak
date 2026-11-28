@@ -13,8 +13,11 @@ const mocks = vi.hoisted(() => ({
     listPresets: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), createPreset: vi.fn(), deletePreset: vi.fn(), developRaw: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-  // What the mocked renderer reports it drew: tests set the size.
-  rendererView: { width: 600, height: 400 },
+  // The mocked renderer: tests set the size of the picture it draws and what
+  // the browser can do; it records its instances and the frames it was given.
+  rendererView: {
+    width: 600, height: 400, base: { width: 600, height: 400 }, backend: 'webgl2', webgl2: true, instances: [] as any[], frames: [] as any[],
+  },
 }));
 
 export const { service, toast, rendererView } = mocks;
@@ -39,21 +42,35 @@ vi.mock('../../../components/common', async (importOriginal) => ({
 vi.mock('../../../components/admin/AdminAuthenticatedImage', () => ({ AdminAuthenticatedImage: () => null }));
 vi.mock('../renderer', () => ({
   EditRenderer: class {
-    backend = 'webgl2';
-    width = 600;
-    height = 400;
-    linear = false;
+    backend = mocks.rendererView.backend;
+    width = mocks.rendererView.base.width;
+    height = mocks.rendererView.base.height;
+    linear: boolean;
     canvas = document.createElement('canvas');
-    render() {
+    onContextLost: (() => void) | null = null;
+    constructor(source: any) {
+      this.linear = 'data' in source;
+      if (this.linear && !mocks.rendererView.webgl2) throw new Error('A RAW develop needs WebGL 2');
+      mocks.rendererView.instances.push(this);
+    }
+    outputSize() {
       const { width, height } = mocks.rendererView;
       return { width, height, crop: { left: 0, top: 0, width, height } };
     }
+    draw(frame: unknown) { mocks.rendererView.frames.push(frame); }
+    readOutput() { return { width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]) }; }
     toneStats() { return { p005: -8, p10: -6, p50: -3, p99: -0.5, p995: -0.2, clipped: 0 }; }
+    maxTextureSize() { return 8192; }
     dispose() {}
   },
 }));
 
 import PhotoEditor from '../PhotoEditor';
+
+/** The size the stage's box reports (CSS pixels). */
+export const stageSize = { width: 968, height: 668 };
+/** The frame the renderer was last asked to draw. */
+export const lastFrame = () => rendererView.frames[rendererView.frames.length - 1];
 
 export const photos = [1, 2].map((id) => ({ id, filename: `p${id}.cr3`, media_type: 'image', mime_type: 'image/x-canon-cr3' })) as any;
 export const state = (id: number, params: unknown = null) => ({
@@ -63,17 +80,22 @@ export const state = (id: number, params: unknown = null) => ({
 /** Call in beforeEach: clears the mocks and answers the editor's first requests. */
 export function resetEditorMocks() {
   vi.clearAllMocks();
-  rendererView.width = 600;
-  rendererView.height = 400;
+  Object.assign(rendererView, { width: 600, height: 400, base: { width: 600, height: 400 }, backend: 'webgl2', webgl2: true, instances: [], frames: [] });
+  stageSize.width = 968;
+  stageSize.height = 668;
   (globalThis as any).createImageBitmap = vi.fn().mockResolvedValue({ width: 600, height: 400 });
   (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+  // jsdom lays nothing out: the stage's box reports this size, drawn at once.
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get(this: HTMLElement) { return this.hasAttribute('data-stage-box') ? stageSize.width : 0; } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get(this: HTMLElement) { return this.hasAttribute('data-stage-box') ? stageSize.height : 0; } });
+  (globalThis as any).requestAnimationFrame = (run: FrameRequestCallback) => { run(0); return 1; };
   service.get.mockImplementation(async (_e: number, id: number) => state(id));
   service.developPreview.mockResolvedValue({ width: 600, height: 400, data: new Uint16Array(600 * 400 * 3), exposureBias: 0 });
   service.listPresets.mockResolvedValue([]);
   service.settings.mockResolvedValue({ auto_develop_raw: false });
 }
 
-export const editorReady = () => waitFor(() => expect(screen.getByLabelText('Edited preview')).toHaveAttribute('data-backend', 'webgl2'));
+export const editorReady = () => waitFor(() => expect(screen.getByLabelText('Edited preview').getAttribute('data-backend')).toBeTruthy());
 
 export async function openEditor(props: Partial<React.ComponentProps<typeof PhotoEditor>> = {}) {
   const view = render(<PhotoEditor eventId={1} photos={photos} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} {...props} />);

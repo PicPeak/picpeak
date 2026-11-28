@@ -23,10 +23,14 @@ import { G0, LUMA, MIN_LEVEL, TUNING as T } from './editMath';
 /** A number as a GLSL float literal. */
 const f = (value: number) => (Number.isInteger(value) ? value.toFixed(1) : String(value));
 
+/** What a clipped highlight and a clipped shadow are painted with when the clipping is shown (sRGB). */
+export const CLIP_HIGHLIGHT = [1, 0.1, 0.1] as const;
+export const CLIP_SHADOW = [0.1, 0.3, 1] as const;
+
 /** The uniforms the fragment shader declares; the renderer looks up exactly these. */
 export const UNIFORMS = [
   'u_image', 'u_detail', 'u_srcSize', 'u_outSize', 'u_mapX', 'u_mapY', 'u_linear', 'u_baseline', 'u_hasDetail',
-  'u_matrix', 'u_local', 'u_tone', 'u_ends', 'u_white', 'u_shoulder', 'u_sigmoid', 'u_background',
+  'u_matrix', 'u_local', 'u_tone', 'u_ends', 'u_white', 'u_shoulder', 'u_sigmoid', 'u_clip', 'u_background',
 ] as const;
 
 export const VERTEX_SHADER = `
@@ -42,8 +46,10 @@ precision highp float;
 uniform sampler2D u_image;
 uniform sampler2D u_detail;
 uniform vec2 u_srcSize;
+// The size of what is drawn on (the canvas, or an offscreen target).
 uniform vec2 u_outSize;
-// Output pixel -> source pixel: x = dot(u_mapX, (px, py, 1)), y likewise.
+// Its pixel (from the top left) -> source pixel: x = dot(u_mapX, (px, py, 1)), y likewise.
+// The renderer folds the pane's place and zoom into this map.
 uniform vec3 u_mapX;
 uniform vec3 u_mapY;
 uniform float u_linear;
@@ -62,6 +68,8 @@ uniform vec3 u_white;
 uniform vec2 u_shoulder;
 // sigmoid n, phi, e
 uniform vec3 u_sigmoid;
+// Clipping shown on the preview only: highlights, shadows (1 or 0)
+uniform vec2 u_clip;
 uniform vec3 u_background;
 
 const vec3 LUMA = vec3(${f(LUMA[0])}, ${f(LUMA[1])}, ${f(LUMA[2])});
@@ -200,6 +208,15 @@ void main() {
         rgb *= mapped / peak;
       }
     }
+  }
+  float most = max(rgb.r, max(rgb.g, rgb.b));
+  if (u_clip.x > 0.5 && most >= 1.0) {
+    gl_FragColor = vec4(${CLIP_HIGHLIGHT.map(f).join(', ')}, 1.0);
+    return;
+  }
+  if (u_clip.y > 0.5 && most <= 0.0) {
+    gl_FragColor = vec4(${CLIP_SHADOW.map(f).join(', ')}, 1.0);
+    return;
   }
   rgb = clamp(rgb, 0.0, 1.0);
   gl_FragColor = vec4(toSrgb(rgb.r), toSrgb(rgb.g), toSrgb(rgb.b), 1.0);

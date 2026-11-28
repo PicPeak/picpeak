@@ -81,15 +81,13 @@ const result = await page.evaluate(async () => {
     }
     return v;
   };
-  const compare = (renderer, params, mode, reference) => {
-    const view = renderer.render(params, mode);
-    const drawn = renderer.readPixels();
+  const measure = (drawn, width, height, reference) => {
     const diffs = [];
     let sum = 0;
-    for (let y = 0; y < view.height; y++) {
-      for (let x = 0; x < view.width; x++) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
         const expected = reference(x, y);
-        const o = ((view.height - 1 - y) * view.width + x) * 4;
+        const o = (y * width + x) * 4;
         for (let c = 0; c < 3; c++) {
           const d = Math.abs(drawn[o + c] - expected[c] * 255);
           sum += d;
@@ -98,9 +96,32 @@ const result = await page.evaluate(async () => {
       }
     }
     diffs.sort((a, b) => a - b);
-    return {
-      size: `${view.width}x${view.height}`, mean: sum / diffs.length, p999: diffs[Math.floor(diffs.length * 0.999)], max: diffs[diffs.length - 1],
-    };
+    return { size: `${width}x${height}`, mean: sum / diffs.length, p999: diffs[Math.floor(diffs.length * 0.999)], max: diffs[diffs.length - 1] };
+  };
+  // The edited picture, drawn off the screen at its full size.
+  const compare = (renderer, params, reference) => {
+    const output = renderer.readOutput(params, Infinity);
+    return measure(output.data, output.width, output.height, reference);
+  };
+  // What the canvas shows for a split frame: "before" left of the divider, "after" right of it.
+  const compareSplit = (renderer, params, before, after) => {
+    const size = renderer.outputSize(params, 'edit');
+    const image = { x: 0, y: 0, width: size.width, height: size.height };
+    const half = Math.floor(size.width / 2);
+    renderer.draw({
+      width: size.width, height: size.height, density: 1, params, mode: 'edit', clipping: { highlights: false, shadows: false },
+      panes: [
+        { before: true, image, clip: { ...image, width: half } },
+        { before: false, image, clip: { ...image, x: half, width: size.width - half } },
+      ],
+    });
+    // Read in the same task as the draw, before the browser presents the buffer.
+    const copy = document.createElement('canvas');
+    copy.width = size.width; copy.height = size.height;
+    const context = copy.getContext('2d');
+    context.drawImage(renderer.canvas, 0, 0);
+    const drawn = context.getImageData(0, 0, size.width, size.height).data;
+    return measure(drawn, size.width, size.height, (x, y) => (x < half ? before(x, y) : after(x, y)));
   };
 
   // An 8-bit test card: colour gradients, a grey ramp, hard edges.
@@ -147,10 +168,11 @@ const result = await page.evaluate(async () => {
     };
   };
   for (const [name, params] of Object.entries(jpegCases)) {
-    out.cases[`jpeg ${name}`] = compare(jpeg, params, 'edit', jpegReference(params, params));
+    out.cases[`jpeg ${name}`] = compare(jpeg, params, jpegReference(params, params));
   }
-  // "Before": the working crop and turn, light and colour at their defaults.
-  out.cases['jpeg before'] = compare(jpeg, jpegCases.geometry, 'before', jpegReference(jpegCases.geometry, m.mergeParts(jpegCases.geometry, P, ['tone'])));
+  // A split: "before" is the working crop and turn with light and colour at their defaults.
+  const cropped = { ...jpegCases.tone, straighten: 4, crop: { x: 0.1, y: 0.05, w: 0.8, h: 0.7 } };
+  out.cases['jpeg split'] = compareSplit(jpeg, cropped, jpegReference(cropped, m.mergeParts(cropped, P, ['tone'])), jpegReference(cropped, cropped));
 
   // A 16-bit linear base, as a RAW develop preview.
   const RW = 900; const RH = 600;
@@ -179,25 +201,34 @@ const result = await page.evaluate(async () => {
       return m.referencePixel(bilinear(light, RW, RH, 3, x + 0.5, y + 0.5, 1), toned, { dc: d[0] - d[1], ds: d[0] - d[2], linear: true, exposureBias, prep });
     };
   };
-  for (const [name, params] of Object.entries(rawCases)) out.cases[`raw ${name}`] = compare(raw, params, 'edit', rawReference(params));
-  out.cases['raw before'] = compare(raw, rawCases.edit, 'before', rawReference(m.mergeParts(rawCases.edit, P, ['tone'])));
+  for (const [name, params] of Object.entries(rawCases)) out.cases[`raw ${name}`] = compare(raw, params, rawReference(params));
+  out.cases['raw split'] = compareSplit(raw, rawCases.edit, rawReference(m.mergeParts(rawCases.edit, P, ['tone'])), rawReference(rawCases.edit));
 
-  // Frame time: one draw per slider move, synchronised by a one-pixel read.
+  // Frame time: one draw per slider move onto a 2560 x 1440 stage, for the
+  // base sizes the editor loads, synchronised by a one-pixel read.
   out.frames = {};
-  for (const [label, width, height] of [['1920x1280', 1920, 1280], ['4096x2731', 4096, 2731]]) {
+  const stage = { width: 2560, height: 1440 };
+  for (const [label, width, height] of [['2048 base', 2048, 1365], ['4096 base', 4096, 2731]]) {
     if (width > out.maxTexture) { out.frames[label] = 'beyond MAX_TEXTURE_SIZE'; continue; }
+    const started = performance.now();
     const big = new EditRenderer(await createImageBitmap(card, { resizeWidth: width, resizeHeight: height }));
+    const setUp = performance.now() - started;
     const gl = big.canvas.getContext('webgl2') || big.canvas.getContext('webgl');
     const one = new Uint8Array(4);
+    const scale = Math.min(stage.width / width, stage.height / height);
+    const image = { x: (stage.width - width * scale) / 2, y: (stage.height - height * scale) / 2, width: width * scale, height: height * scale };
     const frame = (i) => {
-      big.render({ ...P, exposure: (i % 40) / 20 - 1, contrast: 20, shadows: 30, clarity: 25, vibrance: 20 }, 'edit');
+      big.draw({
+        ...stage, density: 1, mode: 'edit', clipping: { highlights: false, shadows: false }, panes: [{ before: false, image, clip: image }],
+        params: { ...P, exposure: (i % 40) / 20 - 1, contrast: 20, shadows: 30, clarity: 25, vibrance: 20 },
+      });
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
     };
     for (let i = 0; i < 10; i++) frame(i);
     const times = [];
     for (let i = 0; i < 60; i++) { const t0 = performance.now(); frame(i); times.push(performance.now() - t0); }
     times.sort((a, b) => a - b);
-    out.frames[label] = { median: times[30], p90: times[54], max: times[59] };
+    out.frames[label] = { median: times[30], p90: times[54], max: times[59], setUp };
     big.dispose();
   }
   return out;
@@ -212,7 +243,7 @@ for (const [name, r] of Object.entries(result.cases)) {
   console.log(`${bad ? 'FAIL' : 'ok  '} ${name.padEnd(14)} ${r.size.padEnd(9)} mean ${r.mean.toFixed(3)}  p99.9 ${r.p999.toFixed(2)}  max ${r.max.toFixed(2)}`);
 }
 for (const [label, t] of Object.entries(result.frames)) {
-  console.log(typeof t === 'string' ? `frame ${label}: ${t}` : `frame ${label}: median ${t.median.toFixed(1)} ms, p90 ${t.p90.toFixed(1)}, max ${t.max.toFixed(1)}`);
+  console.log(typeof t === 'string' ? `frame, ${label}: ${t}` : `frame, ${label}: median ${t.median.toFixed(1)} ms, p90 ${t.p90.toFixed(1)}, max ${t.max.toFixed(1)}; set-up ${t.setUp.toFixed(0)} ms`);
 }
 if (result.backend !== 'webgl2') { console.error('The shader did not compile for WebGL 2.'); failed = true; }
 process.exit(failed ? 1 : 0);

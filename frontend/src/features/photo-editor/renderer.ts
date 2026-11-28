@@ -1,51 +1,68 @@
 /**
  * Draws the live preview of an edit (issue 2619) onto a canvas: WebGL2,
  * else WebGL1 (the same GLSL, without the detail texture), else a Canvas 2D
- * pass on the CPU over a smaller copy. The base is the unedited photo at
- * about 2000 px: an 8-bit JPEG, or for a camera RAW the server's 16-bit
+ * pass on the CPU at a lower resolution. The base is the unedited photo at
+ * 2048 px or more: an 8-bit JPEG, or for a camera RAW the server's 16-bit
  * linear develop (WebGL2 only). Nothing goes to the server while a slider
  * moves.
+ *
+ * The canvas covers the editor's stage. A frame is one or two panes (before
+ * and after, viewLayout.ts), each drawn with its own scissor into the one
+ * canvas, so a comparison needs no second context.
  */
 import {
-  type EditParams, type OutputSize, type PixelRect, type Prepared, type ToneStats, DEFAULT_PARAMS, LUMA, clamp01,
-  detailTexture, effectiveCrop, frameSize, inverseAffine, linearPixels, linearToSrgb, mergeParts, outputPixel, outputSize, prepare,
+  type EditParams, type OutputSize, type Prepared, type ToneStats, DEFAULT_PARAMS, LUMA, clamp01,
+  detailTexture, frameSize, inverseAffine, linearPixels, linearToSrgb, mergeParts, outputPixel, outputSize, prepare,
   RAW_SIGMOID, scenePixel, toneStats,
 } from './editMath';
-import { FRAGMENT_SHADER, UNIFORMS, VERTEX_SHADER } from './shader';
+import { CLIP_HIGHLIGHT, CLIP_SHADOW, FRAGMENT_SHADER, UNIFORMS, VERTEX_SHADER } from './shader';
+import type { Rect } from './viewLayout';
 
 export type RenderBackend = 'webgl2' | 'webgl' | 'canvas';
-/** edit: the result; before: the same crop and turn with light and colour at their defaults; frame: the whole turned frame, for cropping. */
-export type ViewMode = 'edit' | 'before' | 'frame';
-export interface ViewSize { width: number; height: number; crop: PixelRect }
+/** edit: the result as cropped; frame: the whole turned frame, for cropping. */
+export type ViewMode = 'edit' | 'frame';
 
 /** A RAW's develop preview: 16-bit linear RGB and what the server measured. */
 export interface RawBase { width: number; height: number; data: Uint16Array; exposureBias: number }
+export type BaseSource = ImageBitmap | HTMLImageElement | HTMLCanvasElement | RawBase;
+
+/** One picture of a frame: "before" has light and colour at their defaults, in the working crop. */
+export interface PaneDraw { before: boolean; image: Rect; clip: Rect }
+
+/** What to draw: the stage's size in CSS pixels, the canvas pixels per CSS pixel, and the panes. */
+export interface Frame {
+  width: number;
+  height: number;
+  density: number;
+  params: EditParams;
+  mode: ViewMode;
+  panes: PaneDraw[];
+  /** Paint clipped highlights and shadows of the "after" panes (never part of the saved photo). */
+  clipping: { highlights: boolean; shadows: boolean };
+}
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
-type Source = ImageBitmap | HTMLImageElement | HTMLCanvasElement;
+type ImageSource = Exclude<BaseSource, RawBase>;
 
-// The canvas 2D fallback renders at most this many pixels a frame.
+// The canvas 2D fallback draws at most this many pixels a frame.
 const CPU_MAX_PIXELS = 640 * 480;
+// Auto tone measures at most this many pixels of the base.
+const STATS_SAMPLES = 250000;
 const BACKGROUND = [0.09, 0.09, 0.09];
 
-/** The view's size and the inverse map to draw it with, in base-image pixels. */
-export function viewGeometry(params: EditParams, width: number, height: number, mode: ViewMode, maxPixels = Infinity) {
+/** The output picture's size for a view, and the map from its pixels to the base image's. */
+export function viewGeometry(params: EditParams, width: number, height: number, mode: ViewMode) {
   if (mode === 'frame') {
     // The whole frame after turning and straightening; the crop is drawn over it.
     const frame = frameSize(params, width, height);
-    const scale = Math.min(1, Math.sqrt(maxPixels / (frame.width * frame.height)));
-    const out: OutputSize = {
-      width: Math.max(1, Math.round(frame.width * scale)),
-      height: Math.max(1, Math.round(frame.height * scale)),
-      crop: { left: 0, top: 0, width: frame.width, height: frame.height },
-    };
+    const out: OutputSize = { ...frame, crop: { left: 0, top: 0, width: frame.width, height: frame.height } };
     return { out, map: inverseAffine(params, width, height, out) };
   }
-  const out = outputSize(params, width, height, { maxPixels });
+  const out = outputSize(params, width, height);
   return { out, map: inverseAffine(params, width, height, out) };
 }
 
-function readRgba(source: Source, width: number, height: number): Uint8ClampedArray {
+function readRgba(source: ImageSource, width: number, height: number): Uint8ClampedArray {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -67,6 +84,8 @@ function toRgba(rgb: Float32Array, count: number): Float32Array {
   return out;
 }
 
+const untoned = (params: EditParams) => mergeParts(params, DEFAULT_PARAMS, ['tone']);
+
 export class EditRenderer {
   readonly backend: RenderBackend;
   readonly width: number;
@@ -80,6 +99,8 @@ export class EditRenderer {
    * one; a canvas the caller passed in could not be swapped.
    */
   readonly canvas: HTMLCanvasElement;
+  /** Called when the browser took the GPU context away: the owner builds a new renderer. */
+  onContextLost: (() => void) | null = null;
   /** The base as linear light, RGB: textures, statistics and the CPU path read it. */
   private readonly light: Float32Array;
   private gl: GL | null = null;
@@ -88,10 +109,11 @@ export class EditRenderer {
   private uniforms: Record<string, WebGLUniformLocation | null> = {};
   private hasDetail = false;
   private ctx2d: CanvasRenderingContext2D | null = null;
-  private prepared: { params: EditParams; prep: Prepared } | null = null;
-  private before: { of: EditParams; params: EditParams } | null = null;
+  private prepared = new WeakMap<EditParams, Prepared>();
+  private befores = new WeakMap<EditParams, EditParams>();
+  private target: { framebuffer: WebGLFramebuffer; texture: WebGLTexture; width: number; height: number } | null = null;
 
-  constructor(source: Source | RawBase, { allowGl = true } = {}) {
+  constructor(source: BaseSource) {
     const raw = 'data' in source ? source : null;
     this.linear = Boolean(raw);
     this.exposureBias = raw ? raw.exposureBias : 0;
@@ -100,14 +122,14 @@ export class EditRenderer {
       this.height = raw.height;
       this.light = linearPixels({ rgb16: raw.data }, raw.width * raw.height);
     } else {
-      const image = source as Source;
+      const image = source as ImageSource;
       this.width = 'naturalWidth' in image ? image.naturalWidth : image.width;
       this.height = 'naturalHeight' in image ? image.naturalHeight : image.height;
       this.light = linearPixels({ rgba: readRgba(image, this.width, this.height) }, this.width * this.height);
     }
-    const options = { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: true, alpha: false };
+    const options = { antialias: false, premultipliedAlpha: false, alpha: false };
     let canvas = document.createElement('canvas');
-    const gl2 = allowGl ? (canvas.getContext('webgl2', options) as WebGL2RenderingContext | null) : null;
+    const gl2 = canvas.getContext('webgl2', options) as WebGL2RenderingContext | null;
     if (gl2 && this.initGl(gl2, source, true)) this.backend = 'webgl2';
     else {
       if (raw) throw new Error('A RAW develop needs WebGL 2');
@@ -115,7 +137,7 @@ export class EditRenderer {
         this.release(gl2);
         canvas = document.createElement('canvas');
       }
-      const gl1 = allowGl ? (canvas.getContext('webgl', options) as WebGLRenderingContext | null) : null;
+      const gl1 = canvas.getContext('webgl', options) as WebGLRenderingContext | null;
       if (gl1 && this.initGl(gl1, source, false)) this.backend = 'webgl';
       else {
         if (gl1) {
@@ -128,12 +150,17 @@ export class EditRenderer {
       }
     }
     this.canvas = canvas;
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.gl = null;
+      this.onContextLost?.();
+    });
   }
 
   /** Levels of the base for Auto tone (linear luminance, after the RAW baseline). */
   toneStats(): ToneStats {
-    const baseline = this.linear ? prepare(DEFAULT_PARAMS, { linear: true, exposureBias: this.exposureBias }).baseline : 1;
-    const step = Math.max(1, Math.floor((this.width * this.height) / 250000));
+    const baseline = this.prep(DEFAULT_PARAMS).baseline;
+    const step = Math.max(1, Math.floor((this.width * this.height) / STATS_SAMPLES));
     const values: number[] = [];
     for (let i = 0; i < this.width * this.height; i += step) {
       values.push((LUMA[0] * this.light[i * 3] + LUMA[1] * this.light[i * 3 + 1] + LUMA[2] * this.light[i * 3 + 2]) * baseline);
@@ -141,7 +168,12 @@ export class EditRenderer {
     return toneStats(values, baseline);
   }
 
-  private initGl(gl: GL, source: Source | RawBase, floats: boolean): boolean {
+  /** The largest texture side this renderer's GPU takes (0 without one): a larger base is not loaded. */
+  maxTextureSize(): number {
+    return this.gl ? this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) : 0;
+  }
+
+  private initGl(gl: GL, source: BaseSource, floats: boolean): boolean {
     const compile = (type: number, text: string) => {
       const shader = gl.createShader(type);
       if (!shader) return null;
@@ -188,8 +220,7 @@ export class EditRenderer {
     const image = texture(0, () => {
       if ('data' in source) {
         // Linear light needs more than 8 bits: half floats keep the shadows.
-        gl2.texImage2D(gl.TEXTURE_2D, 0, gl2.RGBA16F, this.width, this.height, 0, gl.RGBA, gl.FLOAT,
-          toRgba(Float32Array.from(source.data, (v) => v / 65535), count));
+        gl2.texImage2D(gl.TEXTURE_2D, 0, gl2.RGBA16F, this.width, this.height, 0, gl.RGBA, gl.FLOAT, toRgba(this.light, count));
       } else {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
       }
@@ -223,38 +254,88 @@ export class EditRenderer {
     return Float32Array.from(this.light, (v) => v * baseline);
   }
 
-  /** The edit with light and colour at their defaults: what "before" shows, in the working crop. */
-  private untoned(params: EditParams): EditParams {
-    if (this.before?.of !== params) this.before = { of: params, params: mergeParts(params, DEFAULT_PARAMS, ['tone']) };
-    return this.before.params;
-  }
-
   private prep(params: EditParams): Prepared {
-    if (this.prepared?.params !== params) {
-      this.prepared = { params, prep: prepare(params, { linear: this.linear, exposureBias: this.exposureBias }) };
+    let prep = this.prepared.get(params);
+    if (!prep) {
+      prep = prepare(params, { linear: this.linear, exposureBias: this.exposureBias });
+      this.prepared.set(params, prep);
     }
-    return this.prepared.prep;
+    return prep;
   }
 
-  /** Draw the view; the canvas takes its size. One draw call on the GPU backends. */
-  render(params: EditParams, mode: ViewMode = 'edit'): ViewSize {
-    if (this.gl) return this.renderGl(this.gl, params, mode);
-    return this.renderCpu(params, mode);
+  /** The edit with light and colour at their defaults: what "before" shows, in the working crop. */
+  private before(params: EditParams): EditParams {
+    let before = this.befores.get(params);
+    if (!before) {
+      before = untoned(params);
+      this.befores.set(params, before);
+    }
+    return before;
   }
 
-  private resize(width: number, height: number) {
+  /** The size of the picture a view draws, in base pixels. */
+  outputSize(params: EditParams, mode: ViewMode): OutputSize {
+    return viewGeometry(params, this.width, this.height, mode).out;
+  }
+
+  /** Draw a frame; the canvas takes the stage's size. One draw call a pane on the GPU. */
+  draw(frame: Frame) {
+    const density = this.gl ? frame.density : Math.min(frame.density, Math.sqrt(CPU_MAX_PIXELS / Math.max(1, frame.width * frame.height)));
+    const width = Math.max(1, Math.round(frame.width * density));
+    const height = Math.max(1, Math.round(frame.height * density));
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
+    const { out, map } = viewGeometry(frame.params, this.width, this.height, frame.mode);
+    const panes = frame.panes.map((pane) => {
+      // Canvas pixel -> output pixel (the pane's place and zoom) -> base pixel.
+      const scale = pane.image.width / out.width;
+      const k = 1 / (scale * density);
+      return {
+        params: pane.before ? this.before(frame.params) : frame.params,
+        clipping: pane.before ? { highlights: false, shadows: false } : frame.clipping,
+        map: [
+          map[0] * k, map[1] * k, map[2] - (map[0] * pane.image.x + map[1] * pane.image.y) / scale,
+          map[3] * k, map[4] * k, map[5] - (map[3] * pane.image.x + map[4] * pane.image.y) / scale,
+        ],
+        // Whole canvas pixels of what is seen of the picture.
+        left: Math.max(0, Math.round(pane.clip.x * density)),
+        top: Math.max(0, Math.round(pane.clip.y * density)),
+        right: Math.min(width, Math.round((pane.clip.x + pane.clip.width) * density)),
+        bottom: Math.min(height, Math.round((pane.clip.y + pane.clip.height) * density)),
+      };
+    });
+    if (this.gl) {
+      const gl = this.gl;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, width, height);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.SCISSOR_TEST);
+      for (const pane of panes) {
+        if (pane.right <= pane.left || pane.bottom <= pane.top) continue;
+        gl.scissor(pane.left, height - pane.bottom, pane.right - pane.left, pane.bottom - pane.top);
+        this.drawGl(gl, pane.params, pane.map, width, height, pane.clipping);
+      }
+      return;
+    }
+    const ctx = this.ctx2d;
+    if (!ctx) return;
+    const image = ctx.createImageData(width, height);
+    const grey = Math.round(linearToSrgb(BACKGROUND[0]) * 255);
+    for (let i = 0; i < image.data.length; i += 4) {
+      image.data[i] = image.data[i + 1] = image.data[i + 2] = grey;
+      image.data[i + 3] = 255;
+    }
+    for (const pane of panes) this.drawCpu(image.data, width, pane.params, pane.map, pane, pane.clipping);
+    ctx.putImageData(image, 0, 0);
   }
 
-  private renderGl(gl: GL, params: EditParams, mode: ViewMode): ViewSize {
-    const { out, map } = viewGeometry(params, this.width, this.height, mode);
-    this.resize(out.width, out.height);
-    gl.viewport(0, 0, out.width, out.height);
+  private drawGl(gl: GL, params: EditParams, map: number[], width: number, height: number, clipping: Frame['clipping']) {
     const u = this.uniforms;
-    const p = this.prep(mode === 'before' ? this.untoned(params) : params);
+    const p = this.prep(params);
     const m = p.matrix;
-    gl.uniform2f(u.u_outSize, out.width, out.height);
+    gl.uniform2f(u.u_outSize, width, height);
     gl.uniform3f(u.u_mapX, map[0], map[1], map[2]);
     gl.uniform3f(u.u_mapY, map[3], map[4], map[5]);
     gl.uniform1f(u.u_baseline, p.baseline);
@@ -265,58 +346,96 @@ export class EditRenderer {
     gl.uniform4f(u.u_ends, p.vibrance, p.bw ? 1 : 0, p.whiteLevel, p.blackLevel);
     gl.uniform3f(u.u_white, p.whiteZone, p.lift, 1 / p.whiteLight);
     gl.uniform2f(u.u_shoulder, p.shoulder, p.shoulderColour);
+    gl.uniform2f(u.u_clip, clipping.highlights ? 1 : 0, clipping.shadows ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    return { width: out.width, height: out.height, crop: mode === 'frame' ? effectiveCrop(params, this.width, this.height) : out.crop };
   }
 
-  private renderCpu(params: EditParams, mode: ViewMode): ViewSize {
-    const { out, map } = viewGeometry(params, this.width, this.height, mode, CPU_MAX_PIXELS);
-    this.resize(out.width, out.height);
-    const ctx = this.ctx2d;
-    if (ctx) {
-      const image = ctx.createImageData(out.width, out.height);
-      const prep = this.prep(mode === 'before' ? this.untoned(params) : params);
-      const rgb = [0, 0, 0];
-      const data = image.data;
-      for (let y = 0; y < out.height; y++) {
-        for (let x = 0; x < out.width; x++) {
-          const sx = map[0] * (x + 0.5) + map[1] * (y + 0.5) + map[2];
-          const sy = map[3] * (x + 0.5) + map[4] * (y + 0.5) + map[5];
-          const o = (y * out.width + x) * 4;
-          data[o + 3] = 255;
-          if (sx < 0 || sy < 0 || sx >= this.width || sy >= this.height) {
-            data[o] = data[o + 1] = data[o + 2] = Math.round(BACKGROUND[0] * 255);
-            continue;
-          }
-          // Nearest sample, no detail: the fallback shows light and colour.
-          const s = ((sy | 0) * this.width + (sx | 0)) * 3;
-          outputPixel(prep, scenePixel(prep, this.light[s], this.light[s + 1], this.light[s + 2], 0, 0, rgb));
-          data[o] = linearToSrgb(clamp01(rgb[0])) * 255;
-          data[o + 1] = linearToSrgb(clamp01(rgb[1])) * 255;
-          data[o + 2] = linearToSrgb(clamp01(rgb[2])) * 255;
-        }
+  /** The CPU pass over a rectangle of `data` (RGBA rows of `stride` pixels): nearest sample, no detail. */
+  private drawCpu(
+    data: Uint8ClampedArray | Uint8Array, stride: number, params: EditParams, map: number[],
+    rect: { left: number; top: number; right: number; bottom: number }, clipping: Frame['clipping'],
+  ) {
+    const prep = this.prep(params);
+    const rgb = [0, 0, 0];
+    for (let y = rect.top; y < rect.bottom; y++) {
+      for (let x = rect.left; x < rect.right; x++) {
+        const sx = map[0] * (x + 0.5) + map[1] * (y + 0.5) + map[2];
+        const sy = map[3] * (x + 0.5) + map[4] * (y + 0.5) + map[5];
+        if (sx < 0 || sy < 0 || sx >= this.width || sy >= this.height) continue;
+        const s = ((sy | 0) * this.width + (sx | 0)) * 3;
+        outputPixel(prep, scenePixel(prep, this.light[s], this.light[s + 1], this.light[s + 2], 0, 0, rgb));
+        const most = Math.max(rgb[0], rgb[1], rgb[2]);
+        const paint = clipping.highlights && most >= 1 ? CLIP_HIGHLIGHT : clipping.shadows && most <= 0 ? CLIP_SHADOW : null;
+        const o = (y * stride + x) * 4;
+        data[o] = (paint ? paint[0] : linearToSrgb(clamp01(rgb[0]))) * 255;
+        data[o + 1] = (paint ? paint[1] : linearToSrgb(clamp01(rgb[1]))) * 255;
+        data[o + 2] = (paint ? paint[2] : linearToSrgb(clamp01(rgb[2]))) * 255;
+        data[o + 3] = 255;
       }
-      ctx.putImageData(image, 0, 0);
     }
-    const crop = mode === 'frame' ? effectiveCrop(params, this.width, this.height) : out.crop;
-    return { width: out.width, height: out.height, crop };
   }
 
-  /** Read the drawn pixels back: scripts/photo-editor-shader-check.mjs compares them with the CPU reference. */
-  readPixels(): Uint8Array {
+  /**
+   * The edited picture's pixels (RGBA, rows from the top), at most `longEdge`
+   * long: drawn into a target of its own, off the screen, so reading them
+   * costs the canvas nothing. The histogram and the shader check read these.
+   */
+  readOutput(params: EditParams, longEdge: number): { width: number; height: number; data: Uint8Array } {
+    const { out, map } = viewGeometry(params, this.width, this.height, 'edit');
+    const scale = Math.min(1, longEdge / Math.max(out.width, out.height));
+    const width = Math.max(1, Math.round(out.width * scale));
+    const height = Math.max(1, Math.round(out.height * scale));
+    const sx = out.width / width;
+    const sy = out.height / height;
+    const scaled = [map[0] * sx, map[1] * sy, map[2], map[3] * sx, map[4] * sy, map[5]];
+    const data = new Uint8Array(width * height * 4);
+    const none = { highlights: false, shadows: false };
     const gl = this.gl;
-    const out = new Uint8Array(this.canvas.width * this.canvas.height * 4);
-    if (gl) gl.readPixels(0, 0, this.canvas.width, this.canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
-    return out;
+    if (!gl) {
+      this.drawCpu(data, width, params, scaled, { left: 0, top: 0, right: width, bottom: height }, none);
+      return { width, height, data };
+    }
+    if (!this.target || this.target.width !== width || this.target.height !== height) {
+      if (this.target) {
+        gl.deleteFramebuffer(this.target.framebuffer);
+        gl.deleteTexture(this.target.texture);
+      }
+      const texture = gl.createTexture() as WebGLTexture;
+      const framebuffer = gl.createFramebuffer() as WebGLFramebuffer;
+      // Unit 2: units 0 and 1 hold the image and its detail.
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      this.target = { framebuffer, texture, width, height };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target.framebuffer);
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.SCISSOR_TEST);
+    this.drawGl(gl, params, scaled, width, height, none);
+    const upsideDown = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, upsideDown);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    for (let y = 0; y < height; y++) data.set(upsideDown.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4);
+    return { width, height, data };
   }
 
   dispose() {
+    this.onContextLost = null;
     if (this.gl) this.release(this.gl);
   }
 
   /** Free a context's resources: a failed set-up's too, browsers cap live contexts. */
   private release(gl: GL) {
     for (const texture of this.textures) gl.deleteTexture(texture);
+    if (this.target) {
+      gl.deleteFramebuffer(this.target.framebuffer);
+      gl.deleteTexture(this.target.texture);
+      this.target = null;
+    }
     if (this.program) gl.deleteProgram(this.program);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     this.textures = [];

@@ -8,28 +8,25 @@
  * stores the parameters; the server renders the full-size photo and its
  * previews in the background, which the footer follows.
  */
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  ChevronLeft, ChevronRight, Copy, ClipboardPaste, Keyboard, Layers, Redo2, Save, SplitSquareHorizontal, Undo2, X,
-} from 'lucide-react';
-import { Badge, Button } from '../../components/common';
+import { Button } from '../../components/common';
 import { pushDialogLayer } from '../../components/common/Modal';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
-import { type CropRect, type EditParams, effectiveCrop, frameSize } from './editMath';
+import { type EditParams, frameSize } from './editMath';
 import { resolveEditorKey, type EditorCommand } from './editorState';
-import { type ViewMode, type ViewSize } from './renderer';
-import { CropOverlay } from './CropOverlay';
 import { BatchCopyDialog } from './BatchCopyDialog';
 import { CloseDialog } from './CloseDialog';
 import { EditorPanel } from './EditorPanel';
+import { EditorStage, type StageHandle } from './EditorStage';
+import { EditorToolbar } from './EditorToolbar';
 import { BATCH_SIZE } from './limits';
 import { notify } from './notify';
 import { ShortcutsHelp } from './ShortcutsHelp';
-import { fitView } from './stageFit';
 import { toParams, usePhotoEditSession } from './usePhotoEditSession';
+import { type CompareMode, type Zoom, FIT } from './viewLayout';
 
 export interface PhotoEditorProps {
   eventId: number;
@@ -41,8 +38,6 @@ export interface PhotoEditorProps {
 }
 
 const CLIPBOARD_KEY = 'picpeak.photoEditor.clipboard';
-// A crop fits the straightened photo when it is drawn within this many base pixels of what was asked.
-const FIT_SLACK = 0.5;
 
 /** What kind of control has the focus, for the keys it keeps to itself. */
 function focusKind(target: EventTarget | null): { inText: boolean; inRange: boolean } {
@@ -89,57 +84,35 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   }, [editable, found, selected]);
 
   const session = usePhotoEditSession({ eventId, photo, onChanged });
-  const {
-    params, dirty, ready, loadState, raw, backend, sourceScale, saving, canUndo, canRedo, canvasHostRef, rendererRef, edit, save, settle,
-    landed, hasUnsaved,
-  } = session;
+  const { params, dirty, ready, raw, backend, saving, canUndo, canRedo, rendererRef, edit, save, settle, landed, hasUnsaved } = session;
   const [cropMode, setCropMode] = useState(false);
-  const [before, setBefore] = useState(false);
+  // How before and after are shown, the split's divider, and the zoom: kept while the editor is open.
+  const [compare, setCompare] = useState<CompareMode>('after');
+  const [split, setSplit] = useState(0.5);
+  const [zoom, setZoom] = useState<Zoom>(FIT);
   // The aspect chip last picked; shown only while the crop has its shape (activeAspect).
   const [aspectLock, setAspectLock] = useState('free');
   const [straightening, setStraightening] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [clipboard, setClipboard] = useState<EditParams | null>(readClipboard);
-  const [view, setView] = useState<ViewSize | null>(null);
-  const [display, setDisplay] = useState({ width: 0, height: 0 });
-
-  // The stage's box inside its padding: what the preview is fitted into.
-  const fitBoxRef = useRef<HTMLDivElement>(null);
-  const frameRef = useRef(0);
-  const latest = useRef({ params, mode: 'edit' as ViewMode });
-  // Another photo starts in the plain view.
+  const stageRef = useRef<StageHandle>(null);
+  // Another photo starts fitted, out of crop mode, with no chip chosen.
   useEffect(() => {
     setCropMode(false);
-    setBefore(false);
     setAspectLock('free');
+    setZoom(FIT);
   }, [photo?.id]);
-
-  // ---- drawing: at most one frame per animation frame, from the newest state.
-  const mode: ViewMode = before ? 'before' : cropMode ? 'frame' : 'edit';
-  latest.current = { params, mode };
-  const draw = useCallback(() => {
-    if (frameRef.current) return;
-    frameRef.current = requestAnimationFrame(() => {
-      frameRef.current = 0;
-      const renderer = rendererRef.current;
-      if (!renderer) return;
-      setView(renderer.render(latest.current.params, latest.current.mode));
-    });
-  }, [rendererRef]);
-  useEffect(() => { if (loadState === 'ready') draw(); }, [params, mode, loadState, draw]);
-  useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
-
-  // ---- the canvas is fitted into the stage by CSS size.
-  useLayoutEffect(() => {
-    const box = fitBoxRef.current;
-    if (!box || !view) return undefined;
-    const fit = () => setDisplay(fitView({ width: box.clientWidth, height: box.clientHeight }, view, Math.max(1, sourceScale)));
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [view, sourceScale]);
+  // Cropping is done on the result alone; a comparison leaves crop mode.
+  const enterCrop = useCallback((on: boolean) => {
+    setCropMode(on);
+    if (on) setCompare('after');
+  }, []);
+  const chooseCompare = useCallback((mode: CompareMode) => {
+    setCompare(mode);
+    if (mode !== 'after') setCropMode(false);
+  }, []);
+  const toggleCompare = (mode: CompareMode) => chooseCompare(compare === mode ? 'after' : mode);
 
   // ---- background progress of saved edits, read from the photo rows: the
   // event page polls them while an edit is being applied (onChanged starts
@@ -206,12 +179,11 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     if (renderer) edit({ type: 'auto', stats: renderer.toneStats(), linear: renderer.linear });
   }, [edit, rendererRef]);
 
-  const commit = useCallback(() => edit({ type: 'commit' }), [edit]);
   const base = rendererRef.current;
   // A chip crops to its shape and opens crop mode, where the crop is placed.
   const chooseAspect = (id: string) => {
     setAspectLock(id);
-    setCropMode(true);
+    enterCrop(true);
     const ratio = base ? aspectRatio(id, params, base) : null;
     if (ratio && base) edit({ type: 'aspect', ratio, width: base.width, height: base.height });
   };
@@ -226,8 +198,12 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   commands.current = {
     previous: () => { void go(-1); },
     next: () => { void go(1); },
-    beforeAfter: () => setBefore((b) => !b),
-    crop: () => setCropMode((c) => !c),
+    beforeAfter: () => toggleCompare('before'),
+    compareSide: () => toggleCompare('side-lr'),
+    compareStack: () => toggleCompare('side-tb'),
+    // The split of the comparison shown: left and right unless it is top and bottom.
+    compareSplit: () => chooseCompare(compare === 'side-tb' ? 'split-tb' : compare === 'split-tb' ? 'side-tb' : compare === 'split-lr' ? 'side-lr' : 'split-lr'),
+    crop: () => enterCrop(!cropMode),
     rotateLeft: () => edit({ type: 'rotate', direction: -1 }),
     rotateRight: () => edit({ type: 'rotate', direction: 1 }),
     swapAspect,
@@ -238,10 +214,14 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     copy: copySettings,
     paste: pasteSettings,
     save: () => { void save(); },
+    zoomToggle: () => stageRef.current?.zoomToggle(),
+    zoomIn: () => stageRef.current?.zoomStep(1),
+    zoomOut: () => stageRef.current?.zoomStep(-1),
+    zoomFit: () => setZoom(FIT),
     // One thing at a time: the help, then crop mode, then the editor.
     escape: () => {
       if (shortcutsOpen) setShortcutsOpen(false);
-      else if (cropMode) setCropMode(false);
+      else if (cropMode) enterCrop(false);
       else void close();
     },
     shortcuts: () => setShortcutsOpen((s) => !s),
@@ -270,99 +250,60 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
 
   const frame = base ? frameSize(params, base.width, base.height) : null;
   const aspect = base ? activeAspect(aspectLock, params, base) : 'free';
-  const effective: CropRect | null = cropMode && view && frame
-    ? { x: view.crop.left / frame.width, y: view.crop.top / frame.height, w: view.crop.width / frame.width, h: view.crop.height / frame.height }
-    : null;
-  // Whether a crop lies on the straightened photo without being shrunk.
-  const cropFits = (crop: CropRect) => {
-    if (!base || !frame || !params.straighten) return true;
-    const drawn = effectiveCrop({ ...params, crop }, base.width, base.height);
-    return drawn.width >= crop.w * frame.width - FIT_SLACK && drawn.height >= crop.h * frame.height - FIT_SLACK
-      && Math.abs(drawn.left - crop.x * frame.width) <= FIT_SLACK && Math.abs(drawn.top - crop.y * frame.height) <= FIT_SLACK;
-  };
-  // The chosen shape as a ratio of frame fractions, which the overlay drags in.
-  const overlayAspect = (() => {
+  // The chosen shape as a ratio of frame fractions, which the crop frame drags in.
+  const cropAspect = (() => {
     const ratio = base ? aspectRatio(aspect, params, base) : null;
     return ratio && frame ? ratio * (frame.height / frame.width) : null;
   })();
 
   return (
     <div className="ui-dark fixed inset-0 z-50 flex flex-col bg-canvas text-body" role="dialog" aria-modal="true" aria-label={t('photoEditor.title', 'Edit photo')}>
-      {/* Header */}
-      <header className="flex flex-wrap items-center gap-2 border-b border-line bg-shell px-4 py-2">
-        <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.close', 'Close')} onClick={() => void close()}>
-          <X className="w-4 h-4" />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 truncate text-sm font-medium text-heading">
-            <span className="truncate">{photo.original_filename || photo.filename}</span>
-            {raw && <Badge tone="info" appearance="outline">RAW</Badge>}
-          </h2>
-          <p className="text-xs text-muted">
-            {t('photoEditor.position', { current: index + 1, total: editable.length, defaultValue: '{{current}} of {{total}}' })}
-            {gone && <span role="status" className="ml-2 text-warning-text">{t('photoEditor.gone', 'This photo is no longer in the list; save or close to discard your changes.')}</span>}
-            {dirty && <span className="ml-2 inline-flex items-center gap-1 text-warning-text"><span className="w-1.5 h-1.5 rounded-full bg-warning" />{t('photoEditor.unsaved', 'Not saved')}</span>}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.previous', 'Previous photo')} onClick={() => void go(-1)}><ChevronLeft className="w-4 h-4" /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.next', 'Next photo')} onClick={() => void go(1)}><ChevronRight className="w-4 h-4" /></Button>
-          <Button variant={before ? 'secondary' : 'ghost'} size="sm" aria-pressed={before} leftIcon={<SplitSquareHorizontal className="w-4 h-4" />} onClick={() => setBefore((b) => !b)}>
-            {t('photoEditor.actions.beforeAfter', 'Before / after')}
-          </Button>
-          <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.undo', 'Undo')} title={t('photoEditor.actions.undo', 'Undo')} disabled={!canUndo || !ready} onClick={() => edit({ type: 'undo' })}><Undo2 className="w-4 h-4" /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.redo', 'Redo')} title={t('photoEditor.actions.redo', 'Redo')} disabled={!canRedo || !ready} onClick={() => edit({ type: 'redo' })}><Redo2 className="w-4 h-4" /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.copy', 'Copy settings')} title={t('photoEditor.actions.copy', 'Copy settings')} disabled={!ready} onClick={copySettings}><Copy className="w-4 h-4" /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.paste', 'Paste settings')} title={t('photoEditor.actions.paste', 'Paste settings')} disabled={!clipboard || !ready} onClick={pasteSettings}><ClipboardPaste className="w-4 h-4" /></Button>
-          <Button variant="ghost" size="sm" leftIcon={<Layers className="w-4 h-4" />} disabled={!ready} onClick={() => setCopyOpen(true)}>
-            {t('photoEditor.actions.copyTo', 'Copy to photos…')}
-          </Button>
-          <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.shortcuts', 'Keyboard shortcuts')} aria-expanded={shortcutsOpen} onClick={() => setShortcutsOpen((s) => !s)}><Keyboard className="w-4 h-4" /></Button>
-          <Button variant="primary" size="sm" isLoading={saving} disabled={!dirty || !ready} leftIcon={<Save className="w-4 h-4" />} onClick={() => void save()}>
-            {t('photoEditor.actions.save', 'Save')}
-          </Button>
-        </div>
-      </header>
+      <EditorToolbar
+        name={photo.original_filename || photo.filename}
+        raw={raw}
+        position={t('photoEditor.position', { current: index + 1, total: editable.length, defaultValue: '{{current}} of {{total}}' })}
+        gone={gone}
+        dirty={dirty}
+        ready={ready}
+        saving={saving}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        canPaste={Boolean(clipboard)}
+        compare={cropMode ? 'after' : compare}
+        shortcutsOpen={shortcutsOpen}
+        onCompare={chooseCompare}
+        onClose={() => void close()}
+        onStep={(step) => void go(step)}
+        onUndo={() => edit({ type: 'undo' })}
+        onRedo={() => edit({ type: 'redo' })}
+        onCopy={copySettings}
+        onPaste={pasteSettings}
+        onCopyTo={() => setCopyOpen(true)}
+        onShortcuts={() => setShortcutsOpen((open) => !open)}
+        onSave={() => void save()}
+      />
 
       <div className="flex flex-1 min-h-0 flex-col lg:flex-row">
-        {/* Stage */}
-        <div className="relative flex flex-1 min-h-[40vh] min-w-0 p-4">
-          {/* Measured without the padding; the frame keeps its size in it
-              (a flex item that shrinks would lose width only). */}
-          <div ref={fitBoxRef} data-fit-box className="flex h-full w-full min-h-0 min-w-0 items-center justify-center overflow-hidden">
-          <div className="relative shrink-0" style={{ width: display.width || undefined, height: display.height || undefined }}>
-            <div
-              ref={canvasHostRef}
-              role="img"
-              className="h-full w-full"
-              aria-label={before ? t('photoEditor.canvas.before', 'Original') : t('photoEditor.canvas.after', 'Edited preview')}
-              data-backend={backend}
-            />
-            {cropMode && effective && !before && ready && (
-              <CropOverlay
-                effective={effective}
-                aspect={overlayAspect}
-                fineGrid={straightening}
-                fits={cropFits}
-                onChange={(crop) => edit({ type: 'crop', crop })}
-                onCommit={commit}
-              />
-            )}
-          </div>
-          </div>
-          {before && (
-            <span className="absolute left-6 top-6 rounded-md bg-shell px-2 py-1 text-xs text-heading">{t('photoEditor.canvas.before', 'Original')}</span>
-          )}
-          {loadState === 'loading' && <p className="absolute inset-0 m-auto h-fit w-fit text-sm text-muted">{t('photoEditor.loading', 'Loading photo…')}</p>}
-          {loadState === 'error' && <p className="absolute inset-0 m-auto h-fit w-fit text-sm text-danger-text">{t('photoEditor.loadError', 'The photo could not be loaded for editing.')}</p>}
+        <EditorStage
+          ref={stageRef}
+          session={session}
+          params={params}
+          cropMode={cropMode}
+          compare={compare}
+          split={split}
+          onSplit={setSplit}
+          zoom={zoom}
+          onZoom={setZoom}
+          cropAspect={cropAspect}
+          fineGrid={straightening}
+        >
           {shortcutsOpen && <ShortcutsHelp />}
-        </div>
-
+        </EditorStage>
         <EditorPanel
           eventId={eventId}
           session={session}
           cropMode={cropMode}
-          onCropMode={setCropMode}
+          onCropMode={enterCrop}
           aspect={aspect}
           onAspect={chooseAspect}
           onSwapAspect={swapAspect}

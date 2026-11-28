@@ -1,76 +1,215 @@
 /**
  * The stage of the photo editor (issue 2619): the preview keeps the photo's
- * shape. It is fitted into the stage's unpadded inner box and never shrunk
- * on one side only.
+ * shape, the compare modes, zoom and pan, and what it says while a photo
+ * loads or cannot be shown.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
-import { openEditor, rendererView, resetEditorMocks, service, state } from './editorTestKit';
-import { fitView } from '../stageFit';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { lastFrame, openEditor, rendererView, resetEditorMocks, service, state } from './editorTestKit';
+import { DEFAULT_PARAMS } from '../editMath';
 
-// jsdom lays nothing out: the stage reports 1000 x 700 with its padding, the
-// box inside the padding 968 x 668.
-const sizes = { clientWidth: 0, clientHeight: 0 };
-const original = {
-  width: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth'),
-  height: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight'),
-};
-beforeAll(() => {
-  const measured = (inner: number, padded: number) => function get(this: HTMLElement) {
-    if (this.hasAttribute('data-fit-box')) return inner;
-    return /(^|\s)p-4(\s|$)/.test(this.className) ? padded : sizes.clientWidth;
-  };
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: measured(968, 1000) });
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: measured(668, 700) });
-});
-afterAll(() => {
-  if (original.width) Object.defineProperty(HTMLElement.prototype, 'clientWidth', original.width);
-  if (original.height) Object.defineProperty(HTMLElement.prototype, 'clientHeight', original.height);
-});
 beforeEach(resetEditorMocks);
 
-const shown = async () => {
-  const frame = screen.getByLabelText('Edited preview').parentElement as HTMLElement;
-  await waitFor(() => expect(frame.style.width).not.toBe(''));
-  return { frame, width: parseFloat(frame.style.width), height: parseFloat(frame.style.height) };
-};
-
-describe('fitView', () => {
-  it('keeps the shape of what it fits', () => {
-    for (const view of [{ width: 600, height: 400 }, { width: 400, height: 600 }, { width: 480, height: 600 }, { width: 1920, height: 300 }]) {
-      const fitted = fitView({ width: 968, height: 668 }, view);
-      expect(fitted.width).toBeLessThanOrEqual(968);
-      expect(fitted.height).toBeLessThanOrEqual(668);
-      expect(Math.max(fitted.width / 968, fitted.height / 668)).toBeGreaterThan(0.99);
-      // Within the rounding of a pixel.
-      expect(Math.abs(fitted.width / fitted.height - view.width / view.height)).toBeLessThan(view.width / view.height / Math.min(fitted.width, fitted.height));
-    }
-  });
-
-  it('does not enlarge beyond the scale it is given', () => {
-    expect(fitView({ width: 968, height: 668 }, { width: 300, height: 200 }, 1)).toEqual({ width: 300, height: 200 });
-  });
-});
+const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
+const stage = () => screen.getByTestId('editor-stage');
 
 describe('the preview in the stage', () => {
   const cases: Array<[string, number, number]> = [['a landscape photo', 600, 400], ['a portrait photo', 400, 600], ['a 4:5 crop', 480, 600]];
   for (const [name, width, height] of cases) {
-    it(`shows ${name} in its own shape, inside the padding`, async () => {
+    it(`draws ${name} in its own shape, inside the stage's box`, async () => {
       rendererView.width = width;
       rendererView.height = height;
       await openEditor();
-      const view = await shown();
-      expect(view.width).toBeLessThanOrEqual(968);
-      expect(view.height).toBeLessThanOrEqual(668);
-      expect(Math.abs(view.width / view.height - width / height)).toBeLessThan(0.005);
-      // A flex item that may shrink loses width only: the shape went with it.
-      expect(view.frame.className.split(/\s+/)).toContain('shrink-0');
+      const frame = lastFrame();
+      // The canvas covers the box inside the padding; the picture is fitted into it.
+      expect(frame).toMatchObject({ width: 968, height: 668 });
+      const { image } = frame.panes[0];
+      expect(image.width / image.height).toBeCloseTo(width / height, 6);
+      expect(image.width).toBeLessThanOrEqual(968);
+      expect(image.height).toBeLessThanOrEqual(668);
+      expect(Math.max(image.width / 968, image.height / 668)).toBeCloseTo(1, 6);
     });
   }
 
   it('does not enlarge a small photo beyond its own pixels', async () => {
     service.get.mockImplementation(async (_e: number, id: number) => ({ ...state(id), width: 600, height: 400 }));
     await openEditor();
-    expect(await shown()).toMatchObject({ width: 600, height: 400 });
+    expect(lastFrame().panes[0].image).toMatchObject({ width: 600, height: 400 });
+  });
+});
+
+describe('before and after', () => {
+  it('shows both side by side with Y, stacked with Alt+Y, and one split picture with Shift+Y', async () => {
+    await openEditor();
+    expect(lastFrame().panes.map((p: any) => p.before)).toEqual([false]);
+    key({ key: 'y' });
+    expect(lastFrame().panes.map((p: any) => p.before)).toEqual([true, false]);
+    expect(lastFrame().panes[1].image.x).toBeGreaterThan(lastFrame().panes[0].image.x);
+    expect(screen.getByText('Before')).toBeInTheDocument();
+    expect(screen.getByText('After')).toBeInTheDocument();
+    key({ key: 'Y', shiftKey: true });
+    expect(lastFrame().panes[0].image).toEqual(lastFrame().panes[1].image);
+    expect(screen.getByRole('separator', { name: 'Before / after divider' })).toBeInTheDocument();
+    key({ key: 'y', altKey: true });
+    expect(lastFrame().panes[1].image.y).toBeGreaterThan(lastFrame().panes[0].image.y);
+    key({ key: 'y', altKey: true });
+    expect(lastFrame().panes).toHaveLength(1);
+  });
+
+  it('toggles "before" alone with B, and offers every mode in the toolbar', async () => {
+    await openEditor();
+    key({ key: 'b' });
+    expect(lastFrame().panes).toMatchObject([{ before: true }]);
+    await userEvent.click(screen.getByRole('radio', { name: 'Split left / right' }));
+    expect(lastFrame().panes).toHaveLength(2);
+    expect(screen.getByRole('radio', { name: 'Split left / right' })).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(screen.getByRole('radio', { name: 'After only' }));
+    expect(lastFrame().panes).toMatchObject([{ before: false }]);
+  });
+
+  it('moves the divider of a split with the keys, and centres it on a double click', async () => {
+    await openEditor();
+    key({ key: 'Y', shiftKey: true });
+    const divider = screen.getByRole('separator', { name: 'Before / after divider' });
+    expect(divider).toHaveAttribute('aria-valuenow', '50');
+    fireEvent.keyDown(divider, { key: 'ArrowRight' });
+    expect(divider).toHaveAttribute('aria-valuenow', '52');
+    fireEvent.keyDown(divider, { key: 'ArrowLeft', shiftKey: true });
+    expect(divider).toHaveAttribute('aria-valuenow', '42');
+    expect(lastFrame().panes[0].clip.width).toBeCloseTo(0.42 * lastFrame().panes[0].image.width, 3);
+    fireEvent.doubleClick(divider);
+    expect(divider).toHaveAttribute('aria-valuenow', '50');
+  });
+
+  it('goes back to "after" alone in crop mode', async () => {
+    await openEditor();
+    key({ key: 'y' });
+    key({ key: 'r' });
+    expect(lastFrame()).toMatchObject({ mode: 'frame', panes: [{ before: false }] });
+    // Choosing a comparison leaves crop mode.
+    key({ key: 'y' });
+    expect(lastFrame().mode).toBe('edit');
+    expect(lastFrame().panes).toHaveLength(2);
+  });
+});
+
+describe('zoom and pan', () => {
+  const zoomLabel = () => screen.getByTestId('zoom-level').textContent;
+  // A preview larger than the stage, of a larger original.
+  beforeEach(() => Object.assign(rendererView, { width: 2048, height: 1365, base: { width: 2048, height: 1365 } }));
+
+  it('toggles between fit and 100% with Z and a double click, steps with Ctrl +/-, fits with Ctrl 0', async () => {
+    await openEditor();
+    const fit = lastFrame().panes[0].image.width;
+    expect(zoomLabel()).toMatch(/^Fit/);
+    key({ key: 'z' });
+    // One pixel of the preview per device pixel (jsdom: a device pixel is a CSS pixel).
+    expect(lastFrame().panes[0].image.width).toBeCloseTo(2048, 3);
+    expect(zoomLabel()).toBe('100%');
+    key({ key: 'z' });
+    expect(lastFrame().panes[0].image.width).toBeCloseTo(fit, 6);
+    key({ key: '+', ctrlKey: true, shiftKey: true });
+    expect(lastFrame().panes[0].image.width).toBeGreaterThan(fit);
+    key({ key: '-', metaKey: true });
+    expect(lastFrame().panes[0].image.width).toBeCloseTo(fit, 6);
+    fireEvent.doubleClick(stage(), { clientX: 400, clientY: 300 });
+    expect(zoomLabel()).toBe('100%');
+    key({ key: '0', ctrlKey: true });
+    expect(zoomLabel()).toMatch(/^Fit/);
+  });
+
+  it('zooms on the wheel and pans with a drag once the picture is larger than the stage', async () => {
+    await openEditor();
+    const fit = lastFrame().panes[0].image.width;
+    fireEvent.wheel(stage(), { deltaY: -240, clientX: 484, clientY: 334 });
+    expect(lastFrame().panes[0].image.width).toBeGreaterThan(fit);
+    const before = lastFrame().panes[0].image.x;
+    // jsdom's PointerEvent carries no coordinates; the handlers read clientX/Y only.
+    const pointer = (type: string, clientX: number) => fireEvent(stage(), new MouseEvent(type, { bubbles: true, clientX, clientY: 300, button: 0 }));
+    pointer('pointerdown', 400);
+    pointer('pointermove', 340);
+    pointer('pointerup', 340);
+    expect(lastFrame().panes[0].image.x).toBeCloseTo(before - 60, 3);
+  });
+
+  it('keeps both panes of a comparison at the same zoom and place', async () => {
+    await openEditor();
+    key({ key: 'y' });
+    key({ key: 'z' });
+    const [left, right] = lastFrame().panes;
+    expect(left.image.width).toBe(right.image.width);
+    expect(left.image.x - left.clip.x).toBeCloseTo(right.image.x - right.clip.x, 6);
+  });
+
+  it('says so when 100% is the preview\'s, not the photo\'s', async () => {
+    await openEditor();
+    expect(screen.queryByText(/not full resolution/)).toBeNull();
+    key({ key: 'z' });
+    expect(screen.getByText('Preview, not full resolution')).toBeInTheDocument();
+  });
+});
+
+describe('loading', () => {
+  it('dims the photo before and says what it waits for; an error offers a retry', async () => {
+    let fail: (reason: unknown) => void = () => {};
+    await openEditor();
+    service.get.mockImplementation((_e: number, id: number) => (id === 2 ? new Promise((_resolve, reject) => { fail = reject; }) : Promise.resolve(state(id))));
+    await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Loading photo…' })).toBeInTheDocument());
+    expect(screen.getByLabelText('Edited preview').className).toMatch(/opacity-/);
+    await act(async () => { fail(new Error('gone')); });
+    expect(await screen.findByText('The photo could not be loaded for editing.')).toBeInTheDocument();
+    service.get.mockImplementation(async (_e: number, id: number) => state(id));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText('The photo could not be loaded for editing.')).toBeNull());
+    expect(service.get).toHaveBeenLastCalledWith(1, 2);
+  });
+
+  it('says a RAW preview takes a moment while the develop is fetched', async () => {
+    let release: (value: unknown) => void = () => {};
+    service.developPreview.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+    const { render } = await import('@testing-library/react');
+    const { default: PhotoEditor } = await import('../PhotoEditor');
+    const { photos } = await import('./editorTestKit');
+    render(<PhotoEditor eventId={1} photos={photos} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} />);
+    expect(await screen.findByText(/Developing the RAW preview/)).toBeInTheDocument();
+    await act(async () => { release({ width: 600, height: 400, data: new Uint16Array(600 * 400 * 3), exposureBias: 0 }); });
+    await waitFor(() => expect(screen.queryByText(/Developing the RAW preview/)).toBeNull());
+  });
+});
+
+describe('a camera RAW', () => {
+  it('says that guests still see the camera\'s preview, and develops this photo on request', async () => {
+    service.save.mockImplementation(async (_e: number, id: number, params: any) => state(id, params));
+    await openEditor();
+    expect(screen.getByText(/Guests see the camera’s own preview/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Develop this photo' }));
+    await waitFor(() => expect(service.save).toHaveBeenCalledWith(1, 1, expect.objectContaining({ develop: true })));
+    await waitFor(() => expect(screen.queryByText(/Guests see the camera’s own preview/)).toBeNull());
+    expect(screen.queryByText('Not saved')).toBeNull();
+  });
+
+  it('has no such notice once it is developed, or for a JPEG', async () => {
+    service.get.mockImplementation(async (_e: number, id: number) => state(id, { ...DEFAULT_PARAMS, develop: true }));
+    await openEditor();
+    expect(screen.queryByText(/Guests see the camera’s own preview/)).toBeNull();
+  });
+
+  it('says so when this browser can only show the camera\'s JPEG', async () => {
+    rendererView.webgl2 = false;
+    rendererView.backend = 'webgl';
+    await openEditor();
+    expect(screen.getByText(/cannot preview the RAW develop/)).toBeInTheDocument();
+  });
+});
+
+describe('a lost GPU context', () => {
+  it('builds the preview again', async () => {
+    await openEditor();
+    expect(rendererView.instances).toHaveLength(1);
+    await act(async () => { rendererView.instances[0].onContextLost(); });
+    await waitFor(() => expect(rendererView.instances).toHaveLength(2));
+    expect(screen.getByLabelText('Edited preview')).toHaveAttribute('data-backend', 'webgl2');
   });
 });
