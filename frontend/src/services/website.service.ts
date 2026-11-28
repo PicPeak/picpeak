@@ -1,4 +1,5 @@
 import { api } from '../config/api';
+import { LEGAL_PAGE_SLUGS } from './cms.service';
 import type {
   EditorState, ImageRef, WebsiteAsset, WebsiteDocument, WebsiteGallery, WebsitePackage, WebsitePhoto,
 } from '../features/website/types';
@@ -12,6 +13,14 @@ interface GalleryQuery {
 
 // The most references POST /admin/website/media/resolve takes at once.
 const RESOLVE_BATCH = 500;
+
+/**
+ * The CMS pages the preview shows in the website's design, as the public
+ * site does (backend publicPages SYSTEM_PAGE_SLUGS). Gallery-not-found is
+ * not one: the gallery shows it, in the gallery's design.
+ */
+export const SYSTEM_PAGE_SLUGS = [...LEGAL_PAGE_SLUGS, 'not-found'] as const;
+export type SystemPageSlug = (typeof SYSTEM_PAGE_SLUGS)[number];
 
 /** Website builder admin API (issue 2618), /api/admin/website. */
 interface WebsiteTraffic {
@@ -101,6 +110,14 @@ export const websiteService = {
   async preview(document: WebsiteDocument, pageId: string, options: { videoAsPoster?: boolean } = {}): Promise<string> {
     const r = await api.post<{ html: string }>('/admin/website/preview', { document, pageId, ...options });
     return r.data.html;
+  },
+  /**
+   * A legal page or the not-found page in the document's design; a legal
+   * page that leads to another address comes back as that address.
+   */
+  async previewSystemPage(document: WebsiteDocument, systemPage: SystemPageSlug): Promise<{ html: string | null; externalUrl?: string }> {
+    const r = await api.post<{ html: string | null; externalUrl?: string }>('/admin/website/preview', { document, systemPage });
+    return r.data;
   },
   /** Thumbnail URLs by mediaKey: each image once, in batches the server accepts. */
   async resolveMedia(refs: ImageRef[]): Promise<Record<string, string | null>> {

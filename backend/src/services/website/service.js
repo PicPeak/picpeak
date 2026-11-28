@@ -25,6 +25,8 @@ module.exports = {
   saveDraft: draft.saveDraft,
   publish: draft.publish,
   renderPreview: draft.renderPreview,
+  previewSystemPage: publicPages.previewSystemPage,
+  SYSTEM_PAGE_SLUGS: publicPages.SYSTEM_PAGE_SLUGS,
   referencesAdminMay: draft.referencesAdminMay,
   setSiteVisible: draft.setSiteVisible,
   resolvePublicPage: publicPages.resolvePublicPage,

@@ -12,7 +12,7 @@ import type { EditorState } from '../types';
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, fallback?: unknown, opts?: Record<string, unknown>) => {
-      const text = typeof fallback === 'string' ? fallback : key;
+      const text = typeof fallback === 'string' ? fallback : ((fallback as { defaultValue?: string } | undefined)?.defaultValue ?? key);
       const vars = (typeof fallback === 'object' ? fallback : opts) as Record<string, unknown> | undefined;
       return text.replace(/\{\{(\w+)\}\}/g, (_, name) => String(vars?.[name] ?? ''));
     },
@@ -56,15 +56,16 @@ vi.mock('../../../components/admin/SettingsSaveBar', () => ({
 }));
 vi.mock('../../../services/cms.service', async (original) => ({
   ...(await original<typeof import('../../../services/cms.service')>()),
-  cmsService: { getPages: () => Promise.resolve([]) },
+  cmsService: { getPages: vi.fn() },
 }));
 vi.mock('../../../services/website.service', () => ({
   websiteService: {
-    getState: vi.fn(), saveDraft: vi.fn(), publish: vi.fn(), preview: vi.fn(), resolveMedia: vi.fn(), setVisibility: vi.fn(),
+    getState: vi.fn(), saveDraft: vi.fn(), publish: vi.fn(), preview: vi.fn(), previewSystemPage: vi.fn(), resolveMedia: vi.fn(), setVisibility: vi.fn(),
     getContactSettings: vi.fn(), saveContactSettings: vi.fn(),
     listGalleries: vi.fn().mockResolvedValue([]), listAssets: vi.fn().mockResolvedValue([]), listPackages: vi.fn().mockResolvedValue({ available: false, packages: [] }),
   },
   mediaKey: (r: { source: string; id: string | number }) => `${r.source}:${r.id}`,
+  SYSTEM_PAGE_SLUGS: ['impressum', 'datenschutz', 'agb', 'not-found'],
 }));
 
 // jsdom has no layout, so no ResizeObserver; the preview then keeps scale 1.
@@ -76,6 +77,7 @@ globalThis.ResizeObserver = class {
 
 import { toast } from 'react-toastify';
 import { websiteService } from '../../../services/website.service';
+import { cmsService, type CMSPage } from '../../../services/cms.service';
 import { usePermission } from '../../../hooks/usePermission';
 import { WebsiteBuilderPage } from '../WebsiteBuilderPage';
 
@@ -126,6 +128,7 @@ describe('WebsiteBuilderPage', () => {
       captcha: { provider: 'none', friendly: { siteKey: '', endpoint: 'global', apiKeySet: false }, recaptchaReady: false },
     });
     vi.mocked(usePermission).mockReturnValue(true);
+    vi.mocked(cmsService.getPages).mockResolvedValue([]);
   });
 
   it('lists the home page blocks and previews the server markup', async () => {
@@ -434,6 +437,68 @@ describe('WebsiteBuilderPage', () => {
     expect(frame.style.width).toBe('1280px');
     fireEvent.click(screen.getByRole('button', { name: 'Phone' }));
     expect(screen.getByTitle('Preview of the page').style.width).toBe('390px');
+  });
+
+  describe('legal and system pages in the preview', () => {
+    const cms = (slug: string, title: string, extra: Partial<CMSPage> = {}): CMSPage => ({
+      id: slug.length, slug, title_en: title, title_de: title, content_en: '', content_de: '', logo_url: null,
+      use_external_url: false, external_url: null, updated_at: '2026-11-28T10:00:00Z', ...extra,
+    });
+    const PAGES = [
+      cms('agb', 'Terms'), cms('gallery-not-found', 'Gallery not found'), cms('not-found', 'Page not found'),
+      cms('datenschutz', 'Privacy Policy', { use_external_url: true, external_url: 'https://legal.example/privacy' }), cms('impressum', 'Legal Notice'),
+    ];
+
+    beforeEach(() => {
+      vi.mocked(cmsService.getPages).mockResolvedValue(PAGES);
+      vi.mocked(websiteService.previewSystemPage).mockImplementation(async (doc, slug) => (slug === 'datenschutz'
+        ? { html: null, externalUrl: 'https://legal.example/privacy' }
+        : { html: `<html><body>${slug} in ${doc.pages[0].blocks.map((b) => ('heading' in b ? b.heading : '')).join('|')}</body></html>` }));
+    });
+
+    it('offers them in their own group (gallery-not-found stays with the gallery) and shows one in the draft\'s design', async () => {
+      renderPage();
+      const select = await screen.findByLabelText('Page in the preview');
+      const group = await within(select).findByRole('group', { name: 'Legal & system pages' });
+      expect(within(group).getAllByRole('option').map((o) => o.textContent))
+        .toEqual(['Legal Notice (/impressum)', 'Privacy Policy (/datenschutz)', 'Terms (/agb)', 'Page not found']);
+      expect(within(within(select).getByRole('group', { name: 'Website pages' })).getAllByRole('option').map((o) => o.textContent))
+        .toEqual(['Home (/)', 'About (/about)']);
+
+      fireEvent.change(select, { target: { value: 'cms:impressum' } });
+      await waitFor(() => expect(screen.getByTitle('Preview of the page').getAttribute('srcdoc')).toContain('impressum in Hello there|About'));
+      expect(screen.getByText(/Legal Notice is not part of the draft: it is saved on its own/)).toBeInTheDocument();
+      // The draft's design: an unsaved edit shows around the legal page too.
+      fireEvent.click(screen.getByText('Hello there'));
+      fireEvent.change(await screen.findByDisplayValue('Hello there'), { target: { value: 'Hello again' } });
+      // Choosing a block to edit brought its page back; the legal page follows the edit as well.
+      fireEvent.change(select, { target: { value: 'cms:impressum' } });
+      await waitFor(() => expect(screen.getByTitle('Preview of the page').getAttribute('srcdoc')).toContain('impressum in Hello again|About'));
+
+      fireEvent.change(select, { target: { value: 'about' } });
+      await waitFor(() => expect(websiteService.preview).toHaveBeenLastCalledWith(expect.anything(), 'about', expect.anything()));
+      expect(screen.queryByText(/is not part of the draft/)).toBeNull();
+    });
+
+    it('says where a legal page that leads to another address goes, instead of a page', async () => {
+      renderPage();
+      fireEvent.change(await screen.findByLabelText('Page in the preview'), { target: { value: 'cms:datenschutz' } });
+      const link = await screen.findByRole('link', { name: 'https://legal.example/privacy' });
+      expect(link).toHaveAttribute('href', 'https://legal.example/privacy');
+      expect(screen.getByText('Privacy Policy leads to another address: visitors who open it go to')).toBeInTheDocument();
+      expect(screen.queryByTitle('Preview of the page')).toBeNull();
+    });
+
+    it('shows a legal page again once it is saved in its editor', async () => {
+      renderPage();
+      fireEvent.change(await screen.findByLabelText('Page in the preview'), { target: { value: 'cms:agb' } });
+      await waitFor(() => expect(screen.getByTitle('Preview of the page').getAttribute('srcdoc')).toContain('agb in'));
+      // The editor's save invalidates the CMS pages; the saved page has a new time.
+      vi.mocked(cmsService.getPages).mockResolvedValue(PAGES.map((p) => (p.slug === 'agb' ? { ...p, updated_at: '2026-11-28T11:00:00Z' } : p)));
+      vi.mocked(websiteService.previewSystemPage).mockResolvedValue({ html: '<html><body>Terms, as saved</body></html>' });
+      await act(async () => { await queryClient.invalidateQueries({ queryKey: ['cms-pages'] }); });
+      await waitFor(() => expect(screen.getByTitle('Preview of the page').getAttribute('srcdoc')).toContain('Terms, as saved'));
+    });
   });
 
   it('is read-only without cms.edit', async () => {

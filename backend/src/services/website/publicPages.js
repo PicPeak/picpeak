@@ -12,6 +12,7 @@ const { db } = require('../../database/db');
 const { getAppSettings } = require('../../utils/appSettings');
 const { isFeatureEnabled } = require('../../middleware/requireFeatureFlag');
 const { getFrontendBaseUrl } = require('../../utils/frontendUrl');
+const { AppError } = require('../../utils/errors');
 const { normalizeDocument, LEGAL_SLUGS } = require('./document');
 const { renderPage, renderSystemPage, renderedImages, pageHref } = require('./renderer');
 const { sanitizeCmsHtml } = require('./richText');
@@ -135,6 +136,24 @@ function withEtag(html, extra = {}) {
   return { status: 200, html, etag: `W/"${crypto.createHash('sha1').update(html).digest('hex')}"`, noindex: /name="robots" content="[^"]*noindex/.test(html), ...extra };
 }
 
+// The CMS pages the website shows in its own design. Gallery-not-found is
+// not one: the gallery app shows it, in the gallery's design.
+const SYSTEM_PAGE_SLUGS = [...LEGAL_SLUGS, 'not-found'];
+
+/**
+ * The HTML of a CMS page `row` (legal or not-found) in `document`'s header,
+ * footer and fonts. `options` go to buildContext (the editor's preview).
+ */
+async function renderCmsPage(document, row, { notFound = false, ...options } = {}) {
+  const { slug } = row;
+  const ctx = await buildContext(document, { id: `system-${slug}`, slug, title: '', navLabel: '', blocks: [], seo: { title: '', description: '', image: null } }, options);
+  const de = ctx.locale === 'de';
+  ctx.page.title = (de ? row.title_de : row.title_en) || row.title_en || row.title_de || slug;
+  if (notFound) ctx.robots = 'noindex';
+  const content = sanitizeCmsHtml((de ? row.content_de : row.content_en) || row.content_en || '');
+  return renderSystemPage(ctx, { content, notFound });
+}
+
 /**
  * A CMS page (legal or not-found) rendered in the website's header, footer
  * and fonts. Null when the CMS has no such page; an external address the
@@ -145,13 +164,24 @@ async function systemPage(document, slug, { notFound = false } = {}) {
   if (!row) return null;
   const external = notFound ? '' : externalLegalUrl(row);
   if (external) return { status: 302, location: external };
-  const ctx = await buildContext(document, { id: `system-${slug}`, slug, title: '', navLabel: '', blocks: [], seo: { title: '', description: '', image: null } });
-  const de = ctx.locale === 'de';
-  ctx.page.title = (de ? row.title_de : row.title_en) || row.title_en || row.title_de || slug;
-  if (notFound) ctx.robots = 'noindex';
-  const content = sanitizeCmsHtml((de ? row.content_de : row.content_en) || row.content_en || '');
   // The not-found page is a real 404 (nginx passes it through, nginx.conf).
-  return withEtag(renderSystemPage(ctx, { content, notFound }), { system: true, ...(notFound ? { notFound: true, status: 404 } : {}) });
+  return withEtag(await renderCmsPage(document, row, { notFound }), { system: true, ...(notFound ? { notFound: true, status: 404 } : {}) });
+}
+
+/**
+ * The editor's preview of a legal page or the not-found page in the design
+ * of `rawDocument` (the draft): `{ html }` as the public site will show it,
+ * or `{ html: null, externalUrl }` for a legal page that leads elsewhere.
+ * The page's text is the stored one: CMS pages are saved on their own.
+ */
+async function previewSystemPage(rawDocument, slug) {
+  const { document } = normalizeDocument(rawDocument);
+  const row = await db('cms_pages').where({ slug }).first();
+  if (!row) throw new AppError('No such page', 404, 'CMS_PAGE_NOT_FOUND');
+  const notFound = slug === 'not-found';
+  const external = notFound ? '' : externalLegalUrl(row);
+  if (external) return { html: null, externalUrl: external };
+  return { html: await renderCmsPage(document, row, { notFound, preview: true }) };
 }
 
 // One rendering of the not-found page for every unknown address.
@@ -185,4 +215,6 @@ async function sitemapXml() {
   return xml;
 }
 
-module.exports = { FLAG, publishedDocument, publishedPhotoIds, mediaRobotsTag, isWebsiteActive, resolvePublicPage, sitemapXml };
+module.exports = {
+  FLAG, SYSTEM_PAGE_SLUGS, publishedDocument, publishedPhotoIds, mediaRobotsTag, isWebsiteActive, resolvePublicPage, previewSystemPage, sitemapXml,
+};

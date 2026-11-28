@@ -13714,6 +13714,11 @@
     "panel": {
       "hide": "Hide the editing panel",
       "show": "Show the editing panel"
+    },
+    "previewPages": "Website pages",
+    "systemPreview": {
+      "note": "{{name}} is not part of the draft: it is saved on its own, as soon as you save it in its editor (Pages › Legal & system pages). Shown here in the draft’s design, as the website will show it.",
+      "external": "{{name}} leads to another address: visitors who open it go to"
     }
   },
   "websiteNotice": {

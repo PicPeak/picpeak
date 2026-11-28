@@ -125,12 +125,19 @@ router.post('/publish', canEdit, [
 router.post('/preview', canView, [
   body('document').isObject(),
   body('pageId').optional().isString().isLength({ max: 40 }),
+  // In place of a page: a legal page or the not-found page (CMS pages, saved
+  // on their own) in the document's design.
+  body('systemPage').optional().isString().isIn(websiteService.SYSTEM_PAGE_SLUGS),
   // The editor runs on another origin than the media (split origin): its
   // frame may not load a video from there, so the hero shows its poster.
   body('videoAsPoster').optional().isBoolean(),
 ], handleAsync(async (req, res) => {
   validateRequest(req);
   res.set('Cache-Control', 'no-store');
+  if (req.body.systemPage) {
+    res.json(await websiteService.previewSystemPage(req.body.document, req.body.systemPage));
+    return;
+  }
   res.json({ html: await websiteService.renderPreview(req.body.document, req.body.pageId, req.admin, {
     videoAsPoster: parseBooleanInput(req.body.videoAsPoster, false),
   }) });

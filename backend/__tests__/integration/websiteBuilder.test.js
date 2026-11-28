@@ -1925,6 +1925,47 @@ describe('legal and system pages in the website design', () => {
     expect((await service.resolvePublicPage('another-one')).html).toBe(page.html);
   });
 
+  describe('in the editor\'s preview', () => {
+    const preview = (body) => request(app).post('/api/admin/website/preview').set(auth(adminId)).send(body);
+    const bodyOf = (html) => html.slice(html.indexOf('<body'));
+
+    test('a legal page and the not-found page show as the public site shows them', async () => {
+      const { document } = (await request(app).get('/api/admin/website').set(auth(adminId))).body;
+      for (const [slug, address] of [['impressum', 'impressum'], ['not-found', 'no-such-page']]) {
+        const res = await preview({ document, systemPage: slug });
+        expect(res.status).toBe(200);
+        expect(res.headers['cache-control']).toBe('no-store');
+        // The published document is the draft here: the same page, header, menu and footer.
+        expect(bodyOf(res.body.html)).toBe(bodyOf((await service.resolvePublicPage(address)).html));
+      }
+    });
+
+    test('it wears the draft\'s design: an unsaved menu shows around the stored legal text', async () => {
+      const { document } = (await request(app).get('/api/admin/website').set(auth(adminId))).body;
+      const draft = { ...document, menu: { ...document.menu, items: [{ id: 'mx', label: 'Unsaved menu item', target: { kind: 'page', pageId: 'about' } }] } };
+      const html = (await preview({ document: draft, systemPage: 'impressum' })).body.html;
+      expect(html).toContain('<a href="/about">Unsaved menu item</a>');
+      expect(html).toContain('<h1 class="pp-h">Legal Notice</h1>');
+      expect(html).toContain('<h2>Studio AG</h2><p>Bahnhofstrasse 1</p>');
+      expect(html).not.toMatch(/<script>|onerror/);
+    });
+
+    test('a legal page that leads to an external address previews as that address', async () => {
+      const { document } = (await request(app).get('/api/admin/website').set(auth(adminId))).body;
+      const res = await preview({ document, systemPage: 'datenschutz' });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ html: null, externalUrl: 'https://legal.example/privacy' });
+    });
+
+    test('takes the legal pages and the not-found page only', async () => {
+      const { document } = (await request(app).get('/api/admin/website').set(auth(adminId))).body;
+      // Gallery-not-found is the gallery's page, shown in the gallery's design.
+      for (const slug of ['gallery-not-found', 'about', '../impressum', 5]) {
+        expect([slug, (await preview({ document, systemPage: slug })).status]).toEqual([slug, 400]);
+      }
+    });
+  });
+
   test('a legal page in the menu shows with its name though the footer hides it, and leads to its external address', async () => {
     await db('cms_pages').whereIn('slug', ['agb', 'datenschutz']).update({ show_in_footer: false });
     const state = (await request(app).get('/api/admin/website').set(auth(adminId))).body;

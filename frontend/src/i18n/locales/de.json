@@ -13679,6 +13679,11 @@
     "panel": {
       "hide": "Bearbeitungsbereich ausblenden",
       "show": "Bearbeitungsbereich einblenden"
+    },
+    "previewPages": "Seiten der Website",
+    "systemPreview": {
+      "note": "{{name}} gehört nicht zum Entwurf: Die Seite wird für sich gespeichert, sobald Sie sie in ihrem Editor speichern (Seiten › Rechtliche Seiten & Systemseiten). Hier im Design des Entwurfs, so wie die Website sie zeigen wird.",
+      "external": "{{name}} führt zu einer anderen Adresse: Wer die Seite öffnet, landet hier:"
     }
   },
   "websiteNotice": {

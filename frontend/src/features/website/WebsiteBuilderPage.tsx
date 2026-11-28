@@ -18,7 +18,9 @@ import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
 import { SettingsSaveBar } from '../../components/admin/SettingsSaveBar';
 import { useFillViewport } from '../../components/admin/fillViewport';
 import { usePermission } from '../../hooks/usePermission';
-import { mediaKey, websiteService } from '../../services/website.service';
+import { mediaKey, SYSTEM_PAGE_SLUGS, websiteService, type SystemPageSlug } from '../../services/website.service';
+import { cmsService, type CMSPage } from '../../services/cms.service';
+import { useCmsPageTitle } from '../../components/admin/cms/cmsPageTitle';
 import { apiErrorCode, apiErrorDetails, apiErrorText } from '../../utils/apiErrorText';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { collectImageRefs } from './blocks';
@@ -44,22 +46,30 @@ let previewRun = 0;
 // before, on a timer and when the tab comes back after that long.
 const EDITOR_URL_REFRESH_MS = 45 * 60 * 1000;
 
+/** A legal or the not-found page in the preview; `version` (its last save) renders it again once saved. */
+interface SystemPreview { slug: SystemPageSlug; version: string }
+type PreviewResult = { html: string | null; externalUrl?: string; systemPage: SystemPageSlug | null };
+
 /**
- * The server-rendered preview of `doc`, as a query (`website-preview`), so a
- * change that is not in the document (a gallery taken off the website) can
- * invalidate it.
+ * The server-rendered preview of `doc`'s page `pageId`, or of a CMS page in
+ * its design, as a query (`website-preview`), so a change that is not in the
+ * document (a gallery taken off the website) can invalidate it.
  */
-function usePreview(doc: WebsiteDocument | null, pageId: string) {
-  const [sent, setSent] = useState<{ run: number; doc: WebsiteDocument; pageId: string } | null>(null);
+function usePreview(doc: WebsiteDocument | null, pageId: string, system: SystemPreview | null) {
+  const systemPage = system?.slug ?? null;
+  const version = system?.version ?? '';
+  const [sent, setSent] = useState<{ run: number; doc: WebsiteDocument; pageId: string; systemPage: SystemPageSlug | null; version: string } | null>(null);
   useEffect(() => {
-    if (!doc || !pageId) return undefined;
+    if (!doc || !(pageId || systemPage)) return undefined;
     // Typing re-renders on a pause, not on every key.
-    const timer = window.setTimeout(() => { previewRun += 1; setSent({ run: previewRun, doc, pageId }); }, 350);
+    const timer = window.setTimeout(() => { previewRun += 1; setSent({ run: previewRun, doc, pageId, systemPage, version }); }, 350);
     return () => window.clearTimeout(timer);
-  }, [doc, pageId]);
+  }, [doc, pageId, systemPage, version]);
   const preview = useQuery({
     queryKey: ['website-preview', sent?.run],
-    queryFn: () => websiteService.preview(sent!.doc, sent!.pageId, { videoAsPoster: mediaOriginDiffers() }),
+    queryFn: async (): Promise<PreviewResult> => (sent!.systemPage
+      ? { ...(await websiteService.previewSystemPage(sent!.doc, sent!.systemPage)), systemPage: sent!.systemPage }
+      : { html: await websiteService.preview(sent!.doc, sent!.pageId, { videoAsPoster: mediaOriginDiffers() }), systemPage: null }),
     enabled: !!sent,
     staleTime: EDITOR_URL_REFRESH_MS,
     refetchInterval: EDITOR_URL_REFRESH_MS,
@@ -68,11 +78,14 @@ function usePreview(doc: WebsiteDocument | null, pageId: string) {
     retry: false,
   });
   // The last good preview stays while the next renders, or if it fails.
-  const lastGood = useRef<string | null>(null);
+  const lastGood = useRef<PreviewResult | null>(null);
   if (preview.data !== undefined) lastGood.current = preview.data;
-  const waiting = !!doc && !!pageId && (sent?.doc !== doc || sent?.pageId !== pageId);
+  const waiting = !!doc && !!(pageId || systemPage)
+    && (sent?.doc !== doc || sent?.pageId !== pageId || sent?.systemPage !== systemPage || sent?.version !== version);
   return {
-    html: lastGood.current,
+    html: lastGood.current?.html ?? null,
+    // The shown legal page leads to another address: said instead of a page.
+    externalUrl: systemPage && lastGood.current?.systemPage === systemPage ? lastGood.current.externalUrl || null : null,
     loading: waiting || preview.isFetching,
     // The shown preview is an older one: the latest render failed.
     stale: preview.isError && !preview.isFetching,
@@ -108,6 +121,8 @@ export const WebsiteBuilderPage: React.FC = () => {
   const [panelOpen, setPanelOpen] = useState(true);
   const [pageId, setPageId] = useState('');
   const [blockId, setBlockId] = useState<string | null>(null);
+  // A legal or the not-found page shown in the preview in place of `page`.
+  const [systemPage, setSystemPage] = useState<SystemPageSlug | null>(null);
   const [device, setDevice] = useState<PreviewDevice>('desktop');
   const [adding, setAdding] = useState(false);
   const [problems, setProblems] = useState<ValidationProblem[]>([]);
@@ -115,8 +130,18 @@ export const WebsiteBuilderPage: React.FC = () => {
   const page: WebsitePage | undefined = draft?.pages.find((p) => p.id === pageId) || draft?.pages.find((p) => p.isHome) || draft?.pages[0];
   useEffect(() => { if (page && page.id !== pageId) setPageId(page.id); }, [page, pageId]);
   const block = page?.blocks.find((b) => b.id === blockId) || null;
+  // Choosing a block brings its page back into the preview.
+  const selectBlock = (id: string | null) => { setBlockId(id); if (id) setSystemPage(null); };
 
-  const preview = usePreview(draft, page?.id || '');
+  // The legal and not-found pages, as the CMS holds them (the Pages panel's
+  // editor saves them there): the preview shows each in the draft's design.
+  const pageTitle = useCmsPageTitle();
+  const { data: cmsPages } = useQuery({ queryKey: ['cms-pages'], queryFn: cmsService.getPages });
+  const systemPages = SYSTEM_PAGE_SLUGS
+    .map((slug) => (cmsPages || []).find((p) => p.slug === slug))
+    .filter((p): p is CMSPage => !!p);
+  const shownSystem = systemPages.find((p) => p.slug === systemPage);
+  const preview = usePreview(draft, page?.id || '', shownSystem ? { slug: shownSystem.slug as SystemPageSlug, version: shownSystem.updated_at } : null);
 
   const refs = useMemo(() => (draft ? collectImageRefs(draft) : []), [draft]);
   const refsKey = useMemo(() => [...new Set(refs.map(mediaKey))].sort().join(','), [refs]);
@@ -169,6 +194,7 @@ export const WebsiteBuilderPage: React.FC = () => {
     const details = refused as ValidationProblem[] | undefined;
     if (code === 'WEBSITE_ONE_CONTACT_FORM' && Array.isArray(details) && details[0]?.pageId) {
       // Straight to the second form, where the notice says what to do.
+      setSystemPage(null);
       setPageId(details[0].pageId);
       setPanel('blocks');
       setBlockId(details[0].blockId || null);
@@ -179,7 +205,7 @@ export const WebsiteBuilderPage: React.FC = () => {
       setProblems(details);
       setPanel('pages');
       const firstPage = details.find((d) => d.pageId)?.pageId;
-      if (firstPage) setPageId(firstPage);
+      if (firstPage) { setSystemPage(null); setPageId(firstPage); }
     }
     toast.error(apiErrorText(err));
   };
@@ -312,10 +338,10 @@ export const WebsiteBuilderPage: React.FC = () => {
             <div className="panel-scroll relative lg:flex-1 lg:min-h-0 lg:overflow-y-auto px-4 pt-4 pb-8 space-y-4">
               {panel === 'blocks' && (
                 <BlocksPanel editor={editor} draft={draft} page={page} block={block} canEdit={canEdit} brandColors={server.brandColors}
-                  setBlockId={setBlockId} setAdding={setAdding} />
+                  setBlockId={selectBlock} setAdding={setAdding} />
               )}
               {panel === 'pages' && (
-                <PagesPanel doc={draft} pageId={page.id} onSelectPage={(id) => { setPageId(id); setBlockId(null); }}
+                <PagesPanel doc={draft} pageId={page.id} onSelectPage={(id) => { setSystemPage(null); setPageId(id); setBlockId(null); }}
                   update={editor.update} serverProblems={problems} readOnly={!canEdit} />
               )}
               {panel === 'site' && <SitePanel doc={draft} contactSettings={contactSettings} update={editor.update} readOnly={!canEdit} />}
@@ -335,9 +361,28 @@ export const WebsiteBuilderPage: React.FC = () => {
                 {panelOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
               </Button>
               <label className="sr-only" htmlFor="website-page-select">{t('website.previewPage', 'Page in the preview')}</label>
-              <select id="website-page-select" className="input w-auto min-w-0 max-w-[16rem]" value={page.id}
-                onChange={(e) => { setPageId(e.target.value); setBlockId(null); }}>
-                {draft.pages.map((p) => <option key={p.id} value={p.id}>{p.isHome ? `${p.title} (/)` : `${p.title} (/${p.slug})`}</option>)}
+              {/* A CMS page's value is `cms:<slug>`: a page id has no colon. */}
+              <select id="website-page-select" className="input w-auto min-w-0 max-w-[16rem]" value={shownSystem ? `cms:${shownSystem.slug}` : page.id}
+                onChange={(e) => {
+                  const { value } = e.target;
+                  if (value.startsWith('cms:')) { setSystemPage(value.slice(4) as SystemPageSlug); return; }
+                  setSystemPage(null);
+                  setPageId(value);
+                  setBlockId(null);
+                }}>
+                <optgroup label={t('website.previewPages', 'Website pages')}>
+                  {draft.pages.map((p) => <option key={p.id} value={p.id}>{p.isHome ? `${p.title} (/)` : `${p.title} (/${p.slug})`}</option>)}
+                </optgroup>
+                {systemPages.length > 0 && (
+                  <optgroup label={t('website.cmsPages.title', 'Legal & system pages')}>
+                    {/* The not-found page has no address of its own: it answers every unknown one. */}
+                    {systemPages.map((p) => (
+                      <option key={p.slug} value={`cms:${p.slug}`}>
+                        {p.slug === 'not-found' ? pageTitle(p.slug, p) : `${pageTitle(p.slug, p)} (/${p.slug})`}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
               <div className="flex items-center gap-1">
                 <Button size="icon-sm" variant="ghost" onClick={editor.undo} disabled={!editor.canUndo || !canEdit} aria-label={t('website.undo', 'Undo') as string}>
@@ -357,6 +402,11 @@ export const WebsiteBuilderPage: React.FC = () => {
                 ))}
               </div>
             </div>
+            {shownSystem && (
+              <Notice tone="info" size="sm">
+                {t('website.systemPreview.note', '{{name}} is not part of the draft: it is saved on its own, as soon as you save it in its editor (Pages › Legal & system pages). Shown here in the draft’s design, as the website will show it.', { name: pageTitle(shownSystem.slug, shownSystem) })}
+              </Notice>
+            )}
             {preview.stale && (
               <Notice
                 tone="warning"
@@ -366,12 +416,21 @@ export const WebsiteBuilderPage: React.FC = () => {
                 {t('website.previewStale', 'Preview out of date: it could not be refreshed.')}
               </Notice>
             )}
-            <PreviewFrame html={preview.html} loading={preview.loading} device={device} selectedBlockId={block?.id || null}
-              onSelectBlock={(id) => { setPanel('blocks'); setBlockId(id); setPanelOpen(true); }} />
+            {shownSystem && preview.externalUrl ? (
+              <div className="flex-1 min-h-[480px] lg:min-h-0 rounded-xl border border-line bg-inset p-6 text-sm text-body">
+                <p>{t('website.systemPreview.external', '{{name}} leads to another address: visitors who open it go to', { name: pageTitle(shownSystem.slug, shownSystem) })}</p>
+                <a href={preview.externalUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1.5 break-all font-medium text-accent hover:underline">
+                  <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />{preview.externalUrl}
+                </a>
+              </div>
+            ) : (
+              <PreviewFrame html={preview.html} loading={preview.loading} device={device} selectedBlockId={block?.id || null}
+                onSelectBlock={(id) => { setPanel('blocks'); selectBlock(id); setPanelOpen(true); }} />
+            )}
           </section>
         </div>
 
-        <AddBlockModal editor={editor} page={page} block={block} adding={adding} setAdding={setAdding} setBlockId={setBlockId} />
+        <AddBlockModal editor={editor} page={page} block={block} adding={adding} setAdding={setAdding} setBlockId={selectBlock} />
 
         {canEdit && (
           <SettingsSaveBar
