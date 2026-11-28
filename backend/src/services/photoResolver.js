@@ -32,7 +32,7 @@ function deliveredKey(photo) {
  */
 function resolvePhotoStorageKey(event, photo) {
   if (!event || !photo) throw new Error('resolvePhotoStorageKey requires event and photo');
-  // A row as guests receive it (photoEdits.deliveredPhoto, issue 2619) names
+  // A row as guests receive it (photoEdits.deliveredPhoto) names
   // the edited render in managed storage.
   const delivered = deliveredKey(photo);
   if (delivered) return delivered;

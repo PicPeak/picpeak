@@ -9,7 +9,7 @@ const serverMessage = (error: unknown): string | undefined => (
 export const EDITOR_TOASTS = 'photo-editor';
 const here = { containerId: EDITOR_TOASTS };
 
-/** The photo editor's toasts (issue 2619). */
+/** The photo editor's toasts. */
 export const notify = {
   success: (message: string) => { toast.success(message, here); },
   info: (message: string) => { toast.info(message, here); },

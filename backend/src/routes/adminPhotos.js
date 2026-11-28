@@ -1868,7 +1868,7 @@ router.get('/:eventId/photos/:photoId/download', adminAuth, requirePermission('p
     if (!row) {
       return res.status(404).json({ error: 'Photo not found' });
     }
-    // The original, always, unless the edit (issue 2619) is asked for.
+    // The original, always, unless the edit is asked for.
     const photo = req.query.edited === '1' ? await photoEdits.deliveredPhoto(row, { interactive: true, headOnly: req.method === 'HEAD' }) : row;
     
     const { resolvePhotoFilePath, resolvePhotoStorageKey } = require('../services/photoResolver');
@@ -2138,7 +2138,7 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
       photos.map(p => p.id),
     );
 
-    // What the viewer shows of an edited photo (issue 2619): its applied
+    // What the viewer shows of an edited photo: its applied
     // revision while a newer save is pending, as guests see it and as the
     // annotations on it are placed. The row comes with every column, so this
     // reads nothing more.
@@ -2154,7 +2154,7 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         // this URL is only ever an <img>/<video> src admin-side (downloads use
         // the /download route), and a browser cannot decode the original, so
         // the admin viewer showed nothing but a broken frame for those.
-        // An edited photo (issue 2619) is shown as its edit, a JPEG, under a
+        // An edited photo is shown as its edit, a JPEG, under a
         // URL naming its revision. The preview of a photo that has had an
         // edit names the applied revision, a reset too: the preview is cut
         // again when the revision lands, and the URL changes with it.
@@ -2204,9 +2204,9 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         // keeps playing (or not) as before.
         web_status: photo.web_status || null,
         web_error: photo.web_error || null,
-        // The edited size for an edited photo (issue 2619), as guests see it.
+        // The edited size for an edited photo, as guests see it.
         ...photoEdits.deliveredDimensions(photo),
-        // The photo editor (issue 2619): whether the photo has an edit, and
+        // The photo editor: whether the photo has an edit, and
         // whether its renditions are rebuilt for the latest save.
         edited: photoEdits.isEdited(photo),
         edit_rev: Number(photo.edit_rev) || 0,
@@ -2289,7 +2289,7 @@ router.get('/:eventId/photo/:photoId', adminAuth, requirePermission('photos.view
     if (!row) {
       return res.status(404).json({ error: 'Photo not found' });
     }
-    // An edited photo (issue 2619) shows its edit, as guests see it, unless
+    // An edited photo shows its edit, as guests see it, unless
     // the original is asked for: the applied revision while a newer save is
     // pending, the picture the listing's size and the annotations drawn on
     // it describe. The Edited download (/download?edited=1) gets the saved one.

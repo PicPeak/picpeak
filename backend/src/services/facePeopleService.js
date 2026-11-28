@@ -105,14 +105,14 @@ async function listPeople(eventId, { isClient = false, forAdmin = false, fullVie
       // natural size and rendering the wrong region entirely.
       'photos.width as photo_width',
       'photos.height as photo_height',
-      // An edited photo's preview shows the edit (issue 2619): the box is
+      // An edited photo's preview shows the edit: the box is
       // carried into the edited image below.
       'photos.edit_applied_params', 'photos.edit_applied_width', 'photos.edit_applied_height', 'photos.edit_applied_rev'
     );
   // Boxes in the image the avatar is cut from; a face an edit cropped away
   // is no cover (the next best one is). For guests, nor is a face of which
   // less than FACE_VISIBLE_SHARE is left, and such a face does not count
-  // its photo either (issue 2619): the person is not in the picture they
+  // its photo either: the person is not in the picture they
   // see. The admin keeps counting every face.
   const { faceBoxForGuests, FACE_VISIBLE_SHARE } = require('./faceFocalPoint');
   const covers = [];
@@ -213,7 +213,7 @@ async function getPersonIdsByPhoto(eventId, photoIds, { forAdmin = false } = {})
       'photos.width as photo_width', 'photos.height as photo_height', 'photos.edit_applied_params');
 
   // A face an applied edit's crop (nearly) removed does not put its person
-  // in the photo the gallery shows (issue 2619; faceShownToGuests).
+  // in the photo the gallery shows (faceShownToGuests).
   const { faceShownToGuests } = require('./faceFocalPoint');
   const map = new Map();
   for (const row of rows) {

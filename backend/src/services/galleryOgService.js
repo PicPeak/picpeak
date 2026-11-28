@@ -231,7 +231,7 @@ async function buildOgMetadata(slug, requestPath) {
       .whereNull('moderation_status')
       .select('id', 'thumbnail_path', 'media_type', 'mime_type', 'edit_params', 'edit_rev', 'edit_applied_rev', 'edit_applied_params', 'edit_failed_rev')
       .first();
-    // Nor one withheld while a crop or turn fails to render (issue 2619):
+    // Nor one withheld while a crop or turn fails to render:
     // the default image instead.
     if (heroPhoto && heroPhoto.thumbnail_path && !(await require('./photoEdits').withheldFromGuests(heroPhoto))) {
       image = `${base}/og/gallery/${event.slug}/cover`;
@@ -354,7 +354,7 @@ async function handleGalleryOgCover(req, res) {
       return;
     }
     // A photo withheld from guests while a crop or turn fails to render
-    // (issue 2619) is no public cover either; the preview names none.
+    // is no public cover either; the preview names none.
     if (await require('./photoEdits').withheldFromGuests(photo)) {
       res.set('Cache-Control', 'no-store');
       res.status(404).type('text/plain').send('Cover not available');

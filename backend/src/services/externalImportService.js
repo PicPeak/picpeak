@@ -486,7 +486,7 @@ async function refreshChangedFile(row, f, { automatic, settleMs }) {
     source_origin: row.source_origin, external_relpath: row.external_relpath,
   };
   const m = video?.probed || {};
-  // A photo edit (issue 2619) stays on the new bytes: a new revision, so its
+  // A photo edit stays on the new bytes: a new revision, so its
   // render, renditions and image URLs are made again from the edited file.
   const photoEdits = require('./photoEdits');
   const editState = isVideo ? row : await photoEdits.withEditColumns(row);
@@ -1282,7 +1282,7 @@ async function importExternalFolder({
             logger.warn(`Thumbnail generation failed for external photo ${photoId} (${f.rel}): ${thumbErr.message}`);
           }
           // A new RAW on the share gets its default develop when the studio
-          // turned that on (issue 2619), like an uploaded one.
+          // turned that on, like an uploaded one.
           await require('./photoEdits').afterUpload(photoId);
         }
 

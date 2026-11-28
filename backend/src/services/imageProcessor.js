@@ -65,7 +65,7 @@ const sizeVersion = photo => (isExternalSource(photo) && photo.size_bytes != nul
 // size-only version its tiers were named with.
 const sourceVersion = photo => (sizeVersion(photo) && photo.source_mtime_ms != null
   ? `${sizeVersion(photo)}m${photo.source_mtime_ms}` : sizeVersion(photo));
-// The edit revision a rendition shows (issue 2619), 0 for the original. It is
+// The edit revision a rendition shows, 0 for the original. It is
 // in the tier keys and the flight keys, and the source guard checks it, so a
 // rendition of one revision is never found or recorded for another.
 const editRev = photo => (require('./photoEdits').isEdited(photo) ? Number(photo.edit_rev) || 0 : 0);
@@ -97,7 +97,7 @@ const derivativeCacheId = photo => crypto.createHash('sha256')
 // or mtime would derive other keys and skip them in its guard, so they are
 // read here once rather than trusting every select to carry them.
 async function withSourceVersion(photo) {
-  // A row as guests receive it (photoEdits.deliveredPhoto, issue 2619) names
+  // A row as guests receive it (photoEdits.deliveredPhoto) names
   // the edited file in place of the original; renditions are built from the
   // row itself, which the source guard compares against.
   if (photo && photo.edit_delivery_key !== undefined) photo = (await db('photos').where({ id: photo.id }).first()) || photo;
@@ -156,7 +156,7 @@ function derivativeBasename(name, { cache = false } = {}) {
 // describes the old file, so the caller treats it as nothing generated.
 // `narrow` adds conditions to the source guard (a video poster's frame pick).
 async function publishPhotoDerivative(photo, key, values, narrow = (query) => query) {
-  // Staged (the photo edit pass, issue 2619): the rendition of a revision not
+  // Staged (the photo edit pass): the rendition of a revision not
   // applied yet is built beside the live one and recorded later, together
   // with that revision (photoEdits.applyPhoto). Only the source is checked.
   if (photo.edit_stage) {
@@ -385,7 +385,7 @@ async function withRawContainerTags(rawPath, jpeg) {
 }
 
 /**
- * The metadata an edited photo (issue 2619) carries of its source: an
+ * The metadata an edited photo carries of its source: an
  * allowlist. Camera, lens and exposure, the capture date, the author,
  * copyright, title and description, in EXIF, XMP (dc) and IPTC. Nothing
  * else: no face regions, people, keywords, GPS, maker notes or embedded
@@ -1285,7 +1285,7 @@ function isVideoPhoto(photo) {
 }
 
 /**
- * Where a rendition of `photo` is cut from (issue 2619). A photo with an
+ * Where a rendition of `photo` is cut from. A photo with an
  * edit: its edited render, in managed storage whatever the original's
  * source. Else the original: on its mount (`external`, read there by the
  * caller) or at `key` in storage. A null key without `external` means
@@ -2437,7 +2437,7 @@ async function keepTierIfCurrent(photo, key, keysOf, shapeIsCurrent) {
   if (!key) return key;
   try {
     // As its renditions show it: the applied revision while a newer edit is
-    // pending (issue 2619), which is what a tier cut for guests shows.
+    // pending, which is what a tier cut for guests shows.
     const current = await require('./photoEdits').renditionView(await db('photos').where({ id: photo.id }).first());
     // The version too, not only the key: the keys of a row include the names
     // its tiers had under an earlier version, and a tier cut while the row

@@ -265,7 +265,7 @@ router.get('/:slug/download/:photoId', verifyGalleryAccess, denySlideshowToken, 
       return res.send(preview.buffer);
     }
 
-    // An edited photo (issue 2619) downloads as its edited render.
+    // An edited photo downloads as its edited render.
     photo = await photoEdits.deliveredPhoto(photo, { interactive: true, headOnly: req.method === 'HEAD' });
 
     // A HEAD is a metadata probe, not a download. Answering it below the
@@ -929,7 +929,7 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
       // Render the next entry only once archiver has written the earlier ones.
       if (!await pacer.room()) break;
       // The row as listed: a preview shows its applied revision. Only a
-      // full-size entry is the edit's render (issue 2619), resolved below.
+      // full-size entry is the edit's render, resolved below.
       let photo = photos[i];
       const entryName = bulkEntryNames[i];
       const archiveName = zipEntryPath(photo, entryName, hasMultipleTypes);
@@ -962,7 +962,7 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
           continue;
         }
 
-        // An edited photo (issue 2619) goes in as its render, drawn here when
+        // An edited photo goes in as its render, drawn here when
         // missing, behind the pacer; one that cannot be rendered throws and
         // is skipped below like any unreadable photo, never sent as its original.
         photo = await photoEdits.deliveredPhoto(photo);
@@ -1173,7 +1173,7 @@ router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken,
       if (selectedCancelled) break;
       if (!await pacer.room()) break;
       // The row as listed: a preview shows its applied revision. Only a
-      // full-size entry is the edit's render (issue 2619), resolved below.
+      // full-size entry is the edit's render, resolved below.
       let photo = photos[i];
       const name = selectedEntryNames[i] || `photo-${photo.id}.jpg`;
       try {
@@ -1203,7 +1203,7 @@ router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken,
           continue;
         }
 
-        // An edited photo (issue 2619) goes in as its render, drawn here when
+        // An edited photo goes in as its render, drawn here when
         // missing, behind the pacer; one that cannot be rendered throws and
         // is skipped below like any unreadable photo, never sent as its original.
         photo = await photoEdits.deliveredPhoto(photo);

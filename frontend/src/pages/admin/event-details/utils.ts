@@ -31,7 +31,7 @@ export const eventHasGuests = (
 
 /**
  * How often the event page re-reads its photo list: every 2s while an upload
- * is still being processed or a saved edit (issue 2619) is still being
+ * is still being processed or a saved edit is still being
  * applied, so the grid shows the new thumbnails even after the editor closed.
  * An edit whose render failed waits for a retry instead of being polled.
  */

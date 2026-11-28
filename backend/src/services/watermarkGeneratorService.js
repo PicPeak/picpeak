@@ -123,7 +123,7 @@ class WatermarkGeneratorService {
 
   /**
    * What a photo's watermarked copy is cut from, for one photo and for the
-   * batches alike: an edited photo (issue 2619) from its edited render, a
+   * batches alike: an edited photo from its edited render, a
    * JPEG whatever the original was, under a key naming the revision. `error`
    * names why a photo gets none: one withheld from guests while a crop or
    * turn fails to render, and RAW/DNG (experimental, #821), which sharp
@@ -147,7 +147,7 @@ class WatermarkGeneratorService {
     // An external file edited in place keeps its name: its version is what
     // tells the old picture's watermark from the new one's.
     const fence = { id: photo.id, filename: photo.filename };
-    // Nor one of an earlier edit revision (issue 2619).
+    // Nor one of an earlier edit revision.
     if (photo.edit_rev !== undefined) fence.edit_rev = photo.edit_rev;
     if (photo.source_origin === 'external' || photo.source_origin === 'reference') {
       for (const column of ['size_bytes', 'source_mtime_ms']) {

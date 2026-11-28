@@ -95,7 +95,7 @@ function appliedView(row) {
 
 /**
  * The row renditions (thumbnails, previews, hero, their tiers) are cut for
- * (issue 2619): while a newer save is still being applied, its applied
+ *: while a newer save is still being applied, its applied
  * revision, which guests' URLs (e=) and face boxes name; the pending edit
  * shows once the background pass applies it. A row marked edit_view
  * 'current' (the pass building that revision's renditions) stays as it is.
@@ -112,7 +112,7 @@ async function renditionView(photo) {
 }
 
 /**
- * Whether guests are kept from this photo's picture for now (issue 2619): a
+ * Whether guests are kept from this photo's picture for now: a
  * saved edit that changes its geometry (a crop, a turn, a flip, a
  * straighten) failed to render, so its previews still show what the crop
  * may have been made to remove, and keep doing so while the apply keeps
@@ -454,7 +454,7 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
 }
 
 /**
- * The render of an applied revision is missing (issue 2619): its columns
+ * The render of an applied revision is missing: its columns
  * stop naming it, so pendingRows includes the photo, and the pass is woken.
  * Only for the applied revision (a pending one is in the pass already) and
  * only where the row still names that key (or none).
@@ -550,7 +550,7 @@ function watermarkCopyCurrent(photo, key) {
 
 /**
  * The size listings give a photo, the size of its previews: the applied
- * edit's (issue 2619), which they show until a newer edit is applied, or
+ * edit's, which they show until a newer edit is applied, or
  * the original's when no edit is applied.
  */
 function deliveredDimensions(photo) {

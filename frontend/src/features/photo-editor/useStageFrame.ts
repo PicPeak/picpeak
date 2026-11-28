@@ -16,7 +16,7 @@ interface StageView {
 }
 
 /**
- * A stage's picture (issue 2619): measures the stage's box, lays the
+ * A stage's picture: measures the stage's box, lays the
  * session's preview out in it (viewLayout.ts) and has the renderer draw it,
  * at most one frame per animation frame and always the newest state. The
  * editor's stage and the second display's are both drawn by it.

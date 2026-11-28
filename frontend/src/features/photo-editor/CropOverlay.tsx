@@ -86,7 +86,7 @@ const thirds = (step: number) => {
   return `repeating-linear-gradient(to right, transparent 0, ${line}, transparent ${step}%), repeating-linear-gradient(to bottom, transparent 0, ${line}, transparent ${step}%)`;
 };
 
-/** The crop frame drawn over the turned photo in crop mode (issue 2619). */
+/** The crop frame drawn over the turned photo in crop mode. */
 export const CropOverlay: React.FC<CropOverlayProps> = ({ effective, aspect, fineGrid, fits, onChange, onCommit }) => {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);

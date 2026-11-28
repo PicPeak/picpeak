@@ -144,7 +144,7 @@ async function findPhotosBySelfie({ event, accessLevel, imageBuffer }) {
   const bestByPhoto = new Map();
   for (const row of rows) {
     // A face an applied edit's crop (nearly) removed is not in the picture
-    // the guest sees (issue 2619), as in the people strip.
+    // the guest sees, as in the people strip.
     if (!faceShownToGuests(row)) continue;
     // An unassigned face below the clustering quality floor is one no person
     // holds, so a person's hidden or ignored flag cannot reach it: raising the

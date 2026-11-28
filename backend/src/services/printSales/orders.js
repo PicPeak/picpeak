@@ -13,7 +13,7 @@ const { MAX_SOURCE_BYTES, MAX_ORDER_SOURCE_BYTES, MAX_IMAGE_BYTES, MAX_ORDER_ART
   QUOTE_TTL_MS, preparationBudget, budgetOf } = require('./limits');
 const { isManagedOriginalKey, resolvePhotoStorageKey, deliveredKey } = require('../photoResolver');
 const now = () => new Date().toISOString();
-// A photo edit (issue 2619) changes what is printed: the applied revision,
+// A photo edit changes what is printed: the applied revision,
 // whose previews the buyer saw and cropped on (a save still pending is not
 // shown yet). Its number is part of the photo's identity, so a quotation is
 // refused once another revision is applied; absent for a photo never edited.

@@ -366,7 +366,7 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
       }
 
       // A RAW is developed with the default look when the studio turned that
-      // on (issue 2619), as processPhoto does for the rows it finishes.
+      // on, as processPhoto does for the rows it finishes.
       await require('./photoEdits').afterUpload(photoId);
 
       uploadedPhotos.push({
@@ -855,7 +855,7 @@ async function processPhoto(photoId) {
   }
 
   // A RAW upload is developed with the default look when the studio turned
-  // that on (issue 2619); queued, the render runs in the background.
+  // that on; queued, the render runs in the background.
   await require('./photoEdits').afterUpload(photoId);
 
   // A transfer created while all its photos were processing held its "ready"

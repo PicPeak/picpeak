@@ -832,7 +832,7 @@ async function handleV1PhotoUpload(req, res) {
       } catch (e) {
         logger.warn(`v1 upload: tag enqueue failed for photo ${id}`, { error: e.message });
       }
-      // A RAW's default develop when the studio turned it on (issue 2619).
+      // A RAW's default develop when the studio turned it on.
       await require('../../services/photoEdits').afterUpload(id);
     }
 
@@ -1168,7 +1168,7 @@ router.get(
           .select('id', 'media_type', 'mime_type', 'processing_status', 'moderation_status', ...photoEdits.EDIT_COLUMNS, ...photoEdits.SOURCE_COLUMNS)
         : [];
       const mediaById = new Map(mediaRows.map((r) => [r.id, r]));
-      // An edited photo (issue 2619) is listed as the file its download
+      // An edited photo is listed as the file its download
       // serves: the edited JPEG, its size and dimensions (null until rendered).
       // The size only of a render of the saved revision and the current
       // original: one left from the save before is not what goes out.
@@ -1333,7 +1333,7 @@ function locateOriginal(event, photo) {
   try {
     const key = resolvePhotoStorageKey(event, photo);
     if (key) {
-      // An edited photo's render (issue 2619) lives under edits/.
+      // An edited photo's render lives under edits/.
       return isManagedOriginalKey(key) || deliveredKey(photo) ? { key } : null;
     }
     return { filePath: resolvePhotoFilePath(event, photo) };
@@ -1751,7 +1751,7 @@ router.get(
         else zipsInFlight.delete(tokenId);
       });
 
-      // Edited photos go out as their edit (issue 2619), like a gallery
+      // Edited photos go out as their edit, like a gallery
       // download, rendered with their entry below so a missing render never
       // holds back the first bytes. The preflight above counted their
       // originals' sizes, which stand in for the edited files here; the bytes
@@ -2027,7 +2027,7 @@ router.get(
       if (!event) return;
 
       // One answer for unknown, malformed and other-event ids. An edited
-      // photo goes out as its edit (issue 2619), like a gallery download.
+      // photo goes out as its edit, like a gallery download.
       const photo = isRowId(req.params.photoId)
         ? await photoEdits.deliveredPhoto(await livePhotos(db).where({ id: Number(req.params.photoId), event_id: event.id }).first(),
           { headOnly: req.method === 'HEAD' })

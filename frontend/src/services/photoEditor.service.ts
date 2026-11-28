@@ -2,7 +2,7 @@ import { api } from '../config/api';
 import type { EditParams } from '../features/photo-editor/editMath';
 import type { CommentRow } from '../features/photo-editor/markings';
 
-/** A photo's edit as the editor opens it (issue 2619). */
+/** A photo's edit as the editor opens it. */
 export interface PhotoEditState {
   photo_id: number;
   /** A camera RAW the server develops: the editor works on its 16-bit develop. */

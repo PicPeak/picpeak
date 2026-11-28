@@ -85,7 +85,7 @@ const EDIT_PENDING_RETRY_AFTER = '60';
 /**
  * The answer for a photo that is not to be had for now: its edit is not
  * rendered yet, the render failed, or a crop that keeps failing keeps its
- * picture from guests (issue 2619). Later, never an original in its place.
+ * picture from guests. Later, never an original in its place.
  */
 const editPendingResponse = (res, code = 'EDIT_PENDING') => {
   res.set({ 'Retry-After': EDIT_PENDING_RETRY_AFTER, 'Cache-Control': 'no-store' });
@@ -119,7 +119,7 @@ const errorResponse = (res, error, statusCode = 500, publicMessage) => {
     return res.status(503).json({ error: 'Image processing is busy, try again shortly', code: error.code });
   }
   if (['EDIT_PENDING', 'EDIT_FAILED', 'EDIT_BUSY'].includes(error?.code)) return editPendingResponse(res, error.code);
-  // Deleted while its edit was rendered (issue 2619): gone.
+  // Deleted while its edit was rendered: gone.
   if (error?.code === 'PHOTO_GONE') {
     res.set('Cache-Control', 'no-store');
     return res.status(404).json({ error: 'Photo not found' });

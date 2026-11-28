@@ -41,7 +41,7 @@ function salesSettingsFingerprint(settings) {
 
 /**
  * What a persisted sales preview was cut for: the forced settings and, for an
- * edited photo, the edit revision (issue 2619). Unchanged for a photo never
+ * edited photo, the edit revision. Unchanged for a photo never
  * edited, so its stored previews stay current.
  */
 function salesPreviewFingerprint(settings, photo) {
@@ -116,7 +116,7 @@ async function generateSalesPreviewForPhoto(photoId) {
         return { success: false, error: 'No forced watermark settings' };
       }
 
-      // A photo edit (issue 2619) is drawn from the preview once its
+      // A photo edit is drawn from the preview once its
       // renditions are rebuilt; until then none is persisted for it.
       if (Number(photo.edit_rev) !== Number(photo.edit_applied_rev)) {
         return { success: false, error: 'Photo edit is still being applied' };

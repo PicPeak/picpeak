@@ -43,7 +43,7 @@ const PersonAvatar: React.FC<PersonAvatarProps> = ({
 }) => {
   const { t } = useTranslation();
 
-  // Measured against the size the box came with (issue 2619), the listing's otherwise.
+  // Measured against the size the box came with, the listing's otherwise.
   const boxWidth = person.cover?.photo_width || photo?.width;
   const boxHeight = person.cover?.photo_height || photo?.height;
   const cropStyle = useMemo(

@@ -8,7 +8,7 @@ import { photoEditorService } from '../../../services/photoEditor.service';
 import { apiErrorText } from '../../../utils/apiErrorText';
 
 /**
- * Camera RAW (issue 2619): whether every new RAW upload is developed from
+ * Camera RAW: whether every new RAW upload is developed from
  * its sensor data. A setting of the whole studio, so it is here and not in
  * the photo editor; shown while the editor is switched on. Saved at once.
  */

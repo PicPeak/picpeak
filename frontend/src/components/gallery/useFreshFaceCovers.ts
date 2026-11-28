@@ -5,7 +5,7 @@ type Person = Parameters<typeof staleFaceCovers>[0][number];
 type ListedPhoto = { id: number; url?: string | null; thumbnail_url?: string | null };
 
 /**
- * Keeps face covers in step with the photos they are cut from (issue 2619):
+ * Keeps face covers in step with the photos they are cut from:
  * the people list is cached apart from the photo list, so after an edit lands
  * a photo can name a newer revision than its cover's box. The people list is
  * then fetched again, once for each answer of it (`updatedAt`), so a server

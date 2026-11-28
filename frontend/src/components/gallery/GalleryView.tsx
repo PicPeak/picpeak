@@ -535,7 +535,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // Memoised so the `people` recount below isn't invalidated by a fresh []
   // identity on every render.
   const allPeople = useMemo(() => peopleData?.people || [], [peopleData?.people]);
-  // A cover box older than the photo it is cut from is fetched again (issue 2619).
+  // A cover box older than the photo it is cut from is fetched again.
   useFreshFaceCovers(allPeople, data?.photos, peopleUpdatedAt, () => {
     void queryClient.invalidateQueries({ queryKey: ['gallery-people', slug] });
   });

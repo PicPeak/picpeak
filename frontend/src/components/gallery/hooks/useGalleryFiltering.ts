@@ -192,7 +192,7 @@ export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAl
     // Note: Thumbnails are watermarked server-side at the thumbnail endpoint
     if (watermarkEnabled) {
       photos = photos.map(photo => {
-        // The applied edit revision stays on it (issue 2619).
+        // The applied edit revision stays on it.
         const edit = guestEditQuery(photo);
         return { ...photo, url: `/api/gallery/${slug}/photo/${photo.id}${edit ? `?${edit}` : ''}` };
       });

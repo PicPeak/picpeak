@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const ESCAPE_GRACE = 500;
 
 /**
- * Real fullscreen for one element (issue 2619), through the Fullscreen API.
+ * Real fullscreen for one element, through the Fullscreen API.
  * The browser leaves it on Escape by itself; `escapeIsBrowsers()` tells
  * whether an Escape just now belongs to that and must not be acted on.
  */

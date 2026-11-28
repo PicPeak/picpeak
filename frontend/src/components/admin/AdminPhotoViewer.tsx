@@ -30,7 +30,7 @@ import { usePermission } from '../../hooks/usePermission';
 import { useFeatureEnabled } from '../../contexts/FeatureFlagsContext';
 import { useEditorFits } from '../../features/photo-editor/viewport';
 
-// The photo editor (issue 2619) is its own chunk, fetched when it is opened.
+// The photo editor is its own chunk, fetched when it is opened.
 const PhotoEditor = React.lazy(() => import('../../features/photo-editor/PhotoEditor'));
 
 type AdminFeedbackResponse = {
@@ -129,7 +129,7 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
 
   // Fetch feedback for current photo
   const { data: feedbackData } = useQuery<AdminFeedbackResponse>({
-    // With the applied edit revision (issue 2619): the drawings are read
+    // With the applied edit revision: the drawings are read
     // again, placed on the new picture, when an edit lands.
     queryKey: ['admin-photo-feedback', eventId, currentPhoto?.id, currentPhoto?.edit_applied_rev ?? 0],
     queryFn: () => feedbackService.getEventFeedback(eventId.toString(), {
@@ -188,7 +188,7 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
     }
   };
 
-  // An edited photo (issue 2619) offers the edit as guests get it, and the original.
+  // An edited photo offers the edit as guests get it, and the original.
   const handleDownload = async (edited = false) => {
     try {
       if (edited) await photosService.downloadPhoto(eventId, currentPhoto.id, currentPhoto.filename, Boolean(isVideo), { edited });
@@ -735,7 +735,7 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
             </div>
           )}
 
-          {/* The photo editor (issue 2619). */}
+          {/* The photo editor. */}
           {canOpenEditor && (
             <div className="mb-6">
               <Button
@@ -1073,7 +1073,7 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
                                   : t('feedback.annotation.show', 'Show drawing')}
                               </button>
                             )}
-                            {/* A later crop of the photo removed part of it (issue 2619). */}
+                            {/* A later crop of the photo removed part of it. */}
                             {comment.annotation_clipped && (
                               <p className="text-xs text-neutral-400 mb-3">{t('feedback.annotation.outsideCrop', 'Part of the drawing is outside the current crop.')}</p>
                             )}

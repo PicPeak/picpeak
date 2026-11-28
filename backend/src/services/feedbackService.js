@@ -12,7 +12,7 @@ const { scopeToViewer } = selectionSubmissions;
 const favoriteLists = require('./favoriteLists');
 const { serializeAnnotation, withParsedAnnotation, annotationGeometry } = require('../utils/photoAnnotation');
 
-/** The photo as drawings are shown on it (issue 2619): its original size and applied edit. */
+/** The photo as drawings are shown on it: its original size and applied edit. */
 async function photoAsShown(photoId) {
   const photo = await db('photos').where({ id: photoId }).first('width', 'height', 'edit_applied_params');
   if (!photo) return null;
@@ -800,7 +800,7 @@ class FeedbackService {
       // Drawn on the photo as it was shown: the client names the edit
       // revision it displayed (annotation_rev; an older client none, taken as
       // the one applied now). The applied revision's geometry is recorded
-      // (issue 2619), so the drawing follows a later turn or crop; one drawn
+      //, so the drawing follows a later turn or crop; one drawn
       // on another revision than the applied one is refused, not misplaced.
       let annotationGeometryText = null;
       if (storedAnnotation) {
@@ -1019,7 +1019,7 @@ class FeedbackService {
         const { updated_at: _updatedAt, ...rest } = row.feedback_type === 'rating' ? ratings[nextRating++] : row;
         // The drawing rides on its comment row (issue 1733), so every gate a
         // caller applies to the row applies to it; parsed, never raw, and
-        // moved onto the photo as its applied edit shows it (issue 2619).
+        // moved onto the photo as its applied edit shows it.
         return withParsedAnnotation(rest, shownPhoto);
       });
     } catch (error) {

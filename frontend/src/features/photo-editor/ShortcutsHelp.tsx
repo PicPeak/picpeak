@@ -23,7 +23,7 @@ const labelOf = (token: KeyToken, layout: LayoutMap | null) => (
   typeof token === 'string' ? token : (layout?.get(token.code) || token.label).toUpperCase()
 );
 
-/** The editor's keyboard shortcuts (issue 2619), each with every way to give it. */
+/** The editor's keyboard shortcuts, each with every way to give it. */
 export const ShortcutsHelp: React.FC = () => {
   const { t } = useTranslation();
   const layout = useLayoutLabels();

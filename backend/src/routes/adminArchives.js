@@ -311,7 +311,7 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
     // its way back into storage. Never the whole extracted event.
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'picpeak-restore-'));
     let zip = null;
-    // Restored photo edits to render (issue 2619): the pass is woken below.
+    // Restored photo edits to render: the pass is woken below.
     let restoredEdits = false;
     try {
       // node-stream-zip reads by path. Local storage hands over its own file;
@@ -810,7 +810,7 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           // as above. recomputeSelection() below settles the flag against the
           // event's current selection.
           ...restoredSourceFields(manifestEntry, takenRelpaths),
-          // A photo edit (issue 2619), validated like a saved one: a new
+          // A photo edit, validated like a saved one: a new
           // revision nothing is applied for yet, so the background pass
           // renders it. Always written, as above.
           ...restoredEditFields(manifestEntry, isVideoEntry),
@@ -820,7 +820,7 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       // Insert new photos if any
       if (extractedPhotos.length > 0) {
         await db('photos').insert(extractedPhotos);
-        // Restored edits (issue 2619) are rendered by the background pass,
+        // Restored edits are rendered by the background pass,
         // woken once the gallery is active again (it skips archived ones).
         restoredEdits = extractedPhotos.some((p) => p.edit_params);
         // A guest erased while this restore ran was not in the rows the

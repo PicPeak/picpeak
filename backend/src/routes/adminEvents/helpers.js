@@ -79,7 +79,7 @@ async function deleteClaimedEvent(eventId, event, adminContext, supersededArchiv
     .select('id', 'event_id', 'path', 'filename', 'source_origin', 'external_relpath', 'size_bytes', 'source_mtime_ms',
       'processing_attempt_id',
       'thumbnail_path', 'hero_path', 'preview_path', 'watermark_path', 'web_path', 'hls_path', 'hls_status',
-      // An edit's tag is in the tier keys too (issue 2619), and its files go.
+      // An edit's tag is in the tier keys too, and its files go.
       'edit_params', 'edit_rev', 'edit_applied_rev', 'edit_width', 'edit_height',
       ...require('../../services/photoEdits').EDIT_FILE_COLUMNS);
 
@@ -112,7 +112,7 @@ async function deleteClaimedEvent(eventId, event, adminContext, supersededArchiv
           derivedKeys.add(derived);
         }
       }
-      // The edit caches (issue 2619), the render and a RAW's develop preview,
+      // The edit caches, the render and a RAW's develop preview,
       // are this photo's alone (their keys name it).
       for (const key of require('../../services/photoEdits').editCacheKeys(photo)) storageKeys.add(key);
     }

@@ -417,7 +417,7 @@ async function processNewPhoto(filePath) {
     } catch (err) {
       logger.warn(`Could not queue ${relativePath} for tagging: ${err.message}`);
     }
-    // A RAW's default develop when the studio turned it on (issue 2619).
+    // A RAW's default develop when the studio turned it on.
     await require('./photoEdits').afterUpload(photoId);
   }
 

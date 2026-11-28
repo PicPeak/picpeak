@@ -19,7 +19,7 @@ interface PresetsSectionProps {
 
 const byName = (a: PhotoEditPreset, b: PhotoEditPreset) => a.name.localeCompare(b.name);
 
-/** The panel's presets: the studio's saved edits, shared by every admin (issue 2619). */
+/** The panel's presets: the studio's saved edits, shared by every admin. */
 export const PresetsSection: React.FC<PresetsSectionProps> = ({ params, onApply, onPreview }) => {
   const { t } = useTranslation();
   const confirm = useConfirm();

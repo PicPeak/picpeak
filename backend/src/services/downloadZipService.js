@@ -309,7 +309,7 @@ class DownloadZipService {
       // PIN-clients bypass this cache and stream a full archive instead.
       // Photos still processing (or failed) are not in the gallery list either.
       // The selection only (issue 2356), as an ordinary guest sees it.
-      // Edited photos (issue 2619) go in as their edited render, drawn with
+      // Edited photos go in as their edited render, drawn with
       // their entry below; saving an edit invalidates this archive
       // (photoEdits.applyPhoto).
       const photoEdits = require('./photoEdits');

@@ -21,7 +21,7 @@ const { verifyGalleryAccess, denySlideshowToken } = require('../../middleware/ga
 // so the follow-up request is not decided by a cookie instead.
 const withPreview = (req, url) => {
   const join = (base, param) => `${base}${base.includes('?') ? '&' : '?'}${param}`;
-  // The edit revision the request named (issue 2619) goes along: the photo
+  // The edit revision the request named goes along: the photo
   // route keeps its answer only under the URL of the revision it shows, and
   // an unversioned one would be kept with the picture from before an edit.
   if (typeof req.query?.e === 'string' && /^\d{1,9}$/.test(req.query.e)) url = join(url, `e=${req.query.e}`);
@@ -199,7 +199,7 @@ async function loadGalleryPhoto(req, res, { columns = [], sourceGrant = false } 
     res.status(403).json({ error: 'Photo not available' });
     return null;
   }
-  // A crop or turn that keeps failing to render (issue 2619): the picture it
+  // A crop or turn that keeps failing to render: the picture it
   // was meant to change is not handed out meanwhile, under any URL.
   if (await photoEdits.withheldFromGuests(photo)) {
     editPendingResponse(res);
@@ -353,7 +353,7 @@ router.get('/:slug/photo/:photoId',
         }
       }
 
-      // An edited photo (issue 2619) is its edited render from here on: the
+      // An edited photo is its edited render from here on: the
       // bytes, the type, the stored watermark copy of its revision. Of the
       // applied revision, the one the listing describes (its size, the e= of
       // this URL) and drawings are made on; only a download delivers the
@@ -952,7 +952,7 @@ router.get('/:slug/thumbnail/:photoId',
         // naming another pick than the row's (an older photo list) gets the
         // current poster uncached, or that URL would show the wrong frame
         // once the pick came back to it.
-        // An edit the same (issue 2619): `e` names the revision, and while its
+        // An edit the same: `e` names the revision, and while its
         // renditions are still rebuilt the old crop is not cached under it.
         'Cache-Control': posterVersionStale(photo, req.query.poster) || focalVersionStale(photo, req.query.fp)
           ? 'no-store' : photoEdits.editCacheControl(photo, req.query.e, IMAGE_CACHE_SECONDS),
@@ -1057,7 +1057,7 @@ router.get('/:slug/hero/:photoId',
 
       res.set({
         'Content-Type': 'image/jpeg',
-        // Not under a URL naming another edit revision (issue 2619), or while
+        // Not under a URL naming another edit revision, or while
         // this one's renditions are rebuilt.
         'Cache-Control': photoEdits.editCacheControl(photo, req.query.e, PREVIEW_CACHE_SECONDS),
         'Cross-Origin-Resource-Policy': 'cross-origin',
@@ -1225,7 +1225,7 @@ router.get('/:slug/preview/:photoId',
         'Content-Type': previewPath.endsWith('.webp') ? 'image/webp' : 'image/jpeg',
         // Cache aggressively — preview only changes on photo
         // re-upload (which generates a new preview key) or settings
-        // regenerate (which writes a new mtime + ETag). An edit (issue 2619)
+        // regenerate (which writes a new mtime + ETag). An edit
         // is a new `e` in the URL; not cached while its renditions are rebuilt.
         'Cache-Control': photoEdits.editCacheControl(photo, req.query.e, PREVIEW_CACHE_SECONDS),
         'Cross-Origin-Resource-Policy': 'cross-origin',

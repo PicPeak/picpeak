@@ -134,7 +134,7 @@ class DownloadJobService {
     // stay byte-identical to upstream.
     const mode = version >= 2 ? `|v${version}|${previewOnly ? 'preview' : 'download'}` : '';
     const sales = priced ? '|priced' : '';
-    // Photo edits (issue 2619): an archive holds the edits of its time. Absent
+    // Photo edits: an archive holds the edits of its time. Absent
     // while nothing in it was ever edited, so those keys stay as they were.
     const edited = edits && String(edits) !== '0' ? `|e${edits}` : '';
     return crypto.createHash('sha256')
@@ -144,7 +144,7 @@ class DownloadJobService {
   }
 
   /**
-   * The edit revisions of these photos added up (issue 2619), part of a
+   * The edit revisions of these photos added up, part of a
    * job's identity. A full-size job packages the saved edit's render, so it
    * sums the saved revisions (edit_rev): a job built before a save is not
    * reused after it, even while that edit's render keeps failing. A
@@ -438,7 +438,7 @@ class DownloadJobService {
       .select('photos.id', 'photos.media_type', 'photos.mime_type');
     if (visible.length !== ids.length) return false;
     // …and none of the photos it holds withheld for a crop or turn that
-    // failed to render since (issue 2619): it would have its picture from
+    // failed to render since: it would have its picture from
     // before. The ones it skipped for that are not in it.
     let packagedIds = ids;
     try { packagedIds = JSON.parse(job.delivered_photo_ids || 'null') || ids; } catch (_) { return false; }
@@ -522,7 +522,7 @@ class DownloadJobService {
 
       const box = parseResolution(resolution);
       const storage = getStorage();
-      // Named as delivered up front; an edited photo's render (issue 2619)
+      // Named as delivered up front; an edited photo's render
       // runs with its entry below, so each one counts as progress.
       const entryNames = getZipEntryNames(rows.map(photoEdits.namedAsDelivered), await progress.wait(getUseOriginalFilenames()));
       tmpDir = await progress.wait(fsp.mkdtemp(path.join(os.tmpdir(), 'picpeak-dljob-')));

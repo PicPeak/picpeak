@@ -11,7 +11,7 @@ interface CloseDialogProps {
   onKeep: () => void;
 }
 
-/** Closing the photo editor with unsaved changes (issue 2619): save, discard or keep editing. */
+/** Closing the photo editor with unsaved changes: save, discard or keep editing. */
 export const CloseDialog: React.FC<CloseDialogProps> = ({ open, saving, onSave, onDiscard, onKeep }) => {
   const { t } = useTranslation();
   // Enter after the Escape that asked presses this one: the work is kept.

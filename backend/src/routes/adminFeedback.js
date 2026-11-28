@@ -125,7 +125,7 @@ router.get('/events/:eventId/feedback',
           'photo_feedback.*',
           'photos.filename',
           'photos.path',
-          // What a drawing is moved onto (issue 2619): the original's size and
+          // What a drawing is moved onto: the original's size and
           // the applied edit.
           'photos.width as photo_width', 'photos.height as photo_height', 'photos.edit_applied_params as photo_edit_applied_params',
           ...ADMIN_THUMBNAIL_COLUMNS
@@ -153,7 +153,7 @@ router.get('/events/:eventId/feedback',
         // hand out the parsed structure only.
         // thumbnail_url is versioned like the photo grid's (issue 2276); the
         // columns that version it stay out of the payload.
-        // edit_applied_rev stays in: the annotation preview names it (issue 2619).
+        // edit_applied_rev stays in: the annotation preview names it.
         feedback: feedback.map(({ processing_error, poster_offset_seconds, focal_x, focal_y, edit_applied_rev, photo_width, photo_height, photo_edit_applied_params, ...row }) => ({
           ...withParsedAnnotation(row, {
             width: photo_width, height: photo_height,

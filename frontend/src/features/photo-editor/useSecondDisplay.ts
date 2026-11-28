@@ -34,7 +34,7 @@ async function placeOnOtherScreen(target: Window): Promise<boolean> {
 }
 
 /**
- * The editor's second display (issue 2619): a window with the picture
+ * The editor's second display: a window with the picture
  * alone, for another screen, told what the editor shows (displaySync.ts).
  * Opened only by `toggle`, from a click; `state` is what the editor shows
  * now, null while it has nothing of its own to show.

@@ -24,7 +24,7 @@ interface HistogramPanelProps {
 }
 
 /**
- * The histogram of the edited picture (issue 2619): red, green, blue and
+ * The histogram of the edited picture: red, green, blue and
  * luminance, measured on a small copy drawn off the screen, so a slider drag
  * keeps its frame time. Its corners show clipped shadows and highlights on
  * the preview.

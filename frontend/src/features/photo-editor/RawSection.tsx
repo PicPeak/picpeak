@@ -19,7 +19,7 @@ interface RawSectionProps {
   changed: boolean;
 }
 
-/** The panel's Camera RAW group (issue 2619). */
+/** The panel's Camera RAW group. */
 export const RawSection: React.FC<RawSectionProps> = ({ eventId, children, onChanged, onDeveloped, onReset, changed }) => {
   const { t } = useTranslation();
   const confirm = useConfirm();

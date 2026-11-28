@@ -251,12 +251,12 @@ export interface GalleryPerson {
     bbox: [number, number, number, number];
     /**
      * The size the box is measured in: the original's, or for an edited
-     * photo its applied edit's delivered image (issue 2619), which the
+     * photo its applied edit's delivered image, which the
      * listing's width/height may not be while a newer edit is applied.
      */
     photo_width?: number | null;
     photo_height?: number | null;
-    /** The applied edit revision the box is placed in (issue 2619). */
+    /** The applied edit revision the box is placed in. */
     edit_applied_rev?: number | null;
   } | null;
 }

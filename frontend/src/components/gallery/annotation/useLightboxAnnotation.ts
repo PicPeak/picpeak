@@ -19,7 +19,7 @@ interface Options {
   onStart: () => void;
   /** Called when a stored drawing is put on the photo. */
   onShow: () => void;
-  /** The edit revision of the picture on screen (issue 2619; 0: unedited). */
+  /** The edit revision of the picture on screen (0: unedited). */
   editRevision?: number;
 }
 
@@ -36,11 +36,11 @@ export function useLightboxAnnotation({ photoId, canDraw, panelOpen, onStart, on
   const [drawing, setDrawing] = useState(false);
   const [strokes, setStrokes] = useState<AnnotationStroke[]>([]);
   const [draft, setDraft] = useState<PhotoAnnotation | null>(null);
-  // The picture the drawing was started on (issue 2619): its photo and edit
+  // The picture the drawing was started on: its photo and edit
   // revision, captured when drawing starts, not when it is finished.
   const [drawnOn, setDrawnOn] = useState<{ photoId: number | undefined; revision: number } | null>(null);
   // The stored drawing picked from the comment list, in the geometry of the
-  // revision it was picked on (issue 2619).
+  // revision it was picked on.
   const [picked, setShown] = useState<{ commentId: number; annotation: PhotoAnnotation; revision: number } | null>(null);
   // A newer revision on screen has another geometry: the list refetches the
   // drawing placed on it, and the old placement is not shown meanwhile.

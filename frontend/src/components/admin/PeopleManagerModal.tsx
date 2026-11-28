@@ -44,7 +44,7 @@ interface AdminPerson {
     bbox: [number, number, number, number];
     photo_width: number | null;
     photo_height: number | null;
-    /** Names the preview the box belongs to (issue 2619). */
+    /** Names the preview the box belongs to. */
     edit_applied_rev?: number;
   } | null;
 }

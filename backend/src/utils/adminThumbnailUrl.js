@@ -23,7 +23,7 @@ function adminThumbnailVersion(photo) {
     photo.processing_error ? 'note' : null,
     photo.poster_offset_seconds != null ? `p${photo.poster_offset_seconds}` : null,
     focalQuery(photo) ? focalQuery(photo).replace('fp=', 'f') : null,
-    // A photo edit (issue 2619), once its renditions are rebuilt.
+    // A photo edit, once its renditions are rebuilt.
     Number(photo.edit_applied_rev) > 0 ? `e${photo.edit_applied_rev}` : null,
   ].filter(Boolean).join('-');
 }

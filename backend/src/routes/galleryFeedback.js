@@ -507,7 +507,7 @@ router.post('/:slug/photos/:photoId/feedback',
         return res.status(404).json({ error: 'Favorite list not found', code: 'FAVORITE_LIST_NOT_FOUND' });
       }
 
-      // Drawn on a picture an edit has replaced since (issue 2619).
+      // Drawn on a picture an edit has replaced since.
       if (result && result.image_changed) {
         return res.status(409).json({ error: 'The photo has changed since it was shown; reload it to draw on it', code: 'IMAGE_CHANGED' });
       }

@@ -816,7 +816,7 @@ async function loadTransferPhotos(transferId) {
  * Returns the number of files successfully appended.
  */
 async function streamTransferArchive(transfer, res) {
-  // Edited photos (issue 2619) go out as their edited render, drawn with
+  // Edited photos go out as their edited render, drawn with
   // their entry below so a missing one never holds back the first bytes.
   const photos = await loadTransferPhotos(transfer.id);
 
@@ -1160,7 +1160,7 @@ async function streamTransferFile(transfer, rawFileId, res, { beforeStream = nul
       'events.external_path as event_external_path',
     )
     .first()
-    // An edited photo (issue 2619) goes out as its edited render.
+    // An edited photo goes out as its edited render.
     // A HEAD request never starts a render.
     .then((found) => photoEdits.deliveredPhoto(found, { headOnly: res.req?.method === 'HEAD' }));
   if (!row) return false;

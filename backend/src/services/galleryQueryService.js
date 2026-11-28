@@ -221,7 +221,7 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
   const total = Number(countRow.total);
   if (limit) photosQuery.limit(limit).offset((page - 1) * limit);
   const photos = hiddenForGuest ? [] : await photosQuery;
-  // Photos withheld while a crop or turn fails to render (issue 2619): their
+  // Photos withheld while a crop or turn fails to render: their
   // blurred placeholder is of the picture the crop was meant to change.
   const withheldIds = new Set();
   for (const photo of photos) {
@@ -827,7 +827,7 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
       // same-origin). A slideshow session's images name its own cookie the
       // same way (issue 2438): it lives apart from the guest cookie, and an
       // <img> has no other way to say which one it means.
-      // An edited photo (issue 2619) names its edit revision in every image
+      // An edited photo names its edit revision in every image
       // URL: the renditions are rebuilt under keys the routes cache by URL.
       const imgQuery = [
         wmVersion,
@@ -956,7 +956,7 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
         // Timeline layout's parseISO() crashes on those (#485 class).
         uploaded_at: toIso(photo.uploaded_at),
         // Image dimensions for layout calculations
-        // The edited size for an edited photo (issue 2619).
+        // The edited size for an edited photo.
         ...photoEdits.deliveredDimensions(photo),
         // Blurred tile placeholder (issue 1733): a base64 ThumbHash, or null.
         thumb_hash: withheldIds.has(photo.id) ? null : photo.thumb_hash || null,

@@ -47,7 +47,7 @@ function placeOn(length, side, from, to) {
 
 /**
  * The share of a face's box an edit's crop has to leave for guests to see the
- * person in the photo (issue 2619): in its people membership, counts and
+ * person in the photo: in its people membership, counts and
  * cover. Less is an edge of a head, not a picture of the person.
  */
 const FACE_VISIBLE_SHARE = 0.5;
@@ -82,7 +82,7 @@ function facesInEdit(edit, width, height, faces, { minShare = 0 } = {}) {
  * `{ x, y }` fractions from a photo's faces, or null without any. Never
  * throws. `edit`: the edit of the picture the point is for, as a rendition
  * is cut (the rendition's view: the applied edit while a newer one is
- * pending, issue 2619); without it, the row's rendition view decides.
+ * pending); without it, the row's rendition view decides.
  */
 async function faceFocalPoint(photoId, options = {}) {
   try {
@@ -101,7 +101,7 @@ async function faceFocalPoint(photoId, options = {}) {
     // the orientation repair fixes them and scans its faces again) has boxes
     // that do not fit it; sharp's guess stands in for those.
     if (faces.some((face) => face.x + face.w > width + 1 || face.y + face.h > height + 1)) return null;
-    // An edited photo's thumbnail is cut from the edit (issue 2619): the
+    // An edited photo's thumbnail is cut from the edit: the
     // boxes move with its crop, turn and flip, and a face cropped away
     // does not count.
     const photoEdits = require('./photoEdits');
@@ -151,7 +151,7 @@ async function refocusFromFaces(photo) {
 }
 
 /**
- * A face box as the photo's guests see it (issue 2619): `row` carries the
+ * A face box as the photo's guests see it: `row` carries the
  * box in original pixels (bbox_x..bbox_h), photo_width / photo_height and
  * the photo's applied edit (edit_applied_params, edit_applied_width /
  * edit_applied_height, edit_applied_rev). The box and the size it is
@@ -188,7 +188,7 @@ function faceBoxForGuests(row, { minShare = 0 } = {}) {
 }
 
 /**
- * Whether guests see the person of this face in its photo (issue 2619): no
+ * Whether guests see the person of this face in its photo: no
  * applied edit, or one whose crop leaves FACE_VISIBLE_SHARE of the box.
  * `row` as faceBoxForGuests takes it.
  */

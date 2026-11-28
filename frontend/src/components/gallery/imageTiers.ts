@@ -186,7 +186,7 @@ export function lightboxImageLongEdge(photo: {
  * get something to scan — so this asks for a rendition that is already there.
  */
 /**
- * The `e=` part (issue 2619) of the URLs the gallery listing gave a photo:
+ * The `e=` part of the URLs the gallery listing gave a photo:
  * its applied edit revision. A URL the frontend builds itself carries it
  * too, or a copy the browser cached before the edit landed is reused.
  * Empty for a photo never edited.
@@ -200,7 +200,7 @@ export function guestEditQuery(photo: { url?: string | null; thumbnail_url?: str
   return '';
 }
 
-/** The applied edit revision the photo's listed URLs name (issue 2619); 0 for none. */
+/** The applied edit revision the photo's listed URLs name; 0 for none. */
 export function guestEditRevision(photo: { url?: string | null; thumbnail_url?: string | null }): number {
   const query = guestEditQuery(photo);
   return query ? Number(query.slice(2)) || 0 : 0;
@@ -220,7 +220,7 @@ export function facePreviewUrl(
 ): string | null {
   if (!photo) return null;
   const width = faceTierWidth(photo, cover);
-  // The revision the cover's box is placed in (issue 2619): the people list
+  // The revision the cover's box is placed in: the people list
   // is cached apart from the photos, so the photo's own revision can be newer
   // than the box. The image is asked for under the box's revision; a newer
   // photo has the people list refetched (staleFaceCovers).
@@ -257,7 +257,7 @@ function withEditQuery(url: string, edit: string): string {
 
 /**
  * Whether a person's cover box is older than the photo it is shown on
- * (issue 2619): the photo's URLs name a newer applied revision than the box
+ *: the photo's URLs name a newer applied revision than the box
  * was placed in, so the people list is to be fetched again.
  */
 export function staleFaceCovers(
@@ -300,7 +300,7 @@ function faceTierWidth(
 }
 
 /**
- * The `e=` an admin preview URL carries (issue 2619): the photo's applied
+ * The `e=` an admin preview URL carries: the photo's applied
  * edit revision, as the admin listings give it. The preview route keeps an
  * answer only under that revision, so a preview cut before an edit landed
  * is never combined with the edit's face boxes or focal point. Empty for a

@@ -161,7 +161,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
     onStart: () => resetZoom(),
     // On a phone the panel covers the photo: step aside to show the drawing.
     onShow: () => { if (isSmallScreen) setShowFeedback(false); },
-    // The edit revision the picture on screen shows (issue 2619).
+    // The edit revision the picture on screen shows.
     editRevision: photos[currentIndex] ? guestEditRevision(photos[currentIndex]) : 0,
   });
   const annotating = annotation.drawing;

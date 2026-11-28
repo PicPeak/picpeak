@@ -177,7 +177,7 @@ export const FeaturesTab: React.FC = () => {
             onToggle={(next) => setFlag('embed', next)}
           />
 
-          {/* Photo editor (issue 2619): crop, light and colour corrections in
+          {/* Photo editor: crop, light and colour corrections in
               the admin photo viewer. Non-destructive; guests see the edit. */}
           <FeatureCard
             icon={SlidersHorizontal}

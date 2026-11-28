@@ -104,7 +104,7 @@ function parseStoredAnnotation(text) {
  * ({ width, height, appliedParams }: the original's size and the applied
  * edit), the drawing is moved from the geometry it was made on (the row's
  * annotation_geometry) to the one shown now, and annotation_clipped says
- * whether part of it is outside the current crop (issue 2619). With
+ * whether part of it is outside the current crop. With
  * `original` it is given in the frame of the upright original instead.
  */
 function withParsedAnnotation(row, photo = null, { original = false } = {}) {
@@ -120,7 +120,7 @@ function withParsedAnnotation(row, photo = null, { original = false } = {}) {
 // ------------------------------------------------- the photo's edit (2619)
 //
 // A drawing's points are fractions of the image shown when it was made. A
-// photo edit (issue 2619) may turn, flip or crop that image later, so a
+// photo edit may turn, flip or crop that image later, so a
 // drawing is stored with the geometry of the edit applied when it was made
 // (photo_feedback.annotation_geometry, null: the unedited original) and is
 // moved to the geometry applied now when it is shown, through the original

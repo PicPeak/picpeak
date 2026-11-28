@@ -14,7 +14,7 @@ interface PhotoFeedbackProps {
   // 1733); the panel holds reactions and comments.
   onFeedbackUpdate?: (toggledPhotoId?: number) => void;
   /**
-   * The edit revision of the picture shown (issue 2619): comments are read
+   * The edit revision of the picture shown: comments are read
    * again when it changes, their drawings placed on the new picture.
    */
   editRevision?: number;

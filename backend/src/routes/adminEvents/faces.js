@@ -56,7 +56,7 @@ function buildPersonFacesQuery(dbi, eventId, personId) {
       'photo_faces.det_score', 'photo_faces.blur',
       // Needed to crop the box — it is in original-image pixels.
       'photos.width as photo_width', 'photos.height as photo_height',
-      // And the edit (issue 2619), whose preview the crop is cut from.
+      // And the edit, whose preview the crop is cut from.
       'photos.edit_applied_params', 'photos.edit_applied_width', 'photos.edit_applied_height', 'photos.edit_applied_rev'
     );
 }

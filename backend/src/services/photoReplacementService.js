@@ -151,7 +151,7 @@ async function findReplacementCandidate(eventId, originalFilename, opts = {}) {
 }
 
 /**
- * The edit revision a replaced photo starts at (issue 2619), computed by the
+ * The edit revision a replaced photo starts at, computed by the
  * database from the live row: one past the current one, or 0 for a photo
  * never edited. Both columns are set from the value before the update.
  */
@@ -193,7 +193,7 @@ async function removeReplacedAssets(oldPhoto, { event, finalKey, thumbnailPath, 
       if (!shared) await storage.delete(key).catch(() => {});
     }
     // The browser-playable copy (issue 1430) describes the old bytes, as
-    // does an edited render (issue 2619).
+    // does an edited render.
     await videoRendition.deleteWebCopy(oldPhoto);
     await require('./photoEdits').deleteEditedRender(oldPhoto);
     // Responsive tiers, keyed off the OLD row (#1095 / #492). Their key embeds
@@ -404,7 +404,7 @@ async function replacePhoto(existingPhoto, newFileTempPath, { originalFilename, 
       ...focalColumns(thumbMeta.focal, 'auto'),
       watermark_path: null,
       watermark_generated_at: null,
-      // A photo edit (issue 2619) was made on the old picture: the new one
+      // A photo edit was made on the old picture: the new one
       // starts unedited, under a new revision so guests refetch it. Taken
       // from the row as this write finds it, not from the snapshot the
       // replacement started with: an edit saved while the new file decoded
@@ -532,7 +532,7 @@ async function replacePhoto(existingPhoto, newFileTempPath, { originalFilename, 
       });
     }
 
-    // The edit files the row names now (issue 2619): an edit saved since the
+    // The edit files the row names now: an edit saved since the
     // snapshot rendered its own, which the write below no longer names.
     const liveEdit = await db('photos').where({ id: existingPhoto.id }).first(require('./photoEdits').EDIT_FILE_COLUMNS);
     if (object) {

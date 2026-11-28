@@ -65,7 +65,7 @@ const Tile: React.FC<{ photo: AdminPhoto; chosen: boolean; editedLabel: string; 
   );
 };
 
-/** Copy the open photo's settings to other photos of the gallery (issue 2619), like Lightroom's sync. */
+/** Copy the open photo's settings to other photos of the gallery, like Lightroom's sync. */
 export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose, eventId, photos, sourceId, params, onQueued }) => {
   const { t } = useTranslation();
   const targets = useMemo(() => photos.filter((p) => !isVideo(p) && p.id !== sourceId), [photos, sourceId]);

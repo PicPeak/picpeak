@@ -5,7 +5,7 @@ import { type Marking, toMarkings } from './markings';
 const NONE: Marking[] = [];
 
 /**
- * Guests' drawings on a photo (issue 2619), read when it is shown. None
+ * Guests' drawings on a photo, read when it is shown. None
  * until they are here, and none for a photo whose comments cannot be read.
  */
 export function useMarkings(eventId: number, photoId: number | undefined): Marking[] {

@@ -12,9 +12,9 @@ interface AnnotatedPhotoPreviewProps {
   annotation: unknown;
   alt: string;
   className?: string;
-  /** The photo's applied edit revision, as the feedback list gives it (issue 2619). */
+  /** The photo's applied edit revision, as the feedback list gives it. */
   editAppliedRev?: number | null;
-  /** Part of the drawing is outside the current crop and left out (issue 2619). */
+  /** Part of the drawing is outside the current crop and left out. */
   clipped?: boolean;
 }
 

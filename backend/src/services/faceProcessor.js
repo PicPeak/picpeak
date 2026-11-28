@@ -209,7 +209,7 @@ async function processPhotoFaces(claimed) {
   }
 
   const storage = getStorage();
-  // A photo that has had an edit (issue 2619) may show it in its preview,
+  // A photo that has had an edit may show it in its preview,
   // maybe cropped or turned: the applied one, also while a newer save (a
   // reset included) is pending. Faces are always found on the original, in
   // its pixels, as before.
