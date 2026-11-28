@@ -45,16 +45,15 @@ vi.mock('../../../services/feedback.service', async () => {
 const editorMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../../features/photo-editor/PhotoEditor', async () => {
   const { useEffect } = await vi.importActual<typeof import('react')>('react');
-  return {
-    default: ({ onClose, initialPhotoId, photos }: { onClose: (photoId?: number) => void; initialPhotoId: number; photos: unknown[] }) => {
-      useEffect(() => { editorMounts.count += 1; }, []);
-      return (
-        <div role="dialog" aria-label="photo editor stub" data-initial={initialPhotoId} data-photos={photos.length}>
-          <button type="button" onClick={() => onClose(9)}>close on photo 9</button>
-        </div>
-      );
-    },
+  const EditorStub = ({ onClose }: { onClose: (photoId?: number) => void }) => {
+    useEffect(() => { editorMounts.count += 1; }, []);
+    return (
+      <div role="dialog" aria-label="photo editor stub">
+        <button type="button" onClick={() => onClose(9)}>close on photo 9</button>
+      </div>
+    );
   };
+  return { default: EditorStub };
 });
 
 const image = {
