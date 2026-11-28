@@ -19,7 +19,7 @@ async function removeTempDir(dir) {
 }
 const { db } = require('../database/db');
 const { getStorage } = require('./storage');
-const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
+const { resolvePhotoStorageKey, resolvePhotoFilePath, DELIVERY_KEY } = require('./photoResolver');
 const { isStorageUnavailableError } = require('./storage/storageErrors');
 const { heroAnchorPoint, normalizeHeroAnchor, heroRenditionName } = require('../utils/heroAnchor');
 const { FOCAL_COLUMNS, focalPointOf, normalizeFocalPoint, focalColumns, sameFocalPoint, sameFocalColumns, focalCoverWindow, focalQuery } = require('../utils/focalPoint');
@@ -100,7 +100,7 @@ async function withSourceVersion(photo) {
   // A row as guests receive it (photoEdits.deliveredPhoto) names
   // the edited file in place of the original; renditions are built from the
   // row itself, which the source guard compares against.
-  if (photo && photo.edit_delivery_key !== undefined) photo = (await db('photos').where({ id: photo.id }).first()) || photo;
+  if (photo && photo[DELIVERY_KEY] !== undefined) photo = (await db('photos').where({ id: photo.id }).first()) || photo;
   // The edit columns too: they name and guard the renditions. While a newer
   // edit is being applied, renditions show the applied revision, the one the
   // URLs and face boxes name (photoEdits.renditionView).

@@ -181,7 +181,9 @@ describe('an edit, saved and applied', () => {
   it('saves, queues, and the pass applies it', async () => {
     const res = await auth(request(adminApp).put(editUrl(photoId)).send({ params: edit }));
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ edit_rev: 1, edit_applied_rev: 0, width: 800, height: 600 });
+    expect(res.body).toMatchObject({ width: 800, height: 600 });
+    // What the editor reads, and nothing else.
+    expect(Object.keys(res.body).sort()).toEqual(['height', 'params', 'raw', 'source_version', 'width']);
     expect(res.body.params).toMatchObject({ rotate: 90, exposure: 0.5 });
     const listed = (await auth(request(adminApp).get(`/api/admin/photos/${event.id}/photos`))).body.photos;
     expect(listed.find((p) => p.id === photoId)).toMatchObject({ edit_rev: 1, edit_applied_rev: 0, edit_failed: false });
@@ -272,7 +274,8 @@ describe('an edit, saved and applied', () => {
 
   it('a reset gives guests the original again', async () => {
     const res = await auth(request(adminApp).put(editUrl(photoId)).send({ params: null }));
-    expect(res.body).toMatchObject({ params: null, edit_rev: 2 });
+    expect(res.body).toMatchObject({ params: null });
+    expect(await row()).toMatchObject({ edit_params: null, edit_rev: 2 });
     await applyEdits();
     const download = await binary(guest('get', `/download/${photoId}`)).expect(200);
     expect(download.body.equals(originalBytes)).toBe(true);

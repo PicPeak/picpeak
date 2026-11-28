@@ -18,12 +18,12 @@ import {
 import { CLIP_HIGHLIGHT, CLIP_SHADOW, FRAGMENT_SHADER, UNIFORMS, VERTEX_SHADER } from './shader';
 import type { Rect } from './viewLayout';
 
-export type RenderBackend = 'webgl2' | 'webgl' | 'canvas';
+type RenderBackend = 'webgl2' | 'webgl' | 'canvas';
 /** edit: the result as cropped; frame: the whole turned frame, for cropping. */
 export type ViewMode = 'edit' | 'frame';
 
 /** A RAW's develop preview: 16-bit linear RGB and what the server measured. */
-export interface RawBase { width: number; height: number; data: Uint16Array; exposureBias: number }
+interface RawBase { width: number; height: number; data: Uint16Array; exposureBias: number }
 export type BaseSource = ImageBitmap | HTMLImageElement | HTMLCanvasElement | RawBase;
 
 /** One picture of a frame: "before" has light and colour at their defaults, in the working crop. */

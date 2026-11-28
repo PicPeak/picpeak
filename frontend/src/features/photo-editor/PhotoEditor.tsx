@@ -34,7 +34,7 @@ import { usePhotoEditSession } from './usePhotoEditSession';
 import { useSecondDisplay } from './useSecondDisplay';
 import { type CompareMode, type Zoom, FIT } from './viewLayout';
 
-export interface PhotoEditorProps {
+interface PhotoEditorProps {
   eventId: number;
   photos: AdminPhoto[];
   initialPhotoId: number;

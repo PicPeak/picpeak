@@ -16,7 +16,7 @@ const { serializeAnnotation, withParsedAnnotation, annotationGeometry } = requir
 async function photoAsShown(photoId) {
   const photo = await db('photos').where({ id: photoId }).first('width', 'height', 'edit_applied_params');
   if (!photo) return null;
-  return { width: photo.width, height: photo.height, appliedParams: require('./photoEdits').paramsOf({ edit_params: photo.edit_applied_params }) };
+  return { width: photo.width, height: photo.height, appliedParams: require('./photoEdits').appliedParamsOf(photo) };
 }
 const { feedbackTime, lastMutatedFirst } = require('./feedbackIntegrity');
 const { scopeColorLabelsToMode } = require('../utils/photoFilterBuilder');
@@ -809,7 +809,7 @@ class FeedbackService {
         if (drawnOn !== undefined && drawnOn !== null && Number(drawnOn) !== (Number(shown?.edit_applied_rev) || 0)) {
           return { image_changed: true };
         }
-        annotationGeometryText = annotationGeometry(require('./photoEdits').paramsOf({ edit_params: shown?.edit_applied_params }));
+        annotationGeometryText = annotationGeometry(require('./photoEdits').appliedParamsOf(shown));
       }
 
       // Insert new feedback

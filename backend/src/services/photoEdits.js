@@ -46,6 +46,7 @@ const math = require('../utils/photoEditMath');
 const { getStorage } = require('./storage');
 const { livePhotos, wherePhotoProcessed } = require('../utils/photoVisibility');
 const { createInterruptibleSleep } = require('../utils/interruptibleSleep');
+const { intEnv } = require('../utils/intEnv');
 const maintenanceJobs = require('./maintenanceJobState');
 const loadGovernor = require('./loadGovernor');
 
@@ -54,19 +55,27 @@ const EDIT_COLUMNS = ['edit_params', 'edit_rev', 'edit_applied_rev', 'edit_rende
 // RENDER_KEY: the only keys an edited render is ever read from or deleted at;
 // a row is no authority for anything else (a crafted import could name an
 // original). DELIVERY_KEY marks a delivered copy of a row (deliveredPhoto).
-const { RENDER_KEY, DELIVERY_KEY, deliveredKey } = require('./photoResolver');
+const { RENDER_KEY, DELIVERY_KEY } = require('./photoResolver');
 // The unedited preview a face scan of an edited photo reads; the editor asks for its own sizes (photoEditMath LIMITS.baseSizes).
 const BASE_LONG_EDGE = 1920;
 const BATCH = 100;
+// Times a render is tried for one request while the row changes under it
+// (a save, a replaced source), and an apply for one row in a pass.
+const RENDER_ATTEMPTS = 3;
+const APPLY_ATTEMPTS = 2;
+// How many revisions back the tiers of past edits are looked for.
+const TIER_HISTORY = 50;
+// A sensor with more than this many times the pixel limit is developed at half size.
+const HALF_SIZE_OVER = 1.5;
+// JPEG quality of the unedited preview the editor works on.
+const BASE_JPEG_QUALITY = 90;
+// Hex digits of a source tag (photoResolver's RENDER_KEY names the same length).
+const SOURCE_TAG_LENGTH = 10;
 // Photos a default develop saves in one transaction.
 const DEVELOP_CHUNK = 200;
+// The pass looks again this often without being asked: failed rows are
+// tried again, and a replica holding the claim is waited out.
 const RETRY_MS = 10 * 60 * 1000;
-const RETRY_CLAIM_MS = 10 * 60 * 1000;
-
-const intEnv = (name, fallback) => {
-  const value = parseInt(process.env[name] || '', 10);
-  return Number.isFinite(value) && value > 0 ? value : fallback;
-};
 const maxPixels = () => intEnv('PHOTO_EDIT_MAX_PIXELS', 36000000);
 const jpegQuality = () => Math.min(100, Math.max(60, intEnv('PHOTO_EDIT_JPEG_QUALITY', 92)));
 const concurrency = () => Math.min(8, intEnv('PREVIEW_REGEN_CONCURRENCY', 1));
@@ -155,11 +164,14 @@ const SOURCE_COLUMNS = ['path', 'external_relpath', 'size_bytes', 'source_mtime_
  */
 function sourceTag(photo) {
   const identity = [photo.id, ...SOURCE_COLUMNS.map((column) => photo[column] ?? null)].map((v) => (v == null ? null : String(v)));
-  return crypto.createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0, 10);
+  return crypto.createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0, SOURCE_TAG_LENGTH);
 }
 
 /** The photo's edit, or null for none. */
 const paramsOf = (photo) => (photo && !isVideoRow(photo) ? math.parseStoredParams(photo.edit_params) : null);
+
+/** The edit guests see (the applied one), from a row or its edit_applied_params alone; null for none. */
+const appliedParamsOf = (photo) => paramsOf({ edit_params: photo?.edit_applied_params });
 
 /** Whether the row (with its edit columns) shows guests an edit. */
 const isEdited = (photo) => Boolean(paramsOf(photo));
@@ -295,7 +307,7 @@ async function renderEditedJpeg(photo, params, { interactive = false } = {}) {
     // The name only proposes a RAW; the bytes decide (a renamed JPEG is decoded as one).
     if (developable && !(await rawDevelop.isOrdinaryImageFile(localPath))) {
       const info = await rawDevelop.identify(localPath);
-      const half = Boolean(info.width && info.height && info.width * info.height > 1.5 * limit);
+      const half = Boolean(info.width && info.height && info.width * info.height > HALF_SIZE_OVER * limit);
       const image = await rawDevelop.developLinear(localPath, { half, nr: params.nr, size: info });
       const out = await renderInWorker(image.data, image.width, image.height, 3, params,
         { maxPixels: limit, linear: true, exposureBias: info.exposureBias });
@@ -328,7 +340,7 @@ async function originalPreviewJpeg(photo, { longEdge = BASE_LONG_EDGE, interacti
     await sharp(sourcePath, { failOn: 'none', interactive }).metadata())
     .resize(longEdge, longEdge, { fit: 'inside', withoutEnlargement: true })
     .flatten({ background: '#ffffff' })
-    .jpeg({ quality: 90 })
+    .jpeg({ quality: BASE_JPEG_QUALITY })
     .toBuffer());
 }
 
@@ -410,7 +422,7 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
   };
   // The source columns only where there is a render to check.
   photo = await withEditColumns(photo, { source: true });
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < RENDER_ATTEMPTS; attempt++) {
     const key = photo.edit_render_path;
     if (isRenderKeyOf(photo, key, photo.edit_rev)) {
       try {
@@ -822,7 +834,7 @@ const PAST_EDIT = math.canonicalJson({ ...math.DEFAULT_PARAMS, develop: true });
 function historicalTierKeys(row, { upTo = Number(row.edit_rev) } = {}) {
   const imageProcessor = require('./imageProcessor');
   const keys = [];
-  const from = Math.max(1, Number(row.edit_applied_rev) || 0, upTo - 50);
+  const from = Math.max(1, Number(row.edit_applied_rev) || 0, upTo - TIER_HISTORY);
   for (let r = from; r <= upTo; r++) {
     const view = { ...row, edit_rev: r, edit_params: PAST_EDIT };
     keys.push(...imageProcessor.thumbnailTierKeys(view), ...imageProcessor.previewTierKeys(view));
@@ -887,7 +899,7 @@ async function applyPhoto(photo, references) {
     // request rebuilding a lost one for the applied revision); then the new
     // ones are built again before the revision is applied.
     const renditionRefresh = require('./renditionRefresh');
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < APPLY_ATTEMPTS; attempt++) {
       // The renditions of the revision being applied, cut from its own render
       // (edit_view 'current', not the applied view guests' requests get) and
       // staged: built beside the live ones, which stay until the revision is
@@ -900,7 +912,7 @@ async function applyPhoto(photo, references) {
       // The focal point moved with the geometry, from the applied picture to
       // this revision's: the new renditions are cut around it, and it is
       // recorded with them.
-      const focal = focalAfterEdit(row, paramsOf({ edit_params: row.edit_applied_params }), paramsOf(row));
+      const focal = focalAfterEdit(row, appliedParamsOf(row), paramsOf(row));
       let advanced = 0;
       try {
         if (!(await renditionRefresh.refreshPhoto({ ...row, ...(focal || {}), edit_view: 'current', edit_retry_failed: true, edit_stage: stage }, references))) {
@@ -1006,18 +1018,16 @@ async function runPass({ active = () => running, sleep = (ms) => waits.sleep(ms)
 async function runLoop() {
   await waits.sleep(intEnv('PHOTO_EDIT_DELAY_MS', 5000));
   while (running) {
-    let outcome;
     rerunRequested = false;
     try {
-      outcome = await runPass();
+      await runPass();
     } catch (err) {
       logger.error('Photo edit pass failed', { error: err.message });
     }
     if (!running) return;
     if (rerunRequested) continue;
-    // Idle until a save asks again; failed rows are tried again meanwhile,
-    // and a replica holding the claim is waited out.
-    await waits.sleep(outcome === 'busy' ? RETRY_CLAIM_MS : RETRY_MS);
+    // Idle until a save asks again.
+    await waits.sleep(RETRY_MS);
   }
 }
 
@@ -1082,10 +1092,10 @@ module.exports = {
   EDIT_COLUMNS,
   SOURCE_COLUMNS,
   sourceTag,
-  DELIVERY_KEY,
-  RENDER_KEY,
   withEditColumns,
   paramsOf,
+  appliedParamsOf,
+  isVideoRow,
   isEdited,
   isRenderKeyOf,
   renderEditedJpeg,
@@ -1097,7 +1107,6 @@ module.exports = {
   EDIT_FILE_COLUMNS,
   deliveredForArchive,
   namedAsDelivered,
-  deliveredKey,
   deliveredDimensions,
   editQuery,
   editVersionStale,

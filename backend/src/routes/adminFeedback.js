@@ -157,7 +157,7 @@ router.get('/events/:eventId/feedback',
         feedback: feedback.map(({ processing_error, poster_offset_seconds, focal_x, focal_y, edit_applied_rev, photo_width, photo_height, photo_edit_applied_params, ...row }) => ({
           ...withParsedAnnotation(row, {
             width: photo_width, height: photo_height,
-            appliedParams: photoEdits.paramsOf({ edit_params: photo_edit_applied_params }),
+            appliedParams: photoEdits.appliedParamsOf({ edit_applied_params: photo_edit_applied_params }),
           }, { original }),
           thumbnail_url: adminThumbnailUrl(eventId, { id: row.photo_id, processing_error, poster_offset_seconds, focal_x, focal_y, edit_applied_rev }),
           edit_applied_rev: Number(edit_applied_rev) || 0,

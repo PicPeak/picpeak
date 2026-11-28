@@ -82,7 +82,7 @@ export const lastFrame = () => rendererView.frames[rendererView.frames.length - 
 
 export const photos = [1, 2].map((id) => ({ id, filename: `p${id}.cr3`, media_type: 'image', mime_type: 'image/x-canon-cr3' })) as any;
 export const state = (id: number, params: unknown = null) => ({
-  photo_id: id, raw: true, source_version: 'abc', params, edit_rev: 0, edit_applied_rev: 0, width: 6000, height: 4000,
+  raw: true, source_version: 'abc', params, width: 6000, height: 4000,
 });
 
 /** Call in beforeEach: clears the mocks and answers the editor's first requests. */

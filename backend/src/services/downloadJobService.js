@@ -30,6 +30,8 @@ const archiver = require('archiver');
 const { db } = require('../database/db');
 const { getStorage } = require('./storage');
 const photoEdits = require('./photoEdits');
+// Photo ids one query takes (a WHERE IN list).
+const ID_CHUNK = 500;
 const { createArchiveStreamGuard } = require('../utils/archiveStreamGuard');
 const { getUseOriginalFilenames, getZipEntryNames } = require('./downloadFilenameService');
 const { renderPhotoForDownload, renderPreviewForDownload, previewDownloadName, renderedDownloadType, resolveWatermarkSettings, isVideo } = require('./downloadRendition');
@@ -157,8 +159,8 @@ class DownloadJobService {
     const withheld = [];
     const ids = [...photoIds].map(Number);
     const column = applied ? 'edit_applied_rev' : 'edit_rev';
-    for (let i = 0; i < ids.length; i += 500) {
-      const part = ids.slice(i, i + 500);
+    for (let i = 0; i < ids.length; i += ID_CHUNK) {
+      const part = ids.slice(i, i + ID_CHUNK);
       const row = await db('photos').whereIn('id', part).sum({ total: column }).first();
       sum += Number(row?.total) || 0;
       // Photos whose saved edit failed to render: a full-size job skips
@@ -177,7 +179,6 @@ class DownloadJobService {
    * turn.
    */
   async failedEditIds(ids, { withheldOnly = false } = {}) {
-    const photoEdits = require('./photoEdits');
     const failed = await db('photos').whereIn('id', ids).whereRaw('edit_failed_rev = edit_rev')
       // An edit is only ever saved for a photo, never a video.
       .select('id', 'edit_params', 'edit_rev', 'edit_applied_rev', 'edit_applied_params', 'edit_failed_rev');
@@ -442,8 +443,8 @@ class DownloadJobService {
     // before. The ones it skipped for that are not in it.
     let packagedIds = ids;
     try { packagedIds = JSON.parse(job.delivered_photo_ids || 'null') || ids; } catch (_) { return false; }
-    for (let i = 0; i < packagedIds.length; i += 500) {
-      if ((await this.failedEditIds(packagedIds.slice(i, i + 500), { withheldOnly: true })).length) return false;
+    for (let i = 0; i < packagedIds.length; i += ID_CHUNK) {
+      if ((await this.failedEditIds(packagedIds.slice(i, i + ID_CHUNK), { withheldOnly: true })).length) return false;
     }
 
     // …and the archive must still match the CURRENT rendition policy. Turning

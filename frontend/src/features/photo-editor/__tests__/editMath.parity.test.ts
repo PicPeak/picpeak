@@ -80,11 +80,9 @@ describe('editMath matches the server fixtures', () => {
     }
     deepClose(math.effectiveCrop(params, 600, 400), c.crop);
     deepClose(math.outputSize(params, 600, 400, { maxPixels: 100000 }), c.output);
-    for (const p of c.points) {
-      deepClose(math.mapPointToEdited(params, 600, 400, p.in), p.out);
-      // Where guests' drawings are placed on the edit being worked on.
-      deepClose(math.mapPointToFrame(params, 600, 400, p.in), p.frame);
-    }
+    // Where guests' drawings are placed on the edit being worked on (the
+    // server's map to the cropped picture, p.out, has no copy here).
+    for (const p of c.points) deepClose(math.mapPointToFrame(params, 600, 400, p.in), p.frame);
     const map = math.inverseMapper(params, 600, 400, math.outputSize(params, 600, 400));
     for (const p of c.inverse) deepClose(map(p.in[0], p.in[1]), p.out);
     expect(math.isIdentity(params)).toBe(c.name === 'identity');

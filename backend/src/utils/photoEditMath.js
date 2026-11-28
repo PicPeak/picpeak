@@ -989,13 +989,14 @@ function autoTone(stats, { linear = false } = {}) {
   };
 }
 
+// What other modules read, and what the tests and the fixture generator pin for
+// the browser's copy (the reference pixel, the auto tone, the blur, the levels).
 module.exports = {
   LIMITS,
   TUNING,
   AUTO,
   LUMA,
   MIN_LEVEL,
-  EDIT_VERSION,
   SLIDERS,
   STRAIGHTEN_MAX,
   MIN_CROP,
@@ -1011,7 +1012,6 @@ module.exports = {
   canonicalJson,
   parseStoredParams,
   mergeParts,
-  frameSize,
   effectiveCrop,
   outputSize,
   inverseMapper,
@@ -1019,14 +1019,10 @@ module.exports = {
   mapPointToEdited,
   mapPointFromEdited,
   srgbToLinear,
-  linearToSrgb,
   whiteBalanceMatrix,
   fitSigmoid,
   prepare,
-  scenePixel,
-  outputPixel,
   referencePixel,
-  usesDetail,
   detailSigmas,
   quantLevel,
   boxesForGauss,

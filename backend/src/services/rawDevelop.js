@@ -19,6 +19,7 @@
  *
  * Tunables (env, all optional):
  *   DCRAW_EMU_PATH            the dcraw_emu binary (default: dcraw_emu on PATH)
+ *   RAW_IDENTIFY_PATH         LibRaw's raw-identify binary (default: raw-identify on PATH)
  *   RAW_DEVELOP_TIMEOUT_MS    default 180000 per develop
  *   RAW_DEVELOP_MAX_PIXELS    default 150000000, the largest sensor developed
  *   PREVIEW_REGEN_CONCURRENCY develops at once (default 1), shared with the
@@ -32,6 +33,8 @@ const path = require('path');
 const pLimit = require('p-limit');
 const logger = require('../utils/logger');
 const { isRawFilename } = require('../utils/rawFormats');
+const { intEnv } = require('../utils/intEnv');
+const { streamToBuffer } = require('./sidecarImage');
 
 const MiB = 1024 * 1024;
 // Highlight reconstruction: rebuild clipped highlights from the channels that
@@ -41,10 +44,6 @@ const HIGHLIGHT_MODE = '5';
 const PREVIEW_LONG_EDGE = 2048;
 const PREVIEW_FORMAT = 1;
 
-const intEnv = (name, fallback) => {
-  const value = parseInt(process.env[name] || '', 10);
-  return Number.isFinite(value) && value > 0 ? value : fallback;
-};
 const binary = () => process.env.DCRAW_EMU_PATH || 'dcraw_emu';
 const identifyBinary = () => process.env.RAW_IDENTIFY_PATH || 'raw-identify';
 const limit = pLimit(Math.min(8, intEnv('PREVIEW_REGEN_CONCURRENCY', 1)));
@@ -346,27 +345,17 @@ async function developPreview(photo, withOriginal) {
   return flight;
 }
 
-async function streamToBuffer(stream) {
-  const chunks = [];
-  for await (const chunk of stream) chunks.push(chunk);
-  return Buffer.concat(chunks);
-}
-
 module.exports = {
-  HIGHLIGHT_MODE,
-  PREVIEW_LONG_EDGE,
   isAvailable,
   isRawPhoto,
   isRawSource,
   isOrdinaryImageFile,
   identify,
-  developArgs,
   noiseOptions,
   readPpm,
   outputBudget,
   developLinear,
   shrink,
-  encodePreview,
   decodePreview,
   previewKey,
   developPreview,

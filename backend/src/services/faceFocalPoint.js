@@ -167,7 +167,7 @@ function faceBoxForGuests(row, { minShare = 0 } = {}) {
   // admin preview URL's `e=`), so no older cached preview meets new boxes.
   const version = { edit_applied_rev: Number(row.edit_applied_rev) || 0 };
   const box = { bbox: [row.bbox_x, row.bbox_y, row.bbox_w, row.bbox_h], photo_width: row.photo_width ?? null, photo_height: row.photo_height ?? null, ...version };
-  const edit = require('./photoEdits').paramsOf({ edit_params: row.edit_applied_params });
+  const edit = require('./photoEdits').appliedParamsOf(row);
   const width = Number(row.photo_width);
   const height = Number(row.photo_height);
   if (!edit || !(width > 0) || !(height > 0)) return box;

@@ -107,10 +107,6 @@ export function isIdentity(params: EditParams | null | undefined): boolean {
   ));
 }
 
-export function hasGeometry(params: EditParams | null | undefined): boolean {
-  return Boolean(params && (params.rotate || params.flipH || params.flipV || params.straighten || params.crop));
-}
-
 /** `source` with the parts of `from` that a copy carries: 'tone' and/or 'geometry'. */
 export function mergeParts(source: EditParams | null, from: EditParams, parts: Array<'tone' | 'geometry'>): EditParams {
   const out: EditParams = { ...DEFAULT_PARAMS, ...(source || {}) };
@@ -245,13 +241,6 @@ export function mapPointToFrame(params: EditParams, width: number, height: numbe
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   return { x: fcx + (x - fcx) * cos - (y - fcy) * sin, y: fcy + (x - fcx) * sin + (y - fcy) * cos };
-}
-
-/** Fractions of the upright source -> fractions of the edited image (may fall outside 0..1). */
-export function mapPointToEdited(params: EditParams, width: number, height: number, point: { x: number; y: number }) {
-  const at = mapPointToFrame(params, width, height, point);
-  const crop = effectiveCrop(params, width, height);
-  return { x: (at.x - crop.left) / crop.width, y: (at.y - crop.top) / crop.height };
 }
 
 // ------------------------------------------------------------ light, colour
@@ -389,7 +378,7 @@ export function whiteBalanceMatrix(temperature: number, tint: number): Mat3 {
   return m.map((v) => v / norm);
 }
 
-export interface Sigmoid { n: number; phi: number; e: number }
+interface Sigmoid { n: number; phi: number; e: number }
 export function fitSigmoid(contrast = 1.5, black = 0.000152): Sigmoid {
   const ratio = (G0 * (1 - black)) / (black * (1 - G0));
   const fit = (n: number) => {

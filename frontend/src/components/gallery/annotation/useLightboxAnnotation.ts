@@ -41,7 +41,7 @@ export function useLightboxAnnotation({ photoId, canDraw, panelOpen, onStart, on
   const [drawnOn, setDrawnOn] = useState<{ photoId: number | undefined; revision: number } | null>(null);
   // The stored drawing picked from the comment list, in the geometry of the
   // revision it was picked on.
-  const [picked, setShown] = useState<{ commentId: number; annotation: PhotoAnnotation; revision: number } | null>(null);
+  const [picked, setPicked] = useState<{ commentId: number; annotation: PhotoAnnotation; revision: number } | null>(null);
   // A newer revision on screen has another geometry: the list refetches the
   // drawing placed on it, and the old placement is not shown meanwhile.
   const shown = picked && picked.revision === editRevision ? picked : null;
@@ -56,7 +56,7 @@ export function useLightboxAnnotation({ photoId, canDraw, panelOpen, onStart, on
     setDrawing(false);
     setStrokes([]);
     setDraft(null);
-    setShown(null);
+    setPicked(null);
   }, [photoId, canDraw]);
 
   // The comment form lives in the feedback panel, so a draft goes with it
@@ -71,7 +71,7 @@ export function useLightboxAnnotation({ photoId, canDraw, panelOpen, onStart, on
 
   const startDrawing = useCallback(() => {
     if (!canDraw || sending) return;
-    setShown(null);
+    setPicked(null);
     setStrokes(draft?.strokes ?? []);
     // A draft still here was drawn on this very picture (a newer revision
     // drops it, below), so the revision now on screen is the draft's too.
@@ -109,7 +109,7 @@ export function useLightboxAnnotation({ photoId, canDraw, panelOpen, onStart, on
   }, [staleDrawing, t]);
 
   useEffect(() => {
-    if (picked && picked.revision !== editRevision) setShown(null);
+    if (picked && picked.revision !== editRevision) setPicked(null);
   }, [picked, editRevision]);
 
   // Called from a request's success handler, which can arrive late: after
@@ -121,14 +121,14 @@ export function useLightboxAnnotation({ photoId, canDraw, panelOpen, onStart, on
 
   const toggleShown = useCallback((commentId: number, annotation: PhotoAnnotation) => {
     if (shown?.commentId === commentId) {
-      setShown(null);
+      setPicked(null);
       return;
     }
-    setShown({ commentId, annotation, revision: editRevision });
+    setPicked({ commentId, annotation, revision: editRevision });
     onShowRef.current();
   }, [shown, editRevision]);
 
-  const hideShown = useCallback(() => setShown(null), []);
+  const hideShown = useCallback(() => setPicked(null), []);
 
   const atLimit = strokes.length >= ANNOTATION_MAX_STROKES;
   const addStroke = (stroke: AnnotationStroke) => {

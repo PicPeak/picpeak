@@ -39,8 +39,26 @@ const BASE_SIZES = math.LIMITS.baseSizes;
 const gate = [adminAuth, requireFeatureFlag('photoEditor'), requirePermission('photos.edit'), requireEventOwnership];
 const actor = (req) => ({ type: 'admin', id: req.admin.id, name: req.admin.username });
 
-const isVideoRow = (photo) => photo.media_type === 'video' || photo.type === 'video'
-  || String(photo.mime_type || '').startsWith('video/');
+const { isVideoRow } = photoEdits;
+
+/**
+ * The photo ids a request lists, without repeats; null (and 400 sent) when
+ * it does not list 1 to MAX_BATCH ids. `orAll`: the route also takes
+ * `all: true`, which the message then names.
+ */
+function listedPhotoIds(req, res, { orAll = false } = {}) {
+  const raw = req.body?.photo_ids;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_BATCH) {
+    res.status(400).json({ error: `photo_ids must list 1 to ${MAX_BATCH} photos${orAll ? ', or all must be true' : ''}` });
+    return null;
+  }
+  const ids = [...new Set(raw.map((id) => parsePositiveInt32(id)))];
+  if (ids.some((id) => !id)) {
+    res.status(400).json({ error: 'photo_ids must be photo ids' });
+    return null;
+  }
+  return ids;
+}
 
 /** Why this photo cannot be edited now, as [status, message], or null. */
 function refusal(photo, event) {
@@ -90,15 +108,10 @@ async function editPayload(photo) {
     // Names the original's bytes: the base and develop URLs carry it, so a
     // replaced or rewritten original is never shown from the browser cache.
     source_version: photoEdits.sourceTag(photo),
-    photo_id: photo.id,
     params: photoEdits.paramsOf(photo),
-    edit_rev: Number(photo.edit_rev) || 0,
-    edit_applied_rev: Number(photo.edit_applied_rev) || 0,
     // The upright original: crops and focal points are fractions of it.
     width: photo.width || null,
     height: photo.height || null,
-    edited_width: photo.edit_width || null,
-    edited_height: photo.edit_height || null,
   };
 }
 
@@ -109,12 +122,8 @@ router.post('/:eventId/photos/edit/retry', ...gate, async (req, res) => {
   try {
     const eventId = parsePositiveInt32(req.params.eventId);
     if (!eventId) return res.status(404).json({ error: 'Event not found' });
-    const rawIds = req.body?.photo_ids;
-    if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > MAX_BATCH) {
-      return res.status(400).json({ error: `photo_ids must list 1 to ${MAX_BATCH} photos` });
-    }
-    const ids = [...new Set(rawIds.map((id) => parsePositiveInt32(id)))];
-    if (ids.some((id) => !id)) return res.status(400).json({ error: 'photo_ids must be photo ids' });
+    const ids = listedPhotoIds(req, res);
+    if (!ids) return;
     res.json({ retried: await photoEdits.retry(eventId, ids) });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to retry the edits');
@@ -129,12 +138,9 @@ router.post('/:eventId/photos/edit/batch', ...gate, async (req, res) => {
     if (event.is_archived === true || event.is_archived === 1) {
       return res.status(409).json({ error: 'An archived gallery cannot be edited' });
     }
-    const { photo_ids: rawIds, params: rawParams, parts: rawParts } = req.body || {};
-    if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > MAX_BATCH) {
-      return res.status(400).json({ error: `photo_ids must list 1 to ${MAX_BATCH} photos` });
-    }
-    const ids = [...new Set(rawIds.map((id) => parsePositiveInt32(id)))];
-    if (ids.some((id) => !id)) return res.status(400).json({ error: 'photo_ids must be photo ids' });
+    const { params: rawParams, parts: rawParts } = req.body || {};
+    const ids = listedPhotoIds(req, res);
+    if (!ids) return;
     const parts = Array.isArray(rawParts) ? [...new Set(rawParts)] : ['tone', 'geometry'];
     if (!parts.length || parts.some((part) => !['tone', 'geometry'].includes(part))) {
       return res.status(400).json({ error: 'parts must name tone and/or geometry' });
@@ -175,15 +181,12 @@ router.post('/:eventId/photos/edit/develop', ...gate, async (req, res) => {
     if (!(await require('../services/rawDevelop').isAvailable())) {
       return res.status(409).json({ error: 'RAW development needs LibRaw (dcraw_emu) on the server', code: 'RAW_DEVELOP_UNAVAILABLE' });
     }
-    const { photo_ids: rawIds, all, count_only: countOnly } = req.body || {};
+    const { all, count_only: countOnly } = req.body || {};
     if (countOnly !== undefined && typeof countOnly !== 'boolean') return res.status(400).json({ error: 'count_only must be true or false' });
     let query = livePhotos(db).where({ event_id: eventId });
     if (all !== true) {
-      if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > MAX_BATCH) {
-        return res.status(400).json({ error: `photo_ids must list 1 to ${MAX_BATCH} photos, or all must be true` });
-      }
-      const ids = rawIds.map((id) => parsePositiveInt32(id));
-      if (ids.some((id) => !id)) return res.status(400).json({ error: 'photo_ids must be photo ids' });
+      const ids = listedPhotoIds(req, res, { orAll: true });
+      if (!ids) return;
       query = query.whereIn('id', ids);
     }
     const photos = (await query).filter((photo) => !refusal(photo, event));

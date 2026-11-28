@@ -3,20 +3,15 @@ import type { EditParams } from '../features/photo-editor/editMath';
 import type { CommentRow } from '../features/photo-editor/markings';
 
 /** A photo's edit as the editor opens it. */
-export interface PhotoEditState {
-  photo_id: number;
+interface PhotoEditState {
   /** A camera RAW the server develops: the editor works on its 16-bit develop. */
   raw: boolean;
   /** Names the original's bytes; the base and develop URLs carry it. */
   source_version: string;
   params: EditParams | null;
-  edit_rev: number;
-  edit_applied_rev: number;
   /** The upright original: crops are fractions of it. */
   width: number | null;
   height: number | null;
-  edited_width: number | null;
-  edited_height: number | null;
 }
 
 export interface PhotoEditPreset {
