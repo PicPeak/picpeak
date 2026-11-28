@@ -5,9 +5,9 @@
  */
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { lastFrame, openEditor, rendererView, resetEditorMocks, service, state } from './editorTestKit';
+import { editorReady, lastFrame, openEditor, rendererView, resetEditorMocks, service, state } from './editorTestKit';
 import { DEFAULT_PARAMS } from '../editMath';
 
 beforeEach(resetEditorMocks);
@@ -200,14 +200,51 @@ describe('loading', () => {
 });
 
 describe('a camera RAW', () => {
-  it('says that guests still see the camera\'s preview, and develops this photo on request', async () => {
+  it('says that guests still see the camera\'s preview, and develops and saves this photo when asked to', async () => {
     service.save.mockImplementation(async (_e: number, id: number, params: any) => state(id, params));
     await openEditor();
     expect(screen.getByText(/Guests see the camera’s own preview/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Develop this photo' }));
+    // The button says that it saves.
+    await userEvent.click(screen.getByRole('button', { name: 'Develop and save' }));
     await waitFor(() => expect(service.save).toHaveBeenCalledWith(1, 1, expect.objectContaining({ develop: true })));
     await waitFor(() => expect(screen.queryByText(/Guests see the camera’s own preview/)).toBeNull());
     expect(screen.queryByText('Not saved')).toBeNull();
+  });
+
+  it('closes the notice without saving, for this photo only, by its close button or "Not now"', async () => {
+    await openEditor();
+    await userEvent.click(screen.getByRole('button', { name: 'Close the notice' }));
+    expect(screen.queryByText(/Guests see the camera’s own preview/)).toBeNull();
+    expect(service.save).not.toHaveBeenCalled();
+    // The next RAW still says so; "Not now" closes it as well, nothing saved.
+    await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    await waitFor(() => expect(service.get).toHaveBeenCalledWith(1, 2));
+    expect(await screen.findByText(/Guests see the camera’s own preview/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByText(/Guests see the camera’s own preview/)).toBeNull();
+    expect(service.save).not.toHaveBeenCalled();
+    // Back on the first photo: still closed for this session.
+    await userEvent.click(screen.getByRole('button', { name: 'Previous photo' }));
+    await waitFor(() => expect(service.get).toHaveBeenLastCalledWith(1, 1));
+    await editorReady();
+    expect(screen.queryByText(/Guests see the camera’s own preview/)).toBeNull();
+  });
+
+  it('offers "Don\'t show again" to an admin who may change the settings, and keeps it off when the studio turned it off', async () => {
+    service.saveSettings.mockImplementation(async (change: object) => ({ auto_develop_raw: false, raw_notice: true, ...change }));
+    await openEditor();
+    expect(screen.queryByRole('button', { name: 'Don’t show again' })).toBeNull();
+    cleanup();
+    sessionStorage.clear();
+    await openEditor({ canEditSettings: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Don’t show again' }));
+    expect(service.saveSettings).toHaveBeenCalledWith({ raw_notice: false });
+    await waitFor(() => expect(screen.queryByText(/Guests see the camera’s own preview/)).toBeNull());
+    expect(service.save).not.toHaveBeenCalled();
+    cleanup();
+    service.settings.mockResolvedValue({ auto_develop_raw: false, raw_notice: false });
+    await openEditor();
+    await waitFor(() => expect(screen.queryByText(/Guests see the camera’s own preview/)).toBeNull());
   });
 
   it('has no such notice once it is developed, or for a JPEG', async () => {

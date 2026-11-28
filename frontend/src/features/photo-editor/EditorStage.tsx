@@ -6,7 +6,7 @@
  */
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Minus, PanelRightOpen, Plus } from 'lucide-react';
+import { Minus, PanelRightOpen, Plus, X } from 'lucide-react';
 import { Button, Notice } from '../../components/common';
 import { CropOverlay } from './CropOverlay';
 import { type CropRect, type EditParams, effectiveCrop, frameSize } from './editMath';
@@ -41,6 +41,12 @@ interface EditorStageProps {
   /** Guests' drawings to lay over every picture (none while they are switched off), and the one to stand out. */
   markings: Marking[];
   highlighted: number | null;
+  /**
+   * An undeveloped RAW says so, with what can be done about it: develop it
+   * (which saves), close the notice for this photo, or (with settings.edit)
+   * not show it again. Null: no notice.
+   */
+  rawNotice: { onDevelop: () => void; onDismiss: () => void; onNever: (() => void) | null } | null;
   /** The toolbar and the panel are hidden: the stage offers the way back. */
   chromeHidden: boolean;
   onShowChrome: () => void;
@@ -57,7 +63,8 @@ const SPLIT_STEP = 0.02;
 const SPLIT_STEP_COARSE = 0.1;
 
 export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
-  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, markings, highlighted, chromeHidden, onShowChrome, children,
+  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, markings, highlighted, rawNotice, chromeHidden, onShowChrome,
+  children,
 }, ref) => {
   const { t } = useTranslation();
   const { loadState, backend, canvasHostRef, edit } = session;
@@ -270,17 +277,25 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
           </div>
         )}
       </div>
-      {(session.undeveloped || session.rawFallback) && (
+      {(rawNotice || session.rawFallback) && (
         <div className="absolute inset-x-4 top-4 z-10 mx-auto max-w-xl space-y-2">
           {session.rawFallback && (
             <Notice tone="warning" size="sm">{t('photoEditor.raw.noWebgl2', 'This browser cannot preview the RAW develop: the preview shows the camera’s own JPEG. The saved photo is developed from the RAW.')}</Notice>
           )}
-          {session.undeveloped && (
-            <Notice tone="info" size="sm">
-              <span className="flex flex-wrap items-center gap-2">
-                {t('photoEditor.raw.undeveloped', 'Guests see the camera’s own preview of this RAW until it is developed; the editor shows the develop.')}
-                <Button size="sm" variant="secondary" isLoading={session.saving} onClick={() => void session.develop()}>{t('photoEditor.raw.developThis', 'Develop this photo')}</Button>
-              </span>
+          {rawNotice && (
+            <Notice
+              tone="info"
+              size="sm"
+              action={(
+                <>
+                  <Button size="sm" variant="secondary" isLoading={session.saving} onClick={rawNotice.onDevelop}>{t('photoEditor.raw.developAndSave', 'Develop and save')}</Button>
+                  <Button size="sm" variant="ghost" onClick={rawNotice.onDismiss}>{t('photoEditor.raw.notNow', 'Not now')}</Button>
+                  {rawNotice.onNever && <Button size="sm" variant="ghost" title={t('photoEditor.raw.neverHelp', 'Turns this notice off for every admin (Settings, Editor).')} onClick={rawNotice.onNever}>{t('photoEditor.raw.never', 'Don’t show again')}</Button>}
+                  <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.raw.close', 'Close the notice')} title={t('photoEditor.raw.close', 'Close the notice')} onClick={rawNotice.onDismiss}><X className="h-3.5 w-3.5" /></Button>
+                </>
+              )}
+            >
+              {t('photoEditor.raw.undevelopedSaves', 'Guests see the camera’s own preview of this RAW until it is developed; the editor shows the develop. “Develop and save” saves this photo with the edit as it is now.')}
             </Notice>
           )}
         </div>
