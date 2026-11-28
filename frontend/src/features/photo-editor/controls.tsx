@@ -4,7 +4,9 @@ import React from 'react';
 export const SliderRow: React.FC<{
   id: string; label: string; value: number; min: number; max: number; step: number; format?: (v: number) => string;
   onChange: (v: number) => void;
-}> = ({ id, label, value, min, max, step, format, onChange }) => (
+  /** The drag or the held key ended: one step of the undo history. */
+  onCommit: () => void;
+}> = ({ id, label, value, min, max, step, format, onChange, onCommit }) => (
   <div className="space-y-1">
     <div className="flex items-center justify-between gap-2 text-xs">
       <label htmlFor={id} className="text-body">{label}</label>
@@ -19,6 +21,9 @@ export const SliderRow: React.FC<{
       value={value}
       onChange={(e) => onChange(Number(e.target.value))}
       onDoubleClick={() => onChange(0)}
+      onPointerUp={onCommit}
+      onKeyUp={onCommit}
+      onBlur={onCommit}
       className="w-full accent-[var(--ui-accent-strong)]"
     />
   </div>

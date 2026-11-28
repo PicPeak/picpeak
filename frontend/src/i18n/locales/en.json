@@ -13140,7 +13140,9 @@
       "previous": "Previous photo",
       "reset": "Reset to original",
       "save": "Save",
-      "shortcuts": "Keyboard shortcuts"
+      "shortcuts": "Keyboard shortcuts",
+      "undo": "Undo",
+      "redo": "Redo"
     },
     "batch": {
       "title": "Copy settings to photos",
@@ -13202,18 +13204,19 @@
     },
     "shortcuts": {
       "previous": "Previous / next photo",
-      "next": "Next photo",
       "beforeAfter": "Before / after",
       "crop": "Crop",
       "rotateLeft": "Rotate left / right",
-      "rotateRight": "Rotate right",
       "auto": "Auto tone",
       "reset": "Reset to original",
       "copy": "Copy settings",
       "paste": "Paste settings",
       "save": "Save",
-      "close": "Close",
-      "shortcuts": "Show shortcuts"
+      "shortcuts": "Show shortcuts",
+      "undo": "Undo",
+      "redo": "Redo",
+      "swapAspect": "Swap crop orientation",
+      "escape": "Leave crop mode, close"
     },
     "sliders": {
       "exposure": "Exposure",

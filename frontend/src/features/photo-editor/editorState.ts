@@ -7,7 +7,8 @@ import {
   mergeParts, normalizeSlider,
 } from './editMath';
 
-export type EditorAction =
+/** A change to the parameters. */
+export type EditAction =
   | { type: 'slider'; key: SliderKey; value: number }
   | { type: 'straighten'; value: number }
   | { type: 'rotate'; direction: 1 | -1 }
@@ -15,10 +16,23 @@ export type EditorAction =
   | { type: 'bw'; value: boolean }
   | { type: 'crop'; crop: CropRect | null }
   | { type: 'aspect'; ratio: number | null; width: number; height: number }
+  | { type: 'swapAspect'; width: number; height: number }
   | { type: 'auto'; stats: ToneStats; linear?: boolean }
   | { type: 'apply'; params: EditParams; parts?: Array<'tone' | 'geometry'> }
-  | { type: 'resetTone' }
+  | { type: 'resetKeys'; keys: Array<keyof EditParams> }
   | { type: 'resetAll' };
+
+/** What the editor's reducer takes: a change, or a move in its history. */
+export type EditorAction =
+  | EditAction
+  /** A drag or a held key ended: the next change of the same control is a step of its own. */
+  | { type: 'commit' }
+  | { type: 'undo' }
+  | { type: 'redo' }
+  /** Another photo's edit: the history starts over. */
+  | { type: 'load'; params: EditParams }
+  /** The edit as the server stored it: no step, the history stays. */
+  | { type: 'replace'; params: EditParams };
 
 const ROTATIONS: EditParams['rotate'][] = [0, 90, 180, 270];
 
@@ -54,7 +68,8 @@ export function normalizeCrop(crop: CropRect | null): CropRect | null {
   return x === 0 && y === 0 && w === 1 && h === 1 ? null : { x, y, w, h };
 }
 
-export function editorReducer(params: EditParams, action: EditorAction): EditParams {
+/** The parameters after one change. */
+export function applyEdit(params: EditParams, action: EditAction): EditParams {
   switch (action.type) {
     case 'slider':
       return { ...params, [action.key]: normalizeSlider(action.key, action.value) };
@@ -88,12 +103,27 @@ export function editorReducer(params: EditParams, action: EditorAction): EditPar
       const frame = frameSize(params, action.width, action.height);
       return { ...params, crop: normalizeCrop(cropForAspect(action.ratio, frame, params.crop)) };
     }
+    case 'swapAspect': {
+      // The crop's shape turned a quarter about its centre, scaled down
+      // where the frame has no room for it.
+      const frame = frameSize(params, action.width, action.height);
+      const c = params.crop || { x: 0, y: 0, w: 1, h: 1 };
+      const width = c.h * frame.height;
+      const height = c.w * frame.width;
+      const scale = Math.min(1, frame.width / width, frame.height / height);
+      const w = (width * scale) / frame.width;
+      const h = (height * scale) / frame.height;
+      return { ...params, crop: normalizeCrop({ x: clampTo(c.x + c.w / 2 - w / 2, 0, 1 - w), y: clampTo(c.y + c.h / 2 - h / 2, 0, 1 - h), w, h }) };
+    }
     case 'auto':
       return { ...params, ...autoTone(action.stats, { linear: action.linear }) };
     case 'apply':
       return mergeParts(params, action.params, action.parts || ['tone', 'geometry']);
-    case 'resetTone':
-      return mergeParts(params, DEFAULT_PARAMS, ['tone']);
+    case 'resetKeys': {
+      const next = { ...params } as Record<string, unknown>;
+      for (const key of action.keys) next[key] = DEFAULT_PARAMS[key];
+      return next as unknown as EditParams;
+    }
     case 'resetAll':
       return { ...DEFAULT_PARAMS };
     default:
@@ -101,66 +131,138 @@ export function editorReducer(params: EditParams, action: EditorAction): EditPar
   }
 }
 
+// ------------------------------------------------------------------ history
+
+export interface EditorState {
+  params: EditParams;
+  /** Earlier edits, oldest first, and those undone, next first. */
+  past: EditParams[];
+  future: EditParams[];
+  /** The control being dragged: its changes stay one step until 'commit'. */
+  open: string | null;
+}
+
+export const initialEditorState: EditorState = { params: DEFAULT_PARAMS, past: [], future: [], open: null };
+
+const HISTORY_STEPS = 100;
+const sameEdit = (a: EditParams, b: EditParams) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The control a change belongs to, for those that arrive many a drag. */
+function gestureOf(action: EditAction): string | null {
+  if (action.type === 'slider') return `slider:${action.key}`;
+  if (action.type === 'straighten' || action.type === 'crop') return action.type;
+  return null;
+}
+
+/**
+ * The editor's state: the working edit with its undo history. The history is
+ * one photo's ('load' starts it over); a drag of a slider or of the crop is
+ * one step.
+ */
+export function editorReducer(state: EditorState, action: EditorAction): EditorState {
+  switch (action.type) {
+    case 'load':
+      return { params: action.params, past: [], future: [], open: null };
+    case 'replace':
+      return { ...state, params: action.params };
+    case 'commit':
+      return state.open ? { ...state, open: null } : state;
+    case 'undo': {
+      if (!state.past.length) return state;
+      return { params: state.past[state.past.length - 1], past: state.past.slice(0, -1), future: [state.params, ...state.future], open: null };
+    }
+    case 'redo': {
+      if (!state.future.length) return state;
+      return { params: state.future[0], past: [...state.past, state.params], future: state.future.slice(1), open: null };
+    }
+    default: {
+      const params = applyEdit(state.params, action);
+      if (sameEdit(params, state.params)) return state;
+      const gesture = gestureOf(action);
+      if (gesture && gesture === state.open) return { ...state, params };
+      return { params, past: [...state.past, state.params].slice(-HISTORY_STEPS), future: [], open: gesture };
+    }
+  }
+}
+
 // ----------------------------------------------------------------- keyboard
 
 export type EditorCommand =
-  | 'previous' | 'next' | 'beforeAfter' | 'crop' | 'rotateLeft' | 'rotateRight' | 'auto' | 'reset'
-  | 'copy' | 'paste' | 'save' | 'close' | 'shortcuts';
+  | 'previous' | 'next' | 'beforeAfter' | 'crop' | 'rotateLeft' | 'rotateRight' | 'swapAspect' | 'auto' | 'reset'
+  | 'undo' | 'redo' | 'copy' | 'paste' | 'save' | 'escape' | 'shortcuts';
 
 interface KeyInput {
   key: string;
+  /** The physical key (KeyboardEvent.code), whatever the layout types there. */
+  code?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   shiftKey?: boolean;
   altKey?: boolean;
-  /** True while focus is in a text field or a slider, which keep their own keys. */
-  inField?: boolean;
+  /** Focus is in a text field: it keeps every key but the save shortcut. */
+  inText?: boolean;
+  /** Focus is on a slider: it keeps the keys that move it. */
+  inRange?: boolean;
 }
+
+// The characters Lightroom uses that need AltGr or Option on many layouts
+// (German: AltGr+ß, AltGr+8, AltGr+9), and the keys in the same place on the
+// keyboard, which need neither.
+const LAYOUT_KEYS: Record<string, EditorCommand> = { '\\': 'beforeAfter', '[': 'rotateLeft', ']': 'rotateRight' };
+const LAYOUT_CODES: Record<string, EditorCommand> = { Backslash: 'beforeAfter', BracketLeft: 'rotateLeft', BracketRight: 'rotateRight' };
+const RANGE_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'];
+const PLAIN_KEYS: Record<string, EditorCommand> = {
+  arrowleft: 'previous', arrowright: 'next', b: 'beforeAfter', r: 'crop', ',': 'rotateLeft', '.': 'rotateRight', x: 'swapAspect',
+  a: 'auto', '?': 'shortcuts',
+};
 
 /**
- * The editor's keyboard map, after Lightroom where it can be: `\` before and
- * after, R crop, Ctrl/Cmd+Shift+C / V copy and paste settings. Plain keys are
- * left to a focused field or slider; the modified ones always work.
+ * The editor's keyboard map, after Lightroom where it can be. Letters are
+ * taken whatever their case (Caps Lock), Shift decides. A text field keeps
+ * its keys, a focused slider only those that move it.
  */
 export function resolveEditorKey(input: KeyInput): EditorCommand | null {
-  const mod = Boolean(input.ctrlKey || input.metaKey);
   const key = input.key;
-  if (mod && input.shiftKey && !input.altKey) {
-    if (key.toLowerCase() === 'c') return 'copy';
-    if (key.toLowerCase() === 'v') return 'paste';
+  const lower = key.toLowerCase();
+  // AltGr arrives as Ctrl+Alt on Windows: not a Ctrl shortcut.
+  const altGr = Boolean(input.ctrlKey && input.altKey);
+  const mod = Boolean(input.ctrlKey || input.metaKey) && !altGr;
+  if (mod && !input.altKey) {
+    if (lower === 's' && !input.shiftKey) return 'save';
+    // The rest would take a text field's own editing keys.
+    if (input.inText) return null;
+    if (input.shiftKey) return ({ c: 'copy', v: 'paste', z: 'redo' } as Record<string, EditorCommand>)[lower] ?? null;
+    return ({ z: 'undo', y: 'redo', arrowleft: 'previous', arrowright: 'next' } as Record<string, EditorCommand>)[lower] ?? null;
   }
-  if (mod && !input.shiftKey && !input.altKey) {
-    if (key.toLowerCase() === 's') return 'save';
-    if (key === 'ArrowLeft') return 'previous';
-    if (key === 'ArrowRight') return 'next';
-  }
-  if (key === 'Escape') return 'close';
-  if (mod || input.altKey || input.inField) return null;
-  switch (key) {
-    case 'ArrowLeft': return 'previous';
-    case 'ArrowRight': return 'next';
-    case '\\': return 'beforeAfter';
-    case 'r': return 'crop';
-    case 'R': return input.shiftKey ? 'reset' : null;
-    case '[': return 'rotateLeft';
-    case ']': return 'rotateRight';
-    case 'a': return 'auto';
-    case '?': return 'shortcuts';
-    default: return null;
-  }
+  if (input.inText || input.metaKey) return null;
+  if (LAYOUT_KEYS[key]) return LAYOUT_KEYS[key];
+  if (input.altKey || input.ctrlKey) return null;
+  if (key === 'Escape') return 'escape';
+  if (input.inRange && RANGE_KEYS.includes(key)) return null;
+  if (lower === 'r' && input.shiftKey) return 'reset';
+  return PLAIN_KEYS[lower] ?? (input.code ? LAYOUT_CODES[input.code] : undefined) ?? null;
 }
 
-/** What the shortcuts panel lists: keys as shown, and the i18n key of the command. */
-export const SHORTCUTS: Array<{ keys: string[]; command: EditorCommand }> = [
-  { keys: ['←', '→'], command: 'previous' },
-  { keys: ['\\'], command: 'beforeAfter' },
-  { keys: ['R'], command: 'crop' },
-  { keys: ['[', ']'], command: 'rotateLeft' },
-  { keys: ['A'], command: 'auto' },
-  { keys: ['Shift', 'R'], command: 'reset' },
-  { keys: ['Ctrl/⌘', 'Shift', 'C'], command: 'copy' },
-  { keys: ['Ctrl/⌘', 'Shift', 'V'], command: 'paste' },
-  { keys: ['Ctrl/⌘', 'S'], command: 'save' },
-  { keys: ['Esc'], command: 'close' },
-  { keys: ['?'], command: 'shortcuts' },
+/** A key as the shortcuts panel shows it: a label, or a physical key whose label depends on the layout. */
+export type KeyToken = string | { code: string; label: string };
+
+/**
+ * What the shortcuts panel lists: the command (its i18n key) and the ways to
+ * give it, each a sequence of keys held together.
+ */
+export const SHORTCUTS: Array<{ command: EditorCommand; keys: KeyToken[][] }> = [
+  { command: 'previous', keys: [['←'], ['→']] },
+  { command: 'beforeAfter', keys: [['B'], [{ code: 'Backslash', label: '\\' }]] },
+  { command: 'crop', keys: [['R']] },
+  { command: 'swapAspect', keys: [['X']] },
+  { command: 'rotateLeft', keys: [[','], ['.'], [{ code: 'BracketLeft', label: '[' }], [{ code: 'BracketRight', label: ']' }]] },
+  { command: 'auto', keys: [['A']] },
+  { command: 'undo', keys: [['Ctrl/⌘', 'Z']] },
+  { command: 'redo', keys: [['Ctrl/⌘', 'Shift', 'Z']] },
+  { command: 'reset', keys: [['Shift', 'R']] },
+  { command: 'copy', keys: [['Ctrl/⌘', 'Shift', 'C']] },
+  { command: 'paste', keys: [['Ctrl/⌘', 'Shift', 'V']] },
+  { command: 'save', keys: [['Ctrl/⌘', 'S']] },
+  { command: 'escape', keys: [['Esc']] },
+  { command: 'shortcuts', keys: [['?']] },
 ];

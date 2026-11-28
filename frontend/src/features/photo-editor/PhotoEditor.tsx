@@ -12,15 +12,14 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useTranslation } from 'react-i18next';
 import {
   ChevronLeft, ChevronRight, Copy, ClipboardPaste, Crop, FlipHorizontal2, FlipVertical2, Keyboard, Layers,
-  RotateCcw, RotateCw, Save, SplitSquareHorizontal, Wand2, X,
+  Redo2, RotateCcw, RotateCw, Save, SplitSquareHorizontal, Undo2, Wand2, X,
 } from 'lucide-react';
 import { Badge, Button, Switch } from '../../components/common';
 import { pushDialogLayer } from '../../components/common/Modal';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
-import { isTypingTarget } from '../../utils/feedbackKeybinds';
 import { type CropRect, type EditParams, type SliderKey, SLIDERS, STRAIGHTEN_MAX, frameSize, isIdentity } from './editMath';
-import { resolveEditorKey, SHORTCUTS, type EditorCommand } from './editorState';
+import { resolveEditorKey, type EditorCommand } from './editorState';
 import { type ViewMode, type ViewSize } from './renderer';
 import { CropOverlay } from './CropOverlay';
 import { BatchCopyDialog } from './BatchCopyDialog';
@@ -30,6 +29,7 @@ import { BATCH_SIZE } from './limits';
 import { notify } from './notify';
 import { PresetsSection } from './PresetsSection';
 import { RawSection } from './RawSection';
+import { ShortcutsHelp } from './ShortcutsHelp';
 import { fitView } from './stageFit';
 import { toParams, usePhotoEditSession } from './usePhotoEditSession';
 
@@ -50,6 +50,17 @@ const ASPECTS: Array<{ id: string; ratio: number | null | 'original' }> = [
 const LIGHT: SliderKey[] = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'];
 const COLOUR: SliderKey[] = ['temperature', 'tint', 'vibrance', 'saturation'];
 const DETAIL: SliderKey[] = ['clarity', 'sharpen'];
+
+/** What kind of control has the focus, for the keys it keeps to itself. */
+function focusKind(target: EventTarget | null): { inText: boolean; inRange: boolean } {
+  const element = target as HTMLElement | null;
+  const tag = typeof element?.tagName === 'string' ? element.tagName.toLowerCase() : '';
+  const type = tag === 'input' ? (element as HTMLInputElement).type : '';
+  const inRange = type === 'range';
+  const inText = tag === 'textarea' || tag === 'select' || element?.isContentEditable === true
+    || (tag === 'input' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(type));
+  return { inText, inRange };
+}
 
 const isVideo = (photo: AdminPhoto) => photo.media_type === 'video' || String(photo.mime_type || '').startsWith('video/');
 
@@ -86,7 +97,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
 
   const session = usePhotoEditSession({ eventId, photo, onChanged });
   const {
-    params, dirty, ready, loadState, raw, backend, sourceScale, saving, canvasHostRef, rendererRef, edit, save, settle, landed, hasUnsaved,
+    params, dirty, ready, loadState, raw, backend, sourceScale, saving, canUndo, canRedo, canvasHostRef, rendererRef, edit, save, settle,
+    landed, hasUnsaved,
   } = session;
   const [cropMode, setCropMode] = useState(false);
   const [before, setBefore] = useState(false);
@@ -198,6 +210,9 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     if (renderer) edit({ type: 'auto', stats: renderer.toneStats(), linear: renderer.linear });
   }, [edit, rendererRef]);
 
+  const commit = useCallback(() => edit({ type: 'commit' }), [edit]);
+  const base = rendererRef.current;
+
   // ---- keyboard, as a layer of the dialog stack: a confirm on top keeps its keys.
   const commands = useRef<Record<EditorCommand, () => void>>({} as Record<EditorCommand, () => void>);
   commands.current = {
@@ -207,12 +222,20 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     crop: () => setCropMode((c) => !c),
     rotateLeft: () => edit({ type: 'rotate', direction: -1 }),
     rotateRight: () => edit({ type: 'rotate', direction: 1 }),
+    swapAspect: () => { if (base) edit({ type: 'swapAspect', width: base.width, height: base.height }); },
     auto,
     reset: () => edit({ type: 'resetAll' }),
+    undo: () => edit({ type: 'undo' }),
+    redo: () => edit({ type: 'redo' }),
     copy: copySettings,
     paste: pasteSettings,
     save: () => { void save(); },
-    close: () => { if (shortcutsOpen) setShortcutsOpen(false); else void close(); },
+    // One thing at a time: the help, then crop mode, then the editor.
+    escape: () => {
+      if (shortcutsOpen) setShortcutsOpen(false);
+      else if (cropMode) setCropMode(false);
+      else void close();
+    },
     shortcuts: () => setShortcutsOpen((s) => !s),
   };
   const readyNow = useRef(ready);
@@ -222,13 +245,13 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     const onKey = (event: KeyboardEvent) => {
       if (!layer.isTop() || event.isComposing) return;
       const command = resolveEditorKey({
-        key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey,
-        inField: isTypingTarget(event.target) || (event.target instanceof HTMLInputElement && event.target.type === 'range'),
+        key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey,
+        ...focusKind(event.target),
       });
       if (!command) return;
       event.preventDefault();
       // While a photo loads only moving on, closing and the help work.
-      if (!readyNow.current && !['previous', 'next', 'close', 'shortcuts'].includes(command)) return;
+      if (!readyNow.current && !['previous', 'next', 'escape', 'shortcuts'].includes(command)) return;
       commands.current[command]();
     };
     window.addEventListener('keydown', onKey);
@@ -237,7 +260,6 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
 
   if (!photo) return null;
 
-  const base = rendererRef.current;
   const frame = base ? frameSize(params, base.width, base.height) : null;
   const aspectRatio = (id: string): number | null => {
     const entry = ASPECTS.find((a) => a.id === id);
@@ -270,6 +292,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         step={decimals ? 1 / 10 ** decimals : 1}
         format={key === 'exposure' ? (v) => `${v > 0 ? '+' : ''}${v.toFixed(2)} EV` : undefined}
         onChange={(value) => edit({ type: 'slider', key, value })}
+        onCommit={commit}
       />
     );
   };
@@ -297,6 +320,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           <Button variant={before ? 'secondary' : 'ghost'} size="sm" aria-pressed={before} leftIcon={<SplitSquareHorizontal className="w-4 h-4" />} onClick={() => setBefore((b) => !b)}>
             {t('photoEditor.actions.beforeAfter', 'Before / after')}
           </Button>
+          <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.undo', 'Undo')} title={t('photoEditor.actions.undo', 'Undo')} disabled={!canUndo || !ready} onClick={() => edit({ type: 'undo' })}><Undo2 className="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.redo', 'Redo')} title={t('photoEditor.actions.redo', 'Redo')} disabled={!canRedo || !ready} onClick={() => edit({ type: 'redo' })}><Redo2 className="w-4 h-4" /></Button>
           <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.copy', 'Copy settings')} title={t('photoEditor.actions.copy', 'Copy settings')} disabled={!ready} onClick={copySettings}><Copy className="w-4 h-4" /></Button>
           <Button variant="ghost" size="icon-sm" aria-label={t('photoEditor.actions.paste', 'Paste settings')} title={t('photoEditor.actions.paste', 'Paste settings')} disabled={!clipboard || !ready} onClick={pasteSettings}><ClipboardPaste className="w-4 h-4" /></Button>
           <Button variant="ghost" size="sm" leftIcon={<Layers className="w-4 h-4" />} disabled={!ready} onClick={() => setCopyOpen(true)}>
@@ -328,6 +353,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
                 effective={effective}
                 aspect={overlayAspect}
                 onChange={(crop) => edit({ type: 'crop', crop })}
+                onCommit={commit}
               />
             )}
           </div>
@@ -337,19 +363,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           )}
           {loadState === 'loading' && <p className="absolute inset-0 m-auto h-fit w-fit text-sm text-muted">{t('photoEditor.loading', 'Loading photo…')}</p>}
           {loadState === 'error' && <p className="absolute inset-0 m-auto h-fit w-fit text-sm text-danger-text">{t('photoEditor.loadError', 'The photo could not be loaded for editing.')}</p>}
-          {shortcutsOpen && (
-            <div className="absolute right-4 top-4 z-10 w-72 rounded-xl border border-line bg-panel p-4 shadow-large" role="region" aria-label={t('photoEditor.actions.shortcuts', 'Keyboard shortcuts')}>
-              <h3 className="mb-2 text-sm font-medium text-heading">{t('photoEditor.actions.shortcuts', 'Keyboard shortcuts')}</h3>
-              <dl className="space-y-1.5 text-xs">
-                {SHORTCUTS.map(({ keys, command }) => (
-                  <div key={command} className="flex items-center justify-between gap-3">
-                    <dt className="text-body">{t(`photoEditor.shortcuts.${command}`)}</dt>
-                    <dd className="flex gap-1">{keys.map((k) => <kbd key={k} className="rounded border border-line-strong bg-inset px-1.5 py-0.5 font-mono text-heading">{k}</kbd>)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
+          {shortcutsOpen && <ShortcutsHelp />}
         </div>
 
         {/* Panel */}
@@ -384,6 +398,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
               step={0.1}
               format={(v) => `${v.toFixed(1)}°`}
               onChange={(value) => edit({ type: 'straighten', value })}
+              onCommit={commit}
             />
             <div className="flex flex-wrap gap-1">
               <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.crop.rotateLeft', 'Rotate left')} title={t('photoEditor.crop.rotateLeft', 'Rotate left')} onClick={() => edit({ type: 'rotate', direction: -1 })}><RotateCcw className="w-4 h-4" /></Button>

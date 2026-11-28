@@ -13,7 +13,7 @@ import { CropOverlay, dragCrop } from '../CropOverlay';
 const setup = () => {
   const onChange = vi.fn();
   const effective = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
-  render(<CropOverlay effective={effective} aspect={null} onChange={onChange} />);
+  render(<CropOverlay effective={effective} aspect={null} onChange={onChange} onCommit={() => {}} />);
   const overlay = screen.getByTestId('crop-overlay');
   overlay.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, toJSON: () => ({}) });
   return { onChange, overlay };

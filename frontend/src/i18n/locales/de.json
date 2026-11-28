@@ -13105,7 +13105,9 @@
       "previous": "Vorheriges Foto",
       "reset": "Auf Original zurücksetzen",
       "save": "Speichern",
-      "shortcuts": "Tastenkürzel"
+      "shortcuts": "Tastenkürzel",
+      "undo": "Rückgängig",
+      "redo": "Wiederholen"
     },
     "batch": {
       "title": "Einstellungen auf Fotos übertragen",
@@ -13167,18 +13169,19 @@
     },
     "shortcuts": {
       "previous": "Vorheriges / nächstes Foto",
-      "next": "Nächstes Foto",
       "beforeAfter": "Vorher / nachher",
       "crop": "Zuschneiden",
       "rotateLeft": "Nach links / rechts drehen",
-      "rotateRight": "Nach rechts drehen",
       "auto": "Automatische Tonwerte",
       "reset": "Auf Original zurücksetzen",
       "copy": "Einstellungen kopieren",
       "paste": "Einstellungen einfügen",
       "save": "Speichern",
-      "close": "Schließen",
-      "shortcuts": "Tastenkürzel anzeigen"
+      "shortcuts": "Tastenkürzel anzeigen",
+      "undo": "Rückgängig",
+      "redo": "Wiederholen",
+      "swapAspect": "Zuschnitt hoch/quer tauschen",
+      "escape": "Zuschnitt verlassen, schließen"
     },
     "sliders": {
       "exposure": "Belichtung",

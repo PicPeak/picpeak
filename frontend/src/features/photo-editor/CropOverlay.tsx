@@ -8,6 +8,8 @@ interface CropOverlayProps {
   /** width / height of the crop in frame fractions that keeps the chosen aspect, or null for free. */
   aspect: number | null;
   onChange: (crop: CropRect) => void;
+  /** A drag ended: one step of the undo history. */
+  onCommit: () => void;
 }
 
 type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -43,7 +45,7 @@ export function dragCrop(start: CropRect, handle: Handle, dx: number, dy: number
 }
 
 /** The crop frame drawn over the turned photo in crop mode (issue 2619). */
-export const CropOverlay: React.FC<CropOverlayProps> = ({ effective, aspect, onChange }) => {
+export const CropOverlay: React.FC<CropOverlayProps> = ({ effective, aspect, onChange, onCommit }) => {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const start = (handle: Handle) => (event: React.PointerEvent) => {
@@ -62,6 +64,7 @@ export const CropOverlay: React.FC<CropOverlayProps> = ({ effective, aspect, onC
       onChange(dragCrop(from, handle, (e.clientX - origin.x) / box.width, (e.clientY - origin.y) / box.height, aspect));
     };
     const end = () => {
+      onCommit();
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', end);
       target.removeEventListener('pointercancel', end);

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
 import { type EditParams, DEFAULT_PARAMS, isIdentity } from './editMath';
-import { type EditorAction, editorReducer } from './editorState';
+import { type EditorAction, editorReducer, initialEditorState } from './editorState';
 import { notify } from './notify';
 import { EditRenderer } from './renderer';
 
@@ -34,7 +34,8 @@ interface SessionOptions {
 
 export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOptions) {
   const { t } = useTranslation();
-  const [params, dispatch] = useReducer(editorReducer, DEFAULT_PARAMS);
+  const [editor, dispatch] = useReducer(editorReducer, initialEditorState);
+  const params = editor.params;
   const [saved, setSaved] = useState<EditParams>(DEFAULT_PARAMS);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   // The photo whose edit `params` and `saved` hold: until the shown photo's
@@ -93,7 +94,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
         setSourceScale(state.width && state.height ? Math.max(state.width, state.height) / Math.max(renderer.width, renderer.height) : Infinity);
         setBackend(renderer.backend);
         const start = toParams(state.params);
-        dispatch({ type: 'apply', params: start });
+        dispatch({ type: 'load', params: start });
         setSaved(start);
         setLoadedFor(photo.id);
         setLoadState('ready');
@@ -145,7 +146,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
           setSaved(next);
           if (shown.current.params === sent) {
             shown.current.params = next;
-            dispatch({ type: 'apply', params: next });
+            dispatch({ type: 'replace', params: next });
           }
           notify.success(isIdentity(next) ? t('photoEditor.toast.reset', 'Original restored') : t('photoEditor.toast.saved', 'Edit saved'));
         }
@@ -188,12 +189,13 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     if (openId === undefined || shown.current.loadedFor !== openId || !photoIds.includes(openId)) return;
     const next = toParams((await photoEditorService.get(eventId, openId)).params);
     if (shown.current.photoId !== openId) return;
-    if (sameParams(shown.current.params, shown.current.saved)) dispatch({ type: 'apply', params: next });
+    if (sameParams(shown.current.params, shown.current.saved)) dispatch({ type: 'replace', params: next });
     setSaved(next);
   }, [eventId]);
 
   return {
     params, saved, dirty: !sameParams(params, saved), ready, loadState, raw, backend, sourceScale, saving,
+    canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
     canvasHostRef, rendererRef, edit, save, settle, landed, hasUnsaved, takeServerState,
   };
 }
