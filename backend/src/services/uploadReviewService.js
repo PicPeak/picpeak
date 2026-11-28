@@ -142,9 +142,7 @@ async function moderatePhotos(eventId, photoIds, action) {
     // when the studio turned that on; one still processing gets it from the
     // worker when it completes.
     for (const photo of approving.filter((p) => !p.processing_status || p.processing_status === 'complete')) {
-      await require('./photoEdits').afterUpload(photo.id).catch((err) => {
-        logger.warn(`upload review: RAW auto develop after approval failed for photo ${photo.id}`, { error: err.message });
-      });
+      await require('./photoEdits').afterUpload(photo.id);
     }
     return { updated, photoIds: approving.map((p) => Number(p.id)) };
   }

@@ -865,9 +865,10 @@ async function streamTransferArchive(transfer, res) {
   let appended = 0;
   for (let i = 0; i < photos.length; i += 1) {
     if (stopped) break;
-    // One that cannot be rendered is skipped below, never shipped as its original.
-    const photo = await photoEdits.deliveredPhoto(photos[i], { unavailableOnFailure: true });
+    // One whose edit cannot be rendered is skipped, never shipped as its original.
+    const photo = await photoEdits.deliveredForArchive(photos[i]);
     if (stopped) break;
+    if (!photo) continue;
     const event = {
       id: photo.event_id,
       slug: photo.event_slug,

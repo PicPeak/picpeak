@@ -702,17 +702,17 @@ describe('v1 original downloads (issue 1473)', () => {
           });
         }
         const photoEdits = require('../../src/services/photoEdits');
-        const deliver = photoEdits.deliveredPhoto;
+        const deliver = photoEdits.deliveredForArchive;
         let firstBytes;
         const bytesArrived = new Promise((resolve) => { firstBytes = resolve; });
         let renders = 0;
         let secondRenderSawBytes = null;
-        const slow = jest.spyOn(photoEdits, 'deliveredPhoto').mockImplementation(async (row, options) => {
+        const slow = jest.spyOn(photoEdits, 'deliveredForArchive').mockImplementation(async (row) => {
           renders += 1;
           if (renders === 2) {
             secondRenderSawBytes = await Promise.race([bytesArrived.then(() => true), new Promise((r) => setTimeout(() => r(false), 3000))]);
           }
-          return deliver(row, options);
+          return deliver(row);
         });
         const server = http.createServer(app);
         await new Promise((r) => server.listen(0, '127.0.0.1', r));

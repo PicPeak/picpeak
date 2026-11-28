@@ -5,10 +5,7 @@
  * leak what an edit crops; this list makes adding one a conscious decision.
  * The routes themselves are exercised in routes/adminPhotoEditor.test.js.
  */
-const fs = require('fs');
-const path = require('path');
-
-const src = (file) => fs.readFileSync(path.join(__dirname, '../../src', file), 'utf8');
+const { sourceCode } = require('../helpers/sourceCode');
 
 describe('guest delivery paths serve the edit', () => {
   it.each([
@@ -21,8 +18,14 @@ describe('guest delivery paths serve the edit', () => {
     'services/transferService.js',
     'services/printSales/orders.js',
     'services/watermarkGeneratorService.js',
-  ])('%s takes photoEdits.deliveredPhoto', (file) => {
-    expect(src(file)).toMatch(/deliveredPhoto\(/);
+  ])('%s takes the delivered row', (file) => {
+    // In its code, not in a comment: deliveredPhoto, or deliveredForArchive where a failed render is skipped.
+    expect(sourceCode(file)).toMatch(/photoEdits\.delivered(Photo|ForArchive)\(/);
+  });
+
+  it('the check reads code, not comments', () => {
+    expect(sourceCode('services/photoResolver.js')).not.toMatch(/photoEdits\.deliveredPhoto/);
+    expect(require('fs').readFileSync(require.resolve('../../src/services/photoResolver'), 'utf8')).toMatch(/photoEdits\.deliveredPhoto/);
   });
 
   it('a download job of edited photos changes identity with every edit', () => {

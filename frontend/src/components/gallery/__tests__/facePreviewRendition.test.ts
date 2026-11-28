@@ -22,7 +22,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 
-import { facePreviewUrl, adminFacePreviewUrl, adminPhotoPreviewUrl, staleFaceCovers, FACE_CROP_WIDTH } from '../imageTiers';
+import { facePreviewUrl, adminFacePreviewUrl, adminPhotoPreviewUrl, adminPreviewPath, staleFaceCovers, FACE_CROP_WIDTH } from '../imageTiers';
 
 describe('face avatars use a whole-frame rendition', () => {
   const photo = { id: 42, preview_url: '/api/gallery/wed/preview/42' };
@@ -47,6 +47,9 @@ describe('face avatars use a whole-frame rendition', () => {
     expect(adminFacePreviewUrl(7, 42, undefined, null, 3)).toBe(`/api/admin/photos/7/preview/42?w=${FACE_CROP_WIDTH}&e=3`);
     expect(adminPhotoPreviewUrl(7, 42, 1920, 3)).toBe('/api/admin/photos/7/preview/42?w=1920&e=3');
     expect(adminPhotoPreviewUrl(7, 42, 1920, 0)).toBe('/api/admin/photos/7/preview/42?w=1920');
+    // The default preview, as the admin's image loader takes it (no /api).
+    expect(adminPreviewPath(7, 42, 3)).toBe('/admin/photos/7/preview/42?e=3');
+    expect(adminPreviewPath(7, 42, null)).toBe('/admin/photos/7/preview/42');
   });
 
   it('carries the edit revision of the photo\'s URLs into a synthesized guest preview (issue 2619)', () => {

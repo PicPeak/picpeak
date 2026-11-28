@@ -812,11 +812,8 @@ describe('a render rebuilt while the row changes', () => {
     const spy = onFirstRender(() => db('photos').where({ id }).delete());
     try {
       await expect(photoEdits().deliveredPhoto(await photoEdits().renditionView(photo))).rejects.toMatchObject({ status: 404, code: 'PHOTO_GONE' });
-      const skipped = await photoEdits().deliveredPhoto(photo, { unavailableOnFailure: true }).catch((err) => err);
-      // An archive builder is given a key no file has, never the original.
-      expect(skipped.path).toBe(photo.path);
-      expect(skipped.mime_type).toBe('image/jpeg');
-      expect(require('../../src/services/photoResolver').deliveredKey(skipped)).toMatch(/^edits\/edit_p/);
+      // An archive builder is told there is nothing to put in: no row at all, never the original.
+      expect(await photoEdits().deliveredForArchive(photo)).toBeNull();
     } finally {
       spy.mockRestore();
     }
@@ -1298,5 +1295,63 @@ describe('every rendition of an edited photo is cut from the edit', () => {
     expect(source.key).toMatch(/^edits\/edit_p\d+_r\d+_s[0-9a-f]{10}_[0-9a-f]{12}\.jpg$/);
     // A row without a path has nothing to cut from; that is an answer, not an error.
     expect(await renditionSource(event, { ...unedited, path: '' })).toEqual({ external: false, key: null });
+  });
+});
+
+describe('what repeats around an edit, said once', () => {
+  it('an archive entry of an edited photo is its render; of an unedited one, the row', async () => {
+    const plain = { ...(await row()), edit_params: null, edit_rev: 0, edit_applied_rev: 0, edit_render_path: null };
+    expect(await photoEdits().deliveredForArchive(plain)).toBe(plain);
+    const edited = await db('photos').where({ filename: 'every-rendition.jpg' }).first();
+    const delivered = await photoEdits().deliveredForArchive(edited);
+    expect(delivered.mime_type).toBe('image/jpeg');
+    expect(require('../../src/services/photoResolver').deliveredKey(delivered)).toMatch(/^edits\/edit_p/);
+  });
+
+  it('the default develop after an upload never fails the upload', async () => {
+    const flags = require('../../src/middleware/requireFeatureFlag');
+    const logger = require('../../src/utils/logger');
+    await db('app_settings').insert({ setting_key: 'photo_editor_auto_develop_raw', setting_value: JSON.stringify(true), setting_type: 'photo_editor' })
+      .onConflict('setting_key').merge();
+    const broken = jest.spyOn(flags, 'isFeatureEnabled').mockRejectedValue(new Error('database is locked'));
+    const warned = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      await expect(photoEdits().afterUpload(photoId)).resolves.toBeUndefined();
+      expect(warned).toHaveBeenCalledWith(expect.stringContaining(`photo ${photoId}`));
+      expect(warned.mock.calls[0][0]).toContain('database is locked');
+    } finally {
+      broken.mockRestore();
+      warned.mockRestore();
+      await db('app_settings').where({ setting_key: 'photo_editor_auto_develop_raw' }).delete();
+    }
+  });
+
+  it('an image is kept by the browser only under the URL naming the revision in place', () => {
+    const { editCacheControl } = photoEdits();
+    const applied = { media_type: 'image', edit_rev: 3, edit_applied_rev: 3 };
+    expect(editCacheControl(applied, '3', 3600)).toBe('private, max-age=3600');
+    expect(editCacheControl(applied, '3', 1800)).toBe('private, max-age=1800');
+    expect(editCacheControl(applied, '2', 3600)).toBe('no-store');
+    expect(editCacheControl(applied, undefined, 3600)).toBe('no-store');
+    // While a newer edit is applied nothing is kept.
+    expect(editCacheControl({ ...applied, edit_rev: 4 }, '3', 3600)).toBe('no-store');
+    // Never edited: the URL without a revision.
+    expect(editCacheControl({ media_type: 'image', edit_rev: 0, edit_applied_rev: 0 }, undefined, 3600)).toBe('private, max-age=3600');
+  });
+
+  it('a photo not to be had for now is answered the same wherever it is asked for', () => {
+    const { editPendingResponse, errorResponse } = require('../../src/utils/routeHelpers');
+    const answer = () => {
+      const res = { headers: {}, set(name, value) { Object.assign(this.headers, typeof name === 'string' ? { [name]: value } : name); return this; },
+        status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+      return res;
+    };
+    const direct = editPendingResponse(answer());
+    expect(direct.code).toBe(503);
+    expect(direct.headers).toEqual({ 'Retry-After': '60', 'Cache-Control': 'no-store' });
+    expect(direct.body).toEqual({ error: 'This photo is being updated, try again later', code: 'EDIT_PENDING' });
+    const thrown = errorResponse(answer(), Object.assign(new Error('x'), { status: 503, code: 'EDIT_FAILED' }), 500, 'Failed');
+    expect(thrown.headers).toEqual(direct.headers);
+    expect(thrown.body).toEqual({ ...direct.body, code: 'EDIT_FAILED' });
   });
 });

@@ -1283,9 +1283,7 @@ async function importExternalFolder({
           }
           // A new RAW on the share gets its default develop when the studio
           // turned that on (issue 2619), like an uploaded one.
-          await require('./photoEdits').afterUpload(photoId).catch((err) => {
-            logger.warn(`Could not queue external photo ${photoId} for its RAW develop: ${err.message}`);
-          });
+          await require('./photoEdits').afterUpload(photoId);
         }
 
         // A video goes through the same routine an uploaded one does: a poster

@@ -723,10 +723,10 @@ describe('public pictures of a photo withheld for a failing crop', () => {
   });
 
   it('every public path that hands out a photo\'s picture checks the withholding', () => {
-    const fsm = require('fs');
-    const read = (file) => fsm.readFileSync(path.join(__dirname, '../../src', file), 'utf8');
+    // In its code, not in a comment. What each then answers is exercised above.
+    const { sourceCode } = require('../helpers/sourceCode');
     for (const file of ['services/galleryOgService.js', 'routes/gallery/media.js', 'services/downloadRendition.js', 'services/galleryQueryService.js']) {
-      expect(read(file)).toContain('withheldFromGuests');
+      expect([file, /withheldFromGuests\(/.test(sourceCode(file))]).toEqual([file, true]);
     }
   });
 });

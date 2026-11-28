@@ -164,12 +164,23 @@ const paramsOf = (photo) => (photo && !isVideoRow(photo) ? math.parseStoredParam
 /** Whether the row (with its edit columns) shows guests an edit. */
 const isEdited = (photo) => Boolean(paramsOf(photo));
 
-/** Whether `key` is an edited render of this photo, of its current revision when `rev` is given. */
 /** Whether `key` is an edited render of this photo; with `rev`, of that revision and the current source. */
 function isRenderKeyOf(photo, key, rev) {
   const match = typeof key === 'string' && RENDER_KEY.exec(key);
   return Boolean(match && Number(match[1]) === Number(photo.id)
     && (rev === undefined || key.startsWith(`edits/edit_p${photo.id}_r${rev}_s${sourceTag(photo)}_`)));
+}
+
+/**
+ * Deletes one render file of the photo that nothing names any more. Only a
+ * key of its own render namespace is ever deleted; a download still
+ * streaming it keeps its handle. Best effort, and the log says when not.
+ */
+async function dropRender(photo, key) {
+  if (!key || !isRenderKeyOf(photo, key)) return;
+  await getStorage().delete(key).catch((err) => {
+    logger.warn(`Could not remove the edited render ${key} of photo ${photo.id}: ${err.message}`);
+  });
 }
 
 // ------------------------------------------------------------------ render
@@ -351,16 +362,15 @@ async function renderAndRecord(photo, params, options) {
     .where((q) => (before ? q.where(pathColumn, before) : q.whereNull(pathColumn)))
     .update(applied ? { [pathColumn]: key } : { [pathColumn]: key, edit_width: width, edit_height: height });
   if (recorded !== 1) {
-    await storage.delete(key).catch(() => {});
+    await dropRender(photo, key);
     const current = await db('photos').where({ id: photo.id }).first([revColumn, pathColumn]);
     const winner = current && Number(current[revColumn]) === Number(photo.edit_rev) ? current[pathColumn] : null;
     return winner && isRenderKeyOf(photo, winner, photo.edit_rev) ? winner : null;
   }
-  // The render this one replaced: of an older revision or source, or lost.
-  // Only a key of this photo's own render namespace is deleted; a download
-  // still streaming it keeps its handle. Never the applied revision's render
-  // while it is still applied: renditions are cut from it until the pass
-  // applies the new one (and then drops it).
+  // The render this one replaced: of an older revision or source, or lost
+  // (dropRender). Never the applied revision's render while it is still
+  // applied: renditions are cut from it until the pass applies the new one
+  // (and then drops it).
   // Of the revision both columns name (nothing pending: the source was
   // rewritten, or the render lost or never made): the other column takes it
   // too, when it named the same render (or none).
@@ -372,11 +382,7 @@ async function renderAndRecord(photo, params, options) {
   // it there): not deleted.
   const named = before
     && await db('photos').where({ id: photo.id }).where((q) => q.where('edit_render_path', before).orWhere('edit_applied_render_path', before)).first('id');
-  if (before && before !== key && !named && isRenderKeyOf(photo, before)) {
-    await storage.delete(before).catch((err) => {
-      logger.warn(`Could not remove the superseded edited render ${before} of photo ${photo.id}: ${err.message}`);
-    });
-  }
+  if (before !== key && !named) await dropRender(photo, before);
   return key;
 }
 
@@ -481,16 +487,7 @@ async function deliveredPhoto(photo, options = {}) {
   // Not edited in this view (never, reset, or a first edit still pending):
   // only an untagged watermark copy shows it, not one cut from an edit.
   if (!paramsOf(row)) return !photo.watermark_path || watermarkCopyCurrent(row, photo.watermark_path) ? photo : { ...photo, watermark_path: null };
-  let key;
-  try {
-    key = await ensureEditedSource(row, options);
-  } catch (err) {
-    if (!options.unavailableOnFailure) throw err;
-    // An archive builder skips this photo like any other unreadable file:
-    // it is delivered under a render key no file has, never as its original.
-    logger.warn(`Photo edit: photo ${row.id} could not be rendered for a download: ${err.message}`);
-    key = `edits/edit_p${row.id}_r${Number(row.edit_rev) || 0}_s${'0'.repeat(10)}_${'0'.repeat(12)}.jpg`;
-  }
+  const key = await ensureEditedSource(row, options);
   if (!key) return photo;
   const current = await db('photos').where({ id: row.id }).first(['edit_rev', 'edit_width', 'edit_height', 'watermark_path']);
   return {
@@ -508,6 +505,21 @@ async function deliveredPhoto(photo, options = {}) {
     height: current?.edit_height ?? row.edit_height ?? row.height,
     watermark_path: watermarkCopyCurrent(row, current?.watermark_path) ? current.watermark_path : null,
   };
+}
+
+/**
+ * The row an archive entry is made from: as deliveredPhoto, drawn here when
+ * its render is missing. Null when the edit cannot be rendered: the builder
+ * skips the photo like any other unreadable file, and never ships its
+ * original in its place.
+ */
+async function deliveredForArchive(photo) {
+  try {
+    return await deliveredPhoto(photo);
+  } catch (err) {
+    logger.warn(`Photo edit: photo ${photo.id} could not be rendered for a download: ${err.message}`);
+    return null;
+  }
 }
 
 /**
@@ -571,6 +583,13 @@ function editVersionStale(photo, asked) {
   if (Number(photo.edit_rev) > applied) return true;
   return String(typeof asked === 'string' ? asked : '') !== (applied > 0 ? String(applied) : '');
 }
+
+/**
+ * Cache-Control of an image answered under `e=<asked>`: kept by the browser
+ * (for `seconds`) only under the URL naming the revision whose renditions
+ * are in place.
+ */
+const editCacheControl = (photo, asked, seconds) => (editVersionStale(photo, asked) ? 'no-store' : `private, max-age=${seconds}`);
 
 // -------------------------------------------------------------------- save
 
@@ -719,15 +738,25 @@ async function queueDefaultDevelop(photos) {
   return queued;
 }
 
-/** After a RAW upload finished processing: its default develop, when the studio asked for that. */
+/**
+ * After an upload finished processing: a RAW's default develop, when the
+ * studio asked for that. Every way a photo comes in calls it (upload,
+ * folder watch, S3 and share imports, an approved guest upload). Never
+ * fails the upload: what goes wrong is logged, and the photo can be
+ * developed from the editor.
+ */
 async function afterUpload(photoId) {
-  if (!(await autoDevelopEnabled())) return;
-  if (!(await require('../middleware/requireFeatureFlag').isFeatureEnabled('photoEditor'))) return;
-  const photo = await livePhotos(db).where({ id: photoId }).first();
-  // A guest upload held for review is developed once approved
-  // (uploadReviewService.moderatePhotos), not before: one that is rejected
-  // never costs the render.
-  if (photo && !photo.moderation_status) await queueDefaultDevelop([photo]);
+  try {
+    if (!(await autoDevelopEnabled())) return;
+    if (!(await require('../middleware/requireFeatureFlag').isFeatureEnabled('photoEditor'))) return;
+    const photo = await livePhotos(db).where({ id: photoId }).first();
+    // A guest upload held for review is developed once approved
+    // (uploadReviewService.moderatePhotos), not before: one that is rejected
+    // never costs the render.
+    if (photo && !photo.moderation_status) await queueDefaultDevelop([photo]);
+  } catch (err) {
+    logger.warn(`Could not queue photo ${photoId} for its RAW develop: ${err.message}`);
+  }
 }
 
 // -------------------------------------------------------- background apply
@@ -847,9 +876,7 @@ async function applyPhoto(photo, references) {
       // applied revision's render stays until then (renditions are cut from it).
       const cleared = await db('photos').where({ id: row.id, edit_rev: rev, edit_render_path: row.edit_render_path })
         .update({ edit_render_path: null, edit_width: null, edit_height: null });
-      if (cleared && row.edit_render_path !== row.edit_applied_render_path && isRenderKeyOf(row, row.edit_render_path)) {
-        await getStorage().delete(row.edit_render_path).catch(() => {});
-      }
+      if (cleared && row.edit_render_path !== row.edit_applied_render_path) await dropRender(row, row.edit_render_path);
     }
     row = await db('photos').where({ id: photo.id }).first();
     if (!row || Number(row.edit_rev) !== rev) return true;
@@ -911,7 +938,7 @@ async function applyPhoto(photo, references) {
         const moved = written.focal_x !== live.focal_x || written.focal_y !== live.focal_y || written.focal_source !== live.focal_source;
         await Promise.all([...staleTiers, ...(moved ? tierKeysAtCurrentPoint(row) : [])].map((key) => storage.delete(key).catch(() => {})));
         const previous = row.edit_applied_render_path;
-        if (previous && previous !== row.edit_render_path && isRenderKeyOf(row, previous)) await storage.delete(previous).catch(() => {});
+        if (previous !== row.edit_render_path) await dropRender(row, previous);
         return true;
       }
       row = await db('photos').where({ id: photo.id }).first();
@@ -1068,11 +1095,13 @@ module.exports = {
   renditionView,
   withheldFromGuests,
   EDIT_FILE_COLUMNS,
+  deliveredForArchive,
   namedAsDelivered,
   deliveredKey,
   deliveredDimensions,
   editQuery,
   editVersionStale,
+  editCacheControl,
   watermarkCopyCurrent,
   focalAfterEdit,
   saveEdits,

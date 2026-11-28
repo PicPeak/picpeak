@@ -367,11 +367,7 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
 
       // A RAW is developed with the default look when the studio turned that
       // on (issue 2619), as processPhoto does for the rows it finishes.
-      if (!isVideo) {
-        await require('./photoEdits').afterUpload(photoId).catch((err) => {
-          logger.warn(`processUploadedPhotos: RAW auto develop failed for photo ${photoId}`, { error: err.message });
-        });
-      }
+      await require('./photoEdits').afterUpload(photoId);
 
       uploadedPhotos.push({
         id: photoId,
@@ -860,11 +856,7 @@ async function processPhoto(photoId) {
 
   // A RAW upload is developed with the default look when the studio turned
   // that on (issue 2619); queued, the render runs in the background.
-  if (!isVideo) {
-    await require('./photoEdits').afterUpload(photoId).catch((err) => {
-      logger.warn(`processPhoto: RAW auto develop failed for ${photoId}`, { error: err.message });
-    });
-  }
+  await require('./photoEdits').afterUpload(photoId);
 
   // A transfer created while all its photos were processing held its "ready"
   // mail back (issue 2061); this photo may be the first it can hand out. Not

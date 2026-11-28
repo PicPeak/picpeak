@@ -190,15 +190,6 @@ function notifySinglePhotoDownload(event, req) {
   logActivity('gallery_downloaded', { scope: 'single' }, event.id, galleryActor(req));
 }
 
-// Edited photos (issue 2619) go into an archive as their edited render, named
-// and typed as the JPEG it is (namedAsDelivered for the names worked out up
-// front). The render is drawn with its entry, behind the pacer, so a missing
-// one never holds back the archive's first bytes. One that cannot be
-// rendered is skipped by the archive loop like any other unreadable photo
-// (deliveredPhoto's unavailableOnFailure), never shipped as its original.
-function deliveredPhoto(row) {
-  return photoEdits.deliveredPhoto(row, { unavailableOnFailure: true });
-}
 
 router.get('/:slug/download/:photoId', verifyGalleryAccess, denySlideshowToken, blockHiddenGallery, resolveGuest, guestDownloadGate, async (req, res) => {
   try {
@@ -971,7 +962,10 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
           continue;
         }
 
-        photo = await deliveredPhoto(photo);
+        // An edited photo (issue 2619) goes in as its render, drawn here when
+        // missing, behind the pacer; one that cannot be rendered throws and
+        // is skipped below like any unreadable photo, never sent as its original.
+        photo = await photoEdits.deliveredPhoto(photo);
         const storageKey = resolvePhotoStorageKey(req.event, photo);
         // Verify the source exists BEFORE appending — but only for local
         // sources: fs.createReadStream is lazy, so its error fires outside
@@ -1209,7 +1203,10 @@ router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken,
           continue;
         }
 
-        photo = await deliveredPhoto(photo);
+        // An edited photo (issue 2619) goes in as its render, drawn here when
+        // missing, behind the pacer; one that cannot be rendered throws and
+        // is skipped below like any unreadable photo, never sent as its original.
+        photo = await photoEdits.deliveredPhoto(photo);
         const storageKey = resolvePhotoStorageKey(req.event, photo);
         // Same pre-append source check as download-all (#895 review),
         // local backend only: a lazy fs stream's async error would kill

@@ -2159,7 +2159,7 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         // edit names the applied revision, a reset too: the preview is cut
         // again when the revision lands, and the URL changes with it.
         url: originalNeedsPreview(photo) && !photoEdits.isEdited(shownRows.get(photo.id))
-          ? `/admin/photos/${eventId}/preview/${photo.id}${photoEdits.editQuery(photo) ? `?${photoEdits.editQuery(photo)}` : ''}`
+          ? [`/admin/photos/${eventId}/preview/${photo.id}`, photoEdits.editQuery(photo)].filter(Boolean).join('?')
           : `/admin/photos/${eventId}/photo/${photo.id}${photoEdits.isEdited(shownRows.get(photo.id)) ? `?e=${shownRows.get(photo.id).edit_rev}` : ''}`,
         // Always expose a thumbnail URL; backend will generate on demand if
         // missing. Versioned by adminThumbnailUrl, see there.
@@ -2467,7 +2467,7 @@ router.get('/:eventId/preview/:photoId', adminAuth, requirePermission('photos.vi
         res.setHeader('Content-Type', 'image/jpeg');
         // Kept only under the applied edit revision it was cut for (issue
         // 2619; the listing names it): a reset lands as a new URL.
-        res.setHeader('Cache-Control', photoEdits.editVersionStale(photo, req.query.e) ? 'no-store' : 'private, max-age=3600');
+        res.setHeader('Cache-Control', photoEdits.editCacheControl(photo, req.query.e, 3600));
         res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
         res.setHeader('Content-Length', stat.size);
       },

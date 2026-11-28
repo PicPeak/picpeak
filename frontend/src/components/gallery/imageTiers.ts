@@ -310,6 +310,15 @@ export function adminPreviewEditQuery(editAppliedRev?: number | null): string {
   return editAppliedRev && editAppliedRev > 0 ? `e=${editAppliedRev}` : '';
 }
 
+/**
+ * A photo's default admin preview as the admin's image loader takes it (a
+ * path under the API), under its applied edit revision.
+ */
+export function adminPreviewPath(eventId: number | string, photoId: number | string, editAppliedRev?: number | null): string {
+  const edit = adminPreviewEditQuery(editAppliedRev);
+  return `/admin/photos/${eventId}/preview/${photoId}${edit ? `?${edit}` : ''}`;
+}
+
 /** Admin equivalent — the admin API has its own preview route. */
 export function adminFacePreviewUrl(
   eventId: number | string,

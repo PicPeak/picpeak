@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AdminAuthenticatedImage } from './AdminAuthenticatedImage';
 import { ImageAnnotationOverlay } from '../gallery/annotation/ImageAnnotationOverlay';
 import { parseAnnotation } from '../../utils/photoAnnotation';
-import { adminPreviewEditQuery } from '../gallery/imageTiers';
+import { adminPreviewPath } from '../gallery/imageTiers';
 
 interface AnnotatedPhotoPreviewProps {
   eventId: string | number;
@@ -45,7 +45,7 @@ export const AnnotatedPhotoPreview: React.FC<AnnotatedPhotoPreviewProps> = ({
       data-testid="annotated-photo-preview"
     >
       <AdminAuthenticatedImage
-        src={`/admin/photos/${eventId}/preview/${photoId}${adminPreviewEditQuery(editAppliedRev) ? `?${adminPreviewEditQuery(editAppliedRev)}` : ''}`}
+        src={adminPreviewPath(eventId, photoId, editAppliedRev)}
         alt={alt}
         className="max-w-full max-h-full object-contain"
       />

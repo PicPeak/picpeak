@@ -597,7 +597,8 @@ class DownloadJobService {
                 source = preview.buffer;
                 entryName = previewDownloadName(name, preview.extension);
               } else {
-                photo = await progress.wait(photoEdits.deliveredPhoto(photo, { unavailableOnFailure: true }));
+                // One whose edit cannot be rendered throws and is skipped below, never packed as its original.
+                photo = await progress.wait(photoEdits.deliveredPhoto(photo));
                 progress.touch();
                 source = await progress.wait(renderPhotoForDownload(event, photo, box, settings));
                 if (source) entryName = renderedDownloadType(source, photo, name).name;

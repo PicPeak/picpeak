@@ -833,9 +833,7 @@ async function handleV1PhotoUpload(req, res) {
         logger.warn(`v1 upload: tag enqueue failed for photo ${id}`, { error: e.message });
       }
       // A RAW's default develop when the studio turned it on (issue 2619).
-      await require('../../services/photoEdits').afterUpload(id).catch((e) => {
-        logger.warn(`v1 upload: RAW auto develop failed for photo ${id}`, { error: e.message });
-      });
+      await require('../../services/photoEdits').afterUpload(id);
     }
 
     await logActivity('photo_uploaded', { via: 'api_v1', filename: finalName }, event.id, {
@@ -1846,7 +1844,11 @@ router.get(
         if (!await guard.acquire()) break;
         // An edited photo as its render, drawn here when missing; one that
         // cannot be rendered is listed as missing, never sent as its original.
-        const photo = await photoEdits.deliveredPhoto(photos[i], { unavailableOnFailure: true });
+        const photo = await photoEdits.deliveredForArchive(photos[i]);
+        if (!photo) {
+          missingIds.push(photos[i].id);
+          continue;
+        }
         // Rendered entries are buffers, appended whole — the same shape the
         // gallery's own cached zip builder uses. Only the stored-bytes path
         // needs a tracked stream. A render that fails on a photo is treated

@@ -47,11 +47,15 @@ function focalVersionStale(photo, asked) {
   return `fp=${typeof asked === 'string' ? asked : ''}` !== (focalQuery(photo) || 'fp=');
 }
 const photoEdits = require('../../services/photoEdits');
+// How long a browser keeps a guest image under the URL naming its revision
+// (photoEdits.editCacheControl): thumbnails and the photo, and the previews.
+const IMAGE_CACHE_SECONDS = 1800;
+const PREVIEW_CACHE_SECONDS = 3600;
 const secureImageService = require('../../services/secureImageService');
 const logger = require('../../utils/logger');
 const { pipeStreamToResponse, answerVanished } = require('../../utils/streamResponse');
 
-const { errorResponse } = require('../../utils/routeHelpers');
+const { errorResponse, editPendingResponse } = require('../../utils/routeHelpers');
 const { blockHiddenGallery } = require('../../utils/revealMode');
 const { isPhotoHiddenFromViewer, isPhotoProcessed, livePhotos, viewerOf } = require('../../utils/photoVisibility');
 const {
@@ -198,9 +202,7 @@ async function loadGalleryPhoto(req, res, { columns = [], sourceGrant = false } 
   // A crop or turn that keeps failing to render (issue 2619): the picture it
   // was meant to change is not handed out meanwhile, under any URL.
   if (await photoEdits.withheldFromGuests(photo)) {
-    res.set('Cache-Control', 'no-store');
-    res.set('Retry-After', '60');
-    res.status(503).json({ error: 'This photo is being updated', code: 'EDIT_PENDING' });
+    editPendingResponse(res);
     return null;
   }
   return photo;
@@ -358,10 +360,10 @@ router.get('/:slug/photo/:photoId',
       // edit saved last.
       // Kept by the browser only under the URL naming the revision shown, and
       // not while a newer one is still being applied (editVersionStale).
-      let imageCache = 'private, max-age=1800';
+      let imageCache = `private, max-age=${IMAGE_CACHE_SECONDS}`;
       if (!video) {
         const editRow = await photoEdits.withEditColumns(photo);
-        if (photoEdits.editVersionStale(editRow, req.query.e)) imageCache = 'no-store';
+        imageCache = photoEdits.editCacheControl(editRow, req.query.e, IMAGE_CACHE_SECONDS);
         photo = await photoEdits.deliveredPhoto(await photoEdits.renditionView(editRow), { interactive: true, headOnly: req.method === 'HEAD' });
       }
 
@@ -953,8 +955,7 @@ router.get('/:slug/thumbnail/:photoId',
         // An edit the same (issue 2619): `e` names the revision, and while its
         // renditions are still rebuilt the old crop is not cached under it.
         'Cache-Control': posterVersionStale(photo, req.query.poster) || focalVersionStale(photo, req.query.fp)
-          || photoEdits.editVersionStale(photo, req.query.e)
-          ? 'no-store' : 'private, max-age=1800', // Reduced cache time
+          ? 'no-store' : photoEdits.editCacheControl(photo, req.query.e, IMAGE_CACHE_SECONDS),
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
         'X-Protected-Thumbnail': 'true',
@@ -1058,7 +1059,7 @@ router.get('/:slug/hero/:photoId',
         'Content-Type': 'image/jpeg',
         // Not under a URL naming another edit revision (issue 2619), or while
         // this one's renditions are rebuilt.
-        'Cache-Control': photoEdits.editVersionStale(photo, req.query.e) ? 'no-store' : 'private, max-age=3600', // Cache for 1 hour
+        'Cache-Control': photoEdits.editCacheControl(photo, req.query.e, PREVIEW_CACHE_SECONDS),
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
         'X-Hero-Image': 'true',
@@ -1226,7 +1227,7 @@ router.get('/:slug/preview/:photoId',
         // re-upload (which generates a new preview key) or settings
         // regenerate (which writes a new mtime + ETag). An edit (issue 2619)
         // is a new `e` in the URL; not cached while its renditions are rebuilt.
-        'Cache-Control': photoEdits.editVersionStale(photo, req.query.e) ? 'no-store' : 'private, max-age=3600',
+        'Cache-Control': photoEdits.editCacheControl(photo, req.query.e, PREVIEW_CACHE_SECONDS),
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
         'X-Preview-Image': 'true',

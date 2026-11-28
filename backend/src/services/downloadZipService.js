@@ -414,7 +414,11 @@ class DownloadZipService {
 
             // An edited photo as its render, drawn here when missing; one that
             // cannot be rendered is skipped below, never shipped as its original.
-            const photo = await photoEdits.deliveredPhoto(listed, { unavailableOnFailure: true });
+            const photo = await photoEdits.deliveredForArchive(listed);
+            if (!photo) {
+              logger.warn('Skipping photo in pre-zip', { photoId: listed.id, error: 'its edit could not be rendered' });
+              continue;
+            }
 
             // External-mode photos still live on local disk; managed photos go
             // through the storage backend. resolvePhotoStorageKey returns null
@@ -422,8 +426,7 @@ class DownloadZipService {
             const storageKey = resolvePhotoStorageKey(event, photo);
             // A file that is not there is skipped, like a source that cannot
             // be rendered: a lazy local read would fail the whole archive
-            // after it started (an edited photo whose render failed, issue
-            // 2619, is delivered under a key with no file).
+            // after it started.
             if (storageKey && storage.kind() === 'local' && !(await storage.stat(storageKey).catch(() => null))) {
               logger.warn('Skipping photo in pre-zip', { photoId: photo.id, error: 'missing in storage' });
               continue;
