@@ -60,10 +60,17 @@ const renderViewer = (photo: AdminPhoto) => render(
   </QueryClientProvider>,
 );
 
+const resizeTo = (width: number, height: number) => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+  window.dispatchEvent(new Event('resize'));
+};
+
 beforeEach(() => {
   flags.photoEditor = true;
   canEdit.value = true;
   downloadPhoto.mockClear();
+  resizeTo(1280, 800);
 });
 
 describe('AdminPhotoViewer photo editor entry', () => {
@@ -132,5 +139,33 @@ describe('AdminPhotoViewer photo editor entry', () => {
     await user.click(await screen.findByRole('button', { name: 'close on photo 9' }));
     expect(screen.queryByRole('dialog', { name: 'photo editor stub' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'second.jpg' })).toBeInTheDocument();
+  });
+
+  it('does not open on a phone: the entry says what the editor needs instead', async () => {
+    const user = userEvent.setup();
+    for (const [width, height] of [[390, 844], [900, 480]]) {
+      resizeTo(width, height);
+      const view = renderViewer(image);
+      expect(screen.getByText('The photo editor needs a tablet or computer screen.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Edit photo' })).toBeDisabled();
+      await user.keyboard('e');
+      expect(screen.queryByRole('dialog', { name: 'photo editor stub' })).toBeNull();
+      view.unmount();
+    }
+    // A tablet upright is enough.
+    resizeTo(768, 1024);
+    renderViewer(image);
+    expect(screen.queryByText('The photo editor needs a tablet or computer screen.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Edit photo' }));
+    expect(await screen.findByRole('dialog', { name: 'photo editor stub' })).toBeInTheDocument();
+  });
+
+  it('follows the window: turned or enlarged, the entry is there again', async () => {
+    resizeTo(600, 800);
+    renderViewer(image);
+    expect(screen.getByRole('button', { name: 'Edit photo' })).toBeDisabled();
+    const { act } = await import('@testing-library/react');
+    act(() => resizeTo(1024, 768));
+    expect(screen.getByRole('button', { name: 'Edit photo' })).toBeEnabled();
   });
 });

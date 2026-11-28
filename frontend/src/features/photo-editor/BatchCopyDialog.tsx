@@ -174,7 +174,7 @@ export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose,
             {t('photoEditor.batch.overwrites', { count: overwritten, defaultValue: '{{count}} of the chosen photos already have an edit. The copied settings replace those parts of it.' })}
           </Notice>
         )}
-        <ul className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-2" aria-label={t('photoEditor.batch.photos', 'Photos')}>
+        <ul className="grid grid-cols-5 lg:grid-cols-6 gap-2" aria-label={t('photoEditor.batch.photos', 'Photos')}>
           {targets.map((photo) => (
             <li key={photo.id}>
               <Tile photo={photo} chosen={selected.has(photo.id)} editedLabel={t('photoEditor.batch.edited', 'Edited')} onToggle={() => toggle(photo.id)} />

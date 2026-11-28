@@ -13292,7 +13292,8 @@
       "downloadOriginal": "Original",
       "edit": "Edit photo",
       "editAgain": "Edit photo (edited)",
-      "shortcut": "Shortcut: E"
+      "shortcut": "Shortcut: E",
+      "needsLargerScreen": "The photo editor needs a tablet or computer screen."
     },
     "raw": {
       "nrNote": "The preview does not show noise reduction. It is applied when the photo is saved and developed.",

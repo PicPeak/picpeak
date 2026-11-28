@@ -28,6 +28,7 @@ import { isImeComposing } from '../../utils/imeComposition';
 import { formatPhotoPrice } from '../../features/photo-sales/photoSales';
 import { usePermission } from '../../hooks/usePermission';
 import { useFeatureEnabled } from '../../contexts/FeatureFlagsContext';
+import { useEditorFits } from '../../features/photo-editor/viewport';
 
 // The photo editor (issue 2619) is its own chunk, fetched when it is opened.
 const PhotoEditor = React.lazy(() => import('../../features/photo-editor/PhotoEditor'));
@@ -361,7 +362,9 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   // Opening the editor from the key handler, which is bound once per photo.
   const canOpenEditor = canEditPhotos && photoEditorEnabled && !isVideo;
   const editorRef = React.useRef<(() => void) | null>(null);
-  editorRef.current = canOpenEditor ? () => setEditorOpen(true) : null;
+  // Not on a phone: the editor needs a tablet's or a computer's screen.
+  const editorFits = useEditorFits();
+  editorRef.current = canOpenEditor && editorFits ? () => setEditorOpen(true) : null;
 
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -740,11 +743,13 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
                 size="sm"
                 className="w-full"
                 leftIcon={<SlidersHorizontal className="w-4 h-4" />}
+                disabled={!editorFits}
                 onClick={() => setEditorOpen(true)}
                 title={t('photoEditor.viewer.shortcut', 'Shortcut: E')}
               >
                 {currentPhoto.edited ? t('photoEditor.viewer.editAgain', 'Edit photo (edited)') : t('photoEditor.viewer.edit', 'Edit photo')}
               </Button>
+              {!editorFits && <p className="mt-2 text-xs text-neutral-400">{t('photoEditor.viewer.needsLargerScreen', 'The photo editor needs a tablet or computer screen.')}</p>}
               {editorOpen && (
                 <React.Suspense fallback={<div className="fixed inset-0 z-50 bg-black/80" aria-busy="true" />}>
                   <PhotoEditor

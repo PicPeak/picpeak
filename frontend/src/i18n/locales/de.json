@@ -13257,7 +13257,8 @@
       "downloadOriginal": "Original",
       "edit": "Foto bearbeiten",
       "editAgain": "Foto bearbeiten (bearbeitet)",
-      "shortcut": "Tastenkürzel: E"
+      "shortcut": "Tastenkürzel: E",
+      "needsLargerScreen": "Der Foto-Editor braucht den Bildschirm eines Tablets oder Computers."
     },
     "raw": {
       "nrNote": "Die Vorschau zeigt die Rauschreduzierung nicht. Sie wird angewendet, wenn das Foto gespeichert und entwickelt wird.",

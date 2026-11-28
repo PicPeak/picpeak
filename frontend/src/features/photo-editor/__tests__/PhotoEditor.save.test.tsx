@@ -116,7 +116,7 @@ describe('the photo list changing under the editor', () => {
 });
 
 describe('layout', () => {
-  it('bounds the adjustments panel stacked under the photo, so it scrolls instead of running off-screen', async () => {
+  it('bounds the adjustments panel stacked under the photo (a tablet upright), so it scrolls instead of running off-screen', async () => {
     await open();
     const panel = screen.getByRole('complementary', { name: 'Adjustments' });
     const classes = panel.className.split(/\s+/);
