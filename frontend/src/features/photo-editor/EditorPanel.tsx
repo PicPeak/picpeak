@@ -45,12 +45,14 @@ interface EditorPanelProps {
   onChanged: () => void;
   /** What the stage shows (the working edit, or a preset being tried), for the histogram. */
   shownParams: EditParams;
+  /** A preset to try on the stage while the pointer is on it; null ends it. */
+  onPreview: (params: EditParams | null) => void;
   clipping: Clipping;
   onClipping: (clipping: Clipping) => void;
 }
 
 export const EditorPanel: React.FC<EditorPanelProps> = ({
-  eventId, session, cropMode, onCropMode, aspect, onAspect, onSwapAspect, onAuto, onStraightening, onChanged, shownParams, clipping, onClipping,
+  eventId, session, cropMode, onCropMode, aspect, onAspect, onSwapAspect, onAuto, onStraightening, onChanged, shownParams, onPreview, clipping, onClipping,
 }) => {
   const { t } = useTranslation();
   const { params, ready, raw, backend, edit } = session;
@@ -166,7 +168,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
           </RawSection>
         )}
 
-        <PresetsSection params={params} onApply={(preset) => edit({ type: 'apply', params: preset, parts: ['tone'] })} />
+        <PresetsSection params={params} onApply={(preset) => edit({ type: 'apply', params: preset, parts: ['tone'] })} onPreview={onPreview} />
 
         <div className="border-t border-line pt-4">
           <Button size="sm" variant="ghost" leftIcon={<RotateCcw className="w-4 h-4" />} onClick={() => edit({ type: 'resetAll' })} disabled={isIdentity(params)}>

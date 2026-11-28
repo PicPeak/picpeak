@@ -15,7 +15,7 @@ import { pushDialogLayer } from '../../components/common/Modal';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
-import { type EditParams, frameSize } from './editMath';
+import { type EditParams, frameSize, mergeParts, toParams } from './editMath';
 import { resolveEditorKey, type EditorCommand } from './editorState';
 import { BatchCopyDialog } from './BatchCopyDialog';
 import { CloseDialog } from './CloseDialog';
@@ -26,7 +26,7 @@ import type { Clipping } from './HistogramPanel';
 import { BATCH_SIZE } from './limits';
 import { notify } from './notify';
 import { ShortcutsHelp } from './ShortcutsHelp';
-import { toParams, usePhotoEditSession } from './usePhotoEditSession';
+import { usePhotoEditSession } from './usePhotoEditSession';
 import { type CompareMode, type Zoom, FIT } from './viewLayout';
 
 export interface PhotoEditorProps {
@@ -98,6 +98,9 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [clipboard, setClipboard] = useState<EditParams | null>(readClipboard);
+  // A preset under the pointer: the stage shows what it would do, nothing is changed.
+  const [tried, setTried] = useState<EditParams | null>(null);
+  const shownParams = useMemo(() => (tried ? mergeParts(params, tried, ['tone']) : params), [params, tried]);
   const stageRef = useRef<StageHandle>(null);
   // Another photo starts fitted, out of crop mode, with no chip chosen.
   useEffect(() => {
@@ -291,7 +294,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         <EditorStage
           ref={stageRef}
           session={session}
-          params={params}
+          params={shownParams}
           cropMode={cropMode}
           compare={compare}
           split={split}
@@ -315,7 +318,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           onAuto={auto}
           onStraightening={setStraightening}
           onChanged={onChanged}
-          shownParams={params}
+          shownParams={shownParams}
+          onPreview={setTried}
           clipping={clipping}
           onClipping={setClipping}
         />

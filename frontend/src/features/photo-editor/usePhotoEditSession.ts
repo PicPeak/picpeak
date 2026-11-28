@@ -7,17 +7,12 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
-import { type EditParams, DEFAULT_PARAMS, isIdentity } from './editMath';
+import { type EditParams, DEFAULT_PARAMS, isIdentity, toParams } from './editMath';
 import { type EditorAction, editorReducer, initialEditorState } from './editorState';
 import { notify } from './notify';
 import { type BaseSource, EditRenderer } from './renderer';
 
 export type LoadState = 'loading' | 'ready' | 'error';
-
-/** Stored parameters (or none) as a full set. */
-export const toParams = (stored: Partial<EditParams> | null | undefined): EditParams => (
-  stored ? { ...DEFAULT_PARAMS, ...stored } : { ...DEFAULT_PARAMS }
-);
 
 const sameParams = (a: EditParams, b: EditParams) => JSON.stringify(a) === JSON.stringify(b);
 

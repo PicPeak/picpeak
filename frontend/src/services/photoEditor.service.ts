@@ -62,6 +62,11 @@ export const photoEditorService = {
     return { width: header.width, height: header.height, data, exposureBias: Number(header.exposureBias) || 0 };
   },
 
+  /** How many RAW photos of the gallery a "develop all" would take: those without an edit. */
+  async countUndeveloped(eventId: number): Promise<number> {
+    return (await api.post<{ count: number }>(`${base(eventId)}/edit/develop`, { all: true, count_only: true })).data.count;
+  },
+
   /** Develop RAW photos with the default look: these, or all of the gallery's. */
   async developRaw(eventId: number, target: { photoIds?: number[]; all?: boolean }): Promise<{ queued: number; photo_ids: number[] }> {
     const body = target.all ? { all: true } : { photo_ids: target.photoIds };
@@ -96,6 +101,10 @@ export const photoEditorService = {
 
   async createPreset(name: string, params: EditParams): Promise<PhotoEditPreset> {
     return (await api.post<PhotoEditPreset>('/admin/photo-edit-presets', { name, params })).data;
+  },
+
+  async renamePreset(id: number, name: string): Promise<PhotoEditPreset> {
+    return (await api.put<PhotoEditPreset>(`/admin/photo-edit-presets/${id}`, { name })).data;
   },
 
   async deletePreset(id: number): Promise<void> {

@@ -3370,7 +3370,11 @@
       "fit_fill": "Fill (stretch)",
       "fit_inside": "Inside (shrink to fit)",
       "fit_outside": "Outside (expand to cover)",
-      "fitRecommendation": "Recommendation: use \"Inside\" for masonry / mosaic / justified layouts (preserves aspect ratio); \"Cover\" for uniform 1:1 grid tiles."
+      "fitRecommendation": "Recommendation: use \"Inside\" for masonry / mosaic / justified layouts (preserves aspect ratio); \"Cover\" for uniform 1:1 grid tiles.",
+      "rawTitle": "Camera RAW",
+      "rawHelp": "A RAW photo is shown through the preview its camera stored in it until it is developed from its sensor data, in the photo editor or here for every upload.",
+      "rawAuto": "Develop new RAW uploads automatically",
+      "rawAutoNote": "Uses the server’s processor for every RAW upload. Until a RAW is developed, guests see the camera’s own preview."
     },
     "seo": {
       "title": "SEO & Robots",
@@ -13127,7 +13131,7 @@
     "loadError": "The photo could not be loaded for editing.",
     "position": "{{current}} of {{total}}",
     "unsaved": "Not saved",
-    "gone": "This photo is no longer in the list; save or close to discard your changes.",
+    "gone": "This photo is no longer in the gallery’s list. You can still save your changes to it; closing without saving discards them.",
     "detailNoPreview": "This browser shows clarity and sharpening only in the saved photo.",
     "actions": {
       "auto": "Auto",
@@ -13159,7 +13163,10 @@
       "submit_other": "Copy to {{count}} photos",
       "queued_one": "Settings copied to {{count}} photo",
       "queued_other": "Settings copied to {{count}} photos",
-      "progress": "Copying… {{done}} of {{total}}"
+      "progress": "Copying… {{done}} of {{total}}",
+      "edited": "Edited",
+      "overwrites_one": "{{count}} of the chosen photos already has an edit. The copied settings replace those parts of it.",
+      "overwrites_other": "{{count}} of the chosen photos already have an edit. The copied settings replace those parts of it."
     },
     "canvas": {
       "before": "Original",
@@ -13202,7 +13209,9 @@
       "empty": "No presets yet. Save the current settings as one.",
       "namePlaceholder": "Preset name",
       "save": "Save",
-      "saved": "Preset saved"
+      "saved": "Preset saved",
+      "rename": "Rename {{name}}",
+      "renameField": "New name for {{name}}"
     },
     "sections": {
       "colour": "Colour",
@@ -13280,15 +13289,20 @@
       "shortcut": "Shortcut: E"
     },
     "raw": {
-      "nrNote": "Noise reduction is applied in the saved photo; the preview approximates it by leaving it out.",
-      "developAll": "Develop all unedited RAW photos",
+      "nrNote": "The preview does not show noise reduction. It is applied when the photo is saved and developed.",
+      "developAll": "Develop all unedited RAW photos…",
       "queued_one": "{{count}} RAW photo is being developed",
       "queued_other": "{{count}} RAW photos are being developed",
-      "auto": "Develop new RAW uploads automatically",
-      "autoNote": "Uses server CPU for every RAW upload. Until a RAW is developed, guests see the camera’s own preview.",
       "noWebgl2": "This browser cannot preview the RAW develop: the preview shows the camera’s own JPEG. The saved photo is developed from the RAW.",
       "undeveloped": "Guests see the camera’s own preview of this RAW until it is developed; the editor shows the develop.",
-      "developThis": "Develop this photo"
+      "developThis": "Develop this photo",
+      "developAllTitle_one": "Develop {{count}} RAW photo?",
+      "developAllTitle_other": "Develop {{count}} RAW photos?",
+      "developAllMessage": "Every RAW photo of this gallery that has no edit is developed from its sensor data. That uses the server’s processor for a while; guests then see the developed photos instead of the cameras’ own previews.",
+      "developAllConfirm": "Develop",
+      "noneLeft": "Every RAW photo of this gallery is developed already.",
+      "autoHint": "New RAW uploads can be developed automatically:",
+      "autoLink": "Settings → Thumbnails"
     },
     "compare": {
       "label": "Before and after",

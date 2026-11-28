@@ -82,6 +82,11 @@ export const DEFAULT_PARAMS: EditParams = Object.freeze({
   develop: false,
 }) as EditParams;
 
+/** Stored parameters (or none, or some of them) as a full set. */
+export const toParams = (stored: Partial<EditParams> | null | undefined): EditParams => (
+  stored ? { ...DEFAULT_PARAMS, ...stored } : { ...DEFAULT_PARAMS }
+);
+
 const roundTo = (value: number, decimals: number) => {
   const factor = 10 ** decimals;
   return Math.round(value * factor) / factor + 0;

@@ -72,7 +72,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         </h2>
         <p className="text-xs text-muted">
           {position}
-          {gone && <span role="status" className="ml-2 text-warning-text">{t('photoEditor.gone', 'This photo is no longer in the list; save or close to discard your changes.')}</span>}
+          {gone && <span role="status" className="ml-2 text-warning-text">{t('photoEditor.gone', 'This photo is no longer in the gallery’s list. You can still save your changes to it; closing without saving discards them.')}</span>}
           {dirty && <span className="ml-2 inline-flex items-center gap-1 text-warning-text"><span className="h-1.5 w-1.5 rounded-full bg-warning" />{t('photoEditor.unsaved', 'Not saved')}</span>}
         </p>
       </div>

@@ -689,6 +689,16 @@ async function autoDevelopEnabled() {
   return value === true || value === 'true' || value === 1;
 }
 
+/** Those of `photos` a default develop would take: RAW photos without an edit. */
+async function undevelopedRaws(photos) {
+  const rawDevelop = require('./rawDevelop');
+  const raws = [];
+  for (const photo of photos) {
+    if (!isVideoRow(photo) && !paramsOf(photo) && await rawDevelop.isRawSource(photo)) raws.push(photo);
+  }
+  return raws;
+}
+
 /**
  * Queue the default develop for RAW photos that have no edit yet (the batch
  * action and, when the setting is on, every finished RAW upload). Their
@@ -696,12 +706,7 @@ async function autoDevelopEnabled() {
  * camera's embedded preview. Returns the ids queued.
  */
 async function queueDefaultDevelop(photos) {
-  const rawDevelop = require('./rawDevelop');
-  const changes = [];
-  for (const photo of photos) {
-    if (isVideoRow(photo) || paramsOf(photo) || !(await rawDevelop.isRawSource(photo))) continue;
-    changes.push({ photo, params: { ...math.DEFAULT_PARAMS, develop: true } });
-  }
+  const changes = (await undevelopedRaws(photos)).map((photo) => ({ photo, params: { ...math.DEFAULT_PARAMS, develop: true } }));
   // Over the unedited row as read here only: an edit saved meanwhile stays.
   // In bounded transactions: "develop all" can name a whole large gallery.
   const queued = [];
@@ -1074,6 +1079,7 @@ module.exports = {
   deleteEditedRender,
   AUTO_DEVELOP_SETTING,
   autoDevelopEnabled,
+  undevelopedRaws,
   queueDefaultDevelop,
   afterUpload,
   withOriginal,

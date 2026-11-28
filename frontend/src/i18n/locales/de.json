@@ -4031,7 +4031,11 @@
       "fit_fill": "Strecken",
       "fit_inside": "Innen (verkleinern)",
       "fit_outside": "Außen (vergrößern)",
-      "fitRecommendation": "Empfehlung: „Inside\" für Masonry-/Mosaic-/Justified-Layouts (bewahrt das Seitenverhältnis), „Cover\" für gleichförmige 1:1-Kacheln."
+      "fitRecommendation": "Empfehlung: „Inside\" für Masonry-/Mosaic-/Justified-Layouts (bewahrt das Seitenverhältnis), „Cover\" für gleichförmige 1:1-Kacheln.",
+      "rawTitle": "Kamera-RAW",
+      "rawHelp": "Ein RAW-Foto wird über die Vorschau gezeigt, die die Kamera darin gespeichert hat, bis es aus seinen Sensordaten entwickelt wird: im Foto-Editor oder hier für jeden Upload.",
+      "rawAuto": "Neue RAW-Uploads automatisch entwickeln",
+      "rawAutoNote": "Beansprucht bei jedem RAW-Upload den Prozessor des Servers. Bis ein RAW entwickelt ist, sehen Gäste die Vorschau der Kamera."
     },
     "categories": {
       "title": "Kategorien",
@@ -13092,7 +13096,7 @@
     "loadError": "Das Foto konnte nicht zum Bearbeiten geladen werden.",
     "position": "{{current}} von {{total}}",
     "unsaved": "Nicht gespeichert",
-    "gone": "Dieses Foto ist nicht mehr in der Liste; speichere oder schließe, um deine Änderungen zu verwerfen.",
+    "gone": "Dieses Foto ist nicht mehr in der Liste der Galerie. Du kannst deine Änderungen noch speichern; beim Schließen ohne Speichern gehen sie verloren.",
     "detailNoPreview": "Dieser Browser zeigt Klarheit und Schärfe erst im gespeicherten Foto.",
     "actions": {
       "auto": "Automatisch",
@@ -13124,7 +13128,10 @@
       "submit_other": "Auf {{count}} Fotos übertragen",
       "queued_one": "Einstellungen auf {{count}} Foto übertragen",
       "queued_other": "Einstellungen auf {{count}} Fotos übertragen",
-      "progress": "Wird übertragen … {{done}} von {{total}}"
+      "progress": "Wird übertragen … {{done}} von {{total}}",
+      "edited": "Bearbeitet",
+      "overwrites_one": "{{count}} der gewählten Fotos hat schon eine Bearbeitung. Die kopierten Einstellungen ersetzen diese Teile davon.",
+      "overwrites_other": "{{count}} der gewählten Fotos haben schon eine Bearbeitung. Die kopierten Einstellungen ersetzen diese Teile davon."
     },
     "canvas": {
       "before": "Original",
@@ -13167,7 +13174,9 @@
       "empty": "Noch keine Vorgaben. Speichere die aktuellen Einstellungen als Vorgabe.",
       "namePlaceholder": "Name der Vorgabe",
       "save": "Speichern",
-      "saved": "Vorgabe gespeichert"
+      "saved": "Vorgabe gespeichert",
+      "rename": "{{name}} umbenennen",
+      "renameField": "Neuer Name für {{name}}"
     },
     "sections": {
       "colour": "Farbe",
@@ -13245,15 +13254,20 @@
       "shortcut": "Tastenkürzel: E"
     },
     "raw": {
-      "nrNote": "Die Rauschreduzierung wirkt im gespeicherten Foto; die Vorschau lässt sie näherungsweise weg.",
-      "developAll": "Alle unbearbeiteten RAW-Fotos entwickeln",
+      "nrNote": "Die Vorschau zeigt die Rauschreduzierung nicht. Sie wird angewendet, wenn das Foto gespeichert und entwickelt wird.",
+      "developAll": "Alle unbearbeiteten RAW-Fotos entwickeln …",
       "queued_one": "{{count}} RAW-Foto wird entwickelt",
       "queued_other": "{{count}} RAW-Fotos werden entwickelt",
-      "auto": "Neue RAW-Uploads automatisch entwickeln",
-      "autoNote": "Kostet Rechenzeit auf dem Server für jeden RAW-Upload. Bis ein RAW entwickelt ist, sehen Gäste die Vorschau der Kamera.",
       "noWebgl2": "Dieser Browser kann die RAW-Entwicklung nicht als Vorschau zeigen: Du siehst das JPEG der Kamera. Das gespeicherte Foto wird aus dem RAW entwickelt.",
       "undeveloped": "Gäste sehen die Vorschau der Kamera, bis dieses RAW entwickelt ist; der Editor zeigt die Entwicklung.",
-      "developThis": "Dieses Foto entwickeln"
+      "developThis": "Dieses Foto entwickeln",
+      "developAllTitle_one": "{{count}} RAW-Foto entwickeln?",
+      "developAllTitle_other": "{{count}} RAW-Fotos entwickeln?",
+      "developAllMessage": "Jedes RAW-Foto dieser Galerie ohne Bearbeitung wird aus seinen Sensordaten entwickelt. Das beansprucht eine Weile den Prozessor des Servers; Gäste sehen danach die entwickelten Fotos statt der Vorschauen der Kameras.",
+      "developAllConfirm": "Entwickeln",
+      "noneLeft": "Alle RAW-Fotos dieser Galerie sind schon entwickelt.",
+      "autoHint": "Neue RAW-Uploads können automatisch entwickelt werden:",
+      "autoLink": "Einstellungen → Vorschaubilder"
     },
     "compare": {
       "label": "Vorher und nachher",

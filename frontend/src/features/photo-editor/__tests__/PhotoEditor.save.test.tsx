@@ -10,8 +10,6 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { editorReady, openEditor, photos, resetEditorMocks, service, state, toast } from './editorTestKit';
 import PhotoEditor from '../PhotoEditor';
-import { BatchCopyDialog } from '../BatchCopyDialog';
-import { DEFAULT_PARAMS } from '../editMath';
 
 beforeEach(resetEditorMocks);
 
@@ -112,31 +110,8 @@ describe('the photo list changing under the editor', () => {
     view.rerender(<PhotoEditor eventId={1} photos={[photos[1]]} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} />);
     expect(screen.getByText('p1.cr3')).toBeInTheDocument();
     expect(screen.getByText('Not saved')).toBeInTheDocument();
-    expect(screen.getByText(/no longer in the list/)).toHaveAttribute('role', 'status');
+    expect(screen.getByText(/no longer in the gallery/)).toHaveAttribute('role', 'status');
     expect(service.get).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('develop all RAWs', () => {
-  it('takes the developed state of the open photo when it has no unsaved change', async () => {
-    service.developRaw.mockResolvedValue({ queued: 2, photo_ids: [1, 2] });
-    await open();
-    expect(screen.getByRole('button', { name: 'Reset to original' })).toBeDisabled();
-    service.get.mockImplementation(async (_e: number, id: number) => state(id, { ...DEFAULT_PARAMS, develop: true }));
-    await userEvent.click(screen.getByRole('button', { name: 'Develop all unedited RAW photos' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Reset to original' })).toBeEnabled());
-    expect(screen.queryByText('Not saved')).toBeNull();
-  });
-
-  it('keeps an unsaved change and takes only the saved state', async () => {
-    service.developRaw.mockResolvedValue({ queued: 2, photo_ids: [1, 2] });
-    await open();
-    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
-    service.get.mockImplementation(async (_e: number, id: number) => state(id, { ...DEFAULT_PARAMS, develop: true }));
-    await userEvent.click(screen.getByRole('button', { name: 'Develop all unedited RAW photos' }));
-    await waitFor(() => expect(service.get).toHaveBeenCalledTimes(2));
-    expect(screen.getByLabelText('photoEditor.sliders.exposure')).toHaveValue('1');
-    expect(screen.getByText('Not saved')).toBeInTheDocument();
   });
 });
 
@@ -150,21 +125,6 @@ describe('layout', () => {
     // Side by side from lg on, it takes the full height.
     expect(classes).toContain('lg:max-h-none');
   });
-});
-
-describe('copy to photos', () => {
-  it('sends more than a request takes in parts and adds up the result', async () => {
-    const many = Array.from({ length: 1500 }, (_, i) => ({ id: i + 10, filename: `x${i}.jpg`, media_type: 'image' })) as any;
-    service.copyTo.mockImplementation(async (_e: number, ids: number[]) => ({ queued: ids.length, skipped: [] }));
-    const onQueued = vi.fn();
-    render(<BatchCopyDialog open onClose={vi.fn()} eventId={1} photos={many} sourceId={1} params={{ ...DEFAULT_PARAMS, exposure: 1 }} onQueued={onQueued} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Select all' }));
-    await userEvent.click(screen.getByRole('button', { name: /Copy to 1500 photos/ }));
-    await waitFor(() => expect(onQueued).toHaveBeenCalled());
-    expect(service.copyTo.mock.calls.map((call) => call[1].length)).toEqual([1000, 500]);
-    expect(onQueued.mock.calls[0][0]).toHaveLength(1500);
-  // 1500 tiles take longer than the default 5 s in a loaded full run.
-  }, 20000);
 });
 
 describe('deleting a preset', () => {

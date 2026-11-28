@@ -2,7 +2,7 @@
  * The adjustments panel through the editor (issue 2619): aspect chips,
  * resets of one group, values typed in.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { openEditor, resetEditorMocks } from './editorTestKit';
@@ -110,5 +110,84 @@ describe('the histogram', () => {
     // Only the result is marked, never "before".
     fireEvent.keyDown(window, { key: 'y' });
     expect((await frames()).panes.map((p: any) => p.before)).toEqual([true, false]);
+  });
+});
+
+describe('the Camera RAW group', () => {
+  it('asks before it develops every RAW of the gallery, with the number', async () => {
+    const { service, confirm } = await import('./editorTestKit');
+    service.countUndeveloped.mockResolvedValue(12);
+    service.developRaw.mockResolvedValue({ queued: 12, photo_ids: [] });
+    confirm.mockResolvedValueOnce(false);
+    await openEditor();
+    await userEvent.click(screen.getByRole('button', { name: 'Develop all unedited RAW photos…' }));
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Develop 12 RAW photos?' }));
+    expect(service.developRaw).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Develop all unedited RAW photos…' }));
+    expect(service.developRaw).toHaveBeenCalledWith(1, { all: true });
+  });
+
+  it('says so when no RAW is left to develop, without a question', async () => {
+    const { service, confirm, toast } = await import('./editorTestKit');
+    service.countUndeveloped.mockResolvedValue(0);
+    await openEditor();
+    await userEvent.click(screen.getByRole('button', { name: 'Develop all unedited RAW photos…' }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith('Every RAW photo of this gallery is developed already.');
+  });
+
+  it('takes the developed state of the open photo, and keeps an unsaved change', async () => {
+    const { service, state } = await import('./editorTestKit');
+    const { DEFAULT_PARAMS } = await import('../editMath');
+    service.countUndeveloped.mockResolvedValue(2);
+    service.developRaw.mockResolvedValue({ queued: 2, photo_ids: [1, 2] });
+    await openEditor();
+    fireEvent.change(slider('exposure'), { target: { value: '1' } });
+    service.get.mockImplementation(async (_e: number, id: number) => state(id, { ...DEFAULT_PARAMS, develop: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Develop all unedited RAW photos…' }));
+    await vi.waitFor(() => expect(service.get).toHaveBeenCalledTimes(2));
+    expect(slider('exposure')).toHaveValue('1');
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+  });
+
+  it('leaves the setting for every upload to the settings, and links there', async () => {
+    await openEditor();
+    expect(screen.queryByRole('switch', { name: /Develop new RAW uploads automatically/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /Settings/ })).toHaveAttribute('href', '/admin/settings?tab=thumbnails');
+  });
+});
+
+describe('presets', () => {
+  const warm = { id: 7, name: 'Warm', params: { v: 1, contrast: 40, temperature: 30 } };
+
+  it('renames one in place', async () => {
+    const { service } = await import('./editorTestKit');
+    service.listPresets.mockResolvedValue([warm, { id: 8, name: 'Zebra', params: { v: 1 } }]);
+    service.renamePreset.mockImplementation(async (id: number, name: string) => ({ ...warm, id, name }));
+    await openEditor();
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename Warm' }));
+    const field = screen.getByRole('textbox', { name: 'New name for Warm' });
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Zzz late{Enter}');
+    await vi.waitFor(() => expect(service.renamePreset).toHaveBeenCalledWith(7, 'Zzz late'));
+    const names = (await screen.findAllByRole('button', { name: /^(Zebra|Zzz late)$/ })).map((b) => b.textContent);
+    expect(names).toEqual(['Zebra', 'Zzz late']);
+  });
+
+  it('shows what a preset would do while the pointer is on it, and changes nothing until it is clicked', async () => {
+    const { service, lastFrame } = await import('./editorTestKit');
+    service.listPresets.mockResolvedValue([warm]);
+    await openEditor();
+    const preset = await screen.findByRole('button', { name: 'Warm' });
+    fireEvent.pointerEnter(preset);
+    expect(lastFrame().params).toMatchObject({ contrast: 40, temperature: 30 });
+    expect(slider('contrast')).toHaveValue('0');
+    expect(screen.queryByText('Not saved')).toBeNull();
+    fireEvent.pointerLeave(preset);
+    expect(lastFrame().params).toMatchObject({ contrast: 0, temperature: 0 });
+    await userEvent.click(preset);
+    expect(slider('contrast')).toHaveValue('40');
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(slider('contrast')).toHaveValue('0');
   });
 });

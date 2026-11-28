@@ -908,3 +908,35 @@ describe('an applied edit whose render was lost', () => {
     }
   });
 });
+
+describe('developing all RAW photos of a gallery', () => {
+  it('says how many it would develop before it is asked to', async () => {
+    const rawDevelop = require('../../src/services/rawDevelop');
+    const available = jest.spyOn(rawDevelop, 'isAvailable').mockResolvedValue(true);
+    // The bytes decide what is a RAW; here: the files named like one.
+    const source = jest.spyOn(rawDevelop, 'isRawSource').mockImplementation(async (photo) => /\.nef$/i.test(photo.filename));
+    const insert = async (filename, over = {}) => unwrap(await db('photos').insert({
+      event_id: event.id, filename, path: 'edit-route/beach.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600, ...over,
+    }).returning('id'));
+    const ids = [
+      await insert('count-a.nef'), await insert('count-b.NEF'), await insert('count-c.jpg'),
+      await insert('count-edited.nef', { edit_params: JSON.stringify({ v: 1, develop: true }), edit_rev: 1, edit_applied_rev: 1 }),
+    ];
+    await setFlag(true);
+    try {
+      const url = `/api/admin/photos/${event.id}/photos/edit/develop`;
+      const counted = await auth(request(adminApp).post(url).send({ all: true, count_only: true })).expect(200);
+      expect(counted.body).toEqual({ count: 2 });
+      expect((await db('photos').whereIn('id', ids).where('edit_rev', 0)).length).toBe(3);
+      const queued = await auth(request(adminApp).post(url).send({ all: true })).expect(200);
+      expect(queued.body.queued).toBe(2);
+      expect((await auth(request(adminApp).post(url).send({ all: true, count_only: 'yes' }))).status).toBe(400);
+    } finally {
+      await setFlag(false);
+      available.mockRestore();
+      source.mockRestore();
+      await db('photos').whereIn('id', ids).delete();
+    }
+  });
+});

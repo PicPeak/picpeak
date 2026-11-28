@@ -174,7 +174,8 @@ router.post('/:eventId/photos/edit/develop', ...gate, async (req, res) => {
     if (!(await require('../services/rawDevelop').isAvailable())) {
       return res.status(409).json({ error: 'RAW development needs LibRaw (dcraw_emu) on the server', code: 'RAW_DEVELOP_UNAVAILABLE' });
     }
-    const { photo_ids: rawIds, all } = req.body || {};
+    const { photo_ids: rawIds, all, count_only: countOnly } = req.body || {};
+    if (countOnly !== undefined && typeof countOnly !== 'boolean') return res.status(400).json({ error: 'count_only must be true or false' });
     let query = livePhotos(db).where({ event_id: eventId });
     if (all !== true) {
       if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > MAX_BATCH) {
@@ -185,6 +186,8 @@ router.post('/:eventId/photos/edit/develop', ...gate, async (req, res) => {
       query = query.whereIn('id', ids);
     }
     const photos = (await query).filter((photo) => !refusal(photo, event));
+    // What a develop would take, for the question before it is run.
+    if (countOnly) return res.json({ count: (await photoEdits.undevelopedRaws(photos)).length });
     const queued = await photoEdits.queueDefaultDevelop(photos);
     await logActivity('photo_raws_developed', { count: queued.length }, eventId, actor(req));
     res.json({ queued: queued.length, photo_ids: queued });

@@ -189,6 +189,8 @@ export const FeaturesTab: React.FC = () => {
             feature="photoEditor"
             sidebarHidden
             sidebarHiddenLabel={sidebarHiddenLabel}
+            configureHref={settingsTabLink('photoEditor', 'thumbnails')}
+            configureLabel={configureLabel}
             enabled={staged.photoEditor}
             onToggle={(next) => setFlag('photoEditor', next)}
           />

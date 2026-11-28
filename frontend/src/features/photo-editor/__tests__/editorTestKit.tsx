@@ -10,8 +10,11 @@ import { vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   service: {
     get: vi.fn(), baseImage: vi.fn(), developPreview: vi.fn(), save: vi.fn(), copyTo: vi.fn(), retry: vi.fn(),
-    listPresets: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), createPreset: vi.fn(), deletePreset: vi.fn(), developRaw: vi.fn(),
+    listPresets: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), createPreset: vi.fn(), renamePreset: vi.fn(), deletePreset: vi.fn(),
+    developRaw: vi.fn(), countUndeveloped: vi.fn(),
   },
+  // The app's confirm dialog: tests read the question and choose the answer.
+  confirm: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
   // The mocked renderer: tests set the size of the picture it draws and what
   // the browser can do; it records its instances and the frames it was given.
@@ -20,7 +23,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-export const { service, toast, rendererView } = mocks;
+export const { service, toast, rendererView, confirm } = mocks;
 
 vi.mock('../../../services/photoEditor.service', () => ({ photoEditorService: mocks.service }));
 vi.mock('react-toastify', () => ({ toast: mocks.toast }));
@@ -37,9 +40,11 @@ vi.mock('react-i18next', async () => ({
 }));
 vi.mock('../../../components/common', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../components/common')>()),
-  useConfirm: () => async () => true,
+  useConfirm: () => mocks.confirm,
 }));
-vi.mock('../../../components/admin/AdminAuthenticatedImage', () => ({ AdminAuthenticatedImage: () => null }));
+vi.mock('../../../components/admin/AdminAuthenticatedImage', () => ({
+  AdminAuthenticatedImage: ({ alt }: { alt: string }) => <img data-testid="thumbnail" alt={alt} />,
+}));
 vi.mock('../renderer', () => ({
   EditRenderer: class {
     backend = mocks.rendererView.backend;
@@ -93,6 +98,7 @@ export function resetEditorMocks() {
   service.developPreview.mockResolvedValue({ width: 600, height: 400, data: new Uint16Array(600 * 400 * 3), exposureBias: 0 });
   service.listPresets.mockResolvedValue([]);
   service.settings.mockResolvedValue({ auto_develop_raw: false });
+  confirm.mockResolvedValue(true);
 }
 
 export const editorReady = () => waitFor(() => expect(screen.getByLabelText('Edited preview').getAttribute('data-backend')).toBeTruthy());
