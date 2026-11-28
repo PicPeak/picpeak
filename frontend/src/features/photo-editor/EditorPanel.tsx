@@ -49,10 +49,12 @@ interface EditorPanelProps {
   onPreview: (params: EditParams | null) => void;
   clipping: Clipping;
   onClipping: (clipping: Clipping) => void;
+  /** Guests' markings on the photo, listed above the controls while they are shown. */
+  markingsList: React.ReactNode;
 }
 
 export const EditorPanel: React.FC<EditorPanelProps> = ({
-  eventId, session, cropMode, onCropMode, aspect, onAspect, onSwapAspect, onAuto, onStraightening, onChanged, shownParams, onPreview, clipping, onClipping,
+  eventId, session, cropMode, onCropMode, aspect, onAspect, onSwapAspect, onAuto, onStraightening, onChanged, shownParams, onPreview, clipping, onClipping, markingsList,
 }) => {
   const { t } = useTranslation();
   const { params, ready, raw, backend, edit } = session;
@@ -93,6 +95,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
 
   return (
     <aside className="w-full lg:w-80 shrink-0 min-h-0 max-h-[45%] lg:max-h-none overflow-y-auto border-t border-line bg-shell p-4 lg:border-l lg:border-t-0" aria-label={t('photoEditor.panel', 'Adjustments')}>
+      {markingsList}
       <HistogramPanel session={session} params={shownParams} clipping={clipping} onClipping={onClipping} />
       <fieldset disabled={!ready} className="mt-4 space-y-4 min-w-0 disabled:opacity-60">
         <Section

@@ -384,7 +384,6 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           chromeHidden={chromeHidden}
           onShowChrome={() => setChromeHidden(false)}
         >
-          {showMarkings && <MarkingsList markings={markings} chosen={chosenMarking} onChoose={setChosenMarking} onHover={setHoveredMarking} />}
           {shortcutsOpen && <ShortcutsHelp />}
         </EditorStage>
         {!chromeHidden && (
@@ -403,6 +402,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           onPreview={setTried}
           clipping={clipping}
           onClipping={setClipping}
+          // Beside the picture, not over it: the list never hides what a drawing points at.
+          markingsList={showMarkings ? <MarkingsList markings={markings} chosen={chosenMarking} onChoose={setChosenMarking} onHover={setHoveredMarking} /> : null}
         />
         )}
       </div>

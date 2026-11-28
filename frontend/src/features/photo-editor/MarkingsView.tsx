@@ -82,7 +82,7 @@ export const MarkingsList: React.FC<MarkingsListProps> = ({ markings, chosen, on
   const title = t('photoEditor.markings.title', 'Markings');
   const when = (iso: string) => new Date(iso).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
   return (
-    <div className="absolute left-4 top-4 z-10 max-h-[50%] w-72 overflow-y-auto rounded-xl border border-line bg-panel p-3 shadow-large" onPointerDown={(event) => event.stopPropagation()}>
+    <div className="mb-4 max-h-64 overflow-y-auto rounded-xl border border-line bg-panel p-3">
       <h3 className="mb-2 text-sm font-medium text-heading">{title}</h3>
       <ul aria-label={title} className="space-y-1">
         {markings.map((marking, index) => (

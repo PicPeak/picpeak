@@ -111,7 +111,7 @@ const DisplayWindow: React.FC = () => {
         )}
       </div>
       {/* Out of the way in fullscreen: back under the pointer or the keyboard. */}
-      <div className={`absolute right-3 top-3 flex items-center gap-2 rounded-lg bg-shell/85 p-1 text-xs transition-opacity ${fullscreen.active ? 'opacity-0 focus-within:opacity-100 hover:opacity-100' : ''}`}>
+      <div className={`absolute right-3 top-3 flex items-center gap-2 rounded-lg bg-shell p-1 text-xs transition-opacity ${fullscreen.active ? 'opacity-0 focus-within:opacity-100 hover:opacity-100' : ''}`}>
         <div role="radiogroup" aria-label={t('photoEditor.display.show', 'Show')} className="flex items-center rounded-lg border border-line p-0.5">
           {VIEWS.map((one) => (
             <button

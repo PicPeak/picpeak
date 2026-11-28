@@ -52,6 +52,9 @@ describe('markings', () => {
     expect(within(overlay).getByText('1')).toBeInTheDocument();
     expect(within(overlay).getByText('2')).toBeInTheDocument();
     const list = screen.getByRole('list', { name: 'Markings' });
+    // Beside the picture, never over it.
+    expect(screen.getByRole('complementary', { name: 'Adjustments' }).contains(list)).toBe(true);
+    expect(screen.getByTestId('editor-stage').contains(list)).toBe(false);
     const items = within(list).getAllByRole('listitem');
     expect(items[0]).toHaveTextContent('Ann');
     expect(items[0]).toHaveTextContent('crop the left away');

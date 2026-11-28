@@ -33,7 +33,7 @@ export const PaneOverlays: React.FC<PaneOverlaysProps> = ({ pane, comparing, mar
   return (
     <>
       {comparing && pane.clip.width > 0 && pane.clip.height > 0 && (
-        <span className="pointer-events-none absolute m-2 rounded-md bg-shell/80 px-2 py-1 text-xs text-heading" style={{ left: pane.clip.x, top: pane.clip.y }}>
+        <span className="pointer-events-none absolute m-2 rounded-md bg-shell px-2 py-1 text-xs text-heading" style={{ left: pane.clip.x, top: pane.clip.y }}>
           {pane.before ? t('photoEditor.compare.before', 'Before') : t('photoEditor.compare.after', 'After')}
         </span>
       )}

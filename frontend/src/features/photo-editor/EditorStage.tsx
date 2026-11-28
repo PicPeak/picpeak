@@ -247,7 +247,7 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
         )}
         <StageStatus session={session} />
         {layout && (
-          <div className="absolute bottom-0 left-0 flex items-center gap-1 rounded-lg bg-shell/85 px-1 py-0.5 text-xs text-body" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+          <div className="absolute bottom-0 left-0 flex items-center gap-1 rounded-lg bg-shell px-1 py-0.5 text-xs text-body" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
             <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.zoom.out', 'Zoom out')} title={t('photoEditor.zoom.out', 'Zoom out')} disabled={fitted} onClick={() => zoomTo(stepZoom(steps, layout.scale, -1))}><Minus className="h-3.5 w-3.5" /></Button>
             <button type="button" data-testid="zoom-level" className="min-w-[4.5rem] rounded px-1 py-1 text-center tabular-nums hover:bg-hover" title={t('photoEditor.zoom.toggle', 'Fit / 100%')} onClick={() => zoomToggle()}>{zoomLabel}</button>
             <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.zoom.in', 'Zoom in')} title={t('photoEditor.zoom.in', 'Zoom in')} disabled={steps.length < 2 || layout.scale >= steps[steps.length - 1] * 0.999} onClick={() => zoomTo(stepZoom(steps, layout.scale, 1))}><Plus className="h-3.5 w-3.5" /></Button>

@@ -125,3 +125,15 @@ describe('the display window', () => {
     expect(editor.heard).toEqual([]);
   });
 });
+
+describe('what lies over the picture', () => {
+  it('has a backdrop of its own: the UI tokens take no opacity modifier (STYLING.md)', async () => {
+    const { readdirSync, readFileSync } = await import('fs');
+    const { join } = await import('path');
+    const dir = join(__dirname, '..');
+    for (const file of readdirSync(dir).filter((name) => name.endsWith('.tsx'))) {
+      const tokensWithAlpha = readFileSync(join(dir, file), 'utf8').match(/\b(?:bg|text|border)-(?:shell|panel|canvas|inset|hover|line|body|heading|muted)\/\d+/g);
+      expect([file, tokensWithAlpha]).toEqual([file, null]);
+    }
+  });
+});
