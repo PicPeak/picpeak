@@ -12,6 +12,13 @@
  * half-float linear (WebGL2 only); WebGL1 shows the 8-bit base without the
  * detail texture.
  *
+ * A filter's 3D LUT comes as a 2D texture: its blue slices laid out as tiles
+ * (lutLayout), each slice sampled bilinearly in red and green by the GPU and
+ * the two nearest slices mixed here. That is the trilinear sample the server
+ * takes, and it needs no sampler3D, which GLSL ES 1.00 lacks: the filter
+ * shows on WebGL2 and WebGL1 alike (and on the canvas fallback through
+ * editMath.applyLut).
+ *
  * Every number of the pipeline is written into the source from
  * editMath.TUNING (which the fixtures pin to the server's), so the shader
  * has no constants of its own. "Before" is the same pass with the tone at
@@ -31,7 +38,15 @@ export const CLIP_SHADOW = [0.1, 0.3, 1] as const;
 export const UNIFORMS = [
   'u_image', 'u_detail', 'u_srcSize', 'u_outSize', 'u_mapX', 'u_mapY', 'u_linear', 'u_baseline', 'u_hasDetail',
   'u_matrix', 'u_local', 'u_tone', 'u_ends', 'u_white', 'u_shoulder', 'u_sigmoid', 'u_clip', 'u_background',
+  'u_lut', 'u_lutShape', 'u_lutAmount',
 ] as const;
+
+/** Where a LUT's blue slices go in its 2D texture: tiles of size x size, `columns` a row. */
+export function lutLayout(size: number) {
+  const columns = Math.ceil(Math.sqrt(size));
+  const rows = Math.ceil(size / columns);
+  return { columns, rows, width: columns * size, height: rows * size };
+}
 
 export const VERTEX_SHADER = `
 attribute vec2 a_position;
@@ -71,6 +86,10 @@ uniform vec3 u_sigmoid;
 // Clipping shown on the preview only: highlights, shadows (1 or 0)
 uniform vec2 u_clip;
 uniform vec3 u_background;
+// The filter: its LUT (lutLayout), points per axis, tiles a row and rows; the strength (0: none).
+uniform sampler2D u_lut;
+uniform vec3 u_lutShape;
+uniform float u_lutAmount;
 
 const vec3 LUMA = vec3(${f(LUMA[0])}, ${f(LUMA[1])}, ${f(LUMA[2])});
 const float G0 = ${f(G0)};
@@ -94,6 +113,20 @@ float coring(float d, float t) {
 float sigmoidCurve(float x) {
   float p = pow(max(x, 0.0) + u_sigmoid.y, u_sigmoid.x);
   return p / (p + u_sigmoid.z);
+}
+vec3 lutTile(float slice, vec2 inTile) {
+  float n = u_lutShape.x;
+  // Whole slice numbers: the half keeps floor() off a value just under one.
+  vec2 tile = vec2(mod(slice, u_lutShape.y), floor((slice + 0.5) / u_lutShape.y));
+  return texture2D(u_lut, (tile * n + inTile) / vec2(u_lutShape.y * n, u_lutShape.z * n)).rgb;
+}
+vec3 lookUp(vec3 c) {
+  float last = u_lutShape.x - 1.0;
+  vec3 s = clamp(c, 0.0, 1.0) * last;
+  float slice = min(floor(s.b), last - 1.0);
+  // Texel centres of the slice: red and green between them are the GPU's bilinear sample.
+  vec2 inTile = s.rg + 0.5;
+  return mix(lutTile(slice, inTile), lutTile(slice + 1.0, inTile), s.b - slice);
 }
 float skinWeight(vec3 c) {
   float mx = max(c.r, max(c.g, c.b));
@@ -219,6 +252,8 @@ void main() {
     return;
   }
   rgb = clamp(rgb, 0.0, 1.0);
-  gl_FragColor = vec4(toSrgb(rgb.r), toSrgb(rgb.g), toSrgb(rgb.b), 1.0);
+  vec3 encoded = vec3(toSrgb(rgb.r), toSrgb(rgb.g), toSrgb(rgb.b));
+  if (u_lutAmount > 0.0) encoded = mix(encoded, lookUp(encoded), u_lutAmount);
+  gl_FragColor = vec4(encoded, 1.0);
 }
 `;

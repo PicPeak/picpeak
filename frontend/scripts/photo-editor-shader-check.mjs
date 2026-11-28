@@ -14,6 +14,7 @@
  * own; NODE_PATH is honoured when Playwright is installed somewhere else.
  * Exits 1 when a case is beyond the tolerances below (8-bit levels).
  */
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,27 @@ const bundle = await build({
   target: 'es2020',
 });
 
+// Two of the built-in filters' LUTs (17 points), and a 33-point LUT of our
+// own that is far from the identity, for the filter cases.
+const builtins = JSON.parse(readFileSync(path.join(here, '..', '..', 'backend', 'src', 'constants', 'photoEditFilters.json'), 'utf8')).filters;
+const decode = (filter) => {
+  const bytes = Buffer.from(filter.data, 'base64');
+  return { size: filter.size, data: Array.from({ length: bytes.length / 2 }, (_, i) => bytes.readUInt16LE(i * 2) / 65535) };
+};
+const luts = {
+  warm: decode(builtins.find((filter) => filter.id === 'warm-film')),
+  mono: decode(builtins.find((filter) => filter.id === 'mono-contrast')),
+  twisted: (() => {
+    const size = 33;
+    const data = [];
+    for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
+      const [x, y, z] = [r, g, b].map((v) => v / (size - 1));
+      data.push(Math.min(1, 0.6 * x + 0.4 * y * y), Math.sqrt(y) * 0.9 + 0.05 * z, Math.min(1, z ** 1.6 + 0.1 * x));
+    }
+    return { size, data };
+  })(),
+};
+
 const gpu = process.argv.includes('--gpu');
 const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined,
@@ -57,8 +79,12 @@ page.on('console', (message) => { if (message.type() === 'error') console.error(
 await page.setContent('<!doctype html><html><body></body></html>');
 await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
-const result = await page.evaluate(async () => {
+const result = await page.evaluate(async (lutData) => {
   const { editMath: m, EditRenderer } = window.__editor;
+  const luts = Object.fromEntries(Object.entries(lutData).map(([name, lut]) => [name, { size: lut.size, data: Float32Array.from(lut.data) }]));
+  // A stand-in content hash per LUT: one hex digit of its own each.
+  const hashOf = (name) => String(Object.keys(luts).indexOf(name) + 1).repeat(64);
+  const withFilter = (params, name, amount) => ({ ...params, filter: { id: name, lut: hashOf(name), amount } });
   const out = { cases: {} };
   {
     const probe = document.createElement('canvas').getContext('webgl2');
@@ -160,13 +186,18 @@ const result = await page.evaluate(async () => {
   const jpegReference = (params, toned) => {
     const prep = m.prepare(toned);
     const map = m.inverseAffine(params, W, H, m.outputSize(params, W, H));
+    const lut = toned.filter ? luts[toned.filter.id] : null;
     return (x, y) => {
       const sx = map[0] * (x + 0.5) + map[1] * (y + 0.5) + map[2];
       const sy = map[3] * (x + 0.5) + map[4] * (y + 0.5) + map[5];
       const d = bilinear(detail, W, H, 4, sx, sy, 1);
-      return m.referencePixel(bilinear(rgba, W, H, 4, sx, sy, 255), toned, { dc: d[0] - d[1], ds: d[0] - d[2], prep });
+      return m.referencePixel(bilinear(rgba, W, H, 4, sx, sy, 255), toned, { dc: d[0] - d[1], ds: d[0] - d[2], prep, lut });
     };
   };
+  for (const name of Object.keys(luts)) jpeg.addLut(hashOf(name), luts[name]);
+  jpegCases['filter warm'] = withFilter(jpegCases.tone, 'warm', 100);
+  jpegCases['filter mono 40'] = withFilter(jpegCases.colour, 'mono', 40);
+  jpegCases['filter 33'] = withFilter(jpegCases.geometry, 'twisted', 85);
   for (const [name, params] of Object.entries(jpegCases)) {
     out.cases[`jpeg ${name}`] = compare(jpeg, params, jpegReference(params, params));
   }
@@ -196,11 +227,14 @@ const result = await page.evaluate(async () => {
   const rawReference = (toned) => {
     const prep = m.prepare(toned, { linear: true, exposureBias });
     const rawDetail = m.detailTexture(Float32Array.from(light, (v) => v * prep.baseline), RW, RH);
+    const lut = toned.filter ? luts[toned.filter.id] : null;
     return (x, y) => {
       const d = bilinear(rawDetail, RW, RH, 4, x + 0.5, y + 0.5, 1);
-      return m.referencePixel(bilinear(light, RW, RH, 3, x + 0.5, y + 0.5, 1), toned, { dc: d[0] - d[1], ds: d[0] - d[2], linear: true, exposureBias, prep });
+      return m.referencePixel(bilinear(light, RW, RH, 3, x + 0.5, y + 0.5, 1), toned, { dc: d[0] - d[1], ds: d[0] - d[2], linear: true, exposureBias, prep, lut });
     };
   };
+  for (const name of Object.keys(luts)) raw.addLut(hashOf(name), luts[name]);
+  rawCases.filter = withFilter(rawCases.edit, 'warm', 70);
   for (const [name, params] of Object.entries(rawCases)) out.cases[`raw ${name}`] = compare(raw, params, rawReference(params));
   out.cases['raw split'] = compareSplit(raw, rawCases.edit, rawReference(m.mergeParts(rawCases.edit, P, ['tone'])), rawReference(rawCases.edit));
 
@@ -232,7 +266,7 @@ const result = await page.evaluate(async () => {
     big.dispose();
   }
   return out;
-});
+}, luts);
 await browser.close();
 
 console.log(`GL: ${result.gl} (backend ${result.backend}, max texture ${result.maxTexture})`);
@@ -240,7 +274,7 @@ let failed = false;
 for (const [name, r] of Object.entries(result.cases)) {
   const bad = r.mean > TOLERANCE.mean || r.p999 > TOLERANCE.p999 || r.max > TOLERANCE.max;
   failed ||= bad;
-  console.log(`${bad ? 'FAIL' : 'ok  '} ${name.padEnd(14)} ${r.size.padEnd(9)} mean ${r.mean.toFixed(3)}  p99.9 ${r.p999.toFixed(2)}  max ${r.max.toFixed(2)}`);
+  console.log(`${bad ? 'FAIL' : 'ok  '} ${name.padEnd(20)} ${r.size.padEnd(9)} mean ${r.mean.toFixed(3)}  p99.9 ${r.p999.toFixed(2)}  max ${r.max.toFixed(2)}`);
 }
 for (const [label, t] of Object.entries(result.frames)) {
   console.log(typeof t === 'string' ? `frame, ${label}: ${t}` : `frame, ${label}: median ${t.median.toFixed(1)} ms, p90 ${t.p90.toFixed(1)}, max ${t.max.toFixed(1)}; set-up ${t.setUp.toFixed(0)} ms`);

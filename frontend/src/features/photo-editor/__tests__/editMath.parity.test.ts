@@ -8,7 +8,8 @@ import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import * as math from '../editMath';
 import { applyEdit, normalizeCrop } from '../editorState';
-import { BASE_SIZES, BATCH_SIZE, PRESET_NAME_MAX } from '../limits';
+import { DEFAULT_KEYMAP, EDITOR_COMMANDS, FIXED_COMMANDS, MAX_COMBOS } from '../keymap';
+import { BASE_SIZES, BATCH_SIZE, LUT_LIMITS, PRESET_NAME_MAX } from '../limits';
 
 const fixtures = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/__tests__/fixtures/photoEditMath.fixtures.json'), 'utf8'));
 
@@ -34,7 +35,15 @@ describe('the parameter schema', () => {
     expect(math.MIN_CROP).toBe(fixtures.schema.minCrop);
     expect(math.TONE_KEYS).toEqual(fixtures.schema.toneKeys);
     expect([...math.GEOMETRY_KEYS]).toEqual(fixtures.schema.geometryKeys);
-    expect({ batch: BATCH_SIZE, presetName: PRESET_NAME_MAX, baseSizes: [...BASE_SIZES] }).toEqual(fixtures.schema.limits);
+    expect(['tone', 'geometry', 'filter'] satisfies math.EditPart[]).toEqual(fixtures.schema.parts);
+    expect({ batch: BATCH_SIZE, presetName: PRESET_NAME_MAX, baseSizes: [...BASE_SIZES], lut: { ...LUT_LIMITS } }).toEqual(fixtures.schema.limits);
+  });
+
+  it('has the server\'s keyboard commands and default keys, which it checks a changed map against', () => {
+    expect(EDITOR_COMMANDS).toEqual(fixtures.keymap.commands);
+    expect(FIXED_COMMANDS).toEqual(fixtures.keymap.fixed);
+    expect(MAX_COMBOS).toBe(fixtures.keymap.maxCombos);
+    expect(DEFAULT_KEYMAP).toEqual(fixtures.keymap.defaults);
   });
 
   it('has the server\'s numbers of the pixel math', () => {
@@ -49,8 +58,9 @@ describe('the parameter schema', () => {
       for (const key of Object.keys(math.SLIDERS) as math.SliderKey[]) {
         if (input[key] !== undefined) expect(math.normalizeSlider(key, input[key])).toBe(out[key]);
       }
-      expect(applyEdit(math.DEFAULT_PARAMS, { type: 'straighten', value: input.straighten }).straighten).toBe(out.straighten);
-      expect(normalizeCrop(input.crop)).toEqual(out.crop);
+      if (input.straighten !== undefined) expect(applyEdit(math.DEFAULT_PARAMS, { type: 'straighten', value: input.straighten }).straighten).toBe(out.straighten);
+      if (input.crop !== undefined) expect(normalizeCrop(input.crop)).toEqual(out.crop);
+      if (input.filter !== undefined) expect(math.normalizeFilter(input.filter)).toEqual(out.filter);
     }
   });
 
@@ -127,6 +137,19 @@ describe('editMath matches the server fixtures', () => {
     [0, 128, 255, 10, 200, 64].forEach((value, i) => expect(light[i]).toBeCloseTo(math.srgbToLinear(value / 255), 6));
     const develop = math.linearPixels({ rgb16: Uint16Array.from([0, 32768, 65535]) }, 1);
     expect(Array.from(develop)).toEqual([0, Math.fround(32768 / 65535), 1]);
+  });
+
+  it('samples a filter\'s LUT and mixes it by its strength as the server does, last in the pipeline', () => {
+    const lut = { size: fixtures.lut.size, data: Float32Array.from(fixtures.lut.data) };
+    // The LUT in floats, the fixture in doubles.
+    const near = (actual: number[], expected: number[]) => expected.forEach((v, i) => expect(actual[i]).toBeCloseTo(v, 6));
+    for (const { in: rgb, amount, out } of fixtures.lut.apply) near(math.applyLut(lut, amount, [...rgb]), out);
+    for (const { params, out, raw } of fixtures.lut.pixels) {
+      fixtures.pixelsIn.forEach((p: number[], i: number) => {
+        near(math.referencePixel(p, params, { lut }), out[i]);
+        near(math.referencePixel(p, params, { lut, linear: true, exposureBias: 1 }), raw[i]);
+      });
+    }
   });
 
   it('the shader map is the inverse map as a matrix', () => {

@@ -11,11 +11,11 @@
  * canvas, so a comparison needs no second context.
  */
 import {
-  type EditParams, type OutputSize, type Prepared, type ToneStats, DEFAULT_PARAMS, LUMA, clamp01,
+  type EditParams, type Lut, type OutputSize, type Prepared, type ToneStats, DEFAULT_PARAMS, LUMA, applyLut, clamp01,
   detailTexture, frameSize, inverseAffine, linearPixels, linearToSrgb, mergeParts, outputPixel, outputSize, prepare,
   RAW_SIGMOID, scenePixel, toneStats,
 } from './editMath';
-import { CLIP_HIGHLIGHT, CLIP_SHADOW, FRAGMENT_SHADER, UNIFORMS, VERTEX_SHADER } from './shader';
+import { CLIP_HIGHLIGHT, CLIP_SHADOW, FRAGMENT_SHADER, UNIFORMS, VERTEX_SHADER, lutLayout } from './shader';
 import type { Rect } from './viewLayout';
 
 type RenderBackend = 'webgl2' | 'webgl' | 'canvas';
@@ -85,6 +85,30 @@ function toRgba(rgb: Float32Array, count: number): Float32Array {
 }
 
 const untoned = (params: EditParams) => mergeParts(params, DEFAULT_PARAMS, ['tone']);
+// Texture unit of the filter's LUT: 0 and 1 hold the image and its detail, 2 the offscreen target.
+const LUT_UNIT = 3;
+
+/** A LUT as the RGBA texture of its tiled slices (lutLayout), values 0..1. */
+function lutTexels(lut: Lut): { width: number; height: number; texels: Float32Array } {
+  const { size } = lut;
+  const { columns, width, height } = lutLayout(size);
+  const texels = new Float32Array(width * height * 4);
+  for (let b = 0; b < size; b++) {
+    const left = (b % columns) * size;
+    const top = Math.floor(b / columns) * size;
+    for (let g = 0; g < size; g++) {
+      for (let r = 0; r < size; r++) {
+        const from = ((b * size + g) * size + r) * 3;
+        const to = ((top + g) * width + left + r) * 4;
+        texels[to] = lut.data[from];
+        texels[to + 1] = lut.data[from + 1];
+        texels[to + 2] = lut.data[from + 2];
+        texels[to + 3] = 1;
+      }
+    }
+  }
+  return { width, height, texels };
+}
 
 export class EditRenderer {
   readonly backend: RenderBackend;
@@ -112,6 +136,8 @@ export class EditRenderer {
   private prepared = new WeakMap<EditParams, Prepared>();
   private befores = new WeakMap<EditParams, EditParams>();
   private target: { framebuffer: WebGLFramebuffer; texture: WebGLTexture; width: number; height: number } | null = null;
+  /** Filters' LUTs by their hash, and their textures on the GPU. */
+  private luts = new Map<string, { lut: Lut; texture: WebGLTexture | null }>();
 
   constructor(source: BaseSource) {
     const raw = 'data' in source ? source : null;
@@ -171,6 +197,38 @@ export class EditRenderer {
   /** The largest texture side this renderer's GPU takes (0 without one): a larger base is not loaded. */
   maxTextureSize(): number {
     return this.gl ? this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) : 0;
+  }
+
+  /** Whether the LUT of `hash` is here: an edit's filter is drawn once it is. */
+  hasLut(hash: string): boolean {
+    return this.luts.has(hash);
+  }
+
+  /** Take a filter's LUT; edits that name `hash` are drawn with it from the next frame. */
+  addLut(hash: string, lut: Lut) {
+    if (this.luts.has(hash)) return;
+    let texture: WebGLTexture | null = null;
+    const gl = this.gl;
+    if (gl) {
+      const { width, height, texels } = lutTexels(lut);
+      texture = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + LUT_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      // Bilinear inside a slice: red and green interpolated by the GPU, blue in the shader.
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (this.backend === 'webgl2') {
+        const gl2 = gl as WebGL2RenderingContext;
+        // Half floats: well under a level of the server's 16-bit values.
+        gl2.texImage2D(gl.TEXTURE_2D, 0, gl2.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, texels);
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, Uint8Array.from(texels, (v) => Math.round(v * 255)));
+      }
+      this.textures.push(texture as WebGLTexture);
+    }
+    this.luts.set(hash, { lut, texture });
   }
 
   private initGl(gl: GL, source: BaseSource, floats: boolean): boolean {
@@ -237,6 +295,8 @@ export class EditRenderer {
     for (const name of UNIFORMS) this.uniforms[name] = gl.getUniformLocation(program, name);
     gl.uniform1i(this.uniforms.u_image, 0);
     gl.uniform1i(this.uniforms.u_detail, 1);
+    gl.uniform1i(this.uniforms.u_lut, LUT_UNIT);
+    gl.uniform1f(this.uniforms.u_lutAmount, 0);
     gl.uniform2f(this.uniforms.u_srcSize, this.width, this.height);
     gl.uniform1f(this.uniforms.u_linear, this.linear ? 1 : 0);
     gl.uniform1f(this.uniforms.u_hasDetail, this.hasDetail ? 1 : 0);
@@ -347,6 +407,17 @@ export class EditRenderer {
     gl.uniform3f(u.u_white, p.whiteZone, p.lift, 1 / p.whiteLight);
     gl.uniform2f(u.u_shoulder, p.shoulder, p.shoulderColour);
     gl.uniform2f(u.u_clip, clipping.highlights ? 1 : 0, clipping.shadows ? 1 : 0);
+    // A filter whose LUT is not here yet is drawn without it until it is.
+    const filter = params.filter ? this.luts.get(params.filter.lut) : undefined;
+    if (filter?.texture && params.filter) {
+      const { columns, rows } = lutLayout(filter.lut.size);
+      gl.activeTexture(gl.TEXTURE0 + LUT_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, filter.texture);
+      gl.uniform3f(u.u_lutShape, filter.lut.size, columns, rows);
+      gl.uniform1f(u.u_lutAmount, params.filter.amount / 100);
+    } else {
+      gl.uniform1f(u.u_lutAmount, 0);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -357,6 +428,8 @@ export class EditRenderer {
   ) {
     const prep = this.prep(params);
     const rgb = [0, 0, 0];
+    const lut = params.filter ? this.luts.get(params.filter.lut)?.lut : undefined;
+    const amount = params.filter ? params.filter.amount / 100 : 0;
     for (let y = rect.top; y < rect.bottom; y++) {
       for (let x = rect.left; x < rect.right; x++) {
         const sx = map[0] * (x + 0.5) + map[1] * (y + 0.5) + map[2];
@@ -367,9 +440,13 @@ export class EditRenderer {
         const most = Math.max(rgb[0], rgb[1], rgb[2]);
         const paint = clipping.highlights && most >= 1 ? CLIP_HIGHLIGHT : clipping.shadows && most <= 0 ? CLIP_SHADOW : null;
         const o = (y * stride + x) * 4;
-        data[o] = (paint ? paint[0] : linearToSrgb(clamp01(rgb[0]))) * 255;
-        data[o + 1] = (paint ? paint[1] : linearToSrgb(clamp01(rgb[1]))) * 255;
-        data[o + 2] = (paint ? paint[2] : linearToSrgb(clamp01(rgb[2]))) * 255;
+        if (paint) {
+          data[o] = paint[0] * 255; data[o + 1] = paint[1] * 255; data[o + 2] = paint[2] * 255;
+        } else {
+          rgb[0] = linearToSrgb(clamp01(rgb[0])); rgb[1] = linearToSrgb(clamp01(rgb[1])); rgb[2] = linearToSrgb(clamp01(rgb[2]));
+          if (lut) applyLut(lut, amount, rgb);
+          data[o] = rgb[0] * 255; data[o + 1] = rgb[1] * 255; data[o + 2] = rgb[2] * 255;
+        }
         data[o + 3] = 255;
       }
     }
@@ -431,6 +508,7 @@ export class EditRenderer {
   /** Free a context's resources: a failed set-up's too, browsers cap live contexts. */
   private release(gl: GL) {
     for (const texture of this.textures) gl.deleteTexture(texture);
+    this.luts.clear();
     if (this.target) {
       gl.deleteFramebuffer(this.target.framebuffer);
       gl.deleteTexture(this.target.texture);

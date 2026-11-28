@@ -7,6 +7,10 @@
  */
 
 export interface CropRect { x: number; y: number; w: number; h: number }
+/** A film look in an edit: the filter, its LUT's content hash, the strength (1..100 %). */
+export interface FilterRef { id: string; lut: string; amount: number }
+/** A filter's 3D LUT: `size` points per axis, RGB 0..1, red fastest, then green, then blue. */
+export interface Lut { size: number; data: Float32Array }
 
 export interface EditParams {
   v: 1;
@@ -32,6 +36,7 @@ export interface EditParams {
   nr: number;
   /** Camera RAW only: developed with the default look even without other changes. */
   develop: boolean;
+  filter: FilterRef | null;
 }
 
 export type SliderKey = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks'
@@ -55,8 +60,10 @@ export const SLIDERS: Record<SliderKey, [number, number, number]> = {
 };
 export const STRAIGHTEN_MAX = 45;
 export const MIN_CROP = 0.02;
-export const TONE_KEYS = [...Object.keys(SLIDERS), 'bw', 'develop'] as Array<SliderKey | 'bw' | 'develop'>;
+export const TONE_KEYS = [...Object.keys(SLIDERS), 'bw', 'develop', 'filter'] as Array<SliderKey | 'bw' | 'develop' | 'filter'>;
 export const GEOMETRY_KEYS = ['rotate', 'flipH', 'flipV', 'straighten', 'crop'] as const;
+/** What a copy can carry: light, colour and detail (the filter with them), the crop and turns, the filter alone. */
+export type EditPart = 'tone' | 'geometry' | 'filter';
 
 export const DEFAULT_PARAMS: EditParams = Object.freeze({
   v: 1,
@@ -80,6 +87,7 @@ export const DEFAULT_PARAMS: EditParams = Object.freeze({
   bw: false,
   nr: 0,
   develop: false,
+  filter: null,
 }) as EditParams;
 
 /** Stored parameters (or none, or some of them) as a full set. */
@@ -99,23 +107,35 @@ export function normalizeSlider(key: SliderKey, value: number): number {
   return roundTo(clampTo(Number.isFinite(value) ? value : 0, min, max), decimals);
 }
 
+/** A filter as the server stores it: a whole percentage; at 0 % no filter. */
+export function normalizeFilter(filter: FilterRef | null): FilterRef | null {
+  if (!filter) return null;
+  const amount = roundTo(clampTo(Number.isFinite(filter.amount) ? filter.amount : 0, 0, 100), 0);
+  return amount ? { id: filter.id, lut: filter.lut, amount } : null;
+}
+
 /** True when the params change nothing (saved as no edit). */
 export function isIdentity(params: EditParams | null | undefined): boolean {
   if (!params) return true;
   return (Object.keys(DEFAULT_PARAMS) as Array<keyof EditParams>).every((key) => (
-    key === 'crop' ? !params.crop : params[key] === DEFAULT_PARAMS[key]
+    key === 'crop' || key === 'filter' ? !params[key] : params[key] === DEFAULT_PARAMS[key]
   ));
 }
 
-/** `source` with the parts of `from` that a copy carries: 'tone' and/or 'geometry'. */
-export function mergeParts(source: EditParams | null, from: EditParams, parts: Array<'tone' | 'geometry'>): EditParams {
+/** `source` with the parts of `from` that a copy carries: 'tone', 'geometry' and/or 'filter'. */
+export function mergeParts(source: EditParams | null, from: EditParams, parts: EditPart[]): EditParams {
   const out: EditParams = { ...DEFAULT_PARAMS, ...(source || {}) };
   const target = out as unknown as Record<string, unknown>;
-  const copy = from as unknown as Record<string, unknown>;
-  if (parts.includes('tone')) for (const key of TONE_KEYS) target[key] = copy[key];
-  if (parts.includes('geometry')) {
-    for (const key of GEOMETRY_KEYS) target[key] = key === 'crop' && from.crop ? { ...from.crop } : copy[key];
-  }
+  const fromAll = from as unknown as Record<string, unknown>;
+  const defaults = DEFAULT_PARAMS as unknown as Record<string, unknown>;
+  const copy = (key: string) => {
+    const value = fromAll[key];
+    if ((key === 'crop' || key === 'filter') && value) return { ...(value as object) };
+    return value ?? defaults[key];
+  };
+  if (parts.includes('tone')) for (const key of TONE_KEYS) target[key] = copy(key);
+  if (parts.includes('geometry')) for (const key of GEOMETRY_KEYS) target[key] = copy(key);
+  if (parts.includes('filter')) target.filter = copy('filter');
   return out;
 }
 
@@ -595,13 +615,48 @@ export function outputPixel(prep: Prepared, rgb: number[]) {
 
 const decode = (prep: Prepared, v: number) => (prep.linear ? v * prep.baseline : srgbToLinear(v));
 
+/**
+ * The filter's LUT at `rgb` (sRGB encoded, 0..1), trilinear, mixed by
+ * `amount` (0..1), in place: the last step, on the display-referred picture
+ * (the server's applyLut, which says why there).
+ */
+export function applyLut(lut: Lut, amount: number, rgb: number[]): number[] {
+  const n = lut.size;
+  const last = n - 1;
+  const data = lut.data;
+  const at = (v: number): [number, number] => {
+    const p = (v < 0 ? 0 : v > 1 ? 1 : v) * last;
+    const i = p >= last ? last - 1 : Math.floor(p);
+    return [i, p - i];
+  };
+  const [r0, fr] = at(rgb[0]);
+  const [g0, fg] = at(rgb[1]);
+  const [b0, fb] = at(rgb[2]);
+  for (let c = 0; c < 3; c++) {
+    const v = (r: number, g: number, b: number) => data[((b * n + g) * n + r) * 3 + c];
+    const x00 = v(r0, g0, b0) + (v(r0 + 1, g0, b0) - v(r0, g0, b0)) * fr;
+    const x10 = v(r0, g0 + 1, b0) + (v(r0 + 1, g0 + 1, b0) - v(r0, g0 + 1, b0)) * fr;
+    const x01 = v(r0, g0, b0 + 1) + (v(r0 + 1, g0, b0 + 1) - v(r0, g0, b0 + 1)) * fr;
+    const x11 = v(r0, g0 + 1, b0 + 1) + (v(r0 + 1, g0 + 1, b0 + 1) - v(r0, g0 + 1, b0 + 1)) * fr;
+    const y0 = x00 + (x10 - x00) * fg;
+    const y1 = x01 + (x11 - x01) * fg;
+    const looked = y0 + (y1 - y0) * fb;
+    rgb[c] += (looked - rgb[c]) * amount;
+  }
+  return rgb;
+}
+
 export function referencePixel(
   rgb: number[], params: EditParams,
-  { dc = 0, ds = 0, linear = false, exposureBias = 0, prep }: { dc?: number; ds?: number; linear?: boolean; exposureBias?: number; prep?: Prepared } = {},
+  { dc = 0, ds = 0, linear = false, exposureBias = 0, prep, lut }: {
+    dc?: number; ds?: number; linear?: boolean; exposureBias?: number; prep?: Prepared; lut?: Lut | null;
+  } = {},
 ): [number, number, number] {
   const p = prep || prepare(params, { linear, exposureBias });
   const out = outputPixel(p, scenePixel(p, decode(p, rgb[0]), decode(p, rgb[1]), decode(p, rgb[2]), dc, ds));
-  return [linearToSrgb(clamp01(out[0])), linearToSrgb(clamp01(out[1])), linearToSrgb(clamp01(out[2]))];
+  const encoded: [number, number, number] = [linearToSrgb(clamp01(out[0])), linearToSrgb(clamp01(out[1])), linearToSrgb(clamp01(out[2]))];
+  if (params.filter && lut) applyLut(lut, params.filter.amount / 100, encoded);
+  return encoded;
 }
 
 // ------------------------------------------------------------- blur, detail
