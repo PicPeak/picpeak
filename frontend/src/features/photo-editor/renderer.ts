@@ -8,13 +8,13 @@
  */
 import {
   type EditParams, type OutputSize, type PixelRect, type Prepared, type ToneStats, DEFAULT_PARAMS, LUMA, clamp01,
-  detailTexture, effectiveCrop, frameSize, inverseAffine, linearPixels, linearToSrgb, outputPixel, outputSize, prepare,
+  detailTexture, effectiveCrop, frameSize, inverseAffine, linearPixels, linearToSrgb, mergeParts, outputPixel, outputSize, prepare,
   RAW_SIGMOID, scenePixel, toneStats,
 } from './editMath';
-import { FRAGMENT_SHADER, VERTEX_SHADER } from './shader';
+import { FRAGMENT_SHADER, UNIFORMS, VERTEX_SHADER } from './shader';
 
 export type RenderBackend = 'webgl2' | 'webgl' | 'canvas';
-/** edit: the result; before: the photo untouched; frame: the whole turned frame, for cropping. */
+/** edit: the result; before: the same crop and turn with light and colour at their defaults; frame: the whole turned frame, for cropping. */
 export type ViewMode = 'edit' | 'before' | 'frame';
 export interface ViewSize { width: number; height: number; crop: PixelRect }
 
@@ -30,10 +30,6 @@ const BACKGROUND = [0.09, 0.09, 0.09];
 
 /** The view's size and the inverse map to draw it with, in base-image pixels. */
 export function viewGeometry(params: EditParams, width: number, height: number, mode: ViewMode, maxPixels = Infinity) {
-  if (mode === 'before') {
-    const out = outputSize(DEFAULT_PARAMS, width, height, { maxPixels });
-    return { out, map: inverseAffine(DEFAULT_PARAMS, width, height, out) };
-  }
   if (mode === 'frame') {
     // The whole frame after turning and straightening; the crop is drawn over it.
     const frame = frameSize(params, width, height);
@@ -93,6 +89,7 @@ export class EditRenderer {
   private hasDetail = false;
   private ctx2d: CanvasRenderingContext2D | null = null;
   private prepared: { params: EditParams; prep: Prepared } | null = null;
+  private before: { of: EditParams; params: EditParams } | null = null;
 
   constructor(source: Source | RawBase, { allowGl = true } = {}) {
     const raw = 'data' in source ? source : null;
@@ -206,10 +203,7 @@ export class EditRenderer {
     this.textures = detail ? [image, detail] : [image];
     this.hasDetail = Boolean(detail);
 
-    for (const name of ['u_image', 'u_detail', 'u_srcSize', 'u_outSize', 'u_mapX', 'u_mapY', 'u_linear', 'u_baseline', 'u_hasDetail',
-      'u_matrix', 'u_local', 'u_tone', 'u_ends', 'u_shoulder', 'u_sigmoid', 'u_plain', 'u_background']) {
-      this.uniforms[name] = gl.getUniformLocation(program, name);
-    }
+    for (const name of UNIFORMS) this.uniforms[name] = gl.getUniformLocation(program, name);
     gl.uniform1i(this.uniforms.u_image, 0);
     gl.uniform1i(this.uniforms.u_detail, 1);
     gl.uniform2f(this.uniforms.u_srcSize, this.width, this.height);
@@ -227,6 +221,12 @@ export class EditRenderer {
     if (!this.linear) return this.light;
     const baseline = prepare(DEFAULT_PARAMS, { linear: true, exposureBias: this.exposureBias }).baseline;
     return Float32Array.from(this.light, (v) => v * baseline);
+  }
+
+  /** The edit with light and colour at their defaults: what "before" shows, in the working crop. */
+  private untoned(params: EditParams): EditParams {
+    if (this.before?.of !== params) this.before = { of: params, params: mergeParts(params, DEFAULT_PARAMS, ['tone']) };
+    return this.before.params;
   }
 
   private prep(params: EditParams): Prepared {
@@ -252,7 +252,7 @@ export class EditRenderer {
     this.resize(out.width, out.height);
     gl.viewport(0, 0, out.width, out.height);
     const u = this.uniforms;
-    const p = this.prep(params);
+    const p = this.prep(mode === 'before' ? this.untoned(params) : params);
     const m = p.matrix;
     gl.uniform2f(u.u_outSize, out.width, out.height);
     gl.uniform3f(u.u_mapX, map[0], map[1], map[2]);
@@ -264,7 +264,6 @@ export class EditRenderer {
     gl.uniform4f(u.u_tone, p.gamma, p.whites, p.blacks, p.saturation);
     gl.uniform4f(u.u_ends, p.vibrance, p.bw ? 1 : 0, p.whiteLevel, p.blackLevel);
     gl.uniform1f(u.u_shoulder, p.shoulder);
-    gl.uniform1f(u.u_plain, mode === 'before' ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return { width: out.width, height: out.height, crop: mode === 'frame' ? effectiveCrop(params, this.width, this.height) : out.crop };
   }
@@ -275,7 +274,7 @@ export class EditRenderer {
     const ctx = this.ctx2d;
     if (ctx) {
       const image = ctx.createImageData(out.width, out.height);
-      const prep = this.prep(mode === 'before' ? DEFAULT_PARAMS : params);
+      const prep = this.prep(mode === 'before' ? this.untoned(params) : params);
       const rgb = [0, 0, 0];
       const data = image.data;
       for (let y = 0; y < out.height; y++) {
@@ -302,7 +301,7 @@ export class EditRenderer {
     return { width: out.width, height: out.height, crop };
   }
 
-  /** Read the drawn pixels back (tests, the golden check). */
+  /** Read the drawn pixels back: scripts/photo-editor-shader-check.mjs compares them with the CPU reference. */
   readPixels(): Uint8Array {
     const gl = this.gl;
     const out = new Uint8Array(this.canvas.width * this.canvas.height * 4);

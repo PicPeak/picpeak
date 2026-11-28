@@ -344,9 +344,61 @@ const RAW_BASELINE_EV = 0.7;
 const MIN_LEVEL = 2 ** -16;
 const LUMA = [0.2126, 0.7152, 0.0722];
 
+/**
+ * The numbers of the light and colour steps, by name. The browser's copy
+ * (editMath.ts TUNING) is pinned to these by the fixtures, and its shader
+ * is written from that copy.
+ */
+const TUNING = Object.freeze({
+  // The sRGB transfer curve.
+  srgb: Object.freeze({ cut: 0.04045, slope: 12.92, offset: 0.055, gamma: 2.4, linearCut: 0.0031308 }),
+  // Local contrast: the limiter that keeps halos off big edges, and how much
+  // of it moves a pixel's tonal zone.
+  localLimit: 0.7,
+  zoneLocal: 0.7,
+  // Clarity (right: a gain, left: softening) and sharpening, with the coring
+  // that leaves the faintest differences alone.
+  clarityGain: 1.6,
+  claritySoften: 0.6,
+  clarityCore: 0.05,
+  sharpenGain: 1.2,
+  sharpenLimit: 0.25,
+  sharpenCore: 0.02,
+  // Detail fades out in the deepest shadows (EV) and, on a JPEG, near white (luminance).
+  detailShadowGate: Object.freeze([-11, -8]),
+  detailWhiteGate: Object.freeze([0.9, 1]),
+  // Shadows and highlights: EV at the slider's end, and their zones in EV from middle grey.
+  zoneGain: 1.5,
+  highlightZone: Object.freeze([0, 3]),
+  shadowZone: Object.freeze([-5, 0]),
+  shadowFloor: Object.freeze([-12, -8.5]),
+  // Contrast: the power curve's exponent in EV at the slider's end.
+  contrastGain: 0.5,
+  // Whites and blacks: EV windows below white and above black, the gain of
+  // blacks to the left and the lift to the right, and how far black lies under white.
+  whitesWindow: 3,
+  blacksGain: 1.5,
+  blacksWindow: 4,
+  blacksLift: 0.0025,
+  blackRange: 10,
+  // Vibrance: how much skin is spared, the chroma range it fades over to the
+  // left, and the hue (degrees) and width that count as skin.
+  vibranceSkin: 0.5,
+  vibranceFade: Object.freeze([0.05, 0.75]),
+  skinHue: 25,
+  skinWidth: 15,
+  // Where the JPEG shoulder starts.
+  shoulderKnee: 0.8,
+  // White balance: mired and Duv per slider unit, and the range the light stays in.
+  temperatureMired: 1.5,
+  tintDuv: 0.0003,
+  miredRange: Object.freeze([40, 600]),
+});
+const T = TUNING;
+
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-const linearToSrgb = (l) => (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
+const srgbToLinear = (c) => (c <= T.srgb.cut ? c / T.srgb.slope : ((c + T.srgb.offset) / (1 + T.srgb.offset)) ** T.srgb.gamma);
+const linearToSrgb = (l) => (l <= T.srgb.linearCut ? T.srgb.slope * l : (1 + T.srgb.offset) * l ** (1 / T.srgb.gamma) - T.srgb.offset);
 const smoothstep = (a, b, x) => {
   const t = clamp01((x - a) / (b - a));
   return t * t * (3 - 2 * t);
@@ -413,9 +465,9 @@ function lightXy(mired, duv) {
 function whiteBalanceMatrix(temperature, tint) {
   if (!temperature && !tint) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const reference = 1e6 / 6504;
-  const mired = Math.min(600, Math.max(40, reference - 1.5 * temperature));
+  const mired = Math.min(T.miredRange[1], Math.max(T.miredRange[0], reference - T.temperatureMired * temperature));
   const cone = (xy) => apply3(BRADFORD, [xy[0] / xy[1], 1, (1 - xy[0] - xy[1]) / xy[1]]);
-  const from = cone(lightXy(mired, 0.0003 * tint));
+  const from = cone(lightXy(mired, T.tintDuv * tint));
   const to = cone(lightXy(reference, 0));
   const scale = [to[0] / from[0], 0, 0, 0, to[1] / from[1], 0, 0, 0, to[2] / from[2]];
   const m = multiply3(XYZ_TO_SRGB, multiply3(BRADFORD_INV, multiply3(scale, multiply3(BRADFORD, SRGB_TO_XYZ))));
@@ -471,7 +523,7 @@ function prepare(params, { linear = false, exposureBias = 0 } = {}) {
     sharpen: params.sharpen / 100,
     shadows: params.shadows / 100,
     highlights: params.highlights / 100,
-    gamma: 2 ** (0.5 * params.contrast / 100),
+    gamma: 2 ** (T.contrastGain * params.contrast / 100),
     whites: params.whites / 100,
     blacks: params.blacks / 100,
     saturation: params.saturation / 100,
@@ -486,7 +538,7 @@ function prepare(params, { linear = false, exposureBias = 0 } = {}) {
   const whiteIn = prep.baseline;
   const white = apply3(matrix, [whiteIn, whiteIn, whiteIn]);
   prep.whiteLevel = levelOf(contrastLuminance(prep, luminance(white[0], white[1], white[2])));
-  prep.blackLevel = prep.whiteLevel - 10;
+  prep.blackLevel = prep.whiteLevel - T.blackRange;
   if (!linear) {
     // A JPEG keeps its look until an edit pushes something past white: then
     // the shoulder starts at 0.8 and ends at the brightest probe colour.
@@ -513,8 +565,8 @@ function skinWeight(r, g, b) {
   let hue = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   hue *= 60;
   if (hue < 0) hue += 360;
-  const away = Math.min(Math.abs(hue - 25), 360 - Math.abs(hue - 25));
-  return Math.exp(-(away / 15) * (away / 15));
+  const away = Math.min(Math.abs(hue - T.skinHue), 360 - Math.abs(hue - T.skinHue));
+  return Math.exp(-(away / T.skinWidth) * (away / T.skinWidth));
 }
 
 /**
@@ -529,23 +581,25 @@ function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0]) {
   let b = m[6] * r0 + m[7] * g0 + m[8] * b0;
   let y = luminance(r, g, b);
   const level = levelOf(y);
-  const local = limiter(dc, 0.7);
+  const local = limiter(dc, T.localLimit);
 
   // Detail and tonal zones, one gain.
   let detail = 0;
   if (prep.clarity || prep.sharpen) {
-    const gate = smoothstep(-11, -8, level) * (prep.linear ? 1 : 1 - smoothstep(0.9, 1, y));
-    if (prep.clarity > 0) detail += 1.6 * prep.clarity * local * coring(dc, 0.05) * gate;
-    else if (prep.clarity < 0) detail += 0.6 * prep.clarity * dc;
-    if (prep.sharpen) detail += 1.2 * prep.sharpen * limiter(ds, 0.25) * coring(ds, 0.02) * gate;
+    const gate = smoothstep(T.detailShadowGate[0], T.detailShadowGate[1], level)
+      * (prep.linear ? 1 : 1 - smoothstep(T.detailWhiteGate[0], T.detailWhiteGate[1], y));
+    if (prep.clarity > 0) detail += T.clarityGain * prep.clarity * local * coring(dc, T.clarityCore) * gate;
+    else if (prep.clarity < 0) detail += T.claritySoften * prep.clarity * dc;
+    if (prep.sharpen) detail += T.sharpenGain * prep.sharpen * limiter(ds, T.sharpenLimit) * coring(ds, T.sharpenCore) * gate;
     detail /= 1 + Math.abs(detail);
   }
-  const zone = level - 0.7 * local - LOG_G0;
+  const zone = level - T.zoneLocal * local - LOG_G0;
   let shift = detail;
   // Left darkens the bright zones (recovery), right brightens them.
-  if (prep.highlights) shift += 1.5 * prep.highlights * smoothstep(0, 3, zone);
+  if (prep.highlights) shift += T.zoneGain * prep.highlights * smoothstep(T.highlightZone[0], T.highlightZone[1], zone);
   if (prep.shadows) {
-    shift += 1.5 * prep.shadows * (1 - smoothstep(-5, 0, zone)) * (prep.shadows > 0 ? smoothstep(-12, -8.5, zone) : 1);
+    shift += T.zoneGain * prep.shadows * (1 - smoothstep(T.shadowZone[0], T.shadowZone[1], zone))
+      * (prep.shadows > 0 ? smoothstep(T.shadowFloor[0], T.shadowFloor[1], zone) : 1);
   }
   if (shift) {
     const gain = 2 ** shift;
@@ -563,15 +617,15 @@ function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0]) {
 
   // Whites and blacks.
   if (prep.whites || prep.blacks) {
-    const end = levelOf(luminance(r, g, b)) - 0.7 * local;
-    let ends = prep.whites * smoothstep(prep.whiteLevel - 3, prep.whiteLevel, end);
-    if (prep.blacks < 0) ends += 1.5 * prep.blacks * (1 - smoothstep(prep.blackLevel, prep.blackLevel + 4, end));
+    const end = levelOf(luminance(r, g, b)) - T.zoneLocal * local;
+    let ends = prep.whites * smoothstep(prep.whiteLevel - T.whitesWindow, prep.whiteLevel, end);
+    if (prep.blacks < 0) ends += T.blacksGain * prep.blacks * (1 - smoothstep(prep.blackLevel, prep.blackLevel + T.blacksWindow, end));
     if (ends) {
       const gain = 2 ** ends;
       r *= gain; g *= gain; b *= gain;
     }
     if (prep.blacks > 0) {
-      const lift = 0.0025 * prep.blacks;
+      const lift = T.blacksLift * prep.blacks;
       r += lift; g += lift; b += lift;
     }
   }
@@ -583,9 +637,9 @@ function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0]) {
   let k = 1 + prep.saturation;
   if (prep.vibrance > 0) {
     const chroma = (max - min) / Math.max(max, 1e-6);
-    k *= 1 + prep.vibrance * (1 - chroma) * (1 - chroma) * (1 - 0.5 * skinWeight(r, g, b));
+    k *= 1 + prep.vibrance * (1 - chroma) * (1 - chroma) * (1 - T.vibranceSkin * skinWeight(r, g, b));
   } else if (prep.vibrance < 0) {
-    k *= 1 + prep.vibrance * smoothstep(0.05, 0.75, (max - min) / Math.max(max, 1e-6));
+    k *= 1 + prep.vibrance * smoothstep(T.vibranceFade[0], T.vibranceFade[1], (max - min) / Math.max(max, 1e-6));
   }
   if (min < 0 && y > 0) k = Math.min(k, y / (y - min));
   if (k !== 1) {
@@ -618,7 +672,7 @@ function outputPixel(prep, rgb) {
   }
   if (prep.shoulder > 1) {
     const peak = Math.max(r, g, b);
-    const knee = 0.8;
+    const knee = T.shoulderKnee;
     if (peak > knee) {
       const u = (peak - knee) / (1 - knee);
       const top = (prep.shoulder - knee) / (1 - knee);
