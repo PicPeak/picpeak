@@ -10,7 +10,7 @@ import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // The RAW develop card has its own test (components/__tests__/RawDevelopCard.test.tsx).
-vi.mock('../components/RawDevelopCard', () => ({ RawDevelopCard: () => null }));
+vi.mock('../components/RawDevelopCard', () => ({ RawDevelopCard: () => null, RawDevelopMovedCard: () => null }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
   initReactI18next: { type: '3rdParty', init: () => {} },

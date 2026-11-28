@@ -16,7 +16,8 @@ vi.mock('react-i18next', async () => ({
   useTranslation: () => ({ t: (_key: string, fallback?: string) => fallback ?? _key }),
 }));
 
-import { RawDevelopCard } from '../RawDevelopCard';
+import { MemoryRouter } from 'react-router-dom';
+import { RawDevelopCard, RawDevelopMovedCard } from '../RawDevelopCard';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -51,5 +52,16 @@ describe('RawDevelopCard', () => {
     render(<RawDevelopCard canEdit />);
     await waitFor(() => expect(service.settings).toHaveBeenCalled());
     expect(screen.queryByRole('switch')).toBeNull();
+  });
+});
+
+describe('RawDevelopMovedCard', () => {
+  it('points from Settings, Thumbnails to the editor\'s settings while the editor is on, and is gone while it is off', () => {
+    const { unmount } = render(<MemoryRouter><RawDevelopMovedCard /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'Settings, Photo editor' })).toHaveAttribute('href', '/admin/settings?tab=editor#camera-raw');
+    unmount();
+    flag.on = false;
+    render(<MemoryRouter><RawDevelopMovedCard /></MemoryRouter>);
+    expect(screen.queryByText('Camera RAW')).toBeNull();
   });
 });

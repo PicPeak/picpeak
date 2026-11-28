@@ -4035,7 +4035,9 @@
       "rawTitle": "Kamera-RAW",
       "rawHelp": "Ein RAW-Foto wird über die Vorschau gezeigt, die die Kamera darin gespeichert hat, bis es aus seinen Sensordaten entwickelt wird: im Foto-Editor oder hier für jeden Upload.",
       "rawAuto": "Neue RAW-Uploads automatisch entwickeln",
-      "rawAutoNote": "Beansprucht bei jedem RAW-Upload den Prozessor des Servers. Bis ein RAW entwickelt ist, sehen Gäste die Vorschau der Kamera."
+      "rawAutoNote": "Beansprucht bei jedem RAW-Upload den Prozessor des Servers. Bis ein RAW entwickelt ist, sehen Gäste die Vorschau der Kamera.",
+      "rawMoved": "Das Entwickeln von RAW-Uploads stellst du jetzt bei den Einstellungen der Fotobearbeitung ein.",
+      "rawMovedLink": "Einstellungen, Fotobearbeitung"
     },
     "categories": {
       "title": "Kategorien",
@@ -4509,7 +4511,7 @@
       },
       "photoEditor": {
         "title": "Fotobearbeitung",
-        "description": "Schnelle, nicht-destruktive Korrekturen im Fotobetrachter: Zuschnitt, Ausrichten, Belichtung, Weißabgleich und Farbe, mit Vorgaben und dem Übertragen von Einstellungen auf andere Fotos. Gäste sehen und laden das bearbeitete Foto; das Original bleibt unverändert und kann von Admins weiterhin heruntergeladen werden. Ausschalten blendet die Bearbeitung aus; gespeicherte Bearbeitungen bleiben wirksam."
+        "description": "Schnelle, nicht-destruktive Korrekturen im Fotobetrachter: Zuschnitt, Ausrichten, Belichtung, Weißabgleich und Farbe, Filter, mit Vorgaben und dem Übertragen von Einstellungen auf andere Fotos. Gäste sehen und laden das bearbeitete Foto; das Original bleibt unverändert und kann von Admins weiterhin heruntergeladen werden. Ausschalten blendet die Bearbeitung und ihre Einstellungen überall aus; gespeicherte Bearbeitungen bleiben wirksam, Gäste sehen sie weiter."
       }
     },
     "customerSurface": {
@@ -5048,6 +5050,18 @@
         "alle akzeptieren",
         "dateigröße",
         "dateien anfordern"
+      ],
+      "editor": [
+        "Fotobearbeitung",
+        "Tastatur",
+        "Tastenkürzel",
+        "Vorgaben",
+        "Filter",
+        "LUT",
+        "cube",
+        "RAW",
+        "Duplikat",
+        "Filmstreifen"
       ]
     },
     "transfers": {
@@ -5069,6 +5083,71 @@
       "readOnly": "Nur Admins mit Bearbeitungsrechten für Einstellungen können ändern, was Kunden senden dürfen.",
       "maxFiles": "Maximale Dateien pro Upload",
       "maxFilesHint": "Wie viele Dateien ein Kunde auf einmal auswählen kann, 1 bis {{max}}. Danach kann er erneut hochladen; eine einzelne Dateianfrage kann einen eigenen Wert haben."
+    },
+    "editor": {
+      "title": "Fotobearbeitung",
+      "description": "Die Fotobearbeitung für alle Admins: was Speichern anbietet, Tasten, Vorgaben und Filter.",
+      "readOnly": "Du siehst diese Einstellungen; ändern kannst du sie mit der Berechtigung, Einstellungen zu bearbeiten.",
+      "needsPhotosEdit": "Vorgaben und Filter verwalten Admins, die Fotos bearbeiten dürfen.",
+      "general": {
+        "title": "Speichern und Öffnen",
+        "help": "Für alle Admins, die Fotos bearbeiten. Gespeicherte Bearbeitungen gelten für Gäste weiter, egal was hier eingestellt ist.",
+        "duplicate": "„Als Duplikat speichern“ anbieten",
+        "duplicateHelp": "Neben Speichern: Die Bearbeitung kommt auf ein neues Foto direkt nach dem Original, das bleibt, wie es ist. Die Kopie zählt zum Fotolimit der Galerie und zum Speicherplatz.",
+        "rawNotice": "Hinweisen, wenn ein RAW-Foto noch nicht entwickelt ist",
+        "rawNoticeHelp": "Ein Hinweis auf dem Bild: Gäste sehen die kamerainterne Vorschau eines RAW, bis es entwickelt ist.",
+        "filmstrip": "Filmstreifen zeigen",
+        "filmstripHelp": "Für Admins, die ihn im Editor noch nicht ein- oder ausgeschaltet haben; diese Wahl gehört ihnen.",
+        "compare": "Der Editor öffnet mit"
+      },
+      "keys": {
+        "title": "Tastenkürzel",
+        "taken": "Diese Taste ist schon „{{command}}“. Gib diesem Befehl zuerst eine andere Taste.",
+        "resetAll": "Alle zurücksetzen",
+        "help": "Die Tasten der Fotobearbeitung, für alle Admins gleich. Wähle eine Taste und drücke die, die es sein soll; eine Taste gilt auf jedem Tastaturlayout so, wie sie schreibt.",
+        "command": "Befehl",
+        "keys": "Tasten",
+        "actions": "Aktionen",
+        "none": "Keine Taste",
+        "press": "Drücke eine Taste… (Esc: abbrechen)",
+        "change": "Eine Taste von „{{command}}“ ändern",
+        "remove": "Eine Taste von „{{command}}“ entfernen",
+        "add": "Eine Taste zu „{{command}}“ hinzufügen",
+        "reset": "Zurück zu den Standardtasten von „{{command}}“",
+        "fixed": "Fest"
+      },
+      "presets": {
+        "notAFile": "Das ist keine aus PicPeak exportierte Vorgabendatei.",
+        "imported_one": "{{count}} Vorgabe hinzugefügt.",
+        "imported_other": "{{count}} Vorgaben hinzugefügt.",
+        "export": "Exportieren",
+        "import": "Importieren",
+        "importFile": "Vorgabendatei",
+        "help": "Gespeicherte Bearbeitungen, die alle Admins in der Fotobearbeitung anwenden können. Sie entstehen dort, aus dem Foto auf der Bühne."
+      },
+      "filters": {
+        "title": "Filter",
+        "tooLarge": "Eine .cube-Datei darf höchstens 8 MB groß sein.",
+        "imported": "{{name}} importiert.",
+        "replaced": "Der Filter hat seine neue LUT. Fotos, die mit der alten gespeichert wurden, behalten ihren Look, bis sie neu gespeichert werden.",
+        "confirmDeleteUsed": "Den Filter „{{name}}“ löschen? {{photos}} Fotos und {{presets}} Vorgaben nutzen ihn; sie behalten seinen Look, angeboten wird er nicht mehr.",
+        "confirmDelete": "Den Filter „{{name}}“ löschen?",
+        "import": ".cube importieren",
+        "importFile": ".cube-Datei zum Importieren",
+        "replaceFile": ".cube-Datei für den Filter",
+        "help": "Film-Looks für die Fotobearbeitung, als 3D-LUTs (Adobe / Resolve .cube, 2 bis 65 Punkte). Ein Filter liegt in einer Stärke über dem Bild, das die Regler ergeben. Licht und Farbe einer Bearbeitung speicherst du im Editor als Filter.",
+        "ours": "Mitgeliefert",
+        "own": "Eigene des Studios",
+        "none": "Noch keine: importiere eine .cube-Datei oder speichere im Editor einen Look.",
+        "renameField": "Neuer Name für {{name}}",
+        "fromLook": "Gespeicherter Look",
+        "fromCube": ".cube, {{size}} Punkte",
+        "amountOf": "Stärke, mit der {{name}} beginnt",
+        "rename": "{{name}} umbenennen",
+        "replace": "Andere LUT für {{name}}",
+        "export": "{{name}} als .cube exportieren",
+        "delete": "{{name}} löschen"
+      }
     }
   },
   "branding": {

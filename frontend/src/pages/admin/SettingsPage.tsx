@@ -20,6 +20,7 @@ import {
   StylingTab,
   SEOTab,
   ThumbnailsTab,
+  EditorTab,
   DownloadsTab,
   ApiTokensTab,
   WebhooksTab,
@@ -327,6 +328,7 @@ export const SettingsPage: React.FC = () => {
 
           {activeTab === 'imageSecurity' && <ImageSecurityTab />}
           {activeTab === 'thumbnails' && <ThumbnailsTab />}
+          {activeTab === 'editor' && <EditorTab />}
           {activeTab === 'downloads' && <DownloadsTab />}
           {activeTab === 'categories' && <CategoriesTab />}
 

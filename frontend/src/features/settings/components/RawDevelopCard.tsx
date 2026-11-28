@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
+import { Link } from 'react-router-dom';
 import { Aperture } from 'lucide-react';
 import { Card, Switch } from '../../../components/common';
 import { useFeatureEnabled } from '../../../contexts/FeatureFlagsContext';
 import { photoEditorService } from '../../../services/photoEditor.service';
 import { apiErrorText } from '../../../utils/apiErrorText';
+import { settingsTabHref } from '../settingsNav';
 
 /**
  * Camera RAW: whether every new RAW upload is developed from
- * its sensor data. A setting of the whole studio, so it is here and not in
- * the photo editor; shown while the editor is switched on. Saved at once.
+ * its sensor data. A setting of the whole studio, in Settings, Editor;
+ * shown while the editor is switched on. Saved at once.
  */
 export const RawDevelopCard: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
   const { t } = useTranslation();
@@ -31,7 +33,7 @@ export const RawDevelopCard: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
     }
   };
   return (
-    <Card padding="md">
+    <Card padding="md" id="camera-raw">
       <h2 className="text-lg font-semibold text-heading mb-1 flex items-center gap-2">
         <Aperture className="w-5 h-5 text-accent" />
         {t('settings.thumbnails.rawTitle', 'Camera RAW')}
@@ -46,6 +48,28 @@ export const RawDevelopCard: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
         label={t('settings.thumbnails.rawAuto', 'Develop new RAW uploads automatically')}
         description={t('settings.thumbnails.rawAutoNote', 'Uses the server’s processor for every RAW upload. Until a RAW is developed, guests see the camera’s own preview.')}
       />
+    </Card>
+  );
+};
+
+/**
+ * Where the Camera RAW setting was: Settings, Thumbnails had it until the
+ * editor got a settings tab of its own. A pointer there, while the editor is on.
+ */
+export const RawDevelopMovedCard: React.FC = () => {
+  const { t } = useTranslation();
+  const enabled = useFeatureEnabled('photoEditor');
+  if (!enabled) return null;
+  return (
+    <Card padding="md">
+      <h2 className="text-lg font-semibold text-heading mb-1 flex items-center gap-2">
+        <Aperture className="w-5 h-5 text-accent" />
+        {t('settings.thumbnails.rawTitle', 'Camera RAW')}
+      </h2>
+      <p className="text-sm text-muted">
+        {t('settings.thumbnails.rawMoved', 'Developing RAW uploads is set with the photo editor’s settings now.')}{' '}
+        <Link className="text-accent underline" to={`${settingsTabHref('editor')}#camera-raw`}>{t('settings.thumbnails.rawMovedLink', 'Settings, Photo editor')}</Link>
+      </p>
     </Card>
   );
 };

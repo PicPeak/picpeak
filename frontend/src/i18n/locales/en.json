@@ -3374,7 +3374,9 @@
       "rawTitle": "Camera RAW",
       "rawHelp": "A RAW photo is shown through the preview its camera stored in it until it is developed from its sensor data, in the photo editor or here for every upload.",
       "rawAuto": "Develop new RAW uploads automatically",
-      "rawAutoNote": "Uses the server’s processor for every RAW upload. Until a RAW is developed, guests see the camera’s own preview."
+      "rawAutoNote": "Uses the server’s processor for every RAW upload. Until a RAW is developed, guests see the camera’s own preview.",
+      "rawMoved": "Developing RAW uploads is set with the photo editor’s settings now.",
+      "rawMovedLink": "Settings, Photo editor"
     },
     "seo": {
       "title": "SEO & Robots",
@@ -3776,7 +3778,7 @@
       },
       "photoEditor": {
         "title": "Photo editor",
-        "description": "Quick, non-destructive corrections in the photo viewer: crop, straighten, exposure, white balance and colour, with presets and copying settings to other photos. Guests see and download the edited photo; the original stays untouched and can still be downloaded by admins. Turning this off hides the editor; saved edits stay applied."
+        "description": "Quick, non-destructive corrections in the photo viewer: crop, straighten, exposure, white balance and colour, filters, with presets and copying settings to other photos. Guests see and download the edited photo; the original stays untouched and can still be downloaded by admins. Turning this off hides the editor and its settings everywhere; saved edits stay applied and guests keep seeing them."
       }
     },
     "customerSurface": {
@@ -4350,6 +4352,18 @@
         "accept all",
         "file size",
         "request files"
+      ],
+      "editor": [
+        "photo editor",
+        "keyboard",
+        "shortcuts",
+        "presets",
+        "filters",
+        "LUT",
+        "cube",
+        "RAW",
+        "duplicate",
+        "filmstrip"
       ]
     },
     "transfers": {
@@ -4371,6 +4385,71 @@
       "readOnly": "Only admins who can edit settings can change what clients may send.",
       "maxFiles": "Maximum files per upload",
       "maxFilesHint": "How many files a client can select in one go, 1 to {{max}}. A client can upload again afterwards; a single file request can have its own value."
+    },
+    "editor": {
+      "title": "Photo editor",
+      "description": "The photo editor for every admin: what saving offers, the keys, presets and filters.",
+      "readOnly": "You can see these settings; changing them needs the permission to edit settings.",
+      "needsPhotosEdit": "Presets and filters are managed by admins who may edit photos.",
+      "general": {
+        "title": "Saving and opening",
+        "help": "For every admin who edits photos. Saved edits keep applying to what guests see whatever is set here.",
+        "duplicate": "Offer “Save as duplicate”",
+        "duplicateHelp": "Beside Save: the edit goes onto a new photo placed after the original, which stays as it is. The copy counts against the gallery’s photo limit and storage.",
+        "rawNotice": "Say when a RAW photo is not developed yet",
+        "rawNoticeHelp": "A notice on the picture: guests see the camera’s own preview of a RAW until it is developed.",
+        "filmstrip": "Show the filmstrip",
+        "filmstripHelp": "For an admin who has not switched it on or off in the editor; that choice is their own.",
+        "compare": "The editor opens with"
+      },
+      "keys": {
+        "title": "Keyboard shortcuts",
+        "taken": "That key is already “{{command}}”. Give that command another key first.",
+        "resetAll": "Reset all",
+        "help": "The keys of the photo editor, the same for every admin. Choose a key and press the one it should be; a key works on every keyboard layout as it types.",
+        "command": "Command",
+        "keys": "Keys",
+        "actions": "Actions",
+        "none": "No key",
+        "press": "Press a key… (Esc: cancel)",
+        "change": "Change a key of “{{command}}”",
+        "remove": "Remove a key of “{{command}}”",
+        "add": "Add a key to “{{command}}”",
+        "reset": "Back to the default keys of “{{command}}”",
+        "fixed": "Fixed"
+      },
+      "presets": {
+        "notAFile": "This is not a presets file exported from PicPeak.",
+        "imported_one": "{{count}} preset added.",
+        "imported_other": "{{count}} presets added.",
+        "export": "Export",
+        "import": "Import",
+        "importFile": "Presets file",
+        "help": "Saved edits every admin can apply in the photo editor. They are made there, from the photo on the stage."
+      },
+      "filters": {
+        "title": "Filters",
+        "tooLarge": "A .cube file may be at most 8 MB.",
+        "imported": "{{name}} imported.",
+        "replaced": "The filter has its new LUT. Photos saved with the old one keep their look until they are saved again.",
+        "confirmDeleteUsed": "Delete the filter “{{name}}”? {{photos}} photos and {{presets}} presets use it; they keep its look, it is no longer offered.",
+        "confirmDelete": "Delete the filter “{{name}}”?",
+        "import": "Import .cube",
+        "importFile": ".cube file to import",
+        "replaceFile": ".cube file for the filter",
+        "help": "Film looks for the photo editor, as 3D LUTs (Adobe / Resolve .cube, 2 to 65 points). A filter lies over the picture the sliders make, at a strength. Save the light and colour of an edit as a filter in the editor.",
+        "ours": "Built in",
+        "own": "The studio’s",
+        "none": "None yet: import a .cube file, or save a look in the editor.",
+        "renameField": "New name for {{name}}",
+        "fromLook": "Saved look",
+        "fromCube": ".cube, {{size}} points",
+        "amountOf": "Strength {{name}} starts at",
+        "rename": "Rename {{name}}",
+        "replace": "Another LUT for {{name}}",
+        "export": "Export {{name}} as .cube",
+        "delete": "Delete {{name}}"
+      }
     }
   },
   "analytics": {

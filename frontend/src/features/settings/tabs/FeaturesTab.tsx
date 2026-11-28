@@ -184,12 +184,12 @@ export const FeaturesTab: React.FC = () => {
             title={t('settings.features.photoEditor.title', 'Photo editor')}
             description={t(
               'settings.features.photoEditor.description',
-              'Quick, non-destructive corrections in the photo viewer: crop, straighten, exposure, white balance and colour, with presets and copying settings to other photos. Guests see and download the edited photo; the original stays untouched and can still be downloaded by admins. Turning this off hides the editor; saved edits stay applied.',
+              'Quick, non-destructive corrections in the photo viewer: crop, straighten, exposure, white balance and colour, filters, with presets and copying settings to other photos. Guests see and download the edited photo; the original stays untouched and can still be downloaded by admins. Turning this off hides the editor and its settings everywhere; saved edits stay applied and guests keep seeing them.',
             )}
             feature="photoEditor"
             sidebarHidden
             sidebarHiddenLabel={sidebarHiddenLabel}
-            configureHref={settingsTabLink('photoEditor', 'thumbnails')}
+            configureHref={settingsTabLink('photoEditor', 'editor')}
             configureLabel={configureLabel}
             enabled={staged.photoEditor}
             onToggle={(next) => setFlag('photoEditor', next)}

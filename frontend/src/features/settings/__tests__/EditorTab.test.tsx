@@ -1,0 +1,151 @@
+/**
+ * Settings, Editor (issue 2619): the photo editor's studio settings. Only
+ * while the editor is on; saving offers and defaults saved at once; keys
+ * changed by pressing them, a key another command has refused with that
+ * command named, reset; presets out and in as JSON; filters imported,
+ * hidden, deleted with their use said first.
+ */
+import React from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+const { service, flag, perms, confirm, saveBlob } = vi.hoisted(() => ({
+  service: {
+    settings: vi.fn(), saveSettings: vi.fn(), listPresets: vi.fn(), createPreset: vi.fn(), renamePreset: vi.fn(), deletePreset: vi.fn(),
+    listFilters: vi.fn(), importCube: vi.fn(), exportCube: vi.fn(), filterUsage: vi.fn(), updateFilter: vi.fn(), replaceFilterLut: vi.fn(),
+    deleteFilter: vi.fn(),
+  },
+  flag: { on: true },
+  perms: { settings: true, photos: true },
+  confirm: vi.fn(),
+  saveBlob: vi.fn(),
+}));
+vi.mock('../../../services/photoEditor.service', () => ({ photoEditorService: service }));
+vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => flag.on }));
+vi.mock('../../../hooks/usePermission', () => ({ usePermission: (name: string) => (name === 'settings.edit' ? perms.settings : perms.photos) }));
+vi.mock('../../../utils/saveBlob', () => ({ saveBlob }));
+vi.mock('react-toastify', () => ({ toast: { error: vi.fn() } }));
+vi.mock('../../../components/common', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../components/common')>()),
+  useConfirm: () => confirm,
+}));
+vi.mock('react-i18next', async () => ({
+  ...(await vi.importActual<typeof import('react-i18next')>('react-i18next')),
+  useTranslation: () => ({
+    t: (key: string, fallback?: any) => {
+      if (typeof fallback === 'string') return fallback;
+      if (fallback?.defaultValue) return String(fallback.defaultValue).replace(/\{\{(\w+)\}\}/g, (_: string, name: string) => String(fallback[name]));
+      return key;
+    },
+  }),
+}));
+
+import { EditorTab } from '../tabs/EditorTab';
+import { blobText } from '../../../utils/blobText';
+
+const SETTINGS = { auto_develop_raw: false, offer_duplicate: true, raw_notice: true, filmstrip: true, compare: 'after', shortcuts: {}, hidden_filters: [] };
+const FILTERS = [
+  { id: 'warm-film', name: 'Warm film', builtin: true, hidden: false, lut: 'a'.repeat(64), size: 17, default_amount: 100, source: 'builtin' },
+  { id: 'u2', name: 'Studio', builtin: false, hidden: false, lut: 'b'.repeat(64), size: 33, default_amount: 70, source: 'cube' },
+];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  flag.on = true;
+  perms.settings = true;
+  perms.photos = true;
+  service.settings.mockResolvedValue(SETTINGS);
+  service.saveSettings.mockImplementation(async (change: object) => ({ ...SETTINGS, ...change }));
+  service.listPresets.mockResolvedValue([{ id: 1, name: 'Warm', params: { v: 1, temperature: 30 } }]);
+  service.listFilters.mockResolvedValue(FILTERS);
+  confirm.mockResolvedValue(true);
+});
+
+describe('Settings, Editor', () => {
+  it('is nothing while the editor is switched off', () => {
+    flag.on = false;
+    const { container } = render(<EditorTab />);
+    expect(container.textContent).toBe('');
+    expect(service.settings).not.toHaveBeenCalled();
+  });
+
+  it('saves what saving offers and how the editor opens at once', async () => {
+    render(<EditorTab />);
+    await userEvent.click(await screen.findByRole('switch', { name: /Offer “Save as duplicate”/ }));
+    expect(service.saveSettings).toHaveBeenCalledWith({ offer_duplicate: false });
+    await userEvent.click(screen.getByRole('switch', { name: /Say when a RAW photo is not developed yet/ }));
+    expect(service.saveSettings).toHaveBeenCalledWith({ raw_notice: false });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'The editor opens with' }), 'split-lr');
+    expect(service.saveSettings).toHaveBeenCalledWith({ compare: 'split-lr' });
+    // The Camera RAW setting lives here now.
+    expect(await screen.findByRole('switch', { name: /Develop new RAW uploads automatically/ })).toBeInTheDocument();
+  });
+
+  it('is read-only without settings.edit', async () => {
+    perms.settings = false;
+    render(<EditorTab />);
+    expect(await screen.findByRole('switch', { name: /Offer “Save as duplicate”/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Change a key of “photoEditor.shortcuts.grid”' })).toBeDisabled();
+  });
+
+  it('changes a key by pressing it, refuses one another command has, and resets', async () => {
+    render(<EditorTab />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change a key of “photoEditor.shortcuts.grid”' }));
+    expect(screen.getByText('Press a key… (Esc: cancel)')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'b' });
+    expect(await screen.findByText('That key is already “photoEditor.shortcuts.beforeAfter”. Give that command another key first.')).toBeInTheDocument();
+    expect(service.saveSettings).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Change a key of “photoEditor.shortcuts.grid”' }));
+    fireEvent.keyDown(window, { key: 'L', shiftKey: true });
+    await waitFor(() => expect(service.saveSettings).toHaveBeenCalledWith({ shortcuts: { grid: [{ key: 'l', shift: true }] } }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to the default keys of “photoEditor.shortcuts.grid”' }));
+    await waitFor(() => expect(service.saveSettings).toHaveBeenLastCalledWith({ shortcuts: {} }));
+  });
+
+  it('adds and removes a key, and Escape cancels a capture; Escape itself is fixed', async () => {
+    render(<EditorTab />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a key to “photoEditor.shortcuts.filmstrip”' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByText('Press a key… (Esc: cancel)')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add a key to “photoEditor.shortcuts.filmstrip”' }));
+    fireEvent.keyDown(window, { key: 'F6' });
+    await waitFor(() => expect(service.saveSettings).toHaveBeenCalledWith({ shortcuts: { filmstrip: [{ key: 't' }, { key: 'f6', shift: false }] } }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Remove a key of “photoEditor.shortcuts.fullscreen”' })[0]);
+    await waitFor(() => expect(service.saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ shortcuts: expect.objectContaining({ fullscreen: [] }) })));
+    expect(screen.queryByRole('button', { name: 'Add a key to “photoEditor.shortcuts.escape”' })).toBeNull();
+  });
+
+  it('exports the presets as JSON and imports a file of them, naming what was refused', async () => {
+    render(<EditorTab />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Export' }));
+    const blob = saveBlob.mock.calls[0][0] as Blob;
+    expect(JSON.parse(await blobText(blob))).toEqual({ format: 'picpeak-photo-edit-presets', version: 1, presets: [{ name: 'Warm', params: { v: 1, temperature: 30 } }] });
+    service.createPreset.mockResolvedValueOnce({ id: 2, name: 'A', params: {} }).mockRejectedValueOnce({ response: { data: { error: 'temperature must be a number between -100 and 100' } } });
+    const file = new File([JSON.stringify({ format: 'picpeak-photo-edit-presets', version: 1, presets: [{ name: 'A', params: {} }, { name: 'B', params: { temperature: 900 } }] })], 'p.json');
+    await userEvent.upload(screen.getByLabelText('Presets file'), file);
+    expect(await screen.findByText(/1 presets added\. B: temperature must be a number/)).toBeInTheDocument();
+    await userEvent.upload(screen.getByLabelText('Presets file'), new File(['{"nope":1}'], 'x.json'));
+    expect(await screen.findByText('This is not a presets file exported from PicPeak.')).toBeInTheDocument();
+  });
+
+  it('imports a .cube file (named by its file without a TITLE), hides a built-in, deletes a filter after saying who uses it', async () => {
+    service.importCube.mockResolvedValue({ ...FILTERS[1], id: 'u3', name: 'Night' });
+    service.filterUsage.mockResolvedValue({ photos: 4, presets: 1 });
+    render(<EditorTab />);
+    await userEvent.upload(await screen.findByLabelText('.cube file to import'), new File(['LUT_3D_SIZE 2\n0 0 0\n'], 'Night.cube'));
+    await waitFor(() => expect(service.importCube).toHaveBeenCalledWith('LUT_3D_SIZE 2\n0 0 0\n', 'Night'));
+    await userEvent.click(screen.getByRole('switch', { name: 'Warm film' }));
+    expect(service.saveSettings).toHaveBeenCalledWith({ hidden_filters: ['warm-film'] });
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Studio' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('4 photos and 1 presets use it') })));
+    expect(service.deleteFilter).toHaveBeenCalledWith('u2');
+  });
+
+  it('leaves presets and filters to admins who may edit photos', async () => {
+    perms.photos = false;
+    render(<EditorTab />);
+    expect(await screen.findByText('Presets and filters are managed by admins who may edit photos.')).toBeInTheDocument();
+    expect(service.listPresets).not.toHaveBeenCalled();
+  });
+});

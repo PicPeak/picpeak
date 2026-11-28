@@ -94,10 +94,14 @@ describe('AdminPhotoViewer photo editor entry', () => {
     expect(await screen.findByRole('dialog', { name: 'photo editor stub' })).toBeInTheDocument();
   });
 
-  it('is not offered with the flag off, without photos.edit, or for a video', () => {
+  it('is not offered with the flag off, without photos.edit, or for a video', async () => {
     flags.photoEditor = false;
     const first = renderViewer(image);
     expect(screen.queryByRole('button', { name: 'Edit photo' })).toBeNull();
+    // Nor by its key.
+    await userEvent.setup().keyboard('e');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole('dialog', { name: 'photo editor stub' })).toBeNull();
     first.unmount();
     flags.photoEditor = true;
     canEdit.value = false;

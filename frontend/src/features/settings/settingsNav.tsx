@@ -32,6 +32,7 @@ import {
   HeartPulse,
   CreditCard,
   ClipboardList,
+  SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
@@ -59,6 +60,8 @@ export type SettingsTab =
   | 'watermark'
   | 'categories'
   | 'thumbnails'
+  // The photo editor (issue 2619): keys, presets, filters, saving; behind its flag.
+  | 'editor'
   | 'downloads'
   | 'styling'
   | 'cms'
@@ -117,7 +120,7 @@ export const ALL_SETTINGS_TABS: SettingsTab[] = [
   'usage', 'albumProducts', 'printSales',
   'features', 'general', 'events', 'eventTypes',
   'users',
-  'branding', 'watermark', 'categories', 'thumbnails', 'downloads', 'styling', 'cms',
+  'branding', 'watermark', 'categories', 'thumbnails', 'editor', 'downloads', 'styling', 'cms',
   'email', 'moderation', 'transfers',
   'security', 'sso', 'imageSecurity', 'seo',
   'apiTokens', 'webhooks', 'payments',
@@ -157,6 +160,7 @@ export const SETTINGS_TAB_PERMISSIONS: Record<SettingsTab, string[]> = {
   watermark:         ['settings.view', 'branding.edit'],
   categories:        ['settings.view'],
   thumbnails:        ['settings.view'],
+  editor:            ['settings.view', 'photos.edit'],
   downloads:         ['settings.view'],
   styling:           ['settings.view', 'branding.edit'],
   cms:               ['settings.view', 'cms.view', 'cms.edit'],
@@ -235,6 +239,7 @@ export function settingsTabGatedOff(flags: Flags): Partial<Record<SettingsTab, b
     slideshow: !flags.slideshow,
     transfers: !flags.transfers,
     users: !flags.userManagement,
+    editor: !flags.photoEditor,
   };
 }
 
@@ -280,6 +285,10 @@ export function useSettingsNavGroups(): SettingsNavGroup[] {
         { key: 'watermark',  label: t('settings.watermark.title',  'Watermark'),   icon: Droplets },
         { key: 'categories', label: t('settings.categories.title'),                 icon: Tags },
         { key: 'thumbnails', label: t('settings.thumbnails.title', 'Thumbnails'),  icon: ImageIcon },
+        {
+          key: 'editor', label: t('settings.editor.title', 'Photo editor'), icon: SlidersHorizontal,
+          description: t('settings.editor.description', 'The photo editor for every admin: what saving offers, the keys, presets and filters.'),
+        },
         { key: 'downloads',  label: t('settings.downloads.title',  'Download resolutions'), icon: DownloadIcon },
         { key: 'styling',    label: t('settings.styling.title',    'Custom CSS'),  icon: Code },
         { key: 'cms',        label: t('settings.cms.title',        'CMS Pages'),   icon: FileText },

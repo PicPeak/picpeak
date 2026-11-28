@@ -7,7 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { api } from '../../../config/api';
 import { usePermission } from '../../../hooks/usePermission';
-import { RawDevelopCard } from '../components/RawDevelopCard';
+import { RawDevelopMovedCard } from '../components/RawDevelopCard';
 
 interface ThumbnailSettings {
   width: number;
@@ -357,7 +357,7 @@ export const ThumbnailsTab: React.FC = () => {
         </div>
       </Card>
 
-      <RawDevelopCard canEdit={canEdit} />
+      <RawDevelopMovedCard />
 
       {/* Info Box */}
       <Notice tone="info" title={t('settings.thumbnails.infoTitle', 'About Thumbnails')}>
