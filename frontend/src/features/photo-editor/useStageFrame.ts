@@ -62,7 +62,12 @@ export function useStageFrame(session: PhotoEditSession, { params, mode, compare
   }, [rendererRef]);
   // Whatever changes the picture, and a renderer that replaced another (epoch).
   useEffect(() => { if (latest.current) draw(); }, [draw, params, mode, compare, split, zoom, size, density, epoch, ready, clipping]);
-  useEffect(() => () => { mounted.current = false; }, []);
+  // Set again on every set-up: StrictMode (the dev server) runs set-up,
+  // clean-up and set-up, and a flag only ever cleared would stop all drawing.
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   // Shown larger than the base resolves: a larger one is asked for (once a photo).
   const beyondBase = Boolean(layout) && layout!.scale * density > 1 - 1e-3;
