@@ -25,13 +25,6 @@ describe('guest delivery paths serve the edit', () => {
     expect(src(file)).toMatch(/deliveredPhoto\(/);
   });
 
-  it('the rendition code cuts from the edited source at every source it opens', () => {
-    const code = src('services/imageProcessor.js');
-    // One per source-open site: thumbnail, hero, thumbnail tier, preview tier, preview.
-    expect(code.match(/await editedSourceKey\(photo\)/g)).toHaveLength(5);
-    expect(code.match(/editedKey \|\| resolvePhotoStorageKey\(event, photo\)/g)).toHaveLength(5);
-  });
-
   it('a download job of edited photos changes identity with every edit', () => {
     const jobs = require('../../src/services/downloadJobService');
     const key = (edits) => jobs.dedupKey(1, 'original', [1, 2], null, 'guest', false, { version: 3, edits });

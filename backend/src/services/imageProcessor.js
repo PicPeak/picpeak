@@ -1285,14 +1285,25 @@ function isVideoPhoto(photo) {
 }
 
 /**
- * The file a rendition is cut from when the photo has an edit (issue 2619):
- * the edited render, in managed storage whatever the original's source.
- * Null for the original. Throws when the render fails: no rendition is
- * better than one of the original, which the edit may crop.
+ * Where a rendition of `photo` is cut from (issue 2619). A photo with an
+ * edit: its edited render, in managed storage whatever the original's
+ * source. Else the original: on its mount (`external`, read there by the
+ * caller) or at `key` in storage. A null key without `external` means
+ * there is nothing to cut from, and the log says why.
+ *
+ * Throws when the edit's render fails: no rendition is better than one of
+ * the original, which the edit may crop.
  */
-async function editedSourceKey(photo) {
-  if (isVideoPhoto(photo)) return null;
-  return require('./photoEdits').ensureEditedSource(photo);
+async function renditionSource(event, photo) {
+  const editedKey = isVideoPhoto(photo) ? null : await require('./photoEdits').ensureEditedSource(photo);
+  if (editedKey) return { external: false, key: editedKey };
+  if (isExternalSource(photo)) return { external: true, key: null };
+  try {
+    return { external: false, key: resolvePhotoStorageKey(event, photo) };
+  } catch (error) {
+    logger.error(`Failed to resolve the original's key for a rendition (photo ${photo.id}): ${error.message}`);
+    return { external: false, key: null };
+  }
 }
 
 /**
@@ -1614,7 +1625,7 @@ async function regenerateThumbnail(photo, { boundVideoSource = true, lazy = fals
   const stillCurrent = (settingsCurrent || focalCurrent) && (async () => (
     (!settingsCurrent || await settingsCurrent()) && (!focalCurrent || await focalCurrent())
   ));
-  const editedKey = await editedSourceKey(photo);
+  const source = await renditionSource(event, photo);
   if (isVideoPhoto(photo)) {
     // A video's thumbnail is a poster frame, not a Sharp resize of the stored
     // file (#1414). Without this branch the generic path below hands the mp4
@@ -1631,7 +1642,7 @@ async function regenerateThumbnail(photo, { boundVideoSource = true, lazy = fals
       const { posterFrameError } = require('./videoProcessor');
       posterNote = video.placeholder ? posterFrameError(video.thumbnailError) : null;
     }
-  } else if (isExternal && !editedKey) {
+  } else if (source.external) {
     // External: source is on a local mount path. No withLocalCopy needed
     // (storage-backend abstraction doesn't apply — this is a direct fs
     // read). Use a per-photo unique outputBasename so two events both
@@ -1657,13 +1668,8 @@ async function regenerateThumbnail(photo, { boundVideoSource = true, lazy = fals
       await proc.cleanup();
     }
   } else {
-    let sourceKey;
-    try {
-      sourceKey = editedKey || resolvePhotoStorageKey(event, photo);
-    } catch (e) {
-      logger.error(`Failed to resolve original key for thumbnail (photo ${photo.id}): ${e.message}`);
-      return null;
-    }
+    const sourceKey = source.key;
+    if (!sourceKey) return null;
     logger.info(`Ensuring thumbnail for photo ${photo.id} from key: ${sourceKey}`);
     newThumbnailPath = await withLocalCopy(sourceKey, async (localPath) => {
       const proc = await withProcessableImage(localPath, sourceKey);
@@ -2092,11 +2098,10 @@ async function regenerateHeroImage(photo, anchor) {
   // ensurePreviewImage and nobody carried it across; it only became visible
   // when the Story hero started asking for hero_url instead of the original
   // (#1166), which on a reference-mode gallery quietly changed nothing.
-  const editedKey = await editedSourceKey(photo);
-  const isExternal = isExternalSource(photo) && !editedKey;
+  const source = await renditionSource(event, photo);
 
   let newHeroPath;
-  if (isExternal) {
+  if (source.external) {
     // Mirrors the external branch in ensurePreviewImage: a direct fs read off
     // the mount, so no withLocalCopy, and a per-photo outputBasename so two
     // events referencing the same NAS basename cannot clobber each other.
@@ -2120,15 +2125,7 @@ async function regenerateHeroImage(photo, anchor) {
     return newHeroPath;
   }
 
-  let sourceKey;
-  try {
-    sourceKey = editedKey || resolvePhotoStorageKey(event, photo);
-    logger.info(`Ensuring hero image for photo ${photo.id} from key: ${sourceKey}`);
-  } catch (e) {
-    const msg = (e && e.message) ? e.message : String(e);
-    logger.error(`Failed to resolve original key for hero image (photo ${photo.id}): ${msg}`);
-    return null;
-  }
+  const sourceKey = source.key;
   if (!sourceKey) {
     // Reference-mode event holding a row with no source_origin: the mode falls
     // back to the event's and resolvePhotoStorageKey returns null. Honour the
@@ -2585,8 +2582,8 @@ async function ensureThumbnailTierUnguarded(photo, width, settings, canonicalWid
     // Without the flag the write is a plain put: LocalFsStorage stages to a
     // temp file and renames, which is atomic, so a concurrent reader sees
     // either the old file or the new one and never a hole.
-    const editedKey = await editedSourceKey(photo);
-    if (isExternal && !editedKey) {
+    const source = await renditionSource(event, photo);
+    if (source.external) {
       const localPath = resolvePhotoFilePath(event, photo);
       // Through the RAW extraction, like the managed branch below. Without it
       // a RAW on a NAS mount can never have a thumbnail at this width: sharp
@@ -2600,7 +2597,7 @@ async function ensureThumbnailTierUnguarded(photo, width, settings, canonicalWid
         await proc.cleanup();
       }
     }
-    const sourceKey = editedKey || resolvePhotoStorageKey(event, photo);
+    const sourceKey = source.key;
     if (!sourceKey) return null;
     return await keepTierIfCurrent(photo, await withLocalCopy(sourceKey, async (localPath) => {
       const proc = await withProcessableImage(localPath, sourceKey);
@@ -2652,7 +2649,6 @@ async function ensurePreviewImageAtWidthUnguarded(photo, width) {
   }
   if (!event) return null;
 
-  const isExternal = isExternalSource(photo);
   const outputBasename = derivativeBasename(previewTierBasename(photo), { cache: true });
 
   // Cache hit: nothing to do. This is the common path once a gallery has been
@@ -2672,15 +2668,15 @@ async function ensurePreviewImageAtWidthUnguarded(photo, width) {
   }
 
   try {
-    const editedKey = await editedSourceKey(photo);
-    if (isExternal && !editedKey) {
+    const source = await renditionSource(event, photo);
+    if (source.external) {
       const localPath = resolvePhotoFilePath(event, photo);
       const sourceName = photo.external_relpath || photo.filename;
       return await keepTierIfCurrent(photo, await renderExternal(localPath, sourceName, source => generatePreviewImage(source, {
         regenerate: true, outputBasename, longEdge: width, interactive: true,
       })), previewTierKeys);
     }
-    const sourceKey = editedKey || resolvePhotoStorageKey(event, photo);
+    const sourceKey = source.key;
     if (!sourceKey) return null;
     return await keepTierIfCurrent(photo, await withLocalCopy(sourceKey, async (localPath) => {
       const proc = await withProcessableImage(localPath, sourceKey);
@@ -2745,11 +2741,10 @@ async function regeneratePreviewImage(photo) {
     return null;
   }
 
-  const editedKey = await editedSourceKey(photo);
-  const isExternal = isExternalSource(photo) && !editedKey;
+  const source = await renditionSource(event, photo);
 
   let newPreviewPath;
-  if (isExternal) {
+  if (source.external) {
     // Mirrors ensureThumbnail's external branch: the source is a direct fs
     // read off the mount, so no withLocalCopy. The per-photo outputBasename
     // keeps two events that reference the same NAS basename from clobbering
@@ -2766,14 +2761,7 @@ async function regeneratePreviewImage(photo) {
     logger.info(`Ensuring preview for external photo ${photo.id} from ${localPath}`);
     newPreviewPath = await renderExternal(localPath, sourceBasename, source => generatePreviewImage(source, { regenerate: true, outputBasename }));
   } else {
-    let sourceKey;
-    try {
-      sourceKey = editedKey || resolvePhotoStorageKey(event, photo);
-    } catch (e) {
-      const msg = (e && e.message) ? e.message : String(e);
-      logger.error(`Failed to resolve original key for preview (photo ${photo.id}): ${msg}`);
-      return null;
-    }
+    const sourceKey = source.key;
     if (!sourceKey) {
       // Reference-mode event holding a row with no source_origin: the mode
       // falls back to the event's and resolvePhotoStorageKey returns null.
@@ -3034,6 +3022,7 @@ module.exports = {
   generateVideoPlaceholder,
   generateHeroImage,
   ensureHeroImage,
+  renditionSource,
   generatePreviewImage,
   isPreviewValid: isRenditionValid,
   ensurePreviewImage,

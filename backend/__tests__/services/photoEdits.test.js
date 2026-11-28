@@ -1247,3 +1247,56 @@ describe('a pass that fails after its claim', () => {
     expect(await photoEdits().runPass({ active: () => true, sleep: async () => {} })).not.toBe('busy');
   });
 });
+
+describe('every rendition of an edited photo is cut from the edit', () => {
+  const grey = async (key) => {
+    const { channels } = await sharp(storagePath(key)).stats();
+    return Math.max(Math.abs(channels[0].mean - channels[1].mean), Math.abs(channels[1].mean - channels[2].mean));
+  };
+
+  it('thumbnail, hero, thumbnail tier, preview tier and preview alike', async () => {
+    const name = 'every-rendition.jpg';
+    fs.writeFileSync(storagePath(`events/active/edit-card/${name}`), originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: eventId, filename: name, path: `edit-card/${name}`, type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      width: 600, height: 400, size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(),
+    }).returning('id'));
+    const fresh = () => db('photos').where({ id }).first();
+    const imageProcessor = require('../../src/services/imageProcessor');
+    // The card is coloured: a rendition of the original is far from grey.
+    expect(await grey(await imageProcessor.ensurePreviewImage(await fresh(), { force: true }))).toBeGreaterThan(10);
+    await photoEdits().saveEdits([{ photo: await fresh(), params: validated({ bw: true }) }]);
+    await photoEdits().runPass({ active: () => true, sleep: async () => {} });
+    const renditions = {
+      thumbnail: await imageProcessor.ensureThumbnail(await fresh(), { force: true }),
+      hero: await imageProcessor.ensureHeroImage(await fresh()),
+      'thumbnail tier': await imageProcessor.ensureThumbnailAtWidth(await fresh(), 600),
+      'preview tier': await imageProcessor.ensurePreviewImageAtWidth(await fresh(), 640),
+      preview: await imageProcessor.ensurePreviewImage(await fresh(), { force: true }),
+    };
+    for (const [which, key] of Object.entries(renditions)) {
+      expect([which, typeof key]).toEqual([which, 'string']);
+      expect([which, (await grey(key)) < 3]).toEqual([which, true]);
+    }
+  }, 60000);
+
+  it('names its source in one place: the edit in storage, else the original where it lies', async () => {
+    const { renditionSource } = require('../../src/services/imageProcessor');
+    const event = await db('events').where({ id: eventId }).first();
+    const plain = await row();
+    const unedited = { ...plain, edit_params: null, edit_rev: 0, edit_applied_rev: 0, edit_render_path: null };
+    expect(await renditionSource(event, unedited)).toEqual({ external: false, key: 'events/active/edit-card/card.jpg' });
+    // An original on a mount is read there...
+    const mounted = { ...unedited, source_origin: 'reference', external_relpath: 'card.jpg' };
+    expect(await renditionSource(event, mounted)).toEqual({ external: true, key: null });
+    // ...and a video is never asked for an edit.
+    expect(await renditionSource(event, { ...mounted, media_type: 'video', type: 'video', edit_params: '{"bw":true}', edit_rev: 3 })).toEqual({ external: true, key: null });
+    // An edited photo is cut from its render, in storage (a reference photo's
+    // too: 'a reference photo rewritten on its share' above).
+    const source = await renditionSource(event, await db('photos').where({ filename: 'every-rendition.jpg' }).first());
+    expect(source.external).toBe(false);
+    expect(source.key).toMatch(/^edits\/edit_p\d+_r\d+_s[0-9a-f]{10}_[0-9a-f]{12}\.jpg$/);
+    // A row without a path has nothing to cut from; that is an answer, not an error.
+    expect(await renditionSource(event, { ...unedited, path: '' })).toEqual({ external: false, key: null });
+  });
+});
