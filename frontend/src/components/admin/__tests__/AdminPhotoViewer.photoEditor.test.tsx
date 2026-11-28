@@ -40,7 +40,13 @@ vi.mock('../../../services/feedback.service', async () => {
   return { ...actual, feedbackService: { getEventFeedback: vi.fn().mockResolvedValue({ feedback: [] }) } };
 });
 // The editor chunk itself is not under test here: a marker stands in.
-vi.mock('../../../features/photo-editor/PhotoEditor', () => ({ default: () => <div role="dialog" aria-label="photo editor stub" /> }));
+vi.mock('../../../features/photo-editor/PhotoEditor', () => ({
+  default: ({ onClose }: { onClose: (photoId?: number) => void }) => (
+    <div role="dialog" aria-label="photo editor stub">
+      <button type="button" onClick={() => onClose(9)}>close on photo 9</button>
+    </div>
+  ),
+}));
 
 const image = {
   id: 7, filename: 'a.jpg', url: '/a.jpg', thumbnail_url: '/t/a.jpg', type: 'photo', media_type: 'image',
@@ -111,5 +117,20 @@ describe('AdminPhotoViewer photo editor entry', () => {
     await waitFor(() => expect(downloadPhoto).toHaveBeenCalledTimes(2));
     expect(downloadPhoto.mock.calls[0]).toHaveLength(4);
     expect(downloadPhoto.mock.calls[1][4]).toEqual({ edited: true });
+  });
+
+  it('goes to the photo the editor was closed on', async () => {
+    const user = userEvent.setup();
+    const second = { ...image, id: 9, filename: 'second.jpg' } as unknown as AdminPhoto;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <AdminPhotoViewer photos={[image, second]} initialIndex={0} eventId={42} onClose={vi.fn()} onPhotoDeleted={vi.fn()} categories={[]} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole('heading', { name: 'a.jpg' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit photo' }));
+    await user.click(await screen.findByRole('button', { name: 'close on photo 9' }));
+    expect(screen.queryByRole('dialog', { name: 'photo editor stub' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'second.jpg' })).toBeInTheDocument();
   });
 });

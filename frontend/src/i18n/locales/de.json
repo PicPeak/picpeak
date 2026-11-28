@@ -13230,13 +13230,19 @@
       "idle": "Gäste sehen die gespeicherte Bearbeitung; die Originaldatei bleibt unverändert.",
       "pending_one": "Vorschau und Downloads von {{count}} Foto werden aktualisiert …",
       "pending_other": "Vorschauen und Downloads von {{count}} Fotos werden aktualisiert …",
-      "failed_one": "{{count}} Foto konnte nicht aktualisiert werden.",
-      "failed_other": "{{count}} Fotos konnten nicht aktualisiert werden.",
       "retry": "Erneut versuchen",
       "backend": {
         "webgl2": "Vorschau: Grafikkarte (WebGL 2)",
         "webgl": "Vorschau: Grafikkarte (WebGL)",
         "canvas": "Vorschau: Prozessor (kein WebGL)"
+      },
+      "failedOne": "{{name}} konnte nicht aktualisiert werden",
+      "failedMany": "{{count}} Fotos konnten nicht aktualisiert werden ({{names}})",
+      "reason": {
+        "renderOne": "das bearbeitete Foto konnte nicht berechnet werden.",
+        "renderMany": "die bearbeiteten Fotos konnten nicht berechnet werden.",
+        "renditionsOne": "seine Vorschauen konnten nicht neu erstellt werden.",
+        "renditionsMany": "ihre Vorschauen konnten nicht neu erstellt werden."
       }
     },
     "toast": {

@@ -751,7 +751,12 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
                     eventId={eventId}
                     photos={photos}
                     initialPhotoId={currentPhoto.id}
-                    onClose={() => setEditorOpen(false)}
+                    onClose={(photoId) => {
+                      setEditorOpen(false);
+                      // The viewer goes on with the photo the editor was closed on.
+                      const at = photos.findIndex((p) => p.id === photoId);
+                      if (at >= 0) setCurrentIndex(at);
+                    }}
                     onChanged={() => { queryClient.invalidateQueries({ queryKey: ['admin-event-photos'] }); }}
                   />
                 </React.Suspense>

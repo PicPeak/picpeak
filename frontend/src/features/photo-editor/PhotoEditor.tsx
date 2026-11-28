@@ -10,20 +10,18 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '../../components/common';
 import { pushDialogLayer } from '../../components/common/Modal';
 import type { AdminPhoto } from '../../services/photos.service';
-import { photoEditorService } from '../../services/photoEditor.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
 import { type EditParams, frameSize, mergeParts, toParams } from './editMath';
 import { resolveEditorKey, type EditorCommand } from './editorState';
 import { BatchCopyDialog } from './BatchCopyDialog';
 import { CloseDialog } from './CloseDialog';
+import { EditorFooter } from './EditorFooter';
 import { EditorPanel } from './EditorPanel';
 import { EditorStage, type StageHandle } from './EditorStage';
 import { EditorToolbar } from './EditorToolbar';
 import type { Clipping } from './HistogramPanel';
-import { BATCH_SIZE } from './limits';
 import { notify } from './notify';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { usePhotoEditSession } from './usePhotoEditSession';
@@ -33,12 +31,15 @@ export interface PhotoEditorProps {
   eventId: number;
   photos: AdminPhoto[];
   initialPhotoId: number;
-  onClose: () => void;
+  /** With the photo the editor was on: the viewer goes there. */
+  onClose: (photoId: number) => void;
   /** An edit was saved: the photo rows (thumbnails, sizes) are stale. */
   onChanged: () => void;
 }
 
 const CLIPBOARD_KEY = 'picpeak.photoEditor.clipboard';
+// What Tab stops at inside the editor.
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** What kind of control has the focus, for the keys it keeps to itself. */
 function focusKind(target: EventTarget | null): { inText: boolean; inRange: boolean } {
@@ -119,33 +120,6 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   }, []);
   const toggleCompare = (mode: CompareMode) => chooseCompare(compare === mode ? 'after' : mode);
 
-  // ---- background progress of saved edits, read from the photo rows: the
-  // event page polls them while an edit is being applied (onChanged starts
-  // it), and keeps doing so after the editor closed.
-  const progress = useMemo(() => {
-    const pending: number[] = [];
-    const failed: number[] = [];
-    for (const row of photos) {
-      if ((row.edit_rev ?? 0) <= (row.edit_applied_rev ?? 0)) continue;
-      (row.edit_failed ? failed : pending).push(row.id);
-    }
-    return { pending, failed };
-  }, [photos]);
-  const [retrying, setRetrying] = useState(false);
-  const retryFailed = async () => {
-    setRetrying(true);
-    try {
-      for (let start = 0; start < progress.failed.length; start += BATCH_SIZE) {
-        await photoEditorService.retry(eventId, progress.failed.slice(start, start + BATCH_SIZE));
-      }
-      onChanged();
-    } catch (error) {
-      notify.failure(error, t('common.error'));
-    } finally {
-      setRetrying(false);
-    }
-  };
-
   // Moving on keeps the work, as Lightroom does.
   const go = useCallback(async (step: 1 | -1) => {
     if (editable.length < (gone ? 1 : 2)) return;
@@ -158,16 +132,54 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
 
   // Unsaved work is asked about (CloseDialog); dismissing the question keeps it.
   const [closeAsked, setCloseAsked] = useState(false);
+  const leave = useCallback(() => { if (photo) onClose(photo.id); }, [onClose, photo]);
   const close = useCallback(async () => {
     // A save on its way lands before the editor goes.
     if (!(await landed())) return;
     if (hasUnsaved()) setCloseAsked(true);
-    else onClose();
-  }, [landed, hasUnsaved, onClose]);
+    else leave();
+  }, [landed, hasUnsaved, leave]);
   const saveAndClose = useCallback(async () => {
-    if (await settle()) onClose();
+    if (await settle()) leave();
     else setCloseAsked(false);
-  }, [settle, onClose]);
+  }, [settle, leave]);
+
+  // Leaving the page with an unsaved edit is asked about by the browser.
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const ask = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      // Chrome asks only when this is set.
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [dirty]);
+
+  // The editor is a window of its own: the focus starts in it, stays in it
+  // (Tab goes round), and returns to where it was when it closes.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    rootRef.current?.focus();
+    return () => opener?.focus?.();
+  }, []);
+  const keepFocusInside = (event: KeyboardEvent) => {
+    const root = rootRef.current;
+    if (!root) return;
+    const stops = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    if (!stops.length) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const at = document.activeElement;
+    if (event.shiftKey && (at === first || at === root)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (at === last || !root.contains(at))) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const copySettings = useCallback(() => {
     setClipboard(params);
@@ -235,10 +247,13 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   };
   const readyNow = useRef(ready);
   readyNow.current = ready;
+  const trapFocus = useRef(keepFocusInside);
+  trapFocus.current = keepFocusInside;
   useEffect(() => {
     const layer = pushDialogLayer();
     const onKey = (event: KeyboardEvent) => {
       if (!layer.isTop() || event.isComposing) return;
+      if (event.key === 'Tab') { trapFocus.current(event); return; }
       const command = resolveEditorKey({
         key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey,
         ...focusKind(event.target),
@@ -264,7 +279,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   })();
 
   return (
-    <div className="ui-dark fixed inset-0 z-50 flex flex-col bg-canvas text-body" role="dialog" aria-modal="true" aria-label={t('photoEditor.title', 'Edit photo')}>
+    <div ref={rootRef} tabIndex={-1} className="ui-dark fixed inset-0 z-50 flex flex-col bg-canvas text-body focus:outline-none" role="dialog" aria-modal="true" aria-label={t('photoEditor.title', 'Edit photo')}>
       <EditorToolbar
         name={photo.original_filename || photo.filename}
         raw={raw}
@@ -325,24 +340,13 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         />
       </div>
 
-      <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-shell px-4 py-1.5 text-xs text-muted" aria-live="polite">
-        <span>{progress.pending.length
-          ? t('photoEditor.status.pending', { count: progress.pending.length, defaultValue: 'Updating previews and downloads for {{count}} photos…' })
-          : t('photoEditor.status.idle', 'Guests see the saved edit; the original file stays untouched.')}</span>
-        {progress.failed.length > 0 && (
-          <span className="flex items-center gap-2 text-danger-text">
-            {t('photoEditor.status.failed', { count: progress.failed.length, defaultValue: '{{count}} photos could not be updated.' })}
-            <Button size="sm" variant="ghost" isLoading={retrying} onClick={retryFailed}>{t('photoEditor.status.retry', 'Retry')}</Button>
-          </span>
-        )}
-        {backend && <span className="ml-auto">{t(`photoEditor.status.backend.${backend}`)}</span>}
-      </footer>
+      <EditorFooter eventId={eventId} photos={photos} backend={backend} onChanged={onChanged} />
 
       <CloseDialog
         open={closeAsked}
         saving={saving}
         onSave={() => void saveAndClose()}
-        onDiscard={onClose}
+        onDiscard={leave}
         onKeep={() => setCloseAsked(false)}
       />
       <BatchCopyDialog

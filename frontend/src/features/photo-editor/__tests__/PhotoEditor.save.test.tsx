@@ -84,7 +84,7 @@ describe('background progress', () => {
     render(<PhotoEditor eventId={1} photos={rows} initialPhotoId={1} onClose={vi.fn()} onChanged={onChanged} />);
     await editorReady();
     expect(screen.getByText(/for 1 photos/)).toBeInTheDocument();
-    expect(screen.getByText(/2 photos could not be updated/)).toBeInTheDocument();
+    expect(screen.getByText('2 photos could not be updated (b.jpg, c.jpg).')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(service.retry).toHaveBeenCalledWith(1, [4, 5]));
     expect(onChanged).toHaveBeenCalled();

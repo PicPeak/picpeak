@@ -362,14 +362,15 @@ describe('an edited photo whose render fails', () => {
     const listed = async () => (await auth(request(adminApp).get(`/api/admin/photos/${event.id}/photos`))).body.photos
       .find((p) => p.id === brokenId);
     try {
-      expect(await listed()).toMatchObject({ edit_rev: 1, edit_applied_rev: 0, edit_failed: false });
+      expect(await listed()).toMatchObject({ edit_rev: 1, edit_applied_rev: 0, edit_failed: false, edit_error: null });
       await applyEdits();
-      expect(await listed()).toMatchObject({ edit_rev: 1, edit_applied_rev: 0, edit_failed: true });
+      // With what failed: the editor says it.
+      expect(await listed()).toMatchObject({ edit_rev: 1, edit_applied_rev: 0, edit_failed: true, edit_error: 'render' });
       const retry = await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/retry`).send({ photo_ids: [brokenId] }));
       expect(retry.status).toBe(200);
       expect(retry.body).toEqual({ retried: 1 });
       // Tracked as pending again until the pass has tried it.
-      expect(await listed()).toMatchObject({ edit_failed: false });
+      expect(await listed()).toMatchObject({ edit_failed: false, edit_error: null });
       await applyEdits();
       expect(await listed()).toMatchObject({ edit_failed: true });
       expect((await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/retry`).send({ photo_ids: [] }))).status).toBe(400);
