@@ -9,6 +9,7 @@
  * previews in the background, which the footer follows.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ToastContainer } from 'react-toastify';
 import { ConfirmDialogProvider } from '../../components/common';
@@ -271,7 +272,13 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     redo: () => edit({ type: 'redo' }),
     copy: copySettings,
     paste: pasteSettings,
-    save: () => { void save(); },
+    save: () => {
+      // A number still in its field is part of the edit: leaving the field
+      // takes it over (EditSlider), applied before the save reads the edit.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.matches('[data-typed-value]')) flushSync(() => active.blur());
+      void save();
+    },
     zoomToggle: () => stageRef.current?.zoomToggle(),
     zoomIn: () => stageRef.current?.zoomStep(1),
     zoomOut: () => stageRef.current?.zoomStep(-1),

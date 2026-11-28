@@ -117,6 +117,7 @@ export const EditSlider: React.FC<EditSliderProps> = ({
             type="text"
             inputMode="decimal"
             aria-label={label}
+            data-typed-value
             value={typed}
             autoFocus
             onFocus={(event) => event.target.select()}

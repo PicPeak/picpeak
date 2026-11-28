@@ -3,9 +3,9 @@
  * resets of one group, values typed in.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { openEditor, resetEditorMocks } from './editorTestKit';
+import { openEditor, resetEditorMocks, service, state } from './editorTestKit';
 
 beforeEach(resetEditorMocks);
 
@@ -82,6 +82,18 @@ describe('typing a value', () => {
     await userEvent.type(field, '-35{Enter}');
     expect(slider('contrast')).toHaveValue('-35');
     expect(screen.getByText('Not saved')).toBeInTheDocument();
+  });
+
+  it('saves a number still in its field when Ctrl+S is pressed there', async () => {
+    service.save.mockImplementation(async (_e: number, id: number, params: any) => state(id, params));
+    await openEditor();
+    await userEvent.click(screen.getByRole('button', { name: /photoEditor.sliders.contrast:/ }));
+    const field = screen.getByRole('textbox', { name: 'photoEditor.sliders.contrast' });
+    await userEvent.clear(field);
+    await userEvent.type(field, '-35');
+    fireEvent.keyDown(field, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(service.save).toHaveBeenCalledWith(1, 1, expect.objectContaining({ contrast: -35 })));
+    expect(slider('contrast')).toHaveValue('-35');
   });
 });
 
