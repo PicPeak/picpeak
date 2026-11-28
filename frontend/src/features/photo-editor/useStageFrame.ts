@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { EditParams } from './editMath';
 import type { Frame, ViewMode } from './renderer';
+import { useDevicePixelRatio } from './useDevicePixelRatio';
 import type { PhotoEditSession } from './usePhotoEditSession';
 import { type CompareMode, type StageLayout, type Zoom, layoutStage } from './viewLayout';
 
@@ -37,7 +38,9 @@ export function useStageFrame(session: PhotoEditSession, { params, mode, compare
 
   // ---- layout: the picture's size in base pixels, then where it lies.
   const renderer = ready ? rendererRef.current : null;
-  const density = window.devicePixelRatio || 1;
+  // The screen's, followed: a window moved to a denser screen keeps its CSS
+  // size, and the frame, the zoom's 100% and the larger base go by this.
+  const density = useDevicePixelRatio();
   // Without the original's size nothing is known to be larger than the preview.
   const perBase = Number.isFinite(sourceScale) ? sourceScale : 1;
   const out = renderer ? renderer.outputSize(params, mode) : null;
