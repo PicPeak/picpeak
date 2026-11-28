@@ -8,27 +8,30 @@
  * stores the parameters; the server renders the full-size photo and its
  * previews in the background, which the footer follows.
  */
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'react-toastify';
 import {
   ChevronLeft, ChevronRight, Copy, ClipboardPaste, Crop, FlipHorizontal2, FlipVertical2, Keyboard, Layers,
-  RotateCcw, RotateCw, Save, SplitSquareHorizontal, Trash2, Wand2, X,
+  RotateCcw, RotateCw, Save, SplitSquareHorizontal, Wand2, X,
 } from 'lucide-react';
-import { Badge, Button, Switch, useConfirm } from '../../components/common';
+import { Badge, Button, Switch } from '../../components/common';
 import { pushDialogLayer } from '../../components/common/Modal';
 import type { AdminPhoto } from '../../services/photos.service';
-import { photoEditorService, type PhotoEditPreset } from '../../services/photoEditor.service';
+import { photoEditorService } from '../../services/photoEditor.service';
 import { isTypingTarget } from '../../utils/feedbackKeybinds';
-import {
-  type CropRect, type EditParams, type SliderKey, DEFAULT_PARAMS, SLIDERS, STRAIGHTEN_MAX, frameSize, isIdentity,
-} from './editMath';
-import { editorReducer, resolveEditorKey, SHORTCUTS, type EditorCommand } from './editorState';
-import { EditRenderer, type ViewMode, type ViewSize } from './renderer';
+import { type CropRect, type EditParams, type SliderKey, SLIDERS, STRAIGHTEN_MAX, frameSize, isIdentity } from './editMath';
+import { resolveEditorKey, SHORTCUTS, type EditorCommand } from './editorState';
+import { type ViewMode, type ViewSize } from './renderer';
 import { CropOverlay } from './CropOverlay';
 import { BatchCopyDialog } from './BatchCopyDialog';
 import { CloseDialog } from './CloseDialog';
+import { Section, SliderRow } from './controls';
+import { BATCH_SIZE } from './limits';
+import { notify } from './notify';
+import { PresetsSection } from './PresetsSection';
+import { RawSection } from './RawSection';
 import { fitView } from './stageFit';
+import { toParams, usePhotoEditSession } from './usePhotoEditSession';
 
 export interface PhotoEditorProps {
   eventId: number;
@@ -52,50 +55,15 @@ const isVideo = (photo: AdminPhoto) => photo.media_type === 'video' || String(ph
 
 function readClipboard(): EditParams | null {
   try {
-    const raw = sessionStorage.getItem(CLIPBOARD_KEY);
-    return raw ? { ...DEFAULT_PARAMS, ...JSON.parse(raw) } : null;
+    const stored = sessionStorage.getItem(CLIPBOARD_KEY);
+    return stored ? toParams(JSON.parse(stored)) : null;
   } catch {
     return null;
   }
 }
 
-/** One slider row: label, value, range. A double click puts it back to 0. */
-const SliderRow: React.FC<{
-  id: string; label: string; value: number; min: number; max: number; step: number; format?: (v: number) => string;
-  onChange: (v: number) => void;
-}> = ({ id, label, value, min, max, step, format, onChange }) => (
-  <div className="space-y-1">
-    <div className="flex items-center justify-between gap-2 text-xs">
-      <label htmlFor={id} className="text-body">{label}</label>
-      <output htmlFor={id} className="tabular-nums text-muted">{format ? format(value) : value > 0 ? `+${value}` : value}</output>
-    </div>
-    <input
-      id={id}
-      type="range"
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      onChange={(e) => onChange(Number(e.target.value))}
-      onDoubleClick={() => onChange(0)}
-      className="w-full accent-[var(--ui-accent-strong)]"
-    />
-  </div>
-);
-
-const Section: React.FC<{ title: string; action?: React.ReactNode; children: React.ReactNode }> = ({ title, action, children }) => (
-  <section className="space-y-3 border-t border-line pt-4 first:border-t-0 first:pt-0">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{title}</h3>
-      {action}
-    </div>
-    {children}
-  </section>
-);
-
 const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhotoId, onClose, onChanged }) => {
   const { t } = useTranslation();
-  const confirm = useConfirm();
   const editable = useMemo(() => photos.filter((p) => !isVideo(p)), [photos]);
   // The photo is followed by id (as usePhotoSelection does): the list is
   // refetched while uploads process or edits apply, and a new, removed or
@@ -116,102 +84,28 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     }
   }, [editable, found, selected]);
 
-  const [params, dispatch] = useReducer(editorReducer, DEFAULT_PARAMS);
-  const [saved, setSaved] = useState<EditParams>(DEFAULT_PARAMS);
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
-  // The photo whose edit `params` and `saved` hold: until the shown photo's
-  // state is here they are the previous photo's, and nothing may change or
-  // save them.
-  const [loadedFor, setLoadedFor] = useState<number | null>(null);
+  const session = usePhotoEditSession({ eventId, photo, onChanged });
+  const {
+    params, dirty, ready, loadState, raw, backend, sourceScale, saving, canvasHostRef, rendererRef, edit, save, settle, landed, hasUnsaved,
+  } = session;
   const [cropMode, setCropMode] = useState(false);
   const [before, setBefore] = useState(false);
   const [aspect, setAspect] = useState('free');
-  const [saving, setSaving] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [clipboard, setClipboard] = useState<EditParams | null>(readClipboard);
-  const [presets, setPresets] = useState<PhotoEditPreset[]>([]);
-  const [presetName, setPresetName] = useState('');
-  const [backend, setBackend] = useState<string>('');
-  const [raw, setRaw] = useState(false);
-  const [autoDevelop, setAutoDevelop] = useState<boolean | null>(null);
-  const [developing, setDeveloping] = useState(false);
   const [view, setView] = useState<ViewSize | null>(null);
   const [display, setDisplay] = useState({ width: 0, height: 0 });
-  // Pixels of the original per pixel of the base the preview is drawn from:
-  // the preview is not enlarged beyond the photo's own pixels.
-  const [sourceScale, setSourceScale] = useState(Infinity);
 
   // The stage's box inside its padding: what the preview is fitted into.
   const fitBoxRef = useRef<HTMLDivElement>(null);
-  // Holds the renderer's canvas: the renderer picks it (a fallback needs a
-  // fresh one), so React does not own it.
-  const canvasHostRef = useRef<HTMLDivElement>(null);
-  const rendererRef = useRef<EditRenderer | null>(null);
   const frameRef = useRef(0);
   const latest = useRef({ params, mode: 'edit' as ViewMode });
-  const dirty = !sameParams(params, saved);
-
-  // ---- loading a photo: its edit and the unedited base image.
+  // Another photo starts in the plain view.
   useEffect(() => {
-    if (!photo) return undefined;
-    const abort = new AbortController();
-    setLoadState('loading');
-    setLoadedFor(null);
     setCropMode(false);
     setBefore(false);
-    (async () => {
-      try {
-        const state = await photoEditorService.get(eventId, photo.id);
-        // An answer for a photo no longer shown changes nothing.
-        if (abort.signal.aborted || !canvasHostRef.current) return;
-        let renderer: EditRenderer | null = null;
-        rendererRef.current?.dispose();
-        rendererRef.current = null;
-        canvasHostRef.current.replaceChildren();
-        // A RAW the server develops: its 16-bit linear develop, on WebGL2.
-        // Without WebGL2 it falls back to the 8-bit base (the camera's preview).
-        if (state.raw) {
-          const develop = await photoEditorService.developPreview(eventId, photo.id, state.source_version, abort.signal);
-          if (abort.signal.aborted || !canvasHostRef.current) return;
-          try {
-            renderer = new EditRenderer(develop);
-          } catch {
-            renderer = null;
-          }
-        }
-        if (!renderer) {
-          const blob = await photoEditorService.baseImage(eventId, photo.id, state.source_version, abort.signal);
-          const bitmap = await createImageBitmap(blob);
-          if (abort.signal.aborted || !canvasHostRef.current) return;
-          // Throws when this browser has no way to draw it: a load error.
-          renderer = new EditRenderer(bitmap);
-        }
-        renderer.canvas.className = 'block w-full h-full';
-        canvasHostRef.current.replaceChildren(renderer.canvas);
-        rendererRef.current = renderer;
-        setRaw(state.raw);
-        setSourceScale(state.width && state.height ? Math.max(state.width, state.height) / Math.max(renderer.width, renderer.height) : Infinity);
-        setBackend(renderer.backend);
-        const start = state.params ? { ...DEFAULT_PARAMS, ...state.params } : { ...DEFAULT_PARAMS };
-        dispatch({ type: 'apply', params: start });
-        setSaved(start);
-        setLoadedFor(photo.id);
-        setLoadState('ready');
-      } catch {
-        if (!abort.signal.aborted) setLoadState('error');
-      }
-    })();
-    return () => abort.abort();
-  // The photo's id decides; a refetched row of the same photo is no reload.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eventId, photo?.id]);
-
-  useEffect(() => () => rendererRef.current?.dispose(), []);
-  useEffect(() => {
-    photoEditorService.listPresets().then(setPresets).catch(() => setPresets([]));
-    photoEditorService.settings().then((s) => setAutoDevelop(s.auto_develop_raw)).catch(() => setAutoDevelop(null));
-  }, []);
+  }, [photo?.id]);
 
   // ---- drawing: at most one frame per animation frame, from the newest state.
   const mode: ViewMode = before ? 'before' : cropMode ? 'frame' : 'edit';
@@ -224,7 +118,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
       if (!renderer) return;
       setView(renderer.render(latest.current.params, latest.current.mode));
     });
-  }, []);
+  }, [rendererRef]);
   useEffect(() => { if (loadState === 'ready') draw(); }, [params, mode, loadState, draw]);
   useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
 
@@ -255,80 +149,16 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   const retryFailed = async () => {
     setRetrying(true);
     try {
-      for (let start = 0; start < progress.failed.length; start += 1000) {
-        await photoEditorService.retry(eventId, progress.failed.slice(start, start + 1000));
+      for (let start = 0; start < progress.failed.length; start += BATCH_SIZE) {
+        await photoEditorService.retry(eventId, progress.failed.slice(start, start + BATCH_SIZE));
       }
       onChanged();
-    } catch (error: any) {
-      toast.error(error?.response?.data?.error || t('common.error'));
+    } catch (error) {
+      notify.failure(error, t('common.error'));
     } finally {
       setRetrying(false);
     }
   };
-
-  // A save on its way, and what the editor shows now: a save that lands
-  // after the editor moved on only updates the photo it was for.
-  const saveFlight = useRef<Promise<boolean> | null>(null);
-  const ready = loadState === 'ready' && loadedFor === photo?.id;
-  const readyRef = useRef(ready);
-  readyRef.current = ready;
-  // Changes from the controls and keys, only to a photo whose own state is loaded.
-  const edit = useCallback((action: Parameters<typeof dispatch>[0]) => {
-    if (readyRef.current) dispatch(action);
-  }, []);
-  const shown = useRef({ photoId: photo?.id, params, saved, loadedFor });
-  shown.current = { photoId: photo?.id, params, saved, loadedFor };
-  const save = useCallback((): Promise<boolean> => {
-    if (saveFlight.current) return saveFlight.current;
-    // Nothing of this photo to save until its own state is loaded: the
-    // working edit is still the previous photo's.
-    if (!photo || shown.current.loadedFor !== photo.id) return Promise.resolve(true);
-    if (sameParams(shown.current.params, shown.current.saved)) return Promise.resolve(true);
-    const photoId = photo.id;
-    const sent = shown.current.params;
-    const flight = (async () => {
-      setSaving(true);
-      try {
-        // A RAW with any change is developed from its sensor data.
-        const toSave = isIdentity(sent) ? null : { ...sent, develop: raw ? true : sent.develop };
-        const state = await photoEditorService.save(eventId, photoId, toSave);
-        const next = state.params ? { ...DEFAULT_PARAMS, ...state.params } : { ...DEFAULT_PARAMS };
-        onChanged();
-        if (shown.current.photoId === photoId) {
-          // What the server stored is the saved state (a RAW's develop flag
-          // included); the working edit takes it too unless it moved on
-          // while the save was out.
-          shown.current.saved = next;
-          setSaved(next);
-          if (shown.current.params === sent) {
-            shown.current.params = next;
-            dispatch({ type: 'apply', params: next });
-          }
-          toast.success(isIdentity(next) ? t('photoEditor.toast.reset', 'Original restored') : t('photoEditor.toast.saved', 'Edit saved'));
-        }
-        return true;
-      } catch (error: any) {
-        toast.error(error?.response?.data?.error || t('photoEditor.toast.saveFailed', 'The edit could not be saved'));
-        return false;
-      } finally {
-        saveFlight.current = null;
-        setSaving(false);
-      }
-    })();
-    saveFlight.current = flight;
-    return flight;
-  }, [photo, eventId, raw, t, onChanged]);
-
-  /** Save until nothing is left unsaved (a save on its way first). False when one failed. */
-  const settle = useCallback(async () => {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      // A photo still loading has nothing of its own to save.
-      if (!photo || shown.current.loadedFor !== photo.id) return saveFlight.current ? saveFlight.current : true;
-      if (!(await save())) return false;
-      if (sameParams(shown.current.params, shown.current.saved)) return true;
-    }
-    return false;
-  }, [save, photo]);
 
   // Moving on keeps the work, as Lightroom does.
   const go = useCallback(async (step: 1 | -1) => {
@@ -344,10 +174,10 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   const [closeAsked, setCloseAsked] = useState(false);
   const close = useCallback(async () => {
     // A save on its way lands before the editor goes.
-    if (saveFlight.current && !(await saveFlight.current)) return;
-    if (sameParams(shown.current.params, shown.current.saved)) onClose();
-    else setCloseAsked(true);
-  }, [onClose]);
+    if (!(await landed())) return;
+    if (hasUnsaved()) setCloseAsked(true);
+    else onClose();
+  }, [landed, hasUnsaved, onClose]);
   const saveAndClose = useCallback(async () => {
     if (await settle()) onClose();
     else setCloseAsked(false);
@@ -356,17 +186,17 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   const copySettings = useCallback(() => {
     setClipboard(params);
     try { sessionStorage.setItem(CLIPBOARD_KEY, JSON.stringify(params)); } catch { /* the copy still lives in this window */ }
-    toast.info(t('photoEditor.toast.copied', 'Settings copied'));
+    notify.info(t('photoEditor.toast.copied', 'Settings copied'));
   }, [params, t]);
   const pasteSettings = useCallback(() => {
     if (!clipboard) return;
     edit({ type: 'apply', params: clipboard, parts: ['tone'] });
-    toast.info(t('photoEditor.toast.pasted', 'Light, colour and detail pasted'));
+    notify.info(t('photoEditor.toast.pasted', 'Light, colour and detail pasted'));
   }, [clipboard, edit, t]);
   const auto = useCallback(() => {
     const renderer = rendererRef.current;
     if (renderer) edit({ type: 'auto', stats: renderer.toneStats(), linear: renderer.linear });
-  }, [edit]);
+  }, [edit, rendererRef]);
 
   // ---- keyboard, as a layer of the dialog stack: a confirm on top keeps its keys.
   const commands = useRef<Record<EditorCommand, () => void>>({} as Record<EditorCommand, () => void>);
@@ -385,6 +215,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     close: () => { if (shortcutsOpen) setShortcutsOpen(false); else void close(); },
     shortcuts: () => setShortcutsOpen((s) => !s),
   };
+  const readyNow = useRef(ready);
+  readyNow.current = ready;
   useEffect(() => {
     const layer = pushDialogLayer();
     const onKey = (event: KeyboardEvent) => {
@@ -396,7 +228,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
       if (!command) return;
       event.preventDefault();
       // While a photo loads only moving on, closing and the help work.
-      if (!readyRef.current && !['previous', 'next', 'close', 'shortcuts'].includes(command)) return;
+      if (!readyNow.current && !['previous', 'next', 'close', 'shortcuts'].includes(command)) return;
       commands.current[command]();
     };
     window.addEventListener('keydown', onKey);
@@ -441,28 +273,6 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
       />
     );
   };
-  const savePreset = async () => {
-    const name = presetName.trim();
-    if (!name) return;
-    try {
-      const preset = await photoEditorService.createPreset(name, params);
-      setPresets((prev) => [...prev, preset].sort((a, b) => a.name.localeCompare(b.name)));
-      setPresetName('');
-      toast.success(t('photoEditor.presets.saved', 'Preset saved'));
-    } catch (error: any) {
-      toast.error(error?.response?.data?.error || t('common.error'));
-    }
-  };
-  const deletePreset = async (preset: PhotoEditPreset) => {
-    if (!(await confirm({ message: t('photoEditor.presets.confirmDelete', { name: preset.name, defaultValue: 'Delete the preset “{{name}}”?' }), variant: 'danger' }))) return;
-    try {
-      await photoEditorService.deletePreset(preset.id);
-      setPresets((prev) => prev.filter((p) => p.id !== preset.id));
-    } catch (error: any) {
-      toast.error(error?.response?.data?.error || t('common.error'));
-    }
-  };
-
   return (
     <div className="ui-dark fixed inset-0 z-50 flex flex-col bg-canvas text-body" role="dialog" aria-modal="true" aria-label={t('photoEditor.title', 'Edit photo')}>
       {/* Header */}
@@ -602,82 +412,12 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           </Section>
 
           {raw && (
-            <Section title={t('photoEditor.sections.raw', 'Camera RAW')}>
+            <RawSection eventId={eventId} onChanged={onChanged} onDeveloped={session.takeServerState}>
               {slider('nr')}
-              <p className="text-xs text-muted">{t('photoEditor.raw.nrNote', 'Noise reduction is applied in the saved photo; the preview approximates it by leaving it out.')}</p>
-              <Button
-                size="sm"
-                variant="secondary"
-                isLoading={developing}
-                onClick={async () => {
-                  setDeveloping(true);
-                  try {
-                    const result = await photoEditorService.developRaw(eventId, { all: true });
-                    onChanged();
-                    // The open photo was developed on the server: take its new
-                    // saved state, and the working edit too unless it has
-                    // unsaved changes (those stay, now against the new state).
-                    const openId = shown.current.photoId;
-                    if (openId !== undefined && shown.current.loadedFor === openId && result.photo_ids.includes(openId)) {
-                      const state = await photoEditorService.get(eventId, openId);
-                      if (shown.current.photoId === openId) {
-                        const next = state.params ? { ...DEFAULT_PARAMS, ...state.params } : { ...DEFAULT_PARAMS };
-                        if (sameParams(shown.current.params, shown.current.saved)) dispatch({ type: 'apply', params: next });
-                        setSaved(next);
-                      }
-                    }
-                    toast.success(t('photoEditor.raw.queued', { count: result.queued, defaultValue: '{{count}} RAW photos are being developed' }));
-                  } catch (error: any) {
-                    toast.error(error?.response?.data?.error || t('common.error'));
-                  } finally {
-                    setDeveloping(false);
-                  }
-                }}
-              >
-                {t('photoEditor.raw.developAll', 'Develop all unedited RAW photos')}
-              </Button>
-              {autoDevelop !== null && (
-                <Switch
-                  size="sm"
-                  checked={autoDevelop}
-                  onChange={async (next) => {
-                    try {
-                      setAutoDevelop((await photoEditorService.saveSettings({ auto_develop_raw: next })).auto_develop_raw);
-                    } catch (error: any) {
-                      toast.error(error?.response?.data?.error || t('common.error'));
-                    }
-                  }}
-                  label={t('photoEditor.raw.auto', 'Develop new RAW uploads automatically')}
-                  description={t('photoEditor.raw.autoNote', 'Uses server CPU for every RAW upload. Until a RAW is developed, guests see the camera’s own preview.')}
-                />
-              )}
-            </Section>
+            </RawSection>
           )}
 
-          <Section title={t('photoEditor.sections.presets', 'Presets')}>
-            {presets.length === 0 && <p className="text-xs text-muted">{t('photoEditor.presets.empty', 'No presets yet. Save the current settings as one.')}</p>}
-            <ul className="space-y-1">
-              {presets.map((preset) => (
-                <li key={preset.id} className="flex items-center gap-1">
-                  <button type="button" className="min-w-0 flex-1 truncate rounded-lg px-2 py-1 text-left text-sm text-body hover:bg-hover" onClick={() => edit({ type: 'apply', params: preset.params, parts: ['tone'] })}>
-                    {preset.name}
-                  </button>
-                  <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.presets.delete', { name: preset.name, defaultValue: 'Delete {{name}}' })} onClick={() => void deletePreset(preset)}><Trash2 className="w-4 h-4" /></Button>
-                </li>
-              ))}
-            </ul>
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void savePreset(); }}>
-              <input
-                value={presetName}
-                onChange={(e) => setPresetName(e.target.value)}
-                maxLength={80}
-                placeholder={t('photoEditor.presets.namePlaceholder', 'Preset name')}
-                aria-label={t('photoEditor.presets.namePlaceholder', 'Preset name')}
-                className="input min-w-0 flex-1 text-sm"
-              />
-              <Button type="submit" size="sm" variant="secondary" disabled={!presetName.trim()}>{t('photoEditor.presets.save', 'Save')}</Button>
-            </form>
-          </Section>
+          <PresetsSection params={params} onApply={(preset) => edit({ type: 'apply', params: preset, parts: ['tone'] })} />
 
           <div className="border-t border-line pt-4">
             <Button size="sm" variant="ghost" leftIcon={<RotateCcw className="w-4 h-4" />} onClick={() => edit({ type: 'resetAll' })} disabled={isIdentity(params)}>
@@ -720,9 +460,5 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     </div>
   );
 };
-
-function sameParams(a: EditParams, b: EditParams): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
 
 export default PhotoEditor;

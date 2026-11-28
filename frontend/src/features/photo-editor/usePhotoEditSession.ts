@@ -1,0 +1,201 @@
+/**
+ * One photo's editing session (issue 2619): loading its edit and the base
+ * the preview is drawn from, the working and the saved parameters, and
+ * saving. The editor component keeps what is only about the view.
+ */
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { AdminPhoto } from '../../services/photos.service';
+import { photoEditorService } from '../../services/photoEditor.service';
+import { type EditParams, DEFAULT_PARAMS, isIdentity } from './editMath';
+import { type EditorAction, editorReducer } from './editorState';
+import { notify } from './notify';
+import { EditRenderer } from './renderer';
+
+export type LoadState = 'loading' | 'ready' | 'error';
+
+/** Stored parameters (or none) as a full set. */
+export const toParams = (stored: Partial<EditParams> | null | undefined): EditParams => (
+  stored ? { ...DEFAULT_PARAMS, ...stored } : { ...DEFAULT_PARAMS }
+);
+
+const sameParams = (a: EditParams, b: EditParams) => JSON.stringify(a) === JSON.stringify(b);
+
+// A save answers with what the server stored; saving again until that is
+// what the editor shows takes at most this many rounds.
+const SETTLE_ROUNDS = 3;
+
+interface SessionOptions {
+  eventId: number;
+  photo: AdminPhoto | undefined;
+  /** An edit was saved: the photo rows (thumbnails, sizes) are stale. */
+  onChanged: () => void;
+}
+
+export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOptions) {
+  const { t } = useTranslation();
+  const [params, dispatch] = useReducer(editorReducer, DEFAULT_PARAMS);
+  const [saved, setSaved] = useState<EditParams>(DEFAULT_PARAMS);
+  const [loadState, setLoadState] = useState<LoadState>('loading');
+  // The photo whose edit `params` and `saved` hold: until the shown photo's
+  // state is here they are the previous photo's, and nothing may change or
+  // save them.
+  const [loadedFor, setLoadedFor] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [backend, setBackend] = useState<string>('');
+  const [raw, setRaw] = useState(false);
+  // Pixels of the original per pixel of the base the preview is drawn from:
+  // the preview is not enlarged beyond the photo's own pixels.
+  const [sourceScale, setSourceScale] = useState(Infinity);
+
+  // Holds the renderer's canvas: the renderer picks it (a fallback needs a
+  // fresh one), so React does not own it.
+  const canvasHostRef = useRef<HTMLDivElement>(null);
+  const rendererRef = useRef<EditRenderer | null>(null);
+
+  // ---- loading a photo: its edit and the unedited base image.
+  useEffect(() => {
+    if (!photo) return undefined;
+    const abort = new AbortController();
+    setLoadState('loading');
+    setLoadedFor(null);
+    (async () => {
+      try {
+        const state = await photoEditorService.get(eventId, photo.id);
+        // An answer for a photo no longer shown changes nothing.
+        if (abort.signal.aborted || !canvasHostRef.current) return;
+        let renderer: EditRenderer | null = null;
+        rendererRef.current?.dispose();
+        rendererRef.current = null;
+        canvasHostRef.current.replaceChildren();
+        // A RAW the server develops: its 16-bit linear develop, on WebGL2.
+        // Without WebGL2 it falls back to the 8-bit base (the camera's preview).
+        if (state.raw) {
+          const develop = await photoEditorService.developPreview(eventId, photo.id, state.source_version, abort.signal);
+          if (abort.signal.aborted || !canvasHostRef.current) return;
+          try {
+            renderer = new EditRenderer(develop);
+          } catch {
+            renderer = null;
+          }
+        }
+        if (!renderer) {
+          const blob = await photoEditorService.baseImage(eventId, photo.id, state.source_version, abort.signal);
+          const bitmap = await createImageBitmap(blob);
+          if (abort.signal.aborted || !canvasHostRef.current) return;
+          // Throws when this browser has no way to draw it: a load error.
+          renderer = new EditRenderer(bitmap);
+        }
+        renderer.canvas.className = 'block w-full h-full';
+        canvasHostRef.current.replaceChildren(renderer.canvas);
+        rendererRef.current = renderer;
+        setRaw(state.raw);
+        setSourceScale(state.width && state.height ? Math.max(state.width, state.height) / Math.max(renderer.width, renderer.height) : Infinity);
+        setBackend(renderer.backend);
+        const start = toParams(state.params);
+        dispatch({ type: 'apply', params: start });
+        setSaved(start);
+        setLoadedFor(photo.id);
+        setLoadState('ready');
+      } catch {
+        if (!abort.signal.aborted) setLoadState('error');
+      }
+    })();
+    return () => abort.abort();
+  // The photo's id decides; a refetched row of the same photo is no reload.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, photo?.id]);
+
+  useEffect(() => () => rendererRef.current?.dispose(), []);
+
+  const ready = loadState === 'ready' && loadedFor === photo?.id;
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
+  /** A change from the controls and keys: only to a photo whose own state is loaded. */
+  const edit = useCallback((action: EditorAction) => {
+    if (readyRef.current) dispatch(action);
+  }, []);
+
+  // A save on its way, and what the editor shows now: a save that lands
+  // after the editor moved on only updates the photo it was for.
+  const saveFlight = useRef<Promise<boolean> | null>(null);
+  const shown = useRef({ photoId: photo?.id, params, saved, loadedFor });
+  shown.current = { photoId: photo?.id, params, saved, loadedFor };
+
+  const save = useCallback((): Promise<boolean> => {
+    if (saveFlight.current) return saveFlight.current;
+    // Nothing of this photo to save until its own state is loaded: the
+    // working edit is still the previous photo's.
+    if (!photo || shown.current.loadedFor !== photo.id) return Promise.resolve(true);
+    if (sameParams(shown.current.params, shown.current.saved)) return Promise.resolve(true);
+    const photoId = photo.id;
+    const sent = shown.current.params;
+    const flight = (async () => {
+      setSaving(true);
+      try {
+        // A RAW with any change is developed from its sensor data.
+        const toSave = isIdentity(sent) ? null : { ...sent, develop: raw ? true : sent.develop };
+        const next = toParams((await photoEditorService.save(eventId, photoId, toSave)).params);
+        onChanged();
+        if (shown.current.photoId === photoId) {
+          // What the server stored is the saved state (a RAW's develop flag
+          // included); the working edit takes it too unless it moved on
+          // while the save was out.
+          shown.current.saved = next;
+          setSaved(next);
+          if (shown.current.params === sent) {
+            shown.current.params = next;
+            dispatch({ type: 'apply', params: next });
+          }
+          notify.success(isIdentity(next) ? t('photoEditor.toast.reset', 'Original restored') : t('photoEditor.toast.saved', 'Edit saved'));
+        }
+        return true;
+      } catch (error) {
+        notify.failure(error, t('photoEditor.toast.saveFailed', 'The edit could not be saved'));
+        return false;
+      } finally {
+        saveFlight.current = null;
+        setSaving(false);
+      }
+    })();
+    saveFlight.current = flight;
+    return flight;
+  }, [photo, eventId, raw, t, onChanged]);
+
+  /** Save until nothing is left unsaved (a save on its way first). False when one failed. */
+  const settle = useCallback(async () => {
+    for (let round = 0; round < SETTLE_ROUNDS; round++) {
+      // A photo still loading has nothing of its own to save.
+      if (!photo || shown.current.loadedFor !== photo.id) return saveFlight.current ? saveFlight.current : true;
+      if (!(await save())) return false;
+      if (sameParams(shown.current.params, shown.current.saved)) return true;
+    }
+    return false;
+  }, [save, photo]);
+
+  /** Waits for a save on its way; false when it failed. */
+  const landed = useCallback(async () => !saveFlight.current || saveFlight.current, []);
+  /** Whether the edit shown right now differs from what is saved (read at call time, not at render). */
+  const hasUnsaved = useCallback(() => !sameParams(shown.current.params, shown.current.saved), []);
+
+  /**
+   * The server changed these photos' saved edits (a develop of all RAWs): the
+   * open one takes its new saved state, and the working edit too unless it
+   * has unsaved changes (those stay, now against the new state).
+   */
+  const takeServerState = useCallback(async (photoIds: number[]) => {
+    const openId = shown.current.photoId;
+    if (openId === undefined || shown.current.loadedFor !== openId || !photoIds.includes(openId)) return;
+    const next = toParams((await photoEditorService.get(eventId, openId)).params);
+    if (shown.current.photoId !== openId) return;
+    if (sameParams(shown.current.params, shown.current.saved)) dispatch({ type: 'apply', params: next });
+    setSaved(next);
+  }, [eventId]);
+
+  return {
+    params, saved, dirty: !sameParams(params, saved), ready, loadState, raw, backend, sourceScale, saving,
+    canvasHostRef, rendererRef, edit, save, settle, landed, hasUnsaved, takeServerState,
+  };
+}
+
+export type PhotoEditSession = ReturnType<typeof usePhotoEditSession>;
