@@ -23,7 +23,8 @@ const SETTLE_ROUNDS = 3;
 
 interface SessionOptions {
   eventId: number;
-  photo: AdminPhoto | undefined;
+  /** The photo on the stage; none while there is nothing to show. */
+  photo: Pick<AdminPhoto, 'id'> | undefined;
   /** An edit was saved: the photo rows (thumbnails, sizes) are stale. */
   onChanged: () => void;
 }

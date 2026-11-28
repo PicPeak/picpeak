@@ -77,7 +77,8 @@ export function layoutStage(stage: Size, out: Size, compare: CompareMode, zoom: 
   const box = boxes[0];
   const usable = out.width > 0 && out.height > 0;
   const fitScale = usable ? Math.max(0, Math.min(box.width / out.width, box.height / out.height, Math.max(1, sourceScale))) : 0;
-  const scale = zoom.scale === null ? fitScale : zoom.scale * sourceScale;
+  // Never smaller than fit: a zoom kept from a smaller stage (a resized window, the editor's on a larger display) is fit here.
+  const scale = zoom.scale === null ? fitScale : Math.max(fitScale, zoom.scale * sourceScale);
   const width = out.width * scale;
   const height = out.height * scale;
   const imageIn = (b: Rect): Rect => ({ x: place(b.x, b.width, width, zoom.x), y: place(b.y, b.height, height, zoom.y), width, height });

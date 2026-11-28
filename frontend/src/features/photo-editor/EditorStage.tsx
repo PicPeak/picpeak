@@ -4,7 +4,7 @@
  * pane labels, the split's divider, the crop frame, the zoom control, and
  * what it says while a photo loads or cannot be shown.
  */
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Minus, PanelRightOpen, Plus } from 'lucide-react';
 import { Button, Notice } from '../../components/common';
@@ -14,7 +14,8 @@ import type { Frame } from './renderer';
 import { MarkingsOverlay } from './MarkingsView';
 import type { Marking } from './markings';
 import type { PhotoEditSession } from './usePhotoEditSession';
-import { type CompareMode, type Rect, type StageLayout, type Zoom, FIT, layoutStage, panBy, stepZoom, zoomAbout, zoomSteps } from './viewLayout';
+import { useStageFrame } from './useStageFrame';
+import { type CompareMode, type Rect, type Zoom, FIT, panBy, stepZoom, zoomAbout, zoomSteps } from './viewLayout';
 
 export interface StageHandle {
   /** Fit, or one preview pixel per device pixel. */
@@ -61,57 +62,13 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
   session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, markings, highlighted, chromeHidden, onShowChrome, children,
 }, ref) => {
   const { t } = useTranslation();
-  const { ready, loadState, developing, backend, sourceScale, epoch, canvasHostRef, rendererRef, edit } = session;
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  useLayoutEffect(() => {
-    const box = boxRef.current;
-    if (!box) return undefined;
-    const measure = () => setSize({ width: box.clientWidth, height: box.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, []);
-
-  // ---- layout: the picture's size in base pixels, then where it lies.
-  const renderer = ready ? rendererRef.current : null;
+  const { loadState, developing, backend, canvasHostRef, edit } = session;
   const mode = cropMode ? 'frame' : 'edit';
   const shownCompare: CompareMode = cropMode ? 'after' : compare;
-  const density = window.devicePixelRatio || 1;
-  // Without the original's size nothing is known to be larger than the preview.
-  const perBase = Number.isFinite(sourceScale) ? sourceScale : 1;
-  const out = renderer ? renderer.outputSize(params, mode) : null;
-  const layout: StageLayout | null = out && size.width > 0 && size.height > 0
-    ? layoutStage(size, out, shownCompare, zoom, { sourceScale: perBase, split })
-    : null;
+  const { boxRef, renderer, density, perBase, layout } = useStageFrame(session, { params, mode, compare: shownCompare, split, zoom, clipping });
   // One preview pixel per device pixel, in stage pixels per preview pixel.
   const full = 1 / density;
   const steps = layout ? zoomSteps(layout.fitScale, full) : [];
-
-  // ---- drawing: at most one frame per animation frame, from the newest state.
-  const latest = useRef<Frame | null>(null);
-  latest.current = layout ? {
-    width: size.width, height: size.height, density, params, mode, panes: layout.panes.map(({ before, image, clip }) => ({ before, image, clip })), clipping,
-  } : null;
-  const pending = useRef(false);
-  const mounted = useRef(true);
-  const draw = useCallback(() => {
-    if (pending.current) return;
-    pending.current = true;
-    requestAnimationFrame(() => {
-      pending.current = false;
-      if (mounted.current && latest.current) rendererRef.current?.draw(latest.current);
-    });
-  }, [rendererRef]);
-  // Whatever changes the picture, and a renderer that replaced another (epoch).
-  useEffect(() => { if (latest.current) draw(); }, [draw, params, mode, shownCompare, split, zoom, size, density, epoch, ready, clipping]);
-  useEffect(() => () => { mounted.current = false; }, []);
-
-  // Shown larger than the base resolves: a larger one is asked for (once a photo).
-  const beyondBase = Boolean(layout) && layout!.scale * density > 1 - 1e-3;
-  const { wantLargerBase } = session;
-  useEffect(() => { if (beyondBase) wantLargerBase(); }, [beyondBase, wantLargerBase, epoch]);
 
   // ---- zoom and pan.
   const view = useRef({ layout, zoom, steps });
@@ -136,10 +93,10 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
       if (now && all.length) zoomTo(stepZoom(all, now.scale, direction));
     },
   }), [zoomToggle, zoomTo]);
-  const pointIn = (event: { clientX: number; clientY: number }) => {
+  const pointIn = useCallback((event: { clientX: number; clientY: number }) => {
     const box = boxRef.current?.getBoundingClientRect();
     return { x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0) };
-  };
+  }, [boxRef]);
   // The wheel is taken (not scrolled away), so the listener cannot be passive.
   useEffect(() => {
     const box = boxRef.current;
@@ -153,7 +110,7 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
     };
     box.addEventListener('wheel', onWheel, { passive: false });
     return () => box.removeEventListener('wheel', onWheel);
-  }, [zoomTo]);
+  }, [boxRef, pointIn, zoomTo]);
   // A drag pans; with the space bar held also over the crop frame, whose
   // own drags move the crop.
   const spaceHeld = useRef(false);

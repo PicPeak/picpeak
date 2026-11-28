@@ -111,3 +111,14 @@ describe('zoom', () => {
     expect(zoomSteps(1, 1)).toEqual([1]);
   });
 });
+
+describe('a zoom smaller than fit', () => {
+  it('shows the picture at fit: a zoom taken from a smaller window never shrinks it', () => {
+    const out = { width: 2048, height: 1365 };
+    const fit = layoutStage(stage, out, 'after', FIT, options);
+    // A quarter of "fit", as stage pixels per pixel of the original.
+    const small = layoutStage(stage, out, 'after', { scale: fit.fitScale / options.sourceScale / 4, x: 0.5, y: 0.5 }, options);
+    expect(small.scale).toBeCloseTo(fit.fitScale, 9);
+    expect(small.panes[0].image).toEqual(fit.panes[0].image);
+  });
+});
