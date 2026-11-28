@@ -27,6 +27,7 @@ import { editorReducer, resolveEditorKey, SHORTCUTS, type EditorCommand } from '
 import { EditRenderer, type ViewMode, type ViewSize } from './renderer';
 import { CropOverlay } from './CropOverlay';
 import { BatchCopyDialog } from './BatchCopyDialog';
+import { CloseDialog } from './CloseDialog';
 import { fitView } from './stageFit';
 
 export interface PhotoEditorProps {
@@ -339,20 +340,18 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     setSelected({ photo: editable[at], index: at });
   }, [settle, editable, gone, index]);
 
+  // Unsaved work is asked about (CloseDialog); dismissing the question keeps it.
+  const [closeAsked, setCloseAsked] = useState(false);
   const close = useCallback(async () => {
     // A save on its way lands before the editor goes.
     if (saveFlight.current && !(await saveFlight.current)) return;
-    if (!sameParams(shown.current.params, shown.current.saved)) {
-      const keep = await confirm({
-        title: t('photoEditor.close.title', 'Save the edit?'),
-        message: t('photoEditor.close.message', 'This photo has changes that are not saved yet.'),
-        confirmLabel: t('photoEditor.close.save', 'Save'),
-        cancelLabel: t('photoEditor.close.discard', 'Discard'),
-      });
-      if (keep && !(await settle())) return;
-    }
-    onClose();
-  }, [confirm, settle, onClose, t]);
+    if (sameParams(shown.current.params, shown.current.saved)) onClose();
+    else setCloseAsked(true);
+  }, [onClose]);
+  const saveAndClose = useCallback(async () => {
+    if (await settle()) onClose();
+    else setCloseAsked(false);
+  }, [settle, onClose]);
 
   const copySettings = useCallback(() => {
     setClipboard(params);
@@ -702,6 +701,13 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         {backend && <span className="ml-auto">{t(`photoEditor.status.backend.${backend}`)}</span>}
       </footer>
 
+      <CloseDialog
+        open={closeAsked}
+        saving={saving}
+        onSave={() => void saveAndClose()}
+        onDiscard={onClose}
+        onKeep={() => setCloseAsked(false)}
+      />
       <BatchCopyDialog
         open={copyOpen}
         onClose={() => setCopyOpen(false)}

@@ -13132,8 +13132,9 @@
     "close": {
       "title": "Bearbeitung speichern?",
       "message": "Dieses Foto hat noch nicht gespeicherte Änderungen.",
-      "save": "Speichern",
-      "discard": "Verwerfen"
+      "save": "Speichern und schließen",
+      "discard": "Verwerfen",
+      "keep": "Weiter bearbeiten"
     },
     "crop": {
       "aspect": "Seitenverhältnis",

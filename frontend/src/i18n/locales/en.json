@@ -13167,8 +13167,9 @@
     "close": {
       "title": "Save the edit?",
       "message": "This photo has changes that are not saved yet.",
-      "save": "Save",
-      "discard": "Discard"
+      "save": "Save and close",
+      "discard": "Discard",
+      "keep": "Keep editing"
     },
     "crop": {
       "aspect": "Aspect ratio",
