@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
+import type { RenderOptions } from '@testing-library/react';
 import { vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -108,8 +109,8 @@ export function resetEditorMocks() {
 
 export const editorReady = () => waitFor(() => expect(screen.getByLabelText('Edited preview').getAttribute('data-backend')).toBeTruthy());
 
-export async function openEditor(props: Partial<React.ComponentProps<typeof PhotoEditor>> = {}) {
-  const view = render(<PhotoEditor eventId={1} photos={photos} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} {...props} />);
+export async function openEditor(props: Partial<React.ComponentProps<typeof PhotoEditor>> = {}, options?: RenderOptions) {
+  const view = render(<PhotoEditor eventId={1} photos={photos} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} {...props} />, options);
   await editorReady();
   return view;
 }

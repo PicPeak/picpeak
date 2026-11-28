@@ -3,6 +3,7 @@
  * shape, the compare modes, zoom and pan, and what it says while a photo
  * loads or cannot be shown.
  */
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -31,6 +32,11 @@ describe('the preview in the stage', () => {
       expect(Math.max(image.width / 968, image.height / 668)).toBeCloseTo(1, 6);
     });
   }
+
+  it('draws under StrictMode too, where every effect is set up twice (the dev server)', async () => {
+    await openEditor({}, { wrapper: StrictMode });
+    expect(lastFrame()).toMatchObject({ width: 968, height: 668 });
+  });
 
   it('does not enlarge a small photo beyond its own pixels', async () => {
     service.get.mockImplementation(async (_e: number, id: number) => ({ ...state(id), width: 600, height: 400 }));
@@ -126,10 +132,23 @@ describe('zoom and pan', () => {
     expect(lastFrame().panes[0].image.width).toBeGreaterThan(fit);
     const before = lastFrame().panes[0].image.x;
     // jsdom's PointerEvent carries no coordinates; the handlers read clientX/Y only.
-    const pointer = (type: string, clientX: number) => fireEvent(stage(), new MouseEvent(type, { bubbles: true, clientX, clientY: 300, button: 0 }));
+    const pointer = (type: string, clientX: number, buttons = 1, target: Element = stage()) => fireEvent(target, new MouseEvent(type, { bubbles: true, clientX, clientY: 300, button: 0, buttons }));
     pointer('pointerdown', 400);
     pointer('pointermove', 340);
-    pointer('pointerup', 340);
+    pointer('pointerup', 340, 0);
+    expect(lastFrame().panes[0].image.x).toBeCloseTo(before - 60, 3);
+
+    // Released over the panel beside the stage: the stage never sees that
+    // release, and moving back over the picture must not pan.
+    pointer('pointerdown', 400);
+    pointer('pointerup', 1100, 0, document.body);
+    pointer('pointermove', 340, 0);
+    expect(lastFrame().panes[0].image.x).toBeCloseTo(before - 60, 3);
+    // Released outside the window, where no release is heard at all.
+    pointer('pointerdown', 400);
+    pointer('pointermove', 300, 0);
+    expect(lastFrame().panes[0].image.x).toBeCloseTo(before - 60, 3);
+    pointer('pointermove', 250, 0);
     expect(lastFrame().panes[0].image.x).toBeCloseTo(before - 60, 3);
   });
 

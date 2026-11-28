@@ -121,6 +121,14 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
   }, []);
   const drag = useRef<{ x: number; y: number } | null>(null);
+  // A pan ends wherever the button is released: the window hears a release
+  // over the panel beside the stage, which the stage itself never sees.
+  useEffect(() => {
+    const end = () => { drag.current = null; };
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+    return () => { window.removeEventListener('pointerup', end, true); window.removeEventListener('pointercancel', end, true); };
+  }, []);
   const startPan = (event: React.PointerEvent) => {
     if (event.button !== 0 || view.current.zoom.scale === null) return;
     drag.current = { x: event.clientX, y: event.clientY };
@@ -128,6 +136,11 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
   const pan = (event: React.PointerEvent) => {
     const { layout: now, zoom: at } = view.current;
     if (!drag.current || !now) return;
+    // Released where nothing was heard (outside the window): no button is held any more.
+    if (!(event.buttons & 1)) {
+      drag.current = null;
+      return;
+    }
     onZoom(panBy(now, at, event.clientX - drag.current.x, event.clientY - drag.current.y));
     drag.current = { x: event.clientX, y: event.clientY };
   };
@@ -199,8 +212,6 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
           startPan(event);
         }}
         onPointerMove={pan}
-        onPointerUp={() => { drag.current = null; }}
-        onPointerCancel={() => { drag.current = null; }}
         onDoubleClick={(event) => zoomToggle(pointIn(event))}
       >
         <div
