@@ -145,7 +145,6 @@ async function dropRender(photo, key) {
 
 module.exports = {
   EDIT_COLUMNS,
-  SOURCE_TAG_LENGTH,
   maxPixels,
   jpegQuality,
   concurrency,

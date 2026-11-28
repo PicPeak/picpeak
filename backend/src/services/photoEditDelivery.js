@@ -130,11 +130,9 @@ function editVersionStale(photo, asked) {
 const editCacheControl = (photo, asked, seconds) => (editVersionStale(photo, asked) ? 'no-store' : `private, max-age=${seconds}`);
 
 module.exports = {
-  asJpegName,
   deliveredPhoto,
   deliveredForArchive,
   namedAsDelivered,
-  WATERMARK_EDIT_TAG,
   watermarkCopyCurrent,
   deliveredDimensions,
   editQuery,

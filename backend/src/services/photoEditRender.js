@@ -12,13 +12,16 @@ const { db } = require('../database/db');
 const { getStorage } = require('./storage');
 const editState = require('./photoEditState');
 const { DELIVERY_KEY } = require('./photoResolver');
-const { EDIT_COLUMNS, maxPixels, jpegQuality, concurrency, APPLIED_COLUMNS, appliedView, withEditColumns, sourceTag, paramsOf, isRenderKeyOf, dropRender } = require('./photoEditRows');
+const {
+  EDIT_COLUMNS, APPLIED_COLUMNS, maxPixels, jpegQuality, concurrency, appliedView, withEditColumns, sourceTag, paramsOf, isRenderKeyOf, dropRender,
+} = require('./photoEditRows');
 
-// The unedited preview a face scan of an edited photo reads; the editor asks for its own sizes (photoEditMath LIMITS.baseSizes).
+// The unedited preview a face scan of an edited photo reads; the editor asks
+// for its own sizes (photoEditMath LIMITS.baseSizes).
 const BASE_LONG_EDGE = 1920;
 
 // Times a render is tried for one request while the row changes under it
-// (a save, a replaced source), and an apply for one row in a pass.
+// (a save, a replaced source).
 const RENDER_ATTEMPTS = 3;
 
 // A sensor with more than this many times the pixel limit is developed at half size.
@@ -312,23 +315,12 @@ async function markRenderLost(photo, key) {
   if (!cleared) return;
   await db('photos').where({ id: photo.id, edit_rev: rev }).where(named('edit_render_path'))
     .update({ edit_render_path: null }).catch(() => {});
-  require('./photoEdits').requestPass();
+  require('./photoEditPass').requestPass();
 }
 
 module.exports = {
-  BASE_LONG_EDGE,
-  RENDER_ATTEMPTS,
-  HALF_SIZE_OVER,
-  BASE_JPEG_QUALITY,
   withOriginal,
-  toRgb,
-  renderInWorker,
   renderEditedJpeg,
-  srgb,
   originalPreviewJpeg,
-  renderFlights,
-  renderLimit,
-  renderAndRecord,
   ensureEditedSource,
-  markRenderLost,
 };
