@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   service: {
     get: vi.fn(), baseImage: vi.fn(), developPreview: vi.fn(), save: vi.fn(), copyTo: vi.fn(), retry: vi.fn(),
     listPresets: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), createPreset: vi.fn(), renamePreset: vi.fn(), deletePreset: vi.fn(),
-    developRaw: vi.fn(), countUndeveloped: vi.fn(),
+    developRaw: vi.fn(), countUndeveloped: vi.fn(), drawnComments: vi.fn(),
   },
   // The app's confirm dialog: tests read the question and choose the answer.
   confirm: vi.fn(),
@@ -98,6 +98,7 @@ export function resetEditorMocks() {
   service.developPreview.mockResolvedValue({ width: 600, height: 400, data: new Uint16Array(600 * 400 * 3), exposureBias: 0 });
   service.listPresets.mockResolvedValue([]);
   service.settings.mockResolvedValue({ auto_develop_raw: false });
+  service.drawnComments.mockResolvedValue([]);
   confirm.mockResolvedValue(true);
 }
 

@@ -13242,7 +13242,8 @@
       "compareSplit": "Split view",
       "zoomToggle": "Fit / 100%",
       "zoomIn": "Zoom in / out / fit",
-      "clipping": "Show clipping"
+      "clipping": "Show clipping",
+      "markings": "Show guests’ markings"
     },
     "sliders": {
       "exposure": "Exposure",
@@ -13338,6 +13339,13 @@
       "title": "Histogram",
       "shadows": "Show clipped shadows",
       "highlights": "Show clipped highlights"
+    },
+    "markings": {
+      "toggle": "Markings ({{count}})",
+      "title": "Markings",
+      "guest": "Guest",
+      "hidden": "Hidden",
+      "pending": "Pending"
     }
   }
 }

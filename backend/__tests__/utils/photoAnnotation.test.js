@@ -203,4 +203,19 @@ describe('a drawing after the photo was edited', () => {
     const same = displayAnnotation(stored(arrow([0.1, 0.2], [0.3, 0.4])), turned, photo({ rotate: 90, exposure: 0.5 }));
     expect(same).toEqual({ annotation: arrow([0.1, 0.2], [0.3, 0.4]), clipped: false });
   });
+
+  it('gives a drawing in the original photo\'s own frame, whole, for the editor to place', () => {
+    const { originalAnnotation } = require('../../src/utils/photoAnnotation');
+    // Drawn on the unedited photo: as stored.
+    expect(originalAnnotation(stored(arrow([0.1, 0.2], [0.5, 0.5])), null, photo(null))).toEqual(arrow([0.1, 0.2], [0.5, 0.5]));
+    // Drawn on a picture turned a quarter: back where it lies on the original.
+    const turned = annotationGeometry(params({ rotate: 90 }));
+    expect(originalAnnotation(stored(arrow([0.8, 0.1], [0.5, 0.5])), turned, photo(null)).strokes[0].p).toEqual([[0.1, 0.2], [0.5, 0.5]]);
+    // Drawn on the right half: a point in its middle is at three quarters of the original.
+    const half = annotationGeometry(params({ crop: { x: 0.5, y: 0, w: 0.5, h: 1 } }));
+    expect(originalAnnotation(stored(arrow([0.5, 0.5], [1, 1])), half, photo(null)).strokes[0].p).toEqual([[0.75, 0.5], [1, 1]]);
+    // Whatever is applied now changes nothing: the editor works from the original.
+    expect(originalAnnotation(stored(arrow([0.5, 0.5], [1, 1])), half, photo({ rotate: 180 })).strokes[0].p).toEqual([[0.75, 0.5], [1, 1]]);
+    expect(originalAnnotation('not json', null, photo(null))).toBeNull();
+  });
 });

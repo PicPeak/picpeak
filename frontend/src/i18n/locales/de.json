@@ -13207,7 +13207,8 @@
       "compareSplit": "Geteilte Ansicht",
       "zoomToggle": "Einpassen / 100 %",
       "zoomIn": "Vergrößern / verkleinern / einpassen",
-      "clipping": "Clipping zeigen"
+      "clipping": "Clipping zeigen",
+      "markings": "Markierungen der Gäste zeigen"
     },
     "sliders": {
       "exposure": "Belichtung",
@@ -13303,6 +13304,13 @@
       "title": "Histogramm",
       "shadows": "Abgeschnittene Tiefen zeigen",
       "highlights": "Abgeschnittene Lichter zeigen"
+    },
+    "markings": {
+      "toggle": "Markierungen ({{count}})",
+      "title": "Markierungen",
+      "guest": "Gast",
+      "hidden": "Ausgeblendet",
+      "pending": "Wartet auf Freigabe"
     }
   }
 }

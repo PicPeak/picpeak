@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { pushDialogLayer } from '../../components/common/Modal';
 import type { AdminPhoto } from '../../services/photos.service';
+import { photoEditorService } from '../../services/photoEditor.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
 import { type EditParams, frameSize, mergeParts, toParams } from './editMath';
 import { resolveEditorKey, type EditorCommand } from './editorState';
@@ -22,6 +23,8 @@ import { EditorPanel } from './EditorPanel';
 import { EditorStage, type StageHandle } from './EditorStage';
 import { EditorToolbar } from './EditorToolbar';
 import type { Clipping } from './HistogramPanel';
+import { MarkingsList } from './MarkingsView';
+import { type Marking, toMarkings } from './markings';
 import { notify } from './notify';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { usePhotoEditSession } from './usePhotoEditSession';
@@ -38,6 +41,7 @@ export interface PhotoEditorProps {
 }
 
 const CLIPBOARD_KEY = 'picpeak.photoEditor.clipboard';
+const NO_MARKINGS: Marking[] = [];
 // What Tab stops at inside the editor.
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -93,6 +97,24 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   const [split, setSplit] = useState(0.5);
   const [zoom, setZoom] = useState<Zoom>(FIT);
   const [clipping, setClipping] = useState<Clipping>({ highlights: false, shadows: false });
+  // Guests' drawings on the open photo. Whether they are shown is kept while
+  // the editor is open; which one stands out is the photo's.
+  const [markings, setMarkings] = useState<Marking[]>([]);
+  const [markingsOn, setMarkingsOn] = useState(false);
+  const [hoveredMarking, setHoveredMarking] = useState<number | null>(null);
+  const [chosenMarking, setChosenMarking] = useState<number | null>(null);
+  const photoId = photo?.id;
+  useEffect(() => {
+    setMarkings([]);
+    setHoveredMarking(null);
+    setChosenMarking(null);
+    if (photoId === undefined) return undefined;
+    let live = true;
+    // A photo without readable comments simply has none to show.
+    photoEditorService.drawnComments(eventId, photoId).then((rows) => { if (live) setMarkings(toMarkings(rows)); }).catch(() => {});
+    return () => { live = false; };
+  }, [eventId, photoId]);
+  const showMarkings = markingsOn && markings.length > 0;
   // The aspect chip last picked; shown only while the crop has its shape (activeAspect).
   const [aspectLock, setAspectLock] = useState('free');
   const [straightening, setStraightening] = useState(false);
@@ -236,6 +258,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     zoomOut: () => stageRef.current?.zoomStep(-1),
     zoomFit: () => setZoom(FIT),
     // Both off when either is on, else both on.
+    markings: () => { if (markings.length) setMarkingsOn((on) => !on); },
     clipping: () => setClipping((now) => (now.highlights || now.shadows ? { highlights: false, shadows: false } : { highlights: true, shadows: true })),
     // One thing at a time: the help, then crop mode, then the editor.
     escape: () => {
@@ -292,8 +315,10 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         canRedo={canRedo}
         canPaste={Boolean(clipboard)}
         compare={cropMode ? 'after' : compare}
+        markings={{ count: markings.length, on: showMarkings }}
         shortcutsOpen={shortcutsOpen}
         onCompare={chooseCompare}
+        onMarkings={() => setMarkingsOn((on) => !on)}
         onClose={() => void close()}
         onStep={(step) => void go(step)}
         onUndo={() => edit({ type: 'undo' })}
@@ -319,7 +344,10 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           cropAspect={cropAspect}
           fineGrid={straightening}
           clipping={clipping}
+          markings={showMarkings ? markings : NO_MARKINGS}
+          highlighted={hoveredMarking ?? chosenMarking}
         >
+          {showMarkings && <MarkingsList markings={markings} chosen={chosenMarking} onChoose={setChosenMarking} onHover={setHoveredMarking} />}
           {shortcutsOpen && <ShortcutsHelp />}
         </EditorStage>
         <EditorPanel

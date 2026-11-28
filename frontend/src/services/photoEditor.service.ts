@@ -1,5 +1,6 @@
 import { api } from '../config/api';
 import type { EditParams } from '../features/photo-editor/editMath';
+import type { CommentRow } from '../features/photo-editor/markings';
 
 /** A photo's edit as the editor opens it (issue 2619). */
 export interface PhotoEditState {
@@ -27,6 +28,8 @@ export interface PhotoEditPreset {
 export type EditPart = 'tone' | 'geometry';
 
 const base = (eventId: number) => `/admin/photos/${eventId}/photos`;
+// The comments of one photo read for their drawings.
+const MARKINGS_LIMIT = 200;
 
 export const photoEditorService = {
   async get(eventId: number, photoId: number): Promise<PhotoEditState> {
@@ -93,6 +96,17 @@ export const photoEditorService = {
   /** Try failed renders again now (progress is read from the photo list). */
   async retry(eventId: number, photoIds: number[]): Promise<{ retried: number }> {
     return (await api.post(`${base(eventId)}/edit/retry`, { photo_ids: photoIds })).data;
+  },
+
+  /**
+   * The photo's comments, their drawings in the original photo's frame: every
+   * comment the admin viewer lists, hidden ones too (markings.ts toMarkings).
+   */
+  async drawnComments(eventId: number, photoId: number): Promise<CommentRow[]> {
+    const response = await api.get(`/admin/feedback/events/${eventId}/feedback`, {
+      params: { type: 'comment', status: 'all', photoId, annotations: 'original', limit: MARKINGS_LIMIT },
+    });
+    return response.data.feedback ?? [];
   },
 
   async listPresets(): Promise<PhotoEditPreset[]> {

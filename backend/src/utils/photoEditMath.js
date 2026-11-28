@@ -289,8 +289,12 @@ function inverseMapper(params, width, height, out) {
   };
 }
 
-/** The forward map of a point, fractions of the upright source -> fractions of the edited image (may fall outside 0..1). */
-function mapPointToEdited(params, width, height, point) {
+/**
+ * A point of the upright source (fractions) in the frame after the turn,
+ * the flips and the straighten: frame pixels, before the crop. The editor
+ * places guests' drawings by it (its copy is pinned by the fixtures).
+ */
+function mapPointToFrame(params, width, height, point) {
   const frame = frameSize(params, width, height);
   let x = point.x * width;
   let y = point.y * height;
@@ -305,10 +309,14 @@ function mapPointToEdited(params, width, height, point) {
   const fcy = frame.height / 2;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
-  const sx = fcx + (x - fcx) * cos - (y - fcy) * sin;
-  const sy = fcy + (x - fcx) * sin + (y - fcy) * cos;
+  return { x: fcx + (x - fcx) * cos - (y - fcy) * sin, y: fcy + (x - fcx) * sin + (y - fcy) * cos };
+}
+
+/** The forward map of a point, fractions of the upright source -> fractions of the edited image (may fall outside 0..1). */
+function mapPointToEdited(params, width, height, point) {
+  const at = mapPointToFrame(params, width, height, point);
   const crop = effectiveCrop(params, width, height);
-  return { x: (sx - crop.left) / crop.width, y: (sy - crop.top) / crop.height };
+  return { x: (at.x - crop.left) / crop.width, y: (at.y - crop.top) / crop.height };
 }
 
 /** The inverse of mapPointToEdited: fractions of the edited image -> fractions of the upright source. */
@@ -1006,6 +1014,7 @@ module.exports = {
   effectiveCrop,
   outputSize,
   inverseMapper,
+  mapPointToFrame,
   mapPointToEdited,
   mapPointFromEdited,
   srgbToLinear,

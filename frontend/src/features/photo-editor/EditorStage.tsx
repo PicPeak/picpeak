@@ -11,6 +11,8 @@ import { Button, Notice } from '../../components/common';
 import { CropOverlay } from './CropOverlay';
 import { type CropRect, type EditParams, effectiveCrop, frameSize } from './editMath';
 import type { Frame } from './renderer';
+import { MarkingsOverlay } from './MarkingsView';
+import type { Marking } from './markings';
 import type { PhotoEditSession } from './usePhotoEditSession';
 import { type CompareMode, type Rect, type StageLayout, type Zoom, FIT, layoutStage, panBy, stepZoom, zoomAbout, zoomSteps } from './viewLayout';
 
@@ -35,6 +37,9 @@ interface EditorStageProps {
   fineGrid: boolean;
   /** Clipped highlights and shadows painted on the result. */
   clipping: Frame['clipping'];
+  /** Guests' drawings to lay over every picture (none while they are switched off), and the one to stand out. */
+  markings: Marking[];
+  highlighted: number | null;
   /** Floats over the stage (the shortcuts help). */
   children?: React.ReactNode;
 }
@@ -50,7 +55,7 @@ const SPLIT_STEP_COARSE = 0.1;
 const px = (rect: Rect): React.CSSProperties => ({ left: rect.x, top: rect.y, width: rect.width, height: rect.height });
 
 export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
-  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, children,
+  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, markings, highlighted, children,
 }, ref) => {
   const { t } = useTranslation();
   const { ready, loadState, developing, backend, sourceScale, epoch, canvasHostRef, rendererRef, edit } = session;
@@ -248,6 +253,14 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
               <span className="pointer-events-none absolute m-2 rounded-md bg-shell/80 px-2 py-1 text-xs text-heading" style={{ left: pane.clip.x, top: pane.clip.y }}>
                 {pane.before ? t('photoEditor.compare.before', 'Before') : t('photoEditor.compare.after', 'After')}
               </span>
+            )}
+            {markings.length > 0 && base && (
+              // Cut off with the picture: at the pane's edge and at a split's divider.
+              <div className="pointer-events-none absolute overflow-hidden" style={px(pane.clip)}>
+                <div className="absolute" style={{ left: pane.image.x - pane.clip.x, top: pane.image.y - pane.clip.y, width: pane.image.width, height: pane.image.height }}>
+                  <MarkingsOverlay markings={markings} highlighted={highlighted} params={params} base={base} mode={mode} aspect={pane.image.width / Math.max(1, pane.image.height)} />
+                </div>
+              </div>
             )}
             {cropMode && effective && !pane.before && (
               <div className="absolute" style={px(pane.image)} onDoubleClick={(event) => event.stopPropagation()}>

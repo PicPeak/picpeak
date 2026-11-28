@@ -5,7 +5,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ChevronLeft, ChevronRight, ClipboardPaste, Columns2, Copy, Keyboard, Layers, Redo2, Rows2, Save, SplitSquareHorizontal,
+  ChevronLeft, ChevronRight, ClipboardPaste, Columns2, Copy, Keyboard, Layers, PencilLine, Redo2, Rows2, Save, SplitSquareHorizontal,
   SplitSquareVertical, Square, SquareDashed, Undo2, X,
 } from 'lucide-react';
 import { Badge, Button } from '../../components/common';
@@ -33,8 +33,11 @@ interface EditorToolbarProps {
   canRedo: boolean;
   canPaste: boolean;
   compare: CompareMode;
+  /** Guests' drawings on this photo: how many, and whether they are shown. None: no button. */
+  markings: { count: number; on: boolean };
   shortcutsOpen: boolean;
   onCompare: (mode: CompareMode) => void;
+  onMarkings: () => void;
   onClose: () => void;
   onStep: (step: 1 | -1) => void;
   onUndo: () => void;
@@ -47,8 +50,8 @@ interface EditorToolbarProps {
 }
 
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({
-  name, raw, position, gone, dirty, ready, saving, canUndo, canRedo, canPaste, compare, shortcutsOpen,
-  onCompare, onClose, onStep, onUndo, onRedo, onCopy, onPaste, onCopyTo, onShortcuts, onSave,
+  name, raw, position, gone, dirty, ready, saving, canUndo, canRedo, canPaste, compare, markings, shortcutsOpen,
+  onCompare, onMarkings, onClose, onStep, onUndo, onRedo, onCopy, onPaste, onCopyTo, onShortcuts, onSave,
 }) => {
   const { t } = useTranslation();
   const icon = (label: string, node: React.ReactNode, onClick: () => void, extra: { disabled?: boolean; expanded?: boolean } = {}) => (
@@ -95,6 +98,11 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             </button>
           ))}
         </div>
+        {markings.count > 0 && (
+          <Button variant={markings.on ? 'secondary' : 'ghost'} size="sm" aria-pressed={markings.on} leftIcon={<PencilLine className="h-4 w-4" />} onClick={onMarkings}>
+            {t('photoEditor.markings.toggle', { count: markings.count, defaultValue: 'Markings ({{count}})' })}
+          </Button>
+        )}
         {icon(t('photoEditor.actions.undo', 'Undo'), <Undo2 className="h-4 w-4" />, onUndo, { disabled: !canUndo || !ready })}
         {icon(t('photoEditor.actions.redo', 'Redo'), <Redo2 className="h-4 w-4" />, onRedo, { disabled: !canRedo || !ready })}
         {icon(t('photoEditor.actions.copy', 'Copy settings'), <Copy className="h-4 w-4" />, onCopy, { disabled: !ready })}

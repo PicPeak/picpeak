@@ -95,6 +95,9 @@ router.get('/events/:eventId/feedback',
     try {
       const { eventId } = req.params;
       const { type, status, photoId, page = 1, limit = 50 } = req.query;
+      // The photo editor asks for drawings in the original photo's frame: it
+      // places them on the edit being worked on, not on the applied one.
+      const original = req.query.annotations === 'original';
       
       // The type / status / photo filters, the same on the list and its count.
       const applyFilters = (q) => {
@@ -155,7 +158,7 @@ router.get('/events/:eventId/feedback',
           ...withParsedAnnotation(row, {
             width: photo_width, height: photo_height,
             appliedParams: photoEdits.paramsOf({ edit_params: photo_edit_applied_params }),
-          }),
+          }, { original }),
           thumbnail_url: adminThumbnailUrl(eventId, { id: row.photo_id, processing_error, poster_offset_seconds, focal_x, focal_y, edit_applied_rev }),
           edit_applied_rev: Number(edit_applied_rev) || 0,
         })),

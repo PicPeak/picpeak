@@ -89,4 +89,26 @@ describe('drawn annotations — admin side (issue 1733)', () => {
     const byText = Object.fromEntries(res.body.feedback.map((f) => [f.comment_text, f.annotation]));
     expect(byText).toEqual({ 'Look here': ANNOTATION, Broken: null, Sneaky: null });
   });
+
+  it('gives the photo editor a drawing in the original photo\'s frame, whatever edit is applied (issue 2619)', async () => {
+    await db('photo_feedback').where({ photo_id: photoId }).delete();
+    // Drawn on a picture turned a quarter, which has since been cropped as well.
+    await db('photos').where({ id: photoId }).update({
+      width: 600, height: 400, edit_rev: 2, edit_applied_rev: 2,
+      edit_applied_params: JSON.stringify({ v: 1, rotate: 90, crop: { x: 0, y: 0, w: 0.5, h: 0.5 } }),
+    });
+    await db('photo_feedback').insert({
+      photo_id: photoId, event_id: eventId, feedback_type: 'comment', comment_text: 'Turned', guest_name: 'Ann', guest_identifier: 'guest-a',
+      annotation: JSON.stringify({ v: 1, strokes: [{ t: 'arrow', c: 0, p: [[0.8, 0.1], [0.5, 0.5]] }] }),
+      annotation_geometry: JSON.stringify({ rotate: 90, flipH: false, flipV: false, straighten: 0, crop: null }),
+      is_approved: true, is_hidden: false, created_at: new Date().toISOString(),
+    });
+    const base = `/api/admin/feedback/events/${eventId}/feedback?type=comment&photoId=${photoId}`;
+    const original = await request(app).get(`${base}&annotations=original`);
+    expect(original.body.feedback[0].annotation.strokes[0].p).toEqual([[0.1, 0.2], [0.5, 0.5]]);
+    expect(original.body.feedback[0]).not.toHaveProperty('annotation_clipped');
+    // Without the parameter: placed on the applied edit, as the viewer shows it.
+    const shown = await request(app).get(base);
+    expect(shown.body.feedback[0]).toHaveProperty('annotation_clipped');
+  });
 });

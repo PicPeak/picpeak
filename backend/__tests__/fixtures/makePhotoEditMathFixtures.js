@@ -45,7 +45,7 @@ const cases = Object.entries(sets).map(([name, params]) => ({
   })),
   crop: m.effectiveCrop(params, 600, 400),
   output: m.outputSize(params, 600, 400, { maxPixels: 100000 }),
-  points: points.map((p) => ({ in: p, out: m.mapPointToEdited(params, 600, 400, p) })),
+  points: points.map((p) => ({ in: p, out: m.mapPointToEdited(params, 600, 400, p), frame: m.mapPointToFrame(params, 600, 400, p) })),
   // Output pixel -> source pixel: the map the render and the shader sample with.
   inverse: (() => {
     const size = m.outputSize(params, 600, 400);

@@ -38,7 +38,10 @@ describe('shared fixtures', () => {
     }
     deepClose(math.effectiveCrop(c.params, 600, 400), c.crop);
     deepClose(math.outputSize(c.params, 600, 400, { maxPixels: 100000 }), c.output);
-    for (const p of c.points) deepClose(math.mapPointToEdited(c.params, 600, 400, p.in), p.out);
+    for (const p of c.points) {
+      deepClose(math.mapPointToEdited(c.params, 600, 400, p.in), p.out);
+      deepClose(math.mapPointToFrame(c.params, 600, 400, p.in), p.frame);
+    }
     const map = math.inverseMapper(c.params, 600, 400, math.outputSize(c.params, 600, 400));
     for (const p of c.inverse) deepClose(map(p.in[0], p.in[1]), p.out);
   });

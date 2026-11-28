@@ -104,12 +104,15 @@ function parseStoredAnnotation(text) {
  * ({ width, height, appliedParams }: the original's size and the applied
  * edit), the drawing is moved from the geometry it was made on (the row's
  * annotation_geometry) to the one shown now, and annotation_clipped says
- * whether part of it is outside the current crop (issue 2619).
+ * whether part of it is outside the current crop (issue 2619). With
+ * `original` it is given in the frame of the upright original instead.
  */
-function withParsedAnnotation(row, photo = null) {
+function withParsedAnnotation(row, photo = null, { original = false } = {}) {
   const { annotation_geometry: geometry, ...rest } = row;
   if (rest.feedback_type !== 'comment') return { ...rest, annotation: null };
   if (!photo) return { ...rest, annotation: parseStoredAnnotation(rest.annotation) };
+  // For the photo editor: in the original's frame, nothing left out.
+  if (original) return { ...rest, annotation: originalAnnotation(rest.annotation, geometry, photo) };
   const shown = displayAnnotation(rest.annotation, geometry, photo);
   return { ...rest, annotation: shown.annotation, annotation_clipped: shown.clipped };
 }
@@ -231,9 +234,34 @@ function displayAnnotation(text, geometryText, photo) {
   return { annotation: result, clipped: clipped || !result };
 }
 
+/**
+ * The stored drawing (`text`, made on `geometryText`) in the frame of the
+ * upright original, whole: what the photo editor places on the edit being
+ * worked on (which is not the applied one). Null when nothing valid is stored.
+ */
+function originalAnnotation(text, geometryText, photo) {
+  const annotation = parseStoredAnnotation(text);
+  const from = annotation ? storedGeometry(geometryText) : null;
+  const width = Number(photo.width);
+  const height = Number(photo.height);
+  if (!from || !(width > 0) || !(height > 0)) return annotation;
+  const math = require('./photoEditMath');
+  const drawnOn = { ...math.DEFAULT_PARAMS, ...JSON.parse(from) };
+  const round = (v) => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000;
+  const strokes = annotation.strokes.map((stroke) => ({
+    ...stroke,
+    p: stroke.p.map(([x, y]) => {
+      const point = math.mapPointFromEdited(drawnOn, width, height, { x, y });
+      return [round(point.x), round(point.y)];
+    }),
+  }));
+  return normalizeAnnotation({ v: ANNOTATION_VERSION, strokes });
+}
+
 module.exports = {
   annotationGeometry,
   displayAnnotation,
+  originalAnnotation,
   ANNOTATION_COLOR_COUNT,
   ANNOTATION_MAX_STROKES,
   ANNOTATION_MAX_POINTS,
