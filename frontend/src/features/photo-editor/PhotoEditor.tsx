@@ -13,7 +13,8 @@ import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ToastContainer } from 'react-toastify';
 import { ConfirmDialogProvider } from '../../components/common';
-import { DialogHost, pushDialogLayer, setFullscreenDialogHost } from '../../components/common/Modal';
+import { DialogHost, pushDialogLayer } from '../../components/common/Modal';
+import { escapeIsBrowsers, setFullscreenDialogHost } from '../../utils/fullscreenHost';
 import { useUnsavedChanges } from '../../contexts/UnsavedChangesContext';
 import type { AdminPhoto } from '../../services/photos.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
@@ -313,8 +314,6 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   readyNow.current = ready;
   const trapFocus = useRef(keepFocusInside);
   trapFocus.current = keepFocusInside;
-  const escapeIsBrowsers = useRef(fullscreen.escapeIsBrowsers);
-  escapeIsBrowsers.current = fullscreen.escapeIsBrowsers;
   useEffect(() => {
     const layer = pushDialogLayer();
     const onKey = (event: KeyboardEvent) => {
@@ -326,7 +325,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       });
       if (!command) return;
       // The Escape that leaves fullscreen is the browser's: it closes nothing here.
-      if (command === 'escape' && escapeIsBrowsers.current()) return;
+      if (command === 'escape' && escapeIsBrowsers()) return;
       event.preventDefault();
       // While a photo loads only moving on, closing and the help work.
       if (!readyNow.current && !['previous', 'next', 'escape', 'shortcuts'].includes(command)) return;

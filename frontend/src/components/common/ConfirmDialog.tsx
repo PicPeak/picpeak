@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, AlertTriangle, X } from 'lucide-react';
 import { Button } from './Button';
 import { Card } from './Card';
-import { fullscreenDialogHost, pushDialogLayer } from './Modal';
+import { escapeIsBrowsers, fullscreenDialogHost } from '../../utils/fullscreenHost';
+import { pushDialogLayer } from './Modal';
 
 /**
  * Promise-based confirm dialog (#640 part C, ported from 8digit/picpeak@88bfde1).
@@ -72,6 +73,12 @@ export const useConfirm = (): ((options: ConfirmOptions) => Promise<boolean>) =>
 export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { t } = useTranslation();
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
+  // Asked while something that holds dialogs fills the screen (the photo
+  // editor): the question is put inside it, or nobody would see it. Chosen
+  // with the question and kept until it is answered: moved when fullscreen
+  // ends, the dialog would be built anew and the focus would fall off its
+  // Cancel button, after which Enter confirms.
+  const [fullscreenHost, setFullscreenHost] = useState<HTMLElement | null>(null);
   const resolverRef = useRef<Resolver | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -91,6 +98,7 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
         resolverRef.current(false);
       }
       resolverRef.current = resolve;
+      setFullscreenHost(fullscreenDialogHost());
       setOptions(opts);
       opts.signal?.addEventListener('abort', () => {
         if (resolverRef.current === resolve) settle(false);
@@ -107,6 +115,8 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (!layer.isTop()) return;
       if (e.key === 'Escape') {
+        // The Escape that leaves fullscreen is the browser's: it answers nothing.
+        if (escapeIsBrowsers()) return;
         e.preventDefault();
         settle(false);
       } else if (e.key === 'Enter') {
@@ -137,9 +147,6 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
         ? 'text-warning-text'
         : '';
 
-  // Asked while something that holds dialogs fills the screen (the photo
-  // editor): the question is put inside it, or nobody would see it.
-  const fullscreenHost = options ? fullscreenDialogHost() : null;
   const dialog = options && (
         <div
           className="fixed inset-0 bg-black/50 flex items-center justify-center z-[9999] p-4"
@@ -194,7 +201,7 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
   return (
     <ConfirmContext.Provider value={{ confirm }}>
       {children}
-      {dialog && fullscreenHost ? createPortal(dialog, fullscreenHost) : dialog}
+      {dialog && fullscreenHost?.isConnected ? createPortal(dialog, fullscreenHost) : dialog}
     </ConfirmContext.Provider>
   );
 };

@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { lockBodyScroll } from '../../utils/scrollLock';
 import { isImeComposing } from '../../utils/imeComposition';
+import { escapeIsBrowsers, fullscreenDialogHost } from '../../utils/fullscreenHost';
 
 interface ModalProps {
   open: boolean;
@@ -60,19 +61,6 @@ const openStack: object[] = [];
  * `beneathOpen` slots it under every overlay already open instead: those keep
  * their keys until they close.
  */
-// An element that can hold dialogs and may fill the screen (the photo
-// editor). A dialog opened by code outside it (the leave guard's question)
-// is put inside it while it is the fullscreen element, or nobody would see
-// it: an element in fullscreen shows only what is inside it.
-let fullscreenHost: HTMLElement | null = null;
-export function setFullscreenDialogHost(element: HTMLElement | null): void {
-  fullscreenHost = element;
-}
-/** That element while it fills the screen, else null. */
-export const fullscreenDialogHost = (): HTMLElement | null => (
-  fullscreenHost && document.fullscreenElement === fullscreenHost ? fullscreenHost : null
-);
-
 export function pushDialogLayer({ beneathOpen = false }: { beneathOpen?: boolean } = {}): { isTop: () => boolean; release: () => void } {
   const token = {};
   if (beneathOpen) openStack.unshift(token);
@@ -99,6 +87,13 @@ export const Modal: React.FC<ModalProps> = ({
   const titleId = useId();
   const descriptionId = useId();
   const host = useContext(DialogHost);
+  // Where the dialog is put, chosen when it opens and kept until it closes:
+  // a dialog opened inside something that fills the screen stays there when
+  // fullscreen ends (the element is still on the page). Moved, it would be
+  // built anew, and the focus would fall out of it.
+  const container = useRef<HTMLElement | null>(null);
+  if (!open) container.current = null;
+  else if (!container.current) container.current = host ?? fullscreenDialogHost() ?? document.body;
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -122,8 +117,9 @@ export const Modal: React.FC<ModalProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (!layer.isTop()) return;
       if (e.key === 'Escape') {
-        // An Escape that cancels an IME composition belongs to the field.
-        if (isImeComposing(e)) return;
+        // An Escape that cancels an IME composition belongs to the field,
+        // and the one that leaves fullscreen to the browser.
+        if (isImeComposing(e) || escapeIsBrowsers()) return;
         e.stopPropagation();
         onCloseRef.current();
         return;
@@ -193,6 +189,6 @@ export const Modal: React.FC<ModalProps> = ({
         )}
       </div>
     </div>,
-    host ?? fullscreenDialogHost() ?? document.body,
+    container.current ?? document.body,
   );
 };

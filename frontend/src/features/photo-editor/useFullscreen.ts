@@ -1,25 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-
-// The Escape that leaves fullscreen may reach the page just after the
-// browser left it: for this long (ms) it is not the editor's.
-const ESCAPE_GRACE = 500;
+import { useCallback, useEffect, useState } from 'react';
 
 /**
- * Real fullscreen for one element, through the Fullscreen API.
- * The browser leaves it on Escape by itself; `escapeIsBrowsers()` tells
- * whether an Escape just now belongs to that and must not be acted on.
+ * Real fullscreen for one element, through the Fullscreen API. The browser
+ * leaves it on Escape by itself; whether an Escape belongs to that is asked
+ * of utils/fullscreenHost (escapeIsBrowsers), by the editor and by the
+ * dialogs alike.
  */
 export function useFullscreen(element: HTMLElement | null) {
   const [active, setActive] = useState(false);
-  const left = useRef(-Infinity);
   useEffect(() => {
-    const onChange = () => {
-      const now = Boolean(element) && document.fullscreenElement === element;
-      setActive((before) => {
-        if (before && !now) left.current = performance.now();
-        return now;
-      });
-    };
+    const onChange = () => setActive(Boolean(element) && document.fullscreenElement === element);
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, [element]);
@@ -33,9 +23,5 @@ export function useFullscreen(element: HTMLElement | null) {
     if (document.fullscreenElement === element) void document.exitFullscreen?.().catch(() => {});
     else void element.requestFullscreen?.().catch(() => {});
   }, [element]);
-  const escapeIsBrowsers = useCallback(() => (
-    (Boolean(element) && document.fullscreenElement === element) || performance.now() - left.current < ESCAPE_GRACE
-  ), [element]);
-
-  return { active, supported: typeof document !== 'undefined' && document.fullscreenEnabled !== false, toggle, escapeIsBrowsers };
+  return { active, supported: typeof document !== 'undefined' && document.fullscreenEnabled !== false, toggle };
 }
