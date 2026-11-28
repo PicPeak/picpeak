@@ -3,8 +3,8 @@
  * with photos.edit can apply, behind the photoEditor feature flag. The params
  * are validated as strictly as a saved edit (photoEditMath).
  *
- *   GET    /settings   the editor's studio settings (develop RAW uploads automatically)
- *   PUT    /settings   { auto_develop_raw }
+ *   GET    /settings   the editor's studio settings (photoEditorSettings.js)
+ *   PUT    /settings   any of them: { auto_develop_raw, offer_duplicate, raw_notice, filmstrip, compare, shortcuts }
  *   GET    /        the presets, by name
  *   POST   /        { name, params }
  *   PUT    /:id     { name?, params? }
@@ -44,21 +44,22 @@ const toPayload = (row) => ({
 
 router.get('/settings', async (req, res) => {
   try {
-    res.json({ auto_develop_raw: await require('../services/photoEdits').autoDevelopEnabled() });
+    res.json(await require('../services/photoEditorSettings').readSettings());
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to load the editor settings');
   }
 });
 
-// Developing every RAW upload costs server CPU: a studio setting.
+// The studio's editor settings: the keys, what saving offers, developing
+// every RAW upload (server CPU). Global, so they take settings.edit.
 router.put('/settings', requirePermission('settings.edit'), async (req, res) => {
   try {
-    const value = req.body?.auto_develop_raw;
-    if (typeof value !== 'boolean') return res.status(400).json({ error: 'auto_develop_raw must be true or false' });
-    const { AUTO_DEVELOP_SETTING } = require('../services/photoEdits');
-    await require('../utils/appSettings').upsertAppSetting(AUTO_DEVELOP_SETTING, JSON.stringify(value), 'boolean');
-    await logActivity('photo_editor_settings_updated', { auto_develop_raw: value }, null, actor(req));
-    res.json({ auto_develop_raw: value });
+    const settings = require('../services/photoEditorSettings');
+    const { changes, error, conflict } = settings.validateChange(req.body);
+    if (error) return res.status(400).json({ error, ...(conflict ? { conflict } : {}) });
+    const saved = await settings.writeSettings(changes);
+    await logActivity('photo_editor_settings_updated', { changed: Object.keys(changes) }, null, actor(req));
+    res.json(saved);
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to save the editor settings');
   }
@@ -79,6 +80,8 @@ router.post('/', async (req, res) => {
     if (!name) return res.status(400).json({ error: 'A preset needs a name' });
     const { params, error } = math.validateEditParams(req.body?.params);
     if (error) return res.status(400).json({ error });
+    const filterRefused = await require('../services/photoEditFilters').filterRefusal(params);
+    if (filterRefused) return res.status(400).json({ error: filterRefused });
     const count = Number((await db('photo_edit_presets').count('id as count').first()).count);
     if (count >= MAX_PRESETS) return res.status(409).json({ error: `At most ${MAX_PRESETS} presets` });
     const now = new Date().toISOString();
@@ -107,6 +110,8 @@ router.put('/:id', async (req, res) => {
     if (req.body?.params !== undefined) {
       const { params, error } = math.validateEditParams(req.body.params);
       if (error) return res.status(400).json({ error });
+      const filterRefused = await require('../services/photoEditFilters').filterRefusal(params);
+      if (filterRefused) return res.status(400).json({ error: filterRefused });
       update.params = math.canonicalJson(params);
     }
     await db('photo_edit_presets').where({ id }).update(update);

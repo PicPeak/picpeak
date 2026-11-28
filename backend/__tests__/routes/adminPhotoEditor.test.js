@@ -315,11 +315,11 @@ describe('batch copy and presets', () => {
 
   it('keeps the auto-develop setting off by default; changing it needs settings.edit', async () => {
     const base = '/api/admin/photo-edit-presets/settings';
-    expect((await auth(request(presetApp).get(base))).body).toEqual({ auto_develop_raw: false });
+    expect((await auth(request(presetApp).get(base))).body).toMatchObject({ auto_develop_raw: false });
     expect((await auth(request(presetApp).put(base).send({ auto_develop_raw: true }), outsiderToken)).status).toBe(403);
     expect((await auth(request(presetApp).put(base).send({ auto_develop_raw: 'yes' }))).status).toBe(400);
-    expect((await auth(request(presetApp).put(base).send({ auto_develop_raw: true }))).body).toEqual({ auto_develop_raw: true });
-    expect((await auth(request(presetApp).get(base))).body).toEqual({ auto_develop_raw: true });
+    expect((await auth(request(presetApp).put(base).send({ auto_develop_raw: true }))).body).toMatchObject({ auto_develop_raw: true });
+    expect((await auth(request(presetApp).get(base))).body).toMatchObject({ auto_develop_raw: true });
     await auth(request(presetApp).put(base).send({ auto_develop_raw: false })).expect(200);
   });
 
