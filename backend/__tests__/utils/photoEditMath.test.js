@@ -36,6 +36,28 @@ describe('shared fixtures', () => {
     deepClose(math.effectiveCrop(c.params, 600, 400), c.crop);
     deepClose(math.outputSize(c.params, 600, 400, { maxPixels: 100000 }), c.output);
     for (const p of c.points) deepClose(math.mapPointToEdited(c.params, 600, 400, p.in), p.out);
+    const map = math.inverseMapper(c.params, 600, 400, math.outputSize(c.params, 600, 400));
+    for (const p of c.inverse) deepClose(map(p.in[0], p.in[1]), p.out);
+  });
+
+  it('the schema, the limits and the numbers of the pixel math', () => {
+    expect(fixtures.schema).toEqual({
+      defaults: math.DEFAULT_PARAMS, sliders: math.SLIDERS, straightenMax: math.STRAIGHTEN_MAX, minCrop: math.MIN_CROP,
+      toneKeys: math.TONE_KEYS, geometryKeys: math.GEOMETRY_KEYS, limits: math.LIMITS,
+    });
+    expect(fixtures.constants).toEqual({
+      g0: math.G0, rawBaselineEv: math.RAW_BASELINE_EV, luma: math.LUMA, minLevel: math.MIN_LEVEL, levelScale: math.LEVEL_SCALE,
+      tuning: JSON.parse(JSON.stringify(math.TUNING)),
+    });
+  });
+
+  it('validation, copying parts and the detail planes', () => {
+    for (const { in: input, out } of fixtures.validation) expect(math.validateEditParams(input)).toEqual({ params: out });
+    for (const { source, from, parts, out } of fixtures.mergeParts) expect(math.mergeParts(source, from, parts)).toEqual(out);
+    const { width, height, rgb, level } = fixtures.detail;
+    expect(level).toEqual(Array.from({ length: width * height }, (_, i) => (
+      math.quantLevel(math.LUMA[0] * rgb[i * 3] + math.LUMA[1] * rgb[i * 3 + 1] + math.LUMA[2] * rgb[i * 3 + 2])
+    )));
   });
 
   it('white balance, sigmoid, auto tone, statistics, blur boxes and radii', () => {

@@ -68,6 +68,12 @@ const DEFAULT_PARAMS = Object.freeze({
 
 const KNOWN_KEYS = new Set(Object.keys(DEFAULT_PARAMS));
 
+// What a request may carry: photos one batch, retry or develop call takes,
+// and the length of a preset's name. The editor sends in parts of the first
+// and limits its name field to the second (frontend limits.ts, pinned by the
+// fixtures).
+const LIMITS = Object.freeze({ batch: 1000, presetName: 80 });
+
 const roundTo = (value, decimals) => {
   const factor = 10 ** decimals;
   return Math.round(value * factor) / factor;
@@ -920,6 +926,10 @@ function autoTone(stats, { linear = false } = {}) {
 }
 
 module.exports = {
+  LIMITS,
+  TUNING,
+  LUMA,
+  MIN_LEVEL,
   EDIT_VERSION,
   SLIDERS,
   STRAIGHTEN_MAX,

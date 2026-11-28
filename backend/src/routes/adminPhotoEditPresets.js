@@ -22,7 +22,7 @@ const math = require('../utils/photoEditMath');
 
 const router = express.Router();
 const MAX_PRESETS = 200;
-const NAME_MAX = 80;
+const NAME_MAX = math.LIMITS.presetName;
 
 router.use(adminAuth, requireFeatureFlag('photoEditor'), requirePermission('photos.edit'));
 

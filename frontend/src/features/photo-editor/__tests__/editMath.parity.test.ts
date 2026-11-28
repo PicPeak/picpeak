@@ -7,6 +7,8 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import * as math from '../editMath';
+import { applyEdit, normalizeCrop } from '../editorState';
+import { BATCH_SIZE, PRESET_NAME_MAX } from '../limits';
 
 const fixtures = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/__tests__/fixtures/photoEditMath.fixtures.json'), 'utf8'));
 
@@ -25,6 +27,35 @@ describe('the parameter schema', () => {
     expect(Object.keys(math.DEFAULT_PARAMS).sort()).toEqual(Object.keys(fixtures.schema.defaults).sort());
     expect({ ...math.DEFAULT_PARAMS }).toEqual(fixtures.schema.defaults);
     expect(math.SLIDERS).toEqual(fixtures.schema.sliders);
+  });
+
+  it('has the server\'s other limits: straighten, the smallest crop, what a copy carries, request sizes', () => {
+    expect(math.STRAIGHTEN_MAX).toBe(fixtures.schema.straightenMax);
+    expect(math.MIN_CROP).toBe(fixtures.schema.minCrop);
+    expect(math.TONE_KEYS).toEqual(fixtures.schema.toneKeys);
+    expect([...math.GEOMETRY_KEYS]).toEqual(fixtures.schema.geometryKeys);
+    expect({ batch: BATCH_SIZE, presetName: PRESET_NAME_MAX }).toEqual(fixtures.schema.limits);
+  });
+
+  it('has the server\'s numbers of the pixel math', () => {
+    expect({
+      g0: math.G0, rawBaselineEv: math.RAW_BASELINE_EV, luma: [...math.LUMA], minLevel: math.MIN_LEVEL, levelScale: math.LEVEL_SCALE,
+      tuning: JSON.parse(JSON.stringify(math.TUNING)),
+    }).toEqual(fixtures.constants);
+  });
+
+  it('normalises what it sends as the server stores it', () => {
+    for (const { in: input, out } of fixtures.validation) {
+      for (const key of Object.keys(math.SLIDERS) as math.SliderKey[]) {
+        if (input[key] !== undefined) expect(math.normalizeSlider(key, input[key])).toBe(out[key]);
+      }
+      expect(applyEdit(math.DEFAULT_PARAMS, { type: 'straighten', value: input.straighten }).straighten).toBe(out.straighten);
+      expect(normalizeCrop(input.crop)).toEqual(out.crop);
+    }
+  });
+
+  it('copies parts of an edit as the server does', () => {
+    for (const { source, from, parts, out } of fixtures.mergeParts) expect(math.mergeParts(source, from, parts)).toEqual(out);
   });
 
   it('an edit that only sets noise reduction is an edit', () => {
@@ -47,6 +78,8 @@ describe('editMath matches the server fixtures', () => {
     deepClose(math.effectiveCrop(params, 600, 400), c.crop);
     deepClose(math.outputSize(params, 600, 400, { maxPixels: 100000 }), c.output);
     for (const p of c.points) deepClose(math.mapPointToEdited(params, 600, 400, p.in), p.out);
+    const map = math.inverseMapper(params, 600, 400, math.outputSize(params, 600, 400));
+    for (const p of c.inverse) deepClose(map(p.in[0], p.in[1]), p.out);
     expect(math.isIdentity(params)).toBe(c.name === 'identity');
   });
 
@@ -70,6 +103,25 @@ describe('editMath matches the server fixtures', () => {
     const flat = new Int16Array(40 * 3).fill(-2048);
     math.blurPlane(flat, new Int16Array(flat.length), 40, 3, 1);
     expect(Array.from(flat).every((v) => v === -2048)).toBe(true);
+  });
+
+  it('builds the detail texture from the server\'s planes: log luminance and its two blurs', () => {
+    const { width, height, rgb, level, clarity, sharpen } = fixtures.detail;
+    const texture = math.detailTexture(Float32Array.from(rgb), width, height);
+    // The fixture's light is in doubles, the texture's in floats: a level may round the other way.
+    for (let i = 0; i < width * height; i++) {
+      expect(Math.abs(texture[i * 4] * math.LEVEL_SCALE - level[i])).toBeLessThanOrEqual(1);
+      expect(Math.abs(texture[i * 4 + 1] * math.LEVEL_SCALE - clarity[i])).toBeLessThanOrEqual(1);
+      expect(Math.abs(texture[i * 4 + 2] * math.LEVEL_SCALE - sharpen[i])).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('reads the base as linear light: the sRGB curve for 8 bits, a plain scale for a 16-bit develop', () => {
+    const rgba = Uint8ClampedArray.from([0, 128, 255, 255, 10, 200, 64, 0]);
+    const light = math.linearPixels({ rgba }, 2);
+    [0, 128, 255, 10, 200, 64].forEach((value, i) => expect(light[i]).toBeCloseTo(math.srgbToLinear(value / 255), 6));
+    const develop = math.linearPixels({ rgb16: Uint16Array.from([0, 32768, 65535]) }, 1);
+    expect(Array.from(develop)).toEqual([0, Math.fround(32768 / 65535), 1]);
   });
 
   it('the shader map is the inverse map as a matrix', () => {

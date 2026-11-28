@@ -33,7 +33,7 @@ const photoEdits = require('../services/photoEdits');
 const router = express.Router();
 
 // The most photos one batch copy takes; a gallery larger than this is copied in parts.
-const MAX_BATCH = 1000;
+const MAX_BATCH = math.LIMITS.batch;
 
 const gate = [adminAuth, requireFeatureFlag('photoEditor'), requirePermission('photos.edit'), requireEventOwnership];
 const actor = (req) => ({ type: 'admin', id: req.admin.id, name: req.admin.username });

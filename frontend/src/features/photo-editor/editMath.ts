@@ -624,13 +624,13 @@ const quantLevel = (y: number) => Math.max(-32768, Math.min(32767, Math.round(le
 
 /**
  * The base image as linear light (RGB float), from 8-bit sRGB RGBA or, for a
- * RAW develop, 16-bit linear RGB times the baseline. What the textures and
- * the statistics are made from.
+ * RAW develop, 16-bit linear RGB. What the textures and the statistics are
+ * made from.
  */
-export function linearPixels(source: { rgba?: Uint8ClampedArray | Uint8Array; rgb16?: Uint16Array }, count: number, baseline = 1): Float32Array {
+export function linearPixels(source: { rgba?: Uint8ClampedArray | Uint8Array; rgb16?: Uint16Array }, count: number): Float32Array {
   const out = new Float32Array(count * 3);
   if (source.rgb16) {
-    for (let i = 0; i < count * 3; i++) out[i] = (source.rgb16[i] / 65535) * baseline;
+    for (let i = 0; i < count * 3; i++) out[i] = source.rgb16[i] / 65535;
     return out;
   }
   const table = Float32Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 255));
