@@ -255,7 +255,7 @@ export const WebsiteBuilderPage: React.FC = () => {
 
   return (
     <MediaUrlsContext.Provider value={media.data || {}}>
-      <div className="space-y-4 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+      <div className="space-y-4 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:pb-4">
         <SectionPageHeader
           icon={Globe}
           title={t('website.title', 'Website')}
@@ -286,7 +286,11 @@ export const WebsiteBuilderPage: React.FC = () => {
         <EditorNotices editor={editor} server={server} canEdit={canEdit} canSwitchSite={canSwitchSite} visibility={visibility}
           takeOffline={takeOffline} setProblems={setProblems} />
 
-        <div className={`grid grid-cols-1 gap-6 lg:flex-1 lg:min-h-0 ${panelOpen ? 'lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]' : ''}`}>
+        {/* From lg the editor fills the window and the page never scrolls: the
+            row takes the height left (minmax(0,1fr), not its content's), the
+            panel and the preview scroll inside their frames, and the save bar
+            stays at the bottom edge. Below lg the page scrolls as a whole. */}
+        <div data-testid="website-editor-grid" className={`grid grid-cols-1 gap-6 lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)] ${panelOpen ? 'lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]' : ''}`}>
           {/* The frame stays put; only its content scrolls, inside the border.
               Put away, it is hidden, not unmounted: what is open in it stays. */}
           <aside hidden={!panelOpen} className={`min-w-0 lg:min-h-0 flex-col rounded-xl border border-line bg-panel overflow-hidden ${panelOpen ? 'flex' : 'hidden'}`}>
@@ -301,7 +305,11 @@ export const WebsiteBuilderPage: React.FC = () => {
                 ]}
               />
             </div>
-            <div className="panel-scroll lg:flex-1 lg:min-h-0 lg:overflow-y-auto px-4 pt-4 pb-8 space-y-4">
+            {/* Positioned, so what is absolute in the panel (screen-reader
+                labels, swatch overlays) scrolls with it; placed against the
+                page instead, it lengthened the window and the whole admin
+                scrolled up, leaving empty space below. */}
+            <div className="panel-scroll relative lg:flex-1 lg:min-h-0 lg:overflow-y-auto px-4 pt-4 pb-8 space-y-4">
               {panel === 'blocks' && (
                 <BlocksPanel editor={editor} draft={draft} page={page} block={block} canEdit={canEdit} brandColors={server.brandColors}
                   setBlockId={setBlockId} setAdding={setAdding} />
@@ -314,8 +322,13 @@ export const WebsiteBuilderPage: React.FC = () => {
             </div>
           </aside>
 
-          <section className="min-w-0 flex flex-col gap-3 lg:min-h-0">
-            <div className="flex flex-wrap items-center gap-2">
+          {/* A size container: the toolbar stays one row however narrow the
+              column gets (panel open on a laptop), the device toggle then
+              shows its icons only. Positioned, so the toolbar's screen-reader
+              labels (absolute) stay inside it: placed against the page, one
+              below the window made the whole window scroll. */}
+          <section className="relative min-w-0 flex flex-col gap-3 lg:min-h-0 [container-type:inline-size]">
+            <div data-testid="website-preview-toolbar" className="flex flex-nowrap items-center gap-2">
               <Button size="icon-sm" variant="ghost" aria-expanded={panelOpen} onClick={() => setPanelOpen((open) => !open)}
                 aria-label={(panelOpen ? t('website.panel.hide', 'Hide the editing panel') : t('website.panel.show', 'Show the editing panel')) as string}
                 title={(panelOpen ? t('website.panel.hide', 'Hide the editing panel') : t('website.panel.show', 'Show the editing panel')) as string}>
@@ -334,11 +347,12 @@ export const WebsiteBuilderPage: React.FC = () => {
                   <Redo2 className="w-4 h-4" />
                 </Button>
               </div>
-              <div className="ml-auto inline-flex rounded-lg border border-line p-0.5" role="group" aria-label={t('website.device', 'Preview size') as string}>
+              <div className="ml-auto shrink-0 inline-flex rounded-lg border border-line p-0.5" role="group" aria-label={t('website.device', 'Preview size') as string}>
                 {([['desktop', Monitor, t('website.desktop', 'Computer')], ['phone', Smartphone, t('website.phone', 'Phone')]] as const).map(([id, Icon, label]) => (
-                  <button key={id} type="button" aria-pressed={device === id} onClick={() => setDevice(id)}
-                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-sm ${device === id ? 'tile-selected' : 'text-body hover:bg-hover'}`}>
-                    <Icon className="w-4 h-4" aria-hidden="true" />{label}
+                  <button key={id} type="button" aria-pressed={device === id} onClick={() => setDevice(id)} title={label}
+                    className={`inline-flex items-center gap-1.5 h-8 px-2 [@container(min-width:32rem)]:px-3 rounded-md text-sm ${device === id ? 'tile-selected' : 'text-body hover:bg-hover'}`}>
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                    <span className="sr-only [@container(min-width:32rem)]:not-sr-only">{label}</span>
                   </button>
                 ))}
               </div>

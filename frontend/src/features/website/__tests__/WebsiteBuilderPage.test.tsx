@@ -264,6 +264,43 @@ describe('WebsiteBuilderPage', () => {
     expect(screen.getByRole('tab', { name: /Blocks/ })).toBeInTheDocument();
   });
 
+  // jsdom has no layout: the contract that keeps the page from scrolling is
+  // held by its classes (the window sizes themselves were checked in a browser).
+  it('fills the window from lg: one row bounded by the window, panes that scroll inside, a toolbar that never wraps', async () => {
+    renderPage();
+    await screen.findByText('Blocks on “Home”');
+    expect(screen.getByTestId('website-editor-grid')).toHaveClass('lg:flex-1', 'lg:min-h-0', 'lg:grid-rows-[minmax(0,1fr)]');
+    // The preview's own height is for the stacked layout; beside the panel it takes what is left.
+    expect(screen.getByTestId('website-preview-frame')).toHaveClass('min-h-[480px]', 'lg:min-h-0');
+    const toolbar = screen.getByTestId('website-preview-toolbar');
+    expect(toolbar).toHaveClass('flex-nowrap');
+    expect(toolbar).not.toHaveClass('flex-wrap');
+    expect(toolbar.closest('section')).toHaveClass('[container-type:inline-size]');
+    // Narrow, the device toggle shows its icons; its names stay for screen readers.
+    for (const name of ['Computer', 'Phone']) {
+      const button = within(toolbar).getByRole('button', { name });
+      expect(within(button).getByText(name)).toHaveClass('sr-only', '[@container(min-width:32rem)]:not-sr-only');
+    }
+  });
+
+  it('places nothing absolute against the page, so a long panel cannot lengthen the window', async () => {
+    renderPage();
+    await screen.findByText('Blocks on “Home”');
+    const positioned = /(^|\s)(relative|absolute|fixed|sticky)(\s|$)/;
+    const unanchored = () => Array.from(document.querySelectorAll('.sr-only, .absolute')).filter((el) => {
+      for (let node = el.parentElement; node; node = node.parentElement) if (positioned.test(node.className)) return false;
+      return true;
+    }).map((el) => el.outerHTML.slice(0, 80));
+    for (const tab of [/Blocks/, /Pages/, /Design/]) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }));
+      await waitFor(() => expect(screen.getByRole('tab', { name: tab, selected: true })).toBeInTheDocument());
+      expect(unanchored()).toEqual([]);
+    }
+    fireEvent.click(screen.getByRole('tab', { name: /Blocks/ }));
+    fireEvent.click(await screen.findByText('Hello there'));
+    expect(unanchored()).toEqual([]);
+  });
+
   it('says when the version visitors see was published', async () => {
     renderPage();
     const badge = await screen.findByText('Published');

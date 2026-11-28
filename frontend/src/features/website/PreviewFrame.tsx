@@ -126,7 +126,9 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({ html, device, select
   const height = scale > 0 ? box.height / scale : box.height;
 
   return (
-    <div ref={container} className="relative flex-1 min-h-[480px] overflow-hidden rounded-xl border border-line bg-inset">
+    // Stacked (below lg) it has a height of its own; beside the panel it
+    // takes the height the editor leaves it.
+    <div ref={container} data-testid="website-preview-frame" className="relative flex-1 min-h-[480px] lg:min-h-0 overflow-hidden rounded-xl border border-line bg-inset">
       {html !== null && (
         <div
           className={device === 'phone' ? 'mx-auto' : ''}
