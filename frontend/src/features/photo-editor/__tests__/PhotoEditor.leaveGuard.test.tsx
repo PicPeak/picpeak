@@ -67,6 +67,22 @@ describe('the leave guard', () => {
     expect(editor()).toBeInTheDocument();
   });
 
+  it('gives the edit up when "Discard and leave" is the answer and the editor stays: the page only changed its query', async () => {
+    // Another favourite list of the same tab: the photos tab, and the editor over it, stay mounted.
+    const router = await openInApp();
+    edit();
+    await act(() => router.navigate('/admin/events/1?tab=photos&favorite_list=2'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard and leave' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?tab=photos&favorite_list=2'));
+    expect(editor()).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Not saved')).toBeNull());
+    expect(screen.getByLabelText('photoEditor.sliders.exposure')).toHaveValue('0');
+    // Nothing unsaved is left to ask about.
+    await act(() => router.navigate('/admin/events'));
+    expect(await screen.findByText('the list of galleries')).toBeInTheDocument();
+    expect(question()).toBeNull();
+  });
+
   it('asks nothing without unsaved changes, nor once they are saved', async () => {
     service.save.mockImplementation(async (_e: number, id: number, params: any) => state(id, params));
     const router = await openInApp();

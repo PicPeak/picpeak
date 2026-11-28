@@ -271,4 +271,64 @@ describe('router-level leave guard', () => {
     expect(await screen.findByText('other page')).toBeInTheDocument();
     expect(dialog()).not.toBeInTheDocument();
   });
+
+  // A form that a change of the query string alone takes away registers
+  // with anyLocation (the photo editor). Every other form keeps the rule it
+  // had: its own query string is its own business.
+  describe('a form that asks for every location', () => {
+    const Overlay = ({ anyLocation }: { anyLocation: boolean }) => {
+      const [dirty, setDirty] = useState(true);
+      useUnsavedChanges(dirty, () => { discard(); setDirty(false); }, { anyLocation });
+      const navigate = useNavigate();
+      return (
+        <div>
+          <p>{dirty ? 'overlay dirty' : 'overlay clean'}</p>
+          <button onClick={() => navigate('/admin/form?list=two')}>same page</button>
+          <button onClick={() => navigate('/admin/other')}>navigate</button>
+        </div>
+      );
+    };
+
+    it('is asked about a change of the query string, and its discard runs when leaving is the answer', async () => {
+      const user = userEvent.setup();
+      discard.mockClear();
+      renderApp(<Overlay anyLocation />);
+      await user.click(screen.getByRole('button', { name: 'same page' }));
+      expect(await screen.findByText('Discard unsaved changes?')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Stay' }));
+      expect(where()).toBe('/admin/form');
+      expect(discard).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'same page' }));
+      await user.click(await screen.findByRole('button', { name: 'Discard and leave' }));
+      await waitFor(() => expect(where()).toBe('/admin/form?list=two'));
+      // The form is still here: its edits must not be.
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('overlay clean')).toBeInTheDocument();
+    });
+
+    it('has its discard run when the page itself is left, too', async () => {
+      const user = userEvent.setup();
+      discard.mockClear();
+      renderApp(<Overlay anyLocation />);
+      await user.click(screen.getByRole('button', { name: 'navigate' }));
+      await user.click(await screen.findByRole('button', { name: 'Discard and leave' }));
+      expect(await screen.findByText('other page')).toBeInTheDocument();
+      expect(discard).toHaveBeenCalledTimes(1);
+    });
+
+    it('changes nothing for a form that does not: no question for its own query string, no discard when its page is left', async () => {
+      const user = userEvent.setup();
+      discard.mockClear();
+      renderApp(<Overlay anyLocation={false} />);
+      await user.click(screen.getByRole('button', { name: 'same page' }));
+      await waitFor(() => expect(where()).toBe('/admin/form?list=two'));
+      expect(dialog()).not.toBeInTheDocument();
+      expect(screen.getByText('overlay dirty')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'navigate' }));
+      await user.click(await screen.findByRole('button', { name: 'Discard and leave' }));
+      expect(await screen.findByText('other page')).toBeInTheDocument();
+      // The page went, and its form with it: discard is not run (it may navigate itself).
+      expect(discard).not.toHaveBeenCalled();
+    });
+  });
 });

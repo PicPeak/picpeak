@@ -24,8 +24,10 @@ import { useConfirm } from '../components/common/ConfirmDialog';
  *    it: SettingsPage stays mounted and holds drafts above its tabs. Any
  *    other page that survives a navigation must key its draft by the
  *    record, as EventDetailsPage does. A form that a change of the query
- *    string alone takes away (the photo editor, an overlay over one tab of
- *    its page) registers with `anyLocation`.
+ *    string alone may take away or leave standing (the photo editor, an
+ *    overlay over one tab of its page) registers with `anyLocation`: it is
+ *    asked about every change of location, and its discard runs whenever
+ *    leaving is the answer (it must not navigate).
  *
  * The blocker needs a data router (App.tsx has one). Under a plain
  * <MemoryRouter> or no router at all — unit tests — only the first layer runs.
@@ -71,16 +73,16 @@ const isSettingsTabChange = (from: Loc, to: Loc) =>
 const LeaveBlocker: React.FC<{
   shouldBlock: BlockerFunction;
   ask: (signal?: AbortSignal) => Promise<boolean>;
-  discardAll: () => void;
-}> = ({ shouldBlock, ask, discardAll }) => {
+  discardLeft: (from: Loc, to: Loc) => void;
+}> = ({ shouldBlock, ask, discardLeft }) => {
   const blocker = useBlocker(shouldBlock);
   const location = useLocation();
   // One question per blocked navigation: `ask` may change identity between
   // renders (it follows the language) and must not ask again when it does.
   const askRef = useRef(ask);
   askRef.current = ask;
-  const leaveRef = useRef({ location, discardAll });
-  leaveRef.current = { location, discardAll };
+  const leaveRef = useRef({ location, discardLeft });
+  leaveRef.current = { location, discardLeft };
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
     // A second attempt while the dialog is open replaces the first: the
@@ -94,10 +96,10 @@ const LeaveBlocker: React.FC<{
     void askRef.current(withdrawn.signal).then((ok) => {
       if (superseded) return;
       if (!ok) { blocker.reset(); return; }
-      // SettingsPage outlives its tabs and keeps some of their drafts: left
-      // alone, the edits would be back on Forward.
-      const { location: from, discardAll: discard } = leaveRef.current;
-      if (blocker.location && isSettingsTabChange(from, blocker.location)) discard();
+      // The forms that may still be there afterwards give their edits up
+      // (discardLeft), or "Discard and leave" would keep them.
+      const { location: from, discardLeft: discard } = leaveRef.current;
+      if (blocker.location) discard(from, blocker.location);
       blocker.proceed();
     });
     return () => { superseded = true; withdrawn.abort(); };
@@ -157,6 +159,19 @@ export const UnsavedChangesProvider: React.FC<{ children: React.ReactNode }> = (
     for (const e of entriesRef.current.values()) if (e.isDirty) e.discard?.();
   }, []);
 
+  // After a blocked navigation was answered with "leave": the discards of
+  // the forms that may outlive it. SettingsPage outlives its tabs and keeps
+  // some of their drafts (left alone, the edits would be back on Forward),
+  // so a change of tab discards them all. A form registered for every
+  // location (anyLocation) may stay mounted through a change of the query
+  // string, so its discard runs whatever the change is. The discard of any
+  // other form is not run when its route is left: the form unmounts with
+  // it, and a discard that navigates would fight the navigation under way.
+  const discardLeft = useCallback((from: Loc, to: Loc) => {
+    const all = isSettingsTabChange(from, to);
+    for (const e of entriesRef.current.values()) if (e.isDirty && (all || e.anyLocation)) e.discard?.();
+  }, []);
+
   const confirmLeave = useCallback(async () => {
     let dirty = false;
     for (const e of entriesRef.current.values()) if (e.isDirty) dirty = true;
@@ -204,7 +219,7 @@ export const UnsavedChangesProvider: React.FC<{ children: React.ReactNode }> = (
 
   return (
     <UnsavedChangesContext.Provider value={value}>
-      {hasDataRouter && <LeaveBlocker shouldBlock={shouldBlock} ask={ask} discardAll={discardAll} />}
+      {hasDataRouter && <LeaveBlocker shouldBlock={shouldBlock} ask={ask} discardLeft={discardLeft} />}
       {children}
     </UnsavedChangesContext.Provider>
   );
