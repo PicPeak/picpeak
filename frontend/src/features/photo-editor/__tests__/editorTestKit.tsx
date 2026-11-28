@@ -19,14 +19,15 @@ const mocks = vi.hoisted(() => ({
   // The mocked renderer: tests set the size of the picture it draws and what
   // the browser can do; it records its instances and the frames it was given.
   rendererView: {
-    width: 600, height: 400, base: { width: 600, height: 400 }, backend: 'webgl2', webgl2: true, instances: [] as any[], frames: [] as any[],
+    width: 600, height: 400, base: { width: 600, height: 400 }, backend: 'webgl2', webgl2: true, maxTexture: 8192,
+    instances: [] as any[], frames: [] as any[],
   },
 }));
 
 export const { service, toast, rendererView, confirm } = mocks;
 
 vi.mock('../../../services/photoEditor.service', () => ({ photoEditorService: mocks.service }));
-vi.mock('react-toastify', () => ({ toast: mocks.toast }));
+vi.mock('react-toastify', () => ({ toast: mocks.toast, ToastContainer: ({ containerId }: { containerId: string }) => <div data-testid="toasts" data-container={containerId} /> }));
 vi.mock('react-i18next', async () => ({
   ...(await vi.importActual<typeof import('react-i18next')>('react-i18next')),
   useTranslation: () => ({
@@ -65,7 +66,7 @@ vi.mock('../renderer', () => ({
     draw(frame: unknown) { mocks.rendererView.frames.push(frame); }
     readOutput() { return { width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]) }; }
     toneStats() { return { p005: -8, p10: -6, p50: -3, p99: -0.5, p995: -0.2, clipped: 0 }; }
-    maxTextureSize() { return 8192; }
+    maxTextureSize() { return mocks.rendererView.maxTexture; }
     dispose() {}
   },
 }));
@@ -85,10 +86,11 @@ export const state = (id: number, params: unknown = null) => ({
 /** Call in beforeEach: clears the mocks and answers the editor's first requests. */
 export function resetEditorMocks() {
   vi.clearAllMocks();
-  Object.assign(rendererView, { width: 600, height: 400, base: { width: 600, height: 400 }, backend: 'webgl2', webgl2: true, instances: [], frames: [] });
+  Object.assign(rendererView, { width: 600, height: 400, base: { width: 600, height: 400 }, backend: 'webgl2', webgl2: true, maxTexture: 8192, instances: [], frames: [] });
   stageSize.width = 968;
   stageSize.height = 668;
   (globalThis as any).createImageBitmap = vi.fn().mockResolvedValue({ width: 600, height: 400 });
+  service.baseImage.mockResolvedValue(new Blob());
   (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
   // jsdom lays nothing out: the stage's box reports this size, drawn at once.
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get(this: HTMLElement) { return this.hasAttribute('data-stage-box') ? stageSize.width : 0; } });

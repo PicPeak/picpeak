@@ -36,10 +36,13 @@ export const photoEditorService = {
     return (await api.get<PhotoEditState>(`${base(eventId)}/${photoId}/edit`)).data;
   },
 
-  /** The unedited photo at 1920 px, the editor's canvas. `version` is the state's source_version, for the cache. */
-  async baseImage(eventId: number, photoId: number, version: string, signal?: AbortSignal): Promise<Blob> {
+  /**
+   * The unedited photo, the editor's canvas, at one of the sizes the server
+   * offers (its long edge). `version` is the state's source_version, for the cache.
+   */
+  async baseImage(eventId: number, photoId: number, { version, size, signal }: { version: string; size: number; signal?: AbortSignal }): Promise<Blob> {
     const response = await api.get(`${base(eventId)}/${photoId}/edit/base`, {
-      params: { v: version },
+      params: { v: version, size },
       responseType: 'blob',
       signal,
     });

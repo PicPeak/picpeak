@@ -8,7 +8,7 @@ import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import * as math from '../editMath';
 import { applyEdit, normalizeCrop } from '../editorState';
-import { BATCH_SIZE, PRESET_NAME_MAX } from '../limits';
+import { BASE_SIZES, BATCH_SIZE, PRESET_NAME_MAX } from '../limits';
 
 const fixtures = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/__tests__/fixtures/photoEditMath.fixtures.json'), 'utf8'));
 
@@ -34,7 +34,7 @@ describe('the parameter schema', () => {
     expect(math.MIN_CROP).toBe(fixtures.schema.minCrop);
     expect(math.TONE_KEYS).toEqual(fixtures.schema.toneKeys);
     expect([...math.GEOMETRY_KEYS]).toEqual(fixtures.schema.geometryKeys);
-    expect({ batch: BATCH_SIZE, presetName: PRESET_NAME_MAX }).toEqual(fixtures.schema.limits);
+    expect({ batch: BATCH_SIZE, presetName: PRESET_NAME_MAX, baseSizes: [...BASE_SIZES] }).toEqual(fixtures.schema.limits);
   });
 
   it('has the server\'s numbers of the pixel math', () => {

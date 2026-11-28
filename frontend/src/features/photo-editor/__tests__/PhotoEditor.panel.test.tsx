@@ -133,7 +133,7 @@ describe('the Camera RAW group', () => {
     await openEditor();
     await userEvent.click(screen.getByRole('button', { name: 'Develop all unedited RAW photos…' }));
     expect(confirm).not.toHaveBeenCalled();
-    expect(toast.info).toHaveBeenCalledWith('Every RAW photo of this gallery is developed already.');
+    expect(toast.info).toHaveBeenCalledWith('Every RAW photo of this gallery is developed already.', expect.anything());
   });
 
   it('takes the developed state of the open photo, and keeps an unsaved change', async () => {

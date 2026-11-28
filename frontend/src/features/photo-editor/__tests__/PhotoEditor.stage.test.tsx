@@ -143,6 +143,7 @@ describe('zoom and pan', () => {
   });
 
   it('says so when 100% is the preview\'s, not the photo\'s', async () => {
+    service.get.mockImplementation(async (_e: number, id: number) => ({ ...state(id), raw: false }));
     await openEditor();
     expect(screen.queryByText(/not full resolution/)).toBeNull();
     key({ key: 'z' });

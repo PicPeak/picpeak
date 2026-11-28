@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { X } from 'lucide-react';
@@ -43,6 +43,13 @@ const within = (scope: string) => FOCUSABLE.split(', ').map((sel) => `${scope} $
  * the opener afterwards, and the page behind does not scroll. On a phone it
  * is a sheet from the bottom. For a yes/no question use `useConfirm()`.
  */
+/**
+ * Where dialogs are put in the document: the body, unless something that
+ * can go fullscreen (the photo editor) names itself. An element in
+ * fullscreen shows only what is inside it.
+ */
+export const DialogHost = createContext<HTMLElement | null>(null);
+
 // Open dialogs, newest last. Keys go to the top one only: Escape on a confirm
 // opened over a dialog closes the confirm, not both. Overlays that are not a
 // Modal (the confirm dialog) join with pushDialogLayer.
@@ -78,6 +85,7 @@ export const Modal: React.FC<ModalProps> = ({
   const { t } = useTranslation();
   const titleId = useId();
   const descriptionId = useId();
+  const host = useContext(DialogHost);
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -172,6 +180,6 @@ export const Modal: React.FC<ModalProps> = ({
         )}
       </div>
     </div>,
-    document.body,
+    host ?? document.body,
   );
 };

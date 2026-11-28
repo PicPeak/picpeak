@@ -9,6 +9,7 @@ import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
 import { type EditParams, DEFAULT_PARAMS, isIdentity, toParams } from './editMath';
 import { type EditorAction, editorReducer, initialEditorState } from './editorState';
+import { BASE_SIZES } from './limits';
 import { notify } from './notify';
 import { type BaseSource, EditRenderer } from './renderer';
 
@@ -56,6 +57,8 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   const rendererRef = useRef<EditRenderer | null>(null);
   // What the renderer was built from, kept to build it again.
   const sourceRef = useRef<BaseSource | null>(null);
+  // The photo on the stage as loaded: what a larger base is fetched with.
+  const loaded = useRef<{ photoId: number; version: string; long: number; raw: boolean; size: number; abort: AbortSignal } | null>(null);
 
   /** Builds the renderer for `source` and puts its canvas on the stage. Throws when nothing can draw it. */
   const mount = useCallback((source: BaseSource): EditRenderer => {
@@ -106,15 +109,17 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
           }
         }
         if (!renderer) {
-          const blob = await photoEditorService.baseImage(eventId, photo.id, state.source_version, abort.signal);
+          const blob = await photoEditorService.baseImage(eventId, photo.id, { version: state.source_version, size: BASE_SIZES[0], signal: abort.signal });
           const bitmap = await createImageBitmap(blob);
           if (gone()) return;
           // Throws when this browser has no way to draw it: a load error.
           renderer = mount(bitmap);
         }
+        const long = Math.max(state.width || 0, state.height || 0);
+        loaded.current = { photoId: photo.id, version: state.source_version, long, raw: renderer.linear, size: BASE_SIZES[0], abort: abort.signal };
         setRaw(state.raw);
         setRawFallback(state.raw && !renderer.linear);
-        setSourceScale(state.width && state.height ? Math.max(state.width, state.height) / Math.max(renderer.width, renderer.height) : Infinity);
+        setSourceScale(long ? long / Math.max(renderer.width, renderer.height) : Infinity);
         const start = toParams(state.params);
         dispatch({ type: 'load', params: start });
         setSaved(start);
@@ -132,6 +137,37 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   useEffect(() => () => rendererRef.current?.dispose(), []);
   /** Loads the photo again, after a load error. */
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+
+  /**
+   * The stage shows the preview larger than its base resolves (a large
+   * screen, or zoomed in): the next size is fetched and takes its place.
+   * Once a photo, and only where it helps: the photo has more pixels, the
+   * GPU takes the texture, and it is not a RAW (whose develop preview comes
+   * in the one size, 2048 px).
+   */
+  const wantLargerBase = useCallback(() => {
+    const now = loaded.current;
+    const renderer = rendererRef.current;
+    const next = BASE_SIZES[1];
+    if (!now || !renderer || now.raw || now.size >= next) return;
+    now.size = next;
+    if (now.long <= Math.max(renderer.width, renderer.height) || renderer.maxTextureSize() < next) return;
+    (async () => {
+      const smaller = sourceRef.current;
+      try {
+        const blob = await photoEditorService.baseImage(eventId, now.photoId, { version: now.version, size: next, signal: now.abort });
+        const bitmap = await createImageBitmap(blob);
+        if (now.abort.aborted || loaded.current !== now) return;
+        const larger = mount(bitmap);
+        setSourceScale(now.long / Math.max(larger.width, larger.height));
+      } catch {
+        // No memory for it, or the fetch failed: the smaller one stays (or comes back).
+        if (!now.abort.aborted && loaded.current === now && smaller && sourceRef.current !== smaller) {
+          try { mount(smaller); } catch { setLoadState('error'); }
+        }
+      }
+    })();
+  }, [eventId, mount]);
 
   const ready = loadState === 'ready' && loadedFor === photo?.id;
   const readyRef = useRef(ready);
@@ -233,7 +269,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     // A RAW nobody developed yet: the editor shows the develop, guests the camera's preview.
     undeveloped: ready && raw && isIdentity(saved),
     canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
-    canvasHostRef, rendererRef, edit, save, settle, landed, hasUnsaved, takeServerState, retry, develop,
+    canvasHostRef, rendererRef, edit, save, settle, landed, hasUnsaved, takeServerState, retry, develop, wantLargerBase,
   };
 }
 

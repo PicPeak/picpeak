@@ -941,3 +941,35 @@ describe('developing all RAW photos of a gallery', () => {
     }
   });
 });
+
+describe('the editor\'s base image in two sizes', () => {
+  it('serves 2048 px by default and 4096 px on request, each its own cache entry, and no other size', async () => {
+    const dir = path.join(process.env.STORAGE_PATH, 'events/active/edit-route');
+    fs.writeFileSync(path.join(dir, 'large.jpg'), await sharp({ create: { width: 5000, height: 3000, channels: 3, background: '#6a8caf' } }).jpeg().toBuffer());
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'large.jpg', path: 'edit-route/large.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: 1000, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 5000, height: 3000,
+    }).returning('id'));
+    await setFlag(true);
+    try {
+      const base = (query = '') => binary(auth(request(adminApp).get(editUrl(id, `/base${query}`))));
+      const standard = await base().expect(200);
+      expect(await size(standard.body)).toEqual([2048, 1229]);
+      const large = await base('?size=4096').expect(200);
+      expect(await size(large.body)).toEqual([4096, 2458]);
+      expect((await base('?size=2048').expect(200)).headers.etag).toBe(standard.headers.etag);
+      expect(large.headers.etag).not.toBe(standard.headers.etag);
+      // The browser's copy of one size does not answer for the other.
+      expect((await auth(request(adminApp).get(editUrl(id, '/base?size=4096')).set('If-None-Match', standard.headers.etag))).status).toBe(200);
+      expect((await auth(request(adminApp).get(editUrl(id, '/base?size=4096')).set('If-None-Match', large.headers.etag))).status).toBe(304);
+      for (const bad of ['3000', '8192', '0', 'abc', '4096&size=2048']) {
+        expect((await auth(request(adminApp).get(editUrl(id, `/base?size=${bad}`)))).status).toBe(400);
+      }
+      // The same gates as the rest of the editor.
+      expect((await auth(request(adminApp).get(editUrl(id, '/base?size=4096')), outsiderToken)).status).toBe(403);
+    } finally {
+      await setFlag(false);
+      await db('photos').where({ id }).delete();
+    }
+  });
+});

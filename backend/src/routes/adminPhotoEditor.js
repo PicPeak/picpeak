@@ -34,6 +34,7 @@ const router = express.Router();
 
 // The most photos one batch copy takes; a gallery larger than this is copied in parts.
 const MAX_BATCH = math.LIMITS.batch;
+const BASE_SIZES = math.LIMITS.baseSizes;
 
 const gate = [adminAuth, requireFeatureFlag('photoEditor'), requirePermission('photos.edit'), requireEventOwnership];
 const actor = (req) => ({ type: 'admin', id: req.admin.id, name: req.admin.username });
@@ -71,8 +72,8 @@ async function loadPhoto(req, res) {
  * Cache headers for the editor's base images, revalidated by the original's
  * source tag. True when the browser's copy is current and 304 went out.
  */
-function answeredFromCache(req, res, photo) {
-  const etag = `"${photoEdits.sourceTag(photo)}"`;
+function answeredFromCache(req, res, photo, variant = '') {
+  const etag = `"${photoEdits.sourceTag(photo)}${variant}"`;
   res.set({ ETag: etag, 'Cache-Control': 'private, no-cache', 'X-Content-Type-Options': 'nosniff' });
   if (req.headers['if-none-match'] !== etag) return false;
   res.status(304).end();
@@ -212,8 +213,12 @@ router.get('/:eventId/photos/:photoId/edit/base', ...gate, async (req, res) => {
     const loaded = await loadPhoto(req, res);
     if (!loaded) return;
     if (isVideoRow(loaded.photo)) return res.status(400).json({ error: 'Videos cannot be edited' });
-    if (answeredFromCache(req, res, loaded.photo)) return;
-    const jpeg = await photoEdits.originalPreviewJpeg(loaded.photo, { interactive: true });
+    // One of the fixed sizes, the first unless asked: nothing in between is ever rendered.
+    const [standard] = BASE_SIZES;
+    const longEdge = req.query.size === undefined ? standard : BASE_SIZES.find((size) => String(size) === req.query.size);
+    if (!longEdge) return res.status(400).json({ error: `size must be one of ${BASE_SIZES.join(', ')}` });
+    if (answeredFromCache(req, res, loaded.photo, longEdge === standard ? '' : `-${longEdge}`)) return;
+    const jpeg = await photoEdits.originalPreviewJpeg(loaded.photo, { longEdge, interactive: true });
     res.set({ 'Content-Type': 'image/jpeg', 'Content-Length': jpeg.length });
     res.end(jpeg);
   } catch (error) {

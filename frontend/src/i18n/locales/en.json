@@ -13145,7 +13145,11 @@
       "save": "Save",
       "shortcuts": "Keyboard shortcuts",
       "undo": "Undo",
-      "redo": "Redo"
+      "redo": "Redo",
+      "fullscreen": "Fullscreen",
+      "leaveFullscreen": "Leave fullscreen",
+      "hidePanels": "Hide panels",
+      "showPanels": "Show panels"
     },
     "batch": {
       "title": "Copy settings to photos",
@@ -13243,7 +13247,9 @@
       "zoomToggle": "Fit / 100%",
       "zoomIn": "Zoom in / out / fit",
       "clipping": "Show clipping",
-      "markings": "Show guests’ markings"
+      "markings": "Show guests’ markings",
+      "fullscreen": "Fullscreen",
+      "panels": "Hide / show panels"
     },
     "sliders": {
       "exposure": "Exposure",
@@ -13331,7 +13337,8 @@
       "in": "Zoom in",
       "out": "Zoom out",
       "toggle": "Fit / 100%",
-      "previewOnly": "Preview, not full resolution"
+      "previewOnly": "Preview, not full resolution",
+      "rawPreviewOnly": "RAW preview at 2048 px, not full resolution"
     },
     "loadingRaw": "Developing the RAW preview. This takes a few seconds…",
     "retryLoad": "Try again",

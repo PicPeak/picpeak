@@ -6,7 +6,7 @@
  */
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Minus, Plus } from 'lucide-react';
+import { Loader2, Minus, PanelRightOpen, Plus } from 'lucide-react';
 import { Button, Notice } from '../../components/common';
 import { CropOverlay } from './CropOverlay';
 import { type CropRect, type EditParams, effectiveCrop, frameSize } from './editMath';
@@ -40,6 +40,9 @@ interface EditorStageProps {
   /** Guests' drawings to lay over every picture (none while they are switched off), and the one to stand out. */
   markings: Marking[];
   highlighted: number | null;
+  /** The toolbar and the panel are hidden: the stage offers the way back. */
+  chromeHidden: boolean;
+  onShowChrome: () => void;
   /** Floats over the stage (the shortcuts help). */
   children?: React.ReactNode;
 }
@@ -55,7 +58,7 @@ const SPLIT_STEP_COARSE = 0.1;
 const px = (rect: Rect): React.CSSProperties => ({ left: rect.x, top: rect.y, width: rect.width, height: rect.height });
 
 export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
-  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, markings, highlighted, children,
+  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, markings, highlighted, chromeHidden, onShowChrome, children,
 }, ref) => {
   const { t } = useTranslation();
   const { ready, loadState, developing, backend, sourceScale, epoch, canvasHostRef, rendererRef, edit } = session;
@@ -104,6 +107,11 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
   // Whatever changes the picture, and a renderer that replaced another (epoch).
   useEffect(() => { if (latest.current) draw(); }, [draw, params, mode, shownCompare, split, zoom, size, density, epoch, ready, clipping]);
   useEffect(() => () => { mounted.current = false; }, []);
+
+  // Shown larger than the base resolves: a larger one is asked for (once a photo).
+  const beyondBase = Boolean(layout) && layout!.scale * density > 1 - 1e-3;
+  const { wantLargerBase } = session;
+  useEffect(() => { if (beyondBase) wantLargerBase(); }, [beyondBase, wantLargerBase, epoch]);
 
   // ---- zoom and pan.
   const view = useRef({ layout, zoom, steps });
@@ -311,7 +319,11 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
             <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.zoom.out', 'Zoom out')} title={t('photoEditor.zoom.out', 'Zoom out')} disabled={fitted} onClick={() => zoomTo(stepZoom(steps, layout.scale, -1))}><Minus className="h-3.5 w-3.5" /></Button>
             <button type="button" data-testid="zoom-level" className="min-w-[4.5rem] rounded px-1 py-1 text-center tabular-nums hover:bg-hover" title={t('photoEditor.zoom.toggle', 'Fit / 100%')} onClick={() => zoomToggle()}>{zoomLabel}</button>
             <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.zoom.in', 'Zoom in')} title={t('photoEditor.zoom.in', 'Zoom in')} disabled={steps.length < 2 || layout.scale >= steps[steps.length - 1] * 0.999} onClick={() => zoomTo(stepZoom(steps, layout.scale, 1))}><Plus className="h-3.5 w-3.5" /></Button>
-            {previewOnly && <span className="px-1 text-muted">{t('photoEditor.zoom.previewOnly', 'Preview, not full resolution')}</span>}
+            {previewOnly && (
+              <span className="px-1 text-muted">
+                {renderer?.linear ? t('photoEditor.zoom.rawPreviewOnly', 'RAW preview at 2048 px, not full resolution') : t('photoEditor.zoom.previewOnly', 'Preview, not full resolution')}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -328,6 +340,11 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
               </span>
             </Notice>
           )}
+        </div>
+      )}
+      {chromeHidden && (
+        <div className="absolute right-4 top-4 z-10">
+          <Button size="sm" variant="secondary" leftIcon={<PanelRightOpen className="h-4 w-4" />} onClick={onShowChrome}>{t('photoEditor.actions.showPanels', 'Show panels')}</Button>
         </div>
       )}
       {children}

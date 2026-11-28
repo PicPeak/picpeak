@@ -55,6 +55,7 @@ const EDIT_COLUMNS = ['edit_params', 'edit_rev', 'edit_applied_rev', 'edit_rende
 // a row is no authority for anything else (a crafted import could name an
 // original). DELIVERY_KEY marks a delivered copy of a row (deliveredPhoto).
 const { RENDER_KEY, DELIVERY_KEY, deliveredKey } = require('./photoResolver');
+// The unedited preview a face scan of an edited photo reads; the editor asks for its own sizes (photoEditMath LIMITS.baseSizes).
 const BASE_LONG_EDGE = 1920;
 const BATCH = 100;
 // Photos a default develop saves in one transaction.

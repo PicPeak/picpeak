@@ -5,7 +5,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ChevronLeft, ChevronRight, ClipboardPaste, Columns2, Copy, Keyboard, Layers, PencilLine, Redo2, Rows2, Save, SplitSquareHorizontal,
+  ChevronLeft, ChevronRight, ClipboardPaste, Columns2, Copy, Keyboard, Layers, Maximize, Minimize, PanelRightClose, PencilLine, Redo2, Rows2, Save,
+  SplitSquareHorizontal,
   SplitSquareVertical, Square, SquareDashed, Undo2, X,
 } from 'lucide-react';
 import { Badge, Button } from '../../components/common';
@@ -36,6 +37,10 @@ interface EditorToolbarProps {
   /** Guests' drawings on this photo: how many, and whether they are shown. None: no button. */
   markings: { count: number; on: boolean };
   shortcutsOpen: boolean;
+  /** Whether the editor fills the screen; null where the browser has no fullscreen. */
+  fullscreen: boolean | null;
+  onFullscreen: () => void;
+  onHidePanels: () => void;
   onCompare: (mode: CompareMode) => void;
   onMarkings: () => void;
   onClose: () => void;
@@ -50,8 +55,8 @@ interface EditorToolbarProps {
 }
 
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({
-  name, raw, position, gone, dirty, ready, saving, canUndo, canRedo, canPaste, compare, markings, shortcutsOpen,
-  onCompare, onMarkings, onClose, onStep, onUndo, onRedo, onCopy, onPaste, onCopyTo, onShortcuts, onSave,
+  name, raw, position, gone, dirty, ready, saving, canUndo, canRedo, canPaste, compare, markings, shortcutsOpen, fullscreen,
+  onFullscreen, onHidePanels, onCompare, onMarkings, onClose, onStep, onUndo, onRedo, onCopy, onPaste, onCopyTo, onShortcuts, onSave,
 }) => {
   const { t } = useTranslation();
   const icon = (label: string, node: React.ReactNode, onClick: () => void, extra: { disabled?: boolean; expanded?: boolean } = {}) => (
@@ -110,6 +115,12 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         <Button variant="ghost" size="sm" leftIcon={<Layers className="h-4 w-4" />} disabled={!ready} onClick={onCopyTo}>
           {t('photoEditor.actions.copyTo', 'Copy to photos…')}
         </Button>
+        {icon(t('photoEditor.actions.hidePanels', 'Hide panels'), <PanelRightClose className="h-4 w-4" />, onHidePanels)}
+        {fullscreen !== null && icon(
+          fullscreen ? t('photoEditor.actions.leaveFullscreen', 'Leave fullscreen') : t('photoEditor.actions.fullscreen', 'Fullscreen'),
+          fullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />,
+          onFullscreen,
+        )}
         {icon(t('photoEditor.actions.shortcuts', 'Keyboard shortcuts'), <Keyboard className="h-4 w-4" />, onShortcuts, { expanded: shortcutsOpen })}
         <Button variant="primary" size="sm" isLoading={saving} disabled={!dirty || !ready} leftIcon={<Save className="h-4 w-4" />} onClick={onSave}>
           {t('photoEditor.actions.save', 'Save')}

@@ -135,7 +135,7 @@ describe('deleting a preset', () => {
     service.deletePreset.mockRejectedValue({ response: { data: { error: 'Preset is in use' } } });
     await open();
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Warm' }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Preset is in use'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Preset is in use', expect.anything()));
     expect(screen.getByRole('button', { name: 'Delete Warm' })).toBeInTheDocument();
   });
 

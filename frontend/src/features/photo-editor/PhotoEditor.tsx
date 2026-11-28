@@ -10,7 +10,9 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { pushDialogLayer } from '../../components/common/Modal';
+import { ToastContainer } from 'react-toastify';
+import { ConfirmDialogProvider } from '../../components/common';
+import { DialogHost, pushDialogLayer } from '../../components/common/Modal';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
@@ -25,8 +27,9 @@ import { EditorToolbar } from './EditorToolbar';
 import type { Clipping } from './HistogramPanel';
 import { MarkingsList } from './MarkingsView';
 import { type Marking, toMarkings } from './markings';
-import { notify } from './notify';
+import { EDITOR_TOASTS, notify } from './notify';
 import { ShortcutsHelp } from './ShortcutsHelp';
+import { useFullscreen } from './useFullscreen';
 import { usePhotoEditSession } from './usePhotoEditSession';
 import { type CompareMode, type Zoom, FIT } from './viewLayout';
 
@@ -180,12 +183,21 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
 
   // The editor is a window of its own: the focus starts in it, stays in it
   // (Tab goes round), and returns to where it was when it closes.
-  const rootRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  // As state too: fullscreen and what the editor opens are given the element.
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const attachRoot = useCallback((element: HTMLDivElement | null) => {
+    rootRef.current = element;
+    setRoot(element);
+  }, []);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     rootRef.current?.focus();
     return () => opener?.focus?.();
   }, []);
+  const fullscreen = useFullscreen(root);
+  // The picture alone: toolbar, panel and footer away, the shortcuts stay.
+  const [chromeHidden, setChromeHidden] = useState(false);
   const keepFocusInside = (event: KeyboardEvent) => {
     const root = rootRef.current;
     if (!root) return;
@@ -259,6 +271,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     zoomFit: () => setZoom(FIT),
     // Both off when either is on, else both on.
     markings: () => { if (markings.length) setMarkingsOn((on) => !on); },
+    fullscreen: fullscreen.toggle,
+    panels: () => setChromeHidden((hidden) => !hidden),
     clipping: () => setClipping((now) => (now.highlights || now.shadows ? { highlights: false, shadows: false } : { highlights: true, shadows: true })),
     // One thing at a time: the help, then crop mode, then the editor.
     escape: () => {
@@ -272,6 +286,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   readyNow.current = ready;
   const trapFocus = useRef(keepFocusInside);
   trapFocus.current = keepFocusInside;
+  const escapeIsBrowsers = useRef(fullscreen.escapeIsBrowsers);
+  escapeIsBrowsers.current = fullscreen.escapeIsBrowsers;
   useEffect(() => {
     const layer = pushDialogLayer();
     const onKey = (event: KeyboardEvent) => {
@@ -282,6 +298,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         ...focusKind(event.target),
       });
       if (!command) return;
+      // The Escape that leaves fullscreen is the browser's: it closes nothing here.
+      if (command === 'escape' && escapeIsBrowsers.current()) return;
       event.preventDefault();
       // While a photo loads only moving on, closing and the help work.
       if (!readyNow.current && !['previous', 'next', 'escape', 'shortcuts'].includes(command)) return;
@@ -302,7 +320,11 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   })();
 
   return (
-    <div ref={rootRef} tabIndex={-1} className="ui-dark fixed inset-0 z-50 flex flex-col bg-canvas text-body focus:outline-none" role="dialog" aria-modal="true" aria-label={t('photoEditor.title', 'Edit photo')}>
+    <div ref={attachRoot} tabIndex={-1} className="ui-dark fixed inset-0 z-50 flex flex-col bg-canvas text-body focus:outline-none" role="dialog" aria-modal="true" aria-label={t('photoEditor.title', 'Edit photo')}>
+      {/* What the editor opens (dialogs, questions, messages) is put inside it: in fullscreen nothing else shows. */}
+      <DialogHost.Provider value={root}>
+      <ConfirmDialogProvider>
+      {!chromeHidden && (
       <EditorToolbar
         name={photo.original_filename || photo.filename}
         raw={raw}
@@ -328,7 +350,11 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         onCopyTo={() => setCopyOpen(true)}
         onShortcuts={() => setShortcutsOpen((open) => !open)}
         onSave={() => void save()}
+        fullscreen={fullscreen.supported ? fullscreen.active : null}
+        onFullscreen={fullscreen.toggle}
+        onHidePanels={() => setChromeHidden(true)}
       />
+      )}
 
       <div className="flex flex-1 min-h-0 flex-col lg:flex-row">
         <EditorStage
@@ -346,10 +372,13 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           clipping={clipping}
           markings={showMarkings ? markings : NO_MARKINGS}
           highlighted={hoveredMarking ?? chosenMarking}
+          chromeHidden={chromeHidden}
+          onShowChrome={() => setChromeHidden(false)}
         >
           {showMarkings && <MarkingsList markings={markings} chosen={chosenMarking} onChoose={setChosenMarking} onHover={setHoveredMarking} />}
           {shortcutsOpen && <ShortcutsHelp />}
         </EditorStage>
+        {!chromeHidden && (
         <EditorPanel
           eventId={eventId}
           session={session}
@@ -366,9 +395,10 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           clipping={clipping}
           onClipping={setClipping}
         />
+        )}
       </div>
 
-      <EditorFooter eventId={eventId} photos={photos} backend={backend} onChanged={onChanged} />
+      {!chromeHidden && <EditorFooter eventId={eventId} photos={photos} backend={backend} onChanged={onChanged} />}
 
       <CloseDialog
         open={closeAsked}
@@ -386,6 +416,9 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         params={params}
         onQueued={onChanged}
       />
+      <ToastContainer containerId={EDITOR_TOASTS} position="bottom-right" autoClose={5000} newestOnTop closeOnClick pauseOnHover theme="dark" />
+      </ConfirmDialogProvider>
+      </DialogHost.Provider>
     </div>
   );
 };

@@ -7,3 +7,8 @@
 export const BATCH_SIZE = 1000;
 /** Longest preset name (adminPhotoEditPresets.js NAME_MAX). */
 export const PRESET_NAME_MAX = 80;
+/**
+ * The long edges the editor's base image comes in: the first to start with,
+ * the next once the preview is shown larger than that resolves.
+ */
+export const BASE_SIZES = [2048, 4096] as const;

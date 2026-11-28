@@ -70,9 +70,10 @@ const KNOWN_KEYS = new Set(Object.keys(DEFAULT_PARAMS));
 
 // What a request may carry: photos one batch, retry or develop call takes,
 // and the length of a preset's name. The editor sends in parts of the first
-// and limits its name field to the second (frontend limits.ts, pinned by the
-// fixtures).
-const LIMITS = Object.freeze({ batch: 1000, presetName: 80 });
+// and limits its name field to the second. And the long edges the editor's
+// base image comes in: the first by default, the next when the preview is
+// shown larger than that resolves (frontend limits.ts, pinned by the fixtures).
+const LIMITS = Object.freeze({ batch: 1000, presetName: 80, baseSizes: Object.freeze([2048, 4096]) });
 
 const roundTo = (value, decimals) => {
   const factor = 10 ** decimals;

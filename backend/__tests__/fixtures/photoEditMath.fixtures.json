@@ -119,7 +119,11 @@
   ],
   "limits": {
    "batch": 1000,
-   "presetName": 80
+   "presetName": 80,
+   "baseSizes": [
+    2048,
+    4096
+   ]
   }
  },
  "constants": {
