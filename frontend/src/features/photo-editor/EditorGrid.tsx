@@ -149,13 +149,13 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
         <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
         <label className="flex items-center gap-1">
           <span className="sr-only">{t('photoEditor.grid.preset', 'Preset')}</span>
-          <select className="input py-1 text-sm" value={presetId} onChange={(e) => setPresetId(e.target.value)} aria-label={t('photoEditor.grid.preset', 'Preset')}>
+          <select className="input w-auto py-1 text-sm" value={presetId} onChange={(e) => setPresetId(e.target.value)} aria-label={t('photoEditor.grid.preset', 'Preset')}>
             <option value="">{t('photoEditor.grid.choosePreset', 'Preset…')}</option>
             {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
           </select>
         </label>
         <Button size="sm" variant="secondary" disabled={none || !presetId} onClick={applyPreset}>{t('photoEditor.grid.applyPreset', 'Apply preset')}</Button>
-        <select className="input py-1 text-sm" value={filterId} onChange={(e) => {
+        <select className="input w-auto py-1 text-sm" value={filterId} onChange={(e) => {
           setFilterId(e.target.value);
           const filter = filters.find((f) => f.id === e.target.value);
           if (filter) setAmount(filter.default_amount);
@@ -212,13 +212,13 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') { event.preventDefault(); onOpen(photo.id); }
                 }}
-                className={`relative block aspect-square w-full overflow-hidden rounded-lg border-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent-strong)] ${isChosen ? 'border-accent-strong' : 'border-line'}`}
+                className={`relative block aspect-square w-full overflow-hidden rounded-lg border-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent-strong)] ${isChosen ? 'border-accent-strong ring-2 ring-accent-strong' : 'border-line'}`}
               >
                 <PhotoThumb photo={photo} />
+                <span className="absolute inset-x-0 top-0 truncate bg-shell py-0.5 pl-1.5 pr-6 text-left text-[11px] text-body">{photo.original_filename || photo.filename}</span>
                 {isChosen && (
                   <span className="absolute right-1 top-1 rounded-full bg-accent-strong p-0.5 text-accent-fg"><Check className="h-3.5 w-3.5" /></span>
                 )}
-                <span className="absolute inset-x-0 top-0 truncate bg-shell px-1.5 py-0.5 text-left text-[11px] text-body">{photo.original_filename || photo.filename}</span>
               </button>
             </li>
           );

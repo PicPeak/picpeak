@@ -178,9 +178,16 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         <>
         {icon(t('photoEditor.actions.previous', 'Previous photo'), <ChevronLeft className="h-4 w-4" />, () => onStep(-1))}
         {icon(t('photoEditor.actions.next', 'Next photo'), <ChevronRight className="h-4 w-4" />, () => onStep(1))}
-        <Button variant={filmstrip ? 'secondary' : 'ghost'} size="icon-sm" aria-pressed={filmstrip} aria-label={t('photoEditor.filmstrip.toggle', 'Filmstrip')} title={t('photoEditor.filmstrip.toggle', 'Filmstrip')} onClick={onFilmstrip}>
+        <button
+          type="button"
+          aria-pressed={filmstrip}
+          aria-label={t('photoEditor.filmstrip.toggle', 'Filmstrip')}
+          title={t('photoEditor.filmstrip.toggle', 'Filmstrip')}
+          onClick={onFilmstrip}
+          className={`rounded-md p-1.5 ${filmstrip ? 'bg-accent-soft text-heading' : 'text-body hover:bg-hover'}`}
+        >
           <Film className="h-4 w-4" />
-        </Button>
+        </button>
         <div role="radiogroup" aria-label={t('photoEditor.compare.label', 'Before and after')} className="mx-1 flex items-center rounded-lg border border-line p-0.5">
           {COMPARE_MODES.map((mode) => (
             <button

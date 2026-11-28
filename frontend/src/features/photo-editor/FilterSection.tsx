@@ -76,7 +76,7 @@ export const FilterSection: React.FC<FilterSectionProps> = ({ params, onChoose, 
         type="button"
         role="radio"
         aria-checked={selected}
-        className={`w-full truncate rounded-lg px-2 py-1 text-left text-sm ${selected ? 'tile-selected' : 'text-body hover:bg-hover'}`}
+        className={`rounded-lg px-2 py-1 text-xs ${selected ? 'tile-selected' : 'border border-line text-body hover:bg-hover'}`}
         onPointerEnter={() => onPreview(ref)}
         onPointerLeave={() => onPreview(undefined)}
         onFocus={() => onPreview(ref)}
@@ -90,7 +90,7 @@ export const FilterSection: React.FC<FilterSectionProps> = ({ params, onChoose, 
 
   return (
     <Section title={t('photoEditor.sections.filter', 'Filter')}>
-      <ul className="grid grid-cols-2 gap-1" role="radiogroup" aria-label={t('photoEditor.sections.filter', 'Filter')} onPointerLeave={() => onPreview(undefined)}>
+      <ul className="flex flex-wrap gap-1" role="radiogroup" aria-label={t('photoEditor.sections.filter', 'Filter')} onPointerLeave={() => onPreview(undefined)}>
         {option('none', t('photoEditor.filters.none', 'None'), !chosen, null)}
         {offered.map((filter) => option(filter.id, nameOf(filter), chosen?.id === filter.id, refOf(filter)))}
       </ul>
