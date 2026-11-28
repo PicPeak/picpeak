@@ -235,8 +235,21 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     return false;
   }, [save, photo]);
 
-  /** Drops the unsaved changes: the edit is the saved one again, with nothing to undo. */
-  const discard = useCallback(() => dispatch({ type: 'load', params: shown.current.saved }), []);
+  /**
+   * Drops the unsaved changes: the edit is the saved one again, with nothing
+   * to undo. A save on its way belongs to what is saved: once it has landed
+   * the edit follows what it stored, or the edit from before that save would
+   * stand as unsaved and be saved over it with the next photo.
+   */
+  const discard = useCallback(() => {
+    const photoId = shown.current.photoId;
+    const back = shown.current.saved;
+    dispatch({ type: 'load', params: back });
+    void saveFlight.current?.then(() => {
+      // Unless the photo or the edit moved on meanwhile.
+      if (shown.current.photoId === photoId && sameParams(shown.current.params, back)) dispatch({ type: 'load', params: shown.current.saved });
+    });
+  }, []);
 
   /** Waits for a save on its way; false when it failed. */
   const landed = useCallback(async () => !saveFlight.current || saveFlight.current, []);
