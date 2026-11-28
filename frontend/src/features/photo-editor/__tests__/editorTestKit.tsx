@@ -107,7 +107,13 @@ export function resetEditorMocks() {
   confirm.mockResolvedValue(true);
 }
 
-export const editorReady = () => waitFor(() => expect(screen.getByLabelText('Edited preview').getAttribute('data-backend')).toBeTruthy());
+// Ready once the preview has a backend and its first frame is drawn: the frame
+// follows the backend by one commit, and a test that reads lastFrame() right
+// after opening must not get there first on a busy machine.
+export const editorReady = () => waitFor(() => {
+  expect(screen.getByLabelText('Edited preview').getAttribute('data-backend')).toBeTruthy();
+  expect(rendererView.frames.length).toBeGreaterThan(0);
+});
 
 export async function openEditor(props: Partial<React.ComponentProps<typeof PhotoEditor>> = {}, options?: RenderOptions) {
   const view = render(<PhotoEditor eventId={1} photos={photos} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} {...props} />, options);
