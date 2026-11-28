@@ -23,7 +23,9 @@ import { useConfirm } from '../components/common/ConfirmDialog';
  *    fight the pending navigation.) Between two Settings tabs it does run
  *    it: SettingsPage stays mounted and holds drafts above its tabs. Any
  *    other page that survives a navigation must key its draft by the
- *    record, as EventDetailsPage does.
+ *    record, as EventDetailsPage does. A form that a change of the query
+ *    string alone takes away (the photo editor, an overlay over one tab of
+ *    its page) registers with `anyLocation`.
  *
  * The blocker needs a data router (App.tsx has one). Under a plain
  * <MemoryRouter> or no router at all — unit tests — only the first layer runs.
@@ -32,6 +34,12 @@ import { useConfirm } from '../components/common/ConfirmDialog';
 interface Entry {
   isDirty: boolean;
   discard?: () => void;
+  /**
+   * The form does not survive a change of the query string either (an
+   * overlay over one tab of its page: the photo editor), so that is asked
+   * about as a change of page is.
+   */
+  anyLocation?: boolean;
 }
 
 interface UnsavedChangesContextValue {
@@ -172,8 +180,14 @@ export const UnsavedChangesProvider: React.FC<{ children: React.ReactNode }> = (
   const shouldBlock = useCallback<BlockerFunction>(({ currentLocation, nextLocation }) => {
     if (skipBlockerRef.current) return false;
     let dirty = false;
-    for (const e of entriesRef.current.values()) if (e.isDirty) dirty = true;
+    let anyLocation = false;
+    for (const e of entriesRef.current.values()) {
+      if (!e.isDirty) continue;
+      dirty = true;
+      if (e.anyLocation) anyLocation = true;
+    }
     if (!dirty) return false;
+    if (anyLocation && currentLocation.search !== nextLocation.search) return true;
     // A page syncing its own ?tab= / ?section= keeps its form mounted.
     if (isSettings(currentLocation) && isSettings(nextLocation)) {
       return settingsTab(currentLocation) !== settingsTab(nextLocation);
@@ -202,7 +216,7 @@ let nextId = 0;
  * Register a form's dirty state. Safe to call outside the provider (public
  * pages, tests): it then does nothing.
  */
-export function useUnsavedChanges(isDirty: boolean, discard?: () => void): void {
+export function useUnsavedChanges(isDirty: boolean, discard?: () => void, { anyLocation = false }: { anyLocation?: boolean } = {}): void {
   const ctx = useContext(UnsavedChangesContext);
   const idRef = useRef<string>('');
   if (!idRef.current) idRef.current = `form-${++nextId}`;
@@ -212,9 +226,9 @@ export function useUnsavedChanges(isDirty: boolean, discard?: () => void): void 
   useEffect(() => {
     if (!ctx) return;
     const id = idRef.current;
-    ctx.register(id, { isDirty, discard: () => discardRef.current?.() });
+    ctx.register(id, { isDirty, discard: () => discardRef.current?.(), anyLocation });
     return () => ctx.unregister(id);
-  }, [ctx, isDirty]);
+  }, [ctx, isDirty, anyLocation]);
 }
 
 /**

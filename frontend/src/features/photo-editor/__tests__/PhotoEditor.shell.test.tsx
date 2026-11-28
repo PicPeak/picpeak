@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { openEditor, photos, resetEditorMocks, service, state } from './editorTestKit';
+import { openEditor, photos, resetEditorMocks, service } from './editorTestKit';
 
 beforeEach(resetEditorMocks);
 
@@ -27,25 +27,6 @@ describe('focus', () => {
     view.unmount();
     expect(document.activeElement).toBe(outside);
     outside.remove();
-  });
-});
-
-describe('leaving the page', () => {
-  const leave = () => {
-    const event = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
-
-  it('is asked about only while an edit is unsaved', async () => {
-    service.save.mockImplementation(async (_e: number, id: number, params: any) => state(id, params));
-    await openEditor();
-    expect(leave()).toBe(false);
-    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
-    expect(leave()).toBe(true);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
-    await waitFor(() => expect(screen.queryByText('Not saved')).toBeNull());
-    expect(leave()).toBe(false);
   });
 });
 

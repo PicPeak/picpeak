@@ -235,6 +235,9 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     return false;
   }, [save, photo]);
 
+  /** Drops the unsaved changes: the edit is the saved one again, with nothing to undo. */
+  const discard = useCallback(() => dispatch({ type: 'load', params: shown.current.saved }), []);
+
   /** Waits for a save on its way; false when it failed. */
   const landed = useCallback(async () => !saveFlight.current || saveFlight.current, []);
   /** Whether the edit shown right now differs from what is saved (read at call time, not at render). */
@@ -270,7 +273,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     // A RAW nobody developed yet: the editor shows the develop, guests the camera's preview.
     undeveloped: ready && raw && isIdentity(saved),
     canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
-    canvasHostRef, rendererRef, edit, save, settle, landed, hasUnsaved, takeServerState, retry, develop, wantLargerBase,
+    canvasHostRef, rendererRef, edit, save, settle, discard, landed, hasUnsaved, takeServerState, retry, develop, wantLargerBase,
   };
 }
 

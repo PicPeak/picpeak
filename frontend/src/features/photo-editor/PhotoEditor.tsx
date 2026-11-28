@@ -13,7 +13,8 @@ import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ToastContainer } from 'react-toastify';
 import { ConfirmDialogProvider } from '../../components/common';
-import { DialogHost, pushDialogLayer } from '../../components/common/Modal';
+import { DialogHost, pushDialogLayer, setFullscreenDialogHost } from '../../components/common/Modal';
+import { useUnsavedChanges } from '../../contexts/UnsavedChangesContext';
 import type { AdminPhoto } from '../../services/photos.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
 import { type EditParams, frameSize, mergeParts, toParams } from './editMath';
@@ -177,17 +178,14 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     else setCloseAsked(false);
   }, [settle, leave]);
 
-  // Leaving the page with an unsaved edit is asked about by the browser.
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const ask = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      // Chrome asks only when this is set.
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', ask);
-    return () => window.removeEventListener('beforeunload', ask);
-  }, [dirty]);
+  // An unsaved edit is the admin's to keep: registered with the leave guard
+  // every admin form uses, which asks before a navigation inside the app
+  // takes the editor away (the browser's Back, a link) and arms the
+  // browser's own question for a reload or a closed tab. A change of the
+  // query string counts: the editor lies over one tab of the gallery's page.
+  // The editor's own close asks its own question (CloseDialog) and never
+  // navigates, so one action is asked about once.
+  useUnsavedChanges(dirty, session.discard, { anyLocation: true });
 
   // The editor is a window of its own: the focus starts in it, stays in it
   // (Tab goes round), and returns to where it was when it closes.
@@ -204,6 +202,11 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     return () => opener?.focus?.();
   }, []);
   const fullscreen = useFullscreen(root);
+  // Dialogs opened from outside the editor (the leave guard's) show inside it while it fills the screen.
+  useEffect(() => {
+    setFullscreenDialogHost(root);
+    return () => setFullscreenDialogHost(null);
+  }, [root]);
   // The picture alone: toolbar, panel and footer away, the shortcuts stay.
   const [chromeHidden, setChromeHidden] = useState(false);
   const keepFocusInside = (event: KeyboardEvent) => {

@@ -1,9 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, AlertTriangle, X } from 'lucide-react';
 import { Button } from './Button';
 import { Card } from './Card';
-import { pushDialogLayer } from './Modal';
+import { fullscreenDialogHost, pushDialogLayer } from './Modal';
 
 /**
  * Promise-based confirm dialog (#640 part C, ported from 8digit/picpeak@88bfde1).
@@ -136,10 +137,10 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
         ? 'text-warning-text'
         : '';
 
-  return (
-    <ConfirmContext.Provider value={{ confirm }}>
-      {children}
-      {options && (
+  // Asked while something that holds dialogs fills the screen (the photo
+  // editor): the question is put inside it, or nobody would see it.
+  const fullscreenHost = options ? fullscreenDialogHost() : null;
+  const dialog = options && (
         <div
           className="fixed inset-0 bg-black/50 flex items-center justify-center z-[9999] p-4"
           onClick={() => settle(false)}
@@ -188,7 +189,12 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
             </div>
           </Card>
         </div>
-      )}
+  );
+
+  return (
+    <ConfirmContext.Provider value={{ confirm }}>
+      {children}
+      {dialog && fullscreenHost ? createPortal(dialog, fullscreenHost) : dialog}
     </ConfirmContext.Provider>
   );
 };

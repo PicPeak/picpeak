@@ -60,6 +60,19 @@ const openStack: object[] = [];
  * `beneathOpen` slots it under every overlay already open instead: those keep
  * their keys until they close.
  */
+// An element that can hold dialogs and may fill the screen (the photo
+// editor). A dialog opened by code outside it (the leave guard's question)
+// is put inside it while it is the fullscreen element, or nobody would see
+// it: an element in fullscreen shows only what is inside it.
+let fullscreenHost: HTMLElement | null = null;
+export function setFullscreenDialogHost(element: HTMLElement | null): void {
+  fullscreenHost = element;
+}
+/** That element while it fills the screen, else null. */
+export const fullscreenDialogHost = (): HTMLElement | null => (
+  fullscreenHost && document.fullscreenElement === fullscreenHost ? fullscreenHost : null
+);
+
 export function pushDialogLayer({ beneathOpen = false }: { beneathOpen?: boolean } = {}): { isTop: () => boolean; release: () => void } {
   const token = {};
   if (beneathOpen) openStack.unshift(token);
@@ -180,6 +193,6 @@ export const Modal: React.FC<ModalProps> = ({
         )}
       </div>
     </div>,
-    host ?? document.body,
+    host ?? fullscreenDialogHost() ?? document.body,
   );
 };
