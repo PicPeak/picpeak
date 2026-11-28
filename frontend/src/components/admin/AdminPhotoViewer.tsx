@@ -1,5 +1,5 @@
 import { usePhotoSelection } from '../../hooks/usePhotoSelection';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Download, Trash2, Tag, Calendar, Camera, HardDrive, Eye, MousePointer, MessageSquare, Star, Heart, CheckCircle, XCircle, AlertCircle, UserRound, Euro, ThumbsUp, ThumbsDown, Pencil, Image as ImageIcon, Crosshair, Sparkles, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -32,6 +32,8 @@ import { useFeatureEnabled } from '../../contexts/FeatureFlagsContext';
 import { useEditorFits } from '../../features/photo-editor/viewport';
 
 // The photo editor is its own chunk, fetched when it is opened.
+import type { PhotoEditorHandle } from '../../features/photo-editor/PhotoEditor';
+
 const PhotoEditor = React.lazy(() => import('../../features/photo-editor/PhotoEditor'));
 
 type AdminFeedbackResponse = {
@@ -70,14 +72,32 @@ export const AdminPhotoViewer: React.FC<AdminPhotoViewerProps> = (props) => {
   // viewer's photo gone, a video in its place, the list empty for a moment)
   // and whatever the flag or the permission reads on a refetch.
   const [editorOn, setEditorOn] = useState<number | null>(null);
+  const editor = useRef<PhotoEditorHandle>(null);
+  // While the editor is open it is the window on top, and closing starts
+  // with it: whatever asks the viewer to close (its X, a key, the last
+  // photo deleted) asks the editor instead, which closes at once when
+  // nothing is unsaved and through its own question otherwise. The viewer
+  // stays; it never takes an unsaved edit with it.
+  const closeViewer = () => {
+    if (editorOn !== null) editor.current?.requestClose();
+    else props.onClose();
+  };
   return (
     <>
       {selection.currentPhoto && (
-        <AdminPhotoViewerContent {...props} {...selection} currentPhoto={selection.currentPhoto} onOpenEditor={setEditorOn} />
+        <AdminPhotoViewerContent
+          {...props}
+          {...selection}
+          currentPhoto={selection.currentPhoto}
+          onClose={closeViewer}
+          onOpenEditor={setEditorOn}
+          editorOpen={editorOn !== null}
+        />
       )}
       {editorOn !== null && (
         <React.Suspense fallback={<div className="fixed inset-0 z-50 bg-black/80" aria-busy="true" />}>
           <PhotoEditor
+            ref={editor}
             eventId={eventId}
             photos={photos}
             initialPhotoId={editorOn}
@@ -101,10 +121,12 @@ type ViewerContentProps = AdminPhotoViewerProps & {
   setCurrentIndex: React.Dispatch<React.SetStateAction<number>>;
   /** Opens the photo editor on a photo (the viewer above keeps it). */
   onOpenEditor: (photoId: number) => void;
+  /** The editor is open, over this content. */
+  editorOpen: boolean;
 };
 
 const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
-  photos, eventId, onClose, onPhotoDeleted, categories, trashRetentionDays, currentPhoto, currentIndex, setCurrentIndex, onOpenEditor,
+  photos, eventId, onClose, onPhotoDeleted, categories, trashRetentionDays, currentPhoto, currentIndex, setCurrentIndex, onOpenEditor, editorOpen,
   photoPricing,
 }) => {
   // Photo sales: per-photo price override state. Held
@@ -394,9 +416,13 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   // photo?) or another dialog is open on top, its keys belong to that dialog —
   // Escape must not close the viewer, the arrows must not page behind it, and
   // 1-9 must not mark a photo the dialog does not name.
+  // Built anew under an editor that is already open (the list was empty for
+  // a moment): the layer goes beneath what is open, not on top of the editor,
+  // whose Escape and arrows this content would otherwise take.
   const layerRef = React.useRef<ReturnType<typeof pushDialogLayer> | null>(null);
+  const mountedUnderEditor = React.useRef(editorOpen);
   React.useEffect(() => {
-    const layer = pushDialogLayer();
+    const layer = pushDialogLayer({ beneathOpen: mountedUnderEditor.current });
     layerRef.current = layer;
     return () => { layer.release(); layerRef.current = null; };
   }, []);

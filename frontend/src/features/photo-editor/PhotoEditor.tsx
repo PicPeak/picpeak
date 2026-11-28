@@ -8,7 +8,7 @@
  * stores the parameters; the server renders the full-size photo and its
  * previews in the background, which the footer follows.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ToastContainer } from 'react-toastify';
@@ -35,6 +35,15 @@ import { useMarkings } from './useMarkings';
 import { usePhotoEditSession } from './usePhotoEditSession';
 import { useSecondDisplay } from './useSecondDisplay';
 import { type CompareMode, type Zoom, FIT } from './viewLayout';
+
+/** What the editor's host may ask of it. */
+export interface PhotoEditorHandle {
+  /**
+   * Close as the editor's own Close does: at once when nothing is unsaved,
+   * else through its question (save and close, discard, keep editing).
+   */
+  requestClose: () => void;
+}
 
 interface PhotoEditorProps {
   eventId: number;
@@ -73,7 +82,7 @@ function readClipboard(): EditParams | null {
   }
 }
 
-const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhotoId, onClose, onChanged }) => {
+const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, photos, initialPhotoId, onClose, onChanged }, ref) => {
   const { t } = useTranslation();
   const editable = useMemo(() => photos.filter((p) => !isVideo(p)), [photos]);
   // The photo is followed by id (as usePhotoSelection does): the list is
@@ -173,6 +182,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     if (hasUnsaved()) setCloseAsked(true);
     else leave();
   }, [landed, hasUnsaved, leave]);
+  useImperativeHandle(ref, () => ({ requestClose: () => void close() }), [close]);
   const saveAndClose = useCallback(async () => {
     if (await settle()) leave();
     else setCloseAsked(false);
@@ -441,6 +451,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
       </DialogHost.Provider>
     </div>
   );
-};
+});
+PhotoEditor.displayName = 'PhotoEditor';
 
 export default PhotoEditor;
