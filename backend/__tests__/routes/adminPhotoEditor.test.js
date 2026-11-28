@@ -126,6 +126,12 @@ beforeAll(async () => {
   galleryApp.use('/api/gallery', require('../../src/routes/gallery'));
 }, 120000);
 
+// Whatever a test did, it leaves no row whose edit columns contradict each other.
+afterEach(async () => {
+  const { assertEditState } = require('../../src/services/photoEditState');
+  for (const photo of await db('photos')) assertEditState(photo);
+});
+
 afterAll(async () => {
   await require('../../src/services/downloadZipService').stop?.();
   await require('../../src/services/isolatedSharp').shutdown();

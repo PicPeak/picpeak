@@ -129,6 +129,12 @@ beforeAll(async () => {
   await ensurePreviewImage(await row(), { force: true });
 }, 120000);
 
+// Whatever a test did, it leaves no row whose edit columns contradict each other.
+afterEach(async () => {
+  const { assertEditState } = require('../../src/services/photoEditState');
+  for (const photo of await db('photos')) assertEditState(photo);
+});
+
 afterAll(async () => {
   await require('../../src/services/isolatedSharp').shutdown();
   if (cleanup) await cleanup();

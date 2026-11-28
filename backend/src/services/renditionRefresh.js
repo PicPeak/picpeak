@@ -50,6 +50,7 @@ const { createInterruptibleSleep } = require('../utils/interruptibleSleep');
 const { sameStorageKey, canonicalStorageKey } = require('../utils/storageKey');
 const maintenanceJobs = require('./maintenanceJobState');
 const { isPresentationRenditionKey } = require('./galleryAssetPolicy');
+const { stageOf } = require('./photoEditState');
 
 // 1: thumbnails, previews and heroes carry no source EXIF (issue 2096).
 const RENDITION_VERSION = 1;
@@ -167,8 +168,9 @@ async function dropSuperseded(photo, column, oldKey, newKey, references) {
   if (!oldKey || !newKey || sameStorageKey(oldKey, newKey)) return;
   // Staged renditions (photoEdits.applyPhoto): the old one is live until the
   // new ones are recorded, and goes then.
-  if (photo.edit_stage) {
-    photo.edit_stage.drops.push([column, oldKey, newKey]);
+  const stage = stageOf(photo);
+  if (stage) {
+    stage.drops.push([column, oldKey, newKey]);
     return;
   }
   if (!isPresentationRenditionKey(oldKey, RENDITION_KIND[column])) return;
@@ -184,8 +186,9 @@ async function dropSuperseded(photo, column, oldKey, newKey, references) {
 /**
  * Rebuild the stored renditions of one photo. True when every rendition it
  * had was regenerated (or it had none); false leaves the row for a later pass.
- * A row with edit_stage (photoEdits.applyPhoto) gets its renditions staged:
- * built and collected there, not recorded, and the old ones kept.
+ * A row with a stage in its context (photoEditState; photoEdits.applyPhoto)
+ * gets its renditions staged: built and collected there, not recorded, and
+ * the old ones kept.
  */
 async function refreshPhoto(photo, references = createReferenceIndex()) {
   // A video's thumbnail is an ffmpeg poster frame; it never carried the

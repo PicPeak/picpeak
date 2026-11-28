@@ -47,6 +47,7 @@ const { getStorage } = require('./storage');
 const { livePhotos, wherePhotoProcessed } = require('../utils/photoVisibility');
 const { createInterruptibleSleep } = require('../utils/interruptibleSleep');
 const { intEnv } = require('../utils/intEnv');
+const editState = require('./photoEditState');
 const maintenanceJobs = require('./maintenanceJobState');
 const loadGovernor = require('./loadGovernor');
 
@@ -91,29 +92,29 @@ const APPLIED_COLUMNS = ['edit_applied_params', 'edit_applied_width', 'edit_appl
 
 /** The row as its applied revision: what its renditions show while a newer edit is pending. */
 function appliedView(row) {
-  return {
+  return editState.withContext({
     ...row,
     edit_params: row.edit_applied_params ?? null,
     edit_rev: Number(row.edit_applied_rev) || 0,
     edit_render_path: row.edit_applied_render_path ?? null,
     edit_width: row.edit_applied_width ?? null,
     edit_height: row.edit_applied_height ?? null,
-    edit_view: 'applied',
-  };
+  }, { view: 'applied' });
 }
 
 /**
  * The row renditions (thumbnails, previews, hero, their tiers) are cut for
  *: while a newer save is still being applied, its applied
  * revision, which guests' URLs (e=) and face boxes name; the pending edit
- * shows once the background pass applies it. A row marked edit_view
- * 'current' (the pass building that revision's renditions) stays as it is.
+ * shows once the background pass applies it. A row with a context
+ * (photoEditState: an applied view already, or the pass building the saved
+ * revision's renditions) stays as it is.
  */
 async function renditionView(photo) {
   // Marked applied whenever an edit was ever applied, not only while a newer
   // one is pending: a render rebuilt for this view stays of the applied
   // revision even when a save lands meanwhile (ensureEditedSource retries).
-  if (!photo || photo.edit_view || isVideoRow(photo)) return photo;
+  if (!photo || editState.contextOf(photo) || isVideoRow(photo)) return photo;
   if (!(Number(photo.edit_rev) > Number(photo.edit_applied_rev)) && !(Number(photo.edit_applied_rev) > 0)) return photo;
   const missing = APPLIED_COLUMNS.filter((column) => !(column in photo));
   const row = missing.length ? await db('photos').where({ id: photo.id }).first(missing) : {};
@@ -367,7 +368,7 @@ async function renderAndRecord(photo, params, options) {
   await storage.put(key, buffer);
   // The applied revision's render (an applied view, renditionView) is
   // recorded in its own column; the current one with its size.
-  const applied = photo.edit_view === 'applied';
+  const applied = editState.isAppliedView(photo);
   const [revColumn, pathColumn] = applied ? ['edit_applied_rev', 'edit_applied_render_path'] : ['edit_rev', 'edit_render_path'];
   const before = photo.edit_render_path || null;
   const recorded = await db('photos').where({ id: photo.id, [revColumn]: photo.edit_rev })
@@ -409,11 +410,11 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
   let params = paramsOf(photo);
   if (!params) return null;
   // A revision whose render failed is rendered again by the background pass
-  // only (an admin retry asks it to; it marks the rows it rebuilds with
-  // edit_retry_failed), never on a request: each would queue another full
+  // only (an admin retry asks it to; the row's context says so,
+  // photoEditState), never on a request: each would queue another full
   // render on the shared limit and fail again. A render that is there is
   // served whatever failed before it.
-  const mayRetry = retryFailed || photo.edit_retry_failed === true || photo.edit_view === 'applied';
+  const mayRetry = retryFailed || editState.retriesFailed(photo);
   const failedBefore = async () => {
     if (mayRetry) return false;
     const failed = 'edit_failed_rev' in photo ? photo.edit_failed_rev
@@ -442,7 +443,7 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
     if (await failedBefore()) {
       throw Object.assign(new Error(`The edit of photo ${photo.id} could not be rendered; it is tried again later`), { status: 503, code: 'EDIT_FAILED' });
     }
-    const flightKey = `${photo.edit_view === 'applied' ? 'applied' : 'current'}:${photo.id}:${photo.edit_rev}`;
+    const flightKey = `${editState.isAppliedView(photo) ? 'applied' : 'current'}:${photo.id}:${photo.edit_rev}`;
     let flight = renderFlights.get(flightKey);
     if (!flight) {
       const snapshot = photo;
@@ -458,7 +459,7 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
     // Deleted meanwhile: gone, never "no edit" (which would serve the
     // original, uncropped, from a share file that may still be there).
     if (!fresh) throw Object.assign(new Error(`Photo ${photo.id} was deleted while its edit was rendered`), { status: 404, code: 'PHOTO_GONE' });
-    photo = photo.edit_view === 'applied' ? appliedView({ ...photo, ...fresh }) : { ...photo, ...fresh };
+    photo = editState.isAppliedView(photo) ? appliedView({ ...photo, ...fresh }) : { ...photo, ...fresh };
     params = paramsOf(photo);
     if (!params) return null;
   }
@@ -668,6 +669,7 @@ async function saveEdits(changes, { onlyUnedited = false } = {}) {
       if (!(await target.update(update))) continue;
       const row = await trx('photos').where({ id: photo.id }).first('edit_rev');
       revisions[photo.id] = Number(row.edit_rev);
+      editState.checkWritten({ ...photo, ...update, edit_rev: row.edit_rev }, 'a save');
     }
   });
   // The prebuilt download-all ZIP holds the saved edits' renders: it goes now,
@@ -901,7 +903,7 @@ async function applyPhoto(photo, references) {
     const renditionRefresh = require('./renditionRefresh');
     for (let attempt = 0; attempt < APPLY_ATTEMPTS; attempt++) {
       // The renditions of the revision being applied, cut from its own render
-      // (edit_view 'current', not the applied view guests' requests get) and
+      // (the 'current' view, not the applied view guests' requests get) and
       // staged: built beside the live ones, which stay until the revision is
       // applied, so URL, pixels, size and boxes move together.
       const stage = { values: {}, drops: [] };
@@ -915,7 +917,8 @@ async function applyPhoto(photo, references) {
       const focal = focalAfterEdit(row, appliedParamsOf(row), paramsOf(row));
       let advanced = 0;
       try {
-        if (!(await renditionRefresh.refreshPhoto({ ...row, ...(focal || {}), edit_view: 'current', edit_retry_failed: true, edit_stage: stage }, references))) {
+        const building = editState.withContext({ ...row, ...(focal || {}) }, { view: 'current', retryFailed: true, stage });
+        if (!(await renditionRefresh.refreshPhoto(building, references))) {
           return 'renditions';
         }
         await dropWatermarkCopy(row);
@@ -924,17 +927,17 @@ async function applyPhoto(photo, references) {
         // One write: the new renditions, the applied edit, its size and render.
         // Fenced on the revision applied before and on the live renditions as
         // they were read, so nothing recorded meanwhile is overwritten.
+        const appliedNow = {
+          edit_applied_rev: rev, edit_applied_params: row.edit_params || null,
+          edit_applied_width: row.edit_params ? row.edit_width : null, edit_applied_height: row.edit_params ? row.edit_height : null,
+          edit_applied_render_path: row.edit_params ? row.edit_render_path : null,
+          edit_failed_rev: null, edit_error: null,
+        };
         advanced = await db('photos')
           .where({ id: row.id, edit_rev: rev, edit_applied_rev: Number(row.edit_applied_rev) || 0, ...live })
-          .update({
-            // A point detected on the new thumbnail wins over the cleared one.
-            ...(focal || {}),
-            ...stage.values,
-            edit_applied_rev: rev, edit_applied_params: row.edit_params || null,
-            edit_applied_width: row.edit_params ? row.edit_width : null, edit_applied_height: row.edit_params ? row.edit_height : null,
-            edit_applied_render_path: row.edit_params ? row.edit_render_path : null,
-            edit_failed_rev: null, edit_error: null,
-          });
+          // A point detected on the new thumbnail wins over the cleared one.
+          .update({ ...(focal || {}), ...stage.values, ...appliedNow });
+        if (advanced) editState.checkWritten({ ...row, ...appliedNow }, 'an apply');
       } finally {
         // Not recorded (failed, superseded, or an error): the renditions it
         // staged are nobody's.
@@ -993,9 +996,11 @@ async function runPass({ active = () => running, sleep = (ms) => waits.sleep(ms)
           counts.failed++;
           // On the row, not in memory: every replica reports it, and a retry
           // on any of them clears it. Tried again on later passes anyway.
+          const failure = { edit_failed_rev: Number(photo.edit_rev), edit_error: outcome };
           const recorded = await db('photos').where({ id: photo.id, edit_rev: Number(photo.edit_rev) })
-            .update({ edit_failed_rev: Number(photo.edit_rev), edit_error: outcome })
+            .update(failure)
             .catch((err) => logger.warn(`Photo edit: could not record the failure of photo ${photo.id}: ${err.message}`));
+          if (recorded) editState.checkWritten({ ...photo, ...failure }, 'a recorded failure');
           // A failed crop or turn withholds the photo from guests: an archive
           // prepared with its old pictures goes as when the edit was saved
           // (download jobs check it per photo, downloadJobService).

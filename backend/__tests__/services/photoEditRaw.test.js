@@ -79,7 +79,13 @@ describeRaw('RAW development (LibRaw dcraw_emu)', () => {
     }).returning('id'));
   }, 120000);
 
-  afterAll(async () => {
+  // Whatever a test did, it leaves no row whose edit columns contradict each other.
+afterEach(async () => {
+  const { assertEditState } = require('../../src/services/photoEditState');
+  for (const photo of await db('photos')) assertEditState(photo);
+});
+
+afterAll(async () => {
     await require('../../src/services/isolatedSharp').shutdown();
     if (cleanup) await cleanup();
   });

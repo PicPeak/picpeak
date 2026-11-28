@@ -20,6 +20,7 @@ async function removeTempDir(dir) {
 const { db } = require('../database/db');
 const { getStorage } = require('./storage');
 const { resolvePhotoStorageKey, resolvePhotoFilePath, DELIVERY_KEY } = require('./photoResolver');
+const editState = require('./photoEditState');
 const { isStorageUnavailableError } = require('./storage/storageErrors');
 const { heroAnchorPoint, normalizeHeroAnchor, heroRenditionName } = require('../utils/heroAnchor');
 const { FOCAL_COLUMNS, focalPointOf, normalizeFocalPoint, focalColumns, sameFocalPoint, sameFocalColumns, focalCoverWindow, focalQuery } = require('../utils/focalPoint');
@@ -135,7 +136,7 @@ function sourceGuard(photo) {
   if (isExternalSource(photo) && photo.size_bytes !== undefined) match.size_bytes = photo.size_bytes;
   if (isExternalSource(photo) && photo.source_mtime_ms !== undefined) match.source_mtime_ms = photo.source_mtime_ms;
   // The revision it shows: the applied one for an applied view.
-  if (photo.edit_rev !== undefined) match[photo.edit_view === 'applied' ? 'edit_applied_rev' : 'edit_rev'] = photo.edit_rev;
+  if (photo.edit_rev !== undefined) match[editState.isAppliedView(photo) ? 'edit_applied_rev' : 'edit_rev'] = photo.edit_rev;
   return db('photos').where(match);
 }
 function withLazyDerivative(photo, callback) {
@@ -159,11 +160,12 @@ async function publishPhotoDerivative(photo, key, values, narrow = (query) => qu
   // Staged (the photo edit pass): the rendition of a revision not
   // applied yet is built beside the live one and recorded later, together
   // with that revision (photoEdits.applyPhoto). Only the source is checked.
-  if (photo.edit_stage) {
+  const stage = editState.stageOf(photo);
+  if (stage) {
     // The source only: the row's focal point and poster pick are fenced by
     // that later write, which records the staged point with the renditions.
     if (await sourceGuard(photo).first('id')) {
-      Object.assign(photo.edit_stage.values, values);
+      Object.assign(stage.values, values);
       return true;
     }
     await getStorage().delete(key).catch(() => {});
@@ -1610,7 +1612,7 @@ async function regenerateThumbnail(photo, { boundVideoSource = true, lazy = fals
   // crop, and this one must not overwrite that thumbnail or land on the row.
   // Staged (the photo edit pass): the point it cuts around is the one the
   // pass records with it, so the row's is not compared here.
-  const focalCurrent = stored && !photo.edit_stage && (async () => {
+  const focalCurrent = stored && !editState.stageOf(photo) && (async () => {
     try {
       const current = await db('photos').where('id', photo.id).first(FOCAL_COLUMNS);
       if (!current || sameFocalColumns(current, stored)) return true;
