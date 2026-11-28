@@ -1,13 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide-react';
-import { Badge, Button, Modal, Notice } from '../../components/common';
-import { AdminAuthenticatedImage } from '../../components/admin/AdminAuthenticatedImage';
+import { Button, Modal, Notice } from '../../components/common';
 import type { AdminPhoto } from '../../services/photos.service';
-import { photoEditorService, type EditPart } from '../../services/photoEditor.service';
+import { photoEditorService } from '../../services/photoEditor.service';
 import type { EditParams } from './editMath';
 import { BATCH_SIZE } from './limits';
 import { notify } from './notify';
+import { PhotoThumb, tileLabel, useStatusLabels } from './PhotoThumb';
 
 interface BatchCopyDialogProps {
   open: boolean;
@@ -23,39 +23,20 @@ interface BatchCopyDialogProps {
 }
 
 const isVideo = (photo: AdminPhoto) => photo.media_type === 'video' || String(photo.mime_type || '').startsWith('video/');
-// A tile's thumbnail is fetched once it is within this distance of the list's visible part.
-const NEAR_VIEW = '200px';
 
-/**
- * One photo of the list. Its thumbnail is loaded when the tile comes into
- * view: a large gallery would otherwise fetch every thumbnail at once.
- */
-const Tile: React.FC<{ photo: AdminPhoto; chosen: boolean; editedLabel: string; onToggle: () => void }> = ({ photo, chosen, editedLabel, onToggle }) => {
-  const ref = useRef<HTMLButtonElement>(null);
-  const [inView, setInView] = useState(typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    const tile = ref.current;
-    if (inView || !tile) return undefined;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setInView(true);
-    }, { rootMargin: NEAR_VIEW });
-    observer.observe(tile);
-    return () => observer.disconnect();
-  }, [inView]);
+/** One photo of the list, with the state of its edit; its thumbnail loads as it comes into view. */
+const Tile: React.FC<{ photo: AdminPhoto; chosen: boolean; onToggle: () => void }> = ({ photo, chosen, onToggle }) => {
+  const labels = useStatusLabels();
   return (
     <button
-      ref={ref}
       type="button"
       aria-pressed={chosen}
-      aria-label={photo.edited ? `${photo.filename}, ${editedLabel}` : photo.filename}
+      aria-label={tileLabel(photo, labels)}
       onClick={onToggle}
-      className={`relative block w-full aspect-square overflow-hidden rounded-lg border-2 bg-inset ${chosen ? 'border-accent' : 'border-line'}`}
+      className={`relative block w-full aspect-square overflow-hidden rounded-lg border-2 ${chosen ? 'border-accent' : 'border-line'}`}
       title={photo.filename}
     >
-      {inView && photo.thumbnail_url && (
-        <AdminAuthenticatedImage src={photo.thumbnail_url} alt={photo.filename} className="w-full h-full object-cover" />
-      )}
-      {photo.edited && <span className="absolute bottom-1 left-1"><Badge tone="warning">{editedLabel}</Badge></span>}
+      <PhotoThumb photo={photo} />
       {chosen && (
         <span className="absolute top-1 right-1 rounded-full bg-accent-strong text-accent-fg p-0.5">
           <Check className="w-3.5 h-3.5" />
@@ -70,7 +51,7 @@ export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose,
   const { t } = useTranslation();
   const targets = useMemo(() => photos.filter((p) => !isVideo(p) && p.id !== sourceId), [photos, sourceId]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [parts, setParts] = useState<Record<EditPart, boolean>>({ tone: true, geometry: false });
+  const [parts, setParts] = useState<Record<'tone' | 'geometry', boolean>>({ tone: true, geometry: false });
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) setSelected(new Set()); }, [open]);
 
@@ -79,7 +60,7 @@ export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose,
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const chosenParts = (Object.keys(parts) as EditPart[]).filter((part) => parts[part]);
+  const chosenParts = (['tone', 'geometry'] as const).filter((part) => parts[part]);
 
   // What the copy replaces: the chosen photos that have an edit of their own.
   const overwritten = targets.filter((p) => p.edited && selected.has(p.id)).length;
@@ -134,7 +115,7 @@ export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose,
       <div className="space-y-4">
         <fieldset className="flex flex-wrap gap-4">
           <legend className="sr-only">{t('photoEditor.batch.parts', 'Settings to copy')}</legend>
-          {(['tone', 'geometry'] as EditPart[]).map((part) => (
+          {(['tone', 'geometry'] as const).map((part) => (
             <label key={part} className="flex items-center gap-2 text-sm text-body">
               <input
                 type="checkbox"
@@ -177,7 +158,7 @@ export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose,
         <ul className="grid grid-cols-5 lg:grid-cols-6 gap-2" aria-label={t('photoEditor.batch.photos', 'Photos')}>
           {targets.map((photo) => (
             <li key={photo.id}>
-              <Tile photo={photo} chosen={selected.has(photo.id)} editedLabel={t('photoEditor.batch.edited', 'Edited')} onToggle={() => toggle(photo.id)} />
+              <Tile photo={photo} chosen={selected.has(photo.id)} onToggle={() => toggle(photo.id)} />
             </li>
           ))}
         </ul>

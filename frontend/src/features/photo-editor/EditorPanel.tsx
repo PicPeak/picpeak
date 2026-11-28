@@ -8,7 +8,8 @@ import { ArrowLeftRight, Crop, FlipHorizontal2, FlipVertical2, RotateCcw, Rotate
 import { Button, Switch } from '../../components/common';
 import { ASPECTS } from './aspects';
 import { EditSlider, Section, curvedScale } from './controls';
-import { type EditParams, type SliderKey, DEFAULT_PARAMS, GEOMETRY_KEYS, SLIDERS, STRAIGHTEN_MAX, isIdentity } from './editMath';
+import { type EditParams, type FilterRef, type SliderKey, DEFAULT_PARAMS, GEOMETRY_KEYS, SLIDERS, STRAIGHTEN_MAX, isIdentity } from './editMath';
+import { FilterSection } from './FilterSection';
 import { type Clipping, HistogramPanel } from './HistogramPanel';
 import { PresetsSection } from './PresetsSection';
 import { RawSection } from './RawSection';
@@ -47,6 +48,8 @@ interface EditorPanelProps {
   shownParams: EditParams;
   /** A preset to try on the stage while the pointer is on it; null ends it. */
   onPreview: (params: EditParams | null) => void;
+  /** A filter to try on the stage (null: none); undefined ends it. */
+  onPreviewFilter: (filter: FilterRef | null | undefined) => void;
   clipping: Clipping;
   onClipping: (clipping: Clipping) => void;
   /** Guests' markings on the photo, listed above the controls while they are shown. */
@@ -54,7 +57,8 @@ interface EditorPanelProps {
 }
 
 export const EditorPanel: React.FC<EditorPanelProps> = ({
-  eventId, session, cropMode, onCropMode, aspect, onAspect, onSwapAspect, onAuto, onStraightening, onChanged, shownParams, onPreview, clipping, onClipping, markingsList,
+  eventId, session, cropMode, onCropMode, aspect, onAspect, onSwapAspect, onAuto, onStraightening, onChanged, shownParams, onPreview, onPreviewFilter,
+  clipping, onClipping, markingsList,
 }) => {
   const { t } = useTranslation();
   const { params, ready, raw, backend, edit } = session;
@@ -98,6 +102,15 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
       {markingsList}
       <HistogramPanel session={session} params={shownParams} clipping={clipping} onClipping={onClipping} />
       <fieldset disabled={!ready} className="mt-4 space-y-4 min-w-0 disabled:opacity-60">
+        {/* Under the sliders, like a profile: the look of the picture they make. */}
+        <FilterSection
+          params={params}
+          onChoose={(filter) => edit({ type: 'filter', filter })}
+          onAmount={(amount) => edit({ type: 'filterAmount', amount })}
+          onCommit={commit}
+          onPreview={onPreviewFilter}
+        />
+
         <Section
           title={t('photoEditor.sections.crop', 'Crop and rotate')}
           onReset={reset(GEOMETRY_KEYS)}

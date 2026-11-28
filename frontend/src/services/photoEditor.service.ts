@@ -1,6 +1,8 @@
 import { api } from '../config/api';
-import type { EditParams } from '../features/photo-editor/editMath';
+import type { EditParams, EditPart, Lut } from '../features/photo-editor/editMath';
+import type { KeyCombo } from '../features/photo-editor/keymap';
 import type { CommentRow } from '../features/photo-editor/markings';
+import type { CompareMode } from '../features/photo-editor/viewLayout';
 
 /** A photo's edit as the editor opens it. */
 interface PhotoEditState {
@@ -20,7 +22,37 @@ export interface PhotoEditPreset {
   params: EditParams;
 }
 
-export type EditPart = 'tone' | 'geometry';
+export type { EditPart };
+
+/** The studio's editor settings (Settings, Editor): the same for every admin. */
+export interface EditorSettings {
+  auto_develop_raw: boolean;
+  /** The save button offers "Save as duplicate". */
+  offer_duplicate: boolean;
+  /** An undeveloped RAW says so on the stage. */
+  raw_notice: boolean;
+  /** The filmstrip shows for an admin who has not chosen. */
+  filmstrip: boolean;
+  /** How the editor opens. */
+  compare: CompareMode;
+  /** The commands given other keys than the defaults. */
+  shortcuts: Partial<Record<string, KeyCombo[]>>;
+  /** Built-in filters the studio does not offer. */
+  hidden_filters: string[];
+}
+
+/** A filter (film look): built in, or the studio's own. */
+export interface PhotoEditFilter {
+  id: string;
+  name: string;
+  builtin: boolean;
+  hidden: boolean;
+  /** The content hash of its LUT now. */
+  lut: string;
+  size: number | null;
+  default_amount: number;
+  source: 'builtin' | 'cube' | 'look';
+}
 
 const base = (eventId: number) => `/admin/photos/${eventId}/photos`;
 // The comments of one photo read for their drawings.
@@ -74,17 +106,26 @@ export const photoEditorService = {
     return (await api.post(`${base(eventId)}/edit/develop`, body)).data;
   },
 
-  async settings(): Promise<{ auto_develop_raw: boolean }> {
+  async settings(): Promise<EditorSettings> {
     return (await api.get('/admin/photo-edit-presets/settings')).data;
   },
 
-  async saveSettings(value: { auto_develop_raw: boolean }): Promise<{ auto_develop_raw: boolean }> {
+  async saveSettings(value: Partial<EditorSettings>): Promise<EditorSettings> {
     return (await api.put('/admin/photo-edit-presets/settings', value)).data;
   },
 
   /** Save an edit; null resets the photo to its original. */
   async save(eventId: number, photoId: number, params: EditParams | null): Promise<PhotoEditState> {
     return (await api.put<PhotoEditState>(`${base(eventId)}/${photoId}/edit`, { params })).data;
+  },
+
+  /**
+   * Save an edit as a new photo: a copy of this one's original, placed right
+   * after it, with the edit; this photo is left as it is. The copy is
+   * processed like an upload, then its edit is applied.
+   */
+  async duplicate(eventId: number, photoId: number, params: EditParams): Promise<{ id: number; filename: string; original_filename: string }> {
+    return (await api.post(`${base(eventId)}/${photoId}/edit/duplicate`, { params })).data;
   },
 
   async copyTo(eventId: number, photoIds: number[], params: EditParams, parts: EditPart[]): Promise<{ queued: number; skipped: number[] }> {
@@ -121,5 +162,46 @@ export const photoEditorService = {
 
   async deletePreset(id: number): Promise<void> {
     await api.delete(`/admin/photo-edit-presets/${id}`);
+  },
+
+  async listFilters(): Promise<PhotoEditFilter[]> {
+    return (await api.get<{ filters: PhotoEditFilter[] }>('/admin/photo-edit-filters')).data.filters;
+  },
+
+  /** A LUT by its content hash (it never changes, so it is fetched once). */
+  async lut(hash: string): Promise<Lut> {
+    const { size, data } = (await api.get<{ size: number; data: string }>(`/admin/photo-edit-filters/luts/${hash}`)).data;
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    return { size, data: Float32Array.from({ length: bytes.length / 2 }, (_, i) => view.getUint16(i * 2, true) / 65535) };
+  },
+
+  /** The light and colour of an edit, saved as a filter. */
+  async saveLook(name: string, params: EditParams): Promise<PhotoEditFilter> {
+    return (await api.post<PhotoEditFilter>('/admin/photo-edit-filters', { name, params })).data;
+  },
+
+  async importCube(cube: string, name?: string): Promise<PhotoEditFilter> {
+    return (await api.post<PhotoEditFilter>('/admin/photo-edit-filters/import', { cube, ...(name ? { name } : {}) })).data;
+  },
+
+  async exportCube(id: string): Promise<Blob> {
+    return (await api.get(`/admin/photo-edit-filters/${id}/cube`, { responseType: 'blob' })).data as Blob;
+  },
+
+  async filterUsage(id: string): Promise<{ photos: number; presets: number }> {
+    return (await api.get(`/admin/photo-edit-filters/${id}/usage`)).data;
+  },
+
+  async updateFilter(id: string, change: { name?: string; default_amount?: number }): Promise<PhotoEditFilter> {
+    return (await api.put<PhotoEditFilter>(`/admin/photo-edit-filters/${id}`, change)).data;
+  },
+
+  async replaceFilterLut(id: string, cube: string): Promise<PhotoEditFilter> {
+    return (await api.put<PhotoEditFilter>(`/admin/photo-edit-filters/${id}/lut`, { cube })).data;
+  },
+
+  async deleteFilter(id: string): Promise<void> {
+    await api.delete(`/admin/photo-edit-filters/${id}`);
   },
 };

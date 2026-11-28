@@ -13135,7 +13135,6 @@
       "queued_one": "Einstellungen auf {{count}} Foto übertragen",
       "queued_other": "Einstellungen auf {{count}} Fotos übertragen",
       "progress": "Wird übertragen … {{done}} von {{total}}",
-      "edited": "Bearbeitet",
       "overwrites_one": "{{count}} der gewählten Fotos hat schon eine Bearbeitung. Die kopierten Einstellungen ersetzen diese Teile davon.",
       "overwrites_other": "{{count}} der gewählten Fotos haben schon eine Bearbeitung. Die kopierten Einstellungen ersetzen diese Teile davon."
     },
@@ -13191,13 +13190,14 @@
       "light": "Licht",
       "presets": "Vorgaben",
       "raw": "Kamera-RAW",
-      "reset": "{{section}} zurücksetzen"
+      "reset": "{{section}} zurücksetzen",
+      "filter": "Filter"
     },
     "shortcuts": {
-      "previous": "Vorheriges / nächstes Foto",
+      "previous": "Vorheriges Foto",
       "beforeAfter": "Nur vorher",
       "crop": "Zuschneiden",
-      "rotateLeft": "Nach links / rechts drehen",
+      "rotateLeft": "Nach links drehen",
       "auto": "Automatische Tonwerte",
       "reset": "Auf Original zurücksetzen",
       "copy": "Einstellungen kopieren",
@@ -13207,16 +13207,24 @@
       "undo": "Rückgängig",
       "redo": "Wiederholen",
       "swapAspect": "Zuschnitt hoch/quer tauschen",
-      "escape": "Zuschnitt verlassen, schließen",
+      "escape": "Zuschnitt oder Raster verlassen, schließen",
       "compareSide": "Vorher und nachher, links / rechts",
       "compareStack": "Vorher und nachher, oben / unten",
       "compareSplit": "Geteilte Ansicht",
       "zoomToggle": "Einpassen / 100 %",
-      "zoomIn": "Vergrößern / verkleinern / einpassen",
+      "zoomIn": "Vergrößern",
       "clipping": "Clipping zeigen",
       "markings": "Markierungen der Gäste zeigen",
       "fullscreen": "Vollbild",
-      "panels": "Bedienfelder aus- / einblenden"
+      "panels": "Bedienfelder aus- / einblenden",
+      "next": "Nächstes Foto",
+      "rotateRight": "Nach rechts drehen",
+      "zoomOut": "Verkleinern",
+      "zoomFit": "In das Fenster einpassen",
+      "filmstrip": "Filmstreifen ein / aus",
+      "grid": "Alle Fotos (Raster)",
+      "loupe": "Einzelnes Foto",
+      "saveDuplicate": "Als Duplikat speichern"
     },
     "sliders": {
       "exposure": "Belichtung",
@@ -13252,7 +13260,11 @@
         "renderMany": "die bearbeiteten Fotos konnten nicht berechnet werden.",
         "renditionsOne": "seine Vorschauen konnten nicht neu erstellt werden.",
         "renditionsMany": "ihre Vorschauen konnten nicht neu erstellt werden."
-      }
+      },
+      "failed": "Rendern fehlgeschlagen",
+      "applying": "Wird angewendet",
+      "developed": "RAW entwickelt",
+      "edited": "Bearbeitet"
     },
     "toast": {
       "copied": "Einstellungen kopiert",
@@ -13275,15 +13287,19 @@
       "queued_one": "{{count}} RAW-Foto wird entwickelt",
       "queued_other": "{{count}} RAW-Fotos werden entwickelt",
       "noWebgl2": "Dieser Browser kann die RAW-Entwicklung nicht als Vorschau zeigen: Du siehst das JPEG der Kamera. Das gespeicherte Foto wird aus dem RAW entwickelt.",
-      "undeveloped": "Gäste sehen die Vorschau der Kamera, bis dieses RAW entwickelt ist; der Editor zeigt die Entwicklung.",
-      "developThis": "Dieses Foto entwickeln",
       "developAllTitle_one": "{{count}} RAW-Foto entwickeln?",
       "developAllTitle_other": "{{count}} RAW-Fotos entwickeln?",
       "developAllMessage": "Jedes RAW-Foto dieser Galerie ohne Bearbeitung wird aus seinen Sensordaten entwickelt. Das beansprucht eine Weile den Prozessor des Servers; Gäste sehen danach die entwickelten Fotos statt der Vorschauen der Kameras.",
       "developAllConfirm": "Entwickeln",
       "noneLeft": "Alle RAW-Fotos dieser Galerie sind schon entwickelt.",
       "autoHint": "Neue RAW-Uploads können automatisch entwickelt werden:",
-      "autoLink": "Einstellungen → Vorschaubilder"
+      "autoLink": "Einstellungen → Vorschaubilder",
+      "developAndSave": "Entwickeln und speichern",
+      "notNow": "Nicht jetzt",
+      "neverHelp": "Schaltet diesen Hinweis für alle Admins ab (Einstellungen, Editor).",
+      "never": "Nicht mehr anzeigen",
+      "close": "Hinweis schließen",
+      "undevelopedSaves": "Gäste sehen die kamerainterne Vorschau dieses RAW, bis es entwickelt ist; der Editor zeigt die Entwicklung. „Entwickeln und speichern“ speichert dieses Foto mit der Bearbeitung, wie sie jetzt ist."
     },
     "compare": {
       "label": "Vorher und nachher",
@@ -13333,6 +13349,64 @@
       "waitingHelp": "Öffne ein Foto im Foto-Editor und wähle dort „Zweiter Bildschirm“. Dieses Fenster zeigt dann das Foto, das du bearbeitest.",
       "fullscreen": "Vollbild (F)",
       "leaveFullscreen": "Vollbild verlassen (F)"
+    },
+    "filters": {
+      "saved": "Als Filter gespeichert",
+      "none": "Keiner",
+      "olderVersion": "Dieses Foto behält die Fassung des Filters, mit der es gespeichert wurde. Wähle den Filter neu, um seine aktuelle Fassung zu nehmen.",
+      "amount": "Stärke",
+      "lookName": "Name des neuen Filters",
+      "saveLookHelp": "Licht und Farbe dieser Bearbeitung als Filter, für andere Fotos. Zuschnitt, Drehung und Details gehören nicht dazu.",
+      "saveLook": "Als Filter speichern",
+      "builtin": {
+        "neutral": "Neutral",
+        "soft-portrait": "Weiches Porträt",
+        "vivid-landscape": "Kräftige Landschaft",
+        "warm-film": "Warmer Film",
+        "cool-fade": "Kühl verblasst",
+        "mono-contrast": "Schwarzweiß kontrastreich",
+        "mono-soft": "Schwarzweiß weich",
+        "quiet-cinema": "Leises Kino",
+        "documentary": "Gedämpfte Reportage",
+        "bright-airy": "Hell und luftig"
+      }
+    },
+    "grid": {
+      "confirmReset_one": "{{count}} Foto auf das Original zurücksetzen? Seine Bearbeitung wird entfernt.",
+      "confirmReset_other": "{{count}} Fotos auf das Original zurücksetzen? Ihre Bearbeitungen werden entfernt.",
+      "label": "Alle Fotos",
+      "preset": "Vorgabe",
+      "choosePreset": "Vorgabe…",
+      "applyPreset": "Vorgabe anwenden",
+      "noFilter": "Kein Filter",
+      "applyFilter": "Filter anwenden",
+      "removeFilter": "Filter entfernen",
+      "nothingCopied": "Kopiere zuerst die Einstellungen eines Fotos (Einstellungen kopieren in der Einzelansicht).",
+      "paste": "Einstellungen einfügen",
+      "develop": "RAW entwickeln ({{count}})",
+      "progress": "Läuft… {{done}} von {{total}}",
+      "done_one": "{{count}} von {{total}} Fotos geändert. Die Vorschauen werden im Hintergrund aktualisiert.",
+      "done_other": "{{count}} von {{total}} Fotos geändert. Die Vorschauen werden im Hintergrund aktualisiert.",
+      "skipped": "Nicht geändert: {{names}}",
+      "photos": "Fotos"
+    },
+    "filmstrip": {
+      "label": "Filmstreifen",
+      "toggle": "Filmstreifen"
+    },
+    "save": {
+      "more": "Weitere Arten zu speichern",
+      "overwrite": "Speichern",
+      "overwriteHelp": "Die Bearbeitung kommt auf dieses Foto.",
+      "duplicate": "Als Duplikat speichern",
+      "duplicateHelp": "Ein neues Foto mit der Bearbeitung, direkt nach diesem. Dieses Foto bleibt, wie es ist.",
+      "duplicated": "Als neues Foto gespeichert, {{name}}, nach diesem. Dieses Foto ist, wie es war.",
+      "duplicateFailed": "Das Duplikat konnte nicht angelegt werden"
+    },
+    "view": {
+      "label": "Ansicht",
+      "grid": "Alle Fotos (Raster)",
+      "loupe": "Einzelnes Foto"
     }
   }
 }

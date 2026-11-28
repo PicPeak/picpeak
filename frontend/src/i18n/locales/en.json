@@ -13170,7 +13170,6 @@
       "queued_one": "Settings copied to {{count}} photo",
       "queued_other": "Settings copied to {{count}} photos",
       "progress": "Copying… {{done}} of {{total}}",
-      "edited": "Edited",
       "overwrites_one": "{{count}} of the chosen photos already has an edit. The copied settings replace those parts of it.",
       "overwrites_other": "{{count}} of the chosen photos already have an edit. The copied settings replace those parts of it."
     },
@@ -13226,13 +13225,14 @@
       "light": "Light",
       "presets": "Presets",
       "raw": "Camera RAW",
-      "reset": "Reset {{section}}"
+      "reset": "Reset {{section}}",
+      "filter": "Filter"
     },
     "shortcuts": {
-      "previous": "Previous / next photo",
+      "previous": "Previous photo",
       "beforeAfter": "Before only",
       "crop": "Crop",
-      "rotateLeft": "Rotate left / right",
+      "rotateLeft": "Rotate left",
       "auto": "Auto tone",
       "reset": "Reset to original",
       "copy": "Copy settings",
@@ -13242,16 +13242,24 @@
       "undo": "Undo",
       "redo": "Redo",
       "swapAspect": "Swap crop orientation",
-      "escape": "Leave crop mode, close",
+      "escape": "Leave crop mode or the grid, close",
       "compareSide": "Before and after, left / right",
       "compareStack": "Before and after, top / bottom",
       "compareSplit": "Split view",
       "zoomToggle": "Fit / 100%",
-      "zoomIn": "Zoom in / out / fit",
+      "zoomIn": "Zoom in",
       "clipping": "Show clipping",
       "markings": "Show guests’ markings",
       "fullscreen": "Fullscreen",
-      "panels": "Hide / show panels"
+      "panels": "Hide / show panels",
+      "next": "Next photo",
+      "rotateRight": "Rotate right",
+      "zoomOut": "Zoom out",
+      "zoomFit": "Fit to the window",
+      "filmstrip": "Show / hide the filmstrip",
+      "grid": "All photos (grid)",
+      "loupe": "Single photo",
+      "saveDuplicate": "Save as duplicate"
     },
     "sliders": {
       "exposure": "Exposure",
@@ -13287,7 +13295,11 @@
         "renderMany": "their edited photos could not be rendered.",
         "renditionsOne": "its previews could not be rebuilt.",
         "renditionsMany": "their previews could not be rebuilt."
-      }
+      },
+      "failed": "Render failed",
+      "applying": "Being applied",
+      "developed": "RAW developed",
+      "edited": "Edited"
     },
     "toast": {
       "copied": "Settings copied",
@@ -13310,15 +13322,19 @@
       "queued_one": "{{count}} RAW photo is being developed",
       "queued_other": "{{count}} RAW photos are being developed",
       "noWebgl2": "This browser cannot preview the RAW develop: the preview shows the camera’s own JPEG. The saved photo is developed from the RAW.",
-      "undeveloped": "Guests see the camera’s own preview of this RAW until it is developed; the editor shows the develop.",
-      "developThis": "Develop this photo",
       "developAllTitle_one": "Develop {{count}} RAW photo?",
       "developAllTitle_other": "Develop {{count}} RAW photos?",
       "developAllMessage": "Every RAW photo of this gallery that has no edit is developed from its sensor data. That uses the server’s processor for a while; guests then see the developed photos instead of the cameras’ own previews.",
       "developAllConfirm": "Develop",
       "noneLeft": "Every RAW photo of this gallery is developed already.",
       "autoHint": "New RAW uploads can be developed automatically:",
-      "autoLink": "Settings → Thumbnails"
+      "autoLink": "Settings → Thumbnails",
+      "developAndSave": "Develop and save",
+      "notNow": "Not now",
+      "neverHelp": "Turns this notice off for every admin (Settings, Editor).",
+      "never": "Don’t show again",
+      "close": "Close the notice",
+      "undevelopedSaves": "Guests see the camera’s own preview of this RAW until it is developed; the editor shows the develop. “Develop and save” saves this photo with the edit as it is now."
     },
     "compare": {
       "label": "Before and after",
@@ -13368,6 +13384,64 @@
       "waitingHelp": "Open a photo in the photo editor and choose “Second display” there. This window then shows the photo being edited.",
       "fullscreen": "Fullscreen (F)",
       "leaveFullscreen": "Leave fullscreen (F)"
+    },
+    "filters": {
+      "saved": "Saved as a filter",
+      "none": "None",
+      "olderVersion": "This photo keeps the version of the filter it was saved with. Choose the filter again for its current version.",
+      "amount": "Strength",
+      "lookName": "Name of the new filter",
+      "saveLookHelp": "The light and colour of this edit as a filter, for other photos. Crop, turns and detail are not part of it.",
+      "saveLook": "Save as filter",
+      "builtin": {
+        "neutral": "Neutral",
+        "soft-portrait": "Soft portrait",
+        "vivid-landscape": "Vivid landscape",
+        "warm-film": "Warm film",
+        "cool-fade": "Cool fade",
+        "mono-contrast": "Monochrome contrast",
+        "mono-soft": "Monochrome soft",
+        "quiet-cinema": "Quiet cinema",
+        "documentary": "Muted documentary",
+        "bright-airy": "Bright and airy"
+      }
+    },
+    "grid": {
+      "confirmReset_one": "Put {{count}} photo back to its original? Its edit is removed.",
+      "confirmReset_other": "Put {{count}} photos back to their original? Their edits are removed.",
+      "label": "All photos",
+      "preset": "Preset",
+      "choosePreset": "Preset…",
+      "applyPreset": "Apply preset",
+      "noFilter": "No filter",
+      "applyFilter": "Apply filter",
+      "removeFilter": "Remove filter",
+      "nothingCopied": "Copy the settings of a photo first (Copy settings in the single view).",
+      "paste": "Paste settings",
+      "develop": "Develop RAW ({{count}})",
+      "progress": "Working… {{done}} of {{total}}",
+      "done_one": "{{count}} of {{total}} photos changed. Previews update in the background.",
+      "done_other": "{{count}} of {{total}} photos changed. Previews update in the background.",
+      "skipped": "Not changed: {{names}}",
+      "photos": "Photos"
+    },
+    "filmstrip": {
+      "label": "Filmstrip",
+      "toggle": "Filmstrip"
+    },
+    "save": {
+      "more": "More ways to save",
+      "overwrite": "Save",
+      "overwriteHelp": "The edit goes onto this photo.",
+      "duplicate": "Save as duplicate",
+      "duplicateHelp": "A new photo with the edit, right after this one. This photo stays as it is.",
+      "duplicated": "Saved as a new photo, {{name}}, after this one. This photo is as it was.",
+      "duplicateFailed": "The duplicate could not be made"
+    },
+    "view": {
+      "label": "View",
+      "grid": "All photos (grid)",
+      "loupe": "Single photo"
     }
   }
 }

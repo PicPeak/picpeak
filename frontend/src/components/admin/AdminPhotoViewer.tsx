@@ -73,6 +73,8 @@ export const AdminPhotoViewer: React.FC<AdminPhotoViewerProps> = (props) => {
   // and whatever the flag or the permission reads on a refetch.
   const [editorOn, setEditorOn] = useState<number | null>(null);
   const editor = useRef<PhotoEditorHandle>(null);
+  // The studio's editor settings are settings.edit (the RAW notice's "Don't show again").
+  const canEditSettings = usePermission('settings.edit');
   // While the editor is open it is the window on top, and closing starts
   // with it: whatever asks the viewer to close (its X, a key, the last
   // photo deleted) asks the editor instead, which closes at once when
@@ -108,6 +110,7 @@ export const AdminPhotoViewer: React.FC<AdminPhotoViewerProps> = (props) => {
               if (at >= 0) setCurrentIndex(at);
             }}
             onChanged={() => { queryClient.invalidateQueries({ queryKey: ['admin-event-photos'] }); }}
+            canEditSettings={canEditSettings}
           />
         </React.Suspense>
       )}

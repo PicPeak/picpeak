@@ -109,6 +109,11 @@ export interface AdminPhoto {
   edit_applied_rev?: number;
   /** Applying the latest save failed; tried again later or on a retry. */
   edit_failed?: boolean;
+  /** A camera RAW (by its name), and whether the saved edit develops it from its sensor data. */
+  is_raw?: boolean;
+  edit_developed?: boolean;
+  /** A copy made with "Save as duplicate": the photo it was made from. */
+  duplicate_of_photo_id?: number | null;
   /** At which step applying the edit failed: rendering it, or rebuilding its previews. */
   edit_error?: 'render' | 'renditions' | 'error' | null;
   focal_source?: 'auto' | 'manual' | null;

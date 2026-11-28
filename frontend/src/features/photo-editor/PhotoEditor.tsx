@@ -18,14 +18,16 @@ import { escapeIsBrowsers, setFullscreenDialogHost } from '../../utils/fullscree
 import { useUnsavedChanges } from '../../contexts/UnsavedChangesContext';
 import type { AdminPhoto } from '../../services/photos.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
-import { type EditParams, frameSize, mergeParts, toParams } from './editMath';
-import { resolveEditorKey, type EditorCommand } from './editorState';
+import { type EditParams, type EditPart, frameSize, isIdentity, mergeParts, toParams } from './editMath';
+import { type EditorCommand, resolveEditorKey } from './keymap';
 import { BatchCopyDialog } from './BatchCopyDialog';
 import { CloseDialog } from './CloseDialog';
 import { EditorFooter } from './EditorFooter';
+import { EditorGrid } from './EditorGrid';
 import { EditorPanel } from './EditorPanel';
 import { EditorStage, type StageHandle } from './EditorStage';
 import { EditorToolbar } from './EditorToolbar';
+import { Filmstrip } from './Filmstrip';
 import type { Clipping } from './HistogramPanel';
 import { MarkingsList } from './MarkingsView';
 import type { Marking } from './markings';
@@ -34,8 +36,10 @@ import { ShortcutsHelp } from './ShortcutsHelp';
 import { useFullscreen } from './useFullscreen';
 import { useMarkings } from './useMarkings';
 import { usePhotoEditSession } from './usePhotoEditSession';
+import { useEditorSettings } from './useEditorSettings';
 import { useSecondDisplay } from './useSecondDisplay';
 import { type CompareMode, type Zoom, FIT } from './viewLayout';
+import { photoEditorService } from '../../services/photoEditor.service';
 
 /** What the editor's host may ask of it. */
 export interface PhotoEditorHandle {
@@ -54,9 +58,17 @@ interface PhotoEditorProps {
   onClose: (photoId: number) => void;
   /** An edit was saved: the photo rows (thumbnails, sizes) are stale. */
   onChanged: () => void;
+  /** The admin may change the studio's editor settings (the RAW notice's "Don't show again"). */
+  canEditSettings?: boolean;
 }
 
 const CLIPBOARD_KEY = 'picpeak.photoEditor.clipboard';
+// Each admin's own choice of the filmstrip, in this browser; until there is one, the studio's default.
+const FILMSTRIP_KEY = 'picpeak.photoEditor.filmstrip';
+// RAW photos whose notice was closed, for this browser session.
+const RAW_NOTICE_KEY = 'picpeak.photoEditor.rawNoticeClosed';
+// What works in the grid: moving between views, the window's own keys, the help.
+const GRID_COMMANDS: EditorCommand[] = ['grid', 'loupe', 'fullscreen', 'escape', 'shortcuts'];
 const NO_MARKINGS: Marking[] = [];
 // What Tab stops at inside the editor.
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -74,6 +86,24 @@ function focusKind(target: EventTarget | null): { inText: boolean; inRange: bool
 
 const isVideo = (photo: AdminPhoto) => photo.media_type === 'video' || String(photo.mime_type || '').startsWith('video/');
 
+function readFilmstrip(): boolean | null {
+  try {
+    const stored = localStorage.getItem(FILMSTRIP_KEY);
+    return stored === null ? null : stored === '1';
+  } catch {
+    return null;
+  }
+}
+
+function readClosedNotices(): number[] {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(RAW_NOTICE_KEY) || '[]');
+    return Array.isArray(stored) ? stored.filter((id) => Number.isInteger(id)) : [];
+  } catch {
+    return [];
+  }
+}
+
 function readClipboard(): EditParams | null {
   try {
     const stored = sessionStorage.getItem(CLIPBOARD_KEY);
@@ -83,8 +113,9 @@ function readClipboard(): EditParams | null {
   }
 }
 
-const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, photos, initialPhotoId, onClose, onChanged }, ref) => {
+const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, photos, initialPhotoId, onClose, onChanged, canEditSettings = false }, ref) => {
   const { t } = useTranslation();
+  const { settings, keymap, update: updateSettings } = useEditorSettings();
   const editable = useMemo(() => photos.filter((p) => !isVideo(p)), [photos]);
   // The photo is followed by id (as usePhotoSelection does): the list is
   // refetched while uploads process or edits apply, and a new, removed or
@@ -108,8 +139,22 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   const session = usePhotoEditSession({ eventId, photo, onChanged });
   const { params, dirty, ready, raw, backend, saving, canUndo, canRedo, rendererRef, edit, save, settle, landed, hasUnsaved } = session;
   const [cropMode, setCropMode] = useState(false);
+  // The single photo or the grid of all of them.
+  const [view, setView] = useState<'loupe' | 'grid'>('loupe');
+  const [filmstripChoice, setFilmstripChoice] = useState<boolean | null>(readFilmstrip);
+  const filmstripOn = filmstripChoice ?? settings.filmstrip;
+  const toggleFilmstrip = useCallback(() => {
+    const next = !filmstripOn;
+    setFilmstripChoice(next);
+    try { localStorage.setItem(FILMSTRIP_KEY, next ? '1' : '0'); } catch { /* kept for this editor only */ }
+  }, [filmstripOn]);
   // How before and after are shown, the split's divider, and the zoom: kept while the editor is open.
   const [compare, setCompare] = useState<CompareMode>('after');
+  // The studio's opening comparison, once it is read, unless one was chosen already.
+  const compareChosen = useRef(false);
+  useEffect(() => { if (!compareChosen.current) setCompare(settings.compare); }, [settings.compare]);
+  // RAW notices closed for this session.
+  const [closedNotices, setClosedNotices] = useState<number[]>(readClosedNotices);
   const [split, setSplit] = useState(0.5);
   const [zoom, setZoom] = useState<Zoom>(FIT);
   const [clipping, setClipping] = useState<Clipping>({ highlights: false, shadows: false });
@@ -130,9 +175,9 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [clipboard, setClipboard] = useState<EditParams | null>(readClipboard);
-  // A preset under the pointer: the stage shows what it would do, nothing is changed.
-  const [tried, setTried] = useState<EditParams | null>(null);
-  const shownParams = useMemo(() => (tried ? mergeParts(params, tried, ['tone']) : params), [params, tried]);
+  // A preset or a filter under the pointer: the stage shows what it would do, nothing is changed.
+  const [tried, setTried] = useState<{ params: EditParams; parts: EditPart[] } | null>(null);
+  const shownParams = useMemo(() => (tried ? mergeParts(params, tried.params, tried.parts) : params), [params, tried]);
   const stageRef = useRef<StageHandle>(null);
   // What a second display is told: the photo once its own edit is here, as
   // the stage shows it. The crop frame is the editor's; the display shows
@@ -159,6 +204,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     if (on) setCompare('after');
   }, []);
   const chooseCompare = useCallback((mode: CompareMode) => {
+    compareChosen.current = true;
     setCompare(mode);
     if (mode !== 'after') setCropMode(false);
   }, []);
@@ -173,6 +219,48 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     const at = ((target % editable.length) + editable.length) % editable.length;
     setSelected({ photo: editable[at], index: at });
   }, [settle, editable, gone, index]);
+  // A photo picked in the filmstrip or the grid: opened as moving on opens one.
+  const goTo = useCallback(async (photoId: number) => {
+    const at = editable.findIndex((p) => p.id === photoId);
+    if (at < 0) return false;
+    if (photoId !== photo?.id && !(await settle())) return false;
+    setSelected({ photo: editable[at], index: at });
+    return true;
+  }, [editable, photo, settle]);
+  // The grid works on what is saved: the open photo is saved first.
+  const showView = useCallback(async (next: 'loupe' | 'grid') => {
+    if (next === view) return;
+    if (next === 'grid') {
+      if (!(await settle())) return;
+      setCropMode(false);
+      setShortcutsOpen(false);
+    }
+    setView(next);
+  }, [view, settle]);
+  // The grid changed photos on the server: the list is stale, and so is the open photo's saved edit.
+  const changedOnServer = useCallback((photoIds: number[]) => {
+    onChanged();
+    void session.takeServerState(photoIds);
+  }, [onChanged, session]);
+
+  // Save as duplicate: the edit goes onto a copy, placed after this photo;
+  // this photo keeps what it had saved.
+  const [duplicating, setDuplicating] = useState(false);
+  const saveDuplicate = useCallback(async () => {
+    if (!photo || !ready || duplicating || isIdentity(params)) return;
+    setDuplicating(true);
+    try {
+      const copy = await photoEditorService.duplicate(eventId, photo.id, params);
+      session.discard();
+      onChanged();
+      notify.success(t('photoEditor.save.duplicated', { name: copy.original_filename || copy.filename, defaultValue: 'Saved as a new photo, {{name}}, after this one. This photo is as it was.' }));
+    } catch (error) {
+      notify.failure(error, t('photoEditor.save.duplicateFailed', 'The duplicate could not be made'));
+    } finally {
+      setDuplicating(false);
+    }
+  }, [photo, ready, duplicating, params, eventId, session, onChanged, t]);
+  const offerDuplicate = settings.offer_duplicate;
 
   // Unsaved work is asked about (CloseDialog); dismissing the question keeps it.
   const [closeAsked, setCloseAsked] = useState(false);
@@ -293,6 +381,15 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       if (active instanceof HTMLElement && active.matches('[data-typed-value]')) flushSync(() => active.blur());
       void save();
     },
+    saveDuplicate: () => {
+      if (!offerDuplicate) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.matches('[data-typed-value]')) flushSync(() => active.blur());
+      void saveDuplicate();
+    },
+    filmstrip: toggleFilmstrip,
+    grid: () => { void showView('grid'); },
+    loupe: () => { void showView('loupe'); },
     zoomToggle: () => stageRef.current?.zoomToggle(),
     zoomIn: () => stageRef.current?.zoomStep(1),
     zoomOut: () => stageRef.current?.zoomStep(-1),
@@ -302,16 +399,19 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     fullscreen: fullscreen.toggle,
     panels: () => setChromeHidden((hidden) => !hidden),
     clipping: () => setClipping((now) => (now.highlights || now.shadows ? { highlights: false, shadows: false } : { highlights: true, shadows: true })),
-    // One thing at a time: the help, then crop mode, then the editor.
+    // One thing at a time: the help, then crop mode, then the grid, then the editor.
     escape: () => {
       if (shortcutsOpen) setShortcutsOpen(false);
       else if (cropMode) enterCrop(false);
+      else if (view === 'grid') setView('loupe');
       else void close();
     },
     shortcuts: () => setShortcutsOpen((s) => !s),
   };
   const readyNow = useRef(ready);
   readyNow.current = ready;
+  const keys = useRef({ keymap, view });
+  keys.current = { keymap, view };
   const trapFocus = useRef(keepFocusInside);
   trapFocus.current = keepFocusInside;
   useEffect(() => {
@@ -322,13 +422,15 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       const command = resolveEditorKey({
         key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey,
         ...focusKind(event.target),
-      });
+      }, keys.current.keymap);
       if (!command) return;
       // The Escape that leaves fullscreen is the browser's: it closes nothing here.
       if (command === 'escape' && escapeIsBrowsers()) return;
+      // The grid has its own keys (its tiles take Enter and Space); the single view's edits wait.
+      if (keys.current.view === 'grid' && !GRID_COMMANDS.includes(command)) return;
       event.preventDefault();
       // While a photo loads only moving on, closing and the help work.
-      if (!readyNow.current && !['previous', 'next', 'escape', 'shortcuts'].includes(command)) return;
+      if (!readyNow.current && !['previous', 'next', 'escape', 'shortcuts', 'grid', 'loupe', 'filmstrip'].includes(command)) return;
       commands.current[command]();
     };
     window.addEventListener('keydown', onKey);
@@ -336,6 +438,19 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   }, []);
 
   if (!photo) return null;
+
+  const closeNotice = () => {
+    const next = [...closedNotices, photo.id];
+    setClosedNotices(next);
+    try { sessionStorage.setItem(RAW_NOTICE_KEY, JSON.stringify(next)); } catch { /* closed for this editor only */ }
+  };
+  const rawNotice = session.undeveloped && settings.raw_notice && !closedNotices.includes(photo.id) ? {
+    onDevelop: () => { void session.develop(); },
+    onDismiss: closeNotice,
+    onNever: canEditSettings ? () => {
+      updateSettings({ raw_notice: false }).catch((error) => notify.failure(error, t('common.error')));
+    } : null,
+  } : null;
 
   const frame = base ? frameSize(params, base.width, base.height) : null;
   const aspect = base ? activeAspect(aspectLock, params, base) : 'free';
@@ -358,7 +473,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
         gone={gone}
         dirty={dirty}
         ready={ready}
-        saving={saving}
+        saving={saving || duplicating}
         canUndo={canUndo}
         canRedo={canRedo}
         canPaste={Boolean(clipboard)}
@@ -376,6 +491,12 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
         onCopyTo={() => setCopyOpen(true)}
         onShortcuts={() => setShortcutsOpen((open) => !open)}
         onSave={() => void save()}
+        onSaveDuplicate={offerDuplicate ? () => void saveDuplicate() : null}
+        canDuplicate={!isIdentity(params) && !duplicating}
+        view={view}
+        onView={(next) => void showView(next)}
+        filmstrip={filmstripOn}
+        onFilmstrip={toggleFilmstrip}
         fullscreen={fullscreen.supported ? fullscreen.active : null}
         secondDisplay={display.attached}
         onSecondDisplay={display.toggle}
@@ -384,7 +505,18 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       />
       )}
 
-      <div className="flex flex-1 min-h-0 flex-col lg:flex-row">
+      {view === 'grid' && (
+        <EditorGrid
+          eventId={eventId}
+          photos={editable}
+          currentId={photo.id}
+          clipboard={clipboard}
+          onOpen={(photoId) => { void goTo(photoId).then((moved) => { if (moved) setView('loupe'); }); }}
+          onChanged={changedOnServer}
+        />
+      )}
+      {/* Kept while the grid shows: the renderer and the photo's state stay for the way back. */}
+      <div hidden={view === 'grid'} className={view === 'grid' ? 'hidden' : 'flex flex-1 min-h-0 flex-col lg:flex-row'}>
         <EditorStage
           ref={stageRef}
           session={session}
@@ -400,10 +532,11 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
           clipping={clipping}
           markings={showMarkings ? markings : NO_MARKINGS}
           highlighted={hoveredMarking ?? chosenMarking}
+          rawNotice={rawNotice}
           chromeHidden={chromeHidden}
           onShowChrome={() => setChromeHidden(false)}
         >
-          {shortcutsOpen && <ShortcutsHelp />}
+          {shortcutsOpen && <ShortcutsHelp keymap={keymap} />}
         </EditorStage>
         {!chromeHidden && (
         <EditorPanel
@@ -418,7 +551,8 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
           onStraightening={setStraightening}
           onChanged={onChanged}
           shownParams={shownParams}
-          onPreview={setTried}
+          onPreview={(tryParams) => setTried(tryParams ? { params: tryParams, parts: ['tone'] } : null)}
+          onPreviewFilter={(filter) => setTried(filter === undefined ? null : { params: { ...params, filter }, parts: ['filter'] })}
           clipping={clipping}
           onClipping={setClipping}
           // Beside the picture, not over it: the list never hides what a drawing points at.
@@ -427,6 +561,8 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
         )}
       </div>
 
+      {view === 'loupe' && !chromeHidden && filmstripOn && <Filmstrip photos={editable} currentId={photo.id} onPick={(photoId) => { void goTo(photoId); }} />}
+      {view === 'grid' && shortcutsOpen && <div className="relative"><ShortcutsHelp keymap={keymap} /></div>}
       {!chromeHidden && <EditorFooter eventId={eventId} photos={photos} backend={backend} onChanged={onChanged} />}
 
       <CloseDialog

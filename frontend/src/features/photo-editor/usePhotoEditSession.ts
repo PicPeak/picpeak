@@ -7,7 +7,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
-import { type EditParams, DEFAULT_PARAMS, isIdentity, toParams } from './editMath';
+import { type EditParams, type Lut, DEFAULT_PARAMS, isIdentity, toParams } from './editMath';
 import { type EditorAction, editorReducer, initialEditorState } from './editorState';
 import { BASE_SIZES } from './limits';
 import { notify } from './notify';
@@ -60,10 +60,14 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   const sourceRef = useRef<BaseSource | null>(null);
   // The photo on the stage as loaded: what a larger base is fetched with.
   const loaded = useRef<{ photoId: number; version: string; long: number; raw: boolean; size: number; abort: AbortSignal } | null>(null);
+  // Filters' LUTs fetched so far, by hash (they never change), and those on their way.
+  const luts = useRef(new Map<string, Lut>());
+  const fetchingLuts = useRef(new Set<string>());
 
   /** Builds the renderer for `source` and puts its canvas on the stage. Throws when nothing can draw it. */
   const mount = useCallback((source: BaseSource): EditRenderer => {
     const renderer = new EditRenderer(source);
+    for (const [hash, lut] of luts.current) renderer.addLut(hash, lut);
     rendererRef.current?.dispose();
     renderer.canvas.className = 'block h-full w-full';
     canvasHostRef.current?.replaceChildren(renderer.canvas);
@@ -136,6 +140,32 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   }, [eventId, photo?.id, attempt]);
 
   useEffect(() => () => rendererRef.current?.dispose(), []);
+
+  /**
+   * An edit on the stage names a filter: its LUT is fetched once and given to
+   * the renderer, which draws the filter from then on (the stage draws again).
+   */
+  const needLut = useCallback((hash: string) => {
+    const known = luts.current.get(hash);
+    if (known) {
+      if (rendererRef.current && !rendererRef.current.hasLut(hash)) {
+        rendererRef.current.addLut(hash, known);
+        setEpoch((n) => n + 1);
+      }
+      return;
+    }
+    if (fetchingLuts.current.has(hash)) return;
+    fetchingLuts.current.add(hash);
+    photoEditorService.lut(hash)
+      .then((lut) => {
+        luts.current.set(hash, lut);
+        rendererRef.current?.addLut(hash, lut);
+        setEpoch((n) => n + 1);
+      })
+      // Drawn without the filter; the saved photo has it all the same.
+      .catch(() => {})
+      .finally(() => fetchingLuts.current.delete(hash));
+  }, []);
   /** Loads the photo again, after a load error. */
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -286,7 +316,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     // A RAW nobody developed yet: the editor shows the develop, guests the camera's preview.
     undeveloped: ready && raw && isIdentity(saved),
     canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
-    canvasHostRef, rendererRef, edit, save, settle, discard, landed, hasUnsaved, takeServerState, retry, develop, wantLargerBase,
+    canvasHostRef, rendererRef, edit, save, settle, discard, landed, hasUnsaved, takeServerState, retry, develop, wantLargerBase, needLut,
   };
 }
 

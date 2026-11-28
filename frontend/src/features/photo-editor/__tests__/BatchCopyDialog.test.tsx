@@ -50,7 +50,8 @@ describe('BatchCopyDialog', () => {
     open(rows(40));
     expect(screen.queryAllByTestId('thumbnail')).toHaveLength(0);
     const tiles = screen.getAllByRole('button', { name: /^x\d+\.jpg/ });
-    act(() => { seen(tiles[0]); seen(tiles[3]); });
+    // The thumbnail inside a tile is what is watched.
+    act(() => { seen(tiles[0].firstElementChild!); seen(tiles[3].firstElementChild!); });
     expect(screen.getAllByTestId('thumbnail')).toHaveLength(2);
   });
 

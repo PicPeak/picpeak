@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
     get: vi.fn(), baseImage: vi.fn(), developPreview: vi.fn(), save: vi.fn(), copyTo: vi.fn(), retry: vi.fn(),
     listPresets: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), createPreset: vi.fn(), renamePreset: vi.fn(), deletePreset: vi.fn(),
     developRaw: vi.fn(), countUndeveloped: vi.fn(), drawnComments: vi.fn(),
+    listFilters: vi.fn(), lut: vi.fn(), saveLook: vi.fn(), importCube: vi.fn(), exportCube: vi.fn(), filterUsage: vi.fn(),
+    updateFilter: vi.fn(), replaceFilterLut: vi.fn(), deleteFilter: vi.fn(), duplicate: vi.fn(),
   },
   // The app's confirm dialog: tests read the question and choose the answer.
   confirm: vi.fn(),
@@ -68,6 +70,9 @@ vi.mock('../renderer', () => ({
     readOutput() { return { width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]) }; }
     toneStats() { return { p005: -8, p10: -6, p50: -3, p99: -0.5, p995: -0.2, clipped: 0 }; }
     maxTextureSize() { return mocks.rendererView.maxTexture; }
+    luts = new Map<string, unknown>();
+    hasLut(hash: string) { return this.luts.has(hash); }
+    addLut(hash: string, lut: unknown) { this.luts.set(hash, lut); }
     dispose() {}
   },
 }));
@@ -89,6 +94,9 @@ export const state = (id: number, params: unknown = null) => ({
 /** Call in beforeEach: clears the mocks and answers the editor's first requests. */
 export function resetEditorMocks() {
   vi.clearAllMocks();
+  // What the editor keeps per browser: the filmstrip choice, closed RAW notices, the clipboard.
+  localStorage.clear();
+  sessionStorage.clear();
   Object.assign(rendererView, { width: 600, height: 400, base: { width: 600, height: 400 }, backend: 'webgl2', webgl2: true, maxTexture: 8192, instances: [], frames: [] });
   stageSize.width = 968;
   stageSize.height = 668;
@@ -103,6 +111,8 @@ export function resetEditorMocks() {
   service.developPreview.mockResolvedValue({ width: 600, height: 400, data: new Uint16Array(600 * 400 * 3), exposureBias: 0 });
   service.listPresets.mockResolvedValue([]);
   service.settings.mockResolvedValue({ auto_develop_raw: false });
+  service.listFilters.mockResolvedValue([]);
+  service.lut.mockResolvedValue({ size: 2, data: new Float32Array(24) });
   service.drawnComments.mockResolvedValue([]);
   confirm.mockResolvedValue(true);
 }

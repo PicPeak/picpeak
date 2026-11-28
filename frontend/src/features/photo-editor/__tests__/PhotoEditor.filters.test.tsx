@@ -1,0 +1,103 @@
+/**
+ * Filters and saving as a duplicate in the editor (issue 2619, round 4):
+ * choosing a filter, its strength, trying one on the stage, its LUT given to
+ * the renderer, saving the look as a filter; the save button's menu, which
+ * offers a duplicate while the studio does.
+ */
+import { beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { lastFrame, openEditor, rendererView, resetEditorMocks, service, state, toast } from './editorTestKit';
+
+beforeEach(resetEditorMocks);
+
+const WARM = { id: 'warm-film', name: 'Warm film', builtin: true, hidden: false, lut: 'a'.repeat(64), size: 17, default_amount: 80, source: 'builtin' };
+const HIDDEN = { id: 'cool-fade', name: 'Cool fade', builtin: true, hidden: true, lut: 'b'.repeat(64), size: 17, default_amount: 100, source: 'builtin' };
+const MINE = { id: 'u3', name: 'Mine', builtin: false, hidden: false, lut: 'c'.repeat(64), size: 33, default_amount: 100, source: 'look' };
+const filters = () => screen.getByRole('radiogroup', { name: 'Filter' });
+
+describe('filters', () => {
+  beforeEach(() => { service.listFilters.mockResolvedValue([WARM, HIDDEN, MINE]); });
+
+  it('offers the filters not hidden; choosing one puts it in the edit at its strength and draws it with its LUT', async () => {
+    await openEditor();
+    await within(filters()).findByRole('radio', { name: 'Warm film' });
+    expect(within(filters()).queryByRole('radio', { name: 'Cool fade' })).toBeNull();
+    await userEvent.click(within(filters()).getByRole('radio', { name: 'Warm film' }));
+    expect(lastFrame().params.filter).toEqual({ id: 'warm-film', lut: 'a'.repeat(64), amount: 80 });
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    await waitFor(() => expect(service.lut).toHaveBeenCalledWith('a'.repeat(64)));
+    await waitFor(() => expect(rendererView.instances[rendererView.instances.length - 1].hasLut('a'.repeat(64))).toBe(true));
+    fireEvent.change(screen.getByLabelText('Strength'), { target: { value: '35' } });
+    expect(lastFrame().params.filter.amount).toBe(35);
+    await userEvent.click(within(filters()).getByRole('radio', { name: 'None' }));
+    expect(lastFrame().params.filter).toBeNull();
+  });
+
+  it('shows a filter on the stage while the pointer is on it, and changes nothing', async () => {
+    await openEditor();
+    const mine = await within(filters()).findByRole('radio', { name: 'Mine' });
+    fireEvent.pointerEnter(mine);
+    expect(lastFrame().params.filter).toEqual({ id: 'u3', lut: 'c'.repeat(64), amount: 100 });
+    expect(screen.queryByText('Not saved')).toBeNull();
+    fireEvent.pointerLeave(mine);
+    expect(lastFrame().params.filter).toBeNull();
+  });
+
+  it('keeps a photo\'s hidden filter on offer, saved with it', async () => {
+    service.get.mockImplementation(async (_e: number, id: number) => state(id, { develop: true, filter: { id: 'cool-fade', lut: 'b'.repeat(64), amount: 60 } }));
+    await openEditor();
+    expect(await within(filters()).findByRole('radio', { name: 'Cool fade' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('saves the light and colour of the edit as a filter of the studio\'s', async () => {
+    service.saveLook.mockResolvedValue({ ...MINE, id: 'u4', name: 'Evening' });
+    await openEditor();
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '0.5' } });
+    await userEvent.type(screen.getByLabelText('Name of the new filter'), 'Evening');
+    await userEvent.click(screen.getByRole('button', { name: 'Save as filter' }));
+    await waitFor(() => expect(service.saveLook).toHaveBeenCalledWith('Evening', expect.objectContaining({ exposure: 0.5 })));
+    await waitFor(() => expect(service.listFilters).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('save as duplicate', () => {
+  const menu = () => screen.getByRole('button', { name: 'More ways to save' });
+
+  it('is offered beside Save: the edit goes onto a copy, this photo keeps what it had', async () => {
+    service.duplicate.mockResolvedValue({ id: 9, filename: 'x_edit.jpg', original_filename: 'p1-edit.cr3' });
+    await openEditor();
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    await userEvent.click(menu());
+    await userEvent.click(screen.getByRole('menuitem', { name: /Save as duplicate/ }));
+    await waitFor(() => expect(service.duplicate).toHaveBeenCalledWith(1, 1, expect.objectContaining({ exposure: 1 })));
+    expect(service.save).not.toHaveBeenCalled();
+    // This photo's working edit is its saved one again.
+    await waitFor(() => expect(screen.queryByText('Not saved')).toBeNull());
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('p1-edit.cr3'), expect.anything());
+  });
+
+  it('has Ctrl/⌘+Shift+S, also from a text field', async () => {
+    service.duplicate.mockResolvedValue({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' });
+    await openEditor();
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    fireEvent.keyDown(screen.getByLabelText('Preset name'), { key: 'S', metaKey: true, shiftKey: true });
+    await waitFor(() => expect(service.duplicate).toHaveBeenCalledTimes(1));
+  });
+
+  it('needs an edit to put on the copy', async () => {
+    await openEditor();
+    expect(menu()).toBeDisabled();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true, shiftKey: true });
+    expect(service.duplicate).not.toHaveBeenCalled();
+  });
+
+  it('is not offered where the studio turned it off: Save alone', async () => {
+    service.settings.mockResolvedValue({ auto_develop_raw: false, offer_duplicate: false });
+    await openEditor();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'More ways to save' })).toBeNull());
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true, shiftKey: true });
+    expect(service.duplicate).not.toHaveBeenCalled();
+  });
+});

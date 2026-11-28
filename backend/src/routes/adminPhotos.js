@@ -2215,6 +2215,12 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         // and at which step: 'render', 'renditions' or 'error'.
         edit_failed: photoEdits.hasFailed(photo),
         edit_error: photoEdits.hasFailed(photo) ? photo.edit_error || 'error' : null,
+        // A camera RAW by its name, and whether the saved edit develops it
+        // from its sensor data (the editor's grid and badges).
+        is_raw: require('../services/rawDevelop').isRawPhoto(photo),
+        edit_developed: photoEdits.paramsOf(photo)?.develop === true,
+        // Made with the editor's "Save as duplicate" from this photo.
+        duplicate_of_photo_id: photo.duplicate_of_photo_id || null,
         // Blurred tile placeholder (issue 1733): a base64 ThumbHash, or null.
         thumb_hash: photo.thumb_hash || null,
         // Where crops keep the subject (issue 2377), and whether an admin

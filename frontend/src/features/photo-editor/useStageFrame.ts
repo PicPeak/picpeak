@@ -23,7 +23,7 @@ interface StageView {
  * editor's stage and the second display's are both drawn by it.
  */
 export function useStageFrame(session: PhotoEditSession, { params, mode, compare, split, zoom, clipping }: StageView) {
-  const { ready, sourceScale, epoch, rendererRef, wantLargerBase } = session;
+  const { ready, sourceScale, epoch, rendererRef, wantLargerBase, needLut } = session;
   const boxRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -71,6 +71,10 @@ export function useStageFrame(session: PhotoEditSession, { params, mode, compare
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+
+  // The filter's LUT, for this renderer (a new one after a context loss or a larger base too).
+  const lutHash = params.filter?.lut;
+  useEffect(() => { if (ready && lutHash) needLut(lutHash); }, [ready, lutHash, needLut, epoch]);
 
   // Shown larger than the base resolves: a larger one is asked for (once a photo).
   const beyondBase = Boolean(layout) && layout!.scale * density > 1 - 1e-3;
