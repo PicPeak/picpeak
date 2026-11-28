@@ -108,13 +108,15 @@ function renderInWorker(src, width, height, channels, params, options) {
  * whites/blacks are in the edit: about 11 bytes an output pixel beyond the
  * source. Metadata: an allowlist of the source's (camera, exposure, date,
  * author, copyright, caption; imageProcessor.withAllowedMetadata), for a RAW
- * from its container.
+ * from its container. A filter's LUT is read by the hash the edit names.
  */
 async function renderEditedJpeg(photo, params, { interactive = false } = {}) {
   const sharp = require('./isolatedSharp');
   const rawDevelop = require('./rawDevelop');
   const imageProcessor = require('./imageProcessor');
   const limit = maxPixels();
+  // The filter's LUT, by the hash the edit names (throws when it is missing).
+  const lut = await require('./photoEditFilters').lutForParams(params);
   const encode = async (out) => sharp(out.data, { raw: { width: out.width, height: out.height, channels: 3 }, interactive })
     .jpeg({ quality: jpegQuality(), chromaSubsampling: '4:4:4' }).toBuffer();
   const decoded = async (sourcePath, metadataSource) => {
@@ -128,7 +130,7 @@ async function renderEditedJpeg(photo, params, { interactive = false } = {}) {
       chain = chain.resize(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)), { fit: 'inside' });
     }
     const { data, info } = await chain.flatten({ background: '#ffffff' }).raw({ depth: 'uchar' }).toBuffer({ resolveWithObject: true });
-    const out = await renderInWorker(toRgb(data, info), info.width, info.height, 3, params, { maxPixels: limit });
+    const out = await renderInWorker(toRgb(data, info), info.width, info.height, 3, params, { maxPixels: limit, lut });
     return {
       buffer: await imageProcessor.withAllowedMetadata(metadataSource, await encode(out)),
       width: out.width,
@@ -143,7 +145,7 @@ async function renderEditedJpeg(photo, params, { interactive = false } = {}) {
       const half = Boolean(info.width && info.height && info.width * info.height > HALF_SIZE_OVER * limit);
       const image = await rawDevelop.developLinear(localPath, { half, nr: params.nr, size: info });
       const out = await renderInWorker(image.data, image.width, image.height, 3, params,
-        { maxPixels: limit, linear: true, exposureBias: info.exposureBias });
+        { maxPixels: limit, linear: true, exposureBias: info.exposureBias, lut });
       // The allowlisted tags of the container, none of its preview images.
       return { buffer: await imageProcessor.withAllowedMetadata(localPath, await encode(out)), width: out.width, height: out.height };
     }

@@ -9,7 +9,11 @@
  *    a level, for 8-bit and 16-bit linear input
  *  - geometry: the crop never leaves the straightened image, points map
  *    there and back, output sizes stay bounded
+ *  - the filter: trilinear LUT sampling and its strength as the fixtures
+ *    hold them, an identity LUT changes nothing, the render applies it
+ *    within a level of the formulas and refuses to run without its LUT
  */
+const keys = require('../../src/utils/photoEditorKeys');
 const math = require('../../src/utils/photoEditMath');
 const fixtures = require('../fixtures/photoEditMath.fixtures.json');
 
@@ -49,8 +53,13 @@ describe('shared fixtures', () => {
   it('the schema, the limits and the numbers of the pixel math', () => {
     expect(fixtures.schema).toEqual({
       defaults: math.DEFAULT_PARAMS, sliders: math.SLIDERS, straightenMax: math.STRAIGHTEN_MAX, minCrop: math.MIN_CROP,
-      toneKeys: math.TONE_KEYS, geometryKeys: math.GEOMETRY_KEYS, limits: math.LIMITS,
+      toneKeys: math.TONE_KEYS, geometryKeys: math.GEOMETRY_KEYS, parts: math.PARTS, limits: math.LIMITS,
     });
+    expect(fixtures.keymap).toEqual({ commands: keys.COMMANDS, fixed: keys.FIXED, maxCombos: keys.MAX_COMBOS, defaults: keys.DEFAULT_KEYMAP });
+    // The defaults themselves pass the server's check: no key gives two commands.
+    const { escape, ...movable } = keys.DEFAULT_KEYMAP;
+    expect(escape).toEqual([{ key: 'escape' }]);
+    expect(keys.validateShortcuts(movable)).toEqual({ shortcuts: {} });
     expect(fixtures.constants).toEqual({
       g0: math.G0, rawBaselineEv: math.RAW_BASELINE_EV, luma: math.LUMA, minLevel: math.MIN_LEVEL, levelScale: math.LEVEL_SCALE,
       tuning: JSON.parse(JSON.stringify(math.TUNING)), auto: { ...math.AUTO },
@@ -318,6 +327,57 @@ describe('geometry', () => {
     const whole = math.outputSize(math.DEFAULT_PARAMS, 12000, 9000, { maxPixels: 36e6 });
     expect(whole.width * whole.height).toBeLessThanOrEqual(36e6 + 12000);
     expect(math.outputSize({ ...math.DEFAULT_PARAMS, straighten: 45 }, 6000, 4000).width).toBeLessThanOrEqual(6000);
+  });
+});
+
+describe('the filter', () => {
+  const lut = { size: fixtures.lut.size, data: fixtures.lut.data };
+  const identity = (size) => {
+    const data = [];
+    for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) data.push(r / (size - 1), g / (size - 1), b / (size - 1));
+    return { size, data };
+  };
+
+  it('samples the LUT trilinearly and mixes it by the strength, as the fixtures hold it', () => {
+    for (const { in: rgb, amount, out } of fixtures.lut.apply) deepClose(math.applyLut(lut, amount, [...rgb]), out);
+    for (const { params, out, raw } of fixtures.lut.pixels) {
+      deepClose(fixtures.pixelsIn.map((p) => math.referencePixel(p, params, { lut })), out);
+      deepClose(fixtures.pixelsIn.map((p) => math.referencePixel(p, params, { lut, linear: true, exposureBias: 1 })), raw);
+    }
+  });
+
+  it('hits the grid points exactly, and an identity LUT changes nothing at any size', () => {
+    expect(math.applyLut(lut, 1, [0.25, 0.5, 0.75])).toEqual([0, 1, 2].map((c) => lut.data[((3 * 5 + 2) * 5 + 1) * 3 + c]));
+    for (const size of [2, 3, 17]) {
+      const rgb = [0.13, 0.62, 0.97];
+      math.applyLut(identity(size), 1, rgb);
+      deepClose(rgb, [0.13, 0.62, 0.97]);
+    }
+  });
+
+  it('is applied last: a filter-only edit at 0 % is no edit, and validation keeps it whole', () => {
+    const filter = { id: 'warm-film', lut: 'c'.repeat(64), amount: 0 };
+    expect(math.isIdentity(math.validateEditParams({ filter }).params)).toBe(true);
+    expect(math.validateEditParams({ filter: { ...filter, amount: 40 } }).params.filter).toEqual({ ...filter, amount: 40 });
+    for (const bad of [{ ...filter, amount: 101 }, { ...filter, lut: 'xyz' }, { ...filter, id: 'Warm Film' }, { ...filter, extra: 1 }, 'warm']) {
+      expect(math.validateEditParams({ filter: bad }).error).toBeTruthy();
+    }
+    expect(math.canonicalJson(math.validateEditParams({ filter: { amount: 40, lut: filter.lut, id: filter.id } }).params))
+      .toContain(`"filter":{"id":"warm-film","lut":"${filter.lut}","amount":40}`);
+  });
+
+  it('the render applies the LUT within a level of the formulas, and never without it', () => {
+    const params = math.validateEditParams({ exposure: 0.4, saturation: 20, filter: { id: 'u1', lut: 'f'.repeat(64), amount: 75 } }).params;
+    const src = Buffer.alloc(48 * 32 * 3);
+    for (let i = 0; i < src.length; i++) src[i] = (i * 37) % 256;
+    const out = math.renderEdit(src, 48, 32, 3, params, { lut }).data;
+    let worst = 0;
+    for (let i = 0; i < 48 * 32; i++) {
+      const ref = math.referencePixel([src[i * 3] / 255, src[i * 3 + 1] / 255, src[i * 3 + 2] / 255], params, { lut });
+      for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(out[i * 3 + c] - ref[c] * 255));
+    }
+    expect(worst).toBeLessThanOrEqual(1);
+    expect(() => math.renderEdit(src, 48, 32, 3, params)).toThrow(/LUT/);
   });
 });
 

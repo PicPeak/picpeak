@@ -1184,6 +1184,22 @@
         "DELETE /:id"
       ]
     },
+    "adminPhotoEditFilters.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Excluded: photo editor filters (issue 2619) are studio configuration, not reported; no filter names, LUTs or counts.",
+      "route_signatures": [
+        "GET /",
+        "GET /luts/:hash",
+        "POST /",
+        "POST /import",
+        "GET /:id/cube",
+        "GET /:id/usage",
+        "PUT /:id",
+        "PUT /:id/lut",
+        "DELETE /:id"
+      ]
+    },
     "adminPhotoExport.js": {
       "decision": "partial",
       "signals": [

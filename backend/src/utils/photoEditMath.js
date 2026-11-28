@@ -19,6 +19,8 @@
  *      highlights, contrast, whites and blacks, vibrance and saturation,
  *      black & white, then the output transform (a highlight shoulder for a
  *      JPEG, a sigmoid tone curve for a camera RAW) and the sRGB encoding.
+ *   3. the filter, a 3D LUT on the display-referred, sRGB-encoded result
+ *      (see applyLut), mixed in by its strength.
  *
  * Dependency-free on purpose: no sharp, no database. Pure functions over
  * plain arrays.
@@ -48,9 +50,16 @@ const STRAIGHTEN_MAX = 45;
 const ROTATIONS = [0, 90, 180, 270];
 // A crop narrower than this share of a side is a slip, not an edit.
 const MIN_CROP = 0.02;
-// The parts batch copy can carry separately (BatchCopyDialog).
-const TONE_KEYS = Object.keys(SLIDERS).concat(['bw', 'develop']);
+// The parts batch copy can carry separately (BatchCopyDialog). The filter
+// goes with light and colour, and on its own as the part 'filter'.
+const TONE_KEYS = Object.keys(SLIDERS).concat(['bw', 'develop', 'filter']);
 const GEOMETRY_KEYS = ['rotate', 'flipH', 'flipV', 'straighten', 'crop'];
+const PARTS = ['tone', 'geometry', 'filter'];
+// A filter in an edit: which one (its id, for the editor) and its LUT's
+// content hash, which names the data the photo is rendered with whatever
+// happens to the filter later (photoEditFilters.js).
+const FILTER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const LUT_HASH = /^[0-9a-f]{64}$/;
 
 const DEFAULT_PARAMS = Object.freeze({
   v: EDIT_VERSION,
@@ -64,6 +73,8 @@ const DEFAULT_PARAMS = Object.freeze({
   // Camera RAW only: developed from the sensor data even with no other change
   // (the default look), instead of showing the camera's embedded preview.
   develop: false,
+  // A film look: { id, lut, amount } (amount 1..100 %), or none.
+  filter: null,
 });
 
 const KNOWN_KEYS = new Set(Object.keys(DEFAULT_PARAMS));
@@ -73,7 +84,13 @@ const KNOWN_KEYS = new Set(Object.keys(DEFAULT_PARAMS));
 // and limits its name field to the second. And the long edges the editor's
 // base image comes in: the first by default, the next when the preview is
 // shown larger than that resolves (frontend limits.ts, pinned by the fixtures).
-const LIMITS = Object.freeze({ batch: 1000, presetName: 80, baseSizes: Object.freeze([2048, 4096]) });
+const LIMITS = Object.freeze({
+  batch: 1000,
+  presetName: 80,
+  baseSizes: Object.freeze([2048, 4096]),
+  // A filter's LUT: points per axis, and the largest .cube file taken.
+  lut: Object.freeze({ minSize: 2, maxSize: 65, cubeBytes: 8 * 1024 * 1024 }),
+});
 
 const roundTo = (value, decimals) => {
   const factor = 10 ** decimals;
@@ -134,6 +151,19 @@ function validateEditParams(input) {
     // The whole frame is no crop.
     params.crop = (x === 0 && y === 0 && w === 1 && h === 1) ? null : { x: x + 0, y: y + 0, w, h };
   }
+  if (input.filter !== undefined && input.filter !== null) {
+    const filter = input.filter;
+    if (!filter || typeof filter !== 'object' || Array.isArray(filter)
+      || Object.keys(filter).some((key) => !['id', 'lut', 'amount'].includes(key))
+      || typeof filter.id !== 'string' || !FILTER_ID.test(filter.id)
+      || typeof filter.lut !== 'string' || !LUT_HASH.test(filter.lut)
+      || !isFiniteNumber(filter.amount) || filter.amount < 0 || filter.amount > 100) {
+      return { error: 'filter must be { id, lut, amount } with amount 0 to 100, or null' };
+    }
+    const amount = roundTo(filter.amount, 0);
+    // At 0 % a filter changes nothing: no filter.
+    params.filter = amount ? { id: filter.id, lut: filter.lut, amount } : null;
+  }
   return { params };
 }
 
@@ -141,7 +171,7 @@ function validateEditParams(input) {
 function isIdentity(params) {
   if (!params) return true;
   return Object.keys(DEFAULT_PARAMS).every((key) => {
-    if (key === 'crop') return !params.crop;
+    if (key === 'crop' || key === 'filter') return !params[key];
     return params[key] === DEFAULT_PARAMS[key];
   });
 }
@@ -155,9 +185,9 @@ function hasGeometry(params) {
 function canonicalJson(params) {
   const ordered = {};
   for (const key of Object.keys(DEFAULT_PARAMS)) {
-    ordered[key] = key === 'crop' && params.crop
-      ? { x: params.crop.x, y: params.crop.y, w: params.crop.w, h: params.crop.h }
-      : params[key];
+    if (key === 'crop' && params.crop) ordered[key] = { x: params.crop.x, y: params.crop.y, w: params.crop.w, h: params.crop.h };
+    else if (key === 'filter' && params.filter) ordered[key] = { id: params.filter.id, lut: params.filter.lut, amount: params.filter.amount };
+    else ordered[key] = params[key] ?? DEFAULT_PARAMS[key];
   }
   return JSON.stringify(ordered);
 }
@@ -175,12 +205,15 @@ function parseStoredParams(raw) {
 
 /**
  * `source` merged with the parts of `from` that batch copy carries:
- * 'tone' (light, colour, detail, black & white) and/or 'geometry'.
+ * 'tone' (light, colour, detail, black & white, the filter), 'geometry',
+ * and 'filter' alone.
  */
 function mergeParts(source, from, parts) {
   const out = { ...DEFAULT_PARAMS, ...(source || {}) };
-  if (parts.includes('tone')) for (const key of TONE_KEYS) out[key] = from[key];
-  if (parts.includes('geometry')) for (const key of GEOMETRY_KEYS) out[key] = key === 'crop' && from.crop ? { ...from.crop } : from[key];
+  const copy = (key) => ((key === 'crop' || key === 'filter') && from[key] ? { ...from[key] } : from[key] ?? DEFAULT_PARAMS[key]);
+  if (parts.includes('tone')) for (const key of TONE_KEYS) out[key] = copy(key);
+  if (parts.includes('geometry')) for (const key of GEOMETRY_KEYS) out[key] = copy(key);
+  if (parts.includes('filter')) out.filter = copy('filter');
   return out;
 }
 
@@ -726,14 +759,68 @@ function outputPixel(prep, rgb) {
 /** The input value (0..1 encoded for a JPEG, 0..1 linear for a RAW) as scene-linear light. */
 const decode = (prep, v) => (prep.linear ? v * prep.baseline : srgbToLinear(v));
 
+// ------------------------------------------------------------------ filter
+//
+// A filter is a 3D LUT (the .cube model: `size` points per axis, red
+// fastest, then green, then blue; `data` RGB 0..1) applied last, on the
+// display-referred picture in sRGB encoding, and mixed with what came in by
+// its strength. That is the domain .cube looks are made for (display-referred
+// Rec. 709 / sRGB values in 0..1), it is the one place of this scene-referred
+// pipeline where every value already lies in 0..1, and it lets the sliders
+// below it work as they do without one: a filter takes the picture they
+// make. The server, the browser and the shader interpolate trilinearly.
+
+/** The filter's LUT at `rgb` (sRGB encoded, 0..1), trilinear, mixed by `amount` (0..1). In place. */
+function applyLut(lut, amount, rgb) {
+  const n = lut.size;
+  const last = n - 1;
+  const data = lut.data;
+  const at = (v) => {
+    const p = (v < 0 ? 0 : v > 1 ? 1 : v) * last;
+    const i = p >= last ? last - 1 : Math.floor(p);
+    return [i, p - i];
+  };
+  const [r0, fr] = at(rgb[0]);
+  const [g0, fg] = at(rgb[1]);
+  const [b0, fb] = at(rgb[2]);
+  for (let c = 0; c < 3; c++) {
+    const v = (r, g, b) => data[((b * n + g) * n + r) * 3 + c];
+    const x00 = v(r0, g0, b0) + (v(r0 + 1, g0, b0) - v(r0, g0, b0)) * fr;
+    const x10 = v(r0, g0 + 1, b0) + (v(r0 + 1, g0 + 1, b0) - v(r0, g0 + 1, b0)) * fr;
+    const x01 = v(r0, g0, b0 + 1) + (v(r0 + 1, g0, b0 + 1) - v(r0, g0, b0 + 1)) * fr;
+    const x11 = v(r0, g0 + 1, b0 + 1) + (v(r0 + 1, g0 + 1, b0 + 1) - v(r0, g0 + 1, b0 + 1)) * fr;
+    const y0 = x00 + (x10 - x00) * fg;
+    const y1 = x01 + (x11 - x01) * fg;
+    const looked = y0 + (y1 - y0) * fb;
+    rgb[c] += (looked - rgb[c]) * amount;
+  }
+  return rgb;
+}
+
+/**
+ * The filter step of an edit: `(rgb) => rgb` on sRGB-encoded values, or
+ * null without a filter. `lut` is the edit's LUT ({ size, data }); an edit
+ * with a filter and no LUT throws, so a render never quietly leaves its look
+ * out.
+ */
+function filterStep(params, lut) {
+  if (!params.filter) return null;
+  if (!lut || !lut.data || lut.size < 2) throw new Error('The edit names a filter whose LUT was not given');
+  const amount = params.filter.amount / 100;
+  return (rgb) => applyLut(lut, amount, rgb);
+}
+
 /**
  * One pixel by the formulas (the CPU reference): `rgb` as stored (0..1),
- * `dc` / `ds` the detail differences. Returns display sRGB in [0, 1].
+ * `dc` / `ds` the detail differences, `lut` the filter's. Returns display
+ * sRGB in [0, 1].
  */
-function referencePixel(rgb, params, { dc = 0, ds = 0, linear = false, exposureBias = 0, prep } = {}) {
+function referencePixel(rgb, params, { dc = 0, ds = 0, linear = false, exposureBias = 0, prep, lut } = {}) {
   const p = prep || prepare(params, { linear, exposureBias });
   const out = outputPixel(p, scenePixel(p, decode(p, rgb[0]), decode(p, rgb[1]), decode(p, rgb[2]), dc, ds));
-  return [linearToSrgb(clamp01(out[0])), linearToSrgb(clamp01(out[1])), linearToSrgb(clamp01(out[2]))];
+  const encoded = [linearToSrgb(clamp01(out[0])), linearToSrgb(clamp01(out[1])), linearToSrgb(clamp01(out[2]))];
+  const filter = filterStep(params, lut);
+  return filter ? filter(encoded) : encoded;
 }
 
 /** Whether the edit needs the detail planes (the log luminance and its blurs). */
@@ -823,26 +910,31 @@ function sampleBilinear(src, width, height, channels, x, y, out) {
 function encoder() {
   const steps = 16384;
   const table = Float64Array.from({ length: steps + 1 }, (_, i) => linearToSrgb(i / steps) * 255);
-  return (v) => {
+  const level = (v) => {
     if (!(v > 0)) return 0;
     if (v >= 1) return 255;
     const p = v * steps;
     const i = p | 0;
-    return Math.round(table[i] + (table[i + 1] - table[i]) * (p - i));
+    return table[i] + (table[i + 1] - table[i]) * (p - i);
   };
+  const encode = (v) => Math.round(level(v));
+  // The encoded value before rounding (0..1), which a filter takes.
+  encode.unrounded = (v) => level(v) / 255;
+  return encode;
 }
 
 /**
  * Render an edit. `src` is the upright source, interleaved: 8-bit sRGB
  * (a JPEG and the like) or, with `linear`, 16-bit linear RGB from the RAW
- * develop. `channels` is 3 or 4 (the fourth ignored). Returns
- * `{ data, width, height }`, 8-bit sRGB RGB.
+ * develop. `channels` is 3 or 4 (the fourth ignored); `lut` the filter's,
+ * when the edit has one. Returns `{ data, width, height }`, 8-bit sRGB RGB.
  *
  * Two passes over the output, sampling the source each time, so there is no
  * full-size intermediate: memory is the source, the 3-byte output and, when
  * the edit needs them, three 2-byte detail planes of the output size.
  */
-function renderEdit(src, width, height, channels, params, { maxPixels = Infinity, linear = false, exposureBias = 0 } = {}) {
+function renderEdit(src, width, height, channels, params, { maxPixels = Infinity, linear = false, exposureBias = 0, lut = null } = {}) {
+  const filter = filterStep(params, lut);
   const out = outputSize(params, width, height, { maxPixels });
   const map = inverseMapper(params, width, height, out);
   const prep = prepare(params, { linear, exposureBias });
@@ -898,6 +990,14 @@ function renderEdit(src, width, height, channels, params, { maxPixels = Infinity
       const ds = sharpenBlur ? (level[i] - sharpenBlur[i]) / LEVEL_SCALE : 0;
       outputPixel(prep, scenePixel(prep, px[0], px[1], px[2], dc, ds, rgb));
       const o = i * 3;
+      if (filter) {
+        rgb[0] = encode.unrounded(rgb[0]); rgb[1] = encode.unrounded(rgb[1]); rgb[2] = encode.unrounded(rgb[2]);
+        filter(rgb);
+        data[o] = Math.round(clamp01(rgb[0]) * 255);
+        data[o + 1] = Math.round(clamp01(rgb[1]) * 255);
+        data[o + 2] = Math.round(clamp01(rgb[2]) * 255);
+        continue;
+      }
       data[o] = encode(rgb[0]);
       data[o + 1] = encode(rgb[1]);
       data[o + 2] = encode(rgb[2]);
@@ -1002,6 +1102,7 @@ module.exports = {
   MIN_CROP,
   TONE_KEYS,
   GEOMETRY_KEYS,
+  PARTS,
   DEFAULT_PARAMS,
   G0,
   RAW_BASELINE_EV,
@@ -1023,6 +1124,7 @@ module.exports = {
   fitSigmoid,
   prepare,
   referencePixel,
+  applyLut,
   detailSigmas,
   quantLevel,
   boxesForGauss,

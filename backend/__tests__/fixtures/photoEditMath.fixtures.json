@@ -22,7 +22,8 @@
    "sharpen": 0,
    "nr": 0,
    "bw": false,
-   "develop": false
+   "develop": false,
+   "filter": null
   },
   "sliders": {
    "exposure": [
@@ -108,7 +109,8 @@
    "sharpen",
    "nr",
    "bw",
-   "develop"
+   "develop",
+   "filter"
   ],
   "geometryKeys": [
    "rotate",
@@ -117,15 +119,1061 @@
    "straighten",
    "crop"
   ],
+  "parts": [
+   "tone",
+   "geometry",
+   "filter"
+  ],
   "limits": {
    "batch": 1000,
    "presetName": 80,
    "baseSizes": [
     2048,
     4096
+   ],
+   "lut": {
+    "minSize": 2,
+    "maxSize": 65,
+    "cubeBytes": 8388608
+   }
+  }
+ },
+ "keymap": {
+  "commands": [
+   "previous",
+   "next",
+   "filmstrip",
+   "grid",
+   "loupe",
+   "beforeAfter",
+   "compareSide",
+   "compareStack",
+   "compareSplit",
+   "zoomToggle",
+   "zoomIn",
+   "zoomOut",
+   "zoomFit",
+   "clipping",
+   "markings",
+   "fullscreen",
+   "panels",
+   "crop",
+   "swapAspect",
+   "rotateLeft",
+   "rotateRight",
+   "auto",
+   "undo",
+   "redo",
+   "reset",
+   "copy",
+   "paste",
+   "save",
+   "saveDuplicate",
+   "escape",
+   "shortcuts"
+  ],
+  "fixed": [
+   "escape"
+  ],
+  "maxCombos": 4,
+  "defaults": {
+   "previous": [
+    {
+     "key": "arrowleft"
+    },
+    {
+     "key": "arrowleft",
+     "mod": true,
+     "shift": false
+    }
+   ],
+   "next": [
+    {
+     "key": "arrowright"
+    },
+    {
+     "key": "arrowright",
+     "mod": true,
+     "shift": false
+    }
+   ],
+   "filmstrip": [
+    {
+     "key": "t"
+    }
+   ],
+   "grid": [
+    {
+     "key": "g"
+    }
+   ],
+   "loupe": [
+    {
+     "key": "e"
+    }
+   ],
+   "beforeAfter": [
+    {
+     "key": "b"
+    },
+    {
+     "key": "\\",
+     "code": "Backslash"
+    }
+   ],
+   "compareSide": [
+    {
+     "key": "y",
+     "shift": false
+    }
+   ],
+   "compareStack": [
+    {
+     "key": "y",
+     "alt": true
+    },
+    {
+     "key": "¥",
+     "alt": true
+    }
+   ],
+   "compareSplit": [
+    {
+     "key": "y",
+     "shift": true
+    }
+   ],
+   "zoomToggle": [
+    {
+     "key": "z"
+    }
+   ],
+   "zoomIn": [
+    {
+     "key": "+",
+     "mod": true
+    },
+    {
+     "key": "=",
+     "mod": true
+    }
+   ],
+   "zoomOut": [
+    {
+     "key": "-",
+     "mod": true
+    }
+   ],
+   "zoomFit": [
+    {
+     "key": "0",
+     "mod": true
+    }
+   ],
+   "clipping": [
+    {
+     "key": "j"
+    }
+   ],
+   "markings": [
+    {
+     "key": "m"
+    }
+   ],
+   "fullscreen": [
+    {
+     "key": "f"
+    }
+   ],
+   "panels": [
+    {
+     "key": "h"
+    }
+   ],
+   "crop": [
+    {
+     "key": "r",
+     "shift": false
+    }
+   ],
+   "swapAspect": [
+    {
+     "key": "x"
+    }
+   ],
+   "rotateLeft": [
+    {
+     "key": ","
+    },
+    {
+     "key": "[",
+     "code": "BracketLeft"
+    }
+   ],
+   "rotateRight": [
+    {
+     "key": "."
+    },
+    {
+     "key": "]",
+     "code": "BracketRight"
+    }
+   ],
+   "auto": [
+    {
+     "key": "a"
+    }
+   ],
+   "undo": [
+    {
+     "key": "z",
+     "mod": true,
+     "shift": false
+    }
+   ],
+   "redo": [
+    {
+     "key": "z",
+     "mod": true,
+     "shift": true
+    },
+    {
+     "key": "y",
+     "mod": true,
+     "shift": false
+    }
+   ],
+   "reset": [
+    {
+     "key": "r",
+     "shift": true
+    }
+   ],
+   "copy": [
+    {
+     "key": "c",
+     "mod": true,
+     "shift": true
+    }
+   ],
+   "paste": [
+    {
+     "key": "v",
+     "mod": true,
+     "shift": true
+    }
+   ],
+   "save": [
+    {
+     "key": "s",
+     "mod": true,
+     "shift": false
+    }
+   ],
+   "saveDuplicate": [
+    {
+     "key": "s",
+     "mod": true,
+     "shift": true
+    }
+   ],
+   "escape": [
+    {
+     "key": "escape"
+    }
+   ],
+   "shortcuts": [
+    {
+     "key": "?"
+    }
    ]
   }
  },
+ "lut": {
+  "size": 5,
+  "data": [
+   0.05,
+   0,
+   0.1,
+   0.275,
+   0,
+   0.125,
+   0.5,
+   0,
+   0.15000000000000002,
+   0.7250000000000001,
+   0,
+   0.17500000000000002,
+   0.9500000000000001,
+   0,
+   0.2,
+   0.0625,
+   0.16493848884661177,
+   0.1,
+   0.28750000000000003,
+   0.16493848884661177,
+   0.125,
+   0.5125,
+   0.16493848884661177,
+   0.15000000000000002,
+   0.7375,
+   0.16493848884661177,
+   0.17500000000000002,
+   0.9625,
+   0.16493848884661177,
+   0.2,
+   0.07500000000000001,
+   0.40612619817811774,
+   0.1,
+   0.30000000000000004,
+   0.40612619817811774,
+   0.125,
+   0.525,
+   0.40612619817811774,
+   0.15000000000000002,
+   0.7500000000000001,
+   0.40612619817811774,
+   0.17500000000000002,
+   0.9750000000000001,
+   0.40612619817811774,
+   0.2,
+   0.08750000000000001,
+   0.6879860659818013,
+   0.1,
+   0.3125,
+   0.6879860659818013,
+   0.125,
+   0.5375,
+   0.6879860659818013,
+   0.15000000000000002,
+   0.7625000000000001,
+   0.6879860659818013,
+   0.17500000000000002,
+   0.9875,
+   0.6879860659818013,
+   0.2,
+   0.1,
+   1,
+   0.1,
+   0.325,
+   1,
+   0.125,
+   0.55,
+   1,
+   0.15000000000000002,
+   0.7750000000000001,
+   1,
+   0.17500000000000002,
+   1,
+   1,
+   0.2,
+   0.05,
+   0,
+   0.30000000000000004,
+   0.275,
+   0,
+   0.32500000000000007,
+   0.5,
+   0,
+   0.35000000000000003,
+   0.7250000000000001,
+   0,
+   0.37500000000000006,
+   0.9500000000000001,
+   0,
+   0.4,
+   0.0625,
+   0.16493848884661177,
+   0.30000000000000004,
+   0.28750000000000003,
+   0.16493848884661177,
+   0.32500000000000007,
+   0.5125,
+   0.16493848884661177,
+   0.35000000000000003,
+   0.7375,
+   0.16493848884661177,
+   0.37500000000000006,
+   0.9625,
+   0.16493848884661177,
+   0.4,
+   0.07500000000000001,
+   0.40612619817811774,
+   0.30000000000000004,
+   0.30000000000000004,
+   0.40612619817811774,
+   0.32500000000000007,
+   0.525,
+   0.40612619817811774,
+   0.35000000000000003,
+   0.7500000000000001,
+   0.40612619817811774,
+   0.37500000000000006,
+   0.9750000000000001,
+   0.40612619817811774,
+   0.4,
+   0.08750000000000001,
+   0.6879860659818013,
+   0.30000000000000004,
+   0.3125,
+   0.6879860659818013,
+   0.32500000000000007,
+   0.5375,
+   0.6879860659818013,
+   0.35000000000000003,
+   0.7625000000000001,
+   0.6879860659818013,
+   0.37500000000000006,
+   0.9875,
+   0.6879860659818013,
+   0.4,
+   0.1,
+   1,
+   0.30000000000000004,
+   0.325,
+   1,
+   0.32500000000000007,
+   0.55,
+   1,
+   0.35000000000000003,
+   0.7750000000000001,
+   1,
+   0.37500000000000006,
+   1,
+   1,
+   0.4,
+   0.05,
+   0,
+   0.5,
+   0.275,
+   0,
+   0.525,
+   0.5,
+   0,
+   0.55,
+   0.7250000000000001,
+   0,
+   0.575,
+   0.9500000000000001,
+   0,
+   0.6,
+   0.0625,
+   0.16493848884661177,
+   0.5,
+   0.28750000000000003,
+   0.16493848884661177,
+   0.525,
+   0.5125,
+   0.16493848884661177,
+   0.55,
+   0.7375,
+   0.16493848884661177,
+   0.575,
+   0.9625,
+   0.16493848884661177,
+   0.6,
+   0.07500000000000001,
+   0.40612619817811774,
+   0.5,
+   0.30000000000000004,
+   0.40612619817811774,
+   0.525,
+   0.525,
+   0.40612619817811774,
+   0.55,
+   0.7500000000000001,
+   0.40612619817811774,
+   0.575,
+   0.9750000000000001,
+   0.40612619817811774,
+   0.6,
+   0.08750000000000001,
+   0.6879860659818013,
+   0.5,
+   0.3125,
+   0.6879860659818013,
+   0.525,
+   0.5375,
+   0.6879860659818013,
+   0.55,
+   0.7625000000000001,
+   0.6879860659818013,
+   0.575,
+   0.9875,
+   0.6879860659818013,
+   0.6,
+   0.1,
+   1,
+   0.5,
+   0.325,
+   1,
+   0.525,
+   0.55,
+   1,
+   0.55,
+   0.7750000000000001,
+   1,
+   0.575,
+   1,
+   1,
+   0.6,
+   0.05,
+   0,
+   0.7000000000000001,
+   0.275,
+   0,
+   0.7250000000000001,
+   0.5,
+   0,
+   0.7500000000000001,
+   0.7250000000000001,
+   0,
+   0.7750000000000001,
+   0.9500000000000001,
+   0,
+   0.8,
+   0.0625,
+   0.16493848884661177,
+   0.7000000000000001,
+   0.28750000000000003,
+   0.16493848884661177,
+   0.7250000000000001,
+   0.5125,
+   0.16493848884661177,
+   0.7500000000000001,
+   0.7375,
+   0.16493848884661177,
+   0.7750000000000001,
+   0.9625,
+   0.16493848884661177,
+   0.8,
+   0.07500000000000001,
+   0.40612619817811774,
+   0.7000000000000001,
+   0.30000000000000004,
+   0.40612619817811774,
+   0.7250000000000001,
+   0.525,
+   0.40612619817811774,
+   0.7500000000000001,
+   0.7500000000000001,
+   0.40612619817811774,
+   0.7750000000000001,
+   0.9750000000000001,
+   0.40612619817811774,
+   0.8,
+   0.08750000000000001,
+   0.6879860659818013,
+   0.7000000000000001,
+   0.3125,
+   0.6879860659818013,
+   0.7250000000000001,
+   0.5375,
+   0.6879860659818013,
+   0.7500000000000001,
+   0.7625000000000001,
+   0.6879860659818013,
+   0.7750000000000001,
+   0.9875,
+   0.6879860659818013,
+   0.8,
+   0.1,
+   1,
+   0.7000000000000001,
+   0.325,
+   1,
+   0.7250000000000001,
+   0.55,
+   1,
+   0.7500000000000001,
+   0.7750000000000001,
+   1,
+   0.7750000000000001,
+   1,
+   1,
+   0.8,
+   0.05,
+   0,
+   0.9,
+   0.275,
+   0,
+   0.925,
+   0.5,
+   0,
+   0.9500000000000001,
+   0.7250000000000001,
+   0,
+   0.9750000000000001,
+   0.9500000000000001,
+   0,
+   1,
+   0.0625,
+   0.16493848884661177,
+   0.9,
+   0.28750000000000003,
+   0.16493848884661177,
+   0.925,
+   0.5125,
+   0.16493848884661177,
+   0.9500000000000001,
+   0.7375,
+   0.16493848884661177,
+   0.9750000000000001,
+   0.9625,
+   0.16493848884661177,
+   1,
+   0.07500000000000001,
+   0.40612619817811774,
+   0.9,
+   0.30000000000000004,
+   0.40612619817811774,
+   0.925,
+   0.525,
+   0.40612619817811774,
+   0.9500000000000001,
+   0.7500000000000001,
+   0.40612619817811774,
+   0.9750000000000001,
+   0.9750000000000001,
+   0.40612619817811774,
+   1,
+   0.08750000000000001,
+   0.6879860659818013,
+   0.9,
+   0.3125,
+   0.6879860659818013,
+   0.925,
+   0.5375,
+   0.6879860659818013,
+   0.9500000000000001,
+   0.7625000000000001,
+   0.6879860659818013,
+   0.9750000000000001,
+   0.9875,
+   0.6879860659818013,
+   1,
+   0.1,
+   1,
+   0.9,
+   0.325,
+   1,
+   0.925,
+   0.55,
+   1,
+   0.9500000000000001,
+   0.7750000000000001,
+   1,
+   0.9750000000000001,
+   1,
+   1,
+   1
+  ],
+  "apply": [
+   {
+    "in": [
+     0,
+     0,
+     0
+    ],
+    "amount": 1,
+    "out": [
+     0.05,
+     0,
+     0.1
+    ]
+   },
+   {
+    "in": [
+     0,
+     0,
+     0
+    ],
+    "amount": 0.35,
+    "out": [
+     0.017499999999999998,
+     0,
+     0.034999999999999996
+    ]
+   },
+   {
+    "in": [
+     1,
+     1,
+     1
+    ],
+    "amount": 1,
+    "out": [
+     1,
+     1,
+     1
+    ]
+   },
+   {
+    "in": [
+     1,
+     1,
+     1
+    ],
+    "amount": 0.35,
+    "out": [
+     1,
+     1,
+     1
+    ]
+   },
+   {
+    "in": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "amount": 1,
+    "out": [
+     0.525,
+     0.40612619817811774,
+     0.55
+    ]
+   },
+   {
+    "in": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "amount": 0.35,
+    "out": [
+     0.50875,
+     0.4671441693623412,
+     0.5175000000000001
+    ]
+   },
+   {
+    "in": [
+     0.13,
+     0.62,
+     0.97
+    ],
+    "amount": 1,
+    "out": [
+     0.198,
+     0.5414189347238858,
+     0.889
+    ]
+   },
+   {
+    "in": [
+     0.13,
+     0.62,
+     0.97
+    ],
+    "amount": 0.35,
+    "out": [
+     0.1538,
+     0.59249662715336,
+     0.94165
+    ]
+   },
+   {
+    "in": [
+     0.875,
+     0.25,
+     0.4
+    ],
+    "amount": 1,
+    "out": [
+     0.8500000000000001,
+     0.16493848884661177,
+     0.5075
+    ]
+   },
+   {
+    "in": [
+     0.875,
+     0.25,
+     0.4
+    ],
+    "amount": 0.35,
+    "out": [
+     0.8662500000000001,
+     0.22022847109631413,
+     0.437625
+    ]
+   },
+   {
+    "in": [
+     1.2,
+     -0.1,
+     0.5
+    ],
+    "amount": 1,
+    "out": [
+     0.9500000000000001,
+     0,
+     0.6
+    ]
+   },
+   {
+    "in": [
+     1.2,
+     -0.1,
+     0.5
+    ],
+    "amount": 0.35,
+    "out": [
+     1.1125,
+     -0.065,
+     0.535
+    ]
+   }
+  ],
+  "pixels": [
+   {
+    "params": {
+     "v": 1,
+     "rotate": 0,
+     "flipH": false,
+     "flipV": false,
+     "straighten": 0,
+     "crop": null,
+     "exposure": 0,
+     "contrast": 0,
+     "highlights": 0,
+     "shadows": 0,
+     "whites": 0,
+     "blacks": 0,
+     "temperature": 0,
+     "tint": 0,
+     "vibrance": 0,
+     "saturation": 0,
+     "clarity": 0,
+     "sharpen": 0,
+     "nr": 0,
+     "bw": false,
+     "develop": false,
+     "filter": {
+      "id": "u1",
+      "lut": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "amount": 100
+     }
+    },
+    "out": [
+     [
+      0.05,
+      0,
+      0.1
+     ],
+     [
+      0.9999999999999999,
+      0.9999999999999999,
+      0.9999999999999999
+     ],
+     [
+      0.525,
+      0.40612619817811774,
+      0.55
+     ],
+     [
+      0.7800000000000001,
+      0.13195079107728944,
+      0.26
+     ],
+     [
+      0.17,
+      0.5188701452995912,
+      0.8300000000000001
+     ],
+     [
+      0.38,
+      0.5865165135724753,
+      0.29300000000000004
+     ],
+     [
+      0.8875000000000001,
+      0.4624981717388545,
+      0.51
+     ]
+    ],
+    "raw": [
+     [
+      0.051865648,
+      0.0012956512077461203,
+      0.101767456
+     ],
+     [
+      0.9765295989885316,
+      0.9691659277786403,
+      0.9777648832522933
+     ],
+     [
+      0.9376257197398797,
+      0.9180562334083628,
+      0.9409085765956755
+     ],
+     [
+      0.9536487735854436,
+      0.6161757032426739,
+      0.6950561932580533
+     ],
+     [
+      0.6538815782473395,
+      0.8280189374497019,
+      0.9392891682946576
+     ],
+     [
+      0.8595883048483852,
+      0.9441485549778134,
+      0.82316311803655
+     ],
+     [
+      0.9706067133510412,
+      0.9127070180723732,
+      0.9264454838272979
+     ]
+    ]
+   },
+   {
+    "params": {
+     "v": 1,
+     "rotate": 0,
+     "flipH": false,
+     "flipV": false,
+     "straighten": 0,
+     "crop": null,
+     "exposure": 0.6,
+     "contrast": 0,
+     "highlights": 0,
+     "shadows": 0,
+     "whites": 0,
+     "blacks": 0,
+     "temperature": 0,
+     "tint": 0,
+     "vibrance": 0,
+     "saturation": 30,
+     "clarity": 0,
+     "sharpen": 0,
+     "nr": 0,
+     "bw": false,
+     "develop": false,
+     "filter": {
+      "id": "u1",
+      "lut": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "amount": 60
+     }
+    },
+    "out": [
+     [
+      0.03,
+      0,
+      0.06
+     ],
+     [
+      0.9999999999999999,
+      0.9999999999999999,
+      0.9999999999999999
+     ],
+     [
+      0.616859650361715,
+      0.556715115143823,
+      0.6287093518969197
+     ],
+     [
+      0.9401262781387911,
+      0,
+      0.11809316668971007
+     ],
+     [
+      0.048489910852245806,
+      0.5689011285203327,
+      0.9266392822358253
+     ],
+     [
+      0.25618408105314466,
+      0.7924232041470624,
+      0.07286838041457644
+     ],
+     [
+      0.9706309312905457,
+      0.4784831024364691,
+      0.37078584463581643
+     ]
+    ],
+    "raw": [
+     [
+      0.0319049248,
+      0.0015629267246476722,
+      0.06184600960000001
+     ],
+     [
+      0.9869766698651379,
+      0.984575631772685,
+      0.9873794532713707
+     ],
+     [
+      0.9642970559103011,
+      0.9577147050150716,
+      0.9654012706759619
+     ],
+     [
+      0.973168209208732,
+      0.5122966884466222,
+      0.5067078720181927
+     ],
+     [
+      0.05589424987721963,
+      0.7720806464613998,
+      0.9285667759138835
+     ],
+     [
+      0.8121732231636009,
+      0.9734639033311481,
+      0.7376605015854787
+     ],
+     [
+      0.9856547455909757,
+      0.9441868132836723,
+      0.9428062837626573
+     ]
+    ]
+   }
+  ]
+ },
+ "pixelsIn": [
+  [
+   0,
+   0,
+   0
+  ],
+  [
+   1,
+   1,
+   1
+  ],
+  [
+   0.5,
+   0.5,
+   0.5
+  ],
+  [
+   0.8,
+   0.2,
+   0.1
+  ],
+  [
+   0.1,
+   0.6,
+   0.9
+  ],
+  [
+   0.33,
+   0.66,
+   0.2
+  ],
+  [
+   0.9,
+   0.55,
+   0.4
+  ]
+ ],
  "constants": {
   "g0": 0.1845,
   "rawBaselineEv": 0.7,
@@ -257,7 +1305,8 @@
     "sharpen": 100,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    }
   },
   {
@@ -293,7 +1342,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    }
   },
   {
@@ -333,7 +1383,78 @@
     "sharpen": 0,
     "nr": 50,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
+   }
+  },
+  {
+   "in": {
+    "filter": {
+     "id": "soft-portrait",
+     "lut": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "amount": 54.6
+    }
+   },
+   "out": {
+    "v": 1,
+    "rotate": 0,
+    "flipH": false,
+    "flipV": false,
+    "straighten": 0,
+    "crop": null,
+    "exposure": 0,
+    "contrast": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "temperature": 0,
+    "tint": 0,
+    "vibrance": 0,
+    "saturation": 0,
+    "clarity": 0,
+    "sharpen": 0,
+    "nr": 0,
+    "bw": false,
+    "develop": false,
+    "filter": {
+     "id": "soft-portrait",
+     "lut": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "amount": 55
+    }
+   }
+  },
+  {
+   "in": {
+    "filter": {
+     "id": "u12",
+     "lut": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "amount": 0.4
+    }
+   },
+   "out": {
+    "v": 1,
+    "rotate": 0,
+    "flipH": false,
+    "flipV": false,
+    "straighten": 0,
+    "crop": null,
+    "exposure": 0,
+    "contrast": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "temperature": 0,
+    "tint": 0,
+    "vibrance": 0,
+    "saturation": 0,
+    "clarity": 0,
+    "sharpen": 0,
+    "nr": 0,
+    "bw": false,
+    "develop": false,
+    "filter": null
    }
   }
  ],
@@ -365,7 +1486,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "from": {
     "v": 1,
@@ -393,7 +1515,12 @@
     "sharpen": 50,
     "nr": 0,
     "bw": true,
-    "develop": false
+    "develop": false,
+    "filter": {
+     "id": "warm-film",
+     "lut": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "amount": 70
+    }
    },
    "parts": [
     "tone"
@@ -424,7 +1551,12 @@
     "sharpen": 50,
     "nr": 0,
     "bw": true,
-    "develop": false
+    "develop": false,
+    "filter": {
+     "id": "warm-film",
+     "lut": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "amount": 70
+    }
    }
   },
   {
@@ -454,7 +1586,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "from": {
     "v": 1,
@@ -482,7 +1615,12 @@
     "sharpen": 50,
     "nr": 0,
     "bw": true,
-    "develop": false
+    "develop": false,
+    "filter": {
+     "id": "warm-film",
+     "lut": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "amount": 70
+    }
    },
    "parts": [
     "geometry"
@@ -513,7 +1651,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    }
   },
   {
@@ -543,7 +1682,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "from": {
     "v": 1,
@@ -571,7 +1711,12 @@
     "sharpen": 50,
     "nr": 0,
     "bw": true,
-    "develop": false
+    "develop": false,
+    "filter": {
+     "id": "warm-film",
+     "lut": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "amount": 70
+    }
    },
    "parts": [
     "tone",
@@ -603,7 +1748,12 @@
     "sharpen": 50,
     "nr": 0,
     "bw": true,
-    "develop": false
+    "develop": false,
+    "filter": {
+     "id": "warm-film",
+     "lut": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "amount": 70
+    }
    }
   },
   {
@@ -633,7 +1783,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "from": {
     "v": 1,
@@ -661,7 +1812,112 @@
     "sharpen": 50,
     "nr": 0,
     "bw": true,
-    "develop": false
+    "develop": false,
+    "filter": {
+     "id": "warm-film",
+     "lut": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "amount": 70
+    }
+   },
+   "parts": [
+    "filter"
+   ],
+   "out": {
+    "v": 1,
+    "rotate": 270,
+    "flipH": false,
+    "flipV": true,
+    "straighten": -7.5,
+    "crop": {
+     "x": 0.1,
+     "y": 0.2,
+     "w": 0.6,
+     "h": 0.5
+    },
+    "exposure": 0,
+    "contrast": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "temperature": 0,
+    "tint": 0,
+    "vibrance": 0,
+    "saturation": 0,
+    "clarity": 0,
+    "sharpen": 0,
+    "nr": 0,
+    "bw": false,
+    "develop": false,
+    "filter": {
+     "id": "warm-film",
+     "lut": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "amount": 70
+    }
+   }
+  },
+  {
+   "source": {
+    "v": 1,
+    "rotate": 270,
+    "flipH": false,
+    "flipV": true,
+    "straighten": -7.5,
+    "crop": {
+     "x": 0.1,
+     "y": 0.2,
+     "w": 0.6,
+     "h": 0.5
+    },
+    "exposure": 0,
+    "contrast": 0,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 0,
+    "temperature": 0,
+    "tint": 0,
+    "vibrance": 0,
+    "saturation": 0,
+    "clarity": 0,
+    "sharpen": 0,
+    "nr": 0,
+    "bw": false,
+    "develop": false,
+    "filter": null
+   },
+   "from": {
+    "v": 1,
+    "rotate": 90,
+    "flipH": true,
+    "flipV": false,
+    "straighten": 3,
+    "crop": {
+     "x": 0,
+     "y": 0,
+     "w": 0.8,
+     "h": 0.9
+    },
+    "exposure": -1.2,
+    "contrast": -30,
+    "highlights": 0,
+    "shadows": 0,
+    "whites": 0,
+    "blacks": 30,
+    "temperature": 70,
+    "tint": 0,
+    "vibrance": 0,
+    "saturation": 100,
+    "clarity": 40,
+    "sharpen": 50,
+    "nr": 0,
+    "bw": true,
+    "develop": false,
+    "filter": {
+     "id": "warm-film",
+     "lut": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "amount": 70
+    }
    },
    "parts": [],
    "out": {
@@ -690,7 +1946,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    }
   },
   {
@@ -716,7 +1973,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "parts": [
     "tone"
@@ -742,7 +2000,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    }
   }
  ],
@@ -1433,7 +2692,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "prep": {
     "matrix": [
@@ -1808,7 +3068,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "prep": {
     "matrix": [
@@ -2183,7 +3444,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "prep": {
     "matrix": [
@@ -2563,7 +3825,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "prep": {
     "matrix": [
@@ -2943,7 +4206,8 @@
     "sharpen": 50,
     "nr": 0,
     "bw": true,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "prep": {
     "matrix": [
@@ -3318,7 +4582,8 @@
     "sharpen": 0,
     "nr": 20,
     "bw": false,
-    "develop": true
+    "develop": true,
+    "filter": null
    },
    "prep": {
     "matrix": [
@@ -3693,7 +4958,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "prep": {
     "matrix": [
@@ -4068,7 +5334,8 @@
     "sharpen": 0,
     "nr": 0,
     "bw": false,
-    "develop": false
+    "develop": false,
+    "filter": null
    },
    "prep": {
     "matrix": [

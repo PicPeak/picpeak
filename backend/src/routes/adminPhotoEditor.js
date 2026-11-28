@@ -4,7 +4,7 @@
  *   GET  /:eventId/photos/:photoId/edit        the photo's edit and the size of its upright original
  *   GET  /:eventId/photos/:photoId/edit/base   the unedited photo at 1920 px, the editor's canvas
  *   PUT  /:eventId/photos/:photoId/edit        save an edit ({ params }), or reset it ({ params: null })
- *   POST /:eventId/photos/edit/batch           copy settings to photos ({ photo_ids, params, parts })
+ *   POST /:eventId/photos/edit/batch           copy settings to photos ({ photo_ids, params, parts: tone, geometry, filter })
  *   POST /:eventId/photos/edit/retry           try failed renders again now ({ photo_ids })
  *   POST /:eventId/photos/edit/develop         develop RAW photos with the default look ({ photo_ids } or { all: true })
  *   GET  /:eventId/photos/:photoId/edit/develop  a RAW photo's 16-bit linear develop preview, the editor's canvas for it
@@ -29,6 +29,7 @@ const { errorResponse } = require('../utils/routeHelpers');
 const { answerVanished } = require('../utils/streamResponse');
 const math = require('../utils/photoEditMath');
 const photoEdits = require('../services/photoEdits');
+const filters = require('../services/photoEditFilters');
 
 const router = express.Router();
 
@@ -142,11 +143,13 @@ router.post('/:eventId/photos/edit/batch', ...gate, async (req, res) => {
     const ids = listedPhotoIds(req, res);
     if (!ids) return;
     const parts = Array.isArray(rawParts) ? [...new Set(rawParts)] : ['tone', 'geometry'];
-    if (!parts.length || parts.some((part) => !['tone', 'geometry'].includes(part))) {
-      return res.status(400).json({ error: 'parts must name tone and/or geometry' });
+    if (!parts.length || parts.some((part) => !math.PARTS.includes(part))) {
+      return res.status(400).json({ error: `parts must name ${math.PARTS.join(', ')}` });
     }
     const { params, error } = math.validateEditParams(rawParams);
     if (error) return res.status(400).json({ error });
+    const filterRefused = await filters.filterRefusal(params);
+    if (filterRefused) return res.status(400).json({ error: filterRefused });
 
     const photos = await livePhotos(db).where({ event_id: eventId }).whereIn('id', ids);
     if (photos.length !== ids.length) return res.status(404).json({ error: 'Some photos are not in this gallery' });
@@ -264,6 +267,8 @@ router.put('/:eventId/photos/:photoId/edit', ...gate, async (req, res) => {
       const result = math.validateEditParams(raw);
       if (result.error) return res.status(400).json({ error: result.error });
       params = result.params;
+      const filterRefused = await filters.filterRefusal(params);
+      if (filterRefused) return res.status(400).json({ error: filterRefused });
     }
     await photoEdits.saveEdits([{ photo, params }]);
     const saved = await livePhotos(db).where({ id: photo.id }).first();

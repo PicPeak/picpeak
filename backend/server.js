@@ -926,6 +926,7 @@ app.use('/api/admin/photos', require('./src/routes/adminPhotoDimensions'));
 // is not taken for a photo id.
 app.use('/api/admin/photos', require('./src/routes/adminPhotoEditor'));
 app.use('/api/admin/photo-edit-presets', require('./src/routes/adminPhotoEditPresets'));
+app.use('/api/admin/photo-edit-filters', require('./src/routes/adminPhotoEditFilters'));
 app.use('/api/admin/photos', require('./src/routes/adminPhotos'));
 app.use('/api/admin/photo-export', require('./src/routes/adminPhotoExport'));
 app.use('/api/admin/css-templates', require('./src/routes/adminCssTemplates'));
