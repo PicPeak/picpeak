@@ -1,0 +1,220 @@
+/**
+ * "Save as duplicate" in the photo editor (issue 2619): the edit goes onto a
+ * new photo, a copy of the original, which stays as it was.
+ *
+ * Real routes, real sharp, the real upload pipeline (processPhoto), SQLite.
+ * Pins:
+ *  - the copy is a photo of its own: its own file (the original's bytes),
+ *    `name-edit.ext` (numbered when taken), the original's category,
+ *    folder, times and manual focal point, the edit saved on it; the
+ *    original keeps its own edit
+ *  - it is processed like an upload, then its edit is applied, and only
+ *    then do guests see it; a copy the admin hid meanwhile stays hidden
+ *  - it sits next to the original in every gallery order
+ *  - deleting the original leaves the copy's file
+ *  - the photo cap and the disk room are honoured, with nothing left behind
+ *  - no copy without an edit, of a video, with the flag off or without
+ *    photos.edit; develop is dropped for a photo that is no RAW
+ */
+
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+process.env.NODE_ENV = 'test';
+process.env.TEST_DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-editor-dup-')), 'db.sqlite');
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'editor-dup-test-secret';
+process.env.STORAGE_PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-editor-dup-storage-'));
+
+const request = require('supertest');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const jwt = require('jsonwebtoken');
+const sharp = require('sharp');
+const { bootCrmDb, seedMinimal, assignAdminRole, mintAdminToken, buildRouteApp, setFeatureFlags } = require('../integration/helpers/crmDb');
+const svc = require('../../src/services/userManagementService');
+const { clearPermissionCache } = require('../../src/middleware/permissions');
+const { invalidateFeatureFlagCache } = require('../../src/middleware/requireFeatureFlag');
+
+jest.setTimeout(120000);
+
+let db; let cleanup; let app; let galleryApp; let token; let readerToken; let event; let photoId; let secondId; let videoId; let bytes;
+const unwrap = (rows) => (typeof rows[0] === 'object' && rows[0] !== null ? rows[0].id : rows[0]);
+const auth = (req, tok = token) => req.set('Authorization', `Bearer ${tok}`);
+const duplicate = (id, params, tok) => auth(request(app).post(`/api/admin/photos/${event.id}/photos/${id}/edit/duplicate`).send({ params }), tok);
+const applyEdits = () => require('../../src/services/photoEdits').runPass({ active: () => true, sleep: async () => {} });
+const processRow = (id) => require('../../src/services/photoProcessor').processPhoto(id);
+const guestList = (query = '') => request(galleryApp).get(`/api/gallery/${event.slug}/photos${query}`)
+  .set('Authorization', `Bearer ${jwt.sign({ eventId: event.id, eventSlug: event.slug, type: 'gallery', accessLevel: 'client' },
+    process.env.JWT_SECRET, { expiresIn: '1h', issuer: 'picpeak-auth' })}`);
+const storageFile = (key) => path.join(process.env.STORAGE_PATH, key);
+
+beforeAll(async () => {
+  ({ db, cleanup } = await bootCrmDb());
+  const { adminId } = await seedMinimal(db);
+  await assignAdminRole(db, adminId, 'super_admin');
+  token = mintAdminToken(adminId);
+  const reader = await svc.createRole({ name: 'dup_reader', permissions: ['photos.view'] }, adminId);
+  readerToken = mintAdminToken(unwrap(await db('admin_users').insert({
+    username: 'reader', email: 'reader@example.com', password_hash: 'x', role_id: reader.id, must_change_password: false, created_at: new Date().toISOString(),
+  }).returning('id')));
+  clearPermissionCache();
+  await setFeatureFlags(db, { photoEditor: true });
+  invalidateFeatureFlagCache();
+
+  const eventId = unwrap(await db('events').insert({
+    slug: 'dup', event_type: 'wedding', event_name: 'Duplicates', event_date: '2026-08-01',
+    host_email: 'h@example.com', admin_email: 'a@example.com', password_hash: 'x', share_token: 'tok-dup', share_link: '/gallery/dup/tok-dup',
+    created_by: adminId, expires_at: new Date(Date.now() + 7 * 864e5).toISOString(), is_active: 1, is_archived: 0, is_draft: 0, allow_downloads: 1,
+    created_at: new Date().toISOString(),
+  }).returning('id'));
+  event = await db('events').where({ id: eventId }).first();
+  const dir = path.join(process.env.STORAGE_PATH, 'events/active/dup');
+  fs.mkdirSync(dir, { recursive: true });
+  bytes = await sharp({ create: { width: 600, height: 400, channels: 3, background: { r: 90, g: 120, b: 150 } } }).jpeg({ quality: 90 }).toBuffer();
+  const category = unwrap(await db('photo_categories').insert({ name: 'Ceremony', slug: 'ceremony', event_id: eventId }).returning('id'));
+  const insert = async (filename, over) => unwrap(await db('photos').insert({
+    event_id: eventId, filename, path: `dup/${filename}`, type: 'individual', size_bytes: bytes.length, processing_status: 'complete',
+    width: 600, height: 400, media_type: 'image', mime_type: 'image/jpeg', visibility: 'visible', ...over,
+  }).returning('id'));
+  for (const name of ['dup_individual_0001_aa.jpg', 'dup_individual_0002_bb.jpg', 'dup_individual_0003_cc.jpg']) fs.writeFileSync(path.join(dir, name), bytes);
+  fs.writeFileSync(path.join(dir, 'clip.mp4'), 'video');
+  photoId = await insert('dup_individual_0002_bb.jpg', {
+    original_filename: 'Kiss.JPG', category_id: category, uploaded_at: '2026-08-01T12:00:02.000Z', captured_at: '2026-08-01T11:00:02.000Z',
+    focal_x: 0.3, focal_y: 0.4, focal_source: 'manual',
+  });
+  // Before and after it, in every order.
+  await insert('dup_individual_0001_aa.jpg', { original_filename: 'Arrival.JPG', uploaded_at: '2026-08-01T12:00:01.000Z', captured_at: '2026-08-01T11:00:01.000Z' });
+  secondId = await insert('dup_individual_0003_cc.jpg', { original_filename: 'Toast.JPG', uploaded_at: '2026-08-01T12:00:03.000Z', captured_at: '2026-08-01T11:00:03.000Z' });
+  videoId = await insert('clip.mp4', { original_filename: 'clip.mp4', media_type: 'video', mime_type: 'video/mp4', width: null, height: null, uploaded_at: '2026-08-01T12:00:04.000Z' });
+
+  app = buildRouteApp('/api/admin/photos', require('../../src/routes/adminPhotoEditor'));
+  app.use('/api/admin/photos', require('../../src/routes/adminPhotos'));
+  galleryApp = express();
+  galleryApp.use(express.json());
+  galleryApp.use(cookieParser());
+  galleryApp.use('/api/gallery', require('../../src/routes/gallery'));
+});
+
+afterEach(async () => {
+  const { assertEditState } = require('../../src/services/photoEditState');
+  for (const photo of await db('photos')) assertEditState(photo);
+});
+
+afterAll(async () => {
+  await require('../../src/services/downloadZipService').stop?.();
+  await require('../../src/services/isolatedSharp').shutdown();
+  if (cleanup) await cleanup();
+});
+
+describe('save as duplicate', () => {
+  let copyId;
+
+  it('makes a photo of its own with the edit, and leaves the original as it was', async () => {
+    const res = await duplicate(photoId, { exposure: 0.8, crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, develop: true }).expect(201);
+    expect(res.body).toMatchObject({ original_filename: 'Kiss-edit.JPG', filename: 'dup_individual_0002_bb_edit.jpg' });
+    copyId = res.body.id;
+    const [original, copy] = [await db('photos').where({ id: photoId }).first(), await db('photos').where({ id: copyId }).first()];
+    expect(original).toMatchObject({ edit_params: null, edit_rev: 0 });
+    expect(copy).toMatchObject({
+      event_id: event.id, category_id: original.category_id, folder_id: original.folder_id, uploaded_at: original.uploaded_at,
+      captured_at: original.captured_at, focal_source: 'manual', focal_x: 0.3, focal_y: 0.4, duplicate_of_photo_id: photoId,
+      processing_status: 'pending', visibility: 'visible', source_origin: 'managed', path: 'dup/dup_individual_0002_bb_edit.jpg',
+      edit_rev: 1, edit_applied_rev: 0, edit_width: 300, edit_height: 400,
+    });
+    expect([true, 1]).toContain(copy.edit_reveal);
+    // A JPEG has nothing to develop.
+    expect(JSON.parse(copy.edit_params)).toMatchObject({ exposure: 0.8, develop: false, crop: { x: 0.25, y: 0, w: 0.5, h: 1 } });
+    expect(fs.readFileSync(storageFile('events/active/dup/dup_individual_0002_bb_edit.jpg')).equals(bytes)).toBe(true);
+    const log = await db('activity_logs').where({ activity_type: 'photo_edit_duplicated' }).first();
+    expect(JSON.parse(log.metadata)).toEqual({ photo_id: photoId, duplicate_id: copyId });
+  });
+
+  it('is kept from guests and the client until it is processed and its edit is applied, then shown', async () => {
+    expect((await guestList()).body.photos.map((p) => p.id)).not.toContain(copyId);
+    await processRow(copyId);
+    // Processed, the unedited copy is still nobody's (a client sees hidden photos, not this).
+    expect((await guestList()).body.photos.map((p) => p.id)).not.toContain(copyId);
+    await applyEdits();
+    const copy = await db('photos').where({ id: copyId }).first();
+    expect(copy).toMatchObject({ visibility: 'visible', edit_applied_rev: 1, processing_status: 'complete' });
+    // Its thumbnail is of the edit (cut from the render), the original's is not.
+    expect(copy.thumbnail_path).toBeTruthy();
+    expect([false, 0]).toContain(copy.edit_reveal);
+    const listed = (await guestList()).body.photos.find((p) => p.id === copyId);
+    expect(listed).toMatchObject({ width: 300, height: 400 });
+  });
+
+  it('sits next to the original in every order of the gallery', async () => {
+    for (const sort of ['upload_date', 'capture_date', 'filename']) {
+      for (const order of ['asc', 'desc']) {
+        const ids = (await guestList(`?sort=${sort}&order=${order}`)).body.photos.map((p) => p.id).filter((id) => id !== videoId);
+        const at = ids.indexOf(photoId);
+        expect([ids[at + 1], ids[at - 1]]).toContain(copyId);
+        // After it in ascending order, before it in descending order.
+        expect(ids.indexOf(copyId) - at).toBe(order === 'asc' ? 1 : -1);
+      }
+    }
+  });
+
+  it('numbers the next copy; a copy of a hidden photo stays hidden', async () => {
+    await db('photos').where({ id: photoId }).update({ visibility: 'hidden' });
+    const res = await duplicate(photoId, { saturation: -100 }).expect(201);
+    await db('photos').where({ id: photoId }).update({ visibility: 'visible' });
+    expect(res.body).toMatchObject({ original_filename: 'Kiss-edit-2.JPG', filename: 'dup_individual_0002_bb_edit2.jpg' });
+    await processRow(res.body.id);
+    await applyEdits();
+    expect(await db('photos').where({ id: res.body.id }).first()).toMatchObject({ visibility: 'hidden', edit_applied_rev: 1 });
+  });
+
+  it('keeps its file when the original goes', async () => {
+    const { resolvePhotoStorageKey } = require('../../src/services/photoResolver');
+    const copy = await db('photos').where({ id: copyId }).first();
+    const storage = require('../../src/services/storage').getStorage();
+    await storage.delete(resolvePhotoStorageKey(event, await db('photos').where({ id: photoId }).first()));
+    expect(fs.existsSync(storageFile(resolvePhotoStorageKey(event, copy)))).toBe(true);
+    fs.writeFileSync(storageFile('events/active/dup/dup_individual_0002_bb.jpg'), bytes);
+  });
+
+  it('counts against the photo cap and leaves nothing behind when refused', async () => {
+    const count = Number((await db('photos').where({ event_id: event.id }).whereNull('deleted_at').count('id as n').first()).n);
+    await db('events').where({ id: event.id }).update({ photo_cap: count });
+    try {
+      const before = fs.readdirSync(storageFile('events/active/dup')).length;
+      const res = await duplicate(secondId, { exposure: 1 });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('PHOTO_CAP_REACHED');
+      expect(fs.readdirSync(storageFile('events/active/dup')).length).toBe(before);
+    } finally {
+      await db('events').where({ id: event.id }).update({ photo_cap: null });
+    }
+  });
+
+  it('needs room on the disk', async () => {
+    const fsp = require('fs/promises');
+    const statfs = jest.spyOn(fsp, 'statfs').mockResolvedValue({ bavail: 10, bsize: 4096, blocks: 1000, ffree: 100, files: 1000 });
+    try {
+      const res = await duplicate(secondId, { exposure: 1 });
+      expect(res.status).toBe(507);
+      expect(res.body.code).toBe('UPLOAD_STORAGE_LOW');
+    } finally {
+      statfs.mockRestore();
+    }
+  });
+
+  it('refuses a copy without an edit, of a video, with the flag off or without photos.edit', async () => {
+    expect((await duplicate(secondId, {})).status).toBe(400);
+    expect((await duplicate(secondId, { develop: true })).status).toBe(400);
+    expect((await duplicate(videoId, { exposure: 1 })).status).toBe(400);
+    expect((await duplicate(secondId, { exposure: 1 }, readerToken)).status).toBe(403);
+    expect((await duplicate(secondId, { exposure: 9 })).status).toBe(400);
+    await setFeatureFlags(db, { photoEditor: false });
+    invalidateFeatureFlagCache();
+    try {
+      expect((await duplicate(secondId, { exposure: 1 })).status).toBe(403);
+    } finally {
+      await setFeatureFlags(db, { photoEditor: true });
+      invalidateFeatureFlagCache();
+    }
+  });
+});

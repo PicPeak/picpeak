@@ -57,6 +57,8 @@ const ALL_ROWS = {
   'services/photoCap.js': [3, 'inserts of new photos'],
   'services/photoCredit.js': [7, 'guest erasure and merge treat trashed photos like any other'],
   'services/photoEditDelivery.js': [1, 'the current revision, size and watermark copy of a photo a route found live, for its delivered row (issue 2619)'],
+  'services/photoEditDuplicate.js': [2, 'the names taken in the gallery, trashed photos included, so a copy never takes one; and the copy shown once its own edit is applied, by id (issue 2619)'],
+  'services/photoEditFilters.js': [1, 'whether any photo\'s saved or applied edit, trashed or not, still names a LUT before it is deleted (issue 2619)'],
   'services/photoEditPass.js': [9, 'the edit pass, on rows its own live-photo query found, by id: whether another row names a staged rendition before it is dropped, a watermark copy another row (trashed or not) may still name, the row it applies and re-reads, a reset, the apply fenced on its revision, and a failed apply recorded on its revision (issue 2619)'],
   'services/photoEditRender.js': [8, 'the render of a photo a route or the pass found live, by id: recorded and fenced on its revision, whether a superseded render is still the applied one (or becomes it), the row re-read when a guest request raced the apply, its failed revision, and an applied render found lost, cleared on its revision in both columns (issue 2619)'],
   'services/photoEditRows.js': [3, 'the edit of a photo a route or the pass found live, by id: its edit columns, the applied revision\'s columns for a rendition view, and whether a failing geometry edit withholds it from guests (issue 2619)'],

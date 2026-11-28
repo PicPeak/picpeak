@@ -105,12 +105,16 @@ function wherePhotoLive(query, photoIdColumn) {
 
 /**
  * Append the viewer's visibility filter to a knex `photos` query: clients
- * skip only the photos under review, everyone else sees visible photos. NULL
+ * skip only the photos under review, everyone else sees visible photos;
+ * nobody an editor duplicate whose edit is not applied yet. NULL
  * visibility is treated as visible (pre-migration default). The query must
  * reference the table as `photos` (all call sites do).
  */
 function applyPhotoVisibilityFilter(query, viewer) {
   query.whereNull('photos.deleted_at');
+  // A copy made with the editor's "Save as duplicate" is nobody's until its
+  // edit is applied (photoEditDuplicate.js), a client's neither.
+  query.where((q) => q.where('photos.edit_reveal', false).orWhereNull('photos.edit_reveal'));
   if (canSeeHiddenPhotos(viewer)) return query.whereNull('photos.moderation_status');
   if (!seesWholeSource(viewer)) whereInSelection(query);
   return whereGuestVisible(query);

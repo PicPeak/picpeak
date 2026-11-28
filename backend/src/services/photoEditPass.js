@@ -247,6 +247,8 @@ async function applyPhoto(photo, references) {
         await Promise.all([...staleTiers, ...(moved ? tierKeysAtCurrentPoint(row) : [])].map((key) => storage.delete(key).catch(() => {})));
         const previous = row.edit_applied_render_path;
         if (previous !== row.edit_render_path) await dropRender(row, previous);
+        // A duplicate held back until its edit is in place is shown now.
+        await require('./photoEditDuplicate').revealIfApplied(row.id, rev);
         return true;
       }
       row = await db('photos').where({ id: photo.id }).first();

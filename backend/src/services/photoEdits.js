@@ -29,12 +29,13 @@
  * Existing edits keep applying while the photoEditor feature flag is off;
  * the flag only hides the editor.
  *
- * The code lives in five files. This one holds saving an edit, a photo's
+ * The code lives in these files. This one holds saving an edit, a photo's
  * edit files, and the default develop of RAW uploads, and is the door other
  * modules come through. photoEditState.js: what the columns mean and what
  * holds between them. photoEditRows.js: a row as one of its revisions.
  * photoEditRender.js: the render. photoEditDelivery.js: the row as guests
- * receive it. photoEditPass.js: the background pass.
+ * receive it. photoEditPass.js: the background pass. photoEditDuplicate.js:
+ * an edit saved onto a copy of the photo. photoEditFilters.js: the filters.
  *
  * Tunables (env, all optional):
  *   PHOTO_EDIT_MAX_PIXELS        default 36000000, the largest edited render
@@ -62,6 +63,7 @@ const {
   deliveredPhoto, deliveredForArchive, namedAsDelivered, watermarkCopyCurrent, deliveredDimensions, editQuery, editVersionStale, editCacheControl,
 } = require('./photoEditDelivery');
 const { focalAfterEdit, historicalTierKeys, applyPhoto, runPass, start, stop, requestPass, hasFailed, retry } = require('./photoEditPass');
+const { duplicatePhoto } = require('./photoEditDuplicate');
 
 // Photos a default develop saves in one transaction.
 const DEVELOP_CHUNK = 200;
@@ -227,6 +229,7 @@ module.exports = {
   watermarkCopyCurrent,
   focalAfterEdit,
   saveEdits,
+  duplicatePhoto,
   editCacheKeys,
   deleteEditedRender,
   AUTO_DEVELOP_SETTING,

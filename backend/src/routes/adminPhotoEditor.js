@@ -4,6 +4,7 @@
  *   GET  /:eventId/photos/:photoId/edit        the photo's edit and the size of its upright original
  *   GET  /:eventId/photos/:photoId/edit/base   the unedited photo at 1920 px, the editor's canvas
  *   PUT  /:eventId/photos/:photoId/edit        save an edit ({ params }), or reset it ({ params: null })
+ *   POST /:eventId/photos/:photoId/edit/duplicate  save an edit onto a new copy of the photo ({ params }); the photo stays as it is
  *   POST /:eventId/photos/edit/batch           copy settings to photos ({ photo_ids, params, parts: tone, geometry, filter })
  *   POST /:eventId/photos/edit/retry           try failed renders again now ({ photo_ids })
  *   POST /:eventId/photos/edit/develop         develop RAW photos with the default look ({ photo_ids } or { all: true })
@@ -278,6 +279,33 @@ router.put('/:eventId/photos/:photoId/edit', ...gate, async (req, res) => {
     res.json(await editPayload(saved));
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to save the edit');
+  }
+});
+
+// Save as duplicate: the copy is processed like an upload, then its edit is
+// applied (photoEditDuplicate.js). Refused like a save, and at the photo
+// cap or without disk room.
+router.post('/:eventId/photos/:photoId/edit/duplicate', ...gate, async (req, res) => {
+  try {
+    const loaded = await loadPhoto(req, res);
+    if (!loaded) return;
+    const { photo, event } = loaded;
+    const denied = refusal(photo, event);
+    if (denied) return res.status(denied[0]).json({ error: denied[1] });
+    const result = math.validateEditParams(req.body?.params);
+    if (result.error) return res.status(400).json({ error: result.error });
+    // Develop and noise reduction mean nothing for a photo that is no camera RAW.
+    const params = require('../services/rawDevelop').isRawPhoto(photo) ? result.params : { ...result.params, develop: false, nr: 0 };
+    if (math.isIdentity(params)) return res.status(400).json({ error: 'There is no edit to save as a duplicate' });
+    const filterRefused = await filters.filterRefusal(params);
+    if (filterRefused) return res.status(400).json({ error: filterRefused });
+    const copy = await photoEdits.duplicatePhoto(photo, params, { adminId: req.admin.id });
+    await logActivity('photo_edit_duplicated', { photo_id: photo.id, duplicate_id: copy.id }, photo.event_id, actor(req));
+    res.status(201).json({ id: copy.id, filename: copy.filename, original_filename: copy.original_filename });
+  } catch (error) {
+    if (error.status === 409 || error.status === 507) return res.status(error.status).json({ error: error.message, code: error.code });
+    if (answerVanished(res, error, 'Photo file not found')) return;
+    errorResponse(res, error, 500, 'Failed to save the duplicate');
   }
 });
 

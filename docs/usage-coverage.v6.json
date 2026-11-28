@@ -1168,7 +1168,8 @@
         "GET /:eventId/photos/:photoId/edit",
         "GET /:eventId/photos/:photoId/edit/base",
         "GET /:eventId/photos/:photoId/edit/develop",
-        "PUT /:eventId/photos/:photoId/edit"
+        "PUT /:eventId/photos/:photoId/edit",
+        "POST /:eventId/photos/:photoId/edit/duplicate"
       ]
     },
     "adminPhotoEditPresets.js": {
