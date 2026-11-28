@@ -58,19 +58,52 @@ interface AdminPhotoViewerProps {
 }
 
 export const AdminPhotoViewer: React.FC<AdminPhotoViewerProps> = (props) => {
-  const selection = usePhotoSelection(props.photos, props.initialIndex);
-  if (!selection.currentPhoto) return null;
-  return <AdminPhotoViewerContent {...props} {...selection} currentPhoto={selection.currentPhoto} />;
+  const { photos, eventId } = props;
+  const selection = usePhotoSelection(photos, props.initialIndex);
+  const { setCurrentIndex } = selection;
+  const queryClient = useQueryClient();
+  // The photo the editor was opened on; null while it is closed. Held here,
+  // above everything that decides whether the editor may be *opened*: an
+  // open editor follows its own photo and may hold unsaved adjustments, so
+  // it stays until it is closed, whatever the list does meanwhile (the
+  // viewer's photo gone, a video in its place, the list empty for a moment)
+  // and whatever the flag or the permission reads on a refetch.
+  const [editorOn, setEditorOn] = useState<number | null>(null);
+  return (
+    <>
+      {selection.currentPhoto && (
+        <AdminPhotoViewerContent {...props} {...selection} currentPhoto={selection.currentPhoto} onOpenEditor={setEditorOn} />
+      )}
+      {editorOn !== null && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-50 bg-black/80" aria-busy="true" />}>
+          <PhotoEditor
+            eventId={eventId}
+            photos={photos}
+            initialPhotoId={editorOn}
+            onClose={(photoId) => {
+              setEditorOn(null);
+              // The viewer goes on with the photo the editor was closed on.
+              const at = photos.findIndex((p) => p.id === photoId);
+              if (at >= 0) setCurrentIndex(at);
+            }}
+            onChanged={() => { queryClient.invalidateQueries({ queryKey: ['admin-event-photos'] }); }}
+          />
+        </React.Suspense>
+      )}
+    </>
+  );
 };
 
 type ViewerContentProps = AdminPhotoViewerProps & {
   currentPhoto: AdminPhoto;
   currentIndex: number;
   setCurrentIndex: React.Dispatch<React.SetStateAction<number>>;
+  /** Opens the photo editor on a photo (the viewer above keeps it). */
+  onOpenEditor: (photoId: number) => void;
 };
 
 const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
-  photos, eventId, onClose, onPhotoDeleted, categories, trashRetentionDays, currentPhoto, currentIndex, setCurrentIndex,
+  photos, eventId, onClose, onPhotoDeleted, categories, trashRetentionDays, currentPhoto, currentIndex, setCurrentIndex, onOpenEditor,
   photoPricing,
 }) => {
   // Photo sales: per-photo price override state. Held
@@ -114,7 +147,6 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   // Picking a frame is photos.edit; a reader still sees which frame it is.
   const canEditPhotos = usePermission('photos.edit');
   const photoEditorEnabled = useFeatureEnabled('photoEditor');
-  const [editorOpen, setEditorOpen] = useState(false);
   const queryClient = useQueryClient();
   const { formatDateTime: fmtDateTime } = useLocalizedDate();
   
@@ -364,7 +396,7 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   const editorRef = React.useRef<(() => void) | null>(null);
   // Not on a phone: the editor needs a tablet's or a computer's screen.
   const editorFits = useEditorFits();
-  editorRef.current = canOpenEditor && editorFits ? () => setEditorOpen(true) : null;
+  editorRef.current = canOpenEditor && editorFits ? () => onOpenEditor(currentPhoto.id) : null;
 
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -735,7 +767,7 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
             </div>
           )}
 
-          {/* The photo editor. */}
+          {/* The photo editor's entry; the editor itself is the viewer's (AdminPhotoViewer). */}
           {canOpenEditor && (
             <div className="mb-6">
               <Button
@@ -744,28 +776,12 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
                 className="w-full"
                 leftIcon={<SlidersHorizontal className="w-4 h-4" />}
                 disabled={!editorFits}
-                onClick={() => setEditorOpen(true)}
+                onClick={() => onOpenEditor(currentPhoto.id)}
                 title={t('photoEditor.viewer.shortcut', 'Shortcut: E')}
               >
                 {currentPhoto.edited ? t('photoEditor.viewer.editAgain', 'Edit photo (edited)') : t('photoEditor.viewer.edit', 'Edit photo')}
               </Button>
               {!editorFits && <p className="mt-2 text-xs text-neutral-400">{t('photoEditor.viewer.needsLargerScreen', 'The photo editor needs a tablet or computer screen.')}</p>}
-              {editorOpen && (
-                <React.Suspense fallback={<div className="fixed inset-0 z-50 bg-black/80" aria-busy="true" />}>
-                  <PhotoEditor
-                    eventId={eventId}
-                    photos={photos}
-                    initialPhotoId={currentPhoto.id}
-                    onClose={(photoId) => {
-                      setEditorOpen(false);
-                      // The viewer goes on with the photo the editor was closed on.
-                      const at = photos.findIndex((p) => p.id === photoId);
-                      if (at >= 0) setCurrentIndex(at);
-                    }}
-                    onChanged={() => { queryClient.invalidateQueries({ queryKey: ['admin-event-photos'] }); }}
-                  />
-                </React.Suspense>
-              )}
             </div>
           )}
 

@@ -39,14 +39,23 @@ vi.mock('../../../services/feedback.service', async () => {
   const actual = await vi.importActual<typeof import('../../../services/feedback.service')>('../../../services/feedback.service');
   return { ...actual, feedbackService: { getEventFeedback: vi.fn().mockResolvedValue({ feedback: [] }) } };
 });
-// The editor chunk itself is not under test here: a marker stands in.
-vi.mock('../../../features/photo-editor/PhotoEditor', () => ({
-  default: ({ onClose }: { onClose: (photoId?: number) => void }) => (
-    <div role="dialog" aria-label="photo editor stub">
-      <button type="button" onClick={() => onClose(9)}>close on photo 9</button>
-    </div>
-  ),
-}));
+// The editor chunk itself is not under test here: a marker stands in. It
+// counts its mounts, as an editor that was taken away and put back would
+// have lost its unsaved edit.
+const editorMounts = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../../../features/photo-editor/PhotoEditor', async () => {
+  const { useEffect } = await vi.importActual<typeof import('react')>('react');
+  return {
+    default: ({ onClose, initialPhotoId, photos }: { onClose: (photoId?: number) => void; initialPhotoId: number; photos: unknown[] }) => {
+      useEffect(() => { editorMounts.count += 1; }, []);
+      return (
+        <div role="dialog" aria-label="photo editor stub" data-initial={initialPhotoId} data-photos={photos.length}>
+          <button type="button" onClick={() => onClose(9)}>close on photo 9</button>
+        </div>
+      );
+    },
+  };
+});
 
 const image = {
   id: 7, filename: 'a.jpg', url: '/a.jpg', thumbnail_url: '/t/a.jpg', type: 'photo', media_type: 'image',
@@ -67,6 +76,7 @@ const resizeTo = (width: number, height: number) => {
 };
 
 beforeEach(() => {
+  editorMounts.count = 0;
   flags.photoEditor = true;
   canEdit.value = true;
   downloadPhoto.mockClear();
@@ -167,5 +177,69 @@ describe('AdminPhotoViewer photo editor entry', () => {
     const { act } = await import('@testing-library/react');
     act(() => resizeTo(1024, 768));
     expect(screen.getByRole('button', { name: 'Edit photo' })).toBeEnabled();
+  });
+});
+
+describe('an open editor stays until it is closed', () => {
+  const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const viewer = (queryClient: QueryClient, photos: AdminPhoto[]) => (
+    <QueryClientProvider client={queryClient}>
+      <AdminPhotoViewer photos={photos} initialIndex={0} eventId={42} onClose={vi.fn()} onPhotoDeleted={vi.fn()} categories={[]} />
+    </QueryClientProvider>
+  );
+  const other = { ...image, id: 9, filename: 'c.jpg' } as unknown as AdminPhoto;
+  const editor = () => screen.queryByRole('dialog', { name: 'photo editor stub' });
+  async function open(photos: AdminPhoto[]) {
+    const queryClient = client();
+    const view = render(viewer(queryClient, photos));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit photo' }));
+    expect(await screen.findByRole('dialog', { name: 'photo editor stub' })).toBeInTheDocument();
+    return { again: (next: AdminPhoto[]) => view.rerender(viewer(queryClient, next)) };
+  }
+  const stillTheSameEditor = () => {
+    expect(editor()).toBeInTheDocument();
+    expect(editorMounts.count).toBe(1);
+  };
+
+  it('when the list is read again and the viewer\'s own photo is gone, a video in its place', async () => {
+    // The editor may be on another still photo by then, with unsaved adjustments.
+    const { again } = await open([image, other]);
+    again([video, other]);
+    stillTheSameEditor();
+    // The entry itself is for a photo that can be edited: none for the video.
+    expect(screen.queryByRole('button', { name: 'Edit photo' })).toBeNull();
+  });
+
+  it('when the flag or the permission reads off for a moment', async () => {
+    const { again } = await open([image, other]);
+    flags.photoEditor = false;
+    again([image, other]);
+    stillTheSameEditor();
+    flags.photoEditor = true;
+    canEdit.value = false;
+    again([image, other]);
+    stillTheSameEditor();
+  });
+
+  it('when the list comes back empty, and when it fills again', async () => {
+    const { again } = await open([image, other]);
+    again([]);
+    stillTheSameEditor();
+    again([other]);
+    stillTheSameEditor();
+  });
+
+  it('when the window gets too small for it to be opened', async () => {
+    await open([image, other]);
+    resizeTo(390, 844);
+    await waitFor(() => expect(screen.getByText('The photo editor needs a tablet or computer screen.')).toBeInTheDocument());
+    stillTheSameEditor();
+  });
+
+  it('and goes when it is closed, the viewer on the photo it was closed on', async () => {
+    await open([image, other]);
+    await userEvent.click(screen.getByRole('button', { name: 'close on photo 9' }));
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(screen.getByRole('heading', { name: 'c.jpg' })).toBeInTheDocument();
   });
 });
