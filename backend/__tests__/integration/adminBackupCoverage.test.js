@@ -179,6 +179,18 @@ describe('GET /api/admin/system-health/backup-coverage', () => {
     rmdir('hls');
   });
 
+  it('never flags the photo editor\'s renders as drift (issue 2619)', async () => {
+    // edits/ holds the full-size renders of edits and the RAW develop
+    // previews, caches rebuilt from the edit parameters the database keeps.
+    mkdir('edits');
+
+    const res = await request(app).get('/api/admin/system-health/backup-coverage');
+    expect(res.body.report.drift.unconfiguredOnDisk).not.toContain('edits');
+    expect(res.body.report.drift.expectedNonBackupDirs).toContain('edits');
+
+    rmdir('edits');
+  });
+
   it('never flags backups/ or tmp/ as drift (allow-list)', async () => {
     mkdir('backups');
     mkdir('tmp');
