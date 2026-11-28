@@ -14,7 +14,6 @@ import { ToastContainer } from 'react-toastify';
 import { ConfirmDialogProvider } from '../../components/common';
 import { DialogHost, pushDialogLayer } from '../../components/common/Modal';
 import type { AdminPhoto } from '../../services/photos.service';
-import { photoEditorService } from '../../services/photoEditor.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
 import { type EditParams, frameSize, mergeParts, toParams } from './editMath';
 import { resolveEditorKey, type EditorCommand } from './editorState';
@@ -26,11 +25,13 @@ import { EditorStage, type StageHandle } from './EditorStage';
 import { EditorToolbar } from './EditorToolbar';
 import type { Clipping } from './HistogramPanel';
 import { MarkingsList } from './MarkingsView';
-import { type Marking, toMarkings } from './markings';
+import type { Marking } from './markings';
 import { EDITOR_TOASTS, notify } from './notify';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { useFullscreen } from './useFullscreen';
+import { useMarkings } from './useMarkings';
 import { usePhotoEditSession } from './usePhotoEditSession';
+import { useSecondDisplay } from './useSecondDisplay';
 import { type CompareMode, type Zoom, FIT } from './viewLayout';
 
 export interface PhotoEditorProps {
@@ -102,21 +103,14 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   const [clipping, setClipping] = useState<Clipping>({ highlights: false, shadows: false });
   // Guests' drawings on the open photo. Whether they are shown is kept while
   // the editor is open; which one stands out is the photo's.
-  const [markings, setMarkings] = useState<Marking[]>([]);
+  const markings = useMarkings(eventId, photo?.id);
   const [markingsOn, setMarkingsOn] = useState(false);
   const [hoveredMarking, setHoveredMarking] = useState<number | null>(null);
   const [chosenMarking, setChosenMarking] = useState<number | null>(null);
-  const photoId = photo?.id;
   useEffect(() => {
-    setMarkings([]);
     setHoveredMarking(null);
     setChosenMarking(null);
-    if (photoId === undefined) return undefined;
-    let live = true;
-    // A photo without readable comments simply has none to show.
-    photoEditorService.drawnComments(eventId, photoId).then((rows) => { if (live) setMarkings(toMarkings(rows)); }).catch(() => {});
-    return () => { live = false; };
-  }, [eventId, photoId]);
+  }, [photo?.id]);
   const showMarkings = markingsOn && markings.length > 0;
   // The aspect chip last picked; shown only while the crop has its shape (activeAspect).
   const [aspectLock, setAspectLock] = useState('free');
@@ -128,6 +122,19 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   const [tried, setTried] = useState<EditParams | null>(null);
   const shownParams = useMemo(() => (tried ? mergeParts(params, tried, ['tone']) : params), [params, tried]);
   const stageRef = useRef<StageHandle>(null);
+  // What a second display is told: the photo once its own edit is here, as
+  // the stage shows it. The crop frame is the editor's; the display shows
+  // the result, whole.
+  const display = useSecondDisplay(photo && ready ? {
+    eventId,
+    photoId: photo.id,
+    params: shownParams,
+    compare: cropMode ? 'after' : compare,
+    split,
+    zoom: cropMode ? FIT : zoom,
+    markings: showMarkings,
+    highlighted: hoveredMarking ?? chosenMarking,
+  } : null);
   // Another photo starts fitted, out of crop mode, with no chip chosen.
   useEffect(() => {
     setCropMode(false);
@@ -351,6 +358,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         onShortcuts={() => setShortcutsOpen((open) => !open)}
         onSave={() => void save()}
         fullscreen={fullscreen.supported ? fullscreen.active : null}
+        secondDisplay={display.attached}
+        onSecondDisplay={display.toggle}
         onFullscreen={fullscreen.toggle}
         onHidePanels={() => setChromeHidden(true)}
       />

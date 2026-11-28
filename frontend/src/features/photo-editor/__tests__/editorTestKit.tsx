@@ -71,6 +71,8 @@ vi.mock('../renderer', () => ({
   },
 }));
 
+import { MemoryRouter } from 'react-router-dom';
+import DisplayWindow from '../DisplayWindow';
 import PhotoEditor from '../PhotoEditor';
 
 /** The size the stage's box reports (CSS pixels). */
@@ -110,4 +112,9 @@ export async function openEditor(props: Partial<React.ComponentProps<typeof Phot
   const view = render(<PhotoEditor eventId={1} photos={photos} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} {...props} />);
   await editorReady();
   return view;
+}
+
+/** The second display's window, opened for the editor of `session`. */
+export function openDisplay(session = 's1') {
+  return render(<MemoryRouter initialEntries={[`/admin/photo-editor/display?session=${session}`]}><DisplayWindow /></MemoryRouter>);
 }

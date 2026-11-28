@@ -13114,7 +13114,9 @@
       "fullscreen": "Vollbild",
       "leaveFullscreen": "Vollbild verlassen",
       "hidePanels": "Bedienfelder ausblenden",
-      "showPanels": "Bedienfelder einblenden"
+      "showPanels": "Bedienfelder einblenden",
+      "secondDisplay": "Zweiter Bildschirm",
+      "secondDisplayTitle": "Zweiter Bildschirm: das Foto groß in einem eigenen Fenster, für einen weiteren Monitor"
     },
     "batch": {
       "title": "Einstellungen auf Fotos übertragen",
@@ -13318,6 +13320,19 @@
       "guest": "Gast",
       "hidden": "Ausgeblendet",
       "pending": "Wartet auf Freigabe"
+    },
+    "display": {
+      "blocked": "Der Browser hat das Anzeigefenster blockiert. Erlaube Pop-ups für diese Seite und versuche es erneut.",
+      "placed": "Das Anzeigefenster liegt auf deinem anderen Bildschirm. Drücke dort F für Vollbild.",
+      "hint": "Zieh das Anzeigefenster auf deinen anderen Bildschirm und drücke dort F für Vollbild.",
+      "show": "Anzeigen",
+      "after": "Nachher",
+      "before": "Vorher",
+      "asEditor": "Wie im Editor",
+      "waiting": "Warte auf den Editor …",
+      "waitingHelp": "Öffne ein Foto im Foto-Editor und wähle dort „Zweiter Bildschirm“. Dieses Fenster zeigt dann das Foto, das du bearbeitest.",
+      "fullscreen": "Vollbild (F)",
+      "leaveFullscreen": "Vollbild verlassen (F)"
     }
   }
 }

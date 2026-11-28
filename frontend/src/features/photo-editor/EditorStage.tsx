@@ -6,16 +6,16 @@
  */
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Minus, PanelRightOpen, Plus } from 'lucide-react';
+import { Minus, PanelRightOpen, Plus } from 'lucide-react';
 import { Button, Notice } from '../../components/common';
 import { CropOverlay } from './CropOverlay';
 import { type CropRect, type EditParams, effectiveCrop, frameSize } from './editMath';
 import type { Frame } from './renderer';
-import { MarkingsOverlay } from './MarkingsView';
 import type { Marking } from './markings';
+import { PaneOverlays, StageStatus, px } from './StageParts';
 import type { PhotoEditSession } from './usePhotoEditSession';
 import { useStageFrame } from './useStageFrame';
-import { type CompareMode, type Rect, type Zoom, FIT, panBy, stepZoom, zoomAbout, zoomSteps } from './viewLayout';
+import { type CompareMode, type Zoom, FIT, panBy, stepZoom, zoomAbout, zoomSteps } from './viewLayout';
 
 export interface StageHandle {
   /** Fit, or one preview pixel per device pixel. */
@@ -56,13 +56,11 @@ const WHEEL_DOUBLING = 240;
 const SPLIT_STEP = 0.02;
 const SPLIT_STEP_COARSE = 0.1;
 
-const px = (rect: Rect): React.CSSProperties => ({ left: rect.x, top: rect.y, width: rect.width, height: rect.height });
-
 export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
   session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, markings, highlighted, chromeHidden, onShowChrome, children,
 }, ref) => {
   const { t } = useTranslation();
-  const { loadState, developing, backend, canvasHostRef, edit } = session;
+  const { loadState, backend, canvasHostRef, edit } = session;
   const mode = cropMode ? 'frame' : 'edit';
   const shownCompare: CompareMode = cropMode ? 'after' : compare;
   const { boxRef, renderer, density, perBase, layout } = useStageFrame(session, { params, mode, compare: shownCompare, split, zoom, clipping });
@@ -214,19 +212,7 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
         />
         {layout && layout.panes.map((pane) => (
           <React.Fragment key={pane.before ? 'before' : 'after'}>
-            {comparing && pane.clip.width > 0 && pane.clip.height > 0 && (
-              <span className="pointer-events-none absolute m-2 rounded-md bg-shell/80 px-2 py-1 text-xs text-heading" style={{ left: pane.clip.x, top: pane.clip.y }}>
-                {pane.before ? t('photoEditor.compare.before', 'Before') : t('photoEditor.compare.after', 'After')}
-              </span>
-            )}
-            {markings.length > 0 && base && (
-              // Cut off with the picture: at the pane's edge and at a split's divider.
-              <div className="pointer-events-none absolute overflow-hidden" style={px(pane.clip)}>
-                <div className="absolute" style={{ left: pane.image.x - pane.clip.x, top: pane.image.y - pane.clip.y, width: pane.image.width, height: pane.image.height }}>
-                  <MarkingsOverlay markings={markings} highlighted={highlighted} params={params} base={base} mode={mode} aspect={pane.image.width / Math.max(1, pane.image.height)} />
-                </div>
-              </div>
-            )}
+            <PaneOverlays pane={pane} comparing={comparing} markings={markings} highlighted={highlighted} params={params} base={base} mode={mode} />
             {cropMode && effective && !pane.before && (
               <div className="absolute" style={px(pane.image)} onDoubleClick={(event) => event.stopPropagation()}>
                 <CropOverlay
@@ -259,18 +245,7 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
             <span className={`bg-white/90 shadow group-focus-visible:bg-[var(--ui-accent-strong)] ${divider.vertical ? 'h-full w-0.5' : 'h-0.5 w-full'}`} />
           </div>
         )}
-        {loadState === 'loading' && (
-          <div role="status" aria-label={t('photoEditor.loading', 'Loading photo…')} className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-body">
-            <Loader2 className="h-6 w-6 animate-spin" />
-            <span>{developing ? t('photoEditor.loadingRaw', 'Developing the RAW preview. This takes a few seconds…') : t('photoEditor.loading', 'Loading photo…')}</span>
-          </div>
-        )}
-        {loadState === 'error' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm">
-            <p className="text-danger-text">{t('photoEditor.loadError', 'The photo could not be loaded for editing.')}</p>
-            <Button size="sm" variant="secondary" onClick={session.retry}>{t('photoEditor.retryLoad', 'Try again')}</Button>
-          </div>
-        )}
+        <StageStatus session={session} />
         {layout && (
           <div className="absolute bottom-0 left-0 flex items-center gap-1 rounded-lg bg-shell/85 px-1 py-0.5 text-xs text-body" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
             <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.zoom.out', 'Zoom out')} title={t('photoEditor.zoom.out', 'Zoom out')} disabled={fitted} onClick={() => zoomTo(stepZoom(steps, layout.scale, -1))}><Minus className="h-3.5 w-3.5" /></Button>

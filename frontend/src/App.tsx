@@ -112,6 +112,7 @@ import { AccountingLayout, AccountingIndex } from './components/admin/Accounting
 import { AccountingInboxPage } from './pages/admin/accounting/AccountingInboxPage';
 import { ExpensesLedgerPage } from './pages/admin/accounting/ExpensesLedgerPage';
 import { RequireFeature } from './components/admin/RequireFeature';
+import { displayRoute } from './features/photo-editor/displayRoute';
 import { CapabilityNotice } from './components/common/CapabilityNotice';
 import { PageErrorBoundary, OfflineIndicator, SkipLink, DynamicFavicon, RobotsMetaTags, CMSContentBlock, Loading } from './components/common';
 import { MaintenanceWrapper } from './components/MaintenanceWrapper';
@@ -269,6 +270,7 @@ const router = createBrowserRouter(
     {/* Admin routes - wrap with AdminAuthProvider */}
     <Route path="/admin" element={<AdminAuthWrapper />}>
       <Route path="login" element={<AdminLoginPage />} />
+      {displayRoute}
       <Route element={<AdminLayout />}>
         <Route path="dashboard" element={<AdminDashboard />} />
         <Route path="events" element={<EventsListPage />} />

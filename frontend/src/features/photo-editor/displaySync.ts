@@ -84,8 +84,9 @@ export function openEditorEnd(session: string, { onAttached, onDetached }: Edito
       requestAnimationFrame(flush);
     },
     release,
-    /** The editor closes: the display is sent away and the channel given up. */
+    /** The editor closes: the display is sent away and the channel given up. Once: its page going and the component going may both say so. */
     close() {
+      if (!open) return;
       release();
       open = false;
       channel.close();
@@ -108,8 +109,12 @@ export function openDisplayEnd(session: string, { onState, onClosed }: DisplayEn
     else if (event.data?.type === 'closed') onClosed();
   };
   send({ type: 'hello' });
+  let open = true;
   return {
+    /** Once: the page going away and the component going may both say so. */
     close() {
+      if (!open) return;
+      open = false;
       send({ type: 'bye' });
       channel.close();
     },

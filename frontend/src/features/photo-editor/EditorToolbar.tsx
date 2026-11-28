@@ -5,9 +5,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ChevronLeft, ChevronRight, ClipboardPaste, Columns2, Copy, Keyboard, Layers, Maximize, Minimize, PanelRightClose, PencilLine, Redo2, Rows2, Save,
-  SplitSquareHorizontal,
-  SplitSquareVertical, Square, SquareDashed, Undo2, X,
+  ChevronLeft, ChevronRight, ClipboardPaste, Columns2, Copy, Keyboard, Layers, Maximize, Minimize, MonitorUp, PanelRightClose, PencilLine, Redo2, Rows2,
+  Save, SplitSquareHorizontal, SplitSquareVertical, Square, SquareDashed, Undo2, X,
 } from 'lucide-react';
 import { Badge, Button } from '../../components/common';
 import { COMPARE_MODES, type CompareMode } from './viewLayout';
@@ -39,6 +38,9 @@ interface EditorToolbarProps {
   shortcutsOpen: boolean;
   /** Whether the editor fills the screen; null where the browser has no fullscreen. */
   fullscreen: boolean | null;
+  /** A display window is following the editor. */
+  secondDisplay: boolean;
+  onSecondDisplay: () => void;
   onFullscreen: () => void;
   onHidePanels: () => void;
   onCompare: (mode: CompareMode) => void;
@@ -55,8 +57,8 @@ interface EditorToolbarProps {
 }
 
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({
-  name, raw, position, gone, dirty, ready, saving, canUndo, canRedo, canPaste, compare, markings, shortcutsOpen, fullscreen,
-  onFullscreen, onHidePanels, onCompare, onMarkings, onClose, onStep, onUndo, onRedo, onCopy, onPaste, onCopyTo, onShortcuts, onSave,
+  name, raw, position, gone, dirty, ready, saving, canUndo, canRedo, canPaste, compare, markings, shortcutsOpen, fullscreen, secondDisplay,
+  onSecondDisplay, onFullscreen, onHidePanels, onCompare, onMarkings, onClose, onStep, onUndo, onRedo, onCopy, onPaste, onCopyTo, onShortcuts, onSave,
 }) => {
   const { t } = useTranslation();
   const icon = (label: string, node: React.ReactNode, onClick: () => void, extra: { disabled?: boolean; expanded?: boolean } = {}) => (
@@ -121,6 +123,16 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           fullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />,
           onFullscreen,
         )}
+        <Button
+          variant={secondDisplay ? 'secondary' : 'ghost'}
+          size="icon-sm"
+          aria-pressed={secondDisplay}
+          aria-label={t('photoEditor.actions.secondDisplay', 'Second display')}
+          title={t('photoEditor.actions.secondDisplayTitle', 'Second display: the photo large in a window of its own, for another screen')}
+          onClick={onSecondDisplay}
+        >
+          <MonitorUp className="h-4 w-4" />
+        </Button>
         {icon(t('photoEditor.actions.shortcuts', 'Keyboard shortcuts'), <Keyboard className="h-4 w-4" />, onShortcuts, { expanded: shortcutsOpen })}
         <Button variant="primary" size="sm" isLoading={saving} disabled={!dirty || !ready} leftIcon={<Save className="h-4 w-4" />} onClick={onSave}>
           {t('photoEditor.actions.save', 'Save')}

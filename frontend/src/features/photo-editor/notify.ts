@@ -13,6 +13,7 @@ const here = { containerId: EDITOR_TOASTS };
 export const notify = {
   success: (message: string) => { toast.success(message, here); },
   info: (message: string) => { toast.info(message, here); },
+  error: (message: string) => { toast.error(message, here); },
   /** A failed request: what the server said, else `fallback`. */
   failure: (error: unknown, fallback: string) => { toast.error(serverMessage(error) || fallback, here); },
 };

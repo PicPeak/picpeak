@@ -13149,7 +13149,9 @@
       "fullscreen": "Fullscreen",
       "leaveFullscreen": "Leave fullscreen",
       "hidePanels": "Hide panels",
-      "showPanels": "Show panels"
+      "showPanels": "Show panels",
+      "secondDisplay": "Second display",
+      "secondDisplayTitle": "Second display: the photo large in a window of its own, for another screen"
     },
     "batch": {
       "title": "Copy settings to photos",
@@ -13353,6 +13355,19 @@
       "guest": "Guest",
       "hidden": "Hidden",
       "pending": "Pending"
+    },
+    "display": {
+      "blocked": "The browser blocked the display window. Allow pop-ups for this site and try again.",
+      "placed": "The display window is on your other screen. Press F there for fullscreen.",
+      "hint": "Drag the display window to your other screen and press F there for fullscreen.",
+      "show": "Show",
+      "after": "After",
+      "before": "Before",
+      "asEditor": "As in the editor",
+      "waiting": "Waiting for the editor…",
+      "waitingHelp": "Open a photo in the photo editor and choose “Second display” there. This window then shows the photo being edited.",
+      "fullscreen": "Fullscreen (F)",
+      "leaveFullscreen": "Leave fullscreen (F)"
     }
   }
 }
