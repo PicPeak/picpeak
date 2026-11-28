@@ -13197,7 +13197,8 @@
       "compareStack": "Vorher und nachher, oben / unten",
       "compareSplit": "Geteilte Ansicht",
       "zoomToggle": "Einpassen / 100 %",
-      "zoomIn": "Vergrößern / verkleinern / einpassen"
+      "zoomIn": "Vergrößern / verkleinern / einpassen",
+      "clipping": "Clipping zeigen"
     },
     "sliders": {
       "exposure": "Belichtung",
@@ -13276,6 +13277,11 @@
       "previewOnly": "Vorschau, nicht die volle Auflösung"
     },
     "loadingRaw": "Die RAW-Vorschau wird entwickelt. Das dauert ein paar Sekunden …",
-    "retryLoad": "Erneut versuchen"
+    "retryLoad": "Erneut versuchen",
+    "histogram": {
+      "title": "Histogramm",
+      "shadows": "Abgeschnittene Tiefen zeigen",
+      "highlights": "Abgeschnittene Lichter zeigen"
+    }
   }
 }

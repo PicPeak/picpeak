@@ -9,6 +9,7 @@ import { Button, Switch } from '../../components/common';
 import { ASPECTS } from './aspects';
 import { EditSlider, Section, curvedScale } from './controls';
 import { type EditParams, type SliderKey, DEFAULT_PARAMS, GEOMETRY_KEYS, SLIDERS, STRAIGHTEN_MAX, isIdentity } from './editMath';
+import { type Clipping, HistogramPanel } from './HistogramPanel';
 import { PresetsSection } from './PresetsSection';
 import { RawSection } from './RawSection';
 import type { PhotoEditSession } from './usePhotoEditSession';
@@ -42,10 +43,14 @@ interface EditorPanelProps {
   onStraightening: (active: boolean) => void;
   /** RAW photos were queued for a develop: the photo rows are stale. */
   onChanged: () => void;
+  /** What the stage shows (the working edit, or a preset being tried), for the histogram. */
+  shownParams: EditParams;
+  clipping: Clipping;
+  onClipping: (clipping: Clipping) => void;
 }
 
 export const EditorPanel: React.FC<EditorPanelProps> = ({
-  eventId, session, cropMode, onCropMode, aspect, onAspect, onSwapAspect, onAuto, onStraightening, onChanged,
+  eventId, session, cropMode, onCropMode, aspect, onAspect, onSwapAspect, onAuto, onStraightening, onChanged, shownParams, clipping, onClipping,
 }) => {
   const { t } = useTranslation();
   const { params, ready, raw, backend, edit } = session;
@@ -86,7 +91,8 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
 
   return (
     <aside className="w-full lg:w-80 shrink-0 min-h-0 max-h-[45%] lg:max-h-none overflow-y-auto border-t border-line bg-shell p-4 lg:border-l lg:border-t-0" aria-label={t('photoEditor.panel', 'Adjustments')}>
-      <fieldset disabled={!ready} className="space-y-4 min-w-0 disabled:opacity-60">
+      <HistogramPanel session={session} params={shownParams} clipping={clipping} onClipping={onClipping} />
+      <fieldset disabled={!ready} className="mt-4 space-y-4 min-w-0 disabled:opacity-60">
         <Section
           title={t('photoEditor.sections.crop', 'Crop and rotate')}
           onReset={reset(GEOMETRY_KEYS)}

@@ -33,6 +33,8 @@ interface EditorStageProps {
   /** In crop mode: the chosen shape (a ratio of frame fractions), the finer grid, and committing a drag. */
   cropAspect: number | null;
   fineGrid: boolean;
+  /** Clipped highlights and shadows painted on the result. */
+  clipping: Frame['clipping'];
   /** Floats over the stage (the shortcuts help). */
   children?: React.ReactNode;
 }
@@ -44,12 +46,11 @@ const WHEEL_DOUBLING = 240;
 // The divider of a split moves this much a key press, and with Shift.
 const SPLIT_STEP = 0.02;
 const SPLIT_STEP_COARSE = 0.1;
-const NO_CLIPPING = { highlights: false, shadows: false };
 
 const px = (rect: Rect): React.CSSProperties => ({ left: rect.x, top: rect.y, width: rect.width, height: rect.height });
 
 export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
-  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, children,
+  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, children,
 }, ref) => {
   const { t } = useTranslation();
   const { ready, loadState, developing, backend, sourceScale, epoch, canvasHostRef, rendererRef, edit } = session;
@@ -83,7 +84,7 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
   // ---- drawing: at most one frame per animation frame, from the newest state.
   const latest = useRef<Frame | null>(null);
   latest.current = layout ? {
-    width: size.width, height: size.height, density, params, mode, panes: layout.panes.map(({ before, image, clip }) => ({ before, image, clip })), clipping: NO_CLIPPING,
+    width: size.width, height: size.height, density, params, mode, panes: layout.panes.map(({ before, image, clip }) => ({ before, image, clip })), clipping,
   } : null;
   const pending = useRef(false);
   const mounted = useRef(true);
@@ -96,7 +97,7 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
     });
   }, [rendererRef]);
   // Whatever changes the picture, and a renderer that replaced another (epoch).
-  useEffect(() => { if (latest.current) draw(); }, [draw, params, mode, shownCompare, split, zoom, size, density, epoch, ready]);
+  useEffect(() => { if (latest.current) draw(); }, [draw, params, mode, shownCompare, split, zoom, size, density, epoch, ready, clipping]);
   useEffect(() => () => { mounted.current = false; }, []);
 
   // ---- zoom and pan.

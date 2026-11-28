@@ -84,3 +84,31 @@ describe('typing a value', () => {
     expect(screen.getByText('Not saved')).toBeInTheDocument();
   });
 });
+
+describe('the histogram', () => {
+  const frames = async () => (await import('./editorTestKit')).lastFrame();
+
+  it('shows the edited picture\'s levels and folds away', async () => {
+    await openEditor();
+    const graph = await screen.findByRole('img', { name: 'Histogram' });
+    expect(graph.querySelectorAll('path')).toHaveLength(4);
+    await userEvent.click(screen.getByRole('button', { name: 'Histogram' }));
+    expect(screen.queryByRole('img', { name: 'Histogram' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Histogram' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('shows clipped highlights and shadows on the preview with J, or one of them from its corner', async () => {
+    await openEditor();
+    expect((await frames()).clipping).toEqual({ highlights: false, shadows: false });
+    fireEvent.keyDown(window, { key: 'j' });
+    expect((await frames()).clipping).toEqual({ highlights: true, shadows: true });
+    fireEvent.keyDown(window, { key: 'J' });
+    expect((await frames()).clipping).toEqual({ highlights: false, shadows: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Show clipped highlights' }));
+    expect((await frames()).clipping).toEqual({ highlights: true, shadows: false });
+    expect(screen.getByRole('button', { name: 'Show clipped highlights' })).toHaveAttribute('aria-pressed', 'true');
+    // Only the result is marked, never "before".
+    fireEvent.keyDown(window, { key: 'y' });
+    expect((await frames()).panes.map((p: any) => p.before)).toEqual([true, false]);
+  });
+});

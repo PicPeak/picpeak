@@ -190,7 +190,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 export type EditorCommand =
   | 'previous' | 'next' | 'beforeAfter' | 'compareSide' | 'compareStack' | 'compareSplit' | 'crop' | 'rotateLeft' | 'rotateRight'
   | 'swapAspect' | 'auto' | 'reset' | 'undo' | 'redo' | 'copy' | 'paste' | 'save' | 'zoomToggle' | 'zoomIn' | 'zoomOut' | 'zoomFit'
-  | 'escape' | 'shortcuts';
+  | 'clipping' | 'escape' | 'shortcuts';
 
 interface KeyInput {
   key: string;
@@ -214,7 +214,7 @@ const LAYOUT_CODES: Record<string, EditorCommand> = { Backslash: 'beforeAfter', 
 const RANGE_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'];
 const PLAIN_KEYS: Record<string, EditorCommand> = {
   arrowleft: 'previous', arrowright: 'next', b: 'beforeAfter', r: 'crop', ',': 'rotateLeft', '.': 'rotateRight', x: 'swapAspect',
-  a: 'auto', '?': 'shortcuts', z: 'zoomToggle',
+  a: 'auto', '?': 'shortcuts', z: 'zoomToggle', j: 'clipping',
 };
 const ZOOM_KEYS: Record<string, EditorCommand> = { '+': 'zoomIn', '=': 'zoomIn', '-': 'zoomOut', 0: 'zoomFit' };
 
@@ -264,6 +264,7 @@ export const SHORTCUTS: Array<{ command: EditorCommand; keys: KeyToken[][] }> = 
   { command: 'compareSplit', keys: [['Shift', 'Y']] },
   { command: 'zoomToggle', keys: [['Z']] },
   { command: 'zoomIn', keys: [['Ctrl/⌘', '+'], ['Ctrl/⌘', '−'], ['Ctrl/⌘', '0']] },
+  { command: 'clipping', keys: [['J']] },
   { command: 'crop', keys: [['R']] },
   { command: 'swapAspect', keys: [['X']] },
   { command: 'rotateLeft', keys: [[','], ['.'], [{ code: 'BracketLeft', label: '[' }], [{ code: 'BracketRight', label: ']' }]] },

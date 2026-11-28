@@ -22,6 +22,7 @@ import { CloseDialog } from './CloseDialog';
 import { EditorPanel } from './EditorPanel';
 import { EditorStage, type StageHandle } from './EditorStage';
 import { EditorToolbar } from './EditorToolbar';
+import type { Clipping } from './HistogramPanel';
 import { BATCH_SIZE } from './limits';
 import { notify } from './notify';
 import { ShortcutsHelp } from './ShortcutsHelp';
@@ -90,6 +91,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   const [compare, setCompare] = useState<CompareMode>('after');
   const [split, setSplit] = useState(0.5);
   const [zoom, setZoom] = useState<Zoom>(FIT);
+  const [clipping, setClipping] = useState<Clipping>({ highlights: false, shadows: false });
   // The aspect chip last picked; shown only while the crop has its shape (activeAspect).
   const [aspectLock, setAspectLock] = useState('free');
   const [straightening, setStraightening] = useState(false);
@@ -218,6 +220,8 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
     zoomIn: () => stageRef.current?.zoomStep(1),
     zoomOut: () => stageRef.current?.zoomStep(-1),
     zoomFit: () => setZoom(FIT),
+    // Both off when either is on, else both on.
+    clipping: () => setClipping((now) => (now.highlights || now.shadows ? { highlights: false, shadows: false } : { highlights: true, shadows: true })),
     // One thing at a time: the help, then crop mode, then the editor.
     escape: () => {
       if (shortcutsOpen) setShortcutsOpen(false);
@@ -296,6 +300,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           onZoom={setZoom}
           cropAspect={cropAspect}
           fineGrid={straightening}
+          clipping={clipping}
         >
           {shortcutsOpen && <ShortcutsHelp />}
         </EditorStage>
@@ -310,6 +315,9 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
           onAuto={auto}
           onStraightening={setStraightening}
           onChanged={onChanged}
+          shownParams={params}
+          clipping={clipping}
+          onClipping={setClipping}
         />
       </div>
 

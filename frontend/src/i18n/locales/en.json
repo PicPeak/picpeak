@@ -13232,7 +13232,8 @@
       "compareStack": "Before and after, top / bottom",
       "compareSplit": "Split view",
       "zoomToggle": "Fit / 100%",
-      "zoomIn": "Zoom in / out / fit"
+      "zoomIn": "Zoom in / out / fit",
+      "clipping": "Show clipping"
     },
     "sliders": {
       "exposure": "Exposure",
@@ -13311,6 +13312,11 @@
       "previewOnly": "Preview, not full resolution"
     },
     "loadingRaw": "Developing the RAW preview. This takes a few seconds…",
-    "retryLoad": "Try again"
+    "retryLoad": "Try again",
+    "histogram": {
+      "title": "Histogram",
+      "shadows": "Show clipped shadows",
+      "highlights": "Show clipped highlights"
+    }
   }
 }
