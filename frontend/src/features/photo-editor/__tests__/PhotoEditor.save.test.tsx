@@ -8,67 +8,14 @@ import React from 'react';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const { service, toast } = vi.hoisted(() => ({
-  service: {
-    get: vi.fn(), baseImage: vi.fn(), developPreview: vi.fn(), save: vi.fn(), copyTo: vi.fn(), retry: vi.fn(),
-    listPresets: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), createPreset: vi.fn(), deletePreset: vi.fn(), developRaw: vi.fn(),
-  },
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
-
-vi.mock('../../../services/photoEditor.service', () => ({ photoEditorService: service }));
-vi.mock('react-toastify', () => ({ toast }));
-vi.mock('react-i18next', async () => ({
-  ...(await vi.importActual<typeof import('react-i18next')>('react-i18next')),
-  useTranslation: () => ({
-    t: (key: string, fallback?: any) => {
-      if (typeof fallback === 'string') return fallback;
-      if (fallback?.defaultValue) return String(fallback.defaultValue).replace(/\{\{(\w+)\}\}/g, (_: string, name: string) => String(fallback[name]));
-      return key;
-    },
-    i18n: { language: 'en' },
-  }),
-}));
-vi.mock('../../../components/common', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../components/common')>()),
-  useConfirm: () => async () => true,
-}));
-vi.mock('../../../components/admin/AdminAuthenticatedImage', () => ({ AdminAuthenticatedImage: () => null }));
-vi.mock('../renderer', () => ({
-  EditRenderer: class {
-    backend = 'webgl2';
-    width = 600;
-    height = 400;
-    linear = false;
-    canvas = document.createElement('canvas');
-    render() { return { width: 600, height: 400, crop: { left: 0, top: 0, width: 600, height: 400 } }; }
-    toneStats() { return { p005: -8, p10: -6, p50: -3, p99: -0.5, p995: -0.2, mean: -3, clipped: 0 }; }
-    dispose() {}
-  },
-}));
-
+import { editorReady, openEditor, photos, resetEditorMocks, service, state, toast } from './editorTestKit';
 import PhotoEditor from '../PhotoEditor';
 import { BatchCopyDialog } from '../BatchCopyDialog';
 import { DEFAULT_PARAMS } from '../editMath';
 
-const photos = [1, 2].map((id) => ({ id, filename: `p${id}.cr3`, media_type: 'image', mime_type: 'image/x-canon-cr3' })) as any;
-const state = (id: number, params: unknown = null) => ({ photo_id: id, raw: true, source_version: 'abc', params, edit_rev: 0, edit_applied_rev: 0, width: 600, height: 400 });
+beforeEach(resetEditorMocks);
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  (globalThis as any).createImageBitmap = vi.fn().mockResolvedValue({ width: 600, height: 400 });
-  (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
-  service.get.mockImplementation(async (_e: number, id: number) => state(id));
-  service.developPreview.mockResolvedValue({ width: 600, height: 400, data: new Uint16Array(600 * 400 * 3), exposureBias: 0 });
-  service.listPresets.mockResolvedValue([]);
-  service.settings.mockResolvedValue({ auto_develop_raw: false });
-});
-
-const open = async () => {
-  render(<PhotoEditor eventId={1} photos={photos} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} />);
-  await waitFor(() => expect(screen.getByLabelText('Edited preview')).toHaveAttribute('data-backend', 'webgl2'));
-};
+const open = () => openEditor();
 
 describe('saving', () => {
   it('takes the normalised edit a RAW is saved with, so nothing stays unsaved', async () => {
@@ -137,7 +84,7 @@ describe('background progress', () => {
       { id: 6, filename: 'd.jpg', media_type: 'image', edit_rev: 1, edit_applied_rev: 1, edit_failed: false },
     ] as any;
     render(<PhotoEditor eventId={1} photos={rows} initialPhotoId={1} onClose={vi.fn()} onChanged={onChanged} />);
-    await waitFor(() => expect(screen.getByLabelText('Edited preview')).toHaveAttribute('data-backend', 'webgl2'));
+    await editorReady();
     expect(screen.getByText(/for 1 photos/)).toBeInTheDocument();
     expect(screen.getByText(/2 photos could not be updated/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -149,7 +96,7 @@ describe('background progress', () => {
 describe('the photo list changing under the editor', () => {
   it('stays on the same photo with its unsaved change when the list is refreshed or reordered', async () => {
     const view = render(<PhotoEditor eventId={1} photos={photos} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} />);
-    await waitFor(() => expect(screen.getByLabelText('Edited preview')).toHaveAttribute('data-backend', 'webgl2'));
+    await editorReady();
     fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
     const fresh = { id: 0, filename: 'new.cr3', media_type: 'image', mime_type: 'image/x-canon-cr3' };
     view.rerender(<PhotoEditor eventId={1} photos={[fresh, ...photos] as any} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} />);
@@ -160,7 +107,7 @@ describe('the photo list changing under the editor', () => {
 
   it('keeps a photo that left the list, with its unsaved change, and says so', async () => {
     const view = render(<PhotoEditor eventId={1} photos={photos} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} />);
-    await waitFor(() => expect(screen.getByLabelText('Edited preview')).toHaveAttribute('data-backend', 'webgl2'));
+    await editorReady();
     fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
     view.rerender(<PhotoEditor eventId={1} photos={[photos[1]]} initialPhotoId={1} onClose={vi.fn()} onChanged={vi.fn()} />);
     expect(screen.getByText('p1.cr3')).toBeInTheDocument();

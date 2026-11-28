@@ -27,6 +27,7 @@ import { editorReducer, resolveEditorKey, SHORTCUTS, type EditorCommand } from '
 import { EditRenderer, type ViewMode, type ViewSize } from './renderer';
 import { CropOverlay } from './CropOverlay';
 import { BatchCopyDialog } from './BatchCopyDialog';
+import { fitView } from './stageFit';
 
 export interface PhotoEditorProps {
   eventId: number;
@@ -136,8 +137,12 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
   const [developing, setDeveloping] = useState(false);
   const [view, setView] = useState<ViewSize | null>(null);
   const [display, setDisplay] = useState({ width: 0, height: 0 });
+  // Pixels of the original per pixel of the base the preview is drawn from:
+  // the preview is not enlarged beyond the photo's own pixels.
+  const [sourceScale, setSourceScale] = useState(Infinity);
 
-  const stageRef = useRef<HTMLDivElement>(null);
+  // The stage's box inside its padding: what the preview is fitted into.
+  const fitBoxRef = useRef<HTMLDivElement>(null);
   // Holds the renderer's canvas: the renderer picks it (a fallback needs a
   // fresh one), so React does not own it.
   const canvasHostRef = useRef<HTMLDivElement>(null);
@@ -185,6 +190,7 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
         canvasHostRef.current.replaceChildren(renderer.canvas);
         rendererRef.current = renderer;
         setRaw(state.raw);
+        setSourceScale(state.width && state.height ? Math.max(state.width, state.height) / Math.max(renderer.width, renderer.height) : Infinity);
         setBackend(renderer.backend);
         const start = state.params ? { ...DEFAULT_PARAMS, ...state.params } : { ...DEFAULT_PARAMS };
         dispatch({ type: 'apply', params: start });
@@ -223,17 +229,14 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
 
   // ---- the canvas is fitted into the stage by CSS size.
   useLayoutEffect(() => {
-    const stage = stageRef.current;
-    if (!stage || !view) return undefined;
-    const fit = () => {
-      const scale = Math.min(stage.clientWidth / view.width, stage.clientHeight / view.height);
-      setDisplay({ width: Math.floor(view.width * scale), height: Math.floor(view.height * scale) });
-    };
+    const box = fitBoxRef.current;
+    if (!box || !view) return undefined;
+    const fit = () => setDisplay(fitView({ width: box.clientWidth, height: box.clientHeight }, view, Math.max(1, sourceScale)));
     fit();
     const observer = new ResizeObserver(fit);
-    observer.observe(stage);
+    observer.observe(box);
     return () => observer.disconnect();
-  }, [view]);
+  }, [view, sourceScale]);
 
   // ---- background progress of saved edits, read from the photo rows: the
   // event page polls them while an edit is being applied (onChanged starts
@@ -499,8 +502,11 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
 
       <div className="flex flex-1 min-h-0 flex-col lg:flex-row">
         {/* Stage */}
-        <div ref={stageRef} className="relative flex flex-1 min-h-[40vh] min-w-0 items-center justify-center p-4">
-          <div className="relative" style={{ width: display.width || undefined, height: display.height || undefined }}>
+        <div className="relative flex flex-1 min-h-[40vh] min-w-0 p-4">
+          {/* Measured without the padding; the frame keeps its size in it
+              (a flex item that shrinks would lose width only). */}
+          <div ref={fitBoxRef} data-fit-box className="flex h-full w-full min-h-0 min-w-0 items-center justify-center overflow-hidden">
+          <div className="relative shrink-0" style={{ width: display.width || undefined, height: display.height || undefined }}>
             <div
               ref={canvasHostRef}
               role="img"
@@ -516,11 +522,12 @@ const PhotoEditor: React.FC<PhotoEditorProps> = ({ eventId, photos, initialPhoto
               />
             )}
           </div>
+          </div>
           {before && (
             <span className="absolute left-6 top-6 rounded-md bg-shell px-2 py-1 text-xs text-heading">{t('photoEditor.canvas.before', 'Original')}</span>
           )}
-          {loadState === 'loading' && <p className="absolute text-sm text-muted">{t('photoEditor.loading', 'Loading photo…')}</p>}
-          {loadState === 'error' && <p className="absolute text-sm text-danger-text">{t('photoEditor.loadError', 'The photo could not be loaded for editing.')}</p>}
+          {loadState === 'loading' && <p className="absolute inset-0 m-auto h-fit w-fit text-sm text-muted">{t('photoEditor.loading', 'Loading photo…')}</p>}
+          {loadState === 'error' && <p className="absolute inset-0 m-auto h-fit w-fit text-sm text-danger-text">{t('photoEditor.loadError', 'The photo could not be loaded for editing.')}</p>}
           {shortcutsOpen && (
             <div className="absolute right-4 top-4 z-10 w-72 rounded-xl border border-line bg-panel p-4 shadow-large" role="region" aria-label={t('photoEditor.actions.shortcuts', 'Keyboard shortcuts')}>
               <h3 className="mb-2 text-sm font-medium text-heading">{t('photoEditor.actions.shortcuts', 'Keyboard shortcuts')}</h3>
