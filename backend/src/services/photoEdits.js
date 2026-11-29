@@ -60,7 +60,7 @@ const {
 } = require('./photoEditRows');
 const { withOriginal, renderEditedJpeg, originalPreviewJpeg, ensureEditedSource } = require('./photoEditRender');
 const {
-  deliveredPhoto, deliveredForArchive, namedAsDelivered, watermarkCopyCurrent, deliveredDimensions, editQuery, editVersionStale, editCacheControl,
+  deliveredPhoto, deliveredForArchive, namedAsDelivered, deliversAppliedEdit, appliedEditDelivered, watermarkCopyCurrent, deliveredDimensions, editQuery, editVersionStale, editCacheControl,
 } = require('./photoEditDelivery');
 const { focalAfterEdit, historicalTierKeys, applyPhoto, runPass, start, stop, requestPass, hasFailed, isRecovering, retry } = require('./photoEditPass');
 const { duplicatePhoto } = require('./photoEditDuplicate');
@@ -220,6 +220,8 @@ module.exports = {
   originalPreviewJpeg,
   ensureEditedSource,
   deliveredPhoto,
+  deliversAppliedEdit,
+  appliedEditDelivered,
   renditionView,
   renditionRequestRow,
   storedEditParams,

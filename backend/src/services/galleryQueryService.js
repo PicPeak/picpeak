@@ -920,7 +920,10 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
         // Full-resolution zoom (issue 1733): where the lightbox may load the
         // original once the viewer zooms in, null where it may not. Only a
         // hint; the route decides again on every request.
-        full_resolution_url: fullResolutionAllowed && !isVideo && !downloadDisabled && !originalNeedsPreview(photo)
+        // An original no browser renders (RAW, HEIC) is zoomed into once an
+        // applied edit is what guests get: a JPEG.
+        full_resolution_url: fullResolutionAllowed && !isVideo && !downloadDisabled
+          && (!originalNeedsPreview(photo) || photoEdits.deliversAppliedEdit(photo))
           ? `/api/gallery/${slug}/photo/${photo.id}?${[imgQuery, 'zoom=1'].filter(Boolean).join('&')}`
           : null,
         type: photo.type,

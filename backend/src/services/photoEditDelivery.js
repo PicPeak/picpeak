@@ -129,7 +129,28 @@ function editVersionStale(photo, asked) {
  */
 const editCacheControl = (photo, asked, seconds) => (editVersionStale(photo, asked) ? 'no-store' : `private, max-age=${seconds}`);
 
+/**
+ * Whether guests' full image of the photo is its applied edit: a JPEG
+ * render whatever the original is, a camera RAW or HEIC included, so it can
+ * be shown and zoomed into like any JPEG. Reads the applied columns on the
+ * row (the gallery listing has them); see appliedEditDelivered for a row
+ * that may lack them.
+ */
+function deliversAppliedEdit(photo) {
+  return Boolean(photo) && !isVideoRow(photo) && Boolean(paramsOf({ edit_params: photo.edit_applied_params }));
+}
+
+/** deliversAppliedEdit for a row that may not carry the edit columns. */
+async function appliedEditDelivered(photo) {
+  if (!photo || isVideoRow(photo)) return false;
+  if ('edit_applied_params' in photo) return deliversAppliedEdit(photo);
+  const row = await db('photos').where({ id: photo.id }).first('edit_applied_params');
+  return deliversAppliedEdit({ ...photo, edit_applied_params: row?.edit_applied_params ?? null });
+}
+
 module.exports = {
+  deliversAppliedEdit,
+  appliedEditDelivered,
   deliveredPhoto,
   deliveredForArchive,
   namedAsDelivered,
