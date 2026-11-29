@@ -787,6 +787,27 @@ describe('a job built while an edit could not be rendered, before a failure was 
       await db('photos').where({ id }).delete();
     }
   });
+
+  it('is reused while the failure is recorded: that one is part of its identity already', async () => {
+    const jobs = require('../../src/services/downloadJobService');
+    const dir = path.join(process.env.STORAGE_PATH, 'events/active/edit-route');
+    fs.writeFileSync(path.join(dir, 'job-failing.jpg'), Buffer.from('not an image at all'));
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'job-failing.jpg', path: 'edit-route/job-failing.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: 19, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+      edit_params: JSON.stringify({ v: 1, exposure: 1 }), edit_rev: 1, edit_applied_rev: 0, edit_failed_rev: 1, edit_error: 'render',
+    }).returning('id'));
+    try {
+      const fresh = await db('events').where({ id: event.id }).first();
+      const first = await jobs.createJob({ event: fresh, resolution: 'original', photoIds: [secondId, id], accessLevel: 'guest' });
+      await jobs.liveBuilds.get(first.id);
+      expect(JSON.parse((await db('download_jobs').where({ id: first.id }).first()).delivered_photo_ids)).toEqual([secondId]);
+      const again = await jobs.createJob({ event: fresh, resolution: 'original', photoIds: [secondId, id], accessLevel: 'guest' });
+      expect(again.id).toBe(first.id);
+    } finally {
+      await db('photos').where({ id }).delete();
+    }
+  });
 });
 
 describe('jobs packaged around a failed edit', () => {

@@ -257,7 +257,9 @@ class DownloadJobService {
     const held = new Set((delivered || []).map(Number));
     const missing = (Array.isArray(asked) ? asked : []).map(Number).filter((id) => !held.has(id));
     for (let i = 0; i < missing.length; i += ID_CHUNK) {
-      if (await query('photos').whereIn('id', missing.slice(i, i + ID_CHUNK)).whereNotNull('edit_params').first('id')) return true;
+      // One whose failure is recorded is in the identity already: not this case.
+      if (await query('photos').whereIn('id', missing.slice(i, i + ID_CHUNK)).whereNotNull('edit_params')
+        .where((q) => q.whereNull('edit_failed_rev').orWhereRaw('edit_failed_rev <> edit_rev')).first('id')) return true;
     }
     return false;
   }
