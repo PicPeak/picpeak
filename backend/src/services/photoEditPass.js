@@ -403,6 +403,18 @@ function hasFailed(photo) {
 }
 
 /**
+ * Whether the pass is to make the lost render of this photo's applied edit
+ * again, with no failure recorded for it: as good as pending for the admin's
+ * list (the event page keeps reading it until the render is made or fails
+ * again), though both revisions are the same.
+ */
+function isRecovering(photo) {
+  const rev = Number(photo.edit_rev) || 0;
+  return rev >= 1 && rev === (Number(photo.edit_applied_rev) || 0) && photo.edit_applied_params != null
+    && !photo.edit_applied_render_path && !hasFailed(photo);
+}
+
+/**
  * Ask for failed photos of a gallery to be tried again now: they count as
  * pending until the pass has tried them. Returns how many were failed.
  */
@@ -425,5 +437,6 @@ module.exports = {
   stop,
   requestPass,
   hasFailed,
+  isRecovering,
   retry,
 };

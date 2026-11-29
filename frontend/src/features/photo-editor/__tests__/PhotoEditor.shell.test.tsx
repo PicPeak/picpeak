@@ -56,6 +56,11 @@ describe('failed edits in the footer', () => {
     expect(screen.getByText('4 photos could not be updated (a.jpg, b.jpg, c.jpg, …): their previews could not be rebuilt.')).toBeInTheDocument();
   });
 
+  it('counts a lost render being made again as an update in progress', async () => {
+    await openEditor({ photos: [...photos, { id: 5, filename: 'lost.jpg', media_type: 'image', edit_rev: 1, edit_applied_rev: 1, edit_recovering: true }] as any });
+    expect(screen.getByText('Updating previews and downloads for 1 photos…')).toBeInTheDocument();
+  });
+
   it('says when a RAW develop cannot be made because LibRaw is missing on the server', async () => {
     await openEditor({ photos: [...photos, failed(5, 'dsc-0001.nef', 'develop')] as any });
     expect(screen.getByText('dsc-0001.nef could not be updated: its RAW develop needs LibRaw (dcraw_emu), which is not installed on the server.')).toBeInTheDocument();

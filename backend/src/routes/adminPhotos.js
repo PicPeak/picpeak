@@ -2217,6 +2217,9 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         // and at which step: 'render', 'renditions' or 'error'.
         edit_failed: photoEdits.hasFailed(photo),
         edit_error: photoEdits.hasFailed(photo) ? photo.edit_error || 'error' : null,
+        // A lost render of the applied edit being made again (no failure yet):
+        // in progress, though both revisions are the same.
+        edit_recovering: photoEdits.isRecovering(photo),
         // The editor's own (its grid and badges): a camera RAW by its name,
         // whether the saved edit develops it from its sensor data, and the
         // photo a "Save as duplicate" copy was made from.

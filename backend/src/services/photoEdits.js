@@ -62,7 +62,7 @@ const { withOriginal, renderEditedJpeg, originalPreviewJpeg, ensureEditedSource 
 const {
   deliveredPhoto, deliveredForArchive, namedAsDelivered, watermarkCopyCurrent, deliveredDimensions, editQuery, editVersionStale, editCacheControl,
 } = require('./photoEditDelivery');
-const { focalAfterEdit, historicalTierKeys, applyPhoto, runPass, start, stop, requestPass, hasFailed, retry } = require('./photoEditPass');
+const { focalAfterEdit, historicalTierKeys, applyPhoto, runPass, start, stop, requestPass, hasFailed, isRecovering, retry } = require('./photoEditPass');
 const { duplicatePhoto } = require('./photoEditDuplicate');
 
 // Photos a default develop saves in one transaction.
@@ -249,5 +249,6 @@ module.exports = {
   stop,
   requestPass,
   hasFailed,
+  isRecovering,
   retry,
 };

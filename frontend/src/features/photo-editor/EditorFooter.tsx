@@ -26,7 +26,7 @@ interface EditorFooterProps {
 export const EditorFooter: React.FC<EditorFooterProps> = ({ eventId, photos, backend, onChanged }) => {
   const { t } = useTranslation();
   const { pending, failed } = useMemo(() => ({
-    pending: photos.filter((row) => !row.edit_failed && (row.edit_rev ?? 0) > (row.edit_applied_rev ?? 0)),
+    pending: photos.filter((row) => !row.edit_failed && ((row.edit_rev ?? 0) > (row.edit_applied_rev ?? 0) || !!row.edit_recovering)),
     failed: photos.filter((row) => row.edit_failed),
   }), [photos]);
   const [retrying, setRetrying] = useState(false);

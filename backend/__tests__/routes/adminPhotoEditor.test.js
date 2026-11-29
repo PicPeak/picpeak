@@ -1026,17 +1026,18 @@ describe('an applied edit that cannot be made again', () => {
       // The original can no longer be read: the render cannot be made again.
       fs.writeFileSync(file, Buffer.from('not an image at all'));
       await applyEdits();
-      expect(await listed(id)).toMatchObject({ edit_rev: 1, edit_applied_rev: 1, edit_failed: true, edit_error: 'render' });
+      expect(await listed(id)).toMatchObject({ edit_rev: 1, edit_applied_rev: 1, edit_failed: true, edit_error: 'render', edit_recovering: false });
       await setFlag(true);
       try {
         expect((await retry(id)).body).toEqual({ retried: 1 });
       } finally {
         await setFlag(false);
       }
-      expect(await listed(id)).toMatchObject({ edit_failed: false, edit_error: null });
+      // Being made again: the event page keeps reading the list until it is made, or fails again.
+      expect(await listed(id)).toMatchObject({ edit_failed: false, edit_error: null, edit_recovering: true });
       fs.writeFileSync(file, originalBytes);
       await applyEdits();
-      expect(await listed(id)).toMatchObject({ edit_failed: false, edit_error: null });
+      expect(await listed(id)).toMatchObject({ edit_failed: false, edit_error: null, edit_recovering: false });
       expect(await row(id)).toMatchObject({ edit_failed_rev: null, edit_error: null });
       expect((await row(id)).edit_applied_render_path).toBeTruthy();
     } finally {
@@ -1075,6 +1076,12 @@ describe('an applied edit that cannot be made again', () => {
     ];
     for (const [what, row, failed] of cases) {
       expect([what, hasFailed({ edit_failed_rev: null, edit_applied_params: null, edit_applied_render_path: null, ...row })]).toEqual([what, failed]);
+    }
+    // Being made again: only an applied edit whose render is lost, with no failure recorded.
+    const { isRecovering } = require('../../src/services/photoEdits');
+    const recovering = ['render lost, not failed'];
+    for (const [what, row] of cases) {
+      expect([what, isRecovering({ edit_failed_rev: null, edit_applied_params: null, edit_applied_render_path: null, ...row })]).toEqual([what, recovering.includes(what)]);
     }
   });
 

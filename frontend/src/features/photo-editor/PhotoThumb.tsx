@@ -20,7 +20,7 @@ export type EditStatus = 'failed' | 'applying' | 'developed' | 'edited';
 export function editStatuses(photo: AdminPhoto): EditStatus[] {
   const statuses: EditStatus[] = [];
   if (photo.edit_failed) statuses.push('failed');
-  else if ((photo.edit_rev ?? 0) > (photo.edit_applied_rev ?? 0)) statuses.push('applying');
+  else if ((photo.edit_rev ?? 0) > (photo.edit_applied_rev ?? 0) || photo.edit_recovering) statuses.push('applying');
   if (photo.edit_developed) statuses.push('developed');
   if (photo.edited && !photo.edit_developed) statuses.push('edited');
   return statuses;

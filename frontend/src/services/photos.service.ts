@@ -109,6 +109,8 @@ export interface AdminPhoto {
   edit_applied_rev?: number;
   /** Applying the latest save failed; tried again later or on a retry. */
   edit_failed?: boolean;
+  /** A lost render of the applied edit being made again, no failure recorded: in progress though both revisions are the same. */
+  edit_recovering?: boolean;
   /** A camera RAW (by its name), and whether the saved edit develops it from its sensor data. */
   is_raw?: boolean;
   edit_developed?: boolean;
