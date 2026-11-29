@@ -179,6 +179,10 @@ describe('Admin photos in reference mode', () => {
     await db.schema.createTable('app_settings', table => {
       table.string('setting_key'); table.string('setting_value');
     });
+    // The listing asks whether the photo editor is on (issue 2619).
+    await db.schema.createTable('feature_flags', table => {
+      table.string('key', 64).primary(); table.boolean('value').notNullable();
+    });
     await require('../../migrations/core/276_public_upload_quotas').up(db);
     await require('../../migrations/core/277_admin_upload_admission').up(db);
 
