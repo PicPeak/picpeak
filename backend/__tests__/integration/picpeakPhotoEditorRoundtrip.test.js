@@ -4,8 +4,9 @@
  * The photo editor through a portable .picpeak export and import (issue
  * 2619): an install's edits, a duplicate, presets, filters with their LUTs,
  * the studio's editor settings and the geometry guests drew on, exported,
- * wiped, and imported again (with the originals), are there as they were,
- * and the edits render for guests again (edits/ is not in the archive).
+ * wiped, and imported again, are there as they were, and the edits render
+ * again (edits/ is not in the archive). The originals stay on disk: their
+ * place in the archive is the generic fidelity round trip's.
  *
  * The coordinated restore runs on Linux only (portableRestoreCapability), as
  * in picpeakRoundtrip.test.js; elsewhere this skips.
@@ -89,7 +90,7 @@ describe('.picpeak roundtrip of the photo editor', () => {
 
     const { createPicpeak } = require('../../src/services/picpeakExportService');
     const { importFromPicpeak } = require('../../src/services/picpeakImportService');
-    const { filePath } = await createPicpeak({ includePhotos: true });
+    const { filePath } = await createPicpeak({ includePhotos: false });
     try {
       // The install as it would be wiped: the editor's state gone, its renders too.
       for (const table of ['photo_edit_luts', 'photo_edit_filters', 'photo_edit_presets', 'photo_feedback']) await db(table).del();
