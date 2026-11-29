@@ -285,10 +285,13 @@ describe('archive restore rebuilds the photo row faithfully', () => {
       'individual/edited.jpg': BYTES,
       'individual/plain.jpg': BYTES,
       'individual/forged.jpg': BYTES,
+      'individual/raw.nef': BYTES,
       'photos_manifest.json': manifestOf([
         { filename: 'edited.jpg', type: 'individual', edit_params: JSON.stringify({ v: 1, exposure: 0.5, bw: true }) },
         { filename: 'plain.jpg', type: 'individual' },
         { filename: 'forged.jpg', type: 'individual', edit_params: '{"v":1,"exposure":99}' },
+        // A camera RAW's change is a develop from its sensor data, whatever the manifest says.
+        { filename: 'raw.nef', type: 'individual', edit_params: JSON.stringify({ v: 1, exposure: 0.5, develop: false }) },
       ]),
     });
     const eventId = await seedArchivedEvent(archiveRelPath, 'edit-restore-event');
@@ -311,6 +314,7 @@ describe('archive restore rebuilds the photo row faithfully', () => {
     expect(JSON.parse(params['edited.jpg'])).toMatchObject({ exposure: 0.5, bw: true });
     expect(params['plain.jpg']).toBeNull();
     expect(params['forged.jpg']).toBeNull();
+    expect(JSON.parse(params['raw.nef'])).toMatchObject({ exposure: 0.5, develop: true });
     // A new revision with nothing applied: the background pass renders it.
     expect(await columnByFilename(eventId, 'edit_rev')).toMatchObject({ 'edited.jpg': 1, 'plain.jpg': 0 });
     expect(await columnByFilename(eventId, 'edit_applied_rev')).toMatchObject({ 'edited.jpg': 0 });

@@ -325,6 +325,29 @@ describe('batch copy and presets', () => {
     expect(await db('photos').where({ event_id: event.id }).whereRaw('edit_rev > edit_applied_rev').count({ n: '*' }).first()).toMatchObject({ n: 0 });
   });
 
+  it('saves every change to a camera RAW as a develop from its sensor data, by Save and by a batch copy alike', async () => {
+    const insert = (filename) => db('photos').insert({
+      event_id: event.id, filename, path: 'edit-route/beach.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id').then(unwrap);
+    const ids = [await insert('rule-saved.nef'), await insert('rule-batch.nef'), await insert('rule-batch.jpg')];
+    const stored = async (id) => JSON.parse((await row(id)).edit_params);
+    try {
+      await auth(request(adminApp).put(editUrl(ids[0])).send({ params: { exposure: 0.5, develop: false } })).expect(200);
+      expect(await stored(ids[0])).toMatchObject({ exposure: 0.5, develop: true });
+      // A preset, a filter or pasted settings: the batch copy.
+      await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)
+        .send({ photo_ids: [ids[1], ids[2]], params: { contrast: 10 }, parts: ['tone'] })).expect(200);
+      expect(await stored(ids[1])).toMatchObject({ contrast: 10, develop: true });
+      expect(await stored(ids[2])).toMatchObject({ contrast: 10, develop: false });
+      // Put back to the original: no edit at all, not a bare develop.
+      await auth(request(adminApp).put(editUrl(ids[0])).send({ params: null })).expect(200);
+      expect((await row(ids[0])).edit_params).toBeNull();
+    } finally {
+      await db('photos').whereIn('id', ids).delete();
+    }
+  });
+
   it('copies to the photos still there and names the ones that are not (deleted meanwhile, or of another gallery)', async () => {
     const res = await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)
       .send({ photo_ids: [secondId, 987654], params: { contrast: 12 }, parts: ['tone'] }));

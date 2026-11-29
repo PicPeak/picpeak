@@ -75,7 +75,8 @@ const isBareFilename = (name) => typeof name === 'string'
  */
 function restoredEditFields(entry, isVideo) {
   const math = require('../utils/photoEditMath');
-  const params = isVideo ? null : math.parseStoredParams(entry?.edit_params);
+  // Stored as every writer stores an edit: a RAW's change is a develop.
+  const params = isVideo ? null : require('../services/photoEditRows').storedEditParams(entry, math.parseStoredParams(entry?.edit_params));
   return params
     ? { edit_params: math.canonicalJson(params), edit_rev: 1, edit_applied_rev: 0, edit_reveal: true }
     : { edit_params: null, edit_rev: 0, edit_applied_rev: 0, edit_reveal: false };

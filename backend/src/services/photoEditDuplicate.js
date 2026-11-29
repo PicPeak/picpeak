@@ -46,7 +46,7 @@ const { getStorage } = require('./storage');
 const { getStoragePath } = require('../config/storage');
 const { livePhotos } = require('../utils/photoVisibility');
 const { insertPhotoWithinCap, photoCapError, photoCapOf } = require('./photoCap');
-const { maxPixels, appliedParamsOf } = require('./photoEditRows');
+const { maxPixels, appliedParamsOf, storedEditParams } = require('./photoEditRows');
 const { claimPromotion } = require('./watchFolderClaims');
 
 // How many numbered names are tried before the shown name takes a random tag.
@@ -120,7 +120,10 @@ async function freeBytes() {
  * right after it. Returns the new row. Throws with `status` 409 when the
  * gallery is at its photo cap, 507 when the disk has no room.
  */
-async function duplicatePhoto(photo, params, { adminId }) {
+async function duplicatePhoto(photo, asked, { adminId }) {
+  // As every writer stores an edit: a RAW's copy is developed from its sensor data.
+  const params = storedEditParams(photo, asked);
+  if (!params) throw refusal('There is no edit to save as a duplicate', 400, 'NO_EDIT');
   const event = await db('events').where({ id: photo.event_id }).first();
   const cap = photoCapOf(event);
   const { error: capMessage } = photoCapError(cap || 0);

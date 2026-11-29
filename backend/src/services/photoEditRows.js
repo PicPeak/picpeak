@@ -153,7 +153,26 @@ async function dropRender(photo, key) {
   });
 }
 
+/**
+ * The edit as it is stored for this photo: the one rule every writer goes
+ * through (a save, a batch copy of a preset, filter or pasted settings, the
+ * default develop, a duplicate, an archive restore). Develop and noise
+ * reduction mean nothing for a photo that is no camera RAW and are left out;
+ * any change to a RAW is a develop from its sensor data, as the editor's
+ * Save makes it: on the camera's preview, a render where LibRaw is missing
+ * (a host without it, a restore onto one) would quietly edit that preview
+ * instead of failing. Null for no edit.
+ */
+function storedEditParams(photo, params) {
+  if (!params) return null;
+  const raw = require('./rawDevelop').isRawPhoto(photo);
+  const asked = raw ? params : { ...params, develop: false, nr: 0 };
+  if (math.isIdentity(asked)) return null;
+  return raw ? { ...asked, develop: true } : asked;
+}
+
 module.exports = {
+  storedEditParams,
   EDIT_COLUMNS,
   maxPixels,
   jpegQuality,

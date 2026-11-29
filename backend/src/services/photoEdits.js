@@ -56,7 +56,7 @@ const editState = require('./photoEditState');
 // re-exported below, so `require('./photoEdits')` stays the one door.
 const {
   EDIT_COLUMNS, EDIT_FILE_COLUMNS, SOURCE_COLUMNS, maxPixels, isVideoRow, renditionView, renditionRequestRow, withheldFromGuests, withEditColumns, sourceTag,
-  paramsOf, appliedParamsOf, isEdited, isRenderKeyOf,
+  paramsOf, appliedParamsOf, isEdited, isRenderKeyOf, storedEditParams,
 } = require('./photoEditRows');
 const { withOriginal, renderEditedJpeg, originalPreviewJpeg, ensureEditedSource } = require('./photoEditRender');
 const {
@@ -81,10 +81,8 @@ async function saveEdits(changes, { onlyUnedited = false } = {}) {
   const revisions = {};
   await db.transaction(async (trx) => {
     for (const { photo, params: asked } of changes) {
-      // Develop and noise reduction mean nothing for a photo that is no
-      // camera RAW; left in, they would re-encode a JPEG for no change.
-      const params = asked && !require('./rawDevelop').isRawPhoto(photo) ? { ...asked, develop: false, nr: 0 } : asked;
-      const next = params && !math.isIdentity(params) ? params : null;
+      // As every writer stores an edit (photoEditRows.storedEditParams).
+      const next = storedEditParams(photo, asked);
       const update = {
         edit_params: next ? math.canonicalJson(next) : null,
         edit_rev: trx.raw('edit_rev + 1'),
@@ -224,6 +222,7 @@ module.exports = {
   deliveredPhoto,
   renditionView,
   renditionRequestRow,
+  storedEditParams,
   withheldFromGuests,
   EDIT_FILE_COLUMNS,
   deliveredForArchive,
