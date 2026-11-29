@@ -85,6 +85,18 @@ describe('save as duplicate', () => {
     await waitFor(() => expect(service.duplicate).toHaveBeenCalledTimes(1));
   });
 
+  it('puts a number still in its field onto the copy when the shortcut is pressed there', async () => {
+    service.duplicate.mockResolvedValue({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' });
+    await openEditor();
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    await userEvent.click(screen.getByRole('button', { name: /photoEditor.sliders.contrast:/ }));
+    const field = screen.getByRole('textbox', { name: 'photoEditor.sliders.contrast' });
+    await userEvent.clear(field);
+    await userEvent.type(field, '-35');
+    fireEvent.keyDown(field, { key: 'S', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(service.duplicate).toHaveBeenCalledWith(1, 1, expect.objectContaining({ exposure: 1, contrast: -35 })));
+  });
+
   it('needs an edit to put on the copy', async () => {
     await openEditor();
     expect(menu()).toBeDisabled();

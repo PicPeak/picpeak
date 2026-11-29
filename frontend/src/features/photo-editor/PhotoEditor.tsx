@@ -267,6 +267,10 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       setDuplicating(false);
     }
   }, [photo, ready, duplicating, params, eventId, session, onChanged, t]);
+  // The newest one: a shortcut pressed in a number field commits that number
+  // first (flushSync), and only the render after it holds the edit with it.
+  const saveDuplicateLatest = useRef(saveDuplicate);
+  saveDuplicateLatest.current = saveDuplicate;
   const offerDuplicate = settings.offer_duplicate;
 
   // Unsaved work is asked about (CloseDialog); dismissing the question keeps it.
@@ -392,7 +396,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       if (!offerDuplicate) return;
       const active = document.activeElement;
       if (active instanceof HTMLElement && active.matches('[data-typed-value]')) flushSync(() => active.blur());
-      void saveDuplicate();
+      void saveDuplicateLatest.current();
     },
     filmstrip: toggleFilmstrip,
     grid: () => { void showView('grid'); },
