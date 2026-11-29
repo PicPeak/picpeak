@@ -985,6 +985,102 @@ describe('an applied edit that cannot be made again', () => {
     }
   });
 
+  it('reports no failure for a photo never edited, nor for any state without a recorded failure', async () => {
+    const plain = await Promise.all(['never-a.jpg', 'never-b.jpg'].map((filename) => db('photos').insert({
+      event_id: event.id, filename, path: 'edit-route/beach.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id').then(unwrap)));
+    try {
+      const photos = (await auth(request(adminApp).get(`/api/admin/photos/${event.id}/photos`))).body.photos;
+      const never = photos.filter((p) => !p.edit_rev);
+      expect(never.map((p) => p.id)).toEqual(expect.arrayContaining(plain));
+      for (const p of never) expect([p.id, p.edit_failed, p.edit_error]).toEqual([p.id, false, null]);
+      expect((await retry(plain[0]).then((res) => res.body)).retried ?? 0).toBe(0);
+    } finally {
+      await db('photos').whereIn('id', plain).delete();
+    }
+    const { hasFailed } = require('../../src/services/photoEdits');
+    const edit = JSON.stringify({ v: 1, exposure: 1 });
+    const cases = [
+      ['never edited', { edit_rev: 0, edit_applied_rev: 0 }, false],
+      ['never edited, columns null', { edit_rev: null, edit_applied_rev: null }, false],
+      ['a reset, applied', { edit_rev: 2, edit_applied_rev: 2 }, false],
+      ['a reset, applied, an old failure left', { edit_rev: 2, edit_applied_rev: 2, edit_failed_rev: 2 }, false],
+      ['applied with its render', { edit_rev: 1, edit_applied_rev: 1, edit_applied_params: edit, edit_applied_render_path: 'edits/x.jpg' }, false],
+      ['applied with its render, an old failure left', { edit_rev: 1, edit_applied_rev: 1, edit_applied_params: edit, edit_applied_render_path: 'edits/x.jpg', edit_failed_rev: 1 }, false],
+      ['render lost, not failed', { edit_rev: 1, edit_applied_rev: 1, edit_applied_params: edit }, false],
+      ['render lost, failed', { edit_rev: 1, edit_applied_rev: 1, edit_applied_params: edit, edit_failed_rev: 1 }, true],
+      ['pending', { edit_rev: 2, edit_applied_rev: 1 }, false],
+      ['pending, an older revision failed', { edit_rev: 2, edit_applied_rev: 1, edit_failed_rev: 1 }, false],
+      ['pending, failed', { edit_rev: 2, edit_applied_rev: 1, edit_failed_rev: 2 }, true],
+    ];
+    for (const [what, row, failed] of cases) {
+      expect([what, hasFailed({ edit_failed_rev: null, edit_applied_params: null, edit_applied_render_path: null, ...row })]).toEqual([what, failed]);
+    }
+  });
+
+  it('drops the gallery archive once a lost render is made again: it was built without the photo', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const zip = require('../../src/services/downloadZipService');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/lost-zip.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'lost-zip.jpg', path: 'edit-route/lost-zip.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    try {
+      await require('../../src/services/photoEdits').saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_render_path));
+      expect((await guest('head', `/download/${id}`)).status).toBe(503);
+      fs.writeFileSync(file, Buffer.from('not an image at all'));
+      await applyEdits();
+      expect((await zip.generateZip(event.id)).success).toBe(true);
+      expect((await db('events').where({ id: event.id }).first()).download_zip_path).toBeTruthy();
+      fs.writeFileSync(file, originalBytes);
+      const dropped = jest.spyOn(zip, 'invalidateIfBuilt');
+      try {
+        await applyEdits();
+        expect(dropped).toHaveBeenCalledWith(Number(event.id));
+      } finally {
+        dropped.mockRestore();
+      }
+      await zip.pendingCleanups.get(Number(event.id));
+      expect((await db('events').where({ id: event.id }).first()).download_zip_path).toBeNull();
+    } finally {
+      await db('photos').where({ id }).delete();
+    }
+  });
+
+  it('is registered as lost when a GET finds the render missing and cannot make it, and then reported and retried', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/lost-get.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'lost-get.jpg', path: 'edit-route/lost-get.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    try {
+      await require('../../src/services/photoEdits').saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_render_path));
+      fs.writeFileSync(file, Buffer.from('not an image at all'));
+      // A GET (not a HEAD) tries to make it again, and cannot.
+      expect((await guest('get', `/download/${id}`)).status).toBeGreaterThanOrEqual(500);
+      expect((await row(id)).edit_applied_render_path).toBeNull();
+      await applyEdits();
+      expect(await listed(id)).toMatchObject({ edit_failed: true, edit_error: 'render' });
+      await setFlag(true);
+      try {
+        expect((await retry(id)).body).toEqual({ retried: 1 });
+      } finally {
+        await setFlag(false);
+      }
+    } finally {
+      await db('photos').where({ id }).delete();
+    }
+  });
+
   it('fails with "develop" instead of rendering a RAW develop from the embedded preview when LibRaw is missing', async () => {
     const rawDevelop = require('../../src/services/rawDevelop');
     const unavailable = jest.spyOn(rawDevelop, 'isAvailable').mockResolvedValue(false);

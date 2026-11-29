@@ -165,9 +165,11 @@ async function applyPhoto(photo, references) {
       });
       if (rendered === 'develop') return 'develop';
       if (!rendered) return 'render';
-      // Made again: a failure recorded for it on an earlier pass is over.
       if (rendered !== 'gone') {
+        // Made again: a failure recorded for it on an earlier pass is over,
+        // and an archive built while it was missing went out without it.
         await db('photos').where({ id: photo.id, edit_rev: rev, edit_failed_rev: rev }).update({ edit_failed_rev: null, edit_error: null });
+        await require('./downloadZipService').invalidateIfBuilt(Number(row.event_id));
       }
       return true;
     }
@@ -384,9 +386,15 @@ function requestPass() {
  * offer a retry and the grid stops polling for it.
  */
 function hasFailed(photo) {
-  const rev = Number(photo.edit_rev);
-  const behind = rev > Number(photo.edit_applied_rev) || (rev === Number(photo.edit_applied_rev) && !photo.edit_applied_render_path);
-  return behind && Number(photo.edit_failed_rev) === rev;
+  // Only a recorded failure of an edited revision: a photo never edited has
+  // revision 0 and no failure (Number(null) would read as revision 0).
+  if (photo.edit_failed_rev == null) return false;
+  const rev = Number(photo.edit_rev) || 0;
+  if (rev < 1 || Number(photo.edit_failed_rev) !== rev) return false;
+  const applied = Number(photo.edit_applied_rev) || 0;
+  // Behind as pendingRows has it: a save not applied yet, or an applied edit
+  // (not a reset) whose render was lost.
+  return rev > applied || (rev === applied && photo.edit_applied_params != null && !photo.edit_applied_render_path);
 }
 
 /**
@@ -395,7 +403,8 @@ function hasFailed(photo) {
  */
 async function retry(eventId, ids) {
   const cleared = await livePhotos(db).where({ event_id: eventId }).whereIn('id', ids)
-    .where((q) => q.whereRaw('edit_rev > edit_applied_rev').orWhere((lost) => lost.whereRaw('edit_rev = edit_applied_rev').whereNull('edit_applied_render_path')))
+    .where((q) => q.whereRaw('edit_rev > edit_applied_rev')
+      .orWhere((lost) => lost.whereRaw('edit_rev = edit_applied_rev').whereNotNull('edit_applied_params').whereNull('edit_applied_render_path')))
     .whereRaw('edit_failed_rev = edit_rev')
     .update({ edit_failed_rev: null, edit_error: null });
   if (cleared) requestPass();

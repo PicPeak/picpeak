@@ -293,7 +293,20 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
       flight = renderLimit(() => renderAndRecord(snapshot, snapshotParams, { interactive })).finally(() => renderFlights.delete(flightKey));
       renderFlights.set(flightKey, flight);
     }
-    const recorded = await flight;
+    let recorded;
+    try {
+      recorded = await flight;
+    } catch (err) {
+      // The applied revision's render is missing and could not be made here:
+      // registered as lost, as a HEAD does, so the pass takes it on (and
+      // records a failure it can be retried from) instead of every later
+      // request rendering it again. Not for storage being down: then nothing
+      // was lost.
+      if (!require('./storage/storageErrors').isStorageUnavailableError(err) && err.code !== 'PHOTO_GONE') {
+        await markRenderLost(photo, key);
+      }
+      throw err;
+    }
     if (recorded) return recorded;
     // Superseded: the row has a newer revision (or another replica recorded
     // this one). Read it again and serve what it says now.
