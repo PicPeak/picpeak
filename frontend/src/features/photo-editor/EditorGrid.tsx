@@ -6,8 +6,10 @@
  *
  * What a choice can get: a preset, a filter, the settings copied in the
  * single view (the parts asked for), the RAW develop, or the original back.
- * Each goes to the server in parts of BATCH_SIZE photos; the photos it
- * could not change are named.
+ * Each goes to the server in parts of BATCH_SIZE photos, one after the
+ * other whatever became of the one before; the photos not changed are
+ * named, and those whose answer was lost (it may have reached the server)
+ * are read again.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,7 +36,18 @@ interface EditorGridProps {
   onChanged: (photoIds: number[]) => void;
 }
 
-type Outcome = { done: number; skipped: number[]; failed: string | null; total: number };
+/**
+ * What became of a run: the photos changed (a count), those the server left
+ * as they were (skipped), no longer in the gallery (missing), in a part it
+ * refused (with why), and in a part whose answer never came (unknown).
+ */
+type Outcome = {
+  done: number; skipped: number[]; missing: number[]; refused: { error: string; ids: number[] }[]; unknown: number[]; total: number;
+};
+type PartAnswer = { changed: number; skipped: number[]; missing?: number[] };
+
+/** The names shown for a list of photos, at most this many. */
+const NAMES_SHOWN = 10;
 
 
 export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, currentId, clipboard, onOpen, onChanged }) => {
@@ -79,35 +92,47 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
     }
   };
 
-  /** Send the chosen photos in parts; the outcome names what was not changed. */
-  const run = async (send: (part: number[]) => Promise<{ changed: number; skipped: number[] }>) => {
+  /**
+   * Send the chosen photos in parts; the outcome names what was not changed.
+   * A part the server refused (it answered with a 4xx, which it does before
+   * changing anything) changed nothing; a part without an answer, or with a
+   * server error, may have been changed, so its photos are read again.
+   */
+  const run = async (send: (part: number[]) => Promise<PartAnswer>) => {
     const targets = [...chosen];
-    const result: Outcome = { done: 0, skipped: [], failed: null, total: targets.length };
-    const sent: number[] = [];
+    const result: Outcome = { done: 0, skipped: [], missing: [], refused: [], unknown: [], total: targets.length };
+    const changed: number[] = [];
     setOutcome(null);
     try {
       for (let start = 0; start < targets.length; start += BATCH_SIZE) {
         setProgress({ done: start, total: targets.length });
         const part = targets.slice(start, start + BATCH_SIZE);
-        const answer = await send(part);
-        result.done += answer.changed;
-        result.skipped.push(...answer.skipped);
-        sent.push(...part);
+        try {
+          const answer = await send(part);
+          const left = new Set([...answer.skipped, ...(answer.missing || [])]);
+          result.done += answer.changed;
+          result.skipped.push(...answer.skipped);
+          result.missing.push(...(answer.missing || []));
+          changed.push(...part.filter((id) => !left.has(id)));
+        } catch (error) {
+          const response = (error as { response?: { status?: number; data?: { error?: string } } }).response;
+          if (response && (response.status === undefined || response.status < 500)) {
+            result.refused.push({ error: response.data?.error || t('common.error'), ids: part });
+          } else {
+            result.unknown.push(...part);
+          }
+        }
       }
-    } catch (error) {
-      const response = (error as { response?: { data?: { error?: string } } }).response;
-      result.failed = response?.data?.error || (error as Error).message || t('common.error');
-      // The parts not sent are not changed.
-      result.skipped.push(...targets.filter((id) => !sent.includes(id)));
     } finally {
       setProgress(null);
       setOutcome(result);
-      if (sent.length) onChanged(sent.filter((id) => !result.skipped.includes(id)));
+      const reread = [...changed, ...result.unknown];
+      if (reread.length) onChanged(reread);
     }
   };
   const copy = (params: EditParams, copied: EditPart[]) => run(async (part) => {
     const answer = await photoEditorService.copyTo(eventId, part, params, copied);
-    return { changed: answer.queued, skipped: answer.skipped };
+    return { changed: answer.queued, skipped: answer.skipped, missing: answer.missing };
   });
 
   const applyPreset = () => {
@@ -138,6 +163,12 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
   const busy = progress !== null;
   const none = chosen.length === 0 || busy;
   const nameById = new Map(photos.map((photo) => [photo.id, photo.original_filename || photo.filename]));
+  const namesOf = (list: number[]) => {
+    const shown = list.slice(0, NAMES_SHOWN).map((id) => nameById.get(id) || `#${id}`).join(', ');
+    return list.length > NAMES_SHOWN
+      ? t('photoEditor.grid.andMore', { names: shown, count: list.length - NAMES_SHOWN, defaultValue: '{{names}} and {{count}} more' })
+      : shown;
+  };
   const rawCount = photos.filter((photo) => selected.has(photo.id) && photo.is_raw).length;
 
   return (
@@ -186,11 +217,22 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
           {progress ? (
             <p role="status" className="text-sm text-muted">{t('photoEditor.grid.progress', { done: progress.done, total: progress.total, defaultValue: 'Working… {{done}} of {{total}}' })}</p>
           ) : outcome && (
-            <Notice tone={outcome.failed ? 'danger' : outcome.skipped.length ? 'warning' : 'success'} size="sm">
+            <Notice tone={outcome.refused.length || outcome.unknown.length ? 'danger' : outcome.skipped.length || outcome.missing.length ? 'warning' : 'success'} size="sm">
               <p>{t('photoEditor.grid.done', { count: outcome.done, total: outcome.total, defaultValue: '{{count}} of {{total}} photos changed. Previews update in the background.' })}</p>
-              {outcome.failed && <p>{outcome.failed}</p>}
               {outcome.skipped.length > 0 && (
-                <p>{t('photoEditor.grid.skipped', { names: outcome.skipped.map((id) => nameById.get(id) || `#${id}`).join(', '), defaultValue: 'Not changed: {{names}}' })}</p>
+                <p>{t('photoEditor.grid.skipped', { names: namesOf(outcome.skipped), defaultValue: 'Not changed: {{names}}' })}</p>
+              )}
+              {outcome.missing.length > 0 && (
+                <p>{t('photoEditor.grid.missing', { names: namesOf(outcome.missing), defaultValue: 'No longer in the gallery: {{names}}' })}</p>
+              )}
+              {outcome.refused.map((part) => (
+                <p key={part.ids[0]}>{t('photoEditor.grid.refused', { error: part.error, names: namesOf(part.ids), defaultValue: '{{error}}: {{names}} not changed' })}</p>
+              ))}
+              {outcome.unknown.length > 0 && (
+                <p>{t('photoEditor.grid.unknown', {
+                  count: outcome.unknown.length, names: namesOf(outcome.unknown),
+                  defaultValue: 'No answer for {{count}} photos ({{names}}): they may have been changed. Their state is read again.',
+                })}</p>
               )}
             </Notice>
           )}

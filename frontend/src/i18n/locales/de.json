@@ -13498,7 +13498,12 @@
       "done_one": "{{count}} von {{total}} Fotos geändert. Die Vorschauen werden im Hintergrund aktualisiert.",
       "done_other": "{{count}} von {{total}} Fotos geändert. Die Vorschauen werden im Hintergrund aktualisiert.",
       "skipped": "Nicht geändert: {{names}}",
-      "photos": "Fotos"
+      "photos": "Fotos",
+      "andMore": "{{names}} und {{count}} weitere",
+      "missing": "Nicht mehr in der Galerie: {{names}}",
+      "refused": "{{error}}: {{names}} nicht geändert",
+      "unknown_one": "Keine Antwort für {{count}} Foto ({{names}}): Es wurde vielleicht geändert. Sein Stand wird neu gelesen.",
+      "unknown_other": "Keine Antwort für {{count}} Fotos ({{names}}): Sie wurden vielleicht geändert. Ihr Stand wird neu gelesen."
     },
     "filmstrip": {
       "label": "Filmstreifen",

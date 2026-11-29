@@ -130,7 +130,8 @@ export const photoEditorService = {
     return (await api.post(`${base(eventId)}/${photoId}/edit/duplicate`, { params })).data;
   },
 
-  async copyTo(eventId: number, photoIds: number[], params: EditParams, parts: EditPart[]): Promise<{ queued: number; skipped: number[] }> {
+  /** Copy to these photos; `missing` names those no longer in the gallery (deleted since they were chosen). */
+  async copyTo(eventId: number, photoIds: number[], params: EditParams, parts: EditPart[]): Promise<{ queued: number; skipped: number[]; missing?: number[] }> {
     return (await api.post(`${base(eventId)}/edit/batch`, { photo_ids: photoIds, params, parts })).data;
   },
 

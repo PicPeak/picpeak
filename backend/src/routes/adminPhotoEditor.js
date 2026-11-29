@@ -152,8 +152,11 @@ router.post('/:eventId/photos/edit/batch', ...gate, async (req, res) => {
     const filterRefused = await filters.filterRefusal(params);
     if (filterRefused) return res.status(400).json({ error: filterRefused });
 
+    // A photo deleted since it was chosen (or not of this gallery) is named
+    // and left out: the others of the request are copied all the same.
     const photos = await livePhotos(db).where({ event_id: eventId }).whereIn('id', ids);
-    if (photos.length !== ids.length) return res.status(404).json({ error: 'Some photos are not in this gallery' });
+    const found = new Set(photos.map((photo) => Number(photo.id)));
+    const missing = ids.filter((id) => !found.has(id));
     const changes = [];
     const skipped = [];
     for (const photo of photos) {
@@ -168,7 +171,7 @@ router.post('/:eventId/photos/edit/batch', ...gate, async (req, res) => {
     }
     const revisions = changes.length ? await photoEdits.saveEdits(changes) : {};
     await logActivity('photo_edits_copied', { count: changes.length, parts }, eventId, actor(req));
-    res.json({ queued: changes.length, skipped, revisions });
+    res.json({ queued: changes.length, skipped, missing, revisions });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to copy the edit');
   }

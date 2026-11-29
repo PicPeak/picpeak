@@ -3,7 +3,7 @@
  * under the picture and the grid of all photos, with what the grid does to
  * many photos at once; and the studio's keys taking effect in the editor.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { confirm, editorReady, openEditor, resetEditorMocks, service, state } from './editorTestKit';
@@ -162,8 +162,7 @@ describe('the grid', () => {
     service.copyTo.mockRejectedValueOnce({ response: { data: { error: 'An archived gallery cannot be edited' } } });
     await userEvent.click(screen.getByRole('button', { name: 'Reset to original' }));
     await waitFor(() => expect(service.copyTo).toHaveBeenCalledWith(1, [1, 4], DEFAULT_PARAMS, ['tone', 'geometry']));
-    expect(await screen.findByText('An archived gallery cannot be edited')).toBeInTheDocument();
-    expect(screen.getByText(/Not changed: A.jpg, D.jpg/)).toBeInTheDocument();
+    expect(await screen.findByText('An archived gallery cannot be edited: A.jpg, D.jpg not changed')).toBeInTheDocument();
   });
 
   it('sends a large choice in parts of 1000', async () => {
@@ -180,6 +179,33 @@ describe('the grid', () => {
     expect(service.copyTo.mock.calls.map((call: unknown[]) => (call[1] as number[]).length)).toEqual([1000, 1000, 300]);
     expect(await screen.findByText(/2300 of 2300 photos changed/)).toBeInTheDocument();
   }, 30000);
+
+  it('carries on past a part the server refused or did not answer, and says what became of each', async () => {
+    localStorage.setItem('picpeak.photoEditor.filmstrip', '0');
+    const many = Array.from({ length: 3100 }, (_, i) => ({ id: i + 1, filename: `p${i + 1}.jpg`, media_type: 'image' })) as any;
+    service.get.mockImplementation(async (_e: number, id: number) => jpegState(id));
+    service.copyTo
+      // A photo deleted since it was chosen is named, the rest are copied.
+      .mockImplementationOnce(async (_e: number, ids: number[]) => ({ queued: ids.length - 1, skipped: [], missing: [5] }))
+      // No answer: the server may have copied them or not.
+      .mockImplementationOnce(async () => { throw new Error('Network Error'); })
+      // Refused: nothing of this part changed.
+      .mockImplementationOnce(async () => { throw { response: { data: { error: 'An archived gallery cannot be edited' } } }; })
+      .mockImplementationOnce(async (_e: number, ids: number[]) => ({ queued: ids.length, skipped: [] }));
+    const onChanged = vi.fn();
+    await openEditor({ photos: many, onChanged });
+    fireEvent.keyDown(window, { key: 'g' });
+    await screen.findByRole('listbox', { name: 'Photos' });
+    await userEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove filter' }));
+    await waitFor(() => expect(service.copyTo).toHaveBeenCalledTimes(4));
+    expect(await screen.findByText(/1099 of 3100 photos changed/)).toBeInTheDocument();
+    expect(screen.getByText('No longer in the gallery: p5.jpg')).toBeInTheDocument();
+    expect(screen.getByText(/An archived gallery cannot be edited: p2001\.jpg, p2002\.jpg/)).toBeInTheDocument();
+    expect(screen.getByText(/No answer for 1000 photos \(p1001\.jpg, p1002\.jpg/)).toBeInTheDocument();
+    // The list is read again: it shows where the unanswered ones stand.
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  }, 60000);
 
   it('opens a tile in the single view with Enter or a double click; Escape and E go back', async () => {
     await openGrid();

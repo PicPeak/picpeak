@@ -325,6 +325,15 @@ describe('batch copy and presets', () => {
     expect(await db('photos').where({ event_id: event.id }).whereRaw('edit_rev > edit_applied_rev').count({ n: '*' }).first()).toMatchObject({ n: 0 });
   });
 
+  it('copies to the photos still there and names the ones that are not (deleted meanwhile, or of another gallery)', async () => {
+    const res = await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)
+      .send({ photo_ids: [secondId, 987654], params: { contrast: 12 }, parts: ['tone'] }));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ queued: 1, skipped: [], missing: [987654] });
+    expect(JSON.parse((await row(secondId)).edit_params)).toMatchObject({ contrast: 12 });
+    await applyEdits();
+  });
+
   it('keeps the auto-develop setting off by default; changing it needs settings.edit', async () => {
     const base = '/api/admin/photo-edit-presets/settings';
     expect((await auth(request(presetApp).get(base))).body).toMatchObject({ auto_develop_raw: false });

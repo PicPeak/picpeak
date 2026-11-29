@@ -13533,7 +13533,12 @@
       "done_one": "{{count}} of {{total}} photos changed. Previews update in the background.",
       "done_other": "{{count}} of {{total}} photos changed. Previews update in the background.",
       "skipped": "Not changed: {{names}}",
-      "photos": "Photos"
+      "photos": "Photos",
+      "andMore": "{{names}} and {{count}} more",
+      "missing": "No longer in the gallery: {{names}}",
+      "refused": "{{error}}: {{names}} not changed",
+      "unknown_one": "No answer for {{count}} photo ({{names}}): it may have been changed. Its state is read again.",
+      "unknown_other": "No answer for {{count}} photos ({{names}}): they may have been changed. Their state is read again."
     },
     "filmstrip": {
       "label": "Filmstrip",
