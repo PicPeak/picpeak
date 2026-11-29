@@ -13,19 +13,25 @@
  *     webhook) and then has its edit applied by the background pass like
  *     any saved edit;
  *   - is kept from guests and the client until that edit is applied
- *     (edit_reveal, which the gallery's visibility rule honours), then
- *     shown; it has the original's visibility, so a copy of a hidden photo
- *     stays hidden;
+ *     (edit_reveal, which the gallery's visibility rules honour, for lists
+ *     and single photos alike); the write that publishes a revision clears
+ *     it (photoEditPass), so it is shown with its edit and never stays held
+ *     after one was published. It has the original's visibility, so a copy
+ *     of a hidden photo stays hidden;
  *   - sits next to the original in every order of the gallery: the same
  *     upload and capture time (the id breaks the tie, so it comes right after
  *     the original in ascending order and right before it in descending
  *     order), and a stored name that sorts right after the original's;
- *   - is named after the original: `name-edit.ext`, numbered when that is
- *     taken in the gallery;
+ *   - is stored under a name of its own, `stem_edit_<random>.ext`, so two
+ *     copies made at once never share a file and a refused one removes only
+ *     the file it wrote; it is shown as `name-edit.ext`, numbered when that
+ *     is taken in the gallery (a name for people, not a key);
  *   - keeps the category, folder, credit, curated selection and a focal
- *     point an admin set; it has no comments, ratings or drawings of its own
- *     (those were given to the original), and its faces are detected again
- *     by the pipeline (the pixels are the same, so are the people).
+ *     point an admin set (taken back to the original's pixels when it was set
+ *     on an edited picture: the copy starts unedited); it has no comments,
+ *     ratings or drawings of its own (those were given to the original), and
+ *     its faces are detected again by the pipeline (the pixels are the same,
+ *     so are the people).
  */
 
 const path = require('path');
@@ -37,9 +43,9 @@ const { getStorage } = require('./storage');
 const { getStoragePath } = require('../config/storage');
 const { livePhotos } = require('../utils/photoVisibility');
 const { insertPhotoWithinCap, photoCapError, photoCapOf } = require('./photoCap');
-const { maxPixels } = require('./photoEditRows');
+const { maxPixels, appliedParamsOf } = require('./photoEditRows');
 
-// How many numbered names are tried before the copy gets a random one.
+// How many numbered names are tried before the shown name takes a random tag.
 const NAME_TRIES = 50;
 
 const refusal = (message, status, code) => Object.assign(new Error(message), { status, code });
@@ -89,15 +95,15 @@ async function duplicatePhoto(photo, params, { adminId }) {
   const ext = path.extname(storedName);
   const stem = storedName.slice(0, storedName.length - ext.length);
   const shownName = photo.original_filename || storedName;
-  const taken = new Set((await db('photos').where({ event_id: photo.event_id }).select('filename', 'original_filename'))
-    .flatMap((row) => [row.filename, row.original_filename]));
-  // The stored name sorts right after the original's own; numbered, then random once the numbers run out.
-  const stored = (tag) => `${stem}_edit${tag}${ext}`;
+  // Trashed photos' names too: one may come back.
+  const taken = new Set((await db('photos').where({ event_id: photo.event_id }).pluck('original_filename')).filter(Boolean));
   let n = 1;
-  while (n <= NAME_TRIES && (taken.has(stored(n > 1 ? n : '')) || taken.has(editedName(shownName, n)))) n++;
-  const tag = n <= NAME_TRIES ? (n > 1 ? String(n) : '') : crypto.randomBytes(4).toString('hex');
-  const filename = stored(tag);
-  const originalFilename = n <= NAME_TRIES ? editedName(shownName, n) : editedName(shownName, 1).replace(/-edit(?=\.|$)/, `-edit-${tag}`);
+  while (n <= NAME_TRIES && taken.has(editedName(shownName, n))) n++;
+  const originalFilename = n <= NAME_TRIES ? editedName(shownName, n)
+    : editedName(shownName, 1).replace(/-edit(?=\.[^.]*$|$)/, `-edit-${crypto.randomBytes(3).toString('hex')}`);
+  // The stored name is random, so two copies made at once never get one
+  // file; `stem_edit_` sorts it right after the original's own name.
+  const filename = `${stem}_edit_${crypto.randomBytes(6).toString('hex')}${ext}`;
   const key = path.posix.join('events/active', event.slug, filename);
 
   const storage = getStorage();
@@ -105,7 +111,13 @@ async function duplicatePhoto(photo, params, { adminId }) {
   else await storage.putFromFile(key, resolvePhotoFilePath(event, original), { contentType: photo.mime_type || undefined });
 
   const size2 = photo.width > 0 && photo.height > 0 ? math.outputSize(params, Number(photo.width), Number(photo.height), { maxPixels: maxPixels() }) : null;
-  const manualFocal = photo.focal_source === 'manual';
+  // A point set by hand describes the picture the admin saw: the source's
+  // applied edit. The copy starts unedited, so the point goes back to the
+  // original's pixels; the pass carries it into the copy's edit.
+  const manualFocal = photo.focal_source === 'manual' && photo.focal_x != null && photo.focal_y != null;
+  const focal = manualFocal
+    ? require('./photoEditPass').focalAfterEdit(photo, appliedParamsOf(photo), null) || { focal_x: photo.focal_x, focal_y: photo.focal_y, focal_source: 'manual' }
+    : { focal_x: null, focal_y: null, focal_source: null };
   const row = {
     event_id: photo.event_id,
     filename,
@@ -128,9 +140,7 @@ async function duplicatePhoto(photo, params, { adminId }) {
     credit_name: photo.credit_name ?? null,
     credit_source: photo.credit_source ?? null,
     selection_hidden: photo.selection_hidden ?? false,
-    focal_x: manualFocal ? photo.focal_x : null,
-    focal_y: manualFocal ? photo.focal_y : null,
-    focal_source: manualFocal ? 'manual' : null,
+    ...focal,
     uploaded_by: 'admin',
     uploaded_by_admin_id: adminId ?? null,
     // The original's time, so every order of the gallery puts the copy beside it.
@@ -161,10 +171,4 @@ async function duplicatePhoto(photo, params, { adminId }) {
   return livePhotos(db).where({ id }).first();
 }
 
-/** A copy held back until its edit is applied is shown now (photoEditPass, after it published the revision). */
-async function revealIfApplied(photoId, appliedRev) {
-  if (!(Number(appliedRev) > 0)) return;
-  await db('photos').where({ id: photoId, edit_reveal: true }).update({ edit_reveal: false });
-}
-
-module.exports = { duplicatePhoto, revealIfApplied };
+module.exports = { duplicatePhoto };

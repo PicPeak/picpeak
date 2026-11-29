@@ -183,17 +183,20 @@ async function queueDefaultDevelop(photos) {
 }
 
 /**
- * After an upload finished processing: a RAW's default develop, when the
- * studio asked for that. Every way a photo comes in calls it (upload,
- * folder watch, S3 and share imports, an approved guest upload). Never
- * fails the upload: what goes wrong is logged, and the photo can be
- * developed from the editor.
+ * After an upload finished processing: the edit pass is woken for an edit
+ * the photo already has (a "save as duplicate" copy is inserted with its
+ * edit, which the pass applies only once the photo is processed), and a
+ * RAW gets its default develop when the studio asked for that. Every way a
+ * photo comes in calls it (upload, folder watch, S3 and share imports, an
+ * approved guest upload). Never fails the upload: what goes wrong is
+ * logged, and the photo can be developed from the editor.
  */
 async function afterUpload(photoId) {
   try {
+    const photo = await livePhotos(db).where({ id: photoId }).first();
+    if (photo && Number(photo.edit_rev) > Number(photo.edit_applied_rev)) require('./photoEditPass').requestPass();
     if (!(await autoDevelopEnabled())) return;
     if (!(await require('../middleware/requireFeatureFlag').isFeatureEnabled('photoEditor'))) return;
-    const photo = await livePhotos(db).where({ id: photoId }).first();
     // A guest upload held for review is developed once approved
     // (uploadReviewService.moderatePhotos), not before: one that is rejected
     // never costs the render.

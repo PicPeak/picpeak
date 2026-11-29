@@ -48,6 +48,10 @@ const guestList = (query = '') => request(galleryApp).get(`/api/gallery/${event.
   .set('Authorization', `Bearer ${jwt.sign({ eventId: event.id, eventSlug: event.slug, type: 'gallery', accessLevel: 'client' },
     process.env.JWT_SECRET, { expiresIn: '1h', issuer: 'picpeak-auth' })}`);
 const storageFile = (key) => path.join(process.env.STORAGE_PATH, key);
+// A client sees hidden photos: what is kept from a client is kept from everyone.
+const guestGet = (url) => request(galleryApp).get(`/api/gallery/${event.slug}${url}`)
+  .set('Authorization', `Bearer ${jwt.sign({ eventId: event.id, eventSlug: event.slug, type: 'gallery', accessLevel: 'client' },
+    process.env.JWT_SECRET, { expiresIn: '1h', issuer: 'picpeak-auth' })}`);
 
 beforeAll(async () => {
   ({ db, cleanup } = await bootCrmDb());
@@ -112,20 +116,22 @@ describe('save as duplicate', () => {
 
   it('makes a photo of its own with the edit, and leaves the original as it was', async () => {
     const res = await duplicate(photoId, { exposure: 0.8, crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, develop: true }).expect(201);
-    expect(res.body).toMatchObject({ original_filename: 'Kiss-edit.JPG', filename: 'dup_individual_0002_bb_edit.jpg' });
+    // Shown as the original's name with -edit; stored under a name of its own that sorts after the original's.
+    expect(res.body.original_filename).toBe('Kiss-edit.JPG');
+    expect(res.body.filename).toMatch(/^dup_individual_0002_bb_edit_[0-9a-f]{12}\.jpg$/);
     copyId = res.body.id;
     const [original, copy] = [await db('photos').where({ id: photoId }).first(), await db('photos').where({ id: copyId }).first()];
     expect(original).toMatchObject({ edit_params: null, edit_rev: 0 });
     expect(copy).toMatchObject({
       event_id: event.id, category_id: original.category_id, folder_id: original.folder_id, uploaded_at: original.uploaded_at,
       captured_at: original.captured_at, focal_source: 'manual', focal_x: 0.3, focal_y: 0.4, duplicate_of_photo_id: photoId,
-      processing_status: 'pending', visibility: 'visible', source_origin: 'managed', path: 'dup/dup_individual_0002_bb_edit.jpg',
+      processing_status: 'pending', visibility: 'visible', source_origin: 'managed', path: `dup/${res.body.filename}`,
       edit_rev: 1, edit_applied_rev: 0, edit_width: 300, edit_height: 400,
     });
     expect([true, 1]).toContain(copy.edit_reveal);
     // A JPEG has nothing to develop.
     expect(JSON.parse(copy.edit_params)).toMatchObject({ exposure: 0.8, develop: false, crop: { x: 0.25, y: 0, w: 0.5, h: 1 } });
-    expect(fs.readFileSync(storageFile('events/active/dup/dup_individual_0002_bb_edit.jpg')).equals(bytes)).toBe(true);
+    expect(fs.readFileSync(storageFile(`events/active/dup/${res.body.filename}`)).equals(bytes)).toBe(true);
     const log = await db('activity_logs').where({ activity_type: 'photo_edit_duplicated' }).first();
     expect(JSON.parse(log.metadata)).toEqual({ photo_id: photoId, duplicate_id: copyId });
   });
@@ -133,8 +139,12 @@ describe('save as duplicate', () => {
   it('is kept from guests and the client until it is processed and its edit is applied, then shown', async () => {
     expect((await guestList()).body.photos.map((p) => p.id)).not.toContain(copyId);
     await processRow(copyId);
-    // Processed, the unedited copy is still nobody's (a client sees hidden photos, not this).
+    // Processed, the unedited copy is still nobody's (a client sees hidden photos, not this),
+    // in the list and by its id on every route that hands out a photo.
     expect((await guestList()).body.photos.map((p) => p.id)).not.toContain(copyId);
+    for (const url of [`/photo/${copyId}`, `/thumbnail/${copyId}`, `/preview/${copyId}`, `/hero/${copyId}`, `/download/${copyId}`]) {
+      expect([url, (await guestGet(url)).status]).toEqual([url, 403]);
+    }
     await applyEdits();
     const copy = await db('photos').where({ id: copyId }).first();
     expect(copy).toMatchObject({ visibility: 'visible', edit_applied_rev: 1, processing_status: 'complete' });
@@ -143,6 +153,7 @@ describe('save as duplicate', () => {
     expect([false, 0]).toContain(copy.edit_reveal);
     const listed = (await guestList()).body.photos.find((p) => p.id === copyId);
     expect(listed).toMatchObject({ width: 300, height: 400 });
+    expect((await guestGet(`/photo/${copyId}?e=1`)).status).toBe(200);
   });
 
   it('sits next to the original in every order of the gallery', async () => {
@@ -161,7 +172,7 @@ describe('save as duplicate', () => {
     await db('photos').where({ id: photoId }).update({ visibility: 'hidden' });
     const res = await duplicate(photoId, { saturation: -100 }).expect(201);
     await db('photos').where({ id: photoId }).update({ visibility: 'visible' });
-    expect(res.body).toMatchObject({ original_filename: 'Kiss-edit-2.JPG', filename: 'dup_individual_0002_bb_edit2.jpg' });
+    expect(res.body.original_filename).toBe('Kiss-edit-2.JPG');
     await processRow(res.body.id);
     await applyEdits();
     expect(await db('photos').where({ id: res.body.id }).first()).toMatchObject({ visibility: 'hidden', edit_applied_rev: 1 });
@@ -216,5 +227,80 @@ describe('save as duplicate', () => {
       await setFeatureFlags(db, { photoEditor: true });
       invalidateFeatureFlagCache();
     }
+  });
+
+  it('gives copies made at once files of their own; one refused at the cap removes only its own', async () => {
+    await applyEdits();
+    const [a, b] = await Promise.all([duplicate(secondId, { exposure: 0.5 }), duplicate(secondId, { exposure: 0.6 })]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    const rows = await db('photos').whereIn('id', [a.body.id, b.body.id]).select('path');
+    expect(rows[0].path).not.toBe(rows[1].path);
+    for (const row of rows) expect(fs.existsSync(storageFile(`events/active/${row.path}`))).toBe(true);
+    // One slot left: one copy is made, the other refused, and the made one keeps its file.
+    const count = Number((await db('photos').where({ event_id: event.id }).whereNull('deleted_at').count('id as n').first()).n);
+    await db('events').where({ id: event.id }).update({ photo_cap: count + 1 });
+    try {
+      const both = await Promise.all([duplicate(secondId, { exposure: 0.7 }), duplicate(secondId, { exposure: 0.8 })]);
+      expect(both.map((res) => res.status).sort()).toEqual([201, 409]);
+      const made = await db('photos').where({ id: both.find((res) => res.status === 201).body.id }).first();
+      expect(fs.existsSync(storageFile(`events/active/${made.path}`))).toBe(true);
+    } finally {
+      await db('events').where({ id: event.id }).update({ photo_cap: null });
+    }
+  });
+
+  it('wakes the edit pass once the copy is processed, whatever the RAW setting', async () => {
+    const pass = require('../../src/services/photoEditPass');
+    const res = await duplicate(secondId, { contrast: 20 }).expect(201);
+    const wake = jest.spyOn(pass, 'requestPass');
+    try {
+      await processRow(res.body.id);
+      expect(wake).toHaveBeenCalled();
+    } finally {
+      wake.mockRestore();
+    }
+    await applyEdits();
+  });
+
+  it('is shown with the revision that publishes its edit, even when what follows the publication fails', async () => {
+    await applyEdits();
+    const res = await duplicate(secondId, { contrast: 30 }).expect(201);
+    await processRow(res.body.id);
+    const zip = require('../../src/services/downloadZipService');
+    const invalidate = jest.spyOn(zip, 'invalidateIfBuilt').mockImplementation(async () => {
+      const row = await db('photos').where({ id: res.body.id }).first('edit_applied_rev');
+      if (Number(row.edit_applied_rev) === 1) throw new Error('the archive store is away');
+    });
+    try {
+      await applyEdits();
+    } finally {
+      invalidate.mockRestore();
+    }
+    const copy = await db('photos').where({ id: res.body.id }).first();
+    expect(Number(copy.edit_applied_rev)).toBe(1);
+    expect([false, 0]).toContain(copy.edit_reveal);
+  });
+
+  it('keeps a focal point set by hand on the picture: one set on an edited original is taken back to the original first', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    await auth(request(app).put(`/api/admin/photos/${event.id}/photos/${secondId}/edit`).send({ params: { rotate: 90 } })).expect(200);
+    await applyEdits();
+    // Set on the turned picture as the admin sees it.
+    await db('photos').where({ id: secondId }).update({ focal_x: 0.7, focal_y: 0.2, focal_source: 'manual' });
+    const res = await duplicate(secondId, { rotate: 90, exposure: 0.4 }).expect(201);
+    const copy = await db('photos').where({ id: res.body.id }).first();
+    const back = math.mapPointFromEdited(math.validateEditParams({ rotate: 90 }).params, 600, 400, { x: 0.7, y: 0.2 });
+    expect(copy.focal_source).toBe('manual');
+    expect(copy.focal_x).toBeCloseTo(back.x, 3);
+    expect(copy.focal_y).toBeCloseTo(back.y, 3);
+    await processRow(res.body.id);
+    await applyEdits();
+    // With its own turn applied, the copy's point is where the admin set it.
+    const applied = await db('photos').where({ id: res.body.id }).first();
+    expect(applied.focal_x).toBeCloseTo(0.7, 3);
+    expect(applied.focal_y).toBeCloseTo(0.2, 3);
+    await auth(request(app).put(`/api/admin/photos/${event.id}/photos/${secondId}/edit`).send({ params: null })).expect(200);
+    await db('photos').where({ id: secondId }).update({ focal_x: null, focal_y: null, focal_source: null });
+    await applyEdits();
   });
 });

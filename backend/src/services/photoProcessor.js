@@ -854,8 +854,9 @@ async function processPhoto(photoId) {
     logger.warn(`processPhoto: zip invalidate failed for ${photoId}`, { error: err.message });
   }
 
-  // A RAW upload is developed with the default look when the studio turned
-  // that on; queued, the render runs in the background.
+  // An edit the photo already has (a "save as duplicate" copy) is applied
+  // now that it is processed, and a RAW upload is developed with the
+  // default look when the studio turned that on; both in the background.
   await require('./photoEdits').afterUpload(photoId);
 
   // A transfer created while all its photos were processing held its "ready"

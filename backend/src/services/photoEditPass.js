@@ -225,7 +225,9 @@ async function applyPhoto(photo, references) {
         advanced = await db('photos')
           .where({ id: row.id, edit_rev: rev, edit_applied_rev: Number(row.edit_applied_rev) || 0, ...live })
           // A point detected on the new thumbnail wins over the cleared one.
-          .update({ ...(focal || {}), ...stage.values, ...appliedNow });
+          // A duplicate held back until its edit is in place is shown by the
+          // same write (photoEditDuplicate.js): nothing after it can leave it held.
+          .update({ ...(focal || {}), ...stage.values, ...appliedNow, edit_reveal: false });
         if (advanced) editState.checkWritten({ ...row, ...appliedNow }, 'an apply');
       } finally {
         // Not recorded (failed, superseded, or an error): the renditions it
@@ -247,8 +249,6 @@ async function applyPhoto(photo, references) {
         await Promise.all([...staleTiers, ...(moved ? tierKeysAtCurrentPoint(row) : [])].map((key) => storage.delete(key).catch(() => {})));
         const previous = row.edit_applied_render_path;
         if (previous !== row.edit_render_path) await dropRender(row, previous);
-        // A duplicate held back until its edit is in place is shown now.
-        await require('./photoEditDuplicate').revealIfApplied(row.id, rev);
         return true;
       }
       row = await db('photos').where({ id: photo.id }).first();
