@@ -69,8 +69,19 @@ function shortenUtf8(text, bytes) {
 
 const refusal = (message, status, code) => Object.assign(new Error(message), { status, code });
 
-// A copy's stored name: `<stem>_edit_<12 hex>.<ext>`, random, never one a person gives a file.
-const COPY_NAME = /_edit_[0-9a-f]{12}(?:\.[^./\\]*)?$/;
+// A copy's stored name: `<stem>_edit_<12 hex>.<ext>`, the 12 random, with at
+// least one letter and one digit among them (copyTag draws again until they
+// have both), so a 12-digit timestamp or a word of hex letters is never
+// taken for one.
+const COPY_NAME = /_edit_(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{12}(?:\.[^./\\]*)?$/;
+
+/** The random part of a copy's stored name: 12 hex, a letter and a digit among them. */
+function copyTag() {
+  for (;;) {
+    const tag = crypto.randomBytes(6).toString('hex');
+    if (/[a-f]/.test(tag) && /[0-9]/.test(tag)) return tag;
+  }
+}
 
 /**
  * Whether a stored file name is a copy's. The importers leave such a file
@@ -135,7 +146,7 @@ async function duplicatePhoto(photo, params, { adminId }) {
     : editedName(shownName, 1).replace(/-edit(?=\.[^.]*$|$)/, `-edit-${crypto.randomBytes(3).toString('hex')}`);
   // The stored name is random, so two copies made at once never get one
   // file; `stem_edit_` sorts it right after the original's own name.
-  const filename = `${shortenUtf8(stem, STORED_NAME_BYTES - Buffer.byteLength(`_edit_${'0'.repeat(12)}${ext}`))}_edit_${crypto.randomBytes(6).toString('hex')}${ext}`;
+  const filename = `${shortenUtf8(stem, STORED_NAME_BYTES - Buffer.byteLength(`_edit_${'0'.repeat(12)}${ext}`))}_edit_${copyTag()}${ext}`;
   const finalKey = path.posix.join('events/active', event.slug, filename);
   // Held until the row is committed or what was written is removed again, so
   // the file watcher does not import the copy first (as the uploads do,

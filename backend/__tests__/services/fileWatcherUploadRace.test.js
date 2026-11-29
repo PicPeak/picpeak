@@ -313,9 +313,29 @@ describe('fileWatcher and the S3 importer vs. a "Save as duplicate" copy (issue 
     // The importers know a copy by the name it is given.
     const { isEditorCopyName } = require('../../src/services/photoEditDuplicate');
     expect(isEditorCopyName(copy.filename)).toBe(true);
-    for (const name of ['source.jpg', 'IMG_0001-edit.jpg', 'wedding_edit_final.jpg', 'x_edit_0123456789AB.jpg', 'x_edit_0123456789a.jpg']) {
+    for (const name of ['source.jpg', 'IMG_0001-edit.jpg', 'wedding_edit_final.jpg', 'x_edit_0123456789AB.jpg', 'x_edit_0123456789a.jpg',
+      // A 12-digit timestamp and a word of hex letters are names people give files.
+      'wedding_edit_202611291230.jpg', 'x_edit_202611291230', 'x_edit_facadebeaded.jpg']) {
       expect([name, isEditorCopyName(name)]).toEqual([name, false]);
     }
+  });
+
+  it('never names a copy like a timestamp or a word: its random part has a letter and a digit', async () => {
+    const crypto = require('crypto');
+    const photo = await source();
+    // All digits, then all letters: drawn again each time.
+    const draws = jest.spyOn(crypto, 'randomBytes')
+      .mockImplementationOnce(() => Buffer.from('202611291230', 'hex'))
+      .mockImplementationOnce(() => Buffer.from('facadebeaded', 'hex'));
+    let copy;
+    try {
+      const { duplicatePhoto, isEditorCopyName } = require('../../src/services/photoEditDuplicate');
+      copy = await duplicatePhoto(photo, math.validateEditParams({ exposure: 0.5 }).params, { adminId: null });
+      expect(isEditorCopyName(copy.filename)).toBe(true);
+    } finally {
+      draws.mockRestore();
+    }
+    expect(copy.filename).not.toMatch(/_edit_(202611291230|facadebeaded)\./);
   });
 
   it('waits for a copy that failed and then skips the file it removed', async () => {
