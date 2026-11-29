@@ -19,8 +19,12 @@ interface EditorShortcutsCardProps {
   /** The commands the studio gave other keys. */
   shortcuts: Partial<Record<string, KeyCombo[]>>;
   canEdit: boolean;
-  /** Stores the studio's changes (the commands that differ from their defaults). */
-  onSave: (shortcuts: Partial<Record<string, KeyCombo[]>>) => Promise<void>;
+  /**
+   * Stores a change of the map, given as what it does to the map: applied to
+   * the studio's map as it is when the change is saved, so two quick changes
+   * both stay.
+   */
+  onSave: (change: (map: Keymap) => Keymap) => Promise<void>;
 }
 
 const same = (a: KeyCombo[], b: KeyCombo[]) => JSON.stringify(a) === JSON.stringify(b);
@@ -39,10 +43,10 @@ export const EditorShortcutsCard: React.FC<EditorShortcutsCardProps> = ({ shortc
   const [problem, setProblem] = useState<string | null>(null);
   const label = (command: EditorCommand) => t(`photoEditor.shortcuts.${command}`);
 
-  const store = async (next: Keymap) => {
+  const store = async (change: (now: Keymap) => Keymap) => {
     setProblem(null);
     try {
-      await onSave(overridesOf(next));
+      await onSave(change);
     } catch (error) {
       const message = (error as { response?: { data?: { error?: string } } }).response?.data?.error;
       setProblem(message || t('common.error'));
@@ -65,9 +69,15 @@ export const EditorShortcutsCard: React.FC<EditorShortcutsCardProps> = ({ shortc
         setProblem(t('settings.editor.keys.taken', { command: label(taken), defaultValue: 'That key is already “{{command}}”. Give that command another key first.' }));
         return;
       }
-      const combos = [...map[command]];
-      combos[index] = combo;
-      void store({ ...map, [command]: combos });
+      // The key it replaces, found again in the map as it is when this is saved.
+      const replaced = map[command][index];
+      void store((now) => {
+        const combos = [...now[command]];
+        const at = replaced ? combos.findIndex((one) => same([one], [replaced])) : -1;
+        if (at >= 0) combos[at] = combo;
+        else combos.push(combo);
+        return { ...now, [command]: combos };
+      });
     };
     // Before the page's own keys: the key pressed is the binding, nothing else.
     window.addEventListener('keydown', onKey, true);
@@ -84,7 +94,7 @@ export const EditorShortcutsCard: React.FC<EditorShortcutsCardProps> = ({ shortc
           {t('settings.editor.keys.title', 'Keyboard shortcuts')}
         </h2>
         {canEdit && changed && (
-          <Button size="sm" variant="ghost" leftIcon={<RotateCcw className="h-4 w-4" />} onClick={() => void store(DEFAULT_KEYMAP)}>
+          <Button size="sm" variant="ghost" leftIcon={<RotateCcw className="h-4 w-4" />} onClick={() => void store(() => DEFAULT_KEYMAP)}>
             {t('settings.editor.keys.resetAll', 'Reset all')}
           </Button>
         )}
@@ -121,7 +131,7 @@ export const EditorShortcutsCard: React.FC<EditorShortcutsCardProps> = ({ shortc
                           </button>
                         )}
                         {canEdit && !fixed && (
-                          <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.keys.remove', { command: label(command), defaultValue: 'Remove a key of “{{command}}”' })} onClick={() => void store({ ...map, [command]: combos.filter((_, i) => i !== index) })}>
+                          <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.keys.remove', { command: label(command), defaultValue: 'Remove a key of “{{command}}”' })} onClick={() => void store((now) => ({ ...now, [command]: now[command].filter((one) => !same([one], [combo])) }))}>
                             <X className="h-3.5 w-3.5" />
                           </Button>
                         )}
@@ -139,7 +149,7 @@ export const EditorShortcutsCard: React.FC<EditorShortcutsCardProps> = ({ shortc
                     </Button>
                   )}
                   {canEdit && !fixed && !same(combos, DEFAULT_KEYMAP[command]) && (
-                    <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.keys.reset', { command: label(command), defaultValue: 'Back to the default keys of “{{command}}”' })} onClick={() => void store({ ...map, [command]: DEFAULT_KEYMAP[command] })}>
+                    <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.keys.reset', { command: label(command), defaultValue: 'Back to the default keys of “{{command}}”' })} onClick={() => void store((now) => ({ ...now, [command]: DEFAULT_KEYMAP[command] }))}>
                       <RotateCcw className="h-4 w-4" />
                     </Button>
                   )}

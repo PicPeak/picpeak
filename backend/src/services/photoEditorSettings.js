@@ -16,7 +16,8 @@
  *                    (photoEditFilters.js)                         ([])
  */
 
-const { getAppSetting, upsertAppSetting } = require('../utils/appSettings');
+const { db } = require('../database/db');
+const { getAppSetting, parseSettingValue, upsertAppSetting } = require('../utils/appSettings');
 const { validateShortcuts } = require('../utils/photoEditorKeys');
 
 const SETTINGS_KEY = 'photo_editor_settings';
@@ -83,14 +84,29 @@ function validateChange(body) {
   return { changes };
 }
 
-/** Store a validated change; returns the settings as they now are. */
+/**
+ * Store a validated change; returns the settings as they now are. The JSON
+ * value is read and written in one transaction: the row is made first if
+ * it is missing, then locked (PostgreSQL; SQLite runs one writer at a time
+ * on its single connection), so overlapping changes of different settings
+ * all survive (the settings tab saves each switch as it is flipped).
+ */
 async function writeSettings(changes) {
   const { AUTO_DEVELOP_SETTING } = require('./photoEdits');
   const { auto_develop_raw: autoDevelop, ...rest } = changes;
   if (autoDevelop !== undefined) await upsertAppSetting(AUTO_DEVELOP_SETTING, JSON.stringify(autoDevelop), 'boolean');
   if (Object.keys(rest).length) {
-    const now = await storedSettings();
-    await upsertAppSetting(SETTINGS_KEY, JSON.stringify({ ...now, ...rest }), 'json');
+    await db.transaction(async (trx) => {
+      const updatedAt = new Date().toISOString();
+      await trx('app_settings').insert({ setting_key: SETTINGS_KEY, setting_value: JSON.stringify({}), setting_type: 'json', updated_at: updatedAt })
+        .onConflict('setting_key').ignore();
+      const read = trx('app_settings').where({ setting_key: SETTINGS_KEY });
+      if (trx.client.config.client === 'pg') read.forUpdate();
+      const row = await read.first('setting_value');
+      const now = fromStored(parseSettingValue(row?.setting_value ?? null));
+      await trx('app_settings').where({ setting_key: SETTINGS_KEY })
+        .update({ setting_value: JSON.stringify({ ...now, ...rest }), setting_type: 'json', updated_at: updatedAt });
+    });
   }
   return readSettings();
 }

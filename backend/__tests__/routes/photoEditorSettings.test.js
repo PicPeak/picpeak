@@ -132,6 +132,21 @@ describe('the editor settings', () => {
     expect((await auth(request(app).get('/api/admin/photo-edit-presets'), settingsToken)).status).toBe(403);
   });
 
+  it('keeps every change of overlapping saves of different settings', async () => {
+    // The settings tab saves each switch as it is flipped: two flips in a row overlap.
+    for (let round = 0; round < 5; round++) {
+      await db('app_settings').where({ setting_key: 'photo_editor_settings' }).del();
+      await Promise.all([
+        auth(request(app).put(BASE).send({ offer_duplicate: false })).expect(200),
+        auth(request(app).put(BASE).send({ filmstrip: false })).expect(200),
+        auth(request(app).put(BASE).send({ raw_notice: false })).expect(200),
+        auth(request(app).put(BASE).send({ compare: 'split-tb' })).expect(200),
+      ]);
+      expect((await auth(request(app).get(BASE))).body).toMatchObject({ offer_duplicate: false, filmstrip: false, raw_notice: false, compare: 'split-tb' });
+    }
+    await auth(request(app).put(BASE).send({ offer_duplicate: true, filmstrip: true, raw_notice: true, compare: 'after' })).expect(200);
+  });
+
   it('is closed with the editor', async () => {
     await setFeatureFlags(db, { photoEditor: false });
     invalidateFeatureFlagCache();

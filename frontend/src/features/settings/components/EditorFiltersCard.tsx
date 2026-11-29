@@ -19,7 +19,8 @@ interface EditorFiltersCardProps {
   /** The built-ins the studio does not offer, and whether this admin may change that. */
   hidden: string[];
   canEditSettings: boolean;
-  onHidden: (hidden: string[]) => Promise<void>;
+  /** Hide one built-in (true) or offer it again; worked out over the studio's settings as they are when it is saved. */
+  onHidden: (id: string, hide: boolean) => Promise<void>;
 }
 
 const fileName = (name: string) => name.replace(/\.cube$/i, '');
@@ -106,7 +107,7 @@ export const EditorFiltersCard: React.FC<EditorFiltersCardProps> = ({ hidden, ca
               size="sm"
               checked={!hidden.includes(filter.id)}
               disabled={!canEditSettings}
-              onChange={(offered) => void onHidden(offered ? hidden.filter((id) => id !== filter.id) : [...hidden, filter.id]).catch((error) => setReport({ tone: 'warning', text: apiErrorText(error) }))}
+              onChange={(offered) => void onHidden(filter.id, !offered).catch((error) => setReport({ tone: 'warning', text: apiErrorText(error) }))}
               label={nameOf(filter)}
             />
           </li>

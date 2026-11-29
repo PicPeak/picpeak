@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { service, flag, perms, confirm, saveBlob } = vi.hoisted(() => ({
@@ -167,6 +167,33 @@ describe('Settings, Editor', () => {
     expect(service.importCube).toHaveBeenCalledWith(exported.luts[0].cube, 'Studio');
     expect(service.createPreset).toHaveBeenCalledWith('Studio look', expect.objectContaining({ filter: { id: 'u9', lut: 'c'.repeat(64), amount: 70 } }));
     expect(service.createPreset).toHaveBeenCalledWith('Warm', expect.objectContaining({ filter: { id: 'warm-film', lut: 'a'.repeat(64), amount: 80 } }));
+  });
+
+  it('keeps both of two quick changes of the hidden filters or of the keys, each made over the one before', async () => {
+    const filters = [FILTERS[0], { ...FILTERS[0], id: 'soft-portrait', name: 'Soft portrait' }];
+    service.listFilters.mockResolvedValue(filters);
+    const pending: Array<() => void> = [];
+    service.saveSettings.mockImplementation((change: object) => new Promise((resolve) => {
+      pending.push(() => resolve({ ...SETTINGS, ...change }));
+    }));
+    render(<EditorTab />);
+    await userEvent.click(await screen.findByRole('switch', { name: 'Warm film' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Soft portrait' }));
+    // One save at a time: the second waits for the first, and is made over its answer.
+    expect(service.saveSettings).toHaveBeenCalledTimes(1);
+    await act(async () => { pending.shift()!(); });
+    await waitFor(() => expect(service.saveSettings).toHaveBeenCalledTimes(2));
+    expect(service.saveSettings).toHaveBeenLastCalledWith({ hidden_filters: ['warm-film', 'soft-portrait'] });
+    await act(async () => { pending.shift()!(); });
+    // Two keys removed in a row: both are gone.
+    await userEvent.click(screen.getAllByRole('button', { name: 'Remove a key of “photoEditor.shortcuts.previous”' })[0]);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Remove a key of “photoEditor.shortcuts.next”' })[0]);
+    await act(async () => { pending.shift()!(); });
+    await waitFor(() => expect(service.saveSettings).toHaveBeenCalledTimes(4));
+    expect(service.saveSettings).toHaveBeenLastCalledWith({ shortcuts: {
+      previous: [{ key: 'arrowleft', mod: true, shift: false }], next: [{ key: 'arrowright', mod: true, shift: false }],
+    } });
+    await act(async () => { pending.shift()!(); });
   });
 
   it('leaves presets and filters to admins who may edit photos', async () => {

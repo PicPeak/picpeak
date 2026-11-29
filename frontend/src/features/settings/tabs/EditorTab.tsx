@@ -5,7 +5,7 @@
  * the keyboard, the presets and the filters. Settings are saved as they are
  * changed; they need settings.edit, the presets and filters photos.edit.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SlidersHorizontal } from 'lucide-react';
 import { Card, Notice, Switch } from '../../../components/common';
@@ -16,7 +16,8 @@ import { apiErrorText } from '../../../utils/apiErrorText';
 import { COMPARE_MODES, type CompareMode } from '../../photo-editor/viewLayout';
 import { EditorFiltersCard } from '../components/EditorFiltersCard';
 import { EditorPresetsCard } from '../components/EditorPresetsCard';
-import { EditorShortcutsCard } from '../components/EditorShortcutsCard';
+import { EditorShortcutsCard, overridesOf } from '../components/EditorShortcutsCard';
+import { keymapOf } from '../../photo-editor/keymap';
 import { RawDevelopCard } from '../components/RawDevelopCard';
 
 export const EditorTab: React.FC = () => {
@@ -26,15 +27,27 @@ export const EditorTab: React.FC = () => {
   const canEditPhotos = usePermission('photos.edit');
   const [settings, setSettings] = useState<EditorSettings | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // The settings as the server last answered, and the saves still to send:
+  // one at a time, a change worked out over the answer to the one before, so
+  // two quick changes of one list (the hidden filters, the keys) both stay.
+  const latest = useRef<EditorSettings | null>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     if (!enabled) return;
-    photoEditorService.settings().then(setSettings).catch((error) => setProblem(apiErrorText(error)));
+    photoEditorService.settings().then((read) => { latest.current = read; setSettings(read); }).catch((error) => setProblem(apiErrorText(error)));
   }, [enabled]);
   if (!enabled) return null;
 
-  const save = async (change: Partial<EditorSettings>) => {
-    setProblem(null);
-    setSettings(await photoEditorService.saveSettings(change));
+  const save = (change: Partial<EditorSettings> | ((now: EditorSettings) => Partial<EditorSettings>)) => {
+    const run = queue.current.then(async () => {
+      setProblem(null);
+      const body = typeof change === 'function' ? change(latest.current as EditorSettings) : change;
+      const saved = await photoEditorService.saveSettings(body);
+      latest.current = saved;
+      setSettings(saved);
+    });
+    queue.current = run.catch(() => {});
+    return run;
   };
   const saveNow = (change: Partial<EditorSettings>) => { save(change).catch((error) => setProblem(apiErrorText(error))); };
   const compareLabels: Record<CompareMode, string> = {
@@ -89,11 +102,19 @@ export const EditorTab: React.FC = () => {
         </Card>
       )}
       <RawDevelopCard canEdit={canEdit} />
-      {settings && <EditorShortcutsCard shortcuts={settings.shortcuts} canEdit={canEdit} onSave={(shortcuts) => save({ shortcuts })} />}
+      {settings && <EditorShortcutsCard shortcuts={settings.shortcuts} canEdit={canEdit} onSave={(change) => save((now) => ({ shortcuts: overridesOf(change(keymapOf(now.shortcuts))) }))} />}
       {canEditPhotos ? (
         <>
           <EditorPresetsCard />
-          {settings && <EditorFiltersCard hidden={settings.hidden_filters} canEditSettings={canEdit} onHidden={(hidden) => save({ hidden_filters: hidden })} />}
+          {settings && (
+            <EditorFiltersCard
+              hidden={settings.hidden_filters}
+              canEditSettings={canEdit}
+              onHidden={(id, hide) => save((now) => ({
+                hidden_filters: hide ? [...now.hidden_filters.filter((one) => one !== id), id] : now.hidden_filters.filter((one) => one !== id),
+              }))}
+            />
+          )}
         </>
       ) : (
         <Notice tone="info">{t('settings.editor.needsPhotosEdit', 'Presets and filters are managed by admins who may edit photos.')}</Notice>
