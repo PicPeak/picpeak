@@ -14,3 +14,5 @@ export const PRESET_NAME_MAX = 80;
 export const BASE_SIZES = [2048, 4096] as const;
 /** A filter's LUT: points per axis, and the largest .cube file the server takes (photoEditMath LIMITS.lut). */
 export const LUT_LIMITS = { minSize: 2, maxSize: 65, cubeBytes: 8 * 1024 * 1024 } as const;
+/** How long a save waits for a filter's LUT still on its way before it refuses (the preview would not show the filter). */
+export const LUT_WAIT_MS = 10_000;

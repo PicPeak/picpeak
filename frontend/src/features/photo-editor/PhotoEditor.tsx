@@ -252,14 +252,18 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   const [duplicating, setDuplicating] = useState(false);
   const saveDuplicate = useCallback(async () => {
     if (!photo || !ready || duplicating || isIdentity(params)) return;
-    if (session.unseenFilter(params)) {
-      notify.error(t('photoEditor.filters.unloadedSave', 'The filter could not be loaded, so the edit is not saved: the preview does not show it. Load it again, or choose another.'));
-      return;
-    }
     const photoId = photo.id;
     const sent = params;
     setDuplicating(true);
-    session.discard();
+    // Not a look the admin cannot see: a filter on its way is waited for,
+    // one that failed or does not come refuses the copy.
+    // Without anything to wait for, the edit goes back at once, in this event.
+    if (!session.lutSeen(sent) && !(await session.lutReady(sent))) {
+      notify.error(t('photoEditor.filters.unloadedSave', 'The filter could not be loaded, so the edit is not saved: the preview does not show it. Load it again, or choose another.'));
+      setDuplicating(false);
+      return;
+    }
+    session.discard(photoId);
     try {
       const copy = await photoEditorService.duplicate(eventId, photoId, sent);
       onChanged();

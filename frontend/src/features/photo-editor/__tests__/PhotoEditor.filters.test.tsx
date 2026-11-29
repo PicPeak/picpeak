@@ -4,10 +4,11 @@
  * the renderer, saving the look as a filter; the save button's menu, which
  * offers a duplicate while the studio does.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { lastFrame, openEditor, rendererView, resetEditorMocks, service, state, toast } from './editorTestKit';
+import { LUT_WAIT_MS } from '../limits';
 
 beforeEach(resetEditorMocks);
 
@@ -55,6 +56,57 @@ describe('filters', () => {
     await waitFor(() => expect(rendererView.instances[rendererView.instances.length - 1].hasLut('a'.repeat(64))).toBe(true));
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     await waitFor(() => expect(service.save).toHaveBeenCalledWith(1, 1, expect.objectContaining({ filter: { id: 'warm-film', lut: 'a'.repeat(64), amount: 80 } })));
+  });
+
+  describe('a filter whose LUT is still on its way', () => {
+    const deferred = () => {
+      let resolve!: (value: unknown) => void;
+      let reject!: (error: unknown) => void;
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+      return { promise, resolve, reject };
+    };
+    const LUT = { size: 2, data: new Float32Array(24) };
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('is waited for before Save, Save as duplicate and moving on save it', async () => {
+      service.duplicate.mockResolvedValue({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' });
+      const slow = deferred();
+      service.lut.mockReturnValueOnce(slow.promise);
+      await openEditor();
+      await userEvent.click(await within(filters()).findByRole('radio', { name: 'Warm film' }));
+      fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+      fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      // Not seen yet: nothing goes out.
+      expect(service.save).not.toHaveBeenCalled();
+      expect(service.duplicate).not.toHaveBeenCalled();
+      await act(async () => { slow.resolve(LUT); });
+      await waitFor(() => expect(service.save).toHaveBeenCalledWith(1, 1, expect.objectContaining({ filter: expect.objectContaining({ id: 'warm-film' }) })));
+      await waitFor(() => expect(service.duplicate).toHaveBeenCalledTimes(1));
+    });
+
+    it('refuses, and moving on stops, when it fails while Save waits', async () => {
+      const slow = deferred();
+      service.lut.mockReturnValueOnce(slow.promise);
+      await openEditor();
+      await userEvent.click(await within(filters()).findByRole('radio', { name: 'Warm film' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+      await act(async () => { slow.reject(new Error('Network Error')); });
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('could not be loaded'), expect.anything()));
+      expect(service.save).not.toHaveBeenCalled();
+      expect(service.get).not.toHaveBeenCalledWith(1, 2);
+    });
+
+    it('refuses when it does not come within the wait', async () => {
+      service.lut.mockReturnValueOnce(new Promise(() => {}));
+      await openEditor();
+      await userEvent.click(await within(filters()).findByRole('radio', { name: 'Warm film' }));
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+      await act(async () => { vi.advanceTimersByTime(LUT_WAIT_MS + 10); });
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('could not be loaded'), expect.anything()));
+      expect(service.save).not.toHaveBeenCalled();
+    });
   });
 
   it('shows a filter on the stage while the pointer is on it, and changes nothing', async () => {
