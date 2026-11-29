@@ -4,7 +4,8 @@
  * `website/`: the originals are discarded, so nothing can regenerate them.
  * The directory is in every backup and restore inventory: backup_paths, the
  * standalone file backup and its restore, the portable export, and the
- * recovery reference list.
+ * recovery reference list. Uploaded fonts (`fonts/`) go the same way through
+ * the file backup and its restore.
  */
 const fs = require('fs').promises;
 const path = require('path');
@@ -19,6 +20,8 @@ const hash = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 const publicId = 'ab'.repeat(12);
 const imageKey = `website/${publicId}/w640.jpg`;
 const videoKey = `website/${publicId}/video.mp4`;
+const fontKey = 'fonts/Studio-Serif/400.woff2';
+const fontBytes = Buffer.concat([Buffer.from('wOF2'), Buffer.alloc(60, 5)]);
 const setting = (key, value) => db('app_settings').insert({ setting_key: key, setting_value: JSON.stringify(value), setting_type: 'backup' }).onConflict('setting_key').merge();
 
 beforeAll(async () => {
@@ -32,6 +35,7 @@ beforeAll(async () => {
   await fs.writeFile(dump, 'independent dump');
   await storage.put(imageKey, Buffer.from('website image rendition'));
   await storage.put(videoKey, Buffer.from('website hero video'));
+  await storage.put(fontKey, fontBytes);
   await db('website_assets').insert({
     public_id: publicId, kind: 'image', rendition_keys: JSON.stringify({ 640: imageKey, video: videoKey }), created_at: new Date().toISOString(),
   });
@@ -62,19 +66,21 @@ test('the recovery inventory manages and requires the asset files', async () => 
   expect([...keys]).toEqual(expect.arrayContaining([imageKey, videoKey]));
 });
 
-test('a file backup carries the files and a file restore brings them back', async () => {
+test('a file backup carries the files and the uploaded fonts, and a file restore brings them back', async () => {
   await service.runBackup(true);
   const row = await db('backup_runs').orderBy('id', 'desc').first();
   expect(row.status).toBe('completed');
   const point = require('../../src/services/backupManifest').loadManifest(row.manifest_path);
   const manifest = await point;
-  expect(manifest.files.manifest.map((f) => f.path)).toEqual(expect.arrayContaining([imageKey, videoKey]));
+  expect(manifest.files.manifest.map((f) => f.path)).toEqual(expect.arrayContaining([imageKey, videoKey, fontKey]));
   await storage.delete(imageKey);
   await storage.delete(videoKey);
+  await storage.delete(fontKey);
   const { restoreService } = require('../../src/services/restoreService');
   await restoreService.performFilesRestore(manifest.backup.path, manifest, { source: 'local', restoreType: 'files' });
   expect(await fs.readFile(path.join(process.env.STORAGE_PATH, imageKey), 'utf8')).toBe('website image rendition');
   expect(await fs.readFile(path.join(process.env.STORAGE_PATH, videoKey), 'utf8')).toBe('website hero video');
+  expect((await fs.readFile(path.join(process.env.STORAGE_PATH, fontKey))).equals(fontBytes)).toBe(true);
 });
 
 test('the portable export carries the files, and its import accepts their folder', async () => {

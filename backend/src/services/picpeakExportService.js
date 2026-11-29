@@ -61,6 +61,10 @@ const EXCLUDED_TABLES = new Set([
   // Short-lived promo verification state, not data: code and identity hashes
   // are worthless after restore and should not leave the install in an archive.
   'photo_checkout_verifications',
+  // The website contact form's confirmation reservations (issue 2618) for
+  // the same reason: a day's throttle per visitor address, pruned after two
+  // days. The import leaves the target's own reservations in place.
+  'website_contact_confirmations',
   // Live lease state for the maintenance sweeps (#1181), not data. An archive
   // taken while a sweep was running would otherwise carry is_running = true and
   // a claim token belonging to a process on the source install. Restored within
