@@ -137,10 +137,17 @@ async function renderEditedJpeg(photo, params, { interactive = false } = {}) {
       height: out.height,
     };
   };
-  const developable = rawDevelop.isRawPhoto(photo) && await rawDevelop.isAvailable();
+  const raw = rawDevelop.isRawPhoto(photo);
+  const developable = raw && await rawDevelop.isAvailable();
   return withOriginal(photo, async (localPath, sourceName) => {
     // The name only proposes a RAW; the bytes decide (a renamed JPEG is decoded as one).
-    if (developable && !(await rawDevelop.isOrdinaryImageFile(localPath))) {
+    const sensorData = raw && !(await rawDevelop.isOrdinaryImageFile(localPath));
+    // A develop saved where LibRaw ran, rendered where it does not: the
+    // embedded preview is another picture, so the render fails instead.
+    if (sensorData && !developable && params.develop) {
+      throw Object.assign(new Error(`Photo ${photo.id} is to be developed from its RAW data, and dcraw_emu (LibRaw) is not installed here`), { code: 'RAW_DEVELOP_UNAVAILABLE' });
+    }
+    if (developable && sensorData) {
       const info = await rawDevelop.identify(localPath);
       const half = Boolean(info.width && info.height && info.width * info.height > HALF_SIZE_OVER * limit);
       const image = await rawDevelop.developLinear(localPath, { half, nr: params.nr, size: info });

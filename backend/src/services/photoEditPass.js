@@ -161,18 +161,25 @@ async function applyPhoto(photo, references) {
       const rendered = await ensureEditedSource(row, { retryFailed: true }).catch((err) => {
         if (err.code === 'PHOTO_GONE') return 'gone';
         logger.warn(`Photo edit: the lost render of photo ${photo.id} revision ${rev} could not be made: ${err.message}`);
-        return null;
+        return err.code === 'RAW_DEVELOP_UNAVAILABLE' ? 'develop' : null;
       });
-      return rendered ? true : 'render';
+      if (rendered === 'develop') return 'develop';
+      if (!rendered) return 'render';
+      // Made again: a failure recorded for it on an earlier pass is over.
+      if (rendered !== 'gone') {
+        await db('photos').where({ id: photo.id, edit_rev: rev, edit_failed_rev: rev }).update({ edit_failed_rev: null, edit_error: null });
+      }
+      return true;
     }
     if (paramsOf(row)) {
       const rendered = await ensureEditedSource(row, { retryFailed: true }).catch((err) => {
         // Deleted meanwhile: nothing left to apply, and no failure to record.
         if (err.code === 'PHOTO_GONE') return 'gone';
         logger.warn(`Photo edit: photo ${photo.id} revision ${rev} could not be rendered: ${err.message}`);
-        return null;
+        return err.code === 'RAW_DEVELOP_UNAVAILABLE' ? 'develop' : null;
       });
       if (rendered === 'gone') return true;
+      if (rendered === 'develop') return 'develop';
       if (!rendered) return 'render';
     } else if (row.edit_render_path) {
       // A reset: the original is what guests get once it is applied. The
@@ -371,12 +378,15 @@ function requestPass() {
 }
 
 /**
- * Whether the pass failed to apply this photo's latest save (it is tried
- * again later). The admin listing reports it apart from a pending save, so
- * the editor can offer a retry and the grid stops polling for it.
+ * Whether the pass failed on this photo's latest save (it is tried again
+ * later): to apply it, or, applied, to make its lost render again. The
+ * admin listing reports it apart from a pending save, so the editor can
+ * offer a retry and the grid stops polling for it.
  */
 function hasFailed(photo) {
-  return Number(photo.edit_rev) > Number(photo.edit_applied_rev) && Number(photo.edit_failed_rev) === Number(photo.edit_rev);
+  const rev = Number(photo.edit_rev);
+  const behind = rev > Number(photo.edit_applied_rev) || (rev === Number(photo.edit_applied_rev) && !photo.edit_applied_render_path);
+  return behind && Number(photo.edit_failed_rev) === rev;
 }
 
 /**
@@ -385,7 +395,8 @@ function hasFailed(photo) {
  */
 async function retry(eventId, ids) {
   const cleared = await livePhotos(db).where({ event_id: eventId }).whereIn('id', ids)
-    .whereRaw('edit_rev > edit_applied_rev').whereRaw('edit_failed_rev = edit_rev')
+    .where((q) => q.whereRaw('edit_rev > edit_applied_rev').orWhere((lost) => lost.whereRaw('edit_rev = edit_applied_rev').whereNull('edit_applied_render_path')))
+    .whereRaw('edit_failed_rev = edit_rev')
     .update({ edit_failed_rev: null, edit_error: null });
   if (cleared) requestPass();
   return cleared;

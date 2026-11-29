@@ -947,6 +947,73 @@ describe('an applied edit whose render was lost', () => {
   });
 });
 
+describe('an applied edit that cannot be made again', () => {
+  const listed = async (id) => (await auth(request(adminApp).get(`/api/admin/photos/${event.id}/photos`))).body.photos.find((p) => p.id === id);
+  const retry = (id) => auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/retry`).send({ photo_ids: [id] }));
+
+  it('is listed as failed when its lost render cannot be made, and a retry asks for it again', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/lost-fails.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'lost-fails.jpg', path: 'edit-route/lost-fails.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    try {
+      await require('../../src/services/photoEdits').saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_render_path));
+      expect((await guest('head', `/download/${id}`)).status).toBe(503);
+      // The original can no longer be read: the render cannot be made again.
+      fs.writeFileSync(file, Buffer.from('not an image at all'));
+      await applyEdits();
+      expect(await listed(id)).toMatchObject({ edit_rev: 1, edit_applied_rev: 1, edit_failed: true, edit_error: 'render' });
+      await setFlag(true);
+      try {
+        expect((await retry(id)).body).toEqual({ retried: 1 });
+      } finally {
+        await setFlag(false);
+      }
+      expect(await listed(id)).toMatchObject({ edit_failed: false, edit_error: null });
+      fs.writeFileSync(file, originalBytes);
+      await applyEdits();
+      expect(await listed(id)).toMatchObject({ edit_failed: false, edit_error: null });
+      expect(await row(id)).toMatchObject({ edit_failed_rev: null, edit_error: null });
+      expect((await row(id)).edit_applied_render_path).toBeTruthy();
+    } finally {
+      await db('photos').where({ id }).delete();
+    }
+  });
+
+  it('fails with "develop" instead of rendering a RAW develop from the embedded preview when LibRaw is missing', async () => {
+    const rawDevelop = require('../../src/services/rawDevelop');
+    const unavailable = jest.spyOn(rawDevelop, 'isAvailable').mockResolvedValue(false);
+    const dng = fs.readFileSync(path.join(__dirname, '../fixtures/raw/synthetic.dng'));
+    fs.writeFileSync(path.join(process.env.STORAGE_PATH, 'events/active/edit-route/no-libraw.dng'), dng);
+    const developed = JSON.stringify({ v: 1, develop: true });
+    const insert = (filename, over) => db('photos').insert({
+      event_id: event.id, filename, path: 'edit-route/no-libraw.dng', type: 'individual', media_type: 'image', mime_type: 'image/x-adobe-dng',
+      size_bytes: dng.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 384, height: 256, ...over,
+    }).returning('id').then(unwrap);
+    // A develop saved and not applied yet, and one applied whose render was lost since.
+    const pending = await insert('no-libraw-pending.dng', { edit_params: developed, edit_rev: 1, edit_applied_rev: 0 });
+    const applied = await insert('no-libraw-applied.dng', {
+      edit_params: developed, edit_rev: 1, edit_applied_rev: 1, edit_applied_params: developed, edit_width: 384, edit_height: 256, edit_applied_width: 384, edit_applied_height: 256,
+    });
+    try {
+      await applyEdits();
+      for (const id of [pending, applied]) {
+        expect([id, await listed(id)]).toMatchObject([id, { edit_failed: true, edit_error: 'develop' }]);
+        expect([id, (await row(id)).edit_render_path]).toEqual([id, null]);
+      }
+      expect((await row(pending)).edit_applied_rev).toBe(0);
+    } finally {
+      unavailable.mockRestore();
+      await db('photos').whereIn('id', [pending, applied]).delete();
+    }
+  });
+});
+
 describe('developing all RAW photos of a gallery', () => {
   it('says how many it would develop before it is asked to', async () => {
     const rawDevelop = require('../../src/services/rawDevelop');

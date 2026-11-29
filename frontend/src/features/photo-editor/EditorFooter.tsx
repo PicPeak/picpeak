@@ -52,7 +52,11 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({ eventId, photos, bac
     ? (one ? t('photoEditor.status.reason.renderOne', 'the edited photo could not be rendered.') : t('photoEditor.status.reason.renderMany', 'their edited photos could not be rendered.'))
     : step === 'renditions'
       ? (one ? t('photoEditor.status.reason.renditionsOne', 'its previews could not be rebuilt.') : t('photoEditor.status.reason.renditionsMany', 'their previews could not be rebuilt.'))
-      : null;
+      : step === 'develop'
+        ? (one
+          ? t('photoEditor.status.reason.developOne', 'its RAW develop needs LibRaw (dcraw_emu), which is not installed on the server.')
+          : t('photoEditor.status.reason.developMany', 'their RAW develop needs LibRaw (dcraw_emu), which is not installed on the server.'))
+        : null;
   const names = failed.slice(0, NAMED).map((row) => row.original_filename || row.filename).join(', ') + (failed.length > NAMED ? ', …' : '');
   const said = one
     ? t('photoEditor.status.failedOne', { name: names, defaultValue: '{{name}} could not be updated' })

@@ -690,6 +690,35 @@ describe('auto develop of a guest upload held for review', () => {
   });
 });
 
+describe('auto develop without LibRaw', () => {
+  it('queues no develop, which could not be made here', async () => {
+    const { setFeatureFlags } = require('../integration/helpers/crmDb');
+    const { invalidateFeatureFlagCache } = require('../../src/middleware/requireFeatureFlag');
+    const rawDevelop = require('../../src/services/rawDevelop');
+    const isRaw = jest.spyOn(rawDevelop, 'isRawSource').mockResolvedValue(true);
+    const unavailable = jest.spyOn(rawDevelop, 'isAvailable').mockResolvedValue(false);
+    await setFeatureFlags(db, { photoEditor: true });
+    invalidateFeatureFlagCache();
+    await require('../../src/utils/appSettings').upsertAppSetting(photoEdits().AUTO_DEVELOP_SETTING, 'true', 'boolean');
+    const id = unwrap(await db('photos').insert({
+      event_id: eventId, filename: 'nolibraw.cr3', path: 'edit-card/card.jpg', type: 'individual', media_type: 'image',
+      mime_type: 'image/x-canon-cr3', width: 600, height: 400, size_bytes: 1, processing_status: 'complete', uploaded_at: new Date().toISOString(),
+    }).returning('id'));
+    try {
+      await photoEdits().afterUpload(id);
+      expect((await db('photos').where({ id }).first()).edit_params).toBeNull();
+      unavailable.mockResolvedValue(true);
+      await photoEdits().afterUpload(id);
+      expect(JSON.parse((await db('photos').where({ id }).first()).edit_params)).toMatchObject({ develop: true });
+    } finally {
+      isRaw.mockRestore();
+      unavailable.mockRestore();
+      await require('../../src/utils/appSettings').upsertAppSetting(photoEdits().AUTO_DEVELOP_SETTING, 'false', 'boolean');
+      await db('photos').where({ id }).delete();
+    }
+  });
+});
+
 describe('develop all RAWs of a large gallery', () => {
   it('saves them in bounded transactions, not one for all', async () => {
     const rawDevelop = require('../../src/services/rawDevelop');

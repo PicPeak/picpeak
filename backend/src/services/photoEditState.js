@@ -21,9 +21,10 @@
  *       image URLs name (e=). The background pass moves them to the saved
  *       revision in one write, together with the renditions it staged.
  *   edit_failed_rev, edit_error
- *       The revision whose apply failed last and a short code for why;
- *       cleared when a revision is applied or a retry is asked for. It
- *       counts as failed only while it is the saved revision.
+ *       The revision whose apply (or lost render) failed last and a short
+ *       code for why (render, renditions, develop: LibRaw missing for a RAW
+ *       develop); cleared when a revision is applied or a retry is asked
+ *       for. It counts as failed only while it is the saved revision.
  *
  * The states of a row
  *   never edited     edit_rev = edit_applied_rev = 0, everything else null.
@@ -35,7 +36,9 @@
  *                    change of geometry keeps the picture from guests
  *                    (photoEdits.withheldFromGuests).
  *   render lost      applied, its render file gone: the path columns are
- *                    cleared and the pass renders it again.
+ *                    cleared and the pass renders it again; when it cannot,
+ *                    edit_failed_rev = edit_rev says so (failed too, with
+ *                    the same retry), cleared once it is made again.
  *
  * What holds between the columns is editStateViolations below. The tests
  * assert it on every row they leave behind; the writes that move a

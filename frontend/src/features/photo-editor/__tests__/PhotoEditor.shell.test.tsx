@@ -55,4 +55,9 @@ describe('failed edits in the footer', () => {
     await openEditor({ photos: [...photos, failed(5, 'a.jpg', 'renditions'), failed(6, 'b.jpg', 'renditions'), failed(7, 'c.jpg', 'renditions'), failed(8, 'd.jpg', 'renditions')] as any });
     expect(screen.getByText('4 photos could not be updated (a.jpg, b.jpg, c.jpg, …): their previews could not be rebuilt.')).toBeInTheDocument();
   });
+
+  it('says when a RAW develop cannot be made because LibRaw is missing on the server', async () => {
+    await openEditor({ photos: [...photos, failed(5, 'dsc-0001.nef', 'develop')] as any });
+    expect(screen.getByText('dsc-0001.nef could not be updated: its RAW develop needs LibRaw (dcraw_emu), which is not installed on the server.')).toBeInTheDocument();
+  });
 });

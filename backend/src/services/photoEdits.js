@@ -197,6 +197,8 @@ async function afterUpload(photoId) {
     if (photo && Number(photo.edit_rev) > Number(photo.edit_applied_rev)) require('./photoEditPass').requestPass();
     if (!(await autoDevelopEnabled())) return;
     if (!(await require('../middleware/requireFeatureFlag').isFeatureEnabled('photoEditor'))) return;
+    // Without LibRaw a develop cannot be made (the render refuses it).
+    if (!(await require('./rawDevelop').isAvailable())) return;
     // A guest upload held for review is developed once approved
     // (uploadReviewService.moderatePhotos), not before: one that is rejected
     // never costs the render.
