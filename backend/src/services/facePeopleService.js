@@ -17,7 +17,7 @@
  */
 
 const { db } = require('../database/db');
-const { joinLivePhotos, livePhotos, whereGuestVisible, whereInSelection } = require('../utils/photoVisibility');
+const { joinLivePhotos, livePhotos, whereGuestVisible, whereInSelection, whereNotHeld } = require('../utils/photoVisibility');
 
 /**
  * Apply the visibility predicate a given audience is allowed to see.
@@ -30,8 +30,9 @@ function applyVisibilityScope(query, { isClient, forAdmin = false, fullView = fa
   query.where(function () {
     this.where('photos.processing_status', 'complete').orWhereNull('photos.processing_status');
   });
-  // A file gone from the share (migration 312): in no gallery view.
-  if (!forAdmin) query.whereNull('photos.unavailable_reason');
+  // A file gone from the share (migration 312), or an editor duplicate whose
+  // edit is not applied yet (issue 2619): in no gallery view.
+  if (!forAdmin) whereNotHeld(query.whereNull('photos.unavailable_reason'));
   if (!isClient) {
     // A guest sees the selection only (issue 2356), unless the session came
     // from the full link; counts and covers follow the photo list.

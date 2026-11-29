@@ -268,7 +268,7 @@ router.post('/:slug/photo/:photoId/view',
   async (req, res) => {
     try {
       const photo = await loadGalleryPhoto(req, res, {
-        columns: ['id', 'visibility', 'selection_hidden', 'moderation_status', 'category_id', 'processing_status', 'unavailable_reason'],
+        columns: ['id', 'visibility', 'selection_hidden', 'edit_reveal', 'moderation_status', 'category_id', 'processing_status', 'unavailable_reason'],
       });
       if (!photo) return;
       // Admin preview (#981 review) is excluded from per-photo view analytics.
