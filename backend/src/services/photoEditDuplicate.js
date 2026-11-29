@@ -26,6 +26,9 @@
  *     copies made at once never share a file and a refused one removes only
  *     the file it wrote; it is shown as `name-edit.ext`, numbered when that
  *     is taken in the gallery (a name for people, not a key);
+ *   - is under review when its original is (a team upload not approved
+ *     yet), and is not offered in the duplicates view as an accidental
+ *     duplicate upload of it (photoDuplicates.js), though its bytes match;
  *   - keeps the category, folder, credit, curated selection and a focal
  *     point an admin set (taken back to the original's pixels when it was set
  *     on an edited picture: the copy starts unedited); it has no comments,
@@ -107,8 +110,14 @@ async function duplicatePhoto(photo, params, { adminId }) {
   const key = path.posix.join('events/active', event.slug, filename);
 
   const storage = getStorage();
-  if (sourceKey) await storage.copy(sourceKey, key);
-  else await storage.putFromFile(key, resolvePhotoFilePath(event, original), { contentType: photo.mime_type || undefined });
+  try {
+    if (sourceKey) await storage.copy(sourceKey, key);
+    else await storage.putFromFile(key, resolvePhotoFilePath(event, original), { contentType: photo.mime_type || undefined });
+  } catch (err) {
+    // A copy that failed half way is this request's alone (its name is random).
+    await storage.delete(key).catch(() => {});
+    throw err;
+  }
 
   const size2 = photo.width > 0 && photo.height > 0 ? math.outputSize(params, Number(photo.width), Number(photo.height), { maxPixels: maxPixels() }) : null;
   // A point set by hand describes the picture the admin saw: the source's
@@ -148,7 +157,10 @@ async function duplicatePhoto(photo, params, { adminId }) {
     upload_id: crypto.randomBytes(16).toString('hex'),
     processing_status: 'pending',
     duplicate_of_photo_id: photo.id,
+    // Seen by whom the original is: its visibility, and its review (a team
+    // upload not approved yet stays under review as a copy too).
     visibility: photo.visibility || 'visible',
+    moderation_status: photo.moderation_status ?? null,
     edit_reveal: true,
     edit_params: math.canonicalJson(params),
     edit_rev: 1,

@@ -160,6 +160,16 @@ describe('Photo replacement and derived files', () => {
     expect(b).toMatchObject({ edit_params: null, edit_rev: 6, edit_applied_rev: 6, edit_applied_params: null, edit_failed_rev: null, edit_error: null });
   }, 30000);
 
+  it('shows an editor duplicate held for its edit once a replacement resets that edit (issue 2619)', async () => {
+    const event = await makeEvent();
+    const id = await addPhoto(event, { edit_params: JSON.stringify({ v: 1, exposure: 1 }), edit_rev: 1, edit_applied_rev: 0, edit_reveal: true });
+    expect((await replace(await db('photos').where({ id }).first(), event)).success).toBe(true);
+    // The edit it waited for is gone and nothing is left to apply: it is an ordinary photo now.
+    const row = await db('photos').where({ id }).first();
+    expect(row).toMatchObject({ edit_params: null, edit_rev: 2, edit_applied_rev: 2 });
+    expect([false, 0]).toContain(row.edit_reveal);
+  }, 30000);
+
   it('leaves a photo never edited at revision 0 (issue 2619)', async () => {
     const event = await makeEvent();
     const id = await addPhoto(event);

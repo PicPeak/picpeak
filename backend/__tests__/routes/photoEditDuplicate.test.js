@@ -303,4 +303,37 @@ describe('save as duplicate', () => {
     await db('photos').where({ id: secondId }).update({ focal_x: null, focal_y: null, focal_source: null });
     await applyEdits();
   });
+
+  it('is under review like its original, and not offered as an accidental duplicate in the duplicates view', async () => {
+    await db('photos').where({ id: secondId }).update({ moderation_status: 'pending', visibility: 'hidden', content_sha256: 'f'.repeat(64) });
+    let copyId2;
+    try {
+      copyId2 = (await duplicate(secondId, { exposure: 0.3 }).expect(201)).body.id;
+    } finally {
+      await db('photos').where({ id: secondId }).update({ moderation_status: null, visibility: 'visible' });
+    }
+    const copy = await db('photos').where({ id: copyId2 }).first();
+    expect(copy).toMatchObject({ moderation_status: 'pending', visibility: 'hidden', content_sha256: 'f'.repeat(64) });
+    // Same bytes as the original on purpose: not a duplicate upload to clean up.
+    const { listDuplicateGroups, duplicatesOf } = require('../../src/services/photoDuplicates');
+    const { groups } = await listDuplicateGroups(event.id);
+    expect(groups.flatMap((group) => group.photos.map((photo) => photo.id))).not.toContain(copyId2);
+    expect(await duplicatesOf(event.id, await db('photos').where({ id: secondId }).first())).toEqual([]);
+    await db('photos').where({ id: secondId }).update({ content_sha256: null });
+  });
+
+  it('leaves nothing behind when the copy of the file fails', async () => {
+    const storage = require('../../src/services/storage').getStorage();
+    const before = fs.readdirSync(storageFile('events/active/dup')).sort();
+    const copy = jest.spyOn(storage, 'copy').mockImplementation(async (from, to) => {
+      fs.writeFileSync(storageFile(to), 'partial');
+      throw new Error('the disk is full');
+    });
+    try {
+      expect((await duplicate(secondId, { exposure: 0.2 })).status).toBe(500);
+    } finally {
+      copy.mockRestore();
+    }
+    expect(fs.readdirSync(storageFile('events/active/dup')).sort()).toEqual(before);
+  });
 });

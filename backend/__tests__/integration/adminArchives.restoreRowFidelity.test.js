@@ -314,6 +314,12 @@ describe('archive restore rebuilds the photo row faithfully', () => {
     // A new revision with nothing applied: the background pass renders it.
     expect(await columnByFilename(eventId, 'edit_rev')).toMatchObject({ 'edited.jpg': 1, 'plain.jpg': 0 });
     expect(await columnByFilename(eventId, 'edit_applied_rev')).toMatchObject({ 'edited.jpg': 0 });
+    // Held from guests until that revision is applied: unedited it would show
+    // the picture the edit changes (a duplicate: a second copy of its original).
+    const held = await columnByFilename(eventId, 'edit_reveal');
+    expect([true, 1]).toContain(held['edited.jpg']);
+    expect([false, 0]).toContain(held['plain.jpg']);
+    expect([false, 0]).toContain(held['forged.jpg']);
   });
 
   it('restores a watcher-imported video as a video despite its stale media_type', async () => {

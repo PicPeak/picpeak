@@ -60,7 +60,9 @@ const byUpload = (a, b) => (uploadedMs(a) - uploadedMs(b)) || (a.id - b.id);
 /**
  * The duplicates view (issue 2194): groups of photos in this gallery that
  * share a hash, a page at a time, the group whose first photo came first
- * leading. Rows without a hash and photos in the trash take no part. The
+ * leading. Rows without a hash, photos in the trash and copies made with the
+ * photo editor's "Save as duplicate" (issue 2619: the same bytes on purpose,
+ * with an edit of their own) take no part. The
  * grouping reads photos_content_sha256_idx (event_id, content_sha256), so it
  * costs the gallery's hashed rows, not the table.
  *
@@ -71,6 +73,7 @@ async function listDuplicateGroups(eventId, { limit = DEFAULT_GROUP_LIMIT, offse
   const grouped = () => livePhotos(db)
     .where('event_id', eventId)
     .whereNotNull('content_sha256')
+    .whereNull('duplicate_of_photo_id')
     .groupBy('content_sha256')
     .havingRaw('COUNT(*) > 1');
 
@@ -90,6 +93,7 @@ async function listDuplicateGroups(eventId, { limit = DEFAULT_GROUP_LIMIT, offse
   const rows = hashes.length === 0 ? [] : await livePhotos(db)
     .where('event_id', eventId)
     .whereIn('content_sha256', hashes)
+    .whereNull('duplicate_of_photo_id')
     .select('id', 'uploaded_at', 'content_sha256', ...columns);
 
   const byHash = new Map(hashes.map((hash) => [hash, []]));
@@ -108,12 +112,13 @@ async function listDuplicateGroups(eventId, { limit = DEFAULT_GROUP_LIMIT, offse
 /**
  * The other photos of this gallery with the same bytes as `keep`, for "keep
  * one, move the rest to the trash". Empty when `keep` is not a live, hashed
- * photo of the gallery.
+ * photo of the gallery. Editor copies are not among them (see above).
  */
 async function duplicatesOf(eventId, keep, conn = db) {
   if (!keep?.content_sha256 || String(keep.event_id) !== String(eventId) || keep.deleted_at) return [];
   return livePhotos(conn)
     .where({ event_id: eventId, content_sha256: keep.content_sha256 })
+    .whereNull('duplicate_of_photo_id')
     .whereNot('id', keep.id)
     .orderBy('id');
 }

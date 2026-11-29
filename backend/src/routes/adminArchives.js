@@ -67,13 +67,18 @@ const isBareFilename = (name) => typeof name === 'string'
   && name !== '..'
   && !/[\\/]/.test(name);
 
-/** The edit columns of a restored photo: its validated edit as a revision still to render, or none. */
+/**
+ * The edit columns of a restored photo: its validated edit as a revision
+ * still to render, held from guests until it is applied (edit_reveal, as an
+ * editor duplicate is): unedited it would show what the edit changes, or a
+ * second copy of an original. Or no edit.
+ */
 function restoredEditFields(entry, isVideo) {
   const math = require('../utils/photoEditMath');
   const params = isVideo ? null : math.parseStoredParams(entry?.edit_params);
   return params
-    ? { edit_params: math.canonicalJson(params), edit_rev: 1, edit_applied_rev: 0 }
-    : { edit_params: null, edit_rev: 0, edit_applied_rev: 0 };
+    ? { edit_params: math.canonicalJson(params), edit_rev: 1, edit_applied_rev: 0, edit_reveal: true }
+    : { edit_params: null, edit_rev: 0, edit_applied_rev: 0, edit_reveal: false };
 }
 
 // Get all archived events

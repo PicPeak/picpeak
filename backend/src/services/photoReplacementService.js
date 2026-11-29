@@ -411,6 +411,9 @@ async function replacePhoto(existingPhoto, newFileTempPath, { originalFilename, 
       // and uploaded is reset too, and the revision never moves back. A
       // photo never edited stays at 0.
       ...nextEditRevision(),
+      // An editor duplicate held for its edit (photoEditDuplicate.js) has
+      // none left to wait for: an ordinary photo now.
+      edit_reveal: false,
       edit_params: null,
       edit_applied_params: null,
       edit_applied_width: null,
