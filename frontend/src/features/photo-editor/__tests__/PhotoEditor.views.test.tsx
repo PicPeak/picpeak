@@ -77,6 +77,23 @@ describe('the grid', () => {
   const tile = (name: string) => screen.getByRole('listbox', { name: 'Photos' }).querySelector(`[title="${name}"]`) as HTMLElement;
   const chosen = () => screen.getAllByRole('option').filter((o) => o.getAttribute('aria-selected') === 'true').map((o) => o.querySelector('button')!.title);
 
+  it('keeps the focus inside among what the grid shows, not the single view hidden behind it', async () => {
+    // Nothing failed, so the footer offers no Retry: the grid's last tile is the last stop.
+    service.get.mockImplementation(async (_e: number, id: number) => jpegState(id));
+    await openEditor({ photos: gallery.map((p: any) => ({ ...p, edit_failed: false })) });
+    key({ key: 'g' });
+    await screen.findByRole('listbox', { name: 'Photos' });
+    const editor = screen.getByRole('dialog', { name: 'Edit photo' });
+    const shown = [...editor.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.closest('[hidden]'));
+    const last = shown[shown.length - 1];
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(document.activeElement).toBe(shown[0]);
+    fireEvent.keyDown(shown[0], { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+
   it('opens with G and the open photo chosen; chooses by click, Shift for a range, Ctrl/⌘ to add', async () => {
     await openGrid();
     expect(chosen()).toEqual(['A.jpg']);

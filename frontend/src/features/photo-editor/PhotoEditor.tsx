@@ -332,7 +332,8 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   const keepFocusInside = (event: KeyboardEvent) => {
     const root = rootRef.current;
     if (!root) return;
-    const stops = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    // What shows: the single view stays mounted, hidden, behind the grid.
+    const stops = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.closest('[hidden]'));
     if (!stops.length) return;
     const first = stops[0];
     const last = stops[stops.length - 1];
