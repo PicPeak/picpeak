@@ -18,7 +18,7 @@ const SRC = path.join(__dirname, '../../src');
 
 // file: [bare references, why they see trashed rows too]
 const ALL_ROWS = {
-  'routes/adminArchives.js': [4, 'restoring an archive matches files to rows and inserts them, and reads the source paths every row holds (unique per event, trashed rows included); deleting one removes every thumbnail (the rows go through deleteEventRows in adminEvents/helpers.js)'],
+  'routes/adminArchives.js': [6, 'restoring an archive matches files to rows and inserts them, and reads the source paths every row holds (unique per event, trashed rows included), then the ids of the rows it inserted by their path, to put a "Save as duplicate" copy back on its photo, by id (issue 2619); deleting one removes every thumbnail (the rows go through deleteEventRows in adminEvents/helpers.js)'],
   'routes/adminCategories.js': [4, 'folder/category restructuring keeps trashed photos consistent for a restore'],
   'routes/adminDashboard.js': [1, 'storage: trashed photos still take space'],
   'routes/adminEvents/crud.js': [1, 'storage: the gallery size counts trashed photos'],
@@ -58,7 +58,7 @@ const ALL_ROWS = {
   'services/photoCredit.js': [7, 'guest erasure and merge treat trashed photos like any other'],
   'services/photoEditDelivery.js': [1, 'the current revision, size and watermark copy of a photo a route found live, for its delivered row (issue 2619)'],
   'services/photoEditDuplicate.js': [1, 'the names shown in the gallery, trashed photos included, so a copy is not named like one that may come back (issue 2619)'],
-  'services/photoEditPass.js': [9, 'the edit pass, on rows its own live-photo query found, by id: whether another row names a staged rendition before it is dropped, a watermark copy another row (trashed or not) may still name, the row it applies and re-reads, a reset, the apply fenced on its revision, and a failed apply recorded on its revision (issue 2619)'],
+  'services/photoEditPass.js': [10, 'the edit pass, on rows its own live-photo query found, by id: whether another row names a staged rendition before it is dropped, a watermark copy another row (trashed or not) may still name, the row it applies and re-reads, a reset, the apply fenced on its revision, a failed apply recorded on its revision, and that failure cleared once a lost render is made again, by id and revision (issue 2619)'],
   'services/photoEditRender.js': [8, 'the render of a photo a route or the pass found live, by id: recorded and fenced on its revision, whether a superseded render is still the applied one (or becomes it), the row re-read when a guest request raced the apply, its failed revision, and an applied render found lost, cleared on its revision in both columns (issue 2619)'],
   'services/photoEditRows.js': [3, 'the edit of a photo a route or the pass found live, by id: its edit columns, the applied revision\'s columns for a rendition view, and whether a failing geometry edit withholds it from guests (issue 2619)'],
   'services/photoEdits.js': [2, 'the save of an edit to a photo a route found live, by id, and its new revision read back (issue 2619)'],
