@@ -297,9 +297,14 @@ router.post('/:eventId/photos/:photoId/edit/duplicate', ...gate, async (req, res
     if (denied) return res.status(denied[0]).json({ error: denied[1] });
     const result = math.validateEditParams(req.body?.params);
     if (result.error) return res.status(400).json({ error: result.error });
-    // Develop and noise reduction mean nothing for a photo that is no camera RAW.
-    const params = require('../services/rawDevelop').isRawPhoto(photo) ? result.params : { ...result.params, develop: false, nr: 0 };
-    if (math.isIdentity(params)) return res.status(400).json({ error: 'There is no edit to save as a duplicate' });
+    // Develop and noise reduction mean nothing for a photo that is no camera
+    // RAW. A RAW's copy is developed from its sensor data, as Save does for
+    // any change: left on the camera's preview, a later render where LibRaw
+    // is missing would quietly edit that preview instead of failing.
+    const raw = require('../services/rawDevelop').isRawPhoto(photo);
+    const asked = raw ? result.params : { ...result.params, develop: false, nr: 0 };
+    if (math.isIdentity(asked)) return res.status(400).json({ error: 'There is no edit to save as a duplicate' });
+    const params = raw ? { ...asked, develop: true } : asked;
     const filterRefused = await filters.filterRefusal(params);
     if (filterRefused) return res.status(400).json({ error: filterRefused });
     const copy = await photoEdits.duplicatePhoto(photo, params, { adminId: req.admin.id });

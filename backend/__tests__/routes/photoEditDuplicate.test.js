@@ -213,6 +213,21 @@ describe('save as duplicate', () => {
     }
   });
 
+  it('develops a RAW\'s copy from its sensor data, as Save does, whatever the editor sent', async () => {
+    const before = await db('photos').where({ id: secondId }).first('original_filename');
+    await db('photos').where({ id: secondId }).update({ original_filename: 'ceremony.NEF' });
+    try {
+      // An unedited RAW, one slider moved: the editor's params still say develop: false.
+      const res = await duplicate(secondId, { exposure: 0.4, develop: false }).expect(201);
+      const copy = await db('photos').where({ id: res.body.id }).first('edit_params');
+      expect(JSON.parse(copy.edit_params)).toMatchObject({ exposure: 0.4, develop: true });
+      // Nothing changed but the flag is still no edit to copy.
+      expect((await duplicate(secondId, { develop: false })).status).toBe(400);
+    } finally {
+      await db('photos').where({ id: secondId }).update(before);
+    }
+  });
+
   it('refuses a copy without an edit, of a video, with the flag off or without photos.edit', async () => {
     expect((await duplicate(secondId, {})).status).toBe(400);
     expect((await duplicate(secondId, { develop: true })).status).toBe(400);
