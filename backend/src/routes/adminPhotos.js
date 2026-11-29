@@ -2143,6 +2143,8 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
     // annotations on it are placed. The row comes with every column, so this
     // reads nothing more.
     const shownRows = new Map(await Promise.all(photos.map(async (p) => [p.id, await photoEdits.renditionView(p)])));
+    // What only the photo editor reads goes out only while it is switched on.
+    const editorOn = await require('../middleware/requireFeatureFlag').isFeatureEnabled('photoEditor');
     
     res.json({
       photos: photos.map(photo => ({
@@ -2215,12 +2217,14 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         // and at which step: 'render', 'renditions' or 'error'.
         edit_failed: photoEdits.hasFailed(photo),
         edit_error: photoEdits.hasFailed(photo) ? photo.edit_error || 'error' : null,
-        // A camera RAW by its name, and whether the saved edit develops it
-        // from its sensor data (the editor's grid and badges).
-        is_raw: require('../services/rawDevelop').isRawPhoto(photo),
-        edit_developed: photoEdits.paramsOf(photo)?.develop === true,
-        // Made with the editor's "Save as duplicate" from this photo.
-        duplicate_of_photo_id: photo.duplicate_of_photo_id || null,
+        // The editor's own (its grid and badges): a camera RAW by its name,
+        // whether the saved edit develops it from its sensor data, and the
+        // photo a "Save as duplicate" copy was made from.
+        ...(editorOn ? {
+          is_raw: require('../services/rawDevelop').isRawPhoto(photo),
+          edit_developed: photoEdits.paramsOf(photo)?.develop === true,
+          duplicate_of_photo_id: photo.duplicate_of_photo_id || null,
+        } : {}),
         // Blurred tile placeholder (issue 1733): a base64 ThumbHash, or null.
         thumb_hash: photo.thumb_hash || null,
         // Where crops keep the subject (issue 2377), and whether an admin

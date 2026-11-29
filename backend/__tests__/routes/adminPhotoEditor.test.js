@@ -152,6 +152,18 @@ describe('flag, permissions, validation', () => {
     await setFlag(true);
   });
 
+  it('leaves the editor\'s own fields out of the photo listing while the editor is off', async () => {
+    const listing = async () => (await auth(request(adminApp).get(`/api/admin/photos/${event.id}/photos`)).expect(200)).body.photos;
+    const EDITOR_ONLY = ['is_raw', 'edit_developed', 'duplicate_of_photo_id'];
+    await setFlag(false);
+    try {
+      for (const photo of await listing()) for (const field of EDITOR_ONLY) expect([field, field in photo]).toEqual([field, false]);
+    } finally {
+      await setFlag(true);
+    }
+    for (const field of EDITOR_ONLY) expect((await listing())[0]).toHaveProperty(field);
+  });
+
   it('needs photos.edit and the gallery', async () => {
     expect((await auth(request(adminApp).put(editUrl(photoId)).send({ params: { exposure: 1 } }), readerToken)).status).toBe(403);
     expect([403, 404]).toContain((await auth(request(adminApp).put(editUrl(photoId)).send({ params: { exposure: 1 } }), outsiderToken)).status);
