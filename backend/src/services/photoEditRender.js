@@ -276,6 +276,9 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
   //   .../edit/retry)                            applies; requests meanwhile render as a GET with
   //                                              no failure recorded
   //
+  // A render made by anyone clears a failure recorded for its revision. A
+  // request that respects a recorded failure still registers a render the
+  // row names but storage lost (a failure recorded after a request made it).
   // A failure on a pending revision (not applied yet) is the same, but
   // there is no loss to register: the pass has it already (pendingRows).
   // Storage down or the photo deleted registers nothing.
@@ -306,6 +309,10 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
       throw Object.assign(new Error(`The edit of photo ${photo.id} is not rendered yet`), { status: 503, code: 'EDIT_PENDING' });
     }
     if (await failedBefore()) {
+      // The row may still name a render storage lost since (a failure
+      // recorded after a request had made it): a loss noticed now is
+      // registered whatever failed before, or the pass would never see it.
+      await markRenderLost(photo, key);
       throw Object.assign(new Error(`The edit of photo ${photo.id} could not be rendered; it is tried again later`), { status: 503, code: 'EDIT_FAILED' });
     }
     const flightKey = `${editState.isAppliedView(photo) ? 'applied' : 'current'}:${photo.id}:${photo.edit_rev}`;
@@ -332,6 +339,10 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
       throw err;
     }
     if (recorded) {
+      // Made, by whoever: a failure recorded for this revision is over
+      // (only one that names it; a newer revision's failure stays).
+      await db('photos').where({ id: photo.id, edit_failed_rev: Number(photo.edit_rev) })
+        .update({ edit_failed_rev: null, edit_error: null });
       // A registered loss of the applied revision (the row named no render)
       // made again here rather than by the pass: an archive built while it
       // was missing went out without the photo, so it goes, as the pass's

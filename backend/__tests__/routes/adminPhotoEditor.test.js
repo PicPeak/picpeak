@@ -1224,6 +1224,65 @@ describe('an applied edit that cannot be made again', () => {
     }
   });
 
+  it('clears the failure of a revision whoever renders it: a request read before the pass failed, then made it', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const photoEdits = require('../../src/services/photoEdits');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/lost-cleared.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'lost-cleared.jpg', path: 'edit-route/lost-cleared.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    try {
+      await photoEdits.saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_render_path));
+      fs.writeFileSync(file, Buffer.from('not an image at all'));
+      expect((await guest('head', `/photo/${id}?e=1`)).status).toBe(503);
+      // A request that read the row now, before the pass records its failure.
+      const queued = await photoEdits.renditionView(await row(id));
+      await applyEdits();
+      expect(await row(id)).toMatchObject({ edit_failed_rev: 1, edit_error: 'render' });
+      fs.writeFileSync(file, originalBytes);
+      expect(await photoEdits.ensureEditedSource(queued)).toBeTruthy();
+      expect(await row(id)).toMatchObject({ edit_failed_rev: null, edit_error: null });
+      expect(await listed(id)).toMatchObject({ edit_failed: false });
+      // Lost again: a request makes it again, as for any lost render.
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_applied_render_path));
+      expect((await guest('get', `/photo/${id}?e=1`)).status).toBe(200);
+    } finally {
+      await db('photos').where({ id }).delete();
+    }
+  });
+
+  it('registers a render the row still names but storage lost, even with a failure recorded for its revision', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/lost-marked.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'lost-marked.jpg', path: 'edit-route/lost-marked.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    try {
+      await require('../../src/services/photoEdits').saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      // A failure the pass recorded after a request had made the render (the other order of the race above).
+      await db('photos').where({ id }).update({ edit_failed_rev: 1, edit_error: 'render' });
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_render_path));
+      expect((await guest('get', `/photo/${id}?e=1`)).status).toBe(503);
+      expect((await row(id)).edit_applied_render_path).toBeNull();
+      expect(await listed(id)).toMatchObject({ edit_failed: true, edit_error: 'render' });
+      await setFlag(true);
+      try {
+        expect((await retry(id)).body).toEqual({ retried: 1 });
+      } finally {
+        await setFlag(false);
+      }
+    } finally {
+      await db('photos').where({ id }).delete();
+    }
+  });
+
   it('fails with "develop" instead of rendering a RAW develop from the embedded preview when LibRaw is missing', async () => {
     const rawDevelop = require('../../src/services/rawDevelop');
     const unavailable = jest.spyOn(rawDevelop, 'isAvailable').mockResolvedValue(false);
