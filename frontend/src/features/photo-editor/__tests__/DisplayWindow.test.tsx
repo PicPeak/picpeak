@@ -102,6 +102,20 @@ describe('the display window', () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
+  it('takes the studio\'s key for fullscreen', async () => {
+    const request = vi.fn(async () => {});
+    (HTMLElement.prototype as any).requestFullscreen = request;
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => true });
+    service.settings.mockResolvedValue({ auto_develop_raw: false, shortcuts: { fullscreen: [{ key: 'k' }] } });
+    openDisplay();
+    await waitFor(() => expect(service.settings).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.keyDown(window, { key: 'f' });
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'k' });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('closes when the editor closes or lets it go; one that cannot close waits again', async () => {
     openDisplay();
     tell(shown());

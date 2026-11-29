@@ -13,6 +13,7 @@ import { DEFAULT_PARAMS } from './editMath';
 import { resolveEditorKey } from './keymap';
 import { type DisplayState, openDisplayEnd } from './displaySync';
 import { PaneOverlays, StageStatus } from './StageParts';
+import { useEditorSettings } from './useEditorSettings';
 import { useFullscreen } from './useFullscreen';
 import { useMarkings } from './useMarkings';
 import { usePhotoEditSession } from './usePhotoEditSession';
@@ -67,14 +68,16 @@ const DisplayWindow: React.FC = () => {
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const fullscreen = useFullscreen(root);
   const toggleFullscreen = fullscreen.toggle;
+  // The studio's keys, as in the editor.
+  const { keymap } = useEditorSettings();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const { key, code, ctrlKey, metaKey, shiftKey, altKey } = event;
-      if (resolveEditorKey({ key, code, ctrlKey, metaKey, shiftKey, altKey, inText: false, inRange: false }) === 'fullscreen') toggleFullscreen();
+      if (resolveEditorKey({ key, code, ctrlKey, metaKey, shiftKey, altKey, inText: false, inRange: false }, keymap) === 'fullscreen') toggleFullscreen();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggleFullscreen]);
+  }, [toggleFullscreen, keymap]);
 
   const labels: Record<DisplayView, string> = {
     after: t('photoEditor.display.after', 'After'),
