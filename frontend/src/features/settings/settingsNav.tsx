@@ -60,7 +60,7 @@ export type SettingsTab =
   | 'watermark'
   | 'categories'
   | 'thumbnails'
-  // The photo editor (issue 2619): keys, presets, filters, saving; behind its flag.
+  // The photo editor (issue 2619): keys, presets, filters, saving, behind its flag.
   | 'editor'
   | 'downloads'
   | 'styling'

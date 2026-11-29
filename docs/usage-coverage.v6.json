@@ -94,6 +94,10 @@
       ],
       "reason": "Configuration boolean only; no actual download/selection behavior or resolution values."
     },
+    "editor": {
+      "signals": [],
+      "reason": "Excluded: the photo editor's studio settings (issue 2619), its keys, presets and filters are configuration and are not reported; no names, keys, LUTs or counts."
+    },
     "email": {
       "signals": [
         "smtp",
