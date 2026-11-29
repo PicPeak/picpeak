@@ -1310,6 +1310,10 @@ describe('an applied edit that cannot be made again', () => {
       expect(preview.headers.location).toContain(`/photo/${id}`);
       const followed = await guest('head', preview.headers.location.replace(`/api/gallery/${event.slug}`, ''));
       expect([followed.status, followed.headers['cache-control']]).toEqual([503, 'no-store']);
+      // The hero, at the gallery's own focal point (a differing one is redirected there first).
+      const hero = await guest('head', `/hero/${id}`);
+      const heroAnswer = hero.status === 302 ? await guest('head', hero.headers.location.replace(`/api/gallery/${event.slug}`, '')) : hero;
+      expect([heroAnswer.status, heroAnswer.headers['cache-control']]).toEqual([503, 'no-store']);
       // The admin's rendition routes alike.
       for (const route of ['thumbnail', 'preview']) {
         const admin = await auth(request(adminApp).head(`/api/admin/photos/${event.id}/${route}/${id}`));
