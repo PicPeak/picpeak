@@ -24,7 +24,7 @@ const keys = require('../../src/utils/photoEditorKeys');
 
 jest.setTimeout(60000);
 
-let db; let cleanup; let app; let token; let editorToken;
+let db; let cleanup; let app; let token; let editorToken; let settingsToken;
 const BASE = '/api/admin/photo-edit-presets/settings';
 const unwrap = (rows) => (typeof rows[0] === 'object' && rows[0] !== null ? rows[0].id : rows[0]);
 const auth = (req, tok = token) => req.set('Authorization', `Bearer ${tok}`);
@@ -38,6 +38,12 @@ beforeAll(async () => {
   editorToken = mintAdminToken(unwrap(await db('admin_users').insert({
     username: 'editor', email: 'editor@example.com', password_hash: 'x',
     role_id: editor.id, must_change_password: false, created_at: new Date().toISOString(),
+  }).returning('id')));
+  // Runs the settings, does not edit photos.
+  const manager = await svc.createRole({ name: 'settings_manager', permissions: ['settings.view', 'settings.edit'] }, adminId);
+  settingsToken = mintAdminToken(unwrap(await db('admin_users').insert({
+    username: 'manager', email: 'manager@example.com', password_hash: 'x',
+    role_id: manager.id, must_change_password: false, created_at: new Date().toISOString(),
   }).returning('id')));
   clearPermissionCache();
   await setFeatureFlags(db, { photoEditor: true });
@@ -114,6 +120,16 @@ describe('the editor settings', () => {
       setting_value: JSON.stringify({ offer_duplicate: 'maybe', compare: 'nowhere', shortcuts: { grid: [{ key: 'b' }] }, filmstrip: false }),
     });
     expect((await auth(request(app).get(BASE))).body).toMatchObject({ offer_duplicate: true, compare: 'after', shortcuts: {}, filmstrip: false });
+  });
+
+  it('are read and changed with the settings rights, without photos.edit', async () => {
+    const read = await auth(request(app).get('/api/admin/photo-edit-presets/settings'), settingsToken);
+    expect(read.status).toBe(200);
+    const put = await auth(request(app).put('/api/admin/photo-edit-presets/settings').send({ offer_duplicate: false }), settingsToken);
+    expect(put.status).toBe(200);
+    await auth(request(app).put('/api/admin/photo-edit-presets/settings').send({ offer_duplicate: true }), settingsToken).expect(200);
+    // The presets themselves stay with photo editing.
+    expect((await auth(request(app).get('/api/admin/photo-edit-presets'), settingsToken)).status).toBe(403);
   });
 
   it('is closed with the editor', async () => {

@@ -24,7 +24,7 @@ const router = express.Router();
 const MAX_PRESETS = 200;
 const NAME_MAX = math.LIMITS.presetName;
 
-router.use(adminAuth, requireFeatureFlag('photoEditor'), requirePermission('photos.edit'));
+router.use(adminAuth, requireFeatureFlag('photoEditor'));
 
 const actor = (req) => ({ type: 'admin', id: req.admin.id, name: req.admin.username });
 
@@ -42,7 +42,10 @@ const toPayload = (row) => ({
   params: math.parseStoredParams(row.params) || { ...math.DEFAULT_PARAMS },
 });
 
-router.get('/settings', async (req, res) => {
+// The settings are read by the editor (its keys, what saving offers) and by
+// Settings › Editor, so either right opens them; the presets below are photo
+// editing and take photos.edit.
+router.get('/settings', requirePermission(['photos.edit', 'settings.view']), async (req, res) => {
   try {
     res.json(await require('../services/photoEditorSettings').readSettings());
   } catch (error) {
@@ -64,6 +67,8 @@ router.put('/settings', requirePermission('settings.edit'), async (req, res) => 
     errorResponse(res, error, 500, 'Failed to save the editor settings');
   }
 });
+
+router.use(requirePermission('photos.edit'));
 
 router.get('/', async (req, res) => {
   try {
