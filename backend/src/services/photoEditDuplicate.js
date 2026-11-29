@@ -50,6 +50,21 @@ const { maxPixels, appliedParamsOf } = require('./photoEditRows');
 
 // How many numbered names are tried before the shown name takes a random tag.
 const NAME_TRIES = 50;
+// A file name may have 255 bytes on most file systems, and local storage
+// writes a sibling `<name>.tmp.<pid>.<hex>` first: the stored name keeps
+// well under that. A reference-mode import keeps a source name of any length.
+const STORED_NAME_BYTES = 200;
+
+/** The longest start of `text` that fits in `bytes` bytes of UTF-8, never splitting a character. */
+function shortenUtf8(text, bytes) {
+  if (Buffer.byteLength(text) <= bytes) return text;
+  let out = '';
+  for (const char of text) {
+    if (Buffer.byteLength(out + char) > bytes) break;
+    out += char;
+  }
+  return out;
+}
 
 const refusal = (message, status, code) => Object.assign(new Error(message), { status, code });
 
@@ -106,7 +121,7 @@ async function duplicatePhoto(photo, params, { adminId }) {
     : editedName(shownName, 1).replace(/-edit(?=\.[^.]*$|$)/, `-edit-${crypto.randomBytes(3).toString('hex')}`);
   // The stored name is random, so two copies made at once never get one
   // file; `stem_edit_` sorts it right after the original's own name.
-  const filename = `${stem}_edit_${crypto.randomBytes(6).toString('hex')}${ext}`;
+  const filename = `${shortenUtf8(stem, STORED_NAME_BYTES - Buffer.byteLength(`_edit_${'0'.repeat(12)}${ext}`))}_edit_${crypto.randomBytes(6).toString('hex')}${ext}`;
   const key = path.posix.join('events/active', event.slug, filename);
 
   const storage = getStorage();

@@ -322,6 +322,21 @@ describe('save as duplicate', () => {
     await db('photos').where({ id: secondId }).update({ content_sha256: null });
   });
 
+  it('keeps the stored name of a copy short enough for the file system, however long the original\'s is', async () => {
+    // A reference-mode import keeps the source's name: 240 bytes, three of them a German umlaut each.
+    const long = `${'ä'.repeat(3)}${'x'.repeat(234)}.jpg`;
+    fs.writeFileSync(path.join(process.env.STORAGE_PATH, 'events/active/dup', long), bytes);
+    const longId = unwrap(await db('photos').insert({
+      event_id: event.id, filename: long, path: `dup/${long}`, type: 'individual', size_bytes: bytes.length, processing_status: 'complete',
+      width: 600, height: 400, media_type: 'image', mime_type: 'image/jpeg', visibility: 'visible', original_filename: long,
+      uploaded_at: '2026-08-01T12:00:05.000Z',
+    }).returning('id'));
+    const res = await duplicate(longId, { exposure: 0.5 }).expect(201);
+    expect(Buffer.byteLength(res.body.filename)).toBeLessThanOrEqual(200);
+    expect(res.body.filename).toMatch(/^äää(x+)_edit_[0-9a-f]{12}\.jpg$/);
+    expect(fs.readFileSync(storageFile(`events/active/dup/${res.body.filename}`)).equals(bytes)).toBe(true);
+  });
+
   it('leaves nothing behind when the copy of the file fails', async () => {
     const storage = require('../../src/services/storage').getStorage();
     const before = fs.readdirSync(storageFile('events/active/dup')).sort();
