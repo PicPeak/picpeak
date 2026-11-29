@@ -5,7 +5,7 @@
  * offers a duplicate while the studio does.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { lastFrame, openEditor, rendererView, resetEditorMocks, service, state, toast } from './editorTestKit';
 
@@ -99,5 +99,50 @@ describe('save as duplicate', () => {
     fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
     fireEvent.keyDown(window, { key: 's', ctrlKey: true, shiftKey: true });
     expect(service.duplicate).not.toHaveBeenCalled();
+  });
+
+  it('leaves what the admin changes while the copy is made alone, and saves nothing onto this photo when they move on', async () => {
+    let finish: (value: unknown) => void = () => {};
+    service.duplicate.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    service.save.mockImplementation(async (_e: number, id: number, params: any) => state(id, params));
+    await openEditor();
+    const exposure = () => screen.getByLabelText('photoEditor.sliders.exposure') as HTMLInputElement;
+    fireEvent.change(exposure(), { target: { value: '1' } });
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(service.duplicate).toHaveBeenCalledWith(1, 1, expect.objectContaining({ exposure: 1 })));
+    // The edit went to the copy: this photo is as it was saved, and a new change is the admin's.
+    expect(exposure()).toHaveValue('0');
+    fireEvent.change(exposure(), { target: { value: '0.5' } });
+    await act(async () => { finish({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' }); });
+    expect(exposure()).toHaveValue('0.5');
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    // Moving on saves what the admin changed since, never the copied edit.
+    await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    await waitFor(() => expect(service.get).toHaveBeenCalledWith(1, 2));
+    expect(service.save.mock.calls.map((call: unknown[]) => (call[2] as { exposure: number } | null)?.exposure)).toEqual([0.5]);
+  });
+
+  it('moving on while the copy is made saves nothing onto this photo', async () => {
+    let finish: (value: unknown) => void = () => {};
+    service.duplicate.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    await openEditor();
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(service.duplicate).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    await waitFor(() => expect(service.get).toHaveBeenCalledWith(1, 2));
+    await act(async () => { finish({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' }); });
+    expect(service.save).not.toHaveBeenCalled();
+  });
+
+  it('gives the edit back when the copy could not be made, unless the admin changed the photo meanwhile', async () => {
+    service.duplicate.mockRejectedValueOnce({ response: { data: { error: 'This gallery has reached its limit of 3 photos.' } } });
+    await openEditor();
+    const exposure = () => screen.getByLabelText('photoEditor.sliders.exposure') as HTMLInputElement;
+    fireEvent.change(exposure(), { target: { value: '1' } });
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(exposure()).toHaveValue('1'));
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalled();
   });
 });

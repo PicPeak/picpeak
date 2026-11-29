@@ -244,18 +244,25 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   }, [onChanged, session]);
 
   // Save as duplicate: the edit goes onto a copy, placed after this photo;
-  // this photo keeps what it had saved.
+  // this photo keeps what it had saved. The working edit goes back to that
+  // at once, so what the admin does while the copy is made is theirs, and
+  // moving on saves nothing of the copied edit onto this photo. When the
+  // copy cannot be made, the edit comes back unless the photo was changed
+  // or left meanwhile.
   const [duplicating, setDuplicating] = useState(false);
   const saveDuplicate = useCallback(async () => {
     if (!photo || !ready || duplicating || isIdentity(params)) return;
+    const photoId = photo.id;
+    const sent = params;
     setDuplicating(true);
+    session.discard();
     try {
-      const copy = await photoEditorService.duplicate(eventId, photo.id, params);
-      session.discard();
+      const copy = await photoEditorService.duplicate(eventId, photoId, sent);
       onChanged();
       notify.success(t('photoEditor.save.duplicated', { name: copy.original_filename || copy.filename, defaultValue: 'Saved as a new photo, {{name}}, after this one. This photo is as it was.' }));
     } catch (error) {
       notify.failure(error, t('photoEditor.save.duplicateFailed', 'The duplicate could not be made'));
+      session.giveBack(photoId, sent);
     } finally {
       setDuplicating(false);
     }

@@ -281,6 +281,17 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     });
   }, []);
 
+  /**
+   * An edit taken off this photo (to a duplicate) that could not go there:
+   * it is the working edit again, as an unsaved change, while the photo is
+   * still the one it came from and nothing was changed since.
+   */
+  const giveBack = useCallback((photoId: number, back: EditParams) => {
+    if (shown.current.photoId !== photoId || shown.current.loadedFor !== photoId) return;
+    if (!sameParams(shown.current.params, shown.current.saved)) return;
+    dispatch({ type: 'apply', params: back, parts: ['tone', 'geometry', 'filter'] });
+  }, []);
+
   /** Waits for a save on its way; false when it failed. */
   const landed = useCallback(async () => !saveFlight.current || saveFlight.current, []);
   /** Whether the edit shown right now differs from what is saved (read at call time, not at render). */
@@ -316,7 +327,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     // A RAW nobody developed yet: the editor shows the develop, guests the camera's preview.
     undeveloped: ready && raw && isIdentity(saved),
     canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
-    canvasHostRef, rendererRef, edit, save, settle, discard, landed, hasUnsaved, takeServerState, retry, develop, wantLargerBase, needLut,
+    canvasHostRef, rendererRef, edit, save, settle, discard, giveBack, landed, hasUnsaved, takeServerState, retry, develop, wantLargerBase, needLut,
   };
 }
 
