@@ -247,8 +247,11 @@ async function renderAndRecord(photo, params, options) {
  * process); null for a photo without an edit. Throws when the render fails:
  * a caller must never fall back to the original, which the edit may crop.
  */
-async function ensureEditedSource(photo, { interactive = false, retryFailed = false, headOnly = false } = {}) {
+async function ensureEditedSource(photo, { interactive = false, retryFailed = false, headOnly: headAsked = false } = {}) {
   photo = await withEditColumns(photo);
+  // A HEAD asks through the option (the photo routes) or the row's context
+  // (the rendition routes, photoEditRows.renditionRequestRow).
+  const headOnly = headAsked || editState.isHeadOnly(photo);
   let params = paramsOf(photo);
   if (!params) return null;
   // Who asks, and what each gets. "Lost": the row names a render of this
@@ -257,8 +260,10 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
   // every caller but the pass.
   //
   //   caller                      render there   lost, rebuild works          lost, rebuild fails
-  //   HEAD (any client)           the key        loss registered (once),      same: 503, the pass's
-  //                                              pass woken; 503 EDIT_PENDING  failure then recorded
+  //   HEAD (any client; photo,    the key        loss registered (once),      same: 503, the pass's
+  //   download and rendition                     pass woken; 503 EDIT_PENDING  failure then recorded
+  //   routes: a rendition is cut
+  //   from a render that is there)
   //   GET: guest, admin, and      the key        rendered now and recorded;   loss registered (once,
   //   other work for one (ZIPs,                  the key. A registered loss   while the row names
   //   print orders, renditions,                  made again here drops the    the file), pass woken;

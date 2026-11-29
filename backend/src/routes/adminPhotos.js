@@ -2391,8 +2391,9 @@ router.get('/:eventId/thumbnail/:photoId', adminAuth, requirePermission('photos.
       });
     }
 
-    // Ensure thumbnail exists and is valid, regenerate if needed
-    const thumbnailPath = await ensureThumbnail(photo);
+    // Ensure thumbnail exists and is valid, regenerate if needed. A HEAD cuts
+    // from a render that is there, never renders the edit.
+    const thumbnailPath = await ensureThumbnail(await photoEdits.renditionRequestRow(photo, req.method));
 
     if (!thumbnailPath) {
       logger.error(`Failed to generate thumbnail for photo ${photoId}`);
@@ -2462,9 +2463,10 @@ router.get('/:eventId/preview/:photoId', adminAuth, requirePermission('photos.vi
       require('../services/imageProcessor');
     const tierWidth = normalizeTierWidth(req.query.w, PREVIEW_WIDTHS);
 
+    const forRendition = await photoEdits.renditionRequestRow(photo, req.method);
     const previewPath = tierWidth
-      ? (await ensurePreviewImageAtWidth(photo, tierWidth)) || (await ensurePreviewImage(photo))
-      : await ensurePreviewImage(photo);
+      ? (await ensurePreviewImageAtWidth(forRendition, tierWidth)) || (await ensurePreviewImage(forRendition))
+      : await ensurePreviewImage(forRendition);
 
     if (!previewPath) {
       return res.status(404).json({ error: 'Preview generation failed' });

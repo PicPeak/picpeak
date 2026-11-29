@@ -55,7 +55,7 @@ const editState = require('./photoEditState');
 // The modules this one is made of; what other code calls of them is
 // re-exported below, so `require('./photoEdits')` stays the one door.
 const {
-  EDIT_COLUMNS, EDIT_FILE_COLUMNS, SOURCE_COLUMNS, maxPixels, isVideoRow, renditionView, withheldFromGuests, withEditColumns, sourceTag,
+  EDIT_COLUMNS, EDIT_FILE_COLUMNS, SOURCE_COLUMNS, maxPixels, isVideoRow, renditionView, renditionRequestRow, withheldFromGuests, withEditColumns, sourceTag,
   paramsOf, appliedParamsOf, isEdited, isRenderKeyOf,
 } = require('./photoEditRows');
 const { withOriginal, renderEditedJpeg, originalPreviewJpeg, ensureEditedSource } = require('./photoEditRender');
@@ -223,6 +223,7 @@ module.exports = {
   ensureEditedSource,
   deliveredPhoto,
   renditionView,
+  renditionRequestRow,
   withheldFromGuests,
   EDIT_FILE_COLUMNS,
   deliveredForArchive,

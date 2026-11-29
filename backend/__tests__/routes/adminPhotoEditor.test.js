@@ -1283,6 +1283,52 @@ describe('an applied edit that cannot be made again', () => {
     }
   });
 
+  it('answers a HEAD on a rendition from what is there: it never renders the edit, and registers a lost one', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/head-rendition.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'head-rendition.jpg', path: 'edit-route/head-rendition.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    const renders = jest.spyOn(require('../../src/services/photoEditFilters'), 'lutForParams');
+    const gone = (key) => { if (key) fs.rmSync(path.join(process.env.STORAGE_PATH, key), { force: true }); };
+    try {
+      await require('../../src/services/photoEdits').saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      // No thumbnail or preview there (never made, or lost): the routes make them on a request.
+      const applied = await row(id);
+      gone(applied.edit_render_path);
+      gone(applied.thumbnail_path);
+      gone(applied.preview_path);
+      renders.mockClear();
+      const thumbnail = await guest('head', `/thumbnail/${id}?e=1`);
+      expect([thumbnail.status, thumbnail.headers['cache-control']]).toEqual([503, 'no-store']);
+      // The preview route sends what it cannot cut to the photo route, a HEAD too; that answers it.
+      const preview = await guest('head', `/preview/${id}?e=1`);
+      expect(preview.status).toBe(302);
+      expect(preview.headers.location).toContain(`/photo/${id}`);
+      const followed = await guest('head', preview.headers.location.replace(`/api/gallery/${event.slug}`, ''));
+      expect([followed.status, followed.headers['cache-control']]).toEqual([503, 'no-store']);
+      // The admin's rendition routes alike.
+      for (const route of ['thumbnail', 'preview']) {
+        const admin = await auth(request(adminApp).head(`/api/admin/photos/${event.id}/${route}/${id}`));
+        expect([route, admin.status]).toEqual([route, 503]);
+      }
+      expect(renders).not.toHaveBeenCalled();
+      expect((await row(id)).edit_applied_render_path).toBeNull();
+      // A GET makes it; a HEAD then cuts a lost thumbnail from the render that is there.
+      expect((await guest('get', `/thumbnail/${id}?e=1`)).status).toBe(200);
+      expect(renders).toHaveBeenCalledTimes(1);
+      gone((await row(id)).thumbnail_path);
+      expect((await guest('head', `/thumbnail/${id}?e=1`)).status).toBe(200);
+      expect(renders).toHaveBeenCalledTimes(1);
+    } finally {
+      renders.mockRestore();
+      await db('photos').where({ id }).delete();
+    }
+  });
+
   it('fails with "develop" instead of rendering a RAW develop from the embedded preview when LibRaw is missing', async () => {
     const rawDevelop = require('../../src/services/rawDevelop');
     const unavailable = jest.spyOn(rawDevelop, 'isAvailable').mockResolvedValue(false);

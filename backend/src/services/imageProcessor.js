@@ -1258,7 +1258,10 @@ function flightKey(rendition, photo, width) {
   const source = (isExternal ? (photo.external_relpath || photo.filename) : photo.path) || '';
   // The version too: a request for the edited file must not join a flight
   // still rendering the old bytes and be handed that rendition.
-  return `${rendition}:${photo.id}:${source}:${sourceVersion(photo) ?? ''}:e${editRev(photo)}${width ? `:w${width}` : ''}`;
+  // A HEAD's flight is its own: it never renders the edit, and a GET joining
+  // it would get its answer (photoEditState headOnly).
+  const head = require('./photoEditState').isHeadOnly(photo) ? ':head' : '';
+  return `${rendition}:${photo.id}:${source}:${sourceVersion(photo) ?? ''}:e${editRev(photo)}${width ? `:w${width}` : ''}${head}`;
 }
 
 function singleFlight(key, fn, { force = false } = {}) {

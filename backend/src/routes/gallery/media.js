@@ -880,16 +880,18 @@ router.get('/:slug/thumbnail/:photoId',
         }
         thumbnailPath = photo.thumbnail_path;
       } else {
+        // A HEAD cuts from a render that is there, never renders the edit.
+        const forRendition = await photoEdits.renditionRequestRow(photo, req.method);
         thumbnailPath = thumbTier
-          ? (await ensureThumbnailAtWidth(photo, thumbTier)) || (await ensureThumbnail(photo))
-          : await ensureThumbnail(photo);
+          ? (await ensureThumbnailAtWidth(forRendition, thumbTier)) || (await ensureThumbnail(forRendition))
+          : await ensureThumbnail(forRendition);
         // A stored pointer outside the rendition namespace (a legacy
         // `./thumbnails/...` or backslash shape) is rebuilt rather than served
         // or left to 404 forever; the rebuild writes a canonical key. Checked
         // against a concurrent settings change (issue 2140); the row keeps its
         // pointer so a dropped render does not hand that pointer back.
         if (thumbnailPath && !isPresentationRenditionKey(thumbnailPath, 'thumbnail')) {
-          thumbnailPath = await ensureThumbnail(photo, { force: true, checkSettings: true });
+          thumbnailPath = await ensureThumbnail(forRendition, { force: true, checkSettings: true });
         }
       }
 
@@ -1020,7 +1022,7 @@ router.get('/:slug/hero/:photoId',
 
       // Ensure hero image exists, is valid and was cut at the event's focal
       // point (issue 1737); regenerate if needed.
-      const heroPath = await ensureHeroImage(photo, { anchor: req.event.hero_image_anchor });
+      const heroPath = await ensureHeroImage(await photoEdits.renditionRequestRow(photo, req.method), { anchor: req.event.hero_image_anchor });
 
       if (!isPresentationRenditionKey(heroPath, 'hero')) {
         // If hero generation fails, hand over to the photo route, which
@@ -1178,12 +1180,14 @@ router.get('/:slug/preview/:photoId',
       // original so the lightbox always renders. It throws when the storage
       // backend cannot be reached while checking the stored rendition; the
       // catch below answers that with a 503.
+      // A HEAD cuts from a render that is there, never renders the edit.
+      const forRendition = await photoEdits.renditionRequestRow(photo, req.method);
       let previewPath = tierWidth
-        ? (await ensurePreviewImageAtWidth(photo, tierWidth)) || (await ensurePreviewImage(photo))
-        : await ensurePreviewImage(photo);
+        ? (await ensurePreviewImageAtWidth(forRendition, tierWidth)) || (await ensurePreviewImage(forRendition))
+        : await ensurePreviewImage(forRendition);
       // Same self-heal as the thumbnail route for a legacy pointer shape.
       if (previewPath && !isPresentationRenditionKey(previewPath, 'preview')) {
-        previewPath = await ensurePreviewImage({ ...photo, preview_path: null }, { force: true });
+        previewPath = await ensurePreviewImage({ ...forRendition, preview_path: null }, { force: true });
       }
       if (!isPresentationRenditionKey(previewPath, 'preview')) {
         logger.warn(`No usable preview for photo ${photoId}, redirecting to the photo route where the viewer may have it`);

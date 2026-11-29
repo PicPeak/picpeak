@@ -119,13 +119,17 @@ function checkWritten(photo, where) {
 //                (photoEditRender.ensureEditedSource has the whole matrix).
 //   stage        the pass's staging area { values, drops }: renditions are
 //                built beside the live ones and recorded with the revision.
+//   headOnly     a HEAD request's (a rendition route's): a rendition may be
+//                cut from a render that is there, the edit is never rendered
+//                (a lost render is registered instead). Its rendition flights
+//                are its own (imageProcessor.flightKey).
 const CONTEXT = 'edit_context';
 const VIEWS = ['applied', 'current'];
 
 /** A copy of the row with its context. */
-function withContext(photo, { view, retryFailed = false, stage = null }) {
+function withContext(photo, { view, retryFailed = false, stage = null, headOnly = false }) {
   if (!VIEWS.includes(view)) throw new Error(`A photo edit context needs a view, one of ${VIEWS.join(', ')}`);
-  return { ...photo, [CONTEXT]: { view, retryFailed, stage } };
+  return { ...photo, [CONTEXT]: { view, retryFailed, stage, headOnly } };
 }
 
 /** The row without its context (what a write may take). */
@@ -138,6 +142,7 @@ const contextOf = (photo) => (photo && photo[CONTEXT]) || null;
 const isAppliedView = (photo) => contextOf(photo)?.view === 'applied';
 const retriesFailed = (photo) => contextOf(photo)?.retryFailed === true;
 const stageOf = (photo) => contextOf(photo)?.stage || null;
+const isHeadOnly = (photo) => contextOf(photo)?.headOnly === true;
 
 module.exports = {
   editStateViolations,
@@ -148,5 +153,6 @@ module.exports = {
   contextOf,
   isAppliedView,
   retriesFailed,
+  isHeadOnly,
   stageOf,
 };

@@ -38,7 +38,7 @@ const EDIT_FILE_COLUMNS = ['edit_render_path', 'edit_applied_render_path'];
 const APPLIED_COLUMNS = ['edit_applied_params', 'edit_applied_width', 'edit_applied_height', 'edit_applied_render_path'];
 
 /** The row as its applied revision: what its renditions show while a newer edit is pending. */
-function appliedView(row) {
+function appliedView(row, { headOnly = false } = {}) {
   return editState.withContext({
     ...row,
     edit_params: row.edit_applied_params ?? null,
@@ -46,7 +46,7 @@ function appliedView(row) {
     edit_render_path: row.edit_applied_render_path ?? null,
     edit_width: row.edit_applied_width ?? null,
     edit_height: row.edit_applied_height ?? null,
-  }, { view: 'applied' });
+  }, { view: 'applied', headOnly });
 }
 
 /**
@@ -57,7 +57,7 @@ function appliedView(row) {
  * (photoEditState: an applied view already, or the pass building the saved
  * revision's renditions) stays as it is.
  */
-async function renditionView(photo) {
+async function renditionView(photo, { headOnly = false } = {}) {
   // Marked applied whenever an edit was ever applied, not only while a newer
   // one is pending: a render rebuilt for this view stays of the applied
   // revision even when a save lands meanwhile (ensureEditedSource retries).
@@ -65,7 +65,17 @@ async function renditionView(photo) {
   if (!(Number(photo.edit_rev) > Number(photo.edit_applied_rev)) && !(Number(photo.edit_applied_rev) > 0)) return photo;
   const missing = APPLIED_COLUMNS.filter((column) => !(column in photo));
   const row = missing.length ? await db('photos').where({ id: photo.id }).first(missing) : {};
-  return appliedView({ ...photo, ...(row || {}) });
+  return appliedView({ ...photo, ...(row || {}) }, { headOnly });
+}
+
+/**
+ * The row a rendition route (thumbnail, preview, hero) hands the rendition
+ * code: for a HEAD, its applied view marked so the edit is never rendered
+ * (photoEditRender.ensureEditedSource has the matrix); else the row.
+ */
+async function renditionRequestRow(photo, method) {
+  if (method !== 'HEAD') return photo;
+  return renditionView(await withEditColumns(photo), { headOnly: true });
 }
 
 /**
@@ -153,6 +163,7 @@ module.exports = {
   APPLIED_COLUMNS,
   appliedView,
   renditionView,
+  renditionRequestRow,
   withheldFromGuests,
   withEditColumns,
   SOURCE_COLUMNS,
