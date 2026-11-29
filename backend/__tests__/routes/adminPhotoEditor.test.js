@@ -388,6 +388,42 @@ describe('an edited photo whose render fails', () => {
     }
   });
 
+  it('drops the gallery archive for a new failure only, not for every retry that fails the same way', async () => {
+    const zip = require('../../src/services/downloadZipService');
+    const dir = path.join(process.env.STORAGE_PATH, 'events/active/edit-route');
+    fs.writeFileSync(path.join(dir, 'still-broken.jpg'), Buffer.from('not an image at all'));
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'still-broken.jpg', path: 'edit-route/still-broken.jpg', type: 'individual', media_type: 'image',
+      mime_type: 'image/jpeg', size_bytes: 19, processing_status: 'complete', uploaded_at: new Date().toISOString(),
+      width: 800, height: 600, edit_params: JSON.stringify({ v: 1, exposure: 1 }), edit_rev: 1, edit_applied_rev: 0,
+    }).returning('id'));
+    const dropped = jest.spyOn(zip, 'invalidateIfBuilt');
+    const dropsDuring = async (work) => {
+      dropped.mockClear();
+      await work();
+      return dropped.mock.calls.filter(([eventId]) => eventId === Number(event.id)).length;
+    };
+    try {
+      // The first failure, then the same one again on the next retries.
+      expect(await dropsDuring(applyEdits)).toBe(1);
+      expect(await dropsDuring(applyEdits)).toBe(0);
+      expect(await dropsDuring(applyEdits)).toBe(0);
+      expect(await row(id)).toMatchObject({ edit_failed_rev: 1, edit_error: 'render' });
+      // Another reason recorded before: a new failure.
+      await db('photos').where({ id }).update({ edit_error: 'renditions' });
+      expect(await dropsDuring(applyEdits)).toBe(1);
+      expect((await row(id)).edit_error).toBe('render');
+      // A new revision that fails: a new failure too.
+      await db('photos').where({ id }).update({ edit_rev: 2, edit_params: JSON.stringify({ v: 1, exposure: 0.5 }) });
+      expect(await dropsDuring(applyEdits)).toBe(1);
+      expect(await row(id)).toMatchObject({ edit_failed_rev: 2, edit_error: 'render' });
+      expect(await dropsDuring(applyEdits)).toBe(0);
+    } finally {
+      dropped.mockRestore();
+      await db('photos').where({ id }).delete();
+    }
+  });
+
   it('is listed as failed, apart from pending ones, until a retry asks for it again', async () => {
     const dir = path.join(process.env.STORAGE_PATH, 'events/active/edit-route');
     fs.writeFileSync(path.join(dir, 'broken.jpg'), Buffer.from('not an image at all'));

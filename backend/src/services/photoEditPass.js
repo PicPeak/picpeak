@@ -303,8 +303,13 @@ async function runPass({ active = () => running, sleep = (ms) => waits.sleep(ms)
           counts.failed++;
           // On the row, not in memory: every replica reports it, and a retry
           // on any of them clears it. Tried again on later passes anyway.
+          // Written only when it is new (another revision or reason, or the
+          // first since a success cleared it): a retry that fails the same
+          // way changes nothing, so it drops no archive either.
           const failure = { edit_failed_rev: Number(photo.edit_rev), edit_error: outcome };
           const recorded = await db('photos').where({ id: photo.id, edit_rev: Number(photo.edit_rev) })
+            .where((q) => q.whereNull('edit_failed_rev').orWhereNot('edit_failed_rev', failure.edit_failed_rev)
+              .orWhereNull('edit_error').orWhereNot('edit_error', outcome))
             .update(failure)
             .catch((err) => logger.warn(`Photo edit: could not record the failure of photo ${photo.id}: ${err.message}`));
           if (recorded) editState.checkWritten({ ...photo, ...failure }, 'a recorded failure');
