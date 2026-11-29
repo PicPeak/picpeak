@@ -12,13 +12,15 @@
  *                    and after mode                                ('after')
  *   shortcuts        the commands given other keys than the defaults
  *                    (utils/photoEditorKeys.js)                    ({})
+ *                    (read with shortcut_notes: the commands that lost a
+ *                    default key to a stored one, and to which)
  *   hidden_filters   built-in filters the studio does not offer
  *                    (photoEditFilters.js)                         ([])
  */
 
 const { db } = require('../database/db');
 const { getAppSetting, parseSettingValue, upsertAppSetting } = require('../utils/appSettings');
-const { validateShortcuts } = require('../utils/photoEditorKeys');
+const { validateShortcuts, resolveStoredShortcuts } = require('../utils/photoEditorKeys');
 
 const SETTINGS_KEY = 'photo_editor_settings';
 const COMPARE_MODES = ['after', 'before', 'side-lr', 'split-lr', 'side-tb', 'split-tb'];
@@ -34,8 +36,11 @@ function fromStored(raw) {
   const settings = { ...DEFAULTS };
   for (const name of SWITCHES) if (typeof stored[name] === 'boolean') settings[name] = stored[name];
   if (COMPARE_MODES.includes(stored.compare)) settings.compare = stored.compare;
-  const keys = validateShortcuts(stored.shortcuts ?? null);
-  settings.shortcuts = keys.shortcuts || {};
+  // Command by command: a stored key that clashes with a default an upgrade
+  // added keeps; the new command goes without it, said in shortcut_notes.
+  const keys = resolveStoredShortcuts(stored.shortcuts ?? null);
+  settings.shortcuts = keys.shortcuts;
+  settings.shortcut_notes = keys.notes;
   settings.hidden_filters = Array.isArray(stored.hidden_filters) ? builtinIds().filter((id) => stored.hidden_filters.includes(id)) : [];
   return settings;
 }
@@ -103,7 +108,8 @@ async function writeSettings(changes) {
       const read = trx('app_settings').where({ setting_key: SETTINGS_KEY });
       if (trx.client.config.client === 'pg') read.forUpdate();
       const row = await read.first('setting_value');
-      const now = fromStored(parseSettingValue(row?.setting_value ?? null));
+      // The notes are worked out on each read, not stored.
+      const { shortcut_notes: _notes, ...now } = fromStored(parseSettingValue(row?.setting_value ?? null));
       await trx('app_settings').where({ setting_key: SETTINGS_KEY })
         .update({ setting_value: JSON.stringify({ ...now, ...rest }), setting_type: 'json', updated_at: updatedAt });
     });

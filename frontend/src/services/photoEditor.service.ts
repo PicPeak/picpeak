@@ -37,6 +37,8 @@ export interface EditorSettings {
   compare: CompareMode;
   /** The commands given other keys than the defaults. */
   shortcuts: Partial<Record<string, KeyCombo[]>>;
+  /** Commands that lost a default key to a stored one (a command an upgrade added), and to which. */
+  shortcut_notes?: Partial<Record<string, { taken_by: string }>>;
   /** Built-in filters the studio does not offer. */
   hidden_filters: string[];
 }

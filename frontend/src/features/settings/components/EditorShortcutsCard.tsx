@@ -11,13 +11,15 @@ import { Keyboard, Plus, RotateCcw, X } from 'lucide-react';
 import { Button, Card, Notice } from '../../../components/common';
 import {
   type EditorCommand, type KeyCombo, type Keymap, DEFAULT_KEYMAP, EDITOR_COMMANDS, FIXED_COMMANDS, MAX_COMBOS, comboFromEvent, comboTokens,
-  conflictOf, keymapOf,
+  conflictOf, keymapOf, reservedReason,
 } from '../../photo-editor/keymap';
 import { KeyCaps, useLayoutLabels } from '../../photo-editor/ShortcutsHelp';
 
 interface EditorShortcutsCardProps {
   /** The commands the studio gave other keys. */
   shortcuts: Partial<Record<string, KeyCombo[]>>;
+  /** Commands that lost a default key to a stored one (a command an upgrade added), and to which. */
+  notes?: Partial<Record<string, { taken_by: string }>>;
   canEdit: boolean;
   /**
    * Stores a change of the map, given as what it does to the map: applied to
@@ -34,7 +36,7 @@ export function overridesOf(map: Keymap): Partial<Record<string, KeyCombo[]>> {
   return Object.fromEntries(EDITOR_COMMANDS.filter((command) => !same(map[command], DEFAULT_KEYMAP[command])).map((command) => [command, map[command]]));
 }
 
-export const EditorShortcutsCard: React.FC<EditorShortcutsCardProps> = ({ shortcuts, canEdit, onSave }) => {
+export const EditorShortcutsCard: React.FC<EditorShortcutsCardProps> = ({ shortcuts, notes = {}, canEdit, onSave }) => {
   const { t } = useTranslation();
   const layout = useLayoutLabels();
   const map = keymapOf(shortcuts);
@@ -63,6 +65,14 @@ export const EditorShortcutsCard: React.FC<EditorShortcutsCardProps> = ({ shortc
       if (!combo) return;
       const { command, index } = capturing;
       setCapturing(null);
+      const reserved = reservedReason(command, combo);
+      if (reserved) {
+        const keys = comboTokens(combo).map((token) => (typeof token === 'string' ? token : token.label)).join(' + ');
+        setProblem(t('settings.editor.keys.reserved', {
+          keys, what: t(`settings.editor.keys.reservedFor.${reserved}`, reserved), defaultValue: '{{keys}} belongs to the browser or the system ({{what}}). Choose another key.',
+        }));
+        return;
+      }
       const others = { ...map, [command]: map[command].filter((_, i) => i !== index) };
       const taken = conflictOf(others, command, combo);
       if (taken) {
@@ -111,7 +121,14 @@ export const EditorShortcutsCard: React.FC<EditorShortcutsCardProps> = ({ shortc
             const combos = map[command];
             return (
               <tr key={command}>
-                <td className="py-2 pr-3 text-body">{label(command)}</td>
+                <td className="py-2 pr-3 text-body">
+                  {label(command)}
+                  {notes[command] && (
+                    <span className="block text-xs text-warning-text">
+                      {t('settings.editor.keys.takenNote', { command: label(notes[command]!.taken_by as EditorCommand), defaultValue: 'Its key is “{{command}}”’s now: give it another.' })}
+                    </span>
+                  )}
+                </td>
                 <td className="py-2 pr-3">
                   <div className="flex flex-wrap items-center gap-2">
                     {combos.length === 0 && <span className="text-xs text-muted">{t('settings.editor.keys.none', 'No key')}</span>}

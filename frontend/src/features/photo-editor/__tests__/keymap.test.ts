@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  type Keymap, DEFAULT_KEYMAP, comboFromEvent, comboTokens, conflictOf, keymapOf, resolveEditorKey,
+  type Keymap, DEFAULT_KEYMAP, comboFromEvent, comboTokens, conflictOf, keymapOf, reservedReason, resolveEditorKey,
 } from '../keymap';
 
 describe('resolveEditorKey', () => {
@@ -145,5 +145,26 @@ describe('a key press captured as a binding', () => {
     expect(comboTokens({ key: 's', mod: true, shift: true })).toEqual(['Ctrl/⌘', 'Shift', 'S']);
     expect(comboTokens({ key: 'arrowleft' })).toEqual(['←']);
     expect(comboTokens({ key: '\\', code: 'Backslash' })).toEqual([{ code: 'Backslash', label: '\\' }]);
+  });
+});
+
+describe('keys the browser, the system or text editing keep', () => {
+  it('are refused for every command, undo and redo keeping their own', () => {
+    expect(reservedReason('save', { key: 'c', mod: true, shift: false })).toBe('copy');
+    expect(reservedReason('grid', { key: 'w', mod: true, shift: true })).toBe('closeTab');
+    expect(reservedReason('grid', { key: 'f5', shift: false })).toBe('reload');
+    expect(reservedReason('grid', { key: 'f4', alt: true, shift: false })).toBe('closeWindow');
+    expect(reservedReason('grid', { key: 'z', mod: true, shift: false })).toBe('undo');
+    expect(reservedReason('undo', { key: 'z', mod: true, shift: false })).toBeNull();
+    // The editor's own defaults are none of them.
+    for (const [command, combos] of Object.entries(DEFAULT_KEYMAP)) {
+      for (const combo of combos) expect([command, reservedReason(command as never, combo)]).toEqual([command, null]);
+    }
+  });
+
+  it('never fire inside a text field, whatever a stored map says', () => {
+    const map = keymapOf({ save: [{ key: 'c', mod: true, shift: false }] });
+    expect(resolveEditorKey({ key: 'c', ctrlKey: true, inText: true }, map)).toBeNull();
+    expect(resolveEditorKey({ key: 's', ctrlKey: true, inText: true }, map)).toBeNull();
   });
 });

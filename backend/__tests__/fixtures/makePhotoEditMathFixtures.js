@@ -135,7 +135,7 @@ const out = {
     limits: m.LIMITS,
   },
   // The keyboard: the commands, the fixed one and the default keys (frontend keymap.ts).
-  keymap: { commands: keys.COMMANDS, fixed: keys.FIXED, maxCombos: keys.MAX_COMBOS, defaults: keys.DEFAULT_KEYMAP },
+  keymap: { commands: keys.COMMANDS, fixed: keys.FIXED, maxCombos: keys.MAX_COMBOS, defaults: keys.DEFAULT_KEYMAP, reserved: keys.RESERVED },
   lut: lutCase,
   pixelsIn: pixels,
   // The numbers of the pixel math, which the browser's copy and its shader take over.

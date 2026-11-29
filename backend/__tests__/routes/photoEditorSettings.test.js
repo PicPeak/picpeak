@@ -59,7 +59,7 @@ describe('the editor settings', () => {
   it('start at their defaults, for every admin who edits photos', async () => {
     const res = await auth(request(app).get(BASE), editorToken).expect(200);
     expect(res.body).toEqual({
-      auto_develop_raw: false, offer_duplicate: true, raw_notice: true, filmstrip: true, compare: 'after', shortcuts: {}, hidden_filters: [],
+      auto_develop_raw: false, offer_duplicate: true, raw_notice: true, filmstrip: true, compare: 'after', shortcuts: {}, shortcut_notes: {}, hidden_filters: [],
     });
   });
 
@@ -119,7 +119,11 @@ describe('the editor settings', () => {
       setting_key: 'photo_editor_settings', setting_type: 'json', updated_at: new Date().toISOString(),
       setting_value: JSON.stringify({ offer_duplicate: 'maybe', compare: 'nowhere', shortcuts: { grid: [{ key: 'b' }] }, filmstrip: false }),
     });
-    expect((await auth(request(app).get(BASE))).body).toMatchObject({ offer_duplicate: true, compare: 'after', shortcuts: {}, filmstrip: false });
+    // The stored key stays (B for the grid); Before only, whose default it was, goes without it, with a note.
+    expect((await auth(request(app).get(BASE))).body).toMatchObject({
+      offer_duplicate: true, compare: 'after', filmstrip: false,
+      shortcuts: { grid: [{ key: 'b' }], beforeAfter: [{ key: '\\', code: 'Backslash' }] }, shortcut_notes: { beforeAfter: { taken_by: 'grid' } },
+    });
   });
 
   it('are read and changed with the settings rights, without photos.edit', async () => {
@@ -130,6 +134,40 @@ describe('the editor settings', () => {
     await auth(request(app).put('/api/admin/photo-edit-presets/settings').send({ offer_duplicate: true }), settingsToken).expect(200);
     // The presets themselves stay with photo editing.
     expect((await auth(request(app).get('/api/admin/photo-edit-presets'), settingsToken)).status).toBe(403);
+  });
+
+  it('refuses keys the browser, the system or text editing keep, and says why', async () => {
+    for (const [combo, reason] of [
+      [{ key: 'c', mod: true, shift: false }, 'copy'], [{ key: 'v', mod: true }, 'paste'], [{ key: 'x', mod: true, shift: false }, 'cut'],
+      [{ key: 'a', mod: true, shift: false }, 'selectAll'], [{ key: 'w', mod: true }, 'closeTab'], [{ key: 't', mod: true, shift: false }, 'newTab'],
+      [{ key: 'n', mod: true, shift: false }, 'newWindow'], [{ key: 'q', mod: true, shift: false }, 'quit'], [{ key: 'l', mod: true, shift: false }, 'address'],
+      [{ key: 'r', mod: true, shift: false }, 'reload'], [{ key: 'f5', shift: false }, 'reload'], [{ key: 'f4', alt: true, shift: false }, 'closeWindow'],
+      [{ key: 'z', mod: true, shift: false }, 'undo'],
+    ]) {
+      const res = await auth(request(app).put(BASE).send({ shortcuts: { grid: [combo] } }));
+      expect([JSON.stringify(combo), res.status, res.body.reserved]).toEqual([JSON.stringify(combo), 400, { command: 'grid', reason }]);
+    }
+    // Undo and redo keep their own keys.
+    await auth(request(app).put(BASE).send({ shortcuts: { undo: [{ key: 'z', mod: true, shift: false }] } })).expect(200);
+    await auth(request(app).put(BASE).send({ shortcuts: null })).expect(200);
+  });
+
+  it('keeps every stored key that does not clash; a command whose default is taken goes without it, with a note', async () => {
+    await db('app_settings').where({ setting_key: 'photo_editor_settings' }).del();
+    // Stored before "grid" existed: B for fullscreen, and G for markings, grid's default now.
+    await db('app_settings').insert({
+      setting_key: 'photo_editor_settings', setting_type: 'json', updated_at: new Date().toISOString(),
+      setting_value: JSON.stringify({ shortcuts: {
+        fullscreen: [{ key: 'k' }], markings: [{ key: 'g' }], copy: [{ key: 'c', mod: true, shift: false }, { key: 'c', mod: true, shift: true }],
+      } }),
+    });
+    const res = await auth(request(app).get(BASE)).expect(200);
+    // A key the system keeps is dropped, the others of the command stay: copy is back at its default.
+    expect(res.body.shortcuts).toEqual({ fullscreen: [{ key: 'k' }], markings: [{ key: 'g' }], grid: [] });
+    expect(res.body.shortcut_notes).toEqual({ grid: { taken_by: 'markings' } });
+    // Saved back as the settings show them, the map passes the check.
+    await auth(request(app).put(BASE).send({ shortcuts: res.body.shortcuts })).expect(200);
+    await auth(request(app).put(BASE).send({ shortcuts: null })).expect(200);
   });
 
   it('keeps every change of overlapping saves of different settings', async () => {

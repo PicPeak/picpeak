@@ -74,6 +74,59 @@ export const DEFAULT_KEYMAP: Keymap = {
   shortcuts: [{ key: '?' }],
 };
 
+/** A key no command may take, and why (the server's copy is utils/photoEditorKeys.js RESERVED). */
+export interface ReservedKey { key: string; mod?: boolean; shift?: boolean; alt?: boolean; reason: string; except?: EditorCommand[] }
+
+/**
+ * Keys text editing, the browser or the operating system keep: a flag left
+ * out means either way. Undo and redo keep theirs. The defaults are none.
+ */
+export const RESERVED: ReservedKey[] = [
+  { key: 'a', mod: true, shift: false, reason: 'selectAll' },
+  { key: 'c', mod: true, shift: false, reason: 'copy' },
+  { key: 'v', mod: true, shift: false, reason: 'paste' },
+  { key: 'x', mod: true, shift: false, reason: 'cut' },
+  { key: 'z', mod: true, shift: false, reason: 'undo', except: ['undo'] },
+  { key: 'z', mod: true, shift: true, reason: 'redo', except: ['redo'] },
+  { key: 'y', mod: true, shift: false, reason: 'redo', except: ['redo'] },
+  { key: 'w', mod: true, reason: 'closeTab' },
+  { key: 't', mod: true, reason: 'newTab' },
+  { key: 'n', mod: true, reason: 'newWindow' },
+  { key: 'q', mod: true, reason: 'quit' },
+  { key: 'l', mod: true, reason: 'address' },
+  { key: 'r', mod: true, reason: 'reload' },
+  { key: 'p', mod: true, reason: 'print' },
+  { key: 'f', mod: true, reason: 'find' },
+  { key: 'g', mod: true, reason: 'find' },
+  { key: 'h', mod: true, reason: 'hide' },
+  { key: 'm', mod: true, reason: 'minimise' },
+  { key: 'd', mod: true, reason: 'bookmark' },
+  { key: 'o', mod: true, reason: 'open' },
+  { key: 'j', mod: true, reason: 'downloads' },
+  { key: 'u', mod: true, reason: 'source' },
+  { key: 'i', mod: true, shift: true, reason: 'devtools' },
+  { key: 'tab', mod: true, reason: 'switchTab' },
+  { key: 'pageup', mod: true, reason: 'switchTab' },
+  { key: 'pagedown', mod: true, reason: 'switchTab' },
+  { key: 'f5', reason: 'reload' },
+  { key: 'f11', reason: 'fullscreen' },
+  { key: 'f12', reason: 'devtools' },
+  { key: 'f4', alt: true, reason: 'closeWindow' },
+  { key: 'arrowleft', alt: true, reason: 'back' },
+  { key: 'arrowright', alt: true, reason: 'forward' },
+  { key: 'home', alt: true, reason: 'home' },
+];
+
+/** Why `command` may not take `combo` (RESERVED), or null. */
+export function reservedReason(command: EditorCommand, combo: KeyCombo): string | null {
+  const hit = RESERVED.find((entry) => entry.key === combo.key
+    && (entry.mod === undefined || entry.mod === Boolean(combo.mod))
+    && (entry.alt === undefined || entry.alt === Boolean(combo.alt))
+    && (entry.shift === undefined || combo.shift === undefined || entry.shift === combo.shift)
+    && !(entry.except || []).includes(command));
+  return hit ? hit.reason : null;
+}
+
 /** The studio's changes over the defaults: the commands it gave other keys. */
 export function keymapOf(overrides: Partial<Record<string, KeyCombo[]>> | null | undefined): Keymap {
   const map = { ...DEFAULT_KEYMAP };
@@ -129,7 +182,9 @@ export function resolveEditorKey(input: KeyInput, keymap: Keymap = DEFAULT_KEYMA
     for (const command of EDITOR_COMMANDS) {
       const hit = keymap[command].find((combo) => matches(combo, input, by));
       if (!hit) continue;
-      if (input.inText && !(FROM_TEXT.includes(command) && hit.mod)) return null;
+      // A text field keeps its keys but the save shortcuts, and those never
+      // take one of its own editing keys, whatever a stored map says.
+      if (input.inText && !(FROM_TEXT.includes(command) && hit.mod && !reservedReason(command, hit))) return null;
       return command;
     }
   }

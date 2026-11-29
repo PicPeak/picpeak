@@ -58,8 +58,8 @@ router.get('/settings', requirePermission(['photos.edit', 'settings.view']), asy
 router.put('/settings', requirePermission('settings.edit'), async (req, res) => {
   try {
     const settings = require('../services/photoEditorSettings');
-    const { changes, error, conflict } = settings.validateChange(req.body);
-    if (error) return res.status(400).json({ error, ...(conflict ? { conflict } : {}) });
+    const { changes, error, conflict, reserved } = settings.validateChange(req.body);
+    if (error) return res.status(400).json({ error, ...(conflict ? { conflict } : {}), ...(reserved ? { reserved } : {}) });
     const saved = await settings.writeSettings(changes);
     await logActivity('photo_editor_settings_updated', { changed: Object.keys(changes) }, null, actor(req));
     res.json(saved);

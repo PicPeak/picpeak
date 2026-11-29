@@ -55,7 +55,7 @@ describe('shared fixtures', () => {
       defaults: math.DEFAULT_PARAMS, sliders: math.SLIDERS, straightenMax: math.STRAIGHTEN_MAX, minCrop: math.MIN_CROP,
       toneKeys: math.TONE_KEYS, geometryKeys: math.GEOMETRY_KEYS, parts: math.PARTS, limits: math.LIMITS,
     });
-    expect(fixtures.keymap).toEqual({ commands: keys.COMMANDS, fixed: keys.FIXED, maxCombos: keys.MAX_COMBOS, defaults: keys.DEFAULT_KEYMAP });
+    expect(fixtures.keymap).toEqual({ commands: keys.COMMANDS, fixed: keys.FIXED, maxCombos: keys.MAX_COMBOS, defaults: keys.DEFAULT_KEYMAP, reserved: keys.RESERVED });
     // The defaults themselves pass the server's check: no key gives two commands.
     const { escape, ...movable } = keys.DEFAULT_KEYMAP;
     expect(escape).toEqual([{ key: 'escape' }]);

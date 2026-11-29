@@ -8,7 +8,7 @@ import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import * as math from '../editMath';
 import { applyEdit, normalizeCrop } from '../editorState';
-import { DEFAULT_KEYMAP, EDITOR_COMMANDS, FIXED_COMMANDS, MAX_COMBOS } from '../keymap';
+import { DEFAULT_KEYMAP, EDITOR_COMMANDS, FIXED_COMMANDS, MAX_COMBOS, RESERVED } from '../keymap';
 import { BASE_SIZES, BATCH_SIZE, LUT_LIMITS, PRESET_NAME_MAX } from '../limits';
 
 const fixtures = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/__tests__/fixtures/photoEditMath.fixtures.json'), 'utf8'));
@@ -44,6 +44,7 @@ describe('the parameter schema', () => {
     expect(FIXED_COMMANDS).toEqual(fixtures.keymap.fixed);
     expect(MAX_COMBOS).toBe(fixtures.keymap.maxCombos);
     expect(DEFAULT_KEYMAP).toEqual(fixtures.keymap.defaults);
+    expect(RESERVED).toEqual(fixtures.keymap.reserved);
   });
 
   it('has the server\'s numbers of the pixel math', () => {

@@ -44,7 +44,7 @@ vi.mock('react-i18next', async () => ({
 import { EditorTab } from '../tabs/EditorTab';
 import { blobText } from '../../../utils/blobText';
 
-const SETTINGS = { auto_develop_raw: false, offer_duplicate: true, raw_notice: true, filmstrip: true, compare: 'after', shortcuts: {}, hidden_filters: [] };
+const SETTINGS = { auto_develop_raw: false, offer_duplicate: true, raw_notice: true, filmstrip: true, compare: 'after', shortcuts: {}, shortcut_notes: {}, hidden_filters: [] };
 const FILTERS = [
   { id: 'warm-film', name: 'Warm film', builtin: true, hidden: false, lut: 'a'.repeat(64), size: 17, default_amount: 100, source: 'builtin' },
   { id: 'u2', name: 'Studio', builtin: false, hidden: false, lut: 'b'.repeat(64), size: 33, default_amount: 70, source: 'cube' },
@@ -101,6 +101,20 @@ describe('Settings, Editor', () => {
     await waitFor(() => expect(service.saveSettings).toHaveBeenCalledWith({ shortcuts: { grid: [{ key: 'l', shift: true }] } }));
     await userEvent.click(await screen.findByRole('button', { name: 'Back to the default keys of “photoEditor.shortcuts.grid”' }));
     await waitFor(() => expect(service.saveSettings).toHaveBeenLastCalledWith({ shortcuts: {} }));
+  });
+
+  it('refuses a key the browser, the system or text editing keep, and says why', async () => {
+    render(<EditorTab />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change a key of “photoEditor.shortcuts.grid”' }));
+    fireEvent.keyDown(window, { key: 'c', ctrlKey: true });
+    expect(await screen.findByText('Ctrl/⌘ + C belongs to the browser or the system (copy). Choose another key.')).toBeInTheDocument();
+    expect(service.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('says which command took a default key an upgrade gave a new command', async () => {
+    service.settings.mockResolvedValue({ ...SETTINGS, shortcuts: { markings: [{ key: 'g' }], grid: [] }, shortcut_notes: { grid: { taken_by: 'markings' } } });
+    render(<EditorTab />);
+    expect(await screen.findByText('Its key is “photoEditor.shortcuts.markings”’s now: give it another.')).toBeInTheDocument();
   });
 
   it('adds and removes a key, and Escape cancels a capture; Escape itself is fixed', async () => {

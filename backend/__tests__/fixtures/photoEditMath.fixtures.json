@@ -387,7 +387,188 @@
      "key": "?"
     }
    ]
-  }
+  },
+  "reserved": [
+   {
+    "key": "a",
+    "mod": true,
+    "shift": false,
+    "reason": "selectAll"
+   },
+   {
+    "key": "c",
+    "mod": true,
+    "shift": false,
+    "reason": "copy"
+   },
+   {
+    "key": "v",
+    "mod": true,
+    "shift": false,
+    "reason": "paste"
+   },
+   {
+    "key": "x",
+    "mod": true,
+    "shift": false,
+    "reason": "cut"
+   },
+   {
+    "key": "z",
+    "mod": true,
+    "shift": false,
+    "reason": "undo",
+    "except": [
+     "undo"
+    ]
+   },
+   {
+    "key": "z",
+    "mod": true,
+    "shift": true,
+    "reason": "redo",
+    "except": [
+     "redo"
+    ]
+   },
+   {
+    "key": "y",
+    "mod": true,
+    "shift": false,
+    "reason": "redo",
+    "except": [
+     "redo"
+    ]
+   },
+   {
+    "key": "w",
+    "mod": true,
+    "reason": "closeTab"
+   },
+   {
+    "key": "t",
+    "mod": true,
+    "reason": "newTab"
+   },
+   {
+    "key": "n",
+    "mod": true,
+    "reason": "newWindow"
+   },
+   {
+    "key": "q",
+    "mod": true,
+    "reason": "quit"
+   },
+   {
+    "key": "l",
+    "mod": true,
+    "reason": "address"
+   },
+   {
+    "key": "r",
+    "mod": true,
+    "reason": "reload"
+   },
+   {
+    "key": "p",
+    "mod": true,
+    "reason": "print"
+   },
+   {
+    "key": "f",
+    "mod": true,
+    "reason": "find"
+   },
+   {
+    "key": "g",
+    "mod": true,
+    "reason": "find"
+   },
+   {
+    "key": "h",
+    "mod": true,
+    "reason": "hide"
+   },
+   {
+    "key": "m",
+    "mod": true,
+    "reason": "minimise"
+   },
+   {
+    "key": "d",
+    "mod": true,
+    "reason": "bookmark"
+   },
+   {
+    "key": "o",
+    "mod": true,
+    "reason": "open"
+   },
+   {
+    "key": "j",
+    "mod": true,
+    "reason": "downloads"
+   },
+   {
+    "key": "u",
+    "mod": true,
+    "reason": "source"
+   },
+   {
+    "key": "i",
+    "mod": true,
+    "shift": true,
+    "reason": "devtools"
+   },
+   {
+    "key": "tab",
+    "mod": true,
+    "reason": "switchTab"
+   },
+   {
+    "key": "pageup",
+    "mod": true,
+    "reason": "switchTab"
+   },
+   {
+    "key": "pagedown",
+    "mod": true,
+    "reason": "switchTab"
+   },
+   {
+    "key": "f5",
+    "reason": "reload"
+   },
+   {
+    "key": "f11",
+    "reason": "fullscreen"
+   },
+   {
+    "key": "f12",
+    "reason": "devtools"
+   },
+   {
+    "key": "f4",
+    "alt": true,
+    "reason": "closeWindow"
+   },
+   {
+    "key": "arrowleft",
+    "alt": true,
+    "reason": "back"
+   },
+   {
+    "key": "arrowright",
+    "alt": true,
+    "reason": "forward"
+   },
+   {
+    "key": "home",
+    "alt": true,
+    "reason": "home"
+   }
+  ]
  },
  "lut": {
   "size": 5,

@@ -102,7 +102,7 @@ export const EditorTab: React.FC = () => {
         </Card>
       )}
       <RawDevelopCard canEdit={canEdit} />
-      {settings && <EditorShortcutsCard shortcuts={settings.shortcuts} canEdit={canEdit} onSave={(change) => save((now) => ({ shortcuts: overridesOf(change(keymapOf(now.shortcuts))) }))} />}
+      {settings && <EditorShortcutsCard shortcuts={settings.shortcuts} notes={settings.shortcut_notes} canEdit={canEdit} onSave={(change) => save((now) => ({ shortcuts: overridesOf(change(keymapOf(now.shortcuts))) }))} />}
       {canEditPhotos ? (
         <>
           <EditorPresetsCard />
