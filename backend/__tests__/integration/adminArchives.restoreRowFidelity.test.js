@@ -592,6 +592,47 @@ describe('archive restore rebuilds the photo row faithfully', () => {
     }
   });
 
+  it('keeps a "Save as duplicate" copy linked to its photo when the rows are rebuilt (issue 2619)', async () => {
+    jest.doMock('../../src/services/emailProcessor', () => ({
+      queueEmail: async () => {},
+      getSupportEmail: async () => 'support@example.com',
+    }));
+    const { archiveEvent } = require('../../src/services/archiveService');
+    const slug = 'duplicate-round-trip';
+    const [row] = await db('events').insert({
+      slug, event_type: 'wedding', event_name: slug, event_date: '2026-06-27', host_email: 'h@example.com',
+      admin_email: null, password_hash: 'x', share_link: `${slug}-share`, expires_at: new Date().toISOString(),
+    }).returning('id');
+    const eventId = typeof row === 'object' ? row.id : row;
+    const dir = path.join(storagePath, 'events/active', slug, 'individual');
+    await fs.promises.mkdir(dir, { recursive: true });
+    const insert = async (name, over = {}) => {
+      await fs.promises.writeFile(path.join(dir, name), BYTES);
+      const [inserted] = await db('photos').insert({
+        event_id: eventId, filename: name, original_filename: name, path: `events/active/${slug}/individual/${name}`,
+        type: 'individual', size_bytes: BYTES.length, ...over,
+      }).returning('id');
+      return typeof inserted === 'object' ? inserted.id : inserted;
+    };
+    const original = await insert('original.jpg');
+    const edit = JSON.stringify({ v: 1, exposure: 0.5 });
+    await insert('original_edit_x1.jpg', { duplicate_of_photo_id: original, edit_params: edit, edit_rev: 1 });
+    // Of a photo not in this gallery: nothing to link to after a restore.
+    await insert('stray_edit_x2.jpg', { duplicate_of_photo_id: 987654, edit_params: edit, edit_rev: 1 });
+
+    await archiveEvent(await db('events').where('id', eventId).first());
+    // The rows are rebuilt from the archive (as on another instance): their ids are new.
+    await db('photos').where('event_id', eventId).del();
+    await db('photos').insert({ event_id: eventId, filename: 'spacer.jpg', path: 'x/spacer.jpg', type: 'individual', size_bytes: 1 });
+    await db('photos').where({ event_id: eventId, filename: 'spacer.jpg' }).del();
+    await restore(eventId);
+
+    const ids = await columnByFilename(eventId, 'id');
+    const links = await columnByFilename(eventId, 'duplicate_of_photo_id');
+    expect(ids['original.jpg']).not.toBe(original);
+    expect(links).toEqual({ 'original.jpg': null, 'original_edit_x1.jpg': ids['original.jpg'], 'stray_edit_x2.jpg': null });
+  });
+
   it('drops the browser-playable copy on archive and queues it again on restore (issue 1430)', async () => {
     jest.doMock('../../src/services/emailProcessor', () => ({
       queueEmail: async () => {},

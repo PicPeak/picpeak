@@ -415,6 +415,12 @@ async function buildArchive(event, lease) {
           // A photo edit: only its parameters; the edited file
           // is rendered again from the restored original.
           'photos.edit_params',
+          // A "Save as duplicate" copy names the photo it was made from by
+          // id; ids do not survive a rebuild of the rows, so the archive's
+          // ids go with it and the restore maps them to the new ones. Not
+          // written back as such.
+          'photos.id',
+          'photos.duplicate_of_photo_id',
         );
       // The folder a photo lives in, as a path ("Saturday/Activity B"):
       // folder ids do not survive a restore into a fresh database, names do.

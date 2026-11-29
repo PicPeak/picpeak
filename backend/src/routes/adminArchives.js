@@ -497,6 +497,10 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
 
       // Get list of extracted files to update database
       const extractedPhotos = [];
+      // A "Save as duplicate" copy's link (issue 2619), by the archive's ids:
+      // the row each archived id became, and the copies to point at theirs.
+      const idByArchivedId = new Map();
+      const duplicateLinks = [];
 
       // Source paths already held by a row of the event: the column is unique
       // per event, and a re-scan may have brought the external original back
@@ -708,7 +712,10 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           .where('event_id', archive.id)
           .where('filename', filename)
           .first();
-        if (existingPhoto) continue;
+        if (existingPhoto) {
+          if (manifestEntry?.id != null) idByArchivedId.set(Number(manifestEntry.id), existingPhoto.id);
+          continue;
+        }
 
         // Resolved HERE, not above: resolveCategoryId find-or-CREATES,
         // and archiveEvent retains photo rows. Resolving before this
@@ -820,11 +827,26 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           // renders it. Always written, as above.
           ...restoredEditFields(manifestEntry, isVideoEntry),
         });
+        duplicateLinks.push({ path: storageKey, archivedId: manifestEntry?.id ?? null, of: manifestEntry?.duplicate_of_photo_id ?? null });
       }
 
       // Insert new photos if any
       if (extractedPhotos.length > 0) {
         await db('photos').insert(extractedPhotos);
+        // Each copy back on the photo it was made from, by its new id; a
+        // copy whose photo did not come back stands alone.
+        if (duplicateLinks.some((link) => link.of != null)) {
+          const idByPath = new Map((await db('photos').where('event_id', archive.id).select('id', 'path'))
+            .map((photo) => [photo.path, photo.id]));
+          for (const link of duplicateLinks) {
+            if (link.archivedId != null && idByPath.has(link.path)) idByArchivedId.set(Number(link.archivedId), idByPath.get(link.path));
+          }
+          for (const link of duplicateLinks) {
+            const target = link.of != null ? idByArchivedId.get(Number(link.of)) : undefined;
+            const id = idByPath.get(link.path);
+            if (target && id && target !== id) await db('photos').where({ id }).update({ duplicate_of_photo_id: target });
+          }
+        }
         // Restored edits are rendered by the background pass,
         // woken once the gallery is active again (it skips archived ones).
         restoredEdits = extractedPhotos.some((p) => p.edit_params);
