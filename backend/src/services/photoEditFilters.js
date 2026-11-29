@@ -203,7 +203,7 @@ function resample(values, size, min, max) {
 /** A LUT as .cube text, on 0..1. */
 function cubeText(name, lut) {
   const lines = [
-    `TITLE "${String(name).replace(/"/g, "'")}"`,
+    `TITLE "${String(name).replace(/"/g, '\'')}"`,
     '# Exported from PicPeak',
     `LUT_3D_SIZE ${lut.size}`,
     'DOMAIN_MIN 0.0 0.0 0.0',

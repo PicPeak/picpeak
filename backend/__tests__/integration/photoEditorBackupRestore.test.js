@@ -17,9 +17,8 @@
  *  - an install restored without edits/ (and without thumbnails) serves
  *    guests the edit, rendered again from the database (a filter's LUT
  *    included), never the original: HEAD says 503 until it is there;
- *  - (Linux, where the coordinated restore runs) a portable export imported
- *    into a wiped install has the edits, the duplicate, the presets, the
- *    filters and the settings again, and they render.
+ *  - the portable export and import of all of it: picpeakPhotoEditorRoundtrip.test.js
+ *    (Linux, where the coordinated restore runs).
  */
 
 const path = require('path');
@@ -41,7 +40,6 @@ const { invalidateFeatureFlagCache } = require('../../src/middleware/requireFeat
 
 jest.setTimeout(180000);
 
-const linuxIt = process.platform === 'linux' ? it : it.skip;
 const EDITOR_TABLES = ['photos', 'photo_edit_presets', 'photo_edit_luts', 'photo_edit_filters', 'photo_feedback', 'app_settings'];
 
 let db; let cleanup; let adminId; let app; let filterApp; let presetApp; let galleryApp; let event; let photoId; let copyId; let filter;
@@ -174,36 +172,5 @@ describe('an install restored without the renders', () => {
     expect(info.width).toBe(800);
     // Saturation -100 on grey stays grey.
     expect(Math.abs(data[0] - data[2])).toBeLessThanOrEqual(2);
-  });
-});
-
-describe('a portable export imported into a wiped install', () => {
-  linuxIt('has the edits, the duplicate, the presets, the filters and the settings again, and they render', async () => {
-    const { createPicpeak } = require('../../src/services/picpeakExportService');
-    const { importFromPicpeak } = require('../../src/services/picpeakImportService');
-    const snapshot = async () => ({
-      photos: await db('photos').orderBy('id').select('id', 'edit_params', 'edit_rev', 'edit_applied_rev', 'duplicate_of_photo_id', 'edit_reveal', 'filename'),
-      presets: await db('photo_edit_presets').orderBy('id').select('name', 'params'),
-      filters: await db('photo_edit_filters').orderBy('id').select('name', 'lut_hash', 'default_amount'),
-      luts: await db('photo_edit_luts').orderBy('hash').select('hash', 'size', 'data'),
-      settings: await db('app_settings').where({ setting_key: 'photo_editor_settings' }).first('setting_value'),
-      geometry: await db('photo_feedback').where({ photo_id: photoId }).select('annotation_geometry'),
-    });
-    const before = await snapshot();
-    const { filePath } = await createPicpeak({ includePhotos: true });
-    try {
-      for (const table of ['photo_edit_luts', 'photo_edit_filters', 'photo_edit_presets', 'photo_feedback']) await db(table).del();
-      await db('photos').update({ edit_params: null, edit_rev: 0, edit_applied_rev: 0 });
-      await db('app_settings').where({ setting_key: 'photo_editor_settings' }).del();
-      fs.rmSync(storagePath('edits'), { recursive: true, force: true });
-      const result = await importFromPicpeak({ picpeakPath: filePath, currentAdminId: adminId });
-      expect(result.restored).toBe(true);
-      expect(await snapshot()).toEqual(before);
-      await require('../../src/services/photoEdits').runPass({ active: () => true, sleep: async () => {} });
-      const res = await guest('get', `/photo/${photoId}?e=1`).expect(200);
-      expect((await sharp(res.body).metadata()).width).toBe(400);
-    } finally {
-      fs.rmSync(path.dirname(filePath), { recursive: true, force: true });
-    }
   });
 });
