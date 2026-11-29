@@ -1081,6 +1081,40 @@ describe('an applied edit that cannot be made again', () => {
     }
   });
 
+  it('wakes the pass once for a lost render: never again while it cannot be made, and never from the pass itself', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/lost-wake.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'lost-wake.jpg', path: 'edit-route/lost-wake.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    const pass = require('../../src/services/photoEditPass');
+    let wake = null;
+    try {
+      await require('../../src/services/photoEdits').saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_render_path));
+      fs.writeFileSync(file, Buffer.from('not an image at all'));
+      wake = jest.spyOn(pass, 'requestPass');
+      // Noticed: the pass is asked to make it again, once.
+      expect((await guest('head', `/download/${id}`)).status).toBe(503);
+      expect(wake).toHaveBeenCalledTimes(1);
+      // Noticed again, and a GET that cannot make it: registered already.
+      expect((await guest('head', `/download/${id}`)).status).toBe(503);
+      expect((await guest('get', `/download/${id}`)).status).toBeGreaterThanOrEqual(500);
+      expect(wake).toHaveBeenCalledTimes(1);
+      // The pass's own attempts that fail ask for no further pass.
+      await applyEdits();
+      await applyEdits();
+      expect(wake).toHaveBeenCalledTimes(1);
+      expect(await listed(id)).toMatchObject({ edit_failed: true, edit_error: 'render' });
+    } finally {
+      wake?.mockRestore();
+      await db('photos').where({ id }).delete();
+    }
+  });
+
   it('fails with "develop" instead of rendering a RAW develop from the embedded preview when LibRaw is missing', async () => {
     const rawDevelop = require('../../src/services/rawDevelop');
     const unavailable = jest.spyOn(rawDevelop, 'isAvailable').mockResolvedValue(false);

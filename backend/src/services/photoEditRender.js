@@ -301,8 +301,9 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
       // registered as lost, as a HEAD does, so the pass takes it on (and
       // records a failure it can be retried from) instead of every later
       // request rendering it again. Not for storage being down: then nothing
-      // was lost.
-      if (!require('./storage/storageErrors').isStorageUnavailableError(err) && err.code !== 'PHOTO_GONE') {
+      // was lost; and not from the pass's own attempt, which records its
+      // failure itself.
+      if (!mayRetry && !require('./storage/storageErrors').isStorageUnavailableError(err) && err.code !== 'PHOTO_GONE') {
         await markRenderLost(photo, key);
       }
       throw err;
@@ -324,18 +325,19 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
 /**
  * The render of an applied revision is missing: its columns
  * stop naming it, so pendingRows includes the photo, and the pass is woken.
- * Only for the applied revision (a pending one is in the pass already) and
- * only where the row still names that key (or none).
+ * Only for the applied revision (a pending one is in the pass already), and
+ * only for a loss noticed now: the row still names that key. A loss already
+ * registered (no key) is the pass's; waking it again from every request
+ * that finds it, or from its own failing retry, kept it from ever resting.
  */
 async function markRenderLost(photo, key) {
+  if (!key) return;
   const rev = Number(photo.edit_rev);
-  const named = (column) => (q) => (key ? q.where(column, key) : q.whereNull(column));
-  const cleared = await db('photos').where({ id: photo.id, edit_applied_rev: rev })
-    .where(named('edit_applied_render_path'))
+  const cleared = await db('photos').where({ id: photo.id, edit_applied_rev: rev, edit_applied_render_path: key })
     .update({ edit_applied_render_path: null })
     .catch(() => 0);
   if (!cleared) return;
-  await db('photos').where({ id: photo.id, edit_rev: rev }).where(named('edit_render_path'))
+  await db('photos').where({ id: photo.id, edit_rev: rev, edit_render_path: key })
     .update({ edit_render_path: null }).catch(() => {});
   require('./photoEditPass').requestPass();
 }
