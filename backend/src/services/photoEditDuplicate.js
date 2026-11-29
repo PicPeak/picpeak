@@ -181,6 +181,10 @@ async function duplicatePhoto(photo, params, { adminId }) {
       exif_json: photo.exif_json ?? null,
       credit_name: photo.credit_name ?? null,
       credit_source: photo.credit_source ?? null,
+      credit_visible_to_guests: photo.credit_visible_to_guests ?? false,
+      // Its own price in a priced gallery, a free photo (0) included; null
+      // leaves the gallery's price to apply, as for the original.
+      photo_price: photo.photo_price ?? null,
       selection_hidden: photo.selection_hidden ?? false,
       ...focal,
       uploaded_by: 'admin',

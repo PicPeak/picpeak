@@ -337,6 +337,21 @@ describe('save as duplicate', () => {
     expect(fs.readFileSync(storageFile(`events/active/dup/${res.body.filename}`)).equals(bytes)).toBe(true);
   });
 
+  it('keeps the original\'s own price, a free photo included, and whether guests see its credit', async () => {
+    for (const price of [25, 0]) {
+      await db('photos').where({ id: secondId }).update({ photo_price: price, credit_name: 'Anna', credit_visible_to_guests: true });
+      const res = await duplicate(secondId, { exposure: 0.4 }).expect(201);
+      const copy = await db('photos').where({ id: res.body.id }).first();
+      expect(Number(copy.photo_price)).toBe(price);
+      expect(copy.photo_price).not.toBeNull();
+      expect([true, 1]).toContain(copy.credit_visible_to_guests);
+    }
+    // Without a price of its own, the copy has none either: the gallery's applies to both.
+    await db('photos').where({ id: secondId }).update({ photo_price: null });
+    const res = await duplicate(secondId, { exposure: 0.4 }).expect(201);
+    expect((await db('photos').where({ id: res.body.id }).first()).photo_price).toBeNull();
+  });
+
   it('leaves nothing behind when the copy of the file fails', async () => {
     const storage = require('../../src/services/storage').getStorage();
     const before = fs.readdirSync(storageFile('events/active/dup')).sort();
