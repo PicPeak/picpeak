@@ -14,7 +14,7 @@ const { service, flag, perms, confirm, saveBlob } = vi.hoisted(() => ({
   service: {
     settings: vi.fn(), saveSettings: vi.fn(), listPresets: vi.fn(), createPreset: vi.fn(), renamePreset: vi.fn(), deletePreset: vi.fn(),
     listFilters: vi.fn(), importCube: vi.fn(), exportCube: vi.fn(), filterUsage: vi.fn(), updateFilter: vi.fn(), replaceFilterLut: vi.fn(),
-    deleteFilter: vi.fn(),
+    deleteFilter: vi.fn(), lut: vi.fn(),
   },
   flag: { on: true },
   perms: { settings: true, photos: true },
@@ -140,6 +140,33 @@ describe('Settings, Editor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete Studio' }));
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('4 photos and 1 presets use it') })));
     expect(service.deleteFilter).toHaveBeenCalledWith('u2');
+  });
+
+  it('carries a studio filter a preset uses along with it, and brings it in on another install', async () => {
+    const studio = 'b'.repeat(64);
+    service.listPresets.mockResolvedValue([
+      { id: 1, name: 'Warm', params: { v: 1, filter: { id: 'warm-film', lut: 'a'.repeat(64), amount: 80 } } },
+      { id: 2, name: 'Studio look', params: { v: 1, filter: { id: 'u2', lut: studio, amount: 70 } } },
+    ]);
+    service.lut.mockResolvedValue({ size: 2, data: Float32Array.from({ length: 24 }, (_, i) => (i % 3) / 2) });
+    render(<EditorTab />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalled());
+    const exported = JSON.parse(await blobText(saveBlob.mock.calls[0][0]));
+    // Only the studio's own LUT travels: a built-in one is on every install.
+    expect(exported.luts.map((entry: { hash: string }) => entry.hash)).toEqual([studio]);
+    expect(exported.luts[0].cube).toMatch(/^TITLE "Studio"\nLUT_3D_SIZE 2\n/);
+
+    // Another install, which has the built-in filter but not the studio's.
+    service.listFilters.mockResolvedValue([FILTERS[0]]);
+    service.importCube.mockResolvedValue({ ...FILTERS[1], id: 'u9', lut: 'c'.repeat(64) });
+    service.createPreset.mockResolvedValue({});
+    await userEvent.upload(screen.getByLabelText('Presets file'), new File([JSON.stringify(exported)], 'p.json'));
+    await waitFor(() => expect(service.createPreset).toHaveBeenCalledTimes(2));
+    expect(service.importCube).toHaveBeenCalledTimes(1);
+    expect(service.importCube).toHaveBeenCalledWith(exported.luts[0].cube, 'Studio');
+    expect(service.createPreset).toHaveBeenCalledWith('Studio look', expect.objectContaining({ filter: { id: 'u9', lut: 'c'.repeat(64), amount: 70 } }));
+    expect(service.createPreset).toHaveBeenCalledWith('Warm', expect.objectContaining({ filter: { id: 'warm-film', lut: 'a'.repeat(64), amount: 80 } }));
   });
 
   it('leaves presets and filters to admins who may edit photos', async () => {
