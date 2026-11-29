@@ -753,6 +753,42 @@ describe('a cached preview archive and a crop that then fails', () => {
   });
 });
 
+describe('a job built while an edit could not be rendered, before a failure was recorded', () => {
+  it('is not reused once the edit renders: the next request gets a job with the photo', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const jobs = require('../../src/services/downloadJobService');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/job-transient.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'job-transient.jpg', path: 'edit-route/job-transient.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    try {
+      await require('../../src/services/photoEdits').saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_render_path));
+      fs.writeFileSync(file, Buffer.from('not an image at all'));
+      const fresh = await db('events').where({ id: event.id }).first();
+      const first = await jobs.createJob({ event: fresh, resolution: 'original', photoIds: [secondId, id], accessLevel: 'guest' });
+      await jobs.liveBuilds.get(first.id);
+      const built = await db('download_jobs').where({ id: first.id }).first();
+      expect(built.status).toBe('ready');
+      expect(JSON.parse(built.delivered_photo_ids)).toEqual([secondId]);
+      // No failure recorded yet: the pass has not tried. It renders now.
+      expect((await row(id)).edit_failed_rev).toBeNull();
+      fs.writeFileSync(file, originalBytes);
+      await applyEdits();
+      expect((await row(id)).edit_applied_render_path).toBeTruthy();
+      const next = await jobs.createJob({ event: fresh, resolution: 'original', photoIds: [secondId, id], accessLevel: 'guest' });
+      expect(next.id).not.toBe(first.id);
+      await jobs.liveBuilds.get(next.id);
+      expect(JSON.parse((await db('download_jobs').where({ id: next.id }).first()).delivered_photo_ids).sort()).toEqual([secondId, id].sort());
+    } finally {
+      await db('photos').where({ id }).delete();
+    }
+  });
+});
+
 describe('jobs packaged around a failed edit', () => {
   it('deliver what they hold, and a recovered edit makes a new full-size job', async () => {
     const jobs = require('../../src/services/downloadJobService');

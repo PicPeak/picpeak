@@ -227,14 +227,39 @@ class DownloadJobService {
         this.where('expires_at', '>', new Date().toISOString()).orWhereIn('status', ['pending', 'building']);
       })
       .orderBy('id', 'desc');
-    return rows.find((r) => {
-      if (r.status !== 'ready') return this.liveBuilds.has(r.id);
-      if ((r.policy_version || 1) < 2) return true;
-      if (r.policy_version === 2) return false;
+    for (const r of rows) {
+      if (r.status !== 'ready') {
+        if (this.liveBuilds.has(r.id)) return r;
+        continue;
+      }
+      if ((r.policy_version || 1) < 2) return r;
+      if (r.policy_version === 2) continue;
       let ids;
-      try { ids = JSON.parse(r.delivered_photo_ids); } catch (_) { return false; }
-      return !!readEntryManifest(r, ids, Number(r.size_bytes));
-    }) || null;
+      try { ids = JSON.parse(r.delivered_photo_ids); } catch (_) { continue; }
+      if (!readEntryManifest(r, ids, Number(r.size_bytes))) continue;
+      if (await this.leftOutEditedPhoto(r, ids, query)) continue;
+      return r;
+    }
+    return null;
+  }
+
+  /**
+   * Whether a ready job left out a photo it was asked for that has an edit:
+   * that photo's render failed while the job was built. Its identity names
+   * the saved revision, which a render made later (by the pass, or the next
+   * request) does not change, so the job would be handed out without the
+   * photo until it expires. Not reused, then; one that fails again is in
+   * the identity once the pass records its failure (editStamp).
+   */
+  async leftOutEditedPhoto(job, delivered, query = db) {
+    let asked;
+    try { asked = JSON.parse(job.photo_ids || '[]'); } catch (_) { return true; }
+    const held = new Set((delivered || []).map(Number));
+    const missing = (Array.isArray(asked) ? asked : []).map(Number).filter((id) => !held.has(id));
+    for (let i = 0; i < missing.length; i += ID_CHUNK) {
+      if (await query('photos').whereIn('id', missing.slice(i, i + ID_CHUNK)).whereNotNull('edit_params').first('id')) return true;
+    }
+    return false;
   }
 
   /**
