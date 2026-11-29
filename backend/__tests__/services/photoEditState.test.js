@@ -67,10 +67,12 @@ describe('the context a row carries through the rendition code', () => {
     expect(state.retriesFailed(photo)).toBe(false);
   });
 
-  it('marks the applied view, which also tries a failed render again', () => {
+  it('marks the applied view, a request\'s: it respects a recorded failure, as every request does', () => {
     const view = state.withContext(row(), { view: 'applied' });
     expect(state.isAppliedView(view)).toBe(true);
-    expect(state.retriesFailed(view)).toBe(true);
+    // Only the pass's own context tries a failed render again (photoEditRender has the matrix).
+    expect(state.retriesFailed(view)).toBe(false);
+    expect(state.retriesFailed(state.withContext(row(), { view: 'applied', retryFailed: true }))).toBe(true);
     expect(state.stageOf(view)).toBeNull();
     // Carried by a copy of the row, as the rendition code makes them.
     expect(state.isAppliedView({ ...view, thumbnail_path: 'x' })).toBe(true);

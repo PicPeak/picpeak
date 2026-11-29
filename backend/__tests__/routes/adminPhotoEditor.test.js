@@ -1151,6 +1151,79 @@ describe('an applied edit that cannot be made again', () => {
     }
   });
 
+  it('is registered as lost by a gallery image request too, whose later requests respect the recorded failure', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/lost-image.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'lost-image.jpg', path: 'edit-route/lost-image.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    // Every render reads the edit's LUT first: the calls count the render attempts.
+    const renders = jest.spyOn(require('../../src/services/photoEditFilters'), 'lutForParams');
+    try {
+      await require('../../src/services/photoEdits').saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_render_path));
+      fs.writeFileSync(file, Buffer.from('not an image at all'));
+      renders.mockClear();
+      // The applied revision, as the gallery shows it: tried, and registered as lost.
+      expect((await guest('get', `/photo/${id}?e=1`)).status).toBeGreaterThanOrEqual(500);
+      expect(renders).toHaveBeenCalledTimes(1);
+      expect((await row(id)).edit_applied_render_path).toBeNull();
+      await applyEdits();
+      expect(renders).toHaveBeenCalledTimes(2);
+      expect(await listed(id)).toMatchObject({ edit_failed: true, edit_error: 'render' });
+      // Recorded: requests are answered at once, without another render.
+      for (let i = 0; i < 2; i++) expect((await guest('get', `/photo/${id}?e=1`)).status).toBe(503);
+      expect(renders).toHaveBeenCalledTimes(2);
+      await setFlag(true);
+      try {
+        expect((await retry(id)).body).toEqual({ retried: 1 });
+      } finally {
+        await setFlag(false);
+      }
+    } finally {
+      renders.mockRestore();
+      await db('photos').where({ id }).delete();
+    }
+  });
+
+  it('drops the gallery archive when a request makes a registered lost render again: the archive went out without it', async () => {
+    const math = require('../../src/utils/photoEditMath');
+    const zip = require('../../src/services/downloadZipService');
+    const file = path.join(process.env.STORAGE_PATH, 'events/active/edit-route/lost-request-zip.jpg');
+    fs.writeFileSync(file, originalBytes);
+    const id = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'lost-request-zip.jpg', path: 'edit-route/lost-request-zip.jpg', type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+      size_bytes: originalBytes.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), width: 800, height: 600,
+    }).returning('id'));
+    try {
+      await require('../../src/services/photoEdits').saveEdits([{ photo: await row(id), params: math.validateEditParams({ exposure: 0.4 }).params }]);
+      await applyEdits();
+      fs.unlinkSync(path.join(process.env.STORAGE_PATH, (await row(id)).edit_render_path));
+      fs.writeFileSync(file, Buffer.from('not an image at all'));
+      expect((await guest('get', `/photo/${id}?e=1`)).status).toBeGreaterThanOrEqual(500);
+      expect((await row(id)).edit_applied_render_path).toBeNull();
+      // Built while the render is missing: without the photo.
+      expect((await zip.generateZip(event.id)).success).toBe(true);
+      expect((await db('events').where({ id: event.id }).first()).download_zip_path).toBeTruthy();
+      fs.writeFileSync(file, originalBytes);
+      const dropped = jest.spyOn(zip, 'invalidateIfBuilt');
+      try {
+        expect((await guest('get', `/photo/${id}?e=1`)).status).toBe(200);
+        expect(dropped).toHaveBeenCalledWith(Number(event.id));
+      } finally {
+        dropped.mockRestore();
+      }
+      expect((await row(id)).edit_applied_render_path).toBeTruthy();
+      await zip.pendingCleanups.get(Number(event.id));
+      expect((await db('events').where({ id: event.id }).first()).download_zip_path).toBeNull();
+    } finally {
+      await db('photos').where({ id }).delete();
+    }
+  });
+
   it('fails with "develop" instead of rendering a RAW develop from the embedded preview when LibRaw is missing', async () => {
     const rawDevelop = require('../../src/services/rawDevelop');
     const unavailable = jest.spyOn(rawDevelop, 'isAvailable').mockResolvedValue(false);

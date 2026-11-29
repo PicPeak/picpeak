@@ -251,14 +251,37 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
   photo = await withEditColumns(photo);
   let params = paramsOf(photo);
   if (!params) return null;
-  // A revision whose render failed is rendered again by the background pass
-  // only (an admin retry asks it to; the row's context says so,
-  // photoEditState), never on a request: each would queue another full
-  // render on the shared limit and fail again. A render that is there is
-  // served whatever failed before it.
-  const mayRetry = retryFailed || editState.retriesFailed(photo);
+  // Who asks, and what each gets. "Lost": the row names a render of this
+  // revision that is not in storage (or names none for an applied edit).
+  // A recorded failure (edit_failed_rev = this revision) is respected by
+  // every caller but the pass.
+  //
+  //   caller                      render there   lost, rebuild works          lost, rebuild fails
+  //   HEAD (any client)           the key        loss registered (once),      same: 503, the pass's
+  //                                              pass woken; 503 EDIT_PENDING  failure then recorded
+  //   GET: guest, admin, and      the key        rendered now and recorded;   loss registered (once,
+  //   other work for one (ZIPs,                  the key. A registered loss   while the row names
+  //   print orders, renditions,                  made again here drops the    the file), pass woken;
+  //   tiers), applied or current                 gallery's ZIP (built         the error. Until the pass
+  //   view alike                                 without it)                  has recorded it, a GET
+  //                                                                           tries again (one flight per
+  //                                                                           photo and revision); then
+  //                                                                           503 EDIT_FAILED, no render
+  //   the edit pass (retryFailed: the key        rebuilt, recorded; its       failure recorded by the
+  //   its own context or option)                 failure cleared, the ZIP     pass when new (revision or
+  //                                              dropped                      reason; the ZIP dropped
+  //                                                                           then); nothing woken;
+  //                                                                           tried again in 10 min
+  //   admin Retry (POST           -              clears the failure, wakes the pass: the pass's row
+  //   .../edit/retry)                            applies; requests meanwhile render as a GET with
+  //                                              no failure recorded
+  //
+  // A failure on a pending revision (not applied yet) is the same, but
+  // there is no loss to register: the pass has it already (pendingRows).
+  // Storage down or the photo deleted registers nothing.
+  const passAttempt = retryFailed || editState.retriesFailed(photo);
   const failedBefore = async () => {
-    if (mayRetry) return false;
+    if (passAttempt) return false;
     const failed = 'edit_failed_rev' in photo ? photo.edit_failed_rev
       : (await db('photos').where({ id: photo.id }).first('edit_failed_rev'))?.edit_failed_rev;
     return failed != null && Number(failed) === Number(photo.edit_rev);
@@ -303,12 +326,21 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
       // request rendering it again. Not for storage being down: then nothing
       // was lost; and not from the pass's own attempt, which records its
       // failure itself.
-      if (!mayRetry && !require('./storage/storageErrors').isStorageUnavailableError(err) && err.code !== 'PHOTO_GONE') {
+      if (!passAttempt && !require('./storage/storageErrors').isStorageUnavailableError(err) && err.code !== 'PHOTO_GONE') {
         await markRenderLost(photo, key);
       }
       throw err;
     }
-    if (recorded) return recorded;
+    if (recorded) {
+      // A registered loss of the applied revision (the row named no render)
+      // made again here rather than by the pass: an archive built while it
+      // was missing went out without the photo, so it goes, as the pass's
+      // recovery drops it.
+      if (!passAttempt && !key && await appliedRevision(photo)) {
+        await require('./downloadZipService').invalidateIfBuilt(Number(photo.event_id ?? (await db('photos').where({ id: photo.id }).first('event_id'))?.event_id));
+      }
+      return recorded;
+    }
     // Superseded: the row has a newer revision (or another replica recorded
     // this one). Read it again and serve what it says now.
     const fresh = await db('photos').where({ id: photo.id }).first([...EDIT_COLUMNS, ...APPLIED_COLUMNS]);
@@ -320,6 +352,14 @@ async function ensureEditedSource(photo, { interactive = false, retryFailed = fa
     if (!params) return null;
   }
   throw Object.assign(new Error(`The edit of photo ${photo.id} kept changing while it was rendered`), { status: 503, code: 'EDIT_BUSY' });
+}
+
+/** Whether the row's view is of its applied revision (the applied view, or a current one already applied). */
+async function appliedRevision(photo) {
+  if (editState.isAppliedView(photo)) return true;
+  const applied = 'edit_applied_rev' in photo ? photo.edit_applied_rev
+    : (await db('photos').where({ id: photo.id }).first('edit_applied_rev'))?.edit_applied_rev;
+  return Number(applied) > 0 && Number(applied) === Number(photo.edit_rev);
 }
 
 /**

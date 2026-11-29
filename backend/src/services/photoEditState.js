@@ -111,10 +111,12 @@ function checkWritten(photo, where) {
 //                (photoEdits.renditionView), what guests' requests get; its
 //                source guard and its render are the applied columns'.
 //                'current': the pass, building the saved revision.
-//   retryFailed  a render that failed for this revision is tried again (the
-//                pass and an explicit retry; a guest request never does,
-//                each would queue another full render). The applied view
-//                always may: its render is a lost one.
+//   retryFailed  the edit pass's own attempt (photoEditPass): a render that
+//                failed for this revision is tried again, and a failure is
+//                recorded by the pass, not registered as a lost render. No
+//                request has it, the applied view of one included: requests
+//                respect a recorded failure and register a loss they find
+//                (photoEditRender.ensureEditedSource has the whole matrix).
 //   stage        the pass's staging area { values, drops }: renditions are
 //                built beside the live ones and recorded with the revision.
 const CONTEXT = 'edit_context';
@@ -123,7 +125,7 @@ const VIEWS = ['applied', 'current'];
 /** A copy of the row with its context. */
 function withContext(photo, { view, retryFailed = false, stage = null }) {
   if (!VIEWS.includes(view)) throw new Error(`A photo edit context needs a view, one of ${VIEWS.join(', ')}`);
-  return { ...photo, [CONTEXT]: { view, retryFailed: retryFailed || view === 'applied', stage } };
+  return { ...photo, [CONTEXT]: { view, retryFailed, stage } };
 }
 
 /** The row without its context (what a write may take). */
