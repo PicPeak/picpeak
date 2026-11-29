@@ -51,6 +51,8 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   // Counts the renderers mounted: the stage draws again when one replaces another.
   const [epoch, setEpoch] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  // The photo the working edit (and its undo history) belongs to.
+  const workingFor = useRef<number | null>(null);
 
   // Holds the renderer's canvas: the renderer picks it (a fallback needs a
   // fresh one), so React does not own it.
@@ -131,7 +133,11 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
         setRawFallback(state.raw && !renderer.linear);
         setSourceScale(long ? long / Math.max(renderer.width, renderer.height) : Infinity);
         const start = toParams(state.params);
-        dispatch({ type: 'load', params: start });
+        // Loading the same photo again (Try again after the preview was
+        // lost) keeps the working edit and its undo: only another photo
+        // starts from what is saved.
+        if (workingFor.current !== photo.id) dispatch({ type: 'load', params: start });
+        workingFor.current = photo.id;
         setSaved(start);
         setLoadedFor(photo.id);
         setLoadState('ready');

@@ -269,4 +269,17 @@ describe('a lost GPU context', () => {
     await waitFor(() => expect(rendererView.instances).toHaveLength(2));
     expect(screen.getByLabelText('Edited preview')).toHaveAttribute('data-backend', 'webgl2');
   });
+
+  it('keeps the unsaved edit and its undo when the preview has to be loaded again', async () => {
+    await openEditor();
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    // The context goes and this browser can no longer draw the RAW develop: the stage offers to try again.
+    rendererView.webgl2 = false;
+    await act(async () => { rendererView.instances[0].onContextLost(); });
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByLabelText('photoEditor.sliders.exposure')).not.toBeDisabled());
+    expect(screen.getByLabelText('photoEditor.sliders.exposure')).toHaveValue('1');
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Undo/ })).not.toBeDisabled();
+  });
 });
