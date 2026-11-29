@@ -246,8 +246,13 @@ async function processNewPhoto(filePath) {
     return;
   }
   
-  // Find the event
-  const event = await db('events').where({ slug: eventSlug, is_active: formatBoolean(true) }).first();
+  // Find the event. Not an archived one, as the S3 importer has it: a gallery
+  // archived by hand stays active, and its restore writes every file before
+  // it inserts their rows from the manifest (review state, credits, held
+  // edits); an import in between would publish a plain row the restore then
+  // keeps instead (adminArchives.js).
+  const event = await db('events')
+    .where({ slug: eventSlug, is_active: formatBoolean(true), is_archived: formatBoolean(false) }).first();
   if (!event) return;
 
   // An upload storing this file has not written its row yet (issue 1970).
@@ -298,6 +303,14 @@ async function processNewPhoto(filePath) {
   // check above and the ledger read: look for its row once more.
   if (await findExistingPhoto(event.id, path.basename(filePath), relativePath)) {
     logger.debug(`Photo already exists: ${relativePath}`);
+    return;
+  }
+  // A "Save as duplicate" copy whose row never came (a crash between the copy
+  // and the insert; one in flight holds a claim, waited for above). It is the
+  // copy of a photo that may be hidden, under review or in the trash:
+  // imported, it would be public, unedited and not held. Left alone.
+  if (require('./photoEditDuplicate').isEditorCopyName(filePath)) {
+    logger.warn(`[fileWatcher] Skipping ${relativePath}: a photo editor copy without its row`);
     return;
   }
 

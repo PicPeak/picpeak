@@ -119,6 +119,8 @@ async function processEvent(event, storage) {
       const filename = path.basename(entry.key);
       if (filename.startsWith('thumb_') || filename.startsWith('hero_')) continue;
       if (filename.startsWith('.')) continue; // dotfiles like .download-cache
+      // A photo editor copy without its row (fileWatcher.js says why): never imported.
+      if (require('./photoEditDuplicate').isEditorCopyName(filename)) continue;
 
       // A camera RAW is typed from its extension, as the file watcher does:
       // mime-db knows few RAW types (only .dng as an image, .dcr as a

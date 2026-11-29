@@ -47,6 +47,7 @@ const { getStoragePath } = require('../config/storage');
 const { livePhotos } = require('../utils/photoVisibility');
 const { insertPhotoWithinCap, photoCapError, photoCapOf } = require('./photoCap');
 const { maxPixels, appliedParamsOf } = require('./photoEditRows');
+const { claimPromotion } = require('./watchFolderClaims');
 
 // How many numbered names are tried before the shown name takes a random tag.
 const NAME_TRIES = 50;
@@ -67,6 +68,19 @@ function shortenUtf8(text, bytes) {
 }
 
 const refusal = (message, status, code) => Object.assign(new Error(message), { status, code });
+
+// A copy's stored name: `<stem>_edit_<12 hex>.<ext>`, random, never one a person gives a file.
+const COPY_NAME = /_edit_[0-9a-f]{12}(?:\.[^./\\]*)?$/;
+
+/**
+ * Whether a stored file name is a copy's. The importers leave such a file
+ * alone when it has no row (a crash between the copy and the insert): it is
+ * the copy of a photo that may be hidden, under review or in the trash, and
+ * imported it would be public, unedited and not held.
+ */
+function isEditorCopyName(name) {
+  return COPY_NAME.test(path.basename(String(name || '')));
+}
 
 /** `IMG_1.CR3` -> `IMG_1-edit.CR3`, then `IMG_1-edit-2.CR3`, ... */
 const editedName = (name, n) => {
@@ -122,80 +136,87 @@ async function duplicatePhoto(photo, params, { adminId }) {
   // The stored name is random, so two copies made at once never get one
   // file; `stem_edit_` sorts it right after the original's own name.
   const filename = `${shortenUtf8(stem, STORED_NAME_BYTES - Buffer.byteLength(`_edit_${'0'.repeat(12)}${ext}`))}_edit_${crypto.randomBytes(6).toString('hex')}${ext}`;
-  const key = path.posix.join('events/active', event.slug, filename);
-
-  const storage = getStorage();
+  const finalKey = path.posix.join('events/active', event.slug, filename);
+  // Held until the row is committed or what was written is removed again, so
+  // the file watcher does not import the copy first (as the uploads do,
+  // watchFolderClaims.js): it would be public, unedited and not held.
+  const releaseClaim = claimPromotion(finalKey);
   try {
-    if (sourceKey) await storage.copy(sourceKey, key);
-    else await storage.putFromFile(key, resolvePhotoFilePath(event, original), { contentType: photo.mime_type || undefined });
-  } catch (err) {
-    // A copy that failed half way is this request's alone (its name is random).
-    await storage.delete(key).catch(() => {});
-    throw err;
-  }
+    const storage = getStorage();
+    try {
+      if (sourceKey) await storage.copy(sourceKey, finalKey);
+      else await storage.putFromFile(finalKey, resolvePhotoFilePath(event, original), { contentType: photo.mime_type || undefined });
+    } catch (err) {
+      // A copy that failed half way is this request's alone (its name is random).
+      await storage.delete(finalKey).catch(() => {});
+      throw err;
+    }
 
-  const size2 = photo.width > 0 && photo.height > 0 ? math.outputSize(params, Number(photo.width), Number(photo.height), { maxPixels: maxPixels() }) : null;
-  // A point set by hand describes the picture the admin saw: the source's
-  // applied edit. The copy starts unedited, so the point goes back to the
-  // original's pixels; the pass carries it into the copy's edit.
-  const manualFocal = photo.focal_source === 'manual' && photo.focal_x != null && photo.focal_y != null;
-  const focal = manualFocal
-    ? require('./photoEditPass').focalAfterEdit(photo, appliedParamsOf(photo), null) || { focal_x: photo.focal_x, focal_y: photo.focal_y, focal_source: 'manual' }
-    : { focal_x: null, focal_y: null, focal_source: null };
-  const row = {
-    event_id: photo.event_id,
-    filename,
-    original_filename: originalFilename,
-    path: path.posix.join(event.slug, filename),
-    source_origin: 'managed',
-    thumbnail_path: null,
-    type: photo.type || 'individual',
-    category_id: photo.category_id ?? null,
-    folder_id: photo.folder_id ?? null,
-    size_bytes: photo.size_bytes ?? null,
-    content_sha256: photo.content_sha256 ?? null,
-    media_type: photo.media_type || 'image',
-    mime_type: photo.mime_type || null,
-    width: photo.width ?? null,
-    height: photo.height ?? null,
-    captured_at: photo.captured_at ?? null,
-    captured_at_wall: photo.captured_at_wall ?? null,
-    exif_json: photo.exif_json ?? null,
-    credit_name: photo.credit_name ?? null,
-    credit_source: photo.credit_source ?? null,
-    selection_hidden: photo.selection_hidden ?? false,
-    ...focal,
-    uploaded_by: 'admin',
-    uploaded_by_admin_id: adminId ?? null,
-    // The original's time, so every order of the gallery puts the copy beside it.
-    uploaded_at: photo.uploaded_at,
-    upload_id: crypto.randomBytes(16).toString('hex'),
-    processing_status: 'pending',
-    duplicate_of_photo_id: photo.id,
-    // Seen by whom the original is: its visibility, and its review (a team
-    // upload not approved yet stays under review as a copy too).
-    visibility: photo.visibility || 'visible',
-    moderation_status: photo.moderation_status ?? null,
-    edit_reveal: true,
-    edit_params: math.canonicalJson(params),
-    edit_rev: 1,
-    edit_applied_rev: 0,
-    edit_width: size2 ? size2.width : null,
-    edit_height: size2 ? size2.height : null,
-  };
-  let inserted;
-  try {
-    inserted = await insertPhotoWithinCap(row, cap);
-  } catch (err) {
-    await storage.delete(key).catch(() => {});
-    throw err;
+    const size2 = photo.width > 0 && photo.height > 0 ? math.outputSize(params, Number(photo.width), Number(photo.height), { maxPixels: maxPixels() }) : null;
+    // A point set by hand describes the picture the admin saw: the source's
+    // applied edit. The copy starts unedited, so the point goes back to the
+    // original's pixels; the pass carries it into the copy's edit.
+    const manualFocal = photo.focal_source === 'manual' && photo.focal_x != null && photo.focal_y != null;
+    const focal = manualFocal
+      ? require('./photoEditPass').focalAfterEdit(photo, appliedParamsOf(photo), null) || { focal_x: photo.focal_x, focal_y: photo.focal_y, focal_source: 'manual' }
+      : { focal_x: null, focal_y: null, focal_source: null };
+    const row = {
+      event_id: photo.event_id,
+      filename,
+      original_filename: originalFilename,
+      path: path.posix.join(event.slug, filename),
+      source_origin: 'managed',
+      thumbnail_path: null,
+      type: photo.type || 'individual',
+      category_id: photo.category_id ?? null,
+      folder_id: photo.folder_id ?? null,
+      size_bytes: photo.size_bytes ?? null,
+      content_sha256: photo.content_sha256 ?? null,
+      media_type: photo.media_type || 'image',
+      mime_type: photo.mime_type || null,
+      width: photo.width ?? null,
+      height: photo.height ?? null,
+      captured_at: photo.captured_at ?? null,
+      captured_at_wall: photo.captured_at_wall ?? null,
+      exif_json: photo.exif_json ?? null,
+      credit_name: photo.credit_name ?? null,
+      credit_source: photo.credit_source ?? null,
+      selection_hidden: photo.selection_hidden ?? false,
+      ...focal,
+      uploaded_by: 'admin',
+      uploaded_by_admin_id: adminId ?? null,
+      // The original's time, so every order of the gallery puts the copy beside it.
+      uploaded_at: photo.uploaded_at,
+      upload_id: crypto.randomBytes(16).toString('hex'),
+      processing_status: 'pending',
+      duplicate_of_photo_id: photo.id,
+      // Seen by whom the original is: its visibility, and its review (a team
+      // upload not approved yet stays under review as a copy too).
+      visibility: photo.visibility || 'visible',
+      moderation_status: photo.moderation_status ?? null,
+      edit_reveal: true,
+      edit_params: math.canonicalJson(params),
+      edit_rev: 1,
+      edit_applied_rev: 0,
+      edit_width: size2 ? size2.width : null,
+      edit_height: size2 ? size2.height : null,
+    };
+    let inserted;
+    try {
+      inserted = await insertPhotoWithinCap(row, cap);
+    } catch (err) {
+      await storage.delete(finalKey).catch(() => {});
+      throw err;
+    }
+    if (!inserted) {
+      await storage.delete(finalKey).catch(() => {});
+      throw refusal(capMessage, 409, 'PHOTO_CAP_REACHED');
+    }
+    const id = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    return livePhotos(db).where({ id }).first();
+  } finally {
+    releaseClaim();
   }
-  if (!inserted) {
-    await storage.delete(key).catch(() => {});
-    throw refusal(capMessage, 409, 'PHOTO_CAP_REACHED');
-  }
-  const id = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
-  return livePhotos(db).where({ id }).first();
 }
 
-module.exports = { duplicatePhoto };
+module.exports = { duplicatePhoto, isEditorCopyName };

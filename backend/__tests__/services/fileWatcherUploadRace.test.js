@@ -78,6 +78,7 @@ beforeAll(async () => {
 afterEach(async () => {
   await db('photos').where({ event_id: eventId }).del();
   delete storage.putFromFile;
+  delete storage.copy;
 });
 
 afterAll(async () => {
@@ -279,6 +280,105 @@ describe('s3AutoImporter vs. an upload in flight or never finished (issue 1970)'
   });
 });
 
+describe('fileWatcher and the S3 importer vs. a "Save as duplicate" copy (issue 2619)', () => {
+  const math = require('../../src/utils/photoEditMath');
+  const source = async (over = {}) => {
+    fs.writeFileSync(path.join(eventDir(), 'source.jpg'), jpeg);
+    const [row] = await db('photos').insert({
+      event_id: eventId, filename: 'source.jpg', original_filename: 'source.jpg', path: `${EVENT_SLUG}/source.jpg`,
+      source_origin: 'managed', type: 'individual', media_type: 'image', mime_type: 'image/jpeg', width: 64, height: 48,
+      size_bytes: jpeg.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), ...over,
+    }).returning('id');
+    return db('photos').where({ id: row?.id ?? row }).first();
+  };
+
+  it('leaves the copy of a hidden photo under review to its own row when the watcher fires before the insert', async () => {
+    const photo = await source({ visibility: 'hidden', moderation_status: 'pending', uploaded_by: 'admin' });
+    let watcherRun = null;
+    const realCopy = storage.copy.bind(storage);
+    storage.copy = async (from, to) => {
+      await realCopy(from, to);
+      watcherRun = processNewPhoto(path.join(process.env.STORAGE_PATH, to));
+      await Promise.race([watcherRun, delay(WATCHER_HEAD_START_MS)]);
+    };
+    const { duplicatePhoto } = require('../../src/services/photoEditDuplicate');
+    const copy = await duplicatePhoto(photo, math.validateEditParams({ exposure: 0.5 }).params, { adminId: null });
+    expect(watcherRun).not.toBeNull();
+    await watcherRun;
+
+    const rows = await db('photos').where({ event_id: eventId }).orderBy('id');
+    expect(rows.map((row) => row.id)).toEqual([photo.id, copy.id]);
+    expect(rows[1]).toMatchObject({ visibility: 'hidden', moderation_status: 'pending', duplicate_of_photo_id: photo.id });
+    expect([true, 1]).toContain(rows[1].edit_reveal);
+    // The importers know a copy by the name it is given.
+    const { isEditorCopyName } = require('../../src/services/photoEditDuplicate');
+    expect(isEditorCopyName(copy.filename)).toBe(true);
+    for (const name of ['source.jpg', 'IMG_0001-edit.jpg', 'wedding_edit_final.jpg', 'x_edit_0123456789AB.jpg', 'x_edit_0123456789a.jpg']) {
+      expect([name, isEditorCopyName(name)]).toEqual([name, false]);
+    }
+  });
+
+  it('waits for a copy that failed and then skips the file it removed', async () => {
+    const photo = await source();
+    let watcherRun = null;
+    const realCopy = storage.copy.bind(storage);
+    storage.copy = async (from, to) => {
+      await realCopy(from, to);
+      watcherRun = processNewPhoto(path.join(process.env.STORAGE_PATH, to));
+      await Promise.race([watcherRun, delay(WATCHER_HEAD_START_MS)]);
+    };
+    // The gallery is at its cap: the copy is refused after its file is written.
+    await db('events').where({ id: eventId }).update({ photo_cap: 1 });
+    try {
+      const { duplicatePhoto } = require('../../src/services/photoEditDuplicate');
+      await expect(duplicatePhoto(photo, math.validateEditParams({ exposure: 0.5 }).params, { adminId: null })).rejects.toMatchObject({ code: 'PHOTO_CAP_REACHED' });
+      await watcherRun;
+    } finally {
+      await db('events').where({ id: eventId }).update({ photo_cap: null });
+    }
+    expect((await db('photos').where({ event_id: eventId })).map((row) => row.id)).toEqual([photo.id]);
+  });
+
+  it('never imports a copy left without its row (a crash between the copy and the insert)', async () => {
+    // It is a copy of a photo that may be hidden, under review or in the
+    // trash: imported, it would be public, unedited and unheld.
+    const orphan = path.join(eventDir(), 'source_edit_0123456789ab.jpg');
+    fs.writeFileSync(orphan, jpeg);
+    await processNewPhoto(orphan);
+    expect(await db('photos').where({ event_id: eventId })).toHaveLength(0);
+  });
+
+  it('is left alone by the S3 importer too when it has no row', async () => {
+    const key = (name) => `events/active/${EVENT_SLUG}/${name}`;
+    const names = ['s3source_edit_0123456789ab.jpg', 's3_hand_dropped.jpg'];
+    for (const name of names) fs.writeFileSync(path.join(process.env.STORAGE_PATH, key(name)), jpeg);
+    const { processEvent, previousSnapshot } = require('../../src/services/s3AutoImporter').__test;
+    previousSnapshot.clear();
+    const bucket = { list: async () => names.map((name) => ({ key: key(name), size: jpeg.length })) };
+    await processEvent({ id: eventId, slug: EVENT_SLUG }, bucket);
+    await processEvent({ id: eventId, slug: EVENT_SLUG }, bucket);
+    expect((await db('photos').where({ event_id: eventId })).map((row) => row.filename)).toEqual(['s3_hand_dropped.jpg']);
+  });
+});
+
+describe('fileWatcher vs. an archive restore (issue 2619)', () => {
+  it('leaves the files of an archived gallery alone: a restore writes them before their rows', async () => {
+    // A gallery archived by hand stays active; its restore extracts every
+    // file first and inserts the rows from the manifest after (hidden,
+    // under review, with its edit held). A watcher import in between would
+    // be a public row the restore then keeps instead of its own.
+    await db('events').where({ id: eventId }).update({ is_archived: 1 });
+    try {
+      const filePath = path.join(eventDir(), 'restored.jpg');
+      fs.writeFileSync(filePath, jpeg);
+      await processNewPhoto(filePath);
+      expect(await db('photos').where({ event_id: eventId })).toHaveLength(0);
+    } finally {
+      await db('events').where({ id: eventId }).update({ is_archived: 0 });
+    }
+  });
+});
+
 // The other upload paths share the shape: the claim must be taken before
 // the file is stored, or the watcher can still slip into the gap.
 describe('every promotion into the watched folder claims its key first', () => {
@@ -289,6 +389,7 @@ describe('every promotion into the watched folder claims its key first', () => {
     ['services/photoProcessor.js', 'getStorage().putFromFile(finalKey, tempPath'],
     ['services/photoProcessor.js', 'storage.putFromFile(finalKey, tempPath, { contentType: file.mimetype })'],
     ['services/photoReplacementService.js', 'storage.putFromFile(finalKey, newFileTempPath'],
+    ['services/photoEditDuplicate.js', 'storage.copy(sourceKey, finalKey)'],
   ])('%s: %s', (file, putCall) => {
     const source = src(file);
     const at = source.indexOf(putCall);
