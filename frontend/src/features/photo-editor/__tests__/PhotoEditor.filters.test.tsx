@@ -225,7 +225,7 @@ describe('save as duplicate', () => {
     expect(service.save.mock.calls.map((call: unknown[]) => (call[2] as { exposure: number } | null)?.exposure)).toEqual([0.5]);
   });
 
-  it('moving on while the copy is made saves nothing onto this photo', async () => {
+  it('moving on while the copy is made waits for it and saves nothing onto this photo', async () => {
     let finish: (value: unknown) => void = () => {};
     service.duplicate.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     await openEditor();
@@ -233,8 +233,9 @@ describe('save as duplicate', () => {
     fireEvent.keyDown(window, { key: 's', ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(service.duplicate).toHaveBeenCalled());
     await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
-    await waitFor(() => expect(service.get).toHaveBeenCalledWith(1, 2));
+    expect(service.get).not.toHaveBeenCalledWith(1, 2);
     await act(async () => { finish({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' }); });
+    await waitFor(() => expect(service.get).toHaveBeenCalledWith(1, 2));
     expect(service.save).not.toHaveBeenCalled();
   });
 
@@ -247,5 +248,21 @@ describe('save as duplicate', () => {
     await waitFor(() => expect(exposure()).toHaveValue('1'));
     expect(screen.getByText('Not saved')).toBeInTheDocument();
     expect(toast.error).toHaveBeenCalled();
+  });
+
+  it('stays on the photo, its edit back, when the copy fails after Next was pressed', async () => {
+    let fail!: (error: unknown) => void;
+    service.duplicate.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    await openEditor();
+    const exposure = () => screen.getByLabelText('photoEditor.sliders.exposure') as HTMLInputElement;
+    fireEvent.change(exposure(), { target: { value: '1' } });
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(service.duplicate).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    await act(async () => { fail({ response: { data: { error: 'This gallery has reached its limit of 3 photos.' } } }); });
+    await waitFor(() => expect(exposure()).toHaveValue('1'));
+    expect(service.get).not.toHaveBeenCalledWith(1, 2);
+    expect(service.save).not.toHaveBeenCalled();
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
   });
 });

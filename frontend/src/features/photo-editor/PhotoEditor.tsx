@@ -137,7 +137,14 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   }, [editable, found, selected]);
 
   const session = usePhotoEditSession({ eventId, photo, onChanged });
-  const { params, dirty, ready, raw, backend, saving, canUndo, canRedo, rendererRef, edit, save, settle, landed, hasUnsaved } = session;
+  const { params, dirty, ready, raw, backend, saving, canUndo, canRedo, rendererRef, edit, save, settle: settleEdit, landed: landedEdit, hasUnsaved } = session;
+  // A duplicate on its way: until it is made, its edit lives only in that
+  // request. Leaving the photo waits for it, and stays when it failed (the
+  // edit is back, unsaved, for the admin to decide on).
+  const duplicateFlight = useRef<Promise<boolean> | null>(null);
+  const duplicateLanded = useCallback(async () => !duplicateFlight.current || duplicateFlight.current, []);
+  const settle = useCallback(async () => (await duplicateLanded()) && settleEdit(), [duplicateLanded, settleEdit]);
+  const landed = useCallback(async () => (await duplicateLanded()) && landedEdit(), [duplicateLanded, landedEdit]);
   const [cropMode, setCropMode] = useState(false);
   // The single photo or the grid of all of them.
   const [view, setView] = useState<'loupe' | 'grid'>('loupe');
@@ -266,16 +273,24 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     // After a wait, only if the admin changed nothing meanwhile: a change
     // made while the filter came stays here, unsaved, and is not in the copy.
     session.discard(photoId, sent);
-    try {
-      const copy = await photoEditorService.duplicate(eventId, photoId, sent);
-      onChanged();
-      notify.success(t('photoEditor.save.duplicated', { name: copy.original_filename || copy.filename, defaultValue: 'Saved as a new photo, {{name}}, after this one. This photo is as it was.' }));
-    } catch (error) {
-      notify.failure(error, t('photoEditor.save.duplicateFailed', 'The duplicate could not be made'));
-      session.giveBack(photoId, sent);
-    } finally {
-      setDuplicating(false);
-    }
+    let flight: Promise<boolean> | null = null;
+    flight = (async () => {
+      try {
+        const copy = await photoEditorService.duplicate(eventId, photoId, sent);
+        onChanged();
+        notify.success(t('photoEditor.save.duplicated', { name: copy.original_filename || copy.filename, defaultValue: 'Saved as a new photo, {{name}}, after this one. This photo is as it was.' }));
+        return true;
+      } catch (error) {
+        notify.failure(error, t('photoEditor.save.duplicateFailed', 'The duplicate could not be made'));
+        session.giveBack(photoId, sent);
+        return false;
+      } finally {
+        if (duplicateFlight.current === flight) duplicateFlight.current = null;
+        setDuplicating(false);
+      }
+    })();
+    duplicateFlight.current = flight;
+    await flight;
   }, [photo, ready, duplicating, params, eventId, session, onChanged, t]);
   // The newest one: a shortcut pressed in a number field commits that number
   // first (flushSync), and only the render after it holds the edit with it.
