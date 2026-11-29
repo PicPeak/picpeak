@@ -163,12 +163,50 @@ describe('importing a .cube file', () => {
     expect((await auth(request(app).post(`${BASE}/import`).send({ cube: cube(2, warmer) }))).body.error).toMatch(/needs a name/);
   });
 
-  it('resamples a LUT made for another domain onto 0..1', async () => {
-    // An identity on 0..2: at our 0..1 it halves every value.
-    const text = cube(3, (r, g, b) => [r * 2, g * 2, b * 2].map((v) => v / 2), ['DOMAIN_MIN 0 0 0', 'DOMAIN_MAX 2 2 2']);
-    const res = await auth(request(app).post(`${BASE}/import`).send({ cube: text, name: 'Wide' })).expect(201);
-    const lut = await require('../../src/services/photoEditFilters').lutForHash(res.body.lut);
-    expect(math.applyLut(lut, 1, [1, 0.5, 0])).toEqual([expect.closeTo(0.5, 4), expect.closeTo(0.25, 4), expect.closeTo(0, 4)]);
+  it('resamples a LUT made for another domain onto 0..1, keeping where its domain begins and ends', async () => {
+    const filters = require('../../src/services/photoEditFilters');
+    // The declared transform: the input read on the domain, clamped to its edges, through the table.
+    const declared = (table, size, min, max) => (rgb) => {
+      const lut = { size, data: table };
+      return math.applyLut(lut, 1, rgb.map((v, c) => (v - min[c]) / (max[c] - min[c])));
+    };
+    const identity2 = [];
+    for (let b = 0; b < 2; b++) for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++) identity2.push(r, g, b);
+    // An identity table on 0.25..0.75: black below, white above, a ramp between.
+    const narrow = filters.parseCube(cube(2, (r, g, b) => [r, g, b], ['LUT_3D_INPUT_RANGE 0.25 0.75']));
+    expect(narrow.error).toBeUndefined();
+    const want = declared(identity2, 2, [0.25, 0.25, 0.25], [0.75, 0.75, 0.75]);
+    for (const x of [0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1]) {
+      const got = math.applyLut({ size: narrow.size, data: narrow.values }, 1, [x, x, x]);
+      got.forEach((v, c) => expect(v).toBeCloseTo(want([x, x, x])[c], 6));
+    }
+    // A table made for 0..2 per channel, and one with a domain of its own per channel.
+    const curve = (r, g, b) => [r * r, Math.sqrt(g), (r + b) / 2];
+    // Where the table's points fall on the new grid the transform is kept exactly; where
+    // they cannot (no grid of at most 65 points has them all), within a level.
+    for (const [head, min, max, levels] of [
+      [['DOMAIN_MIN 0 0 0', 'DOMAIN_MAX 2 2 2'], [0, 0, 0], [2, 2, 2], 0.001],
+      [['DOMAIN_MIN 0.1 0 0.2', 'DOMAIN_MAX 0.6 1 0.9'], [0.1, 0, 0.2], [0.6, 1, 0.9], 1],
+    ]) {
+      const parsed = filters.parseCube(cube(9, curve, head));
+      const table = cube(9, curve).split('\n').slice(1).flatMap((line) => line.split(' ').map(Number));
+      const wantCurve = declared(table, 9, min, max);
+      let worst = 0;
+      for (let i = 0; i < 400; i++) {
+        const rgb = [(i * 37 % 101) / 100, (i * 53 % 101) / 100, (i * 71 % 101) / 100];
+        const got = math.applyLut({ size: parsed.size, data: parsed.values }, 1, [...rgb]);
+        got.forEach((v, c) => { worst = Math.max(worst, Math.abs(v - wantCurve(rgb)[c])); });
+      }
+      expect(worst).toBeLessThan(levels / 255);
+    }
+  });
+
+  it('reads a quoted TITLE whole, a # in it included; # outside quotes starts a comment', () => {
+    const filters = require('../../src/services/photoEditFilters');
+    expect(filters.parseCube(cube(2, warmer, ['TITLE "Warm #2"'])).title).toBe('Warm #2');
+    expect(filters.parseCube(cube(2, warmer, ['TITLE "#2" # a note'])).title).toBe('#2');
+    expect(filters.parseCube(cube(2, warmer, ['TITLE Plain name # a note'])).title).toBe('Plain name');
+    expect(filters.parseCube(cube(2, warmer, ['# TITLE "Not a title"'])).title).toBeNull();
   });
 });
 

@@ -159,13 +159,18 @@ function parseCube(text) {
   try {
     const lines = text.split(/\r\n|\r|\n/);
     for (let i = 0; i < lines.length; i++) {
+      // A quoted TITLE is read whole before comments go: only a # outside quotes starts one.
+      const quoted = lines[i].match(/^\s*TITLE\s+"([^"]*)"/i);
+      if (quoted) {
+        title = quoted[1];
+        continue;
+      }
       const line = lines[i].replace(/#.*$/, '').trim();
       if (!line) continue;
       const parts = line.split(/\s+/);
       const word = parts[0].toUpperCase();
       if (word === 'TITLE') {
-        const match = line.match(/^TITLE\s+"?(.*?)"?\s*$/i);
-        title = match ? match[1] : null;
+        title = line.replace(/^TITLE\s+/i, '').replace(/^"/, '').trim() || null;
       } else if (word === 'LUT_1D_SIZE' || word === 'LUT_1D_INPUT_RANGE') {
         return { error: 'This is a 1D LUT; a filter needs a 3D LUT (LUT_3D_SIZE)' };
       } else if (word === 'LUT_3D_SIZE') {
@@ -200,23 +205,48 @@ function parseCube(text) {
   const values = new Float64Array(size ** 3 * 3);
   rows.forEach((row, i) => values.set(row, i * 3));
   const plain = min.every((v) => v === 0) && max.every((v) => v === 1);
-  return { title: cleanName(title), size, values: plain ? values : resample(values, size, min, max) };
+  return { title: cleanName(title), ...(plain ? { size, values } : resample(values, size, min, max)) };
 }
 
-/** A LUT on the domain [min, max] as the same size on 0..1 (outside its domain, its edge). */
+/**
+ * The points per axis a LUT made for the domain [min, max] is resampled to
+ * on 0..1. The table's own points (its knots) and the domain's edges are
+ * where the transform bends: the smallest size from the table's own
+ * resolution up that puts every one of them inside 0..1 on a grid point
+ * keeps the transform exactly; else the largest size that puts the edges
+ * on grid points; else the most points a LUT may have.
+ */
+function resampleSize(size, min, max) {
+  const onGrid = (k, x) => Math.abs(x * (k - 1) - Math.round(x * (k - 1))) < 1e-9;
+  const inside = (x) => x > 0 && x < 1;
+  const edges = [...min, ...max].filter(inside);
+  const knots = [0, 1, 2].flatMap((c) => Array.from({ length: size }, (_, j) => min[c] + (j * (max[c] - min[c])) / (size - 1))).filter(inside);
+  const span = Math.min(...[0, 1, 2].map((c) => max[c] - min[c]));
+  const needed = Math.min(MAX_SIZE, Math.max(size, Math.ceil((size - 1) / span) + 1));
+  for (let k = needed; k <= MAX_SIZE; k++) if (knots.every((x) => onGrid(k, x))) return k;
+  for (let k = MAX_SIZE; k >= needed; k--) if (edges.every((x) => onGrid(k, x))) return k;
+  return MAX_SIZE;
+}
+
+/**
+ * A LUT on the domain [min, max] as a LUT on 0..1: each input read on the
+ * domain and clamped to its edges (outside it, the LUT's edge values),
+ * sampled on a grid fine enough to keep the transform (resampleSize).
+ */
 function resample(values, size, min, max) {
   const lut = { size, data: values };
-  const out = new Float64Array(values.length);
+  const n = resampleSize(size, min, max);
+  const out = new Float64Array(n ** 3 * 3);
   const point = [0, 0, 0];
-  for (let b = 0; b < size; b++) {
-    for (let g = 0; g < size; g++) {
-      for (let r = 0; r < size; r++) {
-        [r, g, b].forEach((v, c) => { point[c] = (v / (size - 1) - min[c]) / (max[c] - min[c]); });
-        out.set(math.applyLut(lut, 1, point), ((b * size + g) * size + r) * 3);
+  for (let b = 0; b < n; b++) {
+    for (let g = 0; g < n; g++) {
+      for (let r = 0; r < n; r++) {
+        [r, g, b].forEach((v, c) => { point[c] = (v / (n - 1) - min[c]) / (max[c] - min[c]); });
+        out.set(math.applyLut(lut, 1, point), ((b * n + g) * n + r) * 3);
       }
     }
   }
-  return out;
+  return { size: n, values: out };
 }
 
 /** A LUT as .cube text, on 0..1. */
