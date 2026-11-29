@@ -134,9 +134,13 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
         setSourceScale(long ? long / Math.max(renderer.width, renderer.height) : Infinity);
         const start = toParams(state.params);
         // Loading the same photo again (Try again after the preview was
-        // lost) keeps the working edit and its undo: only another photo
-        // starts from what is saved.
-        if (workingFor.current !== photo.id) dispatch({ type: 'load', params: start });
+        // lost) keeps the working edit and its undo when it has unsaved
+        // changes: they are the admin's, now against what is saved now.
+        // Without any, it takes what is saved now, as a fresh open does:
+        // kept, the unchanged edit would stand as an unsaved change and be
+        // saved over another admin's edit on moving on.
+        const keepWorking = workingFor.current === photo.id && !sameParams(shown.current.params, shown.current.saved);
+        if (!keepWorking) dispatch({ type: 'load', params: start });
         workingFor.current = photo.id;
         setSaved(start);
         setLoadedFor(photo.id);

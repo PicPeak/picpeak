@@ -282,4 +282,32 @@ describe('a lost GPU context', () => {
     expect(screen.getByText('Not saved')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Undo/ })).not.toBeDisabled();
   });
+
+  it('keeps an unsaved edit over a newer saved state the reload brings', async () => {
+    await openEditor();
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    // Another admin saved this photo meanwhile.
+    service.get.mockImplementation(async (_e: number, id: number) => state(id, { contrast: 20 }));
+    rendererView.webgl2 = false;
+    await act(async () => { rendererView.instances[0].onContextLost(); });
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByLabelText('photoEditor.sliders.exposure')).not.toBeDisabled());
+    expect(screen.getByLabelText('photoEditor.sliders.exposure')).toHaveValue('1');
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+  });
+
+  it('takes the newer saved state when there was nothing unsaved, and saves nothing over it on moving on', async () => {
+    await openEditor();
+    // Another admin saved this photo meanwhile.
+    service.get.mockImplementation(async (_e: number, id: number) => state(id, id === 1 ? { exposure: 1 } : {}));
+    rendererView.webgl2 = false;
+    await act(async () => { rendererView.instances[0].onContextLost(); });
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByLabelText('photoEditor.sliders.exposure')).not.toBeDisabled());
+    expect(screen.getByLabelText('photoEditor.sliders.exposure')).toHaveValue('1');
+    expect(screen.queryByText('Not saved')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    await waitFor(() => expect(service.get).toHaveBeenCalledWith(1, 2));
+    expect(service.save).not.toHaveBeenCalled();
+  });
 });
