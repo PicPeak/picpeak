@@ -328,10 +328,12 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
    * the edit follows what it stored, or the edit from before that save would
    * stand as unsaved and be saved over it with the next photo.
    */
-  const discard = useCallback((only?: number) => {
+  const discard = useCallback((only?: number, unless?: EditParams) => {
     const photoId = shown.current.photoId;
     // For one photo only: the editor may have moved on meanwhile.
     if (only !== undefined && photoId !== only) return;
+    // Only the edit it was asked for: what the admin changed since is theirs.
+    if (unless !== undefined && !sameParams(shown.current.params, unless)) return;
     const back = shown.current.saved;
     // Known at once, before the render: a caller deciding on it next
     // (giveBack) must not read the edit from before.

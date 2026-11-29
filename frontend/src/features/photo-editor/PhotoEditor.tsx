@@ -263,7 +263,9 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       setDuplicating(false);
       return;
     }
-    session.discard(photoId);
+    // After a wait, only if the admin changed nothing meanwhile: a change
+    // made while the filter came stays here, unsaved, and is not in the copy.
+    session.discard(photoId, sent);
     try {
       const copy = await photoEditorService.duplicate(eventId, photoId, sent);
       onChanged();

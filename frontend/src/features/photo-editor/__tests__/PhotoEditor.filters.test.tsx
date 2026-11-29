@@ -85,6 +85,22 @@ describe('filters', () => {
       await waitFor(() => expect(service.duplicate).toHaveBeenCalledTimes(1));
     });
 
+    it('keeps what the admin changes while Save as duplicate waits for it', async () => {
+      service.duplicate.mockResolvedValue({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' });
+      const slow = deferred();
+      service.lut.mockReturnValueOnce(slow.promise);
+      await openEditor();
+      await userEvent.click(await within(filters()).findByRole('radio', { name: 'Warm film' }));
+      fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true });
+      // Still waiting: the admin moves on to the light.
+      fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1.5' } });
+      await act(async () => { slow.resolve(LUT); });
+      // The copy gets the edit as it was asked for; the newer change stays here, unsaved.
+      await waitFor(() => expect(service.duplicate).toHaveBeenCalledWith(1, 1, expect.objectContaining({ exposure: 0, filter: expect.objectContaining({ id: 'warm-film' }) })));
+      expect(screen.getByLabelText('photoEditor.sliders.exposure')).toHaveValue('1.5');
+      expect(screen.getByText('Not saved')).toBeInTheDocument();
+    });
+
     it('refuses, and moving on stops, when it fails while Save waits', async () => {
       const slow = deferred();
       service.lut.mockReturnValueOnce(slow.promise);
