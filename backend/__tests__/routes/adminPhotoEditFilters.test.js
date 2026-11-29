@@ -211,7 +211,7 @@ describe('filters in edits', () => {
     expect(Math.abs(data[2] - 84)).toBeLessThanOrEqual(3);
   });
 
-  it('keeps its look when the filter gets another LUT or is deleted; a LUT nothing names goes', async () => {
+  it('keeps its look when the filter gets another LUT or is deleted; a LUT is never deleted', async () => {
     const res = await auth(request(app).post(`${BASE}/import`).send({ cube: cube(3, warmer), name: 'Kept' })).expect(201);
     const first = res.body.lut;
     await save({ filter: { id: res.body.id, lut: first, amount: 80 } }).expect(200);
@@ -222,13 +222,36 @@ describe('filters in edits', () => {
     expect(await db('photo_edit_luts').where({ hash: first }).first('hash')).toBeTruthy();
     expect((await auth(request(app).get(`${BASE}/${res.body.id}/usage`))).body).toEqual({ photos: 0, presets: 0 });
     await auth(request(app).delete(`${BASE}/${res.body.id}`)).expect(204);
-    // The second LUT was named by the filter alone: gone. The first stays with the photo.
-    expect(await db('photo_edit_luts').where({ hash: replaced.body.lut }).first('hash')).toBeUndefined();
+    // Both stay: something may still name either (another replica's editor,
+    // a gallery archive, an exported preset), and a LUT is a few kilobytes.
+    expect(await db('photo_edit_luts').where({ hash: replaced.body.lut }).first('hash')).toBeTruthy();
     expect(await db('photo_edit_luts').where({ hash: first }).first('hash')).toBeTruthy();
     await applyEdits();
     const photo = await db('photos').where({ id: photoId }).first();
     expect(photo.edit_failed_rev).toBeNull();
     expect(Number(photo.edit_applied_rev)).toBe(Number(photo.edit_rev));
+  });
+
+  it('takes an edit naming the LUT of a filter deleted meanwhile, and renders it', async () => {
+    // An editor opened before the filter was deleted (here, or on another
+    // replica) still offers it; nothing names the LUT yet when it goes.
+    const res = await auth(request(app).post(`${BASE}/import`).send({ cube: cube(2, (r, g, b) => [r, g * 0.5, b]), name: 'Gone' })).expect(201);
+    await auth(request(app).delete(`${BASE}/${res.body.id}`)).expect(204);
+    await save({ filter: { id: res.body.id, lut: res.body.lut, amount: 100 } }).expect(200);
+    await applyEdits();
+    const photo = await db('photos').where({ id: photoId }).first();
+    expect(photo.edit_failed_rev).toBeNull();
+    expect(Number(photo.edit_applied_rev)).toBe(Number(photo.edit_rev));
+  });
+
+  it('checks a saved edit\'s LUT in the database, not in a cache of this process', async () => {
+    const filters = require('../../src/services/photoEditFilters');
+    const res = await auth(request(app).post(`${BASE}/import`).send({ cube: cube(2, (r, g, b) => [r * 0.9, g, b]), name: 'Cached' })).expect(201);
+    expect(await filters.lutForHash(res.body.lut)).toBeTruthy();
+    // Gone from the database (an older backup restored), still in this process's cache.
+    await db('photo_edit_filters').where({ lut_hash: res.body.lut }).del();
+    await db('photo_edit_luts').where({ hash: res.body.lut }).del();
+    expect((await save({ filter: { id: res.body.id, lut: res.body.lut, amount: 50 } })).status).toBe(400);
   });
 
   it('renames and sets the strength a filter starts at', async () => {

@@ -17,9 +17,17 @@
  * (photo_edit_filters) names the LUT it has now. An edit names its LUT by
  * that hash, next to the filter's id. So a filter renamed, given another
  * LUT, or deleted never changes or breaks a photo that uses it: the photo
- * keeps the look it was saved with until it is saved again. A LUT nothing
- * names any more (no filter, no saved or applied edit, no preset) is
- * removed when its filter is deleted or replaced.
+ * keeps the look it was saved with until it is saved again.
+ *
+ * LUT rows are never deleted. A hash can be named where no query reaches
+ * it: an editor still open on this or another replica (a save may name it
+ * the moment its filter goes), a gallery archive (its manifest carries the
+ * edits, not the LUTs), an exported preset. Removing unused rows safely
+ * would take a lock on every save path and still miss those; a LUT is at
+ * most a couple of megabytes, and filters are replaced rarely. Because
+ * rows never change or go, the decoded cache below cannot go stale either;
+ * a save still checks the database (filterRefusal), which an older backup
+ * restored may have rolled back.
  */
 
 const { db } = require('../database/db');
@@ -108,10 +116,21 @@ async function lutForParams(params) {
   return lut;
 }
 
-/** Why the edit's filter cannot be saved, or null: its LUT must exist (and is then stored). */
+/**
+ * Why the edit's filter cannot be saved, or null: its LUT must be in the
+ * database (a built-in's is written there now), whatever this process has
+ * cached.
+ */
 async function filterRefusal(params) {
   if (!params?.filter) return null;
-  return (await lutForHash(params.filter.lut)) ? null : 'The edit names a filter this studio does not have';
+  const hash = params.filter.lut;
+  if (BUILTIN_BY_HASH.has(hash)) {
+    const builtin = BUILTIN_BY_HASH.get(hash);
+    await db('photo_edit_luts').insert({ hash, size: builtin.size, data: builtin.data, created_at: new Date().toISOString() })
+      .onConflict('hash').ignore();
+    return null;
+  }
+  return (await db('photo_edit_luts').where({ hash }).first('hash')) ? null : 'The edit names a filter this studio does not have';
 }
 
 // ------------------------------------------------------------------ .cube
@@ -286,22 +305,6 @@ async function createFilter({ name, size, values, source, adminId }) {
   return findFilter(`u${id}`);
 }
 
-/** A LUT is still named: by a filter, a saved or an applied edit, or a preset. */
-async function lutInUse(hash) {
-  if (BUILTIN_BY_HASH.has(hash)) return true;
-  if (await db('photo_edit_filters').where({ lut_hash: hash }).first('id')) return true;
-  const like = `%${hash}%`;
-  if (await db('photos').where('edit_params', 'like', like).orWhere('edit_applied_params', 'like', like).first('id')) return true;
-  return Boolean(await db('photo_edit_presets').where('params', 'like', like).first('id'));
-}
-
-async function dropLutIfUnused(hash) {
-  if (!(await lutInUse(hash))) {
-    await db('photo_edit_luts').where({ hash }).del();
-    cache.delete(hash);
-  }
-}
-
 async function updateFilter(id, { name, defaultAmount }) {
   const rowId = rowIdOf(id);
   const update = { updated_at: new Date().toISOString() };
@@ -311,21 +314,16 @@ async function updateFilter(id, { name, defaultAmount }) {
   return findFilter(id);
 }
 
-/** Give a filter another LUT. Photos saved with the old one keep it (their edits name its hash). */
+/** Give a filter another LUT. Photos saved with the old one keep it (their edits name its hash, which stays). */
 async function replaceLut(id, { size, values }) {
-  const rowId = rowIdOf(id);
-  const row = await db('photo_edit_filters').where({ id: rowId }).first();
   const hash = await storeLut(size, values);
-  await db('photo_edit_filters').where({ id: rowId }).update({ lut_hash: hash, updated_at: new Date().toISOString() });
-  if (row.lut_hash !== hash) await dropLutIfUnused(row.lut_hash);
+  await db('photo_edit_filters').where({ id: rowIdOf(id) }).update({ lut_hash: hash, updated_at: new Date().toISOString() });
   return findFilter(id);
 }
 
+/** Delete a filter; its LUT stays (see the head of this file). */
 async function deleteFilter(id) {
-  const rowId = rowIdOf(id);
-  const row = await db('photo_edit_filters').where({ id: rowId }).first();
-  await db('photo_edit_filters').where({ id: rowId }).del();
-  await dropLutIfUnused(row.lut_hash);
+  await db('photo_edit_filters').where({ id: rowIdOf(id) }).del();
 }
 
 /** How many photos and presets use a filter now, which the settings say before deleting it. */
