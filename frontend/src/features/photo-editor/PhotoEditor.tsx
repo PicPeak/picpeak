@@ -252,6 +252,10 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   const [duplicating, setDuplicating] = useState(false);
   const saveDuplicate = useCallback(async () => {
     if (!photo || !ready || duplicating || isIdentity(params)) return;
+    if (session.unseenFilter(params)) {
+      notify.error(t('photoEditor.filters.unloadedSave', 'The filter could not be loaded, so the edit is not saved: the preview does not show it. Load it again, or choose another.'));
+      return;
+    }
     const photoId = photo.id;
     const sent = params;
     setDuplicating(true);

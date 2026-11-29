@@ -63,6 +63,11 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   // Filters' LUTs fetched so far, by hash (they never change), and those on their way.
   const luts = useRef(new Map<string, Lut>());
   const fetchingLuts = useRef(new Set<string>());
+  // LUTs whose fetch failed: the stage says so, and no edit is saved with one
+  // the preview does not show. Fetched again on a retry (or the next draw).
+  const [failedLuts, setFailedLuts] = useState<ReadonlySet<string>>(() => new Set());
+  const failedLutsRef = useRef(failedLuts);
+  failedLutsRef.current = failedLuts;
 
   /** Builds the renderer for `source` and puts its canvas on the stage. Throws when nothing can draw it. */
   const mount = useCallback((source: BaseSource): EditRenderer => {
@@ -160,12 +165,20 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
       .then((lut) => {
         luts.current.set(hash, lut);
         rendererRef.current?.addLut(hash, lut);
+        setFailedLuts((prev) => {
+          if (!prev.has(hash)) return prev;
+          const next = new Set(prev);
+          next.delete(hash);
+          return next;
+        });
         setEpoch((n) => n + 1);
       })
-      // Drawn without the filter; the saved photo has it all the same.
-      .catch(() => {})
+      // Drawn without the filter until it loads: said on the stage.
+      .catch(() => setFailedLuts((prev) => (prev.has(hash) ? prev : new Set(prev).add(hash))))
       .finally(() => fetchingLuts.current.delete(hash));
   }, []);
+  /** Whether `edit` names a filter whose LUT could not be loaded (the preview does not show it). */
+  const unseenFilter = useCallback((edit: EditParams) => Boolean(edit.filter && failedLutsRef.current.has(edit.filter.lut)), []);
   /** Loads the photo again, after a load error. */
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -220,6 +233,11 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     // working edit is still the previous photo's.
     if (!photo || shown.current.loadedFor !== photo.id) return Promise.resolve(true);
     if (sameParams(shown.current.params, shown.current.saved)) return Promise.resolve(true);
+    // Not a look the admin cannot see: the save waits until the filter loads.
+    if (unseenFilter(shown.current.params)) {
+      notify.error(t('photoEditor.filters.unloadedSave', 'The filter could not be loaded, so the edit is not saved: the preview does not show it. Load it again, or choose another.'));
+      return Promise.resolve(false);
+    }
     const photoId = photo.id;
     const sent = shown.current.params;
     const flight = (async () => {
@@ -252,7 +270,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     })();
     saveFlight.current = flight;
     return flight;
-  }, [photo, eventId, raw, t, onChanged]);
+  }, [photo, eventId, raw, t, onChanged, unseenFilter]);
 
   /** Save until nothing is left unsaved (a save on its way first). False when one failed. */
   const settle = useCallback(async () => {
@@ -328,6 +346,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     undeveloped: ready && raw && isIdentity(saved),
     canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
     canvasHostRef, rendererRef, edit, save, settle, discard, giveBack, landed, hasUnsaved, takeServerState, retry, develop, wantLargerBase, needLut,
+    failedLuts, unseenFilter,
   };
 }
 

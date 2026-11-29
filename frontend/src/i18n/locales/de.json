@@ -13481,7 +13481,10 @@
         "quiet-cinema": "Leises Kino",
         "documentary": "Gedämpfte Reportage",
         "bright-airy": "Hell und luftig"
-      }
+      },
+      "unloaded": "Dieser Filter konnte nicht geladen werden: Die Vorschau zeigt das Foto ohne ihn, und die Bearbeitung wird erst gespeichert, wenn er geladen ist.",
+      "reload": "Filter erneut laden",
+      "unloadedSave": "Der Filter konnte nicht geladen werden, darum wird die Bearbeitung nicht gespeichert: Die Vorschau zeigt ihn nicht. Lade ihn erneut oder wähle einen anderen."
     },
     "grid": {
       "confirmReset_one": "{{count}} Foto auf das Original zurücksetzen? Seine Bearbeitung wird entfernt.",

@@ -13516,7 +13516,10 @@
         "quiet-cinema": "Quiet cinema",
         "documentary": "Muted documentary",
         "bright-airy": "Bright and airy"
-      }
+      },
+      "unloaded": "This filter could not be loaded: the preview shows the photo without it, and the edit is not saved until it loads.",
+      "reload": "Load the filter again",
+      "unloadedSave": "The filter could not be loaded, so the edit is not saved: the preview does not show it. Load it again, or choose another."
     },
     "grid": {
       "confirmReset_one": "Put {{count}} photo back to its original? Its edit is removed.",

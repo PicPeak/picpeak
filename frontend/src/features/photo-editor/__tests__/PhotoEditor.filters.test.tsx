@@ -34,6 +34,29 @@ describe('filters', () => {
     expect(lastFrame().params.filter).toBeNull();
   });
 
+  it('says when a filter could not be loaded, saves no look the preview does not show, and recovers on a retry', async () => {
+    service.lut.mockRejectedValueOnce(new Error('Network Error'));
+    service.duplicate.mockResolvedValue({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' });
+    await openEditor();
+    await userEvent.click(await within(filters()).findByRole('radio', { name: 'Warm film' }));
+    expect(await screen.findByText(/This filter could not be loaded: the preview shows the photo without it/)).toBeInTheDocument();
+    // Neither onto this photo nor onto a copy, by the button or the keys.
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(service.save).not.toHaveBeenCalled();
+    expect(service.duplicate).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('could not be loaded'), expect.anything());
+    // Moving on keeps the edit unsaved here instead of saving it.
+    await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    expect(service.save).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Load the filter again' }));
+    await waitFor(() => expect(screen.queryByText(/This filter could not be loaded/)).toBeNull());
+    await waitFor(() => expect(rendererView.instances[rendererView.instances.length - 1].hasLut('a'.repeat(64))).toBe(true));
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(service.save).toHaveBeenCalledWith(1, 1, expect.objectContaining({ filter: { id: 'warm-film', lut: 'a'.repeat(64), amount: 80 } })));
+  });
+
   it('shows a filter on the stage while the pointer is on it, and changes nothing', async () => {
     await openEditor();
     const mine = await within(filters()).findByRole('radio', { name: 'Mine' });

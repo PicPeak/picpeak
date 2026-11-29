@@ -71,6 +71,8 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
   const mode = cropMode ? 'frame' : 'edit';
   const shownCompare: CompareMode = cropMode ? 'after' : compare;
   const { boxRef, renderer, density, perBase, layout } = useStageFrame(session, { params, mode, compare: shownCompare, split, zoom, clipping });
+  // The filter drawn here, when its LUT could not be fetched.
+  const unloadedLut = params.filter && session.failedLuts.has(params.filter.lut) ? params.filter.lut : null;
   // One preview pixel per device pixel, in stage pixels per preview pixel.
   const full = 1 / density;
   const steps = layout ? zoomSteps(layout.fitScale, full) : [];
@@ -277,8 +279,17 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
           </div>
         )}
       </div>
-      {(rawNotice || session.rawFallback) && (
+      {(rawNotice || session.rawFallback || unloadedLut) && (
         <div className="absolute inset-x-4 top-4 z-10 mx-auto max-w-xl space-y-2">
+          {unloadedLut && (
+            <Notice
+              tone="danger"
+              size="sm"
+              action={<Button size="sm" variant="secondary" onClick={() => session.needLut(unloadedLut)}>{t('photoEditor.filters.reload', 'Load the filter again')}</Button>}
+            >
+              {t('photoEditor.filters.unloaded', 'This filter could not be loaded: the preview shows the photo without it, and the edit is not saved until it loads.')}
+            </Notice>
+          )}
           {session.rawFallback && (
             <Notice tone="warning" size="sm">{t('photoEditor.raw.noWebgl2', 'This browser cannot preview the RAW develop: the preview shows the camera’s own JPEG. The saved photo is developed from the RAW.')}</Notice>
           )}
