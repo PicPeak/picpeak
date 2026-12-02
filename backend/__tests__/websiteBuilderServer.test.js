@@ -163,6 +163,55 @@ test('the public site switch still turns the website off', async () => {
   await setSetting('general_public_site_enabled', true);
 });
 
+describe('with the builder switched off after the landing page moved into it', () => {
+  // The old landing page keeps serving `/` as before this feature; the
+  // website's switch is the one way to take it offline, so that much of it
+  // stays reachable without the builder (off only, with the same permissions).
+  let admin;
+  beforeAll(async () => {
+    const { seedMinimal, assignAdminRole, mintAdminToken } = require('./integration/helpers/crmDb');
+    const { adminId } = await seedMinimal(db);
+    await assignAdminRole(db, adminId, 'super_admin');
+    require('../src/middleware/permissions').clearPermissionCache();
+    admin = { Authorization: `Bearer ${mintAdminToken(adminId)}` };
+  });
+  const visibility = (enabled, headers = admin) => request(app).put('/api/admin/website/visibility').set(headers).send({ enabled });
+  const clearCaches = () => {
+    require('../src/services/website/cache').clearWebsiteCache();
+    require('../src/services/publicSiteService').clearPublicSiteCache();
+  };
+
+  test('an admin can take the old landing page offline, and only offline', async () => {
+    await setFeatureFlags(db, { websiteBuilder: false });
+    await setSetting('general_public_site_enabled', true);
+    clearCaches();
+    expect((await request(app).get('/')).text).toContain('Legacy landing');
+
+    const on = await visibility(true);
+    expect(on.status).toBe(403);
+    expect(on.body.code).toBe('WEBSITE_BUILDER_DISABLED');
+    expect((await visibility(false, {})).status).toBe(401);
+
+    expect((await visibility(false)).status).toBe(200);
+    clearCaches();
+    expect((await request(app).get('/')).status).toBe(302);
+    const logged = await db('activity_logs').where({ activity_type: 'website_visibility_changed' }).orderBy('id', 'desc').first();
+    expect(JSON.parse(logged.metadata)).toEqual({ enabled: false });
+    // The rest of the builder's API stays closed.
+    expect((await request(app).get('/api/admin/website').set(admin)).status).toBe(403);
+    await setSetting('general_public_site_enabled', true);
+    clearCaches();
+  });
+
+  test('with the builder on, the switch works both ways as before', async () => {
+    await setFeatureFlags(db, { websiteBuilder: true });
+    expect((await visibility(false)).status).toBe(200);
+    expect((await visibility(true)).status).toBe(200);
+    clearCaches();
+    expect((await request(app).get('/')).text).toContain('Builder home');
+  });
+});
+
 test('the image endpoint is mounted and refuses an unsigned path', async () => {
   const res = await request(app).get('/site-media/p1.00000000000000000000000000000000/640');
   expect(res.status).toBe(404);

@@ -1,9 +1,10 @@
 /**
  * Website builder admin API (issue 2618), mounted at /api/admin/website.
  *
- * Every route needs an admin, the `websiteBuilder` flag, and the CMS
- * permissions that already guard the legal pages: cms.view to read and
- * preview, cms.edit to change the draft, publish and upload. Opting a gallery
+ * Every route needs an admin, the `websiteBuilder` flag (switching the site
+ * off excepted, see /visibility), and the CMS permissions that already guard
+ * the legal pages: cms.view to read and preview, cms.edit to change the
+ * draft, publish and upload. Opting a gallery
  * into the website additionally needs events.edit and the gallery's owner.
  */
 const express = require('express');
@@ -34,10 +35,29 @@ const { requiresGalleryPassword } = require('../utils/galleryLifecycle');
 const router = express.Router();
 
 router.use(adminAuth);
-router.use(requireFeatureFlag('websiteBuilder', 'WEBSITE_BUILDER_DISABLED'));
 
 const canView = requirePermission('cms.view');
 const canEdit = requirePermission('cms.edit');
+
+// The website at the site root, on or off. A site-wide switch (it also
+// switches a landing page still shown there): settings.edit on top of
+// cms.edit, and logged. The one route before the flag gate: with the builder
+// off, `/` still serves the landing page an install had before it, and this
+// is the only way to take that offline. Off only, then; on needs the builder.
+router.put('/visibility', canEdit, requirePermission('settings.edit'), [
+  body('enabled').isBoolean(),
+], handleAsync(async (req, res) => {
+  validateRequest(req);
+  const enabled = parseBooleanInput(req.body.enabled, false);
+  if (enabled && !(await isFeatureEnabled('websiteBuilder'))) {
+    throw new AppError('websiteBuilder feature is disabled', 403, 'WEBSITE_BUILDER_DISABLED');
+  }
+  await websiteService.setSiteVisible(enabled);
+  await logActivity('website_visibility_changed', { enabled }, null, actorOf(req));
+  res.json({ enabled });
+}));
+
+router.use(requireFeatureFlag('websiteBuilder', 'WEBSITE_BUILDER_DISABLED'));
 
 // The editor's state: the draft (created on first open, importing the
 // single-page site) and when it was last published.
@@ -51,19 +71,6 @@ router.put('/draft', canEdit, [
 ], handleAsync(async (req, res) => {
   validateRequest(req);
   res.json(await websiteService.saveDraft(req.body.document, req.body.revision, req.admin));
-}));
-
-// The website at the site root, on or off. A site-wide switch (it also
-// switches a landing page still shown there): settings.edit on top of
-// cms.edit, and logged.
-router.put('/visibility', canEdit, requirePermission('settings.edit'), [
-  body('enabled').isBoolean(),
-], handleAsync(async (req, res) => {
-  validateRequest(req);
-  const enabled = parseBooleanInput(req.body.enabled, false);
-  await websiteService.setSiteVisible(enabled);
-  await logActivity('website_visibility_changed', { enabled }, null, actorOf(req));
-  res.json({ enabled });
 }));
 
 // The contact form's settings (spam check, notifications): saved right away,
