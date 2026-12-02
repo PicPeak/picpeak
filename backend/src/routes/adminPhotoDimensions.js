@@ -9,6 +9,7 @@ const applicationWork = require('../services/activeApplicationWork');
 
 const { resolvePhotoFilePath } = require('../services/photoResolver');
 const maintenanceJobs = require('../services/maintenanceJobState');
+const { photoWallClock } = require('../utils/dateNormalize');
 
 // Run state for every sweep lives in the database, not in this process
 // (#1181): the status poll answers from whichever replica it reaches, so a
@@ -446,13 +447,19 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // 2305), same fence; '' when the file carries none. A null
             // capture (the file could not be read) writes nothing. A photo
             // still without a date gets it with the date below.
+            // Its archive goes only when the clock moves an entry date: the
+            // entry showed captured_at in the server's zone (photoWallClock),
+            // which '' and a clock reading the same leave as it was.
             if (!needsDate && needsWall && capture) {
               const walled = await db('photos')
                 .where({ id: photo.id, path: photo.path, filename: photo.filename })
                 .whereNull('captured_at_wall')
                 .update({ captured_at_wall: capture.wall || '' });
               wallCount += walled;
-              if (walled) datedEvents.add(photo.event_id);
+              const shown = photoWallClock({ captured_at: photo.captured_at });
+              if (walled && photoWallClock({ captured_at_wall: capture.wall, captured_at: photo.captured_at }) !== shown) {
+                datedEvents.add(photo.event_id);
+              }
             }
 
             // The counters below are about capture dates; a photo that was

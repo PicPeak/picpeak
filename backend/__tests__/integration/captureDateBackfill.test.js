@@ -177,6 +177,44 @@ describe('capture date backfill (#1172)', () => {
     }
   });
 
+  it('drops the archive for a camera clock only when it moves an entry date (issue 2617)', async () => {
+    // A zip entry shows photoWallClock: the camera clock, else captured_at in
+    // the server's zone. Writing '' (no clock in the file) or a clock that
+    // reads as the server-zone time already shown changes no entry.
+    const zips = require('../../src/services/downloadZipService');
+    const invalidate = jest.spyOn(zips, 'invalidateIfBuilt').mockResolvedValue();
+    const local = (y, mo, d, h, mi, s) => new Date(y, mo - 1, d, h, mi, s).toISOString();
+    try {
+      // No camera clock in the file.
+      const bare = await seed({ relpath: 'bare.jpg', exifIso: '2026-06-01T09:45:03Z', writeFile: false });
+      await fs.promises.mkdir(path.join(mediaRoot, 'trip'), { recursive: true });
+      await sharp({ create: { width: 40, height: 30, channels: 3, background: { r: 1, g: 1, b: 1 } } })
+        .jpeg().toFile(path.join(mediaRoot, 'trip', 'bare.jpg'));
+      await db('photos').where({ id: bare.photoId }).update({ captured_at: local(2026, 6, 1, 9, 45, 3), exif_json: '{}' });
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      await finished();
+      expect((await db('photos').where({ id: bare.photoId }).first()).captured_at_wall).toBe('');
+      expect(invalidate).not.toHaveBeenCalled();
+
+      // A camera clock the server zone already showed.
+      const same = await seed({ relpath: 'same.jpg', exifIso: '2026-06-01T09:45:03Z' });
+      await db('photos').where({ id: same.photoId }).update({ captured_at: local(2026, 6, 1, 9, 45, 3), exif_json: '{}' });
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      await finished();
+      expect((await db('photos').where({ id: same.photoId }).first()).captured_at_wall).toBe('2026-06-01T09:45:03');
+      expect(invalidate).not.toHaveBeenCalled();
+
+      // A camera clock that differs from it.
+      const moved = await seed({ relpath: 'moved.jpg', exifIso: '2026-06-01T09:45:03Z' });
+      await db('photos').where({ id: moved.photoId }).update({ captured_at: local(2026, 6, 1, 11, 45, 3), exif_json: '{}' });
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      await finished();
+      expect(invalidate).toHaveBeenCalledWith(moved.eventId);
+    } finally {
+      invalidate.mockRestore();
+    }
+  });
+
   it('drops the archive for the dates of a run that aborts (issue 2617)', async () => {
     const zips = require('../../src/services/downloadZipService');
     const logger = require('../../src/utils/logger');
