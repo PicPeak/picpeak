@@ -3,7 +3,7 @@
  * resets of one group, values typed in.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { openEditor, resetEditorMocks, service, state } from './editorTestKit';
 
@@ -201,5 +201,14 @@ describe('presets', () => {
     expect(slider('contrast')).toHaveValue('40');
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     expect(slider('contrast')).toHaveValue('0');
+  });
+});
+
+describe('the panel\'s order (round 5b)', () => {
+  it('has the filter at the very bottom, under everything else', async () => {
+    await openEditor();
+    const panel = screen.getByRole('complementary', { name: 'Adjustments' });
+    const headings = within(panel).getAllByRole('heading').map((h) => h.textContent);
+    expect(headings[headings.length - 1]).toBe('Filter');
   });
 });

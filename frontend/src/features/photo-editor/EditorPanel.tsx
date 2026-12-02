@@ -107,15 +107,6 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
       {markingsList}
       <HistogramPanel session={session} params={shownParams} clipping={clipping} onClipping={onClipping} />
       <fieldset disabled={!ready} className="mt-4 space-y-4 min-w-0 disabled:opacity-60">
-        {/* Under the sliders, like a profile: the look of the picture they make. */}
-        <FilterSection
-          params={params}
-          onChoose={(filter) => edit({ type: 'filter', filter })}
-          onAmount={(amount) => edit({ type: 'filterAmount', amount })}
-          onCommit={commit}
-          onPreview={onPreviewFilter}
-        />
-
         <Section
           title={t('photoEditor.sections.crop', 'Crop and rotate')}
           onReset={reset(GEOMETRY_KEYS)}
@@ -199,6 +190,15 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
             {t('photoEditor.actions.reset', 'Reset to original')}
           </Button>
         </div>
+
+        {/* At the very bottom (the maintainer's choice): the look of the picture the sliders make. */}
+        <FilterSection
+          params={params}
+          onChoose={(filter) => edit({ type: 'filter', filter })}
+          onAmount={(amount) => edit({ type: 'filterAmount', amount })}
+          onCommit={commit}
+          onPreview={onPreviewFilter}
+        />
       </fieldset>
     </aside>
   );
