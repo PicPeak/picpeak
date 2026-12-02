@@ -187,6 +187,22 @@ describe('EventDetailsPage with the photo editor', () => {
     expect((props.photos as { id: number }[]).map((p) => p.id)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it('puts every action of the Photos tab on one toolbar row, all buttons of one height (round 5b)', async () => {
+    renderPage();
+    const toolbar = await screen.findByRole('toolbar', { name: 'Photo actions' });
+    expect(toolbar.className).toContain('items-center');
+    expect(toolbar.className).toContain('flex-wrap');
+    const buttons = within(toolbar).getAllByRole('button');
+    // Upload and categories (their keys, as this test's i18n gives them), the editor, duplicates and export: one row.
+    for (const name of ['events.uploadPhotos', 'events.categories', 'Edit photos', 'admin.photos.duplicates.open', 'Export']) {
+      expect(buttons.some((b) => b.textContent?.includes(name))).toBe(true);
+    }
+    for (const button of buttons) expect([button.textContent, button.className]).toEqual([button.textContent, expect.stringContaining('btn-sm')]);
+    // The export hint is the button's description, not a line under it that makes its group taller.
+    const exportButton = buttons.find((b) => b.textContent?.includes('Export'))!;
+    expect(exportButton).toHaveAccessibleDescription('Select photos or apply filters to export');
+  });
+
   it.each([
     ['the flag is off', () => { flags.photoEditor = false; }],
     ['the admin may not edit photos', () => { permissions.edit = false; }],

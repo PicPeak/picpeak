@@ -322,9 +322,9 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
         hasVideos={hasVideos}
       />
 
-      {/* Actions Bar */}
-      <div className="mb-4 flex flex-wrap justify-between items-center gap-4">
-        <div className="flex flex-wrap items-center gap-3">
+      {/* Actions Bar: one toolbar row, every button of one height, wrapping as a whole on a narrow screen. */}
+      <div role="toolbar" aria-label={t('photoEditor.page.toolbar', 'Photo actions')} className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-2">
           <PermissionGate permission="photos.upload">
             <Button
               variant="primary"
@@ -355,7 +355,7 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
             </Button>
           )}
         </div>
-        <div className="flex flex-wrap items-start gap-3">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {canEditPhotos && (
             <Button
               variant="outline"

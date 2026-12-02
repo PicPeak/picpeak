@@ -13552,7 +13552,8 @@
     },
     "page": {
       "edit": "Fotos bearbeiten",
-      "editHelp": "Den Editor mit den hier gelisteten Fotos öffnen, die ausgewählten schon ausgewählt"
+      "editHelp": "Den Editor mit den hier gelisteten Fotos öffnen, die ausgewählten schon ausgewählt",
+      "toolbar": "Aktionen für Fotos"
     },
     "masks": {
       "add": "Neue Maske",

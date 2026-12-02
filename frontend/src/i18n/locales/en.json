@@ -13587,7 +13587,8 @@
     },
     "page": {
       "edit": "Edit photos",
-      "editHelp": "Open the editor with the photos listed here, the ones chosen already chosen"
+      "editHelp": "Open the editor with the photos listed here, the ones chosen already chosen",
+      "toolbar": "Photo actions"
     },
     "masks": {
       "add": "New mask",
