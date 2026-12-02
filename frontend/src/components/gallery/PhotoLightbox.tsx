@@ -10,7 +10,8 @@ import { PhotoFeedback } from './PhotoFeedback';
 import { lightboxImageUrl } from './imageTiers';
 import { feedbackService, type ColorLabel, type KeybindMode } from '../../services/feedback.service';
 import { PhotoColorLabels } from './PhotoColorLabels';
-import { resolveFeedbackKey, colorShortcutHints } from '../../utils/feedbackKeybinds';
+import { resolveFeedbackKey, colorShortcutHints, isTypingTarget } from '../../utils/feedbackKeybinds';
+import { pushDialogLayer } from '../common/dialogLayer';
 import { galleryService } from '../../services/gallery.service';
 import { analyticsService } from '../../services/analytics.service';
 import { FeedbackIdentityModal } from './FeedbackIdentityModal';
@@ -242,8 +243,29 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
     submitColorLabel: (async () => {}) as (color: ColorLabel | null) => Promise<void>,
     submitRating: (async () => {}) as (value: number) => Promise<void>,
   });
+  // The lightbox is a layer of the dialog stack (issue 2700): while a dialog
+  // is open on top (the name-and-e-mail prompt, the feedback limit notice,
+  // ...) its keys belong to that dialog. Escape closes the dialog, not the
+  // lightbox, and the arrows must not page the photo the dialog is about
+  // away behind it. A dialog already open as the lightbox mounts stays on top.
+  const layerRef = useRef<ReturnType<typeof pushDialogLayer> | null>(null);
+  useEffect(() => {
+    const layer = pushDialogLayer({ beneathOpen: true });
+    layerRef.current = layer;
+    return () => { layer.release(); layerRef.current = null; };
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (layerRef.current && !layerRef.current.isTop()) return;
+      // Not from a field: there the arrows move the caret, +, - and d are
+      // text, and switching photos would drop the comment being written.
+      // Escape leaves the field, so the next one closes the lightbox; one
+      // that ends an IME composition stays with the field.
+      if (isTypingTarget(e.target)) {
+        if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) (e.target as HTMLElement).blur();
+        return;
+      }
       switch (e.key) {
         case 'Escape':
           onClose();
