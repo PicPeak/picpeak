@@ -1961,6 +1961,18 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
       query = query.where('photos.selection_hidden', true);
     }
 
+    // The photo editor's view of the list (issue 2619): photos with a saved
+    // edit, without one, or the copies "Save as duplicate" made. Only while
+    // the editor is on, like the fields its badges read.
+    const editorOn = await require('../middleware/requireFeatureFlag').isFeatureEnabled('photoEditor');
+    if (editorOn && req.query.edit === 'edited') {
+      query = query.whereNotNull('photos.edit_params');
+    } else if (editorOn && req.query.edit === 'unedited') {
+      query = query.whereNull('photos.edit_params');
+    } else if (editorOn && req.query.edit === 'duplicates') {
+      query = query.whereNotNull('photos.duplicate_of_photo_id');
+    }
+
     // Match the gallery's visibility semantics: legacy NULL rows are visible.
     // This only narrows the admin list; it never changes access permissions.
     if (visibility === 'hidden') {
@@ -2143,8 +2155,7 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
     // annotations on it are placed. The row comes with every column, so this
     // reads nothing more.
     const shownRows = new Map(await Promise.all(photos.map(async (p) => [p.id, await photoEdits.renditionView(p)])));
-    // What only the photo editor reads goes out only while it is switched on.
-    const editorOn = await require('../middleware/requireFeatureFlag').isFeatureEnabled('photoEditor');
+    // What only the photo editor reads goes out only while it is switched on (editorOn, above).
     
     res.json({
       photos: photos.map(photo => ({

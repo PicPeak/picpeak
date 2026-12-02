@@ -1512,3 +1512,37 @@ describe('the editor\'s base image in two sizes', () => {
     }
   });
 });
+
+describe('the listing\'s editor filters (round 5)', () => {
+  const ids = async (query) => (await auth(request(adminApp).get(`/api/admin/photos/${event.id}/photos${query}`)).expect(200))
+    .body.photos.map((p) => p.id).sort((a, b) => a - b);
+
+  it('lists the edited, the unedited or the duplicates, combined with the other filters, only while the editor is on', async () => {
+    await setFlag(true);
+    await auth(request(adminApp).put(editUrl(secondId)).send({ params: { exposure: 0.4 } })).expect(200);
+    const copyId = unwrap(await db('photos').insert({
+      event_id: event.id, filename: 'dunes_edit_a1b2c3d4e5f6.jpg', original_filename: 'dunes-edit.JPG', path: 'edit-route/dunes.jpg',
+      type: 'individual', size_bytes: originalBytes.length, processing_status: 'complete', media_type: 'image', mime_type: 'image/jpeg',
+      uploaded_at: new Date().toISOString(), width: 800, height: 600, duplicate_of_photo_id: secondId,
+    }).returning('id'));
+    try {
+      const all = await ids('');
+      const edited = (await db('photos').whereIn('id', all).whereNotNull('edit_params')).map((p) => p.id).sort((a, b) => a - b);
+      expect(edited).toContain(secondId);
+      expect(await ids('?edit=edited')).toEqual(edited);
+      expect(await ids('?edit=unedited')).toEqual(all.filter((id) => !edited.includes(id)));
+      expect(await ids('?edit=duplicates')).toEqual([copyId]);
+      // With another filter: both apply.
+      expect(await ids('?edit=unedited&media_type=video')).toEqual([videoId]);
+      expect(await ids('?edit=nonsense')).toEqual(all);
+      await setFlag(false);
+      try {
+        expect(await ids('?edit=duplicates')).toEqual(all);
+      } finally {
+        await setFlag(true);
+      }
+    } finally {
+      await db('photos').where({ id: copyId }).del();
+    }
+  });
+});
