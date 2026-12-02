@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Card } from '../../common';
 import { ThemeConfig, HeaderStyleType, HeroDividerStyle } from '../../../types/theme.types';
 import { headerStyleIcons, dividerStylePreviews } from './icons';
+import { isFullPageLayout } from '../../gallery/layouts/fullPageLayouts';
 
 interface HeaderStyleCardProps {
   localTheme: ThemeConfig;
@@ -104,8 +105,11 @@ export const HeaderStyleCard: React.FC<HeaderStyleCardProps> = ({ localTheme, ha
         </div>
       )}
 
-      {/* Hero photo fit (issue 2429): Gallery Premium always has a hero. */}
-      {(localTheme.headerStyle === 'hero' || localTheme.galleryLayout === 'gallery-premium') && (
+      {/* Hero photo fit (issue 2429): Gallery Premium always has a hero. The
+          other layouts that draw their own page (Story, Folio) hide the
+          gallery header and read no fit, so a hero header offers none there. */}
+      {((localTheme.headerStyle === 'hero' && !isFullPageLayout(localTheme.galleryLayout))
+        || localTheme.galleryLayout === 'gallery-premium') && (
         <div className="mt-6 pt-6 border-t border-line">
           <label htmlFor="hero-fit" className="block font-medium text-sm text-body mb-3">
             {t('branding.heroFit', 'Hero photo')}
