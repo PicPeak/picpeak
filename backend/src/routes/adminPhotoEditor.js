@@ -171,11 +171,17 @@ router.post('/:eventId/photos/edit/batch', ...gate, async (req, res) => {
       const mergeOver = (row) => math.validateEditParams(math.mergeParts(photoEdits.paramsOf(row), params, parts));
       const merged = mergeOver(photo);
       if (merged.error) return res.status(400).json({ error: merged.error });
-      changes.push({ photo, params: merged.params, merge: (current) => mergeOver(current).params });
+      changes.push({ photo, params: merged.params, merge: mergeOver });
     }
-    const revisions = changes.length ? await photoEdits.saveEdits(changes) : {};
-    await logActivity('photo_edits_copied', { count: changes.length, parts }, eventId, actor(req));
-    res.json({ queued: changes.length, skipped, missing, revisions });
+    // A photo whose edit changed meanwhile so that the copy no longer fits it
+    // (past a cap, say) is left as it is: named in `skipped`, with why.
+    const refused = new Map();
+    const revisions = changes.length ? await photoEdits.saveEdits(changes, { refused }) : {};
+    const queued = Object.keys(revisions).length;
+    const reasons = Object.fromEntries(refused);
+    skipped.push(...refused.keys());
+    await logActivity('photo_edits_copied', { count: queued, parts }, eventId, actor(req));
+    res.json({ queued, skipped, missing, revisions, ...(refused.size ? { reasons } : {}) });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to copy the edit');
   }

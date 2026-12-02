@@ -444,6 +444,35 @@ describe('presets, batch copy and local work (round 5)', () => {
     await applyEdits();
   });
 
+  it('names a photo the copy could not go onto once a save landed meanwhile, with why, and never counts it queued', async () => {
+    await setFlag(true);
+    const photoEdits = require('../../src/services/photoEdits');
+    const math = require('../../src/utils/photoEditMath');
+    const original = photoEdits.saveEdits;
+    const stroke = (y) => ({ radius: 0.01, feather: 50, flow: 80, points: Array.from({ length: 1000 }, (_, i) => (i % 2 ? y : (i / 2) / 600)) });
+    const masks = [{ id: 'big', name: 'Big', kind: 'brush', adjust: { exposure: 0.5 }, strokes: [0.1, 0.2, 0.3, 0.4, 0.5].map(stroke) }];
+    const spots = Array.from({ length: 30 }, (_, i) => ({
+      kind: 'heal', points: Array.from({ length: 128 }, (_, j) => (j % 2 ? 0.5 + i / 100 : j / 300)), radius: 0.01, feather: 30, opacity: 100, dx: 0.1, dy: 0,
+    }));
+    const spy = jest.spyOn(photoEdits, 'saveEdits').mockImplementationOnce(async (changes, options) => {
+      const fresh = await row(secondId);
+      await original([{ photo: fresh, params: math.validateEditParams({ spots }).params }]);
+      return original(changes, options);
+    });
+    let res;
+    try {
+      res = await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)
+        .send({ photo_ids: [secondId], params: { masks }, parts: ['masks'] })).expect(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(res.body).toMatchObject({ queued: 0, skipped: [secondId] });
+    expect(res.body.reasons[secondId]).toMatch(/4000 points/);
+    expect(JSON.parse((await row(secondId)).edit_params)).not.toHaveProperty('masks');
+    await auth(request(adminApp).put(editUrl(secondId)).send({ params: null })).expect(200);
+    await applyEdits();
+  });
+
   it('a batch reset naming every part leaves no edit at all, local work included (Codex round 56)', async () => {
     await auth(request(adminApp).put(editUrl(secondId)).send({ params: { exposure: 0.4, ...local } })).expect(200);
     await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)

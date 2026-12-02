@@ -81,9 +81,11 @@ const DEVELOP_CHUNK = 200;
  * worked out here, from the row as it is inside the transaction (locked on
  * PostgreSQL; SQLite has one writer): a save that landed after the caller
  * read the photo keeps the parts the copy was not asked to change. `merge`
- * returns validated params, or undefined to leave the photo alone.
+ * returns `{ params }`, or `{ error }` when the copy no longer fits the
+ * edit as it is now: that photo is left alone and its id and reason go into
+ * `refused` (a Map the caller passes), never into the revisions.
  */
-async function saveEdits(changes, { onlyUnedited = false } = {}) {
+async function saveEdits(changes, { onlyUnedited = false, refused = null } = {}) {
   const revisions = {};
   await db.transaction(async (trx) => {
     for (const change of changes) {
@@ -94,9 +96,12 @@ async function saveEdits(changes, { onlyUnedited = false } = {}) {
         const current = await read.first();
         if (!current) continue;
         const merged = change.merge(current);
-        if (merged === undefined) continue;
+        if (!merged || merged.error) {
+          refused?.set(Number(photo.id), merged?.error || 'The copy does not fit this photo\'s edit any more');
+          continue;
+        }
         photo = current;
-        asked = merged;
+        asked = merged.params;
       }
       // As every writer stores an edit (photoEditRows.storedEditParams).
       const next = storedEditParams(photo, asked);
