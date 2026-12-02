@@ -13369,7 +13369,12 @@
       "filmstrip": "Show / hide the filmstrip",
       "grid": "All photos (grid)",
       "loupe": "Single photo",
-      "saveDuplicate": "Save as duplicate"
+      "saveDuplicate": "Save as duplicate",
+      "spotTool": "Spot removal",
+      "brushTool": "Brush mask",
+      "linearTool": "Linear gradient",
+      "radialTool": "Radial gradient",
+      "maskOverlay": "Show / hide the mask overlay"
     },
     "sliders": {
       "exposure": "Exposure",

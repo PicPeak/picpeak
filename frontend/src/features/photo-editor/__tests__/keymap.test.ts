@@ -92,12 +92,12 @@ describe('resolveEditorKey', () => {
 
 describe('the studio\'s keys', () => {
   it('replace a command\'s defaults; Escape stays; an unknown command is ignored', () => {
-    const map = keymapOf({ grid: [{ key: 'l' }], escape: [{ key: 'q' }], nothing: [{ key: 'w' }] } as never);
+    const map = keymapOf({ grid: [{ key: 'l' }], escape: [{ key: 'u' }], nothing: [{ key: 'w' }] } as never);
     expect(map.grid).toEqual([{ key: 'l' }]);
     expect(map.escape).toEqual(DEFAULT_KEYMAP.escape);
     expect(resolveEditorKey({ key: 'l' }, map)).toBe('grid');
     expect(resolveEditorKey({ key: 'g' }, map)).toBeNull();
-    expect(resolveEditorKey({ key: 'q' }, map)).toBeNull();
+    expect(resolveEditorKey({ key: 'u' }, map)).toBeNull();
   });
 
   it('a command with no key is only on its button', () => {
@@ -116,7 +116,11 @@ describe('the studio\'s keys', () => {
     expect(conflictOf(map, 'grid', { key: 'b' })).toBe('beforeAfter');
     expect(conflictOf(map, 'grid', { key: 'r' })).toBe('crop');
     expect(conflictOf(map, 'grid', { key: 'r', shift: true })).toBe('reset');
-    expect(conflictOf(map, 'grid', { key: 'q' })).toBeNull();
+    expect(conflictOf(map, 'grid', { key: 'u' })).toBeNull();
+    // Round 5: Lightroom's tool keys, M without Shift and with it two commands.
+    expect(conflictOf(map, 'grid', { key: 'q' })).toBe('spotTool');
+    expect(conflictOf(map, 'grid', { key: 'm' })).toBe('linearTool');
+    expect(conflictOf(map, 'grid', { key: 'm', shift: true })).toBe('radialTool');
     // Its own key is no conflict.
     expect(conflictOf(map, 'grid', { key: 'g' })).toBeNull();
     expect(conflictOf(map, 'grid', { key: 's', mod: true, shift: false })).toBe('save');

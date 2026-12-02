@@ -163,6 +163,11 @@
    "fullscreen",
    "panels",
    "crop",
+   "spotTool",
+   "brushTool",
+   "linearTool",
+   "radialTool",
+   "maskOverlay",
    "swapAspect",
    "rotateLeft",
    "rotateRight",
@@ -282,7 +287,7 @@
    ],
    "markings": [
     {
-     "key": "m"
+     "key": "n"
     }
    ],
    "fullscreen": [
@@ -299,6 +304,33 @@
     {
      "key": "r",
      "shift": false
+    }
+   ],
+   "spotTool": [
+    {
+     "key": "q"
+    }
+   ],
+   "brushTool": [
+    {
+     "key": "k"
+    }
+   ],
+   "linearTool": [
+    {
+     "key": "m",
+     "shift": false
+    }
+   ],
+   "radialTool": [
+    {
+     "key": "m",
+     "shift": true
+    }
+   ],
+   "maskOverlay": [
+    {
+     "key": "o"
     }
    ],
    "swapAspect": [

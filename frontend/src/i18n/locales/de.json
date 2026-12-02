@@ -13334,7 +13334,12 @@
       "filmstrip": "Filmstreifen ein / aus",
       "grid": "Alle Fotos (Raster)",
       "loupe": "Einzelnes Foto",
-      "saveDuplicate": "Als Duplikat speichern"
+      "saveDuplicate": "Als Duplikat speichern",
+      "spotTool": "Bereichsreparatur",
+      "brushTool": "Pinselmaske",
+      "linearTool": "Linearer Verlauf",
+      "radialTool": "Radialer Verlauf",
+      "maskOverlay": "Maskenüberlagerung ein / aus"
     },
     "sliders": {
       "exposure": "Belichtung",

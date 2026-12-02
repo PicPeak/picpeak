@@ -11,8 +11,9 @@
 
 const COMMANDS = Object.freeze([
   'previous', 'next', 'filmstrip', 'grid', 'loupe', 'beforeAfter', 'compareSide', 'compareStack', 'compareSplit', 'zoomToggle', 'zoomIn',
-  'zoomOut', 'zoomFit', 'clipping', 'markings', 'fullscreen', 'panels', 'crop', 'swapAspect', 'rotateLeft', 'rotateRight', 'auto', 'undo',
-  'redo', 'reset', 'copy', 'paste', 'save', 'saveDuplicate', 'escape', 'shortcuts',
+  'zoomOut', 'zoomFit', 'clipping', 'markings', 'fullscreen', 'panels', 'crop', 'spotTool', 'brushTool', 'linearTool', 'radialTool',
+  'maskOverlay', 'swapAspect', 'rotateLeft', 'rotateRight', 'auto', 'undo', 'redo', 'reset', 'copy', 'paste', 'save', 'saveDuplicate',
+  'escape', 'shortcuts',
 ]);
 // The way out of everything the editor opens: not the studio's to move.
 const FIXED = Object.freeze(['escape']);
@@ -33,10 +34,17 @@ const DEFAULT_KEYMAP = Object.freeze({
   zoomOut: [{ key: '-', mod: true }],
   zoomFit: [{ key: '0', mod: true }],
   clipping: [{ key: 'j' }],
-  markings: [{ key: 'm' }],
+  // N: M is Lightroom's linear gradient.
+  markings: [{ key: 'n' }],
   fullscreen: [{ key: 'f' }],
   panels: [{ key: 'h' }],
   crop: [{ key: 'r', shift: false }],
+  // Lightroom's: spot removal Q, brush K, linear gradient M, radial Shift+M, mask overlay O.
+  spotTool: [{ key: 'q' }],
+  brushTool: [{ key: 'k' }],
+  linearTool: [{ key: 'm', shift: false }],
+  radialTool: [{ key: 'm', shift: true }],
+  maskOverlay: [{ key: 'o' }],
   swapAspect: [{ key: 'x' }],
   rotateLeft: [{ key: ',' }, { key: '[', code: 'BracketLeft' }],
   rotateRight: [{ key: '.' }, { key: ']', code: 'BracketRight' }],

@@ -5,6 +5,9 @@
  */
 import { type Mask, type Spot, maskWeight, polylineDistance } from './editLocal';
 
+/** The tool working on the stage: spot removal, red eye, or a mask's brush or gradient (none: null). */
+export type LocalTool = 'spot' | 'redeye' | 'brush' | 'linear' | 'radial' | null;
+
 /** A mask raster's longest side: masks are soft, and a stroke is drawn again many times a second. */
 export const MASK_RASTER_MAX = 1024;
 

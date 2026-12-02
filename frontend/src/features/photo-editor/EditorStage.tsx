@@ -38,6 +38,8 @@ interface EditorStageProps {
   fineGrid: boolean;
   /** Clipped highlights and shadows painted on the result. */
   clipping: Frame['clipping'];
+  /** The mask laid over the result in red (its index), or none. */
+  overlay: number | null;
   /** Guests' drawings to lay over every picture (none while they are switched off), and the one to stand out. */
   markings: Marking[];
   highlighted: number | null;
@@ -63,14 +65,14 @@ const SPLIT_STEP = 0.02;
 const SPLIT_STEP_COARSE = 0.1;
 
 export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
-  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, markings, highlighted, rawNotice, chromeHidden, onShowChrome,
+  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, overlay, markings, highlighted, rawNotice, chromeHidden, onShowChrome,
   children,
 }, ref) => {
   const { t } = useTranslation();
   const { loadState, backend, canvasHostRef, edit } = session;
   const mode = cropMode ? 'frame' : 'edit';
   const shownCompare: CompareMode = cropMode ? 'after' : compare;
-  const { boxRef, renderer, density, perBase, layout } = useStageFrame(session, { params, mode, compare: shownCompare, split, zoom, clipping });
+  const { boxRef, renderer, density, perBase, layout } = useStageFrame(session, { params, mode, compare: shownCompare, split, zoom, clipping, overlay: cropMode ? null : overlay });
   // The filter drawn here, when its LUT could not be fetched.
   const unloadedLut = params.filter && session.failedLuts.has(params.filter.lut) ? params.filter.lut : null;
   // One preview pixel per device pixel, in stage pixels per preview pixel.

@@ -163,8 +163,9 @@ describe('the editor settings', () => {
     });
     const res = await auth(request(app).get(BASE)).expect(200);
     // A key the system keeps is dropped, the others of the command stay: copy is back at its default.
-    expect(res.body.shortcuts).toEqual({ fullscreen: [{ key: 'k' }], markings: [{ key: 'g' }], grid: [] });
-    expect(res.body.shortcut_notes).toEqual({ grid: { taken_by: 'markings' } });
+    // K is the brush's default since round 5: the stored fullscreen key keeps it, as G does for markings.
+    expect(res.body.shortcuts).toEqual({ fullscreen: [{ key: 'k' }], markings: [{ key: 'g' }], grid: [], brushTool: [] });
+    expect(res.body.shortcut_notes).toEqual({ grid: { taken_by: 'markings' }, brushTool: { taken_by: 'fullscreen' } });
     // Saved back as the settings show them, the map passes the check.
     await auth(request(app).put(BASE).send({ shortcuts: res.body.shortcuts })).expect(200);
     await auth(request(app).put(BASE).send({ shortcuts: null })).expect(200);

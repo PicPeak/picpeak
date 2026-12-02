@@ -137,3 +137,42 @@ describe('dragCrop', () => {
     expect(dragCrop(start, 'w', 0.5, 0, null).w).toBeGreaterThanOrEqual(0.02);
   });
 });
+
+describe('local work in the history (round 5)', () => {
+  const brush = (points: number[][]) => ({
+    id: 'b1', name: 'Brush 1', kind: 'brush' as const, hidden: false, invert: false, amount: 100,
+    adjust: { exposure: 1, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, temperature: 0, tint: 0, saturation: 0, clarity: 0 },
+    strokes: points.map((p) => ({ erase: false, radius: 0.02, feather: 50, flow: 80, points: p })),
+  });
+  it('a stroke painted in many moves is one step; undo takes the last stroke only', () => {
+    let state = initialEditorState;
+    const paint = (masks: ReturnType<typeof brush>[]) => { state = editorReducer(state, { type: 'masks', masks, gesture: 'stroke' }); };
+    paint([brush([[0.1, 0.1]])]);
+    paint([brush([[0.1, 0.1, 0.2, 0.2]])]);
+    paint([brush([[0.1, 0.1, 0.2, 0.2, 0.3, 0.3]])]);
+    state = editorReducer(state, { type: 'commit' });
+    paint([brush([[0.1, 0.1, 0.2, 0.2, 0.3, 0.3], [0.5, 0.5]])]);
+    paint([brush([[0.1, 0.1, 0.2, 0.2, 0.3, 0.3], [0.5, 0.5, 0.6, 0.6]])]);
+    state = editorReducer(state, { type: 'commit' });
+    expect(state.past).toHaveLength(2);
+    state = editorReducer(state, { type: 'undo' });
+    expect(state.params.masks[0].strokes).toHaveLength(1);
+    expect(state.params.masks[0].strokes![0].points).toHaveLength(6);
+    state = editorReducer(state, { type: 'undo' });
+    expect(state.params.masks).toEqual([]);
+  });
+
+  it('every spot and red eye added is a step; a dragged source is one', () => {
+    let state = initialEditorState;
+    const spot = (dx: number) => ({ kind: 'heal' as const, points: [0.5, 0.5], radius: 0.02, feather: 50, opacity: 100, dx, dy: 0 });
+    state = editorReducer(state, { type: 'spots', spots: [spot(0.1)] });
+    for (const dx of [0.11, 0.12, 0.13]) state = editorReducer(state, { type: 'spots', spots: [spot(dx)], gesture: 'spot:0' });
+    state = editorReducer(state, { type: 'commit' });
+    state = editorReducer(state, { type: 'redEye', redEye: [{ x: 0.3, y: 0.3, radius: 0.02, pupil: 70, darken: 50 }] });
+    expect(state.past).toHaveLength(3);
+    state = editorReducer(state, { type: 'undo' });
+    expect(state.params.redEye).toEqual([]);
+    state = editorReducer(state, { type: 'undo' });
+    expect(state.params.spots[0].dx).toBe(0.1);
+  });
+});

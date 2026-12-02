@@ -20,6 +20,7 @@ import type { AdminPhoto } from '../../services/photos.service';
 import { activeAspect, aspectRatio, swappedAspect } from './aspects';
 import { type EditParams, type EditPart, frameSize, isIdentity, mergeParts, toParams } from './editMath';
 import { type EditorCommand, resolveEditorKey } from './keymap';
+import type { LocalTool } from './localTools';
 import { BatchCopyDialog } from './BatchCopyDialog';
 import { CloseDialog } from './CloseDialog';
 import { EditorFooter } from './EditorFooter';
@@ -150,6 +151,15 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   const settle = useCallback(async () => (await duplicateLanded()) && settleEdit(), [duplicateLanded, settleEdit]);
   const landed = useCallback(async () => (await duplicateLanded()) && landedEdit(), [duplicateLanded, landedEdit]);
   const [cropMode, setCropMode] = useState(false);
+  // The local tool on the stage (spot removal, red eye, a mask's brush or gradient), and the mask overlay (O).
+  const [tool, setTool] = useState<LocalTool>(null);
+  const [overlayOn, setOverlayOn] = useState(false);
+  // The mask chosen in the panel (by id), which the brush paints and the overlay shows.
+  const [maskId, setMaskId] = useState<string | null>(null);
+  const chooseTool = useCallback((next: LocalTool) => {
+    setTool((now) => (now === next ? null : next));
+    if (next) { setCropMode(false); setCompare('after'); }
+  }, []);
   // The single photo or the grid of all of them.
   const [view, setView] = useState<'loupe' | 'grid'>(initialView);
   const [filmstripChoice, setFilmstripChoice] = useState<boolean | null>(readFilmstrip);
@@ -203,8 +213,10 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     markings: showMarkings,
     highlighted: hoveredMarking ?? chosenMarking,
   } : null);
-  // Another photo starts fitted, out of crop mode, with no chip chosen.
+  // Another photo starts fitted, out of crop mode, with no chip chosen, no tool and no mask.
   useEffect(() => {
+    setTool(null);
+    setMaskId(null);
     setCropMode(false);
     setAspectLock('free');
     setZoom(FIT);
@@ -212,7 +224,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   // Cropping is done on the result alone; a comparison leaves crop mode.
   const enterCrop = useCallback((on: boolean) => {
     setCropMode(on);
-    if (on) setCompare('after');
+    if (on) { setCompare('after'); setTool(null); }
   }, []);
   const chooseCompare = useCallback((mode: CompareMode) => {
     compareChosen.current = true;
@@ -406,6 +418,11 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     // The split of the comparison shown: left and right unless it is top and bottom.
     compareSplit: () => chooseCompare(compare === 'side-tb' ? 'split-tb' : compare === 'split-tb' ? 'side-tb' : compare === 'split-lr' ? 'side-lr' : 'split-lr'),
     crop: () => enterCrop(!cropMode),
+    spotTool: () => chooseTool('spot'),
+    brushTool: () => chooseTool('brush'),
+    linearTool: () => chooseTool('linear'),
+    radialTool: () => chooseTool('radial'),
+    maskOverlay: () => setOverlayOn((on) => !on),
     rotateLeft: () => edit({ type: 'rotate', direction: -1 }),
     rotateRight: () => edit({ type: 'rotate', direction: 1 }),
     swapAspect,
@@ -443,6 +460,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     // One thing at a time: the help, then crop mode, then the grid, then the editor.
     escape: () => {
       if (shortcutsOpen) setShortcutsOpen(false);
+      else if (tool) setTool(null);
       else if (cropMode) enterCrop(false);
       else if (view === 'grid') setView('loupe');
       else void close();
@@ -494,6 +512,11 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   } : null;
 
   const frame = base ? frameSize(params, base.width, base.height) : null;
+  // The overlay shows the mask chosen, or the only one there is.
+  const overlayIndex = (() => {
+    const at = params.masks.findIndex((mask) => mask.id === maskId);
+    return at >= 0 ? at : params.masks.length === 1 ? 0 : null;
+  })();
   const aspect = base ? activeAspect(aspectLock, params, base) : 'free';
   // The chosen shape as a ratio of frame fractions, which the crop frame drags in.
   const cropAspect = (() => {
@@ -572,6 +595,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
           cropAspect={cropAspect}
           fineGrid={straightening}
           clipping={clipping}
+          overlay={overlayOn ? overlayIndex : null}
           markings={showMarkings ? markings : NO_MARKINGS}
           highlighted={hoveredMarking ?? chosenMarking}
           rawNotice={rawNotice}

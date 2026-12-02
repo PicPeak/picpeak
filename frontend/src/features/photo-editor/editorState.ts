@@ -6,6 +6,7 @@ import {
   type CropRect, type EditParams, type EditPart, type FilterRef, type SliderKey, type ToneStats, DEFAULT_PARAMS, MIN_CROP, STRAIGHTEN_MAX,
   autoTone, clampTo, frameSize, mergeParts, normalizeFilter, normalizeSlider,
 } from './editMath';
+import type { Mask, RedEye, Spot } from './editLocal';
 
 /** A change to the parameters. */
 export type EditAction =
@@ -23,7 +24,15 @@ export type EditAction =
   | { type: 'filter'; filter: FilterRef | null }
   | { type: 'filterAmount'; amount: number }
   | { type: 'resetKeys'; keys: Array<keyof EditParams> }
-  | { type: 'resetAll' };
+  | { type: 'resetAll' }
+  /**
+   * The local work as a whole, as the tools on the stage and the panel make
+   * it. `gesture` names a drag (a stroke, a handle, a slider): its changes
+   * are one step until 'commit'.
+   */
+  | { type: 'masks'; masks: Mask[]; gesture?: string }
+  | { type: 'spots'; spots: Spot[]; gesture?: string }
+  | { type: 'redEye'; redEye: RedEye[]; gesture?: string };
 
 /** What the editor's reducer takes: a change, or a move in its history. */
 export type EditorAction =
@@ -134,6 +143,12 @@ export function applyEdit(params: EditParams, action: EditAction): EditParams {
     }
     case 'resetAll':
       return { ...DEFAULT_PARAMS };
+    case 'masks':
+      return { ...params, masks: action.masks };
+    case 'spots':
+      return { ...params, spots: action.spots };
+    case 'redEye':
+      return { ...params, redEye: action.redEye };
     default:
       return params;
   }
@@ -159,6 +174,7 @@ const sameEdit = (a: EditParams, b: EditParams) => JSON.stringify(a) === JSON.st
 function gestureOf(action: EditAction): string | null {
   if (action.type === 'slider') return `slider:${action.key}`;
   if (action.type === 'straighten' || action.type === 'crop' || action.type === 'filterAmount') return action.type;
+  if (action.type === 'masks' || action.type === 'spots' || action.type === 'redEye') return action.gesture ? `${action.type}:${action.gesture}` : null;
   return null;
 }
 

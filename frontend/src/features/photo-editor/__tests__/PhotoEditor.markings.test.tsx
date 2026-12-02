@@ -40,7 +40,7 @@ describe('markings', () => {
     await openEditor();
     await waitFor(() => expect(service.drawnComments).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: /Markings/ })).toBeNull();
-    key({ key: 'm' });
+    key({ key: 'n' });
     expect(overlays()).toHaveLength(0);
   });
 
@@ -95,16 +95,16 @@ describe('markings', () => {
     expect(first().startsWith('M0.25 0.5')).toBe(true);
   });
 
-  it('show on both pictures of a comparison, toggle with M, and stay on for the next photo', async () => {
+  it('show on both pictures of a comparison, toggle with N, and stay on for the next photo', async () => {
     await openEditor();
-    key({ key: 'm' });
+    key({ key: 'n' });
     await waitFor(() => expect(overlays()).toHaveLength(1));
     key({ key: 'y' });
     expect(overlays()).toHaveLength(2);
     await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
     await waitFor(() => expect(service.drawnComments).toHaveBeenCalledWith(1, 2));
     await waitFor(() => expect(overlays()).toHaveLength(2));
-    key({ key: 'M' });
+    key({ key: 'N' });
     expect(overlays()).toHaveLength(0);
   });
 });
