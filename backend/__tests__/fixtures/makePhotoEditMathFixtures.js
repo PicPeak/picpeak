@@ -158,6 +158,9 @@ const localCase = (() => {
       { kind: 'heal', points: [0.2917, 0.375], radius: 0.06, feather: 40, opacity: 100, dx: 0.25, dy: 0.1 },
       { kind: 'clone', points: [0.1, 0.8, 0.3, 0.85], radius: 0.03, feather: 20, opacity: 70, dx: 0.0, dy: -0.4 },
       { kind: 'heal', points: [0.02, 0.05], radius: 0.05, feather: 0, opacity: 90, dx: 0.3, dy: 0.2 },
+      // A V (two runs in a row of its band) and a long thin stroke corner to corner (round 66).
+      { kind: 'heal', points: [0.1, 0.1, 0.5, 0.9, 0.9, 0.1], radius: 0.03, feather: 30, opacity: 100, dx: 0.05, dy: 0.1 },
+      { kind: 'heal', points: [0.02, 0.97, 0.98, 0.03], radius: 0.02, feather: 10, opacity: 100, dx: 0.1, dy: 0 },
     ],
     redEye: [{ x: 0.6979, y: 0.7344, radius: 0.08, pupil: 80, darken: 60 }],
   });

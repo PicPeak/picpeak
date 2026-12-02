@@ -533,56 +533,125 @@ function sample(img, width, height, channels, x, y, c) {
 }
 
 /**
- * The membrane: `values` (3 channels, `w` x `h`) known where `known` is 1,
- * filled in elsewhere with a smooth (harmonic) interpolation of the known
- * values, in place. A pyramid is built by averaging the known values of each
- * 2 x 2 block (pull); from the coarsest level down, the unknown values start
- * from the level above and are relaxed (successive over-relaxation, the
- * known ones held), so a large spot converges in a fixed number of sweeps.
+ * A region of pixels as rows of spans: `spans` holds (x0, x1, base) for
+ * each run [x0, x1) of a row, rows in order and runs left to right, so
+ * `base + x - x0` numbers the pixels row by row; `rowFirst[y]` is the
+ * first run of row y. Built from each row's runs (any order, overlapping
+ * ones joined).
  */
-function membrane(values, known, w, h) {
-  const levels = [{ w, h, values, known }];
+function regionFrom(rows, w, h) {
+  const spans = [];
+  const rowFirst = new Int32Array(h + 1);
+  let n = 0;
+  for (let y = 0; y < h; y++) {
+    rowFirst[y] = spans.length / 3;
+    const list = rows[y];
+    if (!list || !list.length) continue;
+    const runs = [];
+    for (let i = 0; i < list.length; i += 2) runs.push([list[i], list[i + 1]]);
+    runs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let [x0, x1] = runs[0];
+    for (let k = 1; k < runs.length; k++) {
+      if (runs[k][0] <= x1) {
+        if (runs[k][1] > x1) x1 = runs[k][1];
+      } else {
+        spans.push(x0, x1, n); n += x1 - x0;
+        [x0, x1] = runs[k];
+      }
+    }
+    spans.push(x0, x1, n); n += x1 - x0;
+  }
+  rowFirst[h] = spans.length / 3;
+  return { w, h, n, spans: Int32Array.from(spans), rowFirst };
+}
+
+/** The number of pixel (x, y) in `region`, or -1 when it is not in it. */
+function regionIndex(region, x, y) {
+  if (y < 0 || y >= region.h) return -1;
+  const { spans } = region;
+  for (let r = region.rowFirst[y]; r < region.rowFirst[y + 1]; r++) {
+    if (x < spans[r * 3]) return -1;
+    if (x < spans[r * 3 + 1]) return spans[r * 3 + 2] + x - spans[r * 3];
+  }
+  return -1;
+}
+
+/** The region of the next coarser level: each 2 x 2 block with a pixel of `region` in it. */
+function coarserRegion(region) {
+  const rows = Array.from({ length: Math.ceil(region.h / 2) }, () => []);
+  for (let y = 0; y < region.h; y++) {
+    for (let r = region.rowFirst[y]; r < region.rowFirst[y + 1]; r++) rows[y >> 1].push(region.spans[r * 3] >> 1, ((region.spans[r * 3 + 1] - 1) >> 1) + 1);
+  }
+  return regionFrom(rows, Math.ceil(region.w / 2), Math.ceil(region.h / 2));
+}
+
+/**
+ * The membrane: `values` (3 channels for each pixel of `region`) known
+ * where `known` is 1, filled in elsewhere with a smooth (harmonic)
+ * interpolation of the known values, in place. A pyramid is built by
+ * averaging the known values of each 2 x 2 block (pull); from the coarsest
+ * level down, the unknown values start from the level above and are relaxed
+ * (successive over-relaxation, the known ones held), so a large spot
+ * converges in a fixed number of sweeps. Only the region's pixels take
+ * part: a thin stroke's band, not the rectangle round it.
+ */
+function membrane(values, known, region) {
+  const levels = [{ region, values, known }];
   for (;;) {
     const fine = levels[levels.length - 1];
-    if ((fine.w <= 1 && fine.h <= 1) || fine.known.every((k) => k === 1)) break;
-    const cw = Math.ceil(fine.w / 2);
-    const ch = Math.ceil(fine.h / 2);
-    const cv = new Float32Array(cw * ch * 3);
-    const ck = new Uint8Array(cw * ch);
-    for (let y = 0; y < ch; y++) {
-      for (let x = 0; x < cw; x++) {
-        let n = 0; let r = 0; let g = 0; let b = 0;
-        for (let dy = 0; dy < 2; dy++) {
-          for (let dx = 0; dx < 2; dx++) {
-            const fx = x * 2 + dx; const fy = y * 2 + dy;
-            if (fx >= fine.w || fy >= fine.h) continue;
-            const i = fy * fine.w + fx;
-            if (!fine.known[i]) continue;
-            n++; r += fine.values[i * 3]; g += fine.values[i * 3 + 1]; b += fine.values[i * 3 + 2];
+    const fr = fine.region;
+    if ((fr.w <= 1 && fr.h <= 1) || fine.known.every((k) => k === 1)) break;
+    const cr = coarserRegion(fr);
+    const cv = new Float32Array(cr.n * 3);
+    const ck = new Uint8Array(cr.n);
+    for (let y = 0; y < cr.h; y++) {
+      for (let r = cr.rowFirst[y]; r < cr.rowFirst[y + 1]; r++) {
+        for (let x = cr.spans[r * 3]; x < cr.spans[r * 3 + 1]; x++) {
+          let n = 0; let red = 0; let g = 0; let b = 0;
+          for (let dy = 0; dy < 2; dy++) {
+            for (let dx = 0; dx < 2; dx++) {
+              const fx = x * 2 + dx; const fy = y * 2 + dy;
+              if (fx >= fr.w || fy >= fr.h) continue;
+              const i = regionIndex(fr, fx, fy);
+              if (i < 0 || !fine.known[i]) continue;
+              n++; red += fine.values[i * 3]; g += fine.values[i * 3 + 1]; b += fine.values[i * 3 + 2];
+            }
           }
-        }
-        if (n) {
-          const o = y * cw + x;
-          ck[o] = 1; cv[o * 3] = r / n; cv[o * 3 + 1] = g / n; cv[o * 3 + 2] = b / n;
+          if (n) {
+            const o = cr.spans[r * 3 + 2] + x - cr.spans[r * 3];
+            ck[o] = 1; cv[o * 3] = red / n; cv[o * 3 + 1] = g / n; cv[o * 3 + 2] = b / n;
+          }
         }
       }
     }
-    levels.push({ w: cw, h: ch, values: cv, known: ck });
+    levels.push({ region: cr, values: cv, known: ck });
   }
+  // Gauss-Seidel order, row by row; the rows above and below are walked
+  // along with each run (their runs left to right), so no neighbour table is kept.
   const relax = (level) => {
-    const { w: lw, h: lh, values: v, known: k } = level;
+    const { region: lr, values: v, known: k } = level;
+    const { spans, rowFirst } = lr;
     for (let sweep = 0; sweep < RETOUCH.sweeps; sweep++) {
-      for (let y = 0; y < lh; y++) {
-        for (let x = 0; x < lw; x++) {
-          const i = y * lw + x;
-          if (k[i]) continue;
-          for (let c = 0; c < 3; c++) {
-            let sum = 0; let n = 0;
-            if (x > 0) { sum += v[(i - 1) * 3 + c]; n++; }
-            if (x + 1 < lw) { sum += v[(i + 1) * 3 + c]; n++; }
-            if (y > 0) { sum += v[(i - lw) * 3 + c]; n++; }
-            if (y + 1 < lh) { sum += v[(i + lw) * 3 + c]; n++; }
-            if (n) v[i * 3 + c] += RETOUCH.omega * (sum / n - v[i * 3 + c]);
+      for (let y = 0; y < lr.h; y++) {
+        for (let r = rowFirst[y]; r < rowFirst[y + 1]; r++) {
+          const x0 = spans[r * 3]; const x1 = spans[r * 3 + 1]; const base = spans[r * 3 + 2];
+          let pu = y > 0 ? rowFirst[y - 1] : 0; const endU = y > 0 ? rowFirst[y] : 0;
+          let pd = y + 1 < lr.h ? rowFirst[y + 1] : 0; const endD = y + 1 < lr.h ? rowFirst[y + 2] : 0;
+          for (let x = x0; x < x1; x++) {
+            while (pu < endU && spans[pu * 3 + 1] <= x) pu++;
+            while (pd < endD && spans[pd * 3 + 1] <= x) pd++;
+            const i = base + x - x0;
+            if (k[i]) continue;
+            const up = pu < endU && spans[pu * 3] <= x ? spans[pu * 3 + 2] + x - spans[pu * 3] : -1;
+            const down = pd < endD && spans[pd * 3] <= x ? spans[pd * 3 + 2] + x - spans[pd * 3] : -1;
+            for (let c = 0; c < 3; c++) {
+              let sum = 0; let n = 0;
+              if (x > x0) { sum += v[(i - 1) * 3 + c]; n++; }
+              if (x + 1 < x1) { sum += v[(i + 1) * 3 + c]; n++; }
+              if (up >= 0) { sum += v[up * 3 + c]; n++; }
+              if (down >= 0) { sum += v[down * 3 + c]; n++; }
+              if (n) v[i * 3 + c] += RETOUCH.omega * (sum / n - v[i * 3 + c]);
+            }
           }
         }
       }
@@ -592,12 +661,12 @@ function membrane(values, known, w, h) {
   const top = levels[levels.length - 1];
   const mean = [0, 0, 0];
   let count = 0;
-  for (let i = 0; i < top.w * top.h; i++) {
+  for (let i = 0; i < top.region.n; i++) {
     if (!top.known[i]) continue;
     count++;
     for (let c = 0; c < 3; c++) mean[c] += top.values[i * 3 + c];
   }
-  for (let i = 0; i < top.w * top.h; i++) {
+  for (let i = 0; i < top.region.n; i++) {
     if (top.known[i]) continue;
     for (let c = 0; c < 3; c++) top.values[i * 3 + c] = count ? mean[c] / count : 0;
   }
@@ -605,20 +674,87 @@ function membrane(values, known, w, h) {
   for (let l = levels.length - 2; l >= 0; l--) {
     const level = levels[l];
     const coarse = levels[l + 1];
-    for (let y = 0; y < level.h; y++) {
-      for (let x = 0; x < level.w; x++) {
-        const i = y * level.w + x;
-        if (level.known[i]) continue;
-        const o = (y >> 1) * coarse.w + (x >> 1);
-        for (let c = 0; c < 3; c++) level.values[i * 3 + c] = coarse.values[o * 3 + c];
+    const lr = level.region;
+    for (let y = 0; y < lr.h; y++) {
+      for (let r = lr.rowFirst[y]; r < lr.rowFirst[y + 1]; r++) {
+        for (let x = lr.spans[r * 3]; x < lr.spans[r * 3 + 1]; x++) {
+          const i = lr.spans[r * 3 + 2] + x - lr.spans[r * 3];
+          if (level.known[i]) continue;
+          const o = regionIndex(coarse.region, x >> 1, y >> 1);
+          for (let c = 0; c < 3; c++) level.values[i * 3 + c] = coarse.values[o * 3 + c];
+        }
       }
     }
     relax(level);
   }
 }
 
-/** One spot, healed or cloned, into `img` (in place). */
-function applySpot(img, width, height, channels, maxValue, spot) {
+// The bytes a pixel takes while a spot is worked out: at its own level its
+// cover (4) and source (12), for a heal also the difference (12) and whether
+// it is known (1); a heal's coarser levels take 13 a cell.
+const SPOT_BYTES = Object.freeze({ clone: 16, heal: 29, level: 13 });
+
+/**
+ * The pixels a spot works on: those within its radius and a border of two
+ * pixels of its stroke, on the photo, as a region of row spans relative to
+ * its bounding box. Each segment is cut into pieces no longer than that
+ * distance, each taking the rectangle round it in the rows it reaches: a
+ * band along the stroke, however it runs, never the rectangle round all of
+ * it (a heal stroke corner to corner would otherwise work on the whole photo).
+ */
+function spotRegion(spot, width, height) {
+  const long = Math.max(width, height);
+  const radius = spot.radius * long;
+  const pts = toPixels(spot.points, width, height);
+  const reach = radius + 2;
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (let i = 0; i < pts.length; i += 2) {
+    minX = Math.min(minX, pts[i]); maxX = Math.max(maxX, pts[i]);
+    minY = Math.min(minY, pts[i + 1]); maxY = Math.max(maxY, pts[i + 1]);
+  }
+  const left = Math.max(0, Math.floor(minX - radius) - 2);
+  const top = Math.max(0, Math.floor(minY - radius) - 2);
+  const right = Math.min(width, Math.ceil(maxX + radius) + 2);
+  const bottom = Math.min(height, Math.ceil(maxY + radius) + 2);
+  const w = Math.max(0, right - left);
+  const h = Math.max(0, bottom - top);
+  const rows = Array.from({ length: h }, () => []);
+  const piece = (ax, ay, bx, by) => {
+    const x0 = Math.max(left, Math.floor(Math.min(ax, bx) - reach)) - left;
+    const x1 = Math.min(right, Math.ceil(Math.max(ax, bx) + reach)) - left;
+    const y0 = Math.max(top, Math.floor(Math.min(ay, by) - reach)) - top;
+    const y1 = Math.min(bottom, Math.ceil(Math.max(ay, by) + reach)) - top;
+    if (x1 <= x0) return;
+    for (let y = y0; y < y1; y++) rows[y].push(x0, x1);
+  };
+  const segments = pts.length === 2 ? 1 : pts.length / 2 - 1;
+  for (let s = 0; s < segments; s++) {
+    const ax = pts[s * 2]; const ay = pts[s * 2 + 1];
+    const bx = pts.length === 2 ? ax : pts[s * 2 + 2];
+    const by = pts.length === 2 ? ay : pts[s * 2 + 3];
+    const pieces = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / reach));
+    for (let p = 0; p < pieces; p++) {
+      piece(ax + (bx - ax) * p / pieces, ay + (by - ay) * p / pieces, ax + (bx - ax) * (p + 1) / pieces, ay + (by - ay) * (p + 1) / pieces);
+    }
+  }
+  return { left, top, region: regionFrom(rows, w, h) };
+}
+
+/** What a spot's retouch takes: the pixels it works on and the bytes they need (a heal's pyramid counted). */
+function spotWorkspace(spot, width, height) {
+  const { region } = spotRegion(spot, width, height);
+  let bytes = region.n * SPOT_BYTES[spot.kind];
+  if (spot.kind === 'heal') {
+    for (let level = region; level.w > 1 || level.h > 1;) {
+      level = coarserRegion(level);
+      bytes += level.n * SPOT_BYTES.level;
+    }
+  }
+  return { pixels: region.n, bytes };
+}
+
+/** One spot, healed or cloned, into `img` (in place); refused past `budgetBytes`. */
+function applySpot(img, width, height, channels, maxValue, spot, budgetBytes) {
   const long = Math.max(width, height);
   const radius = spot.radius * long;
   const feather = spot.feather / 100;
@@ -626,62 +762,54 @@ function applySpot(img, width, height, channels, maxValue, spot) {
   const pts = toPixels(spot.points, width, height);
   const ox = spot.dx * width;
   const oy = spot.dy * height;
-  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
-  for (let i = 0; i < pts.length; i += 2) {
-    minX = Math.min(minX, pts[i]); maxX = Math.max(maxX, pts[i]);
-    minY = Math.min(minY, pts[i + 1]); maxY = Math.max(maxY, pts[i + 1]);
+  if (Number.isFinite(budgetBytes)) {
+    const { bytes } = spotWorkspace(spot, width, height);
+    if (bytes > budgetBytes) {
+      throw Object.assign(new Error(`A ${spot.kind} spot needs ${Math.ceil(bytes / 2 ** 20)} MiB to be worked out, more than the ${Math.floor(budgetBytes / 2 ** 20)} MiB a retouch may take`), { code: 'RETOUCH_TOO_LARGE' });
+    }
   }
-  // The spot and a border of two pixels round it, on the photo.
-  const left = Math.max(0, Math.floor(minX - radius) - 2);
-  const top = Math.max(0, Math.floor(minY - radius) - 2);
-  const right = Math.min(width, Math.ceil(maxX + radius) + 2);
-  const bottom = Math.min(height, Math.ceil(maxY + radius) + 2);
-  const w = right - left;
-  const h = bottom - top;
-  if (w <= 0 || h <= 0) return;
-  const n = w * h;
+  const { left, top, region } = spotRegion(spot, width, height);
+  const n = region.n;
+  if (!n) return;
+  const { spans } = region;
   const cover = new Float32Array(n);
-  const target = new Float32Array(n * 3);
   const source = new Float32Array(n * 3);
   const known = new Uint8Array(n);
+  const diff = spot.kind === 'heal' ? new Float32Array(n * 3) : null;
   let inside = 0;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      const px = left + x + 0.5;
-      const py = top + y + 0.5;
-      const q = polylineDistance(pts, px, py) / radius;
-      cover[i] = falloff(q, feather) * opacity;
-      if (q < 1) inside++; else known[i] = 1;
-      const s = ((top + y) * width + left + x) * channels;
-      for (let c = 0; c < 3; c++) {
-        target[i * 3 + c] = img[s + c];
-        source[i * 3 + c] = sample(img, width, height, channels, px + ox, py + oy, c);
+  for (let y = 0; y < region.h; y++) {
+    for (let r = region.rowFirst[y]; r < region.rowFirst[y + 1]; r++) {
+      for (let x = spans[r * 3]; x < spans[r * 3 + 1]; x++) {
+        const i = spans[r * 3 + 2] + x - spans[r * 3];
+        const px = left + x + 0.5;
+        const py = top + y + 0.5;
+        const q = polylineDistance(pts, px, py) / radius;
+        cover[i] = falloff(q, feather) * opacity;
+        if (q < 1) inside++; else known[i] = 1;
+        const s = ((top + y) * width + left + x) * channels;
+        for (let c = 0; c < 3; c++) {
+          source[i * 3 + c] = sample(img, width, height, channels, px + ox, py + oy, c);
+          // The difference target - source on the border, carried inwards
+          // below: the source's texture in the target's tone and colour.
+          if (diff && known[i]) diff[i * 3 + c] = img[s + c] - source[i * 3 + c];
+        }
       }
     }
   }
   if (!inside) return;
-  let patch = source;
-  if (spot.kind === 'heal') {
-    // The difference target - source on the border, carried inwards: the
-    // source's texture in the target's tone and colour.
-    const diff = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      if (!known[i]) continue;
-      for (let c = 0; c < 3; c++) diff[i * 3 + c] = target[i * 3 + c] - source[i * 3 + c];
-    }
-    membrane(diff, known, w, h);
-    patch = new Float32Array(n * 3);
-    for (let i = 0; i < n * 3; i++) patch[i] = source[i] + diff[i];
-  }
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      if (cover[i] <= 0) continue;
-      const s = ((top + y) * width + left + x) * channels;
-      for (let c = 0; c < 3; c++) {
-        const v = target[i * 3 + c] + (patch[i * 3 + c] - target[i * 3 + c]) * cover[i];
-        img[s + c] = Math.round(v < 0 ? 0 : v > maxValue ? maxValue : v);
+  if (diff) membrane(diff, known, region);
+  for (let y = 0; y < region.h; y++) {
+    for (let r = region.rowFirst[y]; r < region.rowFirst[y + 1]; r++) {
+      for (let x = spans[r * 3]; x < spans[r * 3 + 1]; x++) {
+        const i = spans[r * 3 + 2] + x - spans[r * 3];
+        if (cover[i] <= 0) continue;
+        const s = ((top + y) * width + left + x) * channels;
+        for (let c = 0; c < 3; c++) {
+          const patch = diff ? source[i * 3 + c] + diff[i * 3 + c] : source[i * 3 + c];
+          const target = img[s + c];
+          const v = target + (patch - target) * cover[i];
+          img[s + c] = Math.round(v < 0 ? 0 : v > maxValue ? maxValue : v);
+        }
       }
     }
   }
@@ -733,10 +861,12 @@ const hasRetouch = (params) => Boolean(params && ((params.spots && params.spots.
  * The retouch of an edit on its source, in place: `img` interleaved, 3 or 4
  * channels (the fourth left alone), whole values up to `maxValue` (255 for
  * 8-bit sRGB, 65535 for the RAW develop's linear data). Spots in their
- * order (each reads what the ones before left), then the red eyes.
+ * order (each reads what the ones before left), then the red eyes. A spot
+ * whose workspace (spotWorkspace) is over `budgetBytes` is refused with
+ * code RETOUCH_TOO_LARGE before anything is taken for it.
  */
-function retouchSource(img, width, height, channels, params, maxValue) {
-  for (const spot of params.spots || []) applySpot(img, width, height, channels, maxValue, spot);
+function retouchSource(img, width, height, channels, params, maxValue, { budgetBytes = Infinity } = {}) {
+  for (const spot of params.spots || []) applySpot(img, width, height, channels, maxValue, spot, budgetBytes);
   for (const eye of params.redEye || []) applyEye(img, width, height, channels, maxValue, eye);
   return img;
 }
@@ -759,5 +889,6 @@ module.exports = {
   compileMasks,
   localAt,
   hasRetouch,
+  spotWorkspace,
   retouchSource,
 };

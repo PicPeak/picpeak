@@ -1015,10 +1015,13 @@ function encoder() {
  * full-size intermediate: memory is the source, the 3-byte output and, when
  * the edit needs them, three 2-byte detail planes of the output size.
  */
-function renderEdit(src, width, height, channels, params, { maxPixels = Infinity, linear = false, exposureBias = 0, lut = null } = {}) {
+function renderEdit(src, width, height, channels, params, { maxPixels = Infinity, linear = false, exposureBias = 0, lut = null, retouchBudgetBytes = Infinity } = {}) {
   const filter = filterStep(params, lut);
-  // The retouch first, on the source itself (handed to this render, not shared).
-  if (localWork.hasRetouch(params)) localWork.retouchSource(src, width, height, channels, params, linear ? 65535 : 255);
+  // The retouch first, on the source itself (handed to this render, not shared);
+  // a spot past `retouchBudgetBytes` throws RETOUCH_TOO_LARGE.
+  if (localWork.hasRetouch(params)) {
+    localWork.retouchSource(src, width, height, channels, params, linear ? 65535 : 255, { budgetBytes: retouchBudgetBytes });
+  }
   // The masks, evaluated at each output pixel's source point.
   const masks = localWork.compileMasks(params.masks, width, height);
   const loc = masks ? new Float64Array(localWork.LOCAL_KEYS.length) : null;

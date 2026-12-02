@@ -41,6 +41,8 @@
  *   PHOTO_EDIT_MAX_PIXELS        default 36000000, the largest edited render
  *                                (a larger source is scaled down on decode)
  *   PHOTO_EDIT_JPEG_QUALITY      default 92, the edited JPEG's quality
+ *   PHOTO_EDIT_RETOUCH_MAX_MB    default 512, the memory one spot's heal or
+ *                                clone may take (more: edit_error 'retouch')
  *   PREVIEW_REGEN_CONCURRENCY    photos applied at once (default 1), shared
  *                                with the preview regeneration
  *   PHOTO_EDIT_DELAY_MS          default 5000, wait after boot

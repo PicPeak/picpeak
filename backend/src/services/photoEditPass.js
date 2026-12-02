@@ -143,6 +143,10 @@ async function dropWatermarkCopy(row) {
   }
 }
 
+// The step a render failed at, when it is one the admin can act on: the
+// RAW develop without LibRaw here, or a retouch over the memory budget.
+const failureStep = (err) => ({ RAW_DEVELOP_UNAVAILABLE: 'develop', RETOUCH_TOO_LARGE: 'retouch' })[err.code] || null;
+
 /**
  * Bring one row's renditions to its edit revision. True when done (or
  * superseded), otherwise a short code for what failed (edit_error).
@@ -161,9 +165,9 @@ async function applyPhoto(photo, references) {
       const rendered = await ensureEditedSource(row, { retryFailed: true }).catch((err) => {
         if (err.code === 'PHOTO_GONE') return 'gone';
         logger.warn(`Photo edit: the lost render of photo ${photo.id} revision ${rev} could not be made: ${err.message}`);
-        return err.code === 'RAW_DEVELOP_UNAVAILABLE' ? 'develop' : null;
+        return failureStep(err);
       });
-      if (rendered === 'develop') return 'develop';
+      if (rendered === 'develop' || rendered === 'retouch') return rendered;
       if (!rendered) return 'render';
       if (rendered !== 'gone') {
         // Made again: a failure recorded for it on an earlier pass is over,
@@ -178,10 +182,10 @@ async function applyPhoto(photo, references) {
         // Deleted meanwhile: nothing left to apply, and no failure to record.
         if (err.code === 'PHOTO_GONE') return 'gone';
         logger.warn(`Photo edit: photo ${photo.id} revision ${rev} could not be rendered: ${err.message}`);
-        return err.code === 'RAW_DEVELOP_UNAVAILABLE' ? 'develop' : null;
+        return failureStep(err);
       });
       if (rendered === 'gone') return true;
-      if (rendered === 'develop') return 'develop';
+      if (rendered === 'develop' || rendered === 'retouch') return rendered;
       if (!rendered) return 'render';
     } else if (row.edit_render_path) {
       // A reset: the original is what guests get once it is applied. The

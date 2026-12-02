@@ -13,7 +13,7 @@ const { getStorage } = require('./storage');
 const editState = require('./photoEditState');
 const { DELIVERY_KEY } = require('./photoResolver');
 const {
-  EDIT_COLUMNS, APPLIED_COLUMNS, maxPixels, jpegQuality, concurrency, appliedView, withEditColumns, sourceTag, paramsOf, isRenderKeyOf, dropRender,
+  EDIT_COLUMNS, APPLIED_COLUMNS, maxPixels, retouchBudgetBytes, jpegQuality, concurrency, appliedView, withEditColumns, sourceTag, paramsOf, isRenderKeyOf, dropRender,
 } = require('./photoEditRows');
 
 // The unedited preview a face scan of an edited photo reads; the editor asks
@@ -106,7 +106,8 @@ function renderInWorker(src, width, height, channels, params, options) {
  * bytes a pixel, 6 for a RAW develop) and the 3-byte output, plus four Int16
  * planes of the output (8 bytes a pixel) while detail, shadows/highlights or
  * whites/blacks are in the edit: about 11 bytes an output pixel beyond the
- * source. Metadata: an allowlist of the source's (camera, exposure, date,
+ * source. A spot's retouch takes its own workspace first, at most
+ * PHOTO_EDIT_RETOUCH_MAX_MB (refused with RETOUCH_TOO_LARGE past it). Metadata: an allowlist of the source's (camera, exposure, date,
  * author, copyright, caption; imageProcessor.withAllowedMetadata), for a RAW
  * from its container. A filter's LUT is read by the hash the edit names.
  */
@@ -130,7 +131,7 @@ async function renderEditedJpeg(photo, params, { interactive = false } = {}) {
       chain = chain.resize(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)), { fit: 'inside' });
     }
     const { data, info } = await chain.flatten({ background: '#ffffff' }).raw({ depth: 'uchar' }).toBuffer({ resolveWithObject: true });
-    const out = await renderInWorker(toRgb(data, info), info.width, info.height, 3, params, { maxPixels: limit, lut });
+    const out = await renderInWorker(toRgb(data, info), info.width, info.height, 3, params, { maxPixels: limit, lut, retouchBudgetBytes: retouchBudgetBytes() });
     return {
       buffer: await imageProcessor.withAllowedMetadata(metadataSource, await encode(out)),
       width: out.width,
@@ -152,7 +153,7 @@ async function renderEditedJpeg(photo, params, { interactive = false } = {}) {
       const half = Boolean(info.width && info.height && info.width * info.height > HALF_SIZE_OVER * limit);
       const image = await rawDevelop.developLinear(localPath, { half, nr: params.nr, size: info });
       const out = await renderInWorker(image.data, image.width, image.height, 3, params,
-        { maxPixels: limit, linear: true, exposureBias: info.exposureBias, lut });
+        { maxPixels: limit, linear: true, exposureBias: info.exposureBias, lut, retouchBudgetBytes: retouchBudgetBytes() });
       // The allowlisted tags of the container, none of its preview images.
       return { buffer: await imageProcessor.withAllowedMetadata(localPath, await encode(out)), width: out.width, height: out.height };
     }

@@ -912,6 +912,34 @@ describe('a pass over many edited photos', () => {
 });
 
 describe('a render that fails', () => {
+  it('names a retouch over the memory budget as the reason, without rendering it (Codex round 66)', async () => {
+    fs.copyFileSync(storagePath('events/active/edit-card/card.jpg'), storagePath('events/active/edit-card/retouch.jpg'));
+    const id = unwrap(await db('photos').insert({
+      event_id: eventId, filename: 'retouch.jpg', path: 'edit-card/retouch.jpg', type: 'individual', media_type: 'image',
+      mime_type: 'image/jpeg', width: 600, height: 400, size_bytes: originalBytes.length, processing_status: 'complete',
+      uploaded_at: new Date().toISOString(),
+    }).returning('id'));
+    const photo = () => db('photos').where({ id }).first();
+    // A wide heal stroke zigzagging over the whole photo: some 7 MiB to work out.
+    const points = Array.from({ length: 16 }, (_, k) => [k % 2 ? 0.95 : 0.05, Math.round((0.05 + 0.9 * k / 15) * 1e4) / 1e4]).flat();
+    const spot = { kind: 'heal', points, radius: 0.08, feather: 20, opacity: 100, dx: 0, dy: 0.05 };
+    expect(require('../../src/utils/photoEditLocal').spotWorkspace(spot, 600, 400).bytes).toBeGreaterThan(2 ** 20);
+    process.env.PHOTO_EDIT_RETOUCH_MAX_MB = '1';
+    try {
+      await photoEdits().saveEdits([{ photo: await photo(), params: validated({ spots: [spot] }) }]);
+      expect(await photoEdits().runPass({ active: () => true, sleep: async () => {} })).toMatchObject({ failed: 1 });
+      expect(await photo()).toMatchObject({ edit_rev: 1, edit_applied_rev: 0, edit_failed_rev: 1, edit_error: 'retouch' });
+      // Within the budget it renders.
+      delete process.env.PHOTO_EDIT_RETOUCH_MAX_MB;
+      await photoEdits().retry(eventId, [id]);
+      await photoEdits().runPass({ active: () => true, sleep: async () => {} });
+      expect(await photo()).toMatchObject({ edit_applied_rev: 1, edit_failed_rev: null, edit_error: null });
+    } finally {
+      delete process.env.PHOTO_EDIT_RETOUCH_MAX_MB;
+      await db('photos').where({ id }).delete();
+    }
+  });
+
   it('is recorded on the row, so every replica reports it and a retry anywhere asks again', async () => {
     fs.writeFileSync(storagePath('events/active/edit-card/broken.jpg'), 'not an image');
     const brokenId = unwrap(await db('photos').insert({

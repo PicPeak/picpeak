@@ -65,4 +65,9 @@ describe('failed edits in the footer', () => {
     await openEditor({ photos: [...photos, failed(5, 'dsc-0001.nef', 'develop')] as any });
     expect(screen.getByText('dsc-0001.nef could not be updated: its RAW develop needs LibRaw (dcraw_emu), which is not installed on the server.')).toBeInTheDocument();
   });
+
+  it('says when a spot is too large for the server to work out (Codex round 66)', async () => {
+    await openEditor({ photos: [...photos, failed(5, 'a.jpg', 'retouch')] as any });
+    expect(screen.getByText('a.jpg could not be updated: a heal or clone spot covers too much of it to be worked out on the server; make the spot smaller or split it into shorter strokes.')).toBeInTheDocument();
+  });
 });

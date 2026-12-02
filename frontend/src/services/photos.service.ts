@@ -117,7 +117,7 @@ export interface AdminPhoto {
   /** A copy made with "Save as duplicate": the photo it was made from. */
   duplicate_of_photo_id?: number | null;
   /** At which step applying the edit failed: rendering it, rebuilding its previews, or a RAW develop without LibRaw on the server. */
-  edit_error?: 'render' | 'renditions' | 'develop' | 'error' | null;
+  edit_error?: 'render' | 'renditions' | 'develop' | 'retouch' | 'error' | null;
   focal_source?: 'auto' | 'manual' | null;
 }
 

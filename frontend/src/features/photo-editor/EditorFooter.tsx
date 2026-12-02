@@ -56,7 +56,11 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({ eventId, photos, bac
         ? (one
           ? t('photoEditor.status.reason.developOne', 'its RAW develop needs LibRaw (dcraw_emu), which is not installed on the server.')
           : t('photoEditor.status.reason.developMany', 'their RAW develop needs LibRaw (dcraw_emu), which is not installed on the server.'))
-        : null;
+        : step === 'retouch'
+          ? (one
+            ? t('photoEditor.status.reason.retouchOne', 'a heal or clone spot covers too much of it to be worked out on the server; make the spot smaller or split it into shorter strokes.')
+            : t('photoEditor.status.reason.retouchMany', 'a heal or clone spot covers too much of them to be worked out on the server; make the spots smaller or split them into shorter strokes.'))
+          : null;
   const names = failed.slice(0, NAMED).map((row) => row.original_filename || row.filename).join(', ') + (failed.length > NAMED ? ', …' : '');
   const said = one
     ? t('photoEditor.status.failedOne', { name: names, defaultValue: '{{name}} could not be updated' })

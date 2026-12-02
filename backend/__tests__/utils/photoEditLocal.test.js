@@ -291,3 +291,52 @@ describe('retouch', () => {
     expect(worst).toBeLessThan(4);
   });
 });
+
+describe('the retouch workspace (Codex round 66)', () => {
+  // A heal stroke from corner to corner with the smallest brush.
+  const diagonal = (kind, radius = 0.002) => ({
+    kind, radius, feather: 30, opacity: 100, dx: 0.05, dy: -0.05,
+    points: Array.from({ length: 64 }, (_, k) => Math.round((0.02 + 0.96 * k / 63) * 1e4) / 1e4).flatMap((t) => [t, t]),
+  });
+
+  it('works on the stroke\'s band, not on its bounding box', () => {
+    const W = 4000; const H = 3000;
+    for (const kind of ['heal', 'clone']) {
+      const { pixels, bytes } = local.spotWorkspace(diagonal(kind), W, H);
+      // The band is about the stroke's length times its width (plus the border).
+      expect(pixels).toBeLessThan(W * H * 0.02);
+      expect(bytes).toBeLessThan(32 * 2 ** 20);
+    }
+    // A two-point stroke from corner to corner is a band too.
+    const straight = { ...diagonal('heal'), points: [0.01, 0.01, 0.99, 0.99] };
+    expect(local.spotWorkspace(straight, W, H).pixels).toBeLessThan(W * H * 0.02);
+  });
+
+  it('refuses a spot whose workspace is over the budget, before it takes the memory', () => {
+    const W = 400; const H = 300;
+    const img = new Uint8Array(W * H * 3).fill(120);
+    const big = { kind: 'heal', points: [0.5, 0.5], radius: 0.08, feather: 0, opacity: 100, dx: 0.2, dy: 0 };
+    const { bytes } = local.spotWorkspace(big, W, H);
+    expect(() => local.retouchSource(img, W, H, 3, { spots: [big], redEye: [] }, 255, { budgetBytes: bytes - 1 }))
+      .toThrow(expect.objectContaining({ code: 'RETOUCH_TOO_LARGE' }));
+    expect(() => local.retouchSource(img, W, H, 3, { spots: [big], redEye: [] }, 255, { budgetBytes: bytes })).not.toThrow();
+  });
+
+  it('heals a long thin stroke as one: the scratch goes, the picture round it stays', () => {
+    const W = 240; const H = 160;
+    const img = new Uint8Array(W * H * 3);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) img[(y * W + x) * 3 + c] = 60 + x / 3 + c * 10;
+    // A dark scratch along the diagonal.
+    const scratch = [];
+    for (let k = 0; k < W; k++) { const y = Math.round(k * (H - 1) / (W - 1)); scratch.push([k, y]); for (let c = 0; c < 3; c++) img[(y * W + k) * 3 + c] = 0; }
+    const before = Uint8Array.from(img);
+    local.retouchSource(img, W, H, 3, v({ spots: [{ kind: 'heal', points: [0.0021, 0.0031, 0.9979, 0.9969], radius: 0.01, feather: 20, opacity: 100, dx: 0, dy: 0.1 }] }), 255);
+    // (Where its source, 16 px below, is still on the photo.)
+    for (const [x, y] of scratch.slice(5, -30)) {
+      const expected = 60 + x / 3;
+      expect(Math.abs(img[(y * W + x) * 3] - expected)).toBeLessThan(6);
+    }
+    // Far from the stroke nothing changed.
+    expect(img[(10 * W + 200) * 3]).toBe(before[(10 * W + 200) * 3]);
+  });
+});

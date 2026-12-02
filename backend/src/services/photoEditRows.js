@@ -23,6 +23,8 @@ const EDIT_COLUMNS = ['edit_params', 'edit_rev', 'edit_applied_rev', 'edit_rende
 const SOURCE_TAG_LENGTH = 10;
 
 const maxPixels = () => intEnv('PHOTO_EDIT_MAX_PIXELS', 36000000);
+// The memory one spot's retouch may take on the render's worker thread (photoEditLocal.spotWorkspace).
+const retouchBudgetBytes = () => intEnv('PHOTO_EDIT_RETOUCH_MAX_MB', 512) * 2 ** 20;
 
 const jpegQuality = () => Math.min(100, Math.max(60, intEnv('PHOTO_EDIT_JPEG_QUALITY', 92)));
 
@@ -175,6 +177,7 @@ module.exports = {
   storedEditParams,
   EDIT_COLUMNS,
   maxPixels,
+  retouchBudgetBytes,
   jpegQuality,
   concurrency,
   isVideoRow,

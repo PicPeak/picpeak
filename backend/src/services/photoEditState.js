@@ -22,8 +22,8 @@
  *       revision in one write, together with the renditions it staged.
  *   edit_failed_rev, edit_error
  *       The revision whose apply (or lost render) failed last and a short
- *       code for why (render, renditions, develop: LibRaw missing for a RAW
- *       develop); cleared when a revision is applied or a retry is asked
+ *       code for why (render, renditions, retouch: a spot over its memory
+ *       budget, develop: LibRaw missing for a RAW develop); cleared when a revision is applied or a retry is asked
  *       for. It counts as failed only while it is the saved revision.
  *
  * The states of a row

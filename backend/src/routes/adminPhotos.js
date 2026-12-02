@@ -2225,7 +2225,7 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         edit_rev: Number(photo.edit_rev) || 0,
         edit_applied_rev: Number(photo.edit_applied_rev) || 0,
         // Rebuilding them failed for that save (retried later, or on request),
-        // and at which step: 'render', 'renditions' or 'error'.
+        // and at which step: 'render', 'renditions', 'develop', 'retouch' or 'error'.
         edit_failed: photoEdits.hasFailed(photo),
         edit_error: photoEdits.hasFailed(photo) ? photo.edit_error || 'error' : null,
         // A lost render of the applied edit being made again (no failure yet):

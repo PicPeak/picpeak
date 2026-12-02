@@ -13437,7 +13437,9 @@
         "renditionsOne": "its previews could not be rebuilt.",
         "renditionsMany": "their previews could not be rebuilt.",
         "developOne": "its RAW develop needs LibRaw (dcraw_emu), which is not installed on the server.",
-        "developMany": "their RAW develop needs LibRaw (dcraw_emu), which is not installed on the server."
+        "developMany": "their RAW develop needs LibRaw (dcraw_emu), which is not installed on the server.",
+        "retouchOne": "a heal or clone spot covers too much of it to be worked out on the server; make the spot smaller or split it into shorter strokes.",
+        "retouchMany": "a heal or clone spot covers too much of them to be worked out on the server; make the spots smaller or split them into shorter strokes."
       },
       "failed": "Render failed",
       "applying": "Being applied",

@@ -13402,7 +13402,9 @@
         "renditionsOne": "seine Vorschauen konnten nicht neu erstellt werden.",
         "renditionsMany": "ihre Vorschauen konnten nicht neu erstellt werden.",
         "developOne": "seine RAW-Entwicklung braucht LibRaw (dcraw_emu), das auf dem Server nicht installiert ist.",
-        "developMany": "ihre RAW-Entwicklung braucht LibRaw (dcraw_emu), das auf dem Server nicht installiert ist."
+        "developMany": "ihre RAW-Entwicklung braucht LibRaw (dcraw_emu), das auf dem Server nicht installiert ist.",
+        "retouchOne": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt zu viel davon, um auf dem Server berechnet zu werden; verkleinern Sie sie oder teilen Sie sie in kürzere Striche.",
+        "retouchMany": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt jeweils zu viel davon, um auf dem Server berechnet zu werden; verkleinern Sie sie oder teilen Sie sie in kürzere Striche."
       },
       "failed": "Rendern fehlgeschlagen",
       "applying": "Wird angewendet",
