@@ -39,6 +39,18 @@ describe('EditSlider keys', () => {
     expect(shown()).toHaveTextContent('-5.00');
   });
 
+  it('leaves Ctrl/⌘ with an arrow to the editor (previous/next photo) and changes nothing', () => {
+    const onCommit = vi.fn();
+    render(<Harness onCommit={onCommit} />);
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+      for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+        // false: the default was prevented, so the browser does not step the range either.
+        expect(fireEvent.keyDown(range(), { key, ...mod })).toBe(false);
+        expect(shown()).toHaveTextContent('0.00');
+      }
+    }
+  });
+
   it('ends a held key as one step of the history', () => {
     const onCommit = vi.fn();
     render(<Harness onCommit={onCommit} />);

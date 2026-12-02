@@ -153,6 +153,13 @@ export const EditSlider: React.FC<EditSliderProps> = ({
           aria-valuetext={`${format(value)}${unit}`}
           onChange={(event) => set(scale ? scale.toValue(Number(event.target.value) / POSITIONS) : Number(event.target.value))}
           onKeyDown={(event) => {
+            // Ctrl/⌘ with an arrow is the editor's previous/next photo: the
+            // slider neither steps nor lets the browser step it, and the key
+            // goes on to the editor.
+            if ((event.ctrlKey || event.metaKey) && event.key.startsWith('Arrow')) {
+              event.preventDefault();
+              return;
+            }
             const next = stepKey(event, value);
             if (next === null) return;
             event.preventDefault();
