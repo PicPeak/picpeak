@@ -133,7 +133,16 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
   const photoEditorOn = useFeatureEnabled('photoEditor');
   const canEditPhotos = photoEditorOn && (isSuperAdmin || hasPermission('photos.edit'));
   const editorFits = useEditorFits();
-  const [editorOpen, setEditorOpen] = useState(false);
+  // The editor started here keeps the photos it was opened with: a save can
+  // take the open photo out of a filtered list (Not edited), and the list
+  // may come back empty; the editor stays, with its own close and unsaved
+  // handling, over those photos as the list has them now, or as they were.
+  const [editorSet, setEditorSet] = useState<{ photos: AdminPhoto[]; initialPhotoId: number; selection: number[] } | null>(null);
+  const editorPhotos = useMemo(() => {
+    if (!editorSet) return [];
+    const live = new Map(photos.map((photo) => [photo.id, photo]));
+    return editorSet.photos.map((photo) => live.get(photo.id) ?? photo);
+  }, [editorSet, photos]);
   const editablePhotos = photos.filter((photo) => photo.media_type !== 'video' && !String(photo.mime_type || '').startsWith('video/'));
   // A value left from before the editor was switched off would filter with no control to undo it.
   useEffect(() => {
@@ -364,7 +373,11 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
               variant="outline"
               size="sm"
               leftIcon={<SlidersHorizontal className="w-4 h-4" />}
-              onClick={() => setEditorOpen(true)}
+              onClick={() => setEditorSet({
+                photos,
+                initialPhotoId: (editablePhotos.find((photo) => selectedPhotoIds.includes(photo.id)) ?? editablePhotos[0]).id,
+                selection: selectedPhotoIds,
+              })}
               disabled={!editorFits || editablePhotos.length === 0}
               title={editorFits ? t('photoEditor.page.editHelp', 'Open the editor with the photos listed here, the ones chosen already chosen') : t('photoEditor.viewer.needsLargerScreen', 'The photo editor needs a tablet or computer screen.')}
             >
@@ -474,15 +487,15 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
       )}
 
       {/* The editor started from the page: its grid over the photos listed (the filters as set), the chosen ones chosen. */}
-      {editorOpen && editablePhotos.length > 0 && (
+      {editorSet && (
         <React.Suspense fallback={<div className="fixed inset-0 z-50 bg-black/80" aria-busy="true" />}>
           <PhotoEditor
             eventId={eventId}
-            photos={photos}
-            initialPhotoId={(editablePhotos.find((photo) => selectedPhotoIds.includes(photo.id)) ?? editablePhotos[0]).id}
+            photos={editorPhotos}
+            initialPhotoId={editorSet.initialPhotoId}
             initialView="grid"
-            initialSelection={selectedPhotoIds}
-            onClose={() => setEditorOpen(false)}
+            initialSelection={editorSet.selection}
+            onClose={() => setEditorSet(null)}
             onChanged={() => { queryClient.invalidateQueries({ queryKey: ['admin-event-photos'] }); }}
             canEditSettings={canEditSettings}
           />

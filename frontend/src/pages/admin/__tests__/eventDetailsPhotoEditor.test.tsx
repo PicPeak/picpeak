@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -228,6 +228,28 @@ describe('EventDetailsPage with the photo editor', () => {
     renderPage();
     expect(await screen.findByRole('button', { name: /^Filters/ })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('combobox', { name: 'Edits' })).toBeNull();
+  });
+
+  it('keeps the editor and its photos while the filtered list no longer holds them (Codex round 56)', async () => {
+    renderPage();
+    const filter = await screen.findByRole('combobox', { name: 'Edits' });
+    getEventPhotos.mockResolvedValue([PHOTOS[4]]);
+    await userEvent.selectOptions(filter, 'unedited');
+    await waitFor(() => expect(screen.queryByTestId('admin-photo-tile-1')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Edit photos' }));
+    await screen.findByRole('dialog', { name: 'Edit photo' });
+    // The open photo was saved: it is edited now, "Not edited" lists nothing.
+    getEventPhotos.mockResolvedValue([]);
+    const calls = getEventPhotos.mock.calls.length;
+    await act(async () => { (editorProps.mock.calls.at(-1)![0].onChanged as () => void)(); });
+    await waitFor(() => expect(getEventPhotos.mock.calls.length).toBeGreaterThan(calls));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole('dialog', { name: 'Edit photo' })).toBeInTheDocument();
+    expect((editorProps.mock.calls.at(-1)![0].photos as { id: number }[]).map((p) => p.id)).toEqual([5]);
+    // A row the list still has is the fresh one.
+    getEventPhotos.mockResolvedValue([{ ...PHOTOS[4], edited: true }]);
+    await act(async () => { (editorProps.mock.calls.at(-1)![0].onChanged as () => void)(); });
+    await waitFor(() => expect((editorProps.mock.calls.at(-1)![0].photos as { edited?: boolean }[])[0].edited).toBe(true));
   });
 
   it.each([
