@@ -276,3 +276,45 @@ describe('a LUT handed out again (Codex round 61)', () => {
     expect(await db('photo_edit_luts').where({ hash }).first('hash')).toEqual({ hash });
   });
 });
+
+describe('the LUT byte cap under load (challenge of round 68)', () => {
+  const filters = require('../../src/services/photoEditFilters');
+  const lutOf = (seed) => filters.parseCube(cube(9, (r, g, b) => [r * 0.9 + seed / 1e4, g * 0.95, b]));
+
+  it('lets one of two replacements at once in when only one fits', async () => {
+    const a = (await auth(request(filterApp).post(`${FILTERS}/import`).send({ cube: freshCube(), name: 'Race A' }), superToken).expect(201)).body;
+    const b = (await auth(request(filterApp).post(`${FILTERS}/import`).send({ cube: freshCube(), name: 'Race B' }), superToken).expect(201)).body;
+    const one = Buffer.from(require('../../src/utils/photoEditLooks').encodeLut(lutOf(1).values).data).length;
+    const used = Number((await db('photo_edit_luts').sum({ n: db.raw('length(data)') }).first()).n);
+    process.env.PHOTO_EDIT_LUT_MAX_BYTES = String(used + one + Math.floor(one / 2));
+    try {
+      const results = await Promise.allSettled([filters.replaceLut(a.id, lutOf(11)), filters.replaceLut(b.id, lutOf(12))]);
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(results.find((r) => r.status === 'rejected').reason).toMatchObject({ status: 409 });
+      const total = Number((await db('photo_edit_luts').sum({ n: db.raw('length(data)') }).first()).n);
+      expect(total).toBeLessThanOrEqual(Number(process.env.PHOTO_EDIT_LUT_MAX_BYTES));
+    } finally {
+      delete process.env.PHOTO_EDIT_LUT_MAX_BYTES;
+    }
+  });
+
+  it('lets an archive restore go over the cap, says so, and refuses new LUTs until it is under again', async () => {
+    const { encodeLut } = require('../../src/utils/photoEditLooks');
+    const lut = encodeLut(lutOf(21).values);
+    const row = { hash: lut.hash, size: 9, data: lut.data };
+    const used = Number((await db('photo_edit_luts').sum({ n: db.raw('length(data)') }).first()).n);
+    process.env.PHOTO_EDIT_LUT_MAX_BYTES = String(used + 10);
+    try {
+      const restored = await filters.restoreLutRows([row]);
+      // Never loses a look: written, and the overrun reported.
+      expect(restored).toMatchObject({ written: 1, over_cap: { bytes: used + lut.data.length, cap: used + 10 } });
+      expect(await db('photo_edit_luts').where({ hash: lut.hash }).first('hash')).toEqual({ hash: lut.hash });
+      await expect(filters.storeLut(9, lutOf(22).values)).rejects.toMatchObject({ status: 409 });
+      // Under the cap again, a new one is taken.
+      process.env.PHOTO_EDIT_LUT_MAX_BYTES = String(used + lut.data.length + 4 * lut.data.length);
+      await expect(filters.storeLut(9, lutOf(22).values)).resolves.toMatch(/^[0-9a-f]{64}$/);
+    } finally {
+      delete process.env.PHOTO_EDIT_LUT_MAX_BYTES;
+    }
+  });
+});

@@ -120,6 +120,7 @@ describe('archive restore rebuilds the photo row faithfully', () => {
   const restore = async (eventId) => {
     const res = await request(app).post(`/admin/archives/${eventId}/restore`).send({});
     expect(res.status).toBe(200);
+    return res.body;
   };
 
   const columnByFilename = async (eventId, column) => Object.fromEntries(
@@ -338,7 +339,16 @@ describe('archive restore rebuilds the photo row faithfully', () => {
       'photo_edit_luts.json': Buffer.from(JSON.stringify([{ hash: lut.hash, size: 2, data: lut.data }, forged])),
     });
     const eventId = await seedArchivedEvent(archiveRelPath, 'lut-restore-event');
-    await restore(eventId);
+    // Over the studio's LUT cap: the look still comes back, and the result says so (challenge of round 68).
+    const used = Number((await db('photo_edit_luts').sum({ n: db.raw('length(data)') }).first()).n);
+    process.env.PHOTO_EDIT_LUT_MAX_BYTES = String(used + 1);
+    let result;
+    try {
+      result = await restore(eventId);
+    } finally {
+      delete process.env.PHOTO_EDIT_LUT_MAX_BYTES;
+    }
+    expect(result.lut_cap_exceeded).toEqual({ bytes: used + lut.data.length, cap: used + 1 });
     expect(await db('photo_edit_luts').where({ hash: lut.hash }).first('size')).toMatchObject({ size: 2 });
     expect(await db('photo_edit_luts').where({ hash: forged.hash }).first()).toBeUndefined();
     expect(JSON.parse((await columnByFilename(eventId, 'edit_params'))['filtered.jpg'])).toMatchObject({ filter: { lut: lut.hash } });

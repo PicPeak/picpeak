@@ -269,6 +269,8 @@ router.get('/:id', adminAuth, requirePermission('archives.view'), requireEventOw
 // Restore archive
 router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), requireEventOwnership, async (req, res) => {
   let lease = null;
+  // Set when the archive's filter LUTs took the studio past its LUT cap (restoreLutRows).
+  let lutCapExceeded = null;
   try {
     let archive = await db('events')
       .where('id', req.params.id)
@@ -500,8 +502,14 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       try {
         const lutsEntry = await zip.entry('photo_edit_luts.json');
         if (lutsEntry) {
-          const written = await require('../services/photoEditFilters').restoreLutRows(JSON.parse((await zip.entryData(lutsEntry)).toString('utf8')));
-          if (written) logger.info(`Restored ${written} filter LUT(s) from the archive`);
+          const luts = await require('../services/photoEditFilters').restoreLutRows(JSON.parse((await zip.entryData(lutsEntry)).toString('utf8')));
+          if (luts.written) logger.info(`Restored ${luts.written} filter LUT(s) from the archive`);
+          // Every look comes back, past the studio's LUT cap if need be: said
+          // in the result and the log; new LUTs wait until it is under again.
+          if (luts.over_cap) {
+            lutCapExceeded = luts.over_cap;
+            logger.warn('Archive restore took the filter LUTs past their cap; new LUTs are refused until some are deleted', luts.over_cap);
+          }
         }
       } catch (e) {
         logger.warn('Filter LUTs in the archive unreadable; edits naming them fail to render until they are back', e.message);
@@ -938,10 +946,10 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       actor_id: req.admin.id,
       actor_name: req.admin.username,
       event_id: archive.id,
-      metadata: JSON.stringify({ event_name: archive.event_name })
+      metadata: JSON.stringify({ event_name: archive.event_name, ...(lutCapExceeded ? { lut_cap_exceeded: lutCapExceeded } : {}) })
     });
 
-    res.json({ message: 'Archive restored successfully' });
+    res.json({ message: 'Archive restored successfully', ...(lutCapExceeded ? { lut_cap_exceeded: lutCapExceeded } : {}) });
   } catch (error) {
     logger.error('Archive restore error:', error);
     res.status(500).json({ error: 'Failed to restore archive' });

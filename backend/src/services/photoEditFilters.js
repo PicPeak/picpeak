@@ -91,8 +91,15 @@ function decodeRow(row) {
   return { size: Number(row.size), data: values };
 }
 
-/** Store LUT values (0..1, size^3 * 3) once; returns its hash. */
+/**
+ * Store LUT values (0..1, size^3 * 3) once; returns its hash. The cap is
+ * counted and the row written in one transaction, the LUT table locked on
+ * PostgreSQL (SQLite has one writer): two LUTs stored at once cannot both
+ * pass a cap only one of them fits.
+ */
 async function storeLut(size, values, conn = db) {
+  if (!conn.isTransaction) return db.transaction((trx) => storeLut(size, values, trx));
+  await lockTable(conn, 'photo_edit_luts');
   const { data, hash } = encodeLut(values);
   // Stored already: marked used in the same statement that finds it, so a
   // clean-up cannot take it before the filter or edit that is handed this
@@ -437,27 +444,31 @@ async function lutRowsNamedBy(paramsList) {
 /**
  * LUT rows from an archive, put back where missing. Each is checked: a
  * hash of 64 hex that is the SHA-256 of its data, a size of 2..65 and data
- * of exactly size^3 RGB 16-bit values; anything else is skipped. Returns
- * how many were written.
+ * of exactly size^3 RGB 16-bit values; anything else is skipped. A restore
+ * never loses a look, so it may take the install past its LUT cap; then
+ * `over_cap` says by how much ({ bytes, cap }), and new LUTs are refused
+ * (after a clean-up) until it is under again. Returns { written, over_cap }.
  */
 async function restoreLutRows(rows) {
-  if (!Array.isArray(rows)) return 0;
-  const crypto = require('crypto');
   let written = 0;
-  for (const row of rows) {
-    if (!row || typeof row.hash !== 'string' || !/^[0-9a-f]{64}$/.test(row.hash) || typeof row.data !== 'string') continue;
-    const size = Number(row.size);
-    if (!Number.isInteger(size) || size < MIN_SIZE || size > MAX_SIZE) continue;
-    const bytes = Buffer.from(row.data, 'base64');
-    if (bytes.length !== size ** 3 * 6 || crypto.createHash('sha256').update(bytes).digest('hex') !== row.hash) continue;
-    const now = new Date().toISOString();
-    // One there already is marked used: the restored edits name it now.
-    if (await db('photo_edit_luts').where({ hash: row.hash }).update({ used_at: now })) continue;
-    const inserted = await db('photo_edit_luts').insert({ hash: row.hash, size, data: bytes.toString('base64'), created_at: now })
-      .onConflict('hash').ignore();
-    if (inserted && (Array.isArray(inserted) ? inserted.length : inserted)) written++;
+  if (Array.isArray(rows)) {
+    const crypto = require('crypto');
+    for (const row of rows) {
+      if (!row || typeof row.hash !== 'string' || !/^[0-9a-f]{64}$/.test(row.hash) || typeof row.data !== 'string') continue;
+      const size = Number(row.size);
+      if (!Number.isInteger(size) || size < MIN_SIZE || size > MAX_SIZE) continue;
+      const bytes = Buffer.from(row.data, 'base64');
+      if (bytes.length !== size ** 3 * 6 || crypto.createHash('sha256').update(bytes).digest('hex') !== row.hash) continue;
+      const now = new Date().toISOString();
+      // One there already is marked used: the restored edits name it now.
+      if (await db('photo_edit_luts').where({ hash: row.hash }).update({ used_at: now })) continue;
+      const inserted = await db('photo_edit_luts').insert({ hash: row.hash, size, data: bytes.toString('base64'), created_at: now })
+        .onConflict('hash').ignore();
+      if (inserted && (Array.isArray(inserted) ? inserted.length : inserted)) written++;
+    }
   }
-  return written;
+  const bytes = written ? await lutBytes() : 0;
+  return { written, over_cap: bytes > lutMaxBytes() ? { bytes, cap: lutMaxBytes() } : null };
 }
 
 /**
