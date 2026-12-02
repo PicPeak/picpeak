@@ -29,7 +29,10 @@ router.use(adminAuth, requireFeatureFlag('photoEditor'), requirePermission('phot
 
 const actor = (req) => ({ type: 'admin', id: req.admin.id, name: req.admin.username });
 
-/** The studio's filter of the URL, or null once answered (404, or 400 for a built-in). */
+/**
+ * The studio's filter of the URL that `req.admin` may change, or null once
+ * answered (404; 400 for a built-in; 403 unless its creator or settings.edit).
+ */
 async function ownFilter(req, res) {
   const filter = await filters.findFilter(req.params.id);
   if (!filter) {
@@ -40,12 +43,19 @@ async function ownFilter(req, res) {
     res.status(400).json({ error: 'A built-in filter cannot be changed or deleted; it can be hidden' });
     return null;
   }
+  if (!(await filters.mayManage(req.admin, filter.created_by))) {
+    res.status(403).json({ error: 'Only the admin who made this filter, or one who may change the settings, can change it' });
+    return null;
+  }
   return filter;
 }
 
 router.get('/', async (req, res) => {
   try {
-    res.json({ filters: await filters.listFilters() });
+    // What each admin may change: their own filters, or all of the studio's with settings.edit; built-ins none (they are hidden in the settings).
+    const all = await require('../middleware/permissions').userHasAnyPermission(req.admin.id, ['settings.edit']);
+    const list = await filters.listFilters();
+    res.json({ filters: list.map((filter) => ({ ...filter, can_manage: !filter.builtin && (all || filter.created_by === Number(req.admin.id)) })) });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to load the filters');
   }
@@ -120,7 +130,7 @@ router.get('/:id/usage', async (req, res) => {
   try {
     const filter = await filters.findFilter(req.params.id);
     if (!filter) return res.status(404).json({ error: 'Filter not found' });
-    res.json(await filters.usageOf(filter));
+    res.json(await filters.usageOf(filter, req.admin));
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to count the filter’s uses');
   }
@@ -139,7 +149,10 @@ router.put('/:id', async (req, res) => {
       change.defaultAmount = filters.cleanAmount(req.body.default_amount);
       if (!change.defaultAmount) return res.status(400).json({ error: 'default_amount must be a whole number from 1 to 100' });
     }
-    res.json(await filters.updateFilter(filter.id, change));
+    const updated = await filters.updateFilter(filter.id, change);
+    const changed = [['name', 'name'], ['defaultAmount', 'default_amount']].filter(([key]) => change[key] !== undefined).map(([, name]) => name);
+    if (changed.length) await logActivity('photo_edit_filter_updated', { filter_id: filter.id, changed }, null, actor(req));
+    res.json(updated);
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to update the filter');
   }
@@ -155,6 +168,7 @@ router.put('/:id/lut', async (req, res) => {
     await logActivity('photo_edit_filter_replaced', { filter_id: filter.id, size: parsed.size }, null, actor(req));
     res.json(updated);
   } catch (error) {
+    if (error.status === 409) return res.status(409).json({ error: error.message });
     errorResponse(res, error, 500, 'Failed to replace the filter’s LUT');
   }
 });

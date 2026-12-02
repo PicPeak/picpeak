@@ -272,6 +272,10 @@ async function applyPhoto(photo, references) {
 
 let running = false;
 
+// The pass collects unused LUT rows at most this often in a process.
+const LUT_SWEEP_MS = 6 * 3600 * 1000;
+let lastLutSweep = 0;
+
 let loop = null;
 
 let waits = null;
@@ -323,6 +327,13 @@ async function runPass({ active = () => running, sleep = (ms) => waits.sleep(ms)
       })));
     }
     if (counts.applied || counts.failed) logger.info(`Photo edits: ${counts.applied} applied, ${counts.failed} failed (retried later)`);
+    // Now and then, under this pass's claim: the LUT rows nothing names any more (photoEditFilters.collectLuts).
+    if (active() && !lease.lost() && Date.now() - lastLutSweep >= LUT_SWEEP_MS) {
+      lastLutSweep = Date.now();
+      const removed = await require('./photoEditFilters').collectLuts()
+        .catch((err) => { logger.warn(`Photo edits: the LUT clean-up failed: ${err.message}`); return []; });
+      if (removed.length) logger.info(`Photo edits: ${removed.length} unused filter LUT(s) removed`);
+    }
     return counts;
   } finally {
     lease.stop();

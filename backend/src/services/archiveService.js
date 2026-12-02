@@ -331,7 +331,9 @@ const MANIFEST_FILE = 'photos_manifest.json';
 const FEEDBACK_JSON_FILE = 'feedback_data.json';
 const FEEDBACK_CSV_FILE = 'feedback_data.csv';
 const FEEDBACK_SUMMARY_FILE = 'feedback_summary.json';
-const ARCHIVE_METADATA_FILES = [MANIFEST_FILE, FEEDBACK_JSON_FILE, FEEDBACK_CSV_FILE, FEEDBACK_SUMMARY_FILE];
+// The filters' LUTs the archived edits name (issue 2619): unused rows are collected later, the archive keeps its own.
+const LUTS_FILE = 'photo_edit_luts.json';
+const ARCHIVE_METADATA_FILES = [MANIFEST_FILE, FEEDBACK_JSON_FILE, FEEDBACK_CSV_FILE, FEEDBACK_SUMMARY_FILE, LUTS_FILE];
 
 async function buildArchive(event, lease) {
   const storage = getStorage();
@@ -547,6 +549,8 @@ async function buildArchive(event, lease) {
       };
       logger.info(`Photos manifest prepared: ${manifest.length} entries`);
     }
+    const lutRows = await require('./photoEditFilters').lutRowsNamedBy(manifestRows.map((row) => row.edit_params));
+    const lutsEntry = lutRows.length ? { name: LUTS_FILE, buffer: Buffer.from(JSON.stringify(lutRows), 'utf8') } : null;
 
     let totalBytes = 0;
     await new Promise((resolve, reject) => {
@@ -582,6 +586,7 @@ async function buildArchive(event, lease) {
         if (photosManifestEntry) {
           archive.append(photosManifestEntry.buffer, { name: photosManifestEntry.name });
         }
+        if (lutsEntry) archive.append(lutsEntry.buffer, { name: lutsEntry.name });
         archive.finalize();
       };
 

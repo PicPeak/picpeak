@@ -19,15 +19,21 @@
  * LUT, or deleted never changes or breaks a photo that uses it: the photo
  * keeps the look it was saved with until it is saved again.
  *
- * LUT rows are never deleted. A hash can be named where no query reaches
- * it: an editor still open on this or another replica (a save may name it
- * the moment its filter goes), a gallery archive (its manifest carries the
- * edits, not the LUTs), an exported preset. Removing unused rows safely
- * would take a lock on every save path and still miss those; a LUT is at
- * most a couple of megabytes, and filters are replaced rarely. Because
- * rows never change or go, the decoded cache below cannot go stale either;
- * a save still checks the database (filterRefusal), which an older backup
- * restored may have rolled back.
+ * LUT rows nothing refers to any more are collected (collectLuts, after
+ * the review of PR 2697): not named by a filter, a preset, or any photo's
+ * saved or applied edit (trashed photos too: they can come back), and
+ * unused for a grace period (LUT_GRACE_MS). Every save path checks its LUT
+ * first (filterRefusal), which marks it used: a row a save on this or
+ * another replica has just accepted is never taken before that save
+ * writes. A gallery archive carries the LUTs its edits name (its own
+ * entry, archiveService), so a restore after the rows went has them. What
+ * still holds a hash outside the database (an exported preset, an editor
+ * open for longer than the grace with an old filter in its undo) is
+ * refused when it is saved, never rendered without its look. Collected on
+ * a filter's replace and delete and by the edit pass now and then. The
+ * install's LUT data is capped (LUT_MAX_BYTES). Rows still never change:
+ * the decoded cache below holds what a hash names, whether or not the row
+ * is still there; a save still checks the database.
  */
 
 const { db } = require('../database/db');
@@ -42,6 +48,14 @@ const BUILTIN_NAMES = new Map(LOOKS.map((look) => [look.id, look.name]));
 const { minSize: MIN_SIZE, maxSize: MAX_SIZE, cubeBytes: MAX_CUBE_BYTES } = math.LIMITS.lut;
 const NAME_MAX = 80;
 const MAX_FILTERS = 200;
+// A LUT row unused this long, and named by nothing, is collected.
+const LUT_GRACE_MS = 24 * 3600 * 1000;
+// At most this much LUT data an install keeps (base64 text), unless PHOTO_EDIT_LUT_MAX_BYTES says otherwise.
+const LUT_MAX_BYTES = 256 * 1024 * 1024;
+const lutMaxBytes = () => {
+  const value = Number(process.env.PHOTO_EDIT_LUT_MAX_BYTES);
+  return Number.isFinite(value) && value > 0 ? value : LUT_MAX_BYTES;
+};
 // Points per axis of a look baked from the sliders: their curves are
 // smooth, 33 is the common size of a .cube look.
 const BAKE_SIZE = 33;
@@ -81,9 +95,46 @@ function decodeRow(row) {
 async function storeLut(size, values, conn = db) {
   const { data, hash } = encodeLut(values);
   if (!(await conn('photo_edit_luts').where({ hash }).first('hash'))) {
+    if ((await lutBytes(conn)) + data.length > lutMaxBytes()) {
+      // What nothing names goes first; still too much, the new one is refused.
+      await collectLuts({ conn });
+      if ((await lutBytes(conn)) + data.length > lutMaxBytes()) {
+        throw Object.assign(new Error('The studio keeps no more LUT data: delete filters it no longer uses'), { status: 409 });
+      }
+    }
     await conn('photo_edit_luts').insert({ hash, size, data, created_at: new Date().toISOString() }).onConflict('hash').ignore();
   }
   return hash;
+}
+
+const lutBytes = async (conn = db) => Number((await conn('photo_edit_luts').sum({ n: conn.raw('length(data)') }).first()).n) || 0;
+
+/**
+ * Delete the LUT rows nothing names any more and nobody has used within the
+ * grace (see the top of this file). One statement a row, the reference
+ * check in it, so a reference written meanwhile keeps the row. Built-ins'
+ * rows stay (any edit may name them again; they are written back on use
+ * anyway). Returns the hashes removed.
+ */
+async function collectLuts({ conn = db, now = Date.now() } = {}) {
+  const cutoff = new Date(now - LUT_GRACE_MS).toISOString();
+  const candidates = await conn('photo_edit_luts')
+    .whereRaw('coalesce(used_at, created_at) < ?', [cutoff])
+    .whereNotIn('hash', conn('photo_edit_filters').select('lut_hash'))
+    .pluck('hash');
+  const removed = [];
+  for (const hash of candidates) {
+    if (BUILTIN_BY_HASH.has(hash)) continue;
+    const like = `%"lut":"${hash}"%`;
+    const deleted = await conn('photo_edit_luts').where({ hash })
+      .whereRaw('coalesce(used_at, created_at) < ?', [cutoff])
+      .whereNotExists(conn('photo_edit_filters').select(conn.raw('1')).where('lut_hash', hash))
+      .whereNotExists(conn('photo_edit_presets').select(conn.raw('1')).where('params', 'like', like))
+      .whereNotExists(conn('photos').select(conn.raw('1')).where((q) => q.where('edit_params', 'like', like).orWhere('edit_applied_params', 'like', like)))
+      .del();
+    if (deleted) removed.push(hash);
+  }
+  return removed;
 }
 
 /**
@@ -124,13 +175,15 @@ async function lutForParams(params) {
 async function filterRefusal(params) {
   if (!params?.filter) return null;
   const hash = params.filter.lut;
+  const now = new Date().toISOString();
   if (BUILTIN_BY_HASH.has(hash)) {
     const builtin = BUILTIN_BY_HASH.get(hash);
-    await db('photo_edit_luts').insert({ hash, size: builtin.size, data: builtin.data, created_at: new Date().toISOString() })
+    await db('photo_edit_luts').insert({ hash, size: builtin.size, data: builtin.data, created_at: now })
       .onConflict('hash').ignore();
     return null;
   }
-  return (await db('photo_edit_luts').where({ hash }).first('hash')) ? null : 'The edit names a filter this studio does not have';
+  // Marked used before the save writes: a clean-up meanwhile keeps the row (collectLuts).
+  return (await db('photo_edit_luts').where({ hash }).update({ used_at: now })) ? null : 'The edit names a filter this studio does not have';
 }
 
 // ------------------------------------------------------------------ .cube
@@ -301,6 +354,7 @@ const builtinPayload = (filter, hidden) => ({
 });
 const customPayload = (row, size) => ({
   id: customId(row), name: row.name, builtin: false, hidden: false, lut: row.lut_hash, size, default_amount: Number(row.default_amount), source: row.source,
+  created_by: row.created_by_admin_id == null ? null : Number(row.created_by_admin_id),
 });
 
 /** Every filter: the built-ins first, in their order (hidden ones marked), then the studio's by name. */
@@ -322,10 +376,12 @@ async function findFilter(id) {
 }
 
 async function createFilter({ name, size, values, source, adminId }) {
-  const count = Number((await db('photo_edit_filters').count('id as count').first()).count);
-  if (count >= MAX_FILTERS) throw Object.assign(new Error(`At most ${MAX_FILTERS} filters`), { status: 409 });
   const now = new Date().toISOString();
   const id = await db.transaction(async (trx) => {
+    // Counted and inserted under one lock: requests at once cannot go past the cap.
+    await lockTable(trx, 'photo_edit_filters');
+    const count = Number((await trx('photo_edit_filters').count('id as count').first()).count);
+    if (count >= MAX_FILTERS) throw Object.assign(new Error(`At most ${MAX_FILTERS} filters`), { status: 409 });
     const hash = await storeLut(size, values, trx);
     const inserted = await trx('photo_edit_filters').insert({
       name, lut_hash: hash, default_amount: 100, source, created_by_admin_id: adminId, created_at: now, updated_at: now,
@@ -348,18 +404,85 @@ async function updateFilter(id, { name, defaultAmount }) {
 async function replaceLut(id, { size, values }) {
   const hash = await storeLut(size, values);
   await db('photo_edit_filters').where({ id: rowIdOf(id) }).update({ lut_hash: hash, updated_at: new Date().toISOString() });
+  // The LUT it had goes once nothing names it and its grace is over.
+  await collectLuts();
   return findFilter(id);
 }
 
-/** Delete a filter; its LUT stays (see the head of this file). */
+/** Delete a filter; its LUT goes once nothing names it (collectLuts). */
 async function deleteFilter(id) {
   await db('photo_edit_filters').where({ id: rowIdOf(id) }).del();
+  await collectLuts();
 }
 
-/** How many photos and presets use a filter now, which the settings say before deleting it. */
-async function usageOf(filter) {
+/**
+ * The LUT rows the stored edits `paramsList` name (a gallery archive carries
+ * them, so a restore after they were collected still has its looks).
+ * Built-ins are left out: their data is in the code.
+ */
+async function lutRowsNamedBy(paramsList) {
+  const hashes = new Set();
+  for (const raw of paramsList) {
+    const params = math.parseStoredParams(raw);
+    if (params?.filter && !BUILTIN_BY_HASH.has(params.filter.lut)) hashes.add(params.filter.lut);
+  }
+  if (!hashes.size) return [];
+  return db('photo_edit_luts').whereIn('hash', [...hashes]).select('hash', 'size', 'data');
+}
+
+/**
+ * LUT rows from an archive, put back where missing. Each is checked: a
+ * hash of 64 hex that is the SHA-256 of its data, a size of 2..65 and data
+ * of exactly size^3 RGB 16-bit values; anything else is skipped. Returns
+ * how many were written.
+ */
+async function restoreLutRows(rows) {
+  if (!Array.isArray(rows)) return 0;
+  const crypto = require('crypto');
+  let written = 0;
+  for (const row of rows) {
+    if (!row || typeof row.hash !== 'string' || !/^[0-9a-f]{64}$/.test(row.hash) || typeof row.data !== 'string') continue;
+    const size = Number(row.size);
+    if (!Number.isInteger(size) || size < MIN_SIZE || size > MAX_SIZE) continue;
+    const bytes = Buffer.from(row.data, 'base64');
+    if (bytes.length !== size ** 3 * 6 || crypto.createHash('sha256').update(bytes).digest('hex') !== row.hash) continue;
+    const inserted = await db('photo_edit_luts').insert({ hash: row.hash, size, data: bytes.toString('base64'), created_at: new Date().toISOString() })
+      .onConflict('hash').ignore();
+    if (inserted && (Array.isArray(inserted) ? inserted.length : inserted)) written++;
+  }
+  return written;
+}
+
+/**
+ * Lock a table for a count-then-insert (a cap): on PostgreSQL in the
+ * transaction; SQLite has one writer, and its transaction holds it.
+ */
+async function lockTable(trx, table) {
+  if (trx.client.config.client === 'pg') await trx.raw('LOCK TABLE ?? IN SHARE ROW EXCLUSIVE MODE', [table]);
+}
+
+/**
+ * Whether `admin` may change or delete a studio item (a preset, a filter)
+ * created by `createdBy`: its creator, or an admin with settings.edit
+ * (the studio's settings). Applying and creating take photos.edit only.
+ */
+async function mayManage(admin, createdBy) {
+  if (createdBy != null && Number(createdBy) === Number(admin.id)) return true;
+  return require('../middleware/permissions').userHasAnyPermission(admin.id, ['settings.edit']);
+}
+
+/**
+ * How many photos and presets use a filter's LUT now, which the settings say
+ * before deleting it. Photos are counted in the galleries `admin` may open
+ * only (requireEventOwnership's rule): the count says nothing about other
+ * owners' galleries. Presets are the studio's.
+ */
+async function usageOf(filter, admin) {
   const like = `%"lut":"${filter.lut}"%`;
-  const photos = Number((await db('photos').whereNull('deleted_at').where('edit_params', 'like', like).count('id as count').first()).count);
+  const { scopeEventsQuery } = require('../middleware/ownership');
+  const visible = scopeEventsQuery(db('events').select('events.id'), admin, 'events.created_by');
+  const photos = Number((await db('photos').whereNull('deleted_at').where('edit_params', 'like', like)
+    .whereIn('event_id', visible).count('id as count').first()).count);
   const presets = Number((await db('photo_edit_presets').where('params', 'like', like).count('id as count').first()).count);
   return { photos, presets };
 }
@@ -384,4 +507,9 @@ module.exports = {
   replaceLut,
   deleteFilter,
   usageOf,
+  collectLuts,
+  lutRowsNamedBy,
+  restoreLutRows,
+  lockTable,
+  mayManage,
 };

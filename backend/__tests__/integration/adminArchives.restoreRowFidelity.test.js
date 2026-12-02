@@ -326,6 +326,26 @@ describe('archive restore rebuilds the photo row faithfully', () => {
     expect([false, 0]).toContain(held['forged.jpg']);
   });
 
+  it('puts back the filter LUTs the archived edits name, checked by their hash (review of PR 2697)', async () => {
+    const { encodeLut } = require('../../src/utils/photoEditLooks');
+    const lut = encodeLut(Array.from({ length: 8 * 3 }, (_, i) => (i % 7) / 7));
+    const forged = { hash: 'f'.repeat(64), size: 2, data: lut.data };
+    const archiveRelPath = await writeArchive('luts.zip', {
+      'individual/filtered.jpg': BYTES,
+      'photos_manifest.json': manifestOf([
+        { filename: 'filtered.jpg', type: 'individual', edit_params: JSON.stringify({ v: 1, filter: { id: 'u5', lut: lut.hash, amount: 70 } }) },
+      ]),
+      'photo_edit_luts.json': Buffer.from(JSON.stringify([{ hash: lut.hash, size: 2, data: lut.data }, forged])),
+    });
+    const eventId = await seedArchivedEvent(archiveRelPath, 'lut-restore-event');
+    await restore(eventId);
+    expect(await db('photo_edit_luts').where({ hash: lut.hash }).first('size')).toMatchObject({ size: 2 });
+    expect(await db('photo_edit_luts').where({ hash: forged.hash }).first()).toBeUndefined();
+    expect(JSON.parse((await columnByFilename(eventId, 'edit_params'))['filtered.jpg'])).toMatchObject({ filter: { lut: lut.hash } });
+    // Not a photo of its own.
+    expect(Object.keys(await columnByFilename(eventId, 'edit_params'))).toEqual(['filtered.jpg']);
+  });
+
   it('restores a watcher-imported video as a video despite its stale media_type', async () => {
     // fileWatcher sets type='video' and a video/* mime but never media_type,
     // so its rows carry the 'image' column default. Readers know those clips
@@ -594,6 +614,37 @@ describe('archive restore rebuilds the photo row faithfully', () => {
     for (const [name, bytes] of Object.entries(seeded)) {
       expect(Buffer.compare(await fs.promises.readFile(path.join(dir, name)), bytes)).toBe(0);
     }
+  });
+
+  it('archives the filter LUTs its edits name, so a restore after they were collected has them (review of PR 2697)', async () => {
+    jest.doMock('../../src/services/emailProcessor', () => ({
+      queueEmail: async () => {},
+      getSupportEmail: async () => 'support@example.com',
+    }));
+    const { archiveEvent } = require('../../src/services/archiveService');
+    const filters = require('../../src/services/photoEditFilters');
+    const math = require('../../src/utils/photoEditMath');
+    const slug = 'lut-round-trip';
+    const [row] = await db('events').insert({
+      slug, event_type: 'wedding', event_name: slug, event_date: '2026-06-27', host_email: 'h@example.com',
+      admin_email: null, password_hash: 'x', share_link: `${slug}-share`, expires_at: new Date().toISOString(),
+    }).returning('id');
+    const eventId = typeof row === 'object' ? row.id : row;
+    const dir = path.join(storagePath, 'events/active', slug, 'individual');
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(path.join(dir, 'look.jpg'), BYTES);
+    const hash = await filters.storeLut(2, Array.from({ length: 24 }, (_, i) => (i % 5) / 5));
+    await db('photos').insert({
+      event_id: eventId, filename: 'look.jpg', original_filename: 'look.jpg', path: `events/active/${slug}/individual/look.jpg`,
+      type: 'individual', size_bytes: BYTES.length, edit_params: JSON.stringify({ v: 1, filter: { id: 'u9', lut: hash, amount: 60 } }), edit_rev: 1,
+    });
+    await archiveEvent(await db('events').where('id', eventId).first());
+    // Later the rows go, and with nothing naming it the LUT is collected.
+    await db('photos').where('event_id', eventId).del();
+    await db('photo_edit_luts').where({ hash }).del();
+    await restore(eventId);
+    expect(await db('photo_edit_luts').where({ hash }).first('hash')).toEqual({ hash });
+    expect(await filters.lutForParams(math.parseStoredParams((await db('photos').where('event_id', eventId).first()).edit_params))).toBeTruthy();
   });
 
   it('keeps a "Save as duplicate" copy linked to its photo when the rows are rebuilt (issue 2619)', async () => {

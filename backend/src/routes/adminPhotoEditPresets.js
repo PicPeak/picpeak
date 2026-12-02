@@ -36,11 +36,29 @@ function cleanName(raw) {
   return name || null;
 }
 
-const toPayload = (row) => ({
+const toPayload = (row, canManage) => ({
   id: row.id,
   name: row.name,
   params: math.parseStoredParams(row.params) || { ...math.DEFAULT_PARAMS },
+  created_by: row.created_by_admin_id == null ? null : Number(row.created_by_admin_id),
+  // Its creator or settings.edit may rename, change and delete it; everyone with photos.edit applies it.
+  can_manage: Boolean(canManage),
 });
+const filters = () => require('../services/photoEditFilters');
+// The preset of the URL that `req.admin` may change, or null once answered (404, 403).
+async function managedPreset(req, res) {
+  const id = parsePositiveInt32(req.params.id);
+  const row = id ? await db('photo_edit_presets').where({ id }).first() : null;
+  if (!row) {
+    res.status(404).json({ error: 'Preset not found' });
+    return null;
+  }
+  if (!(await filters().mayManage(req.admin, row.created_by_admin_id))) {
+    res.status(403).json({ error: 'Only the admin who made this preset, or one who may change the settings, can change it' });
+    return null;
+  }
+  return row;
+}
 
 // The settings are read by the editor (its keys, what saving offers) and by
 // Settings › Editor, so either right opens them; the presets below are photo
@@ -73,7 +91,8 @@ router.use(requirePermission('photos.edit'));
 router.get('/', async (req, res) => {
   try {
     const rows = await db('photo_edit_presets').orderBy('name', 'asc').orderBy('id', 'asc');
-    res.json({ presets: rows.map(toPayload) });
+    const all = await require('../middleware/permissions').userHasAnyPermission(req.admin.id, ['settings.edit']);
+    res.json({ presets: rows.map((row) => toPayload(row, all || Number(row.created_by_admin_id) === Number(req.admin.id))) });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to load the presets');
   }
@@ -87,15 +106,20 @@ router.post('/', async (req, res) => {
     if (error) return res.status(400).json({ error });
     const filterRefused = await require('../services/photoEditFilters').filterRefusal(params);
     if (filterRefused) return res.status(400).json({ error: filterRefused });
-    const count = Number((await db('photo_edit_presets').count('id as count').first()).count);
-    if (count >= MAX_PRESETS) return res.status(409).json({ error: `At most ${MAX_PRESETS} presets` });
     const now = new Date().toISOString();
-    const inserted = await db('photo_edit_presets').insert({
-      name, params: math.canonicalJson(math.presetParams(params)), created_by_admin_id: req.admin.id, created_at: now, updated_at: now,
-    }).returning('id');
-    const id = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    // Counted and inserted under one lock: requests at once cannot go past the cap.
+    const id = await db.transaction(async (trx) => {
+      await filters().lockTable(trx, 'photo_edit_presets');
+      const count = Number((await trx('photo_edit_presets').count('id as count').first()).count);
+      if (count >= MAX_PRESETS) return null;
+      const inserted = await trx('photo_edit_presets').insert({
+        name, params: math.canonicalJson(math.presetParams(params)), created_by_admin_id: req.admin.id, created_at: now, updated_at: now,
+      }).returning('id');
+      return typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    });
+    if (id === null) return res.status(409).json({ error: `At most ${MAX_PRESETS} presets` });
     await logActivity('photo_edit_preset_created', { preset_id: id }, null, actor(req));
-    res.status(201).json(toPayload(await db('photo_edit_presets').where({ id }).first()));
+    res.status(201).json(toPayload(await db('photo_edit_presets').where({ id }).first(), true));
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to save the preset');
   }
@@ -103,9 +127,9 @@ router.post('/', async (req, res) => {
 
 router.put('/:id', async (req, res) => {
   try {
-    const id = parsePositiveInt32(req.params.id);
-    const row = id ? await db('photo_edit_presets').where({ id }).first() : null;
-    if (!row) return res.status(404).json({ error: 'Preset not found' });
+    const row = await managedPreset(req, res);
+    if (!row) return;
+    const { id } = row;
     const update = { updated_at: new Date().toISOString() };
     if (req.body?.name !== undefined) {
       const name = cleanName(req.body.name);
@@ -120,7 +144,9 @@ router.put('/:id', async (req, res) => {
       update.params = math.canonicalJson(math.presetParams(params));
     }
     await db('photo_edit_presets').where({ id }).update(update);
-    res.json(toPayload(await db('photo_edit_presets').where({ id }).first()));
+    const changed = ['name', 'params'].filter((key) => update[key] !== undefined);
+    if (changed.length) await logActivity('photo_edit_preset_updated', { preset_id: id, changed }, null, actor(req));
+    res.json(toPayload(await db('photo_edit_presets').where({ id }).first(), true));
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to update the preset');
   }
@@ -128,8 +154,10 @@ router.put('/:id', async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parsePositiveInt32(req.params.id);
-    const deleted = id ? await db('photo_edit_presets').where({ id }).del() : 0;
+    const row = await managedPreset(req, res);
+    if (!row) return;
+    const { id } = row;
+    const deleted = await db('photo_edit_presets').where({ id }).del();
     if (!deleted) return res.status(404).json({ error: 'Preset not found' });
     await logActivity('photo_edit_preset_deleted', { preset_id: id }, null, actor(req));
     res.status(204).end();

@@ -495,6 +495,17 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           logger.info('No photos manifest in archive (older archive); original_filename falls back to filename');
         }
       }
+      // The filters' LUTs the archived edits name, put back where they were
+      // collected meanwhile (checked by their hash; issue 2619).
+      try {
+        const lutsEntry = await zip.entry('photo_edit_luts.json');
+        if (lutsEntry) {
+          const written = await require('../services/photoEditFilters').restoreLutRows(JSON.parse((await zip.entryData(lutsEntry)).toString('utf8')));
+          if (written) logger.info(`Restored ${written} filter LUT(s) from the archive`);
+        }
+      } catch (e) {
+        logger.warn('Filter LUTs in the archive unreadable; edits naming them fail to render until they are back', e.message);
+      }
 
       // Get list of extracted files to update database
       const extractedPhotos = [];
