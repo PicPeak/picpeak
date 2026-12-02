@@ -76,6 +76,13 @@ describe.each(['gallery-premium', 'gallery-story', 'gallery-folio'])('PhotoGridW
     expect(onUploadClick).toHaveBeenCalledTimes(1);
   });
 
+  it('offers the logout an empty gallery has no nav or header for', () => {
+    const onLogout = vi.fn();
+    renderGrid({ onLogout });
+    fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the toolbox mounted when a filter leaves nothing: its panel stays open, focus stays (issue 2543)', () => {
     const toolbox = () => (
       <GalleryToolbar

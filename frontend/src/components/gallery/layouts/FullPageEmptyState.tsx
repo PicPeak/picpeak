@@ -1,5 +1,6 @@
 import React from 'react';
-import { ClipboardList, Shield, Upload } from 'lucide-react';
+import { ClipboardList, LogOut, Shield, Upload } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../../common';
 import { BackToAccountLink } from '../BackToAccountLink';
 import { GalleryEmptyMessage, LikedOnlyEmptyMessage } from '../GalleryEmptyMessage';
@@ -43,6 +44,8 @@ interface FullPageEmptyStateProps {
   onUploadClick?: () => void;
   onCopyFilenames?: () => void;
   copyFilenamesCount?: number;
+  /** The layout's nav holds the logout, and the gallery header steps aside for it. */
+  onLogout?: () => void;
 }
 
 /**
@@ -62,7 +65,9 @@ export const FullPageEmptyState: React.FC<FullPageEmptyStateProps> = ({
   onUploadClick,
   onCopyFilenames,
   copyFilenamesCount = 0,
+  onLogout,
 }) => {
+  const { t } = useTranslation();
   const labels = useFullPageLabels({ isClient });
   return (
     <div className="text-center py-12">
@@ -94,6 +99,14 @@ export const FullPageEmptyState: React.FC<FullPageEmptyStateProps> = ({
         </Button>
       )}
       <EmptyCopyFilenames onCopyFilenames={onCopyFilenames} count={copyFilenamesCount} />
+      {/* No nav in this branch either: without this a guest could not log out. */}
+      {onLogout && (
+        <div className="mt-6 flex justify-center">
+          <Button variant="ghost" size="sm" leftIcon={<LogOut className="w-4 h-4" />} onClick={onLogout}>
+            {t('common.logout', 'Logout')}
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

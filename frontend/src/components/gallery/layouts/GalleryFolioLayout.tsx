@@ -267,6 +267,7 @@ export const GalleryFolioLayout: React.FC<GalleryFolioLayoutProps> = ({
           onUploadClick={onUploadClick}
           onCopyFilenames={onCopyFilenames}
           copyFilenamesCount={copyFilenamesCount}
+          onLogout={onLogout}
         />
       </div>
     );

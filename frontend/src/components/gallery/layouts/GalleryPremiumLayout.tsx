@@ -823,6 +823,7 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
         onUploadClick={onUploadClick}
         onCopyFilenames={onCopyFilenames}
         copyFilenamesCount={copyFilenamesCount}
+        onLogout={onLogout}
       />
     );
   }

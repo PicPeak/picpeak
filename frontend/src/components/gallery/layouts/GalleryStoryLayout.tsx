@@ -535,6 +535,7 @@ export const GalleryStoryLayout: React.FC<GalleryStoryLayoutProps> = ({
         onUploadClick={onUploadClick}
         onCopyFilenames={onCopyFilenames}
         copyFilenamesCount={copyFilenamesCount}
+        onLogout={onLogout}
       />
     );
   }
