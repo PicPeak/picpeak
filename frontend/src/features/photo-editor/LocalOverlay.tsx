@@ -222,7 +222,15 @@ export const LocalOverlay: React.FC<LocalOverlayProps> = ({ params, base, image,
   const outline = (points: number[], radius: number, dx = 0, dy = 0) => {
     const pts = path(points, dx, dy);
     const r = lengthOnScreen(radius);
-    return pts.length === 1 ? <circle cx={pts[0].x} cy={pts[0].y} r={r} /> : <path d={line(pts)} strokeWidth={2 * r} strokeLinecap="round" strokeLinejoin="round" />;
+    if (pts.length === 1) return <circle cx={pts[0].x} cy={pts[0].y} r={r} />;
+    // A painted spot: its width faint, its line drawn, so the picture under it stays in view.
+    const d = line(pts);
+    return (
+      <>
+        <path d={d} strokeWidth={2 * r} strokeOpacity={0.18} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={d} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    );
   };
 
   const shapeHandles = mask && (tool === 'linear' || tool === 'radial' || tool === null) ? gradientHandles(mask) : null;
@@ -246,9 +254,12 @@ export const LocalOverlay: React.FC<LocalOverlayProps> = ({ params, base, image,
       };
       return (
         <g data-testid="linear-handles">
-          <path d={across(a)} className="stroke-white" strokeWidth={1.5} />
-          <path d={across(mid)} className="stroke-white" strokeWidth={1} strokeDasharray="6 4" />
-          <path d={across(b)} className="stroke-white" strokeWidth={1.5} />
+          {/* The lines end at the picture's edges; the handles may lie beyond them. */}
+          <g clipPath="url(#local-overlay-picture)">
+            <path d={across(a)} className="stroke-white" strokeWidth={1.5} />
+            <path d={across(mid)} className="stroke-white" strokeWidth={1} strokeDasharray="6 4" />
+            <path d={across(b)} className="stroke-white" strokeWidth={1.5} />
+          </g>
           <circle cx={a.x} cy={a.y} r={7} className="fill-white stroke-black cursor-move" role="slider" aria-label={t('photoEditor.masks.handleStart', 'Start of the gradient')} onPointerDown={moveEnd(1)} />
           <circle cx={mid.x} cy={mid.y} r={6} className="fill-[var(--ui-accent-strong)] stroke-white cursor-move" role="slider" aria-label={t('photoEditor.masks.handleMove', 'Move the gradient')} onPointerDown={moveAll} />
           <circle cx={b.x} cy={b.y} r={7} className="fill-white stroke-black cursor-move" role="slider" aria-label={t('photoEditor.masks.handleEnd', 'End of the gradient')} onPointerDown={moveEnd(2)} />
@@ -382,6 +393,7 @@ export const LocalOverlay: React.FC<LocalOverlayProps> = ({ params, base, image,
       onPointerLeave={() => setHover(null)}
       onDoubleClick={(event) => { if (tool) event.stopPropagation(); }}
     >
+      <defs><clipPath id="local-overlay-picture"><rect x={0} y={0} width={image.width} height={image.height} /></clipPath></defs>
       <g className="pointer-events-auto">
         {shapeHandles}
         {spotLayer}

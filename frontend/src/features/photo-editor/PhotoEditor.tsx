@@ -460,6 +460,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     // One thing at a time: the help, then crop mode, then the grid, then the editor.
     escape: () => {
       if (shortcutsOpen) setShortcutsOpen(false);
+      else if (tools.picked) tools.setPicked(null);
       else if (tool) setTool(null);
       else if (cropMode) enterCrop(false);
       else if (view === 'grid') setView('loupe');

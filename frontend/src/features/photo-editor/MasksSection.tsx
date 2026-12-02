@@ -151,11 +151,16 @@ export const MasksSection: React.FC<MasksSectionProps> = ({ params, edit, tools,
                     {m.name}{m.invert ? ` (${t('photoEditor.masks.inverted', 'inverted')})` : ''}
                   </button>
                 )}
-                <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.masks.rename', { name: m.name, defaultValue: 'Rename {{name}}' })} title={t('photoEditor.masks.rename', { name: m.name, defaultValue: 'Rename {{name}}' })} onClick={() => setRenaming({ id: m.id, name: m.name })}><Pencil className="h-3.5 w-3.5" /></Button>
                 <Button size="icon-sm" variant="ghost" aria-pressed={m.hidden} aria-label={m.hidden ? t('photoEditor.masks.show', { name: m.name, defaultValue: 'Show {{name}}' }) : t('photoEditor.masks.hide', { name: m.name, defaultValue: 'Hide {{name}}' })} title={m.hidden ? t('photoEditor.masks.show', { name: m.name, defaultValue: 'Show {{name}}' }) : t('photoEditor.masks.hide', { name: m.name, defaultValue: 'Hide {{name}}' })} onClick={() => change(m, { hidden: !m.hidden })}>{m.hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}</Button>
-                <Button size="icon-sm" variant="ghost" aria-pressed={m.invert} aria-label={t('photoEditor.masks.invert', { name: m.name, defaultValue: 'Invert {{name}}' })} title={t('photoEditor.masks.invert', { name: m.name, defaultValue: 'Invert {{name}}' })} onClick={() => change(m, { invert: !m.invert })}><FlipVertical2 className="h-3.5 w-3.5" /></Button>
-                <Button size="icon-sm" variant="ghost" disabled={full} aria-label={t('photoEditor.masks.duplicate', { name: m.name, defaultValue: 'Duplicate {{name}}' })} title={t('photoEditor.masks.duplicate', { name: m.name, defaultValue: 'Duplicate {{name}}' })} onClick={() => duplicate(m)}><Copy className="h-3.5 w-3.5" /></Button>
-                <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.masks.delete', { name: m.name, defaultValue: 'Delete {{name}}' })} title={t('photoEditor.masks.delete', { name: m.name, defaultValue: 'Delete {{name}}' })} onClick={() => remove(m)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                {/* The rest for the mask chosen only: the names of the others stay readable. */}
+                {chosen && (
+                  <>
+                    <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.masks.rename', { name: m.name, defaultValue: 'Rename {{name}}' })} title={t('photoEditor.masks.rename', { name: m.name, defaultValue: 'Rename {{name}}' })} onClick={() => setRenaming({ id: m.id, name: m.name })}><Pencil className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon-sm" variant="ghost" aria-pressed={m.invert} aria-label={t('photoEditor.masks.invert', { name: m.name, defaultValue: 'Invert {{name}}' })} title={t('photoEditor.masks.invert', { name: m.name, defaultValue: 'Invert {{name}}' })} onClick={() => change(m, { invert: !m.invert })}><FlipVertical2 className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon-sm" variant="ghost" disabled={full} aria-label={t('photoEditor.masks.duplicate', { name: m.name, defaultValue: 'Duplicate {{name}}' })} title={t('photoEditor.masks.duplicate', { name: m.name, defaultValue: 'Duplicate {{name}}' })} onClick={() => duplicate(m)}><Copy className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.masks.delete', { name: m.name, defaultValue: 'Delete {{name}}' })} title={t('photoEditor.masks.delete', { name: m.name, defaultValue: 'Delete {{name}}' })} onClick={() => remove(m)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                  </>
+                )}
               </li>
             );
           })}
@@ -169,7 +174,7 @@ export const MasksSection: React.FC<MasksSectionProps> = ({ params, edit, tools,
       {tool === 'brush' && (
         <div className="space-y-2 rounded-lg border border-line p-2" aria-label={t('photoEditor.masks.brushSettings', 'Brush')}>
           <EditSlider id="photo-edit-brush-size" label={t('photoEditor.masks.size', 'Size')} value={percent(brush.size)} min={percent(RANGES.brushRadius[0])} max={20} decimals={1} step={0.1} coarse={1} unit=" %"
-            onChange={(value) => setBrush({ ...brush, size: Math.round(value * 10) / 10000 })} onCommit={() => {}} />
+            onChange={(value) => setBrush({ ...brush, size: Math.round(value * 10) / 1000 })} onCommit={() => {}} />
           <EditSlider id="photo-edit-brush-feather" label={t('photoEditor.masks.feather', 'Feather')} value={brush.feather} min={0} max={100} decimals={0} step={1} coarse={10}
             onChange={(value) => setBrush({ ...brush, feather: value })} onCommit={() => {}} />
           <EditSlider id="photo-edit-brush-flow" label={t('photoEditor.masks.flow', 'Flow')} value={brush.flow} min={1} max={100} decimals={0} step={1} coarse={10}

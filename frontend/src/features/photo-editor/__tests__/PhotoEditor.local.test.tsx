@@ -57,6 +57,8 @@ describe('masks', () => {
   it('paints brush strokes with K (Shift: a straight line), each stroke one step of undo', async () => {
     await openEditor();
     key({ key: 'k' });
+    // Size in per cent of the long side: 6 % is 0.06.
+    fireEvent.change(screen.getByLabelText('Size', { selector: '#photo-edit-brush-size' }), { target: { value: '6' } });
     pointer(overlay(), 'pointermove', 60, 60);
     expect(screen.getByTestId('brush-cursor')).toBeInTheDocument();
     drag([[50, 50], [80, 60], [120, 70], [160, 90]]);
@@ -67,6 +69,7 @@ describe('masks', () => {
     await waitFor(() => expect(service.save).toHaveBeenCalled());
     const strokes = saved().masks[0].strokes;
     expect(strokes).toHaveLength(1);
+    expect(strokes[0].radius).toBe(0.06);
     expect(strokes[0].points.length).toBeGreaterThan(4);
     key({ key: 'z', ctrlKey: true, shiftKey: true });
     key({ key: 's', ctrlKey: true });
@@ -112,7 +115,7 @@ describe('spot removal and red-eye', () => {
     key({ key: 's', ctrlKey: true });
     await waitFor(() => expect(service.save).toHaveBeenCalled());
     const [spot] = saved().spots;
-    expect(spot).toMatchObject({ kind: 'heal', points: [expect.any(Number), expect.any(Number)], radius: 0.012, feather: 50, opacity: 100 });
+    expect(spot).toMatchObject({ kind: 'heal', points: [expect.any(Number), expect.any(Number)], radius: 0.015, feather: 25, opacity: 100 });
     expect(Math.abs(spot.dx) + Math.abs(spot.dy)).toBeGreaterThan(0);
     // The source dragged: one step.
     drag([[200, 150], [260, 170]], {}, screen.getByTestId('spot-source-0'));
@@ -123,6 +126,17 @@ describe('spot removal and red-eye', () => {
     expect(saved().spots[0].dx).not.toBe(spot.dx);
     key({ key: 'Delete' });
     expect(screen.queryByTestId('spot-0')).toBeNull();
+    // A new spot is picked: Escape lets it go (the sliders then set what the next one takes), a second Escape puts the tool away.
+    drag([[100, 100]]);
+    key({ key: 'Escape' });
+    fireEvent.change(screen.getByLabelText('Size', { selector: '#photo-edit-spot-size' }), { target: { value: '3' } });
+    drag([[300, 100]]);
+    key({ key: 's', ctrlKey: true });
+    await waitFor(() => expect(service.save).toHaveBeenCalledTimes(3));
+    expect(saved().spots.map((s: { radius: number }) => s.radius)).toEqual([0.015, 0.03]);
+    key({ key: 'Escape' });
+    key({ key: 'Escape' });
+    expect(screen.queryByTestId('local-overlay')).toBeNull();
   });
 
   it('paints a spot along a wire, and takes out a red eye with a drag', async () => {

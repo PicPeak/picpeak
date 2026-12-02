@@ -21,7 +21,7 @@ interface RetouchSectionProps {
 }
 
 const percent = (v: number) => Math.round(v * 1000) / 10;
-const fraction = (v: number) => Math.round(v * 10) / 10000;
+const fraction = (v: number) => Math.round(v * 10) / 1000;
 
 export const RetouchSection: React.FC<RetouchSectionProps> = ({ params, edit, tools }) => {
   const { t } = useTranslation();

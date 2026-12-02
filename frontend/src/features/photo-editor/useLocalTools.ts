@@ -15,7 +15,7 @@ export type Picked = { kind: 'spot' | 'eye'; index: number } | null;
 
 // Sizes are fractions of the photo's long side, as the edit stores them.
 export const DEFAULT_BRUSH: BrushSettings = { size: 0.03, feather: 50, flow: 80, erase: false };
-export const DEFAULT_SPOT: SpotSettings = { kind: 'heal', size: 0.012, feather: 50, opacity: 100 };
+export const DEFAULT_SPOT: SpotSettings = { kind: 'heal', size: 0.015, feather: 25, opacity: 100 };
 export const DEFAULT_EYE: EyeSettings = { size: 0.015, pupil: 70, darken: 50 };
 
 /** A new mask of `kind`: no slider moved yet, at full amount, with an id no other mask has. */
