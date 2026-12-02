@@ -14,7 +14,8 @@ import type { Photo } from '../../../types';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string, d?: unknown) => (typeof d === 'string' ? d : k) }) }));
 vi.mock('../../../hooks/useDevToolsProtection', () => ({ useDevToolsProtection: () => undefined }));
-vi.mock('../../../hooks/useGallery', () => ({ useSavePhotoToDevice: () => ({ mutate: vi.fn(), isPending: false }) }));
+const saveToDevice = vi.hoisted(() => vi.fn());
+vi.mock('../../../hooks/useGallery', () => ({ useSavePhotoToDevice: () => ({ mutate: saveToDevice, isPending: false }) }));
 vi.mock('../../../hooks/useFeedbackLimitModal', () => ({ useFeedbackLimitModal: () => ({ modal: null, handleError: () => false }) }));
 vi.mock('../../../contexts/GuestIdentityContext', () => ({ useGuestIdentityOptional: () => null }));
 vi.mock('../../../services/feedback.service', () => ({
@@ -77,6 +78,46 @@ describe('PhotoLightbox keys (issue 1973)', () => {
     }
     expect(onCurrentPhotoChange).toHaveBeenCalledTimes(1); // the opening photo only
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('neither zooms nor downloads on +, - and d typed into a field (issue 2700)', () => {
+    renderLightbox();
+    const zoomOut = screen.getByRole('button', { name: /zoom out/i });
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    try {
+      for (const key of ['+', '=', 'd', 'D']) fireEvent.keyDown(field, { key });
+      expect(saveToDevice).not.toHaveBeenCalled();
+      // Not zoomed in: zoom out is still at its floor.
+      expect(zoomOut).toBeDisabled();
+      // The same keys outside a field do zoom and download.
+      fireEvent.keyDown(document.body, { key: '+' });
+      expect(zoomOut).not.toBeDisabled();
+      fireEvent.keyDown(document.body, { key: 'd' });
+      expect(saveToDevice).toHaveBeenCalledTimes(1);
+    } finally {
+      field.remove();
+    }
+  });
+
+  it('lets Escape leave a field first, then close the lightbox (issue 2700)', () => {
+    const { onClose } = renderLightbox();
+    const field = document.createElement('textarea');
+    document.body.appendChild(field);
+    try {
+      field.focus();
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(document.activeElement).not.toBe(field);
+      expect(onClose).not.toHaveBeenCalled();
+      // An Escape that ends an IME composition stays with the field.
+      field.focus();
+      fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+      expect(document.activeElement).toBe(field);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      field.remove();
+    }
   });
 
   it('leaves the keys to the identity prompt while it is open on top', async () => {
