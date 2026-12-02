@@ -101,6 +101,8 @@ async function seedTemplates(db, logger, templates, label) {
       if (hasTranslationsTable && templateId) {
         for (const lang of ['en', 'de', 'pt']) {
           const content = lang === 'pt' ? PT_EMAIL_TEMPLATES[templateKey] : def[lang];
+          // Not every template has every language (no pt entry, or no de).
+          if (!content) continue;
           await db('email_template_translations').insert({
             template_id: templateId,
             language: lang,
