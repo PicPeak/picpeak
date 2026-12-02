@@ -1,0 +1,240 @@
+{
+  "_comment": "Input and expected HTML for the welcome message Markdown subset (issue 2701). Shared by frontend/src/utils/welcomeMarkdown.ts and backend/src/utils/welcomeMarkdown.js so the gallery and the e-mails render alike.",
+  "cases": [
+    {
+      "name": "empty",
+      "input": "",
+      "html": ""
+    },
+    {
+      "name": "blank only",
+      "input": "  \n\n \t\n",
+      "html": ""
+    },
+    {
+      "name": "single line",
+      "input": "Welcome to our wedding!",
+      "html": "<p>Welcome to our wedding!</p>"
+    },
+    {
+      "name": "line breaks kept",
+      "input": "Thank you for coming.\nEnjoy the photos!",
+      "html": "<p>Thank you for coming.<br />Enjoy the photos!</p>"
+    },
+    {
+      "name": "CRLF line breaks",
+      "input": "One\r\nTwo\rThree",
+      "html": "<p>One<br />Two<br />Three</p>"
+    },
+    {
+      "name": "blank line separates paragraphs",
+      "input": "First\n\n\nSecond",
+      "html": "<p>First</p><p>Second</p>"
+    },
+    {
+      "name": "surrounding whitespace trimmed per line",
+      "input": "   Hello   \n  World ",
+      "html": "<p>Hello<br />World</p>"
+    },
+    {
+      "name": "bold",
+      "input": "This is **important**.",
+      "html": "<p>This is <strong>important</strong>.</p>"
+    },
+    {
+      "name": "bold underscores",
+      "input": "__also bold__",
+      "html": "<p><strong>also bold</strong></p>"
+    },
+    {
+      "name": "italic",
+      "input": "Read *carefully* and _slowly_.",
+      "html": "<p>Read <em>carefully</em> and <em>slowly</em>.</p>"
+    },
+    {
+      "name": "bold inside italic",
+      "input": "*a **b** c*",
+      "html": "<p><em>a <strong>b</strong> c</em></p>"
+    },
+    {
+      "name": "italic inside bold",
+      "input": "**a *b* c**",
+      "html": "<p><strong>a <em>b</em> c</strong></p>"
+    },
+    {
+      "name": "underscores inside words stay",
+      "input": "file_name_here and snake_case",
+      "html": "<p>file_name_here and snake_case</p>"
+    },
+    {
+      "name": "lone asterisks stay",
+      "input": "5 * 3 = 15 and 2 * 2",
+      "html": "<p>5 * 3 = 15 and 2 * 2</p>"
+    },
+    {
+      "name": "unclosed bold stays",
+      "input": "**not closed",
+      "html": "<p>**not closed</p>"
+    },
+    {
+      "name": "backslash escapes",
+      "input": "\\*not italic\\* and \\_x\\_",
+      "html": "<p>*not italic* and _x_</p>"
+    },
+    {
+      "name": "https link",
+      "input": "See [our site](https://example.com/a?b=1&c=2).",
+      "html": "<p>See <a href=\"https://example.com/a?b=1&amp;c=2\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">our site</a>.</p>"
+    },
+    {
+      "name": "http link",
+      "input": "[x](http://example.com)",
+      "html": "<p><a href=\"http://example.com\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">x</a></p>"
+    },
+    {
+      "name": "mailto link",
+      "input": "[Mail us](mailto:hello@example.com)",
+      "html": "<p><a href=\"mailto:hello@example.com\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">Mail us</a></p>"
+    },
+    {
+      "name": "scheme case-insensitive",
+      "input": "[x](HTTPS://Example.com)",
+      "html": "<p><a href=\"HTTPS://Example.com\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">x</a></p>"
+    },
+    {
+      "name": "bold link text",
+      "input": "[**big** deal](https://example.com)",
+      "html": "<p><a href=\"https://example.com\" target=\"_blank\" rel=\"noopener noreferrer nofollow\"><strong>big</strong> deal</a></p>"
+    },
+    {
+      "name": "link inside bold",
+      "input": "**see [here](https://example.com)**",
+      "html": "<p><strong>see <a href=\"https://example.com\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">here</a></strong></p>"
+    },
+    {
+      "name": "bullet list",
+      "input": "- one\n- two\n- three",
+      "html": "<ul><li>one</li><li>two</li><li>three</li></ul>"
+    },
+    {
+      "name": "bullet markers * and +",
+      "input": "* one\n+ two",
+      "html": "<ul><li>one</li><li>two</li></ul>"
+    },
+    {
+      "name": "numbered list",
+      "input": "1. first\n2. second",
+      "html": "<ol><li>first</li><li>second</li></ol>"
+    },
+    {
+      "name": "numbered list with parenthesis and start",
+      "input": "3) third\n4) fourth",
+      "html": "<ol start=\"3\"><li>third</li><li>fourth</li></ol>"
+    },
+    {
+      "name": "intro line then list then outro",
+      "input": "Usage rules:\n- private use only\n- **no** reselling\nThanks!",
+      "html": "<p>Usage rules:</p><ul><li>private use only</li><li><strong>no</strong> reselling</li></ul><p>Thanks!</p>"
+    },
+    {
+      "name": "indented line continues the item",
+      "input": "- first item\n  goes on\n- second",
+      "html": "<ul><li>first item<br />goes on</li><li>second</li></ul>"
+    },
+    {
+      "name": "switching list type starts a new list",
+      "input": "- a\n1. b",
+      "html": "<ul><li>a</li></ul><ol><li>b</li></ol>"
+    },
+    {
+      "name": "blank line between items splits the list",
+      "input": "- a\n\n- b",
+      "html": "<ul><li>a</li></ul><ul><li>b</li></ul>"
+    },
+    {
+      "name": "dash without space is text",
+      "input": "-not a list\n1.not either",
+      "html": "<p>-not a list<br />1.not either</p>"
+    },
+    {
+      "name": "empty bullet is text",
+      "input": "-\n- ",
+      "html": "<p>-<br />-</p>"
+    },
+    {
+      "name": "heading stays text",
+      "input": "# Title",
+      "html": "<p># Title</p>"
+    },
+    {
+      "name": "image stays text",
+      "input": "![alt](https://example.com/x.png)",
+      "html": "<p>![alt](https://example.com/x.png)</p>"
+    },
+    {
+      "name": "raw HTML is escaped",
+      "input": "<b>bold</b> <script>alert(1)</script>",
+      "html": "<p>&lt;b&gt;bold&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt;</p>"
+    },
+    {
+      "name": "img onerror is escaped",
+      "input": "<img src=x onerror=alert(1)>",
+      "html": "<p>&lt;img src=x onerror=alert(1)&gt;</p>"
+    },
+    {
+      "name": "javascript link refused",
+      "input": "[click](javascript:alert(1))",
+      "html": "<p>[click](javascript:alert(1))</p>"
+    },
+    {
+      "name": "javascript link with mixed case and entity",
+      "input": "[x](JaVaScRiPt:alert(1)) [y](java&#115;cript:alert(1))",
+      "html": "<p>[x](JaVaScRiPt:alert(1)) [y](java&amp;#115;cript:alert(1))</p>"
+    },
+    {
+      "name": "data and vbscript links refused",
+      "input": "[a](data:text/html,<script>alert(1)</script>) [b](vbscript:msgbox)",
+      "html": "<p>[a](data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;) [b](vbscript:msgbox)</p>"
+    },
+    {
+      "name": "relative and protocol-relative links refused",
+      "input": "[a](/admin) [b](//evil.example)",
+      "html": "<p>[a](/admin) [b](//evil.example)</p>"
+    },
+    {
+      "name": "quote in URL cannot break out of the attribute",
+      "input": "[x](https://example.com/\"onmouseover=\"alert(1))",
+      "html": "<p>[x](https://example.com/&quot;onmouseover=&quot;alert(1))</p>"
+    },
+    {
+      "name": "quote in URL query escaped",
+      "input": "[x](https://example.com/?q='a')",
+      "html": "<p><a href=\"https://example.com/?q=&#39;a&#39;\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">x</a></p>"
+    },
+    {
+      "name": "HTML in link text escaped",
+      "input": "[<img src=x onerror=alert(1)>](https://example.com)",
+      "html": "<p><a href=\"https://example.com\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">&lt;img src=x onerror=alert(1)&gt;</a></p>"
+    },
+    {
+      "name": "HTML in list item escaped",
+      "input": "- <a href=\"javascript:alert(1)\">x</a>",
+      "html": "<ul><li>&lt;a href=&quot;javascript:alert(1)&quot;&gt;x&lt;/a&gt;</li></ul>"
+    },
+    {
+      "name": "nested link in link text not linked",
+      "input": "[[a](https://a.example)](https://b.example)",
+      "html": "<p>[<a href=\"https://a.example\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">a</a>](https://b.example)</p>"
+    },
+    {
+      "name": "emphasis markers around HTML stay escaped",
+      "input": "**<script>**x**</script>**",
+      "html": "<p><strong>&lt;script&gt;</strong>x<strong>&lt;/script&gt;</strong></p>"
+    },
+    {
+      "name": "ampersands and entities escaped",
+      "input": "Tom & Jerry &amp; &#60;",
+      "html": "<p>Tom &amp; Jerry &amp;amp; &amp;#60;</p>"
+    }
+  ]
+}
