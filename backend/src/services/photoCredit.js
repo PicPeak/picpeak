@@ -280,11 +280,17 @@ async function settleGuestCredit(photoId, credit) {
     const guest = await db('gallery_guests').where({ id: guestId }).first('is_deleted');
     const gone = !guest || guest.is_deleted === true || Number(guest.is_deleted) === 1;
     if (!gone) return;
+    // As the erasure clears (clearGuestCredits): a guest credit goes, a name
+    // corrected by hand goes and stays manual, any other keeps its credit;
+    // the link goes from all.
     await db('photos')
       .where({ id: photoId, uploader_guest_id: guestId, credit_source: 'guest' })
       .update({
         credit_name: null, credit_source: null, uploader_guest_id: null, credit_visible_to_guests: false,
       });
+    await db('photos')
+      .where({ id: photoId, uploader_guest_id: guestId, credit_source: 'manual' })
+      .update({ credit_name: null, uploader_guest_id: null });
     await db('photos')
       .where({ id: photoId, uploader_guest_id: guestId })
       .update({ uploader_guest_id: null });

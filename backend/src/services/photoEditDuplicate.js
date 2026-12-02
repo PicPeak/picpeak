@@ -236,8 +236,24 @@ async function duplicatePhoto(photo, asked, { adminId }) {
       throw refusal(capMessage, 409, 'PHOTO_CAP_REACHED');
     }
     const id = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
-    // A guest erased while the copy was made: its credit goes now, as for an upload.
-    if (row.uploader_guest_id) await require('./photoCredit').settleGuestCredit(id, { uploader_guest_id: row.uploader_guest_id });
+    // A guest erased or merged while the copy was made: the original's
+    // credit and link were changed after the copy read them. Read again
+    // now the copy's row is in, the copy takes them as they are, whatever
+    // the source (a name corrected by hand included). While the original
+    // still names the guest, an erasure under way reaches the copy by its
+    // link; one that marked the guest gone first is settled here.
+    if (row.uploader_guest_id) {
+      const now = await db('photos').where({ id: photo.id })
+        .first('credit_name', 'credit_source', 'credit_visible_to_guests', 'uploader_guest_id');
+      if (now && Number(now.uploader_guest_id) !== Number(row.uploader_guest_id)) {
+        await db('photos').where({ id, uploader_guest_id: row.uploader_guest_id }).update({
+          credit_name: now.credit_name, credit_source: now.credit_source,
+          credit_visible_to_guests: now.credit_visible_to_guests, uploader_guest_id: now.uploader_guest_id,
+        });
+      } else {
+        await require('./photoCredit').settleGuestCredit(id, { uploader_guest_id: row.uploader_guest_id });
+      }
+    }
     return livePhotos(db).where({ id }).first();
   } finally {
     releaseClaim();

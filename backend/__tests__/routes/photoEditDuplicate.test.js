@@ -437,6 +437,60 @@ describe('a duplicate stays tied to its original where privacy and visibility fo
     }
   });
 
+  describe('a credit corrected by hand on a guest\'s upload (challenge of round 68)', () => {
+    const manualCredit = async (label) => {
+      const guestId = unwrap(await db('gallery_guests').insert({ event_id: event.id, name: label, identifier: `g-${Date.now()}-${label}`, created_at: new Date().toISOString() }).returning('id'));
+      await db('photos').where({ id: secondId }).update({ uploader_guest_id: guestId, credit_name: `${label} Real`, credit_source: 'manual', credit_visible_to_guests: true });
+      return guestId;
+    };
+    const reset = () => db('photos').where({ id: secondId }).update({ uploader_guest_id: null, credit_name: null, credit_source: null, credit_visible_to_guests: false });
+    const creditOf = async (id) => {
+      const row = await db('photos').where({ id }).first();
+      return { credit_name: row.credit_name, credit_source: row.credit_source, uploader_guest_id: row.uploader_guest_id };
+    };
+
+    it('the guest erased while the copy is made: the copy ends as the original does', async () => {
+      const { clearGuestCredits } = require('../../src/services/photoCredit');
+      const guestId = await manualCredit('Dana');
+      // The erasure lands between the copy's read of the original and its insert (while its file is copied).
+      const storage = require('../../src/services/storage').getStorage();
+      const realCopy = storage.copy.bind(storage);
+      const copySpy = jest.spyOn(storage, 'copy').mockImplementation(async (from, to) => {
+        await db('gallery_guests').where({ id: guestId }).update({ is_deleted: true });
+        await clearGuestCredits([guestId]);
+        return realCopy(from, to);
+      });
+      let copyId;
+      try {
+        const copy = (await duplicate(secondId, { exposure: 0.3 }).expect(201)).body;
+        copyId = copy.id;
+        expect(await creditOf(copyId)).toEqual(await creditOf(secondId));
+        expect(await creditOf(copyId)).toEqual({ credit_name: null, credit_source: 'manual', uploader_guest_id: null });
+      } finally {
+        copySpy.mockRestore();
+        if (copyId) await db('photos').where({ id: copyId }).del();
+        await reset();
+      }
+    });
+
+    it('the guest erased after the copy is made: both lose the name', async () => {
+      const { clearGuestCredits } = require('../../src/services/photoCredit');
+      const guestId = await manualCredit('Eli');
+      let copyId;
+      try {
+        copyId = (await duplicate(secondId, { exposure: 0.3 }).expect(201)).body.id;
+        expect(await creditOf(copyId)).toEqual({ credit_name: 'Eli Real', credit_source: 'manual', uploader_guest_id: guestId });
+        await db('gallery_guests').where({ id: guestId }).update({ is_deleted: true });
+        await clearGuestCredits([guestId]);
+        expect(await creditOf(copyId)).toEqual({ credit_name: null, credit_source: 'manual', uploader_guest_id: null });
+        expect(await creditOf(secondId)).toEqual({ credit_name: null, credit_source: 'manual', uploader_guest_id: null });
+      } finally {
+        if (copyId) await db('photos').where({ id: copyId }).del();
+        await reset();
+      }
+    });
+  });
+
   it('a copy of an erased guest\'s upload made after the erasure carries no name', async () => {
     const guestId = unwrap(await db('gallery_guests').insert({ event_id: event.id, name: 'Ben', identifier: `g-${Date.now()}-b`, is_deleted: true, created_at: new Date().toISOString() }).returning('id'));
     // The original still names the guest (an erasure racing the copy).
