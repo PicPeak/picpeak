@@ -13,12 +13,12 @@
  */
 
 const SAFE_URL = /^(?:https?:\/\/|mailto:)[^\s<>]+$/i;
-const LINK = /^\[([^[\]\n]+)\]\(([^\s()]+)\)/;
+// Sticky: tried at one position without copying the rest of the line.
+const LINK = /\[([^[\]\n]+)\]\(([^\s()]+)\)/y;
 const BULLET = /^\s*[-*+]\s+(\S.*)$/;
 const ORDERED = /^\s*(\d{1,9})[.)]\s+(\S.*)$/;
 const CONTINUATION = /^(?: {2,}|\t)\S/;
 const ESCAPABLE = '\\*_[]()#+-.!`';
-const MAX_DEPTH = 8;
 
 const escapeHtml = (text: string): string => text
   .replace(/&/g, '&amp;')
@@ -30,59 +30,98 @@ const escapeHtml = (text: string): string => text
 const isSpace = (ch: string | undefined): boolean => ch === undefined || /\s/.test(ch);
 const isWordChar = (ch: string | undefined): boolean => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
 
-/** Where `marker` closes an emphasis opened before `from`, or -1. */
-function findClose(text: string, from: number, marker: string): number {
-  for (let j = from; j < text.length; j += 1) {
-    const ch = text[j];
-    if (ch === '\\') { j += 1; continue; }
-    if (marker.length === 1 && text.startsWith(ch + ch, j) && (ch === '*' || ch === '_')) { j += 1; continue; }
-    if (!text.startsWith(marker, j) || j === from || isSpace(text[j - 1])) continue;
-    if (marker[0] === '_' && isWordChar(text[j + marker.length])) continue;
-    return j;
-  }
-  return -1;
+/** A run of * or _ that may open and/or close emphasis. */
+interface Delimiter {
+  ch: string;
+  token: number;
+  length: number;
+  canOpen: boolean;
+  canClose: boolean;
+  open: string;
+  close: string;
 }
 
-function renderInline(text: string, allowLinks: boolean, depth: number): string {
-  if (depth > MAX_DEPTH) return escapeHtml(text);
-  let out = '';
+/**
+ * One line's inline markup. Emphasis is matched with a delimiter stack, as
+ * CommonMark does, in a single pass: each closer looks down the stack for
+ * the nearest opener of its character, takes two characters from both when
+ * both have two (strong), else one (em), and drops the openers in between.
+ * A closer that finds none raises a floor for its character, so the next
+ * one never searches below it again; the whole line stays linear.
+ */
+function renderInline(text: string, allowLinks: boolean): string {
+  const tokens: string[] = [];
+  const delimiters: Delimiter[] = [];
+  let plain = '';
+  const flush = () => { if (plain) { tokens.push(escapeHtml(plain)); plain = ''; } };
+
   let i = 0;
   while (i < text.length) {
     const ch = text[i];
     if (ch === '\\' && i + 1 < text.length && ESCAPABLE.includes(text[i + 1])) {
-      out += escapeHtml(text[i + 1]);
+      plain += text[i + 1];
       i += 2;
       continue;
     }
     if (ch === '[' && allowLinks && text[i - 1] !== '!') {
-      const link = LINK.exec(text.slice(i));
+      LINK.lastIndex = i;
+      const link = LINK.exec(text);
       if (link && SAFE_URL.test(link[2])) {
-        out += `<a href="${escapeHtml(link[2])}" target="_blank" rel="noopener noreferrer nofollow">${renderInline(link[1], false, depth + 1)}</a>`;
+        flush();
+        tokens.push(`<a href="${escapeHtml(link[2])}" target="_blank" rel="noopener noreferrer nofollow">${renderInline(link[1], false)}</a>`);
         i += link[0].length;
         continue;
       }
     }
     if (ch === '*' || ch === '_') {
-      const double = text[i + 1] === ch;
-      const marker = double ? ch + ch : ch;
-      const start = i + marker.length;
-      const opens = !isSpace(text[start]) && !(ch === '_' && isWordChar(text[i - 1]));
-      const end = opens ? findClose(text, start, marker) : -1;
-      if (end > start) {
-        const tag = double ? 'strong' : 'em';
-        out += `<${tag}>${renderInline(text.slice(start, end), allowLinks, depth + 1)}</${tag}>`;
-        i = end + marker.length;
-        continue;
-      }
-      // Not an emphasis: the marker is text (both characters of a double).
-      out += escapeHtml(marker);
-      i = start;
+      let j = i;
+      while (text[j] === ch) j += 1;
+      const before = text[i - 1];
+      const after = text[j];
+      const leftFlanking = !isSpace(after);
+      const rightFlanking = !isSpace(before);
+      flush();
+      delimiters.push({
+        ch,
+        token: tokens.length,
+        length: j - i,
+        // An underscore inside a word (snake_case) neither opens nor closes.
+        canOpen: ch === '*' ? leftFlanking : leftFlanking && !isWordChar(before),
+        canClose: ch === '*' ? rightFlanking : rightFlanking && !isWordChar(after),
+        open: '',
+        close: '',
+      });
+      tokens.push('');
+      i = j;
       continue;
     }
-    out += escapeHtml(ch);
+    plain += ch;
     i += 1;
   }
-  return out;
+  flush();
+
+  const openers: Delimiter[] = [];
+  const floor: Record<string, number> = { '*': 0, _: 0 };
+  for (const closer of delimiters) {
+    while (closer.canClose && closer.length > 0) {
+      let k = openers.length - 1;
+      while (k >= floor[closer.ch] && openers[k].ch !== closer.ch) k -= 1;
+      if (k < floor[closer.ch]) { floor[closer.ch] = openers.length; break; }
+      const opener = openers[k];
+      const used = opener.length >= 2 && closer.length >= 2 ? 2 : 1;
+      const tag = used === 2 ? 'strong' : 'em';
+      opener.length -= used;
+      closer.length -= used;
+      // Later matches wrap earlier ones: outermost tags go outside.
+      opener.open = `<${tag}>${opener.open}`;
+      closer.close = `${closer.close}</${tag}>`;
+      openers.length = opener.length > 0 ? k + 1 : k;
+      for (const key of Object.keys(floor)) floor[key] = Math.min(floor[key], openers.length);
+    }
+    if (closer.canOpen && closer.length > 0) openers.push(closer);
+  }
+  for (const d of delimiters) tokens[d.token] = d.close + escapeHtml(d.ch.repeat(d.length)) + d.open;
+  return tokens.join('');
 }
 
 type Block =
@@ -123,7 +162,7 @@ export function renderWelcomeMarkdown(source: string | null | undefined): string
     }
   }
 
-  const inline = (parts: string[]) => parts.map((line) => renderInline(line, true, 0)).join('<br />');
+  const inline = (parts: string[]) => parts.map((line) => renderInline(line, true)).join('<br />');
   return blocks.map((block) => {
     if (block.kind === 'p') return `<p>${inline(block.lines)}</p>`;
     const start = block.kind === 'ol' && block.start !== 1 ? ` start="${block.start}"` : '';

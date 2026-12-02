@@ -62,6 +62,36 @@
       "html": "<p><strong>a <em>b</em> c</strong></p>"
     },
     {
+      "name": "bold and italic at once",
+      "input": "***both***",
+      "html": "<p><em><strong>both</strong></em></p>"
+    },
+    {
+      "name": "bold ending in italic",
+      "input": "**a *b***",
+      "html": "<p><strong>a <em>b</em></strong></p>"
+    },
+    {
+      "name": "italic ending in bold",
+      "input": "*a **b***",
+      "html": "<p><em>a <strong>b</strong></em></p>"
+    },
+    {
+      "name": "bold first inside italic",
+      "input": "***a** b*",
+      "html": "<p><em><strong>a</strong> b</em></p>"
+    },
+    {
+      "name": "italic first inside bold",
+      "input": "***a* b**",
+      "html": "<p><strong><em>a</em> b</strong></p>"
+    },
+    {
+      "name": "underscore delimiter runs",
+      "input": "___both___ and __a _b___",
+      "html": "<p><em><strong>both</strong></em> and <strong>a <em>b</em></strong></p>"
+    },
+    {
       "name": "underscores inside words stay",
       "input": "file_name_here and snake_case",
       "html": "<p>file_name_here and snake_case</p>"

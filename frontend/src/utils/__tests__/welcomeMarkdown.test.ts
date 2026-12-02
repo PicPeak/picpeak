@@ -35,12 +35,16 @@ describe('renderWelcomeMarkdown', () => {
     expect(html).not.toMatch(/href="(?!https?:|mailto:)/i);
   });
 
-  it('stays fast on pathological emphasis', () => {
-    const started = Date.now();
-    renderWelcomeMarkdown('*a '.repeat(3400));
-    renderWelcomeMarkdown('*_'.repeat(5000));
-    renderWelcomeMarkdown('**'.repeat(5000));
-    renderWelcomeMarkdown('['.repeat(5000) + '](https://e.example)');
-    expect(Date.now() - started).toBeLessThan(1500);
+  it('stays linear on hostile emphasis and brackets (30 KB each)', () => {
+    const inputs = [
+      '*a '.repeat(10000), 'a* '.repeat(10000), '_a '.repeat(10000), '**a '.repeat(7500),
+      '*_'.repeat(15000), '**'.repeat(15000), '_a '.repeat(5000) + 'a* '.repeat(5000),
+      '['.repeat(30000) + '](https://e.example)', '[a](https://e.example '.repeat(1500),
+    ];
+    for (const input of inputs) {
+      const started = performance.now();
+      renderWelcomeMarkdown(input);
+      expect(performance.now() - started).toBeLessThan(250);
+    }
   });
 });
