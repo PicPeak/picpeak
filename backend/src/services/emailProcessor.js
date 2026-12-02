@@ -871,7 +871,7 @@ function htmlToText(html) {
 // else (event_name, host_name, customer_name, …) is admin-supplied free
 // text and gets escaped to prevent stored-HTML injection in customer mail.
 const HTML_PASSTHROUGH_KEYS = new Set([
-  'welcome_message',     // already HTML (formatWelcomeMessage escapes + nl2br)
+  'welcome_message',     // already HTML (formatWelcomeMessage escapes, renders the Markdown subset)
   'gallery_link',        // server-generated URL (adminEvents.js)
   'client_link',         // server-generated URL (adminEvents.js)
   // customer_gallery_assigned template (#354 follow-up): server-rendered

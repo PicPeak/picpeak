@@ -90,6 +90,12 @@ describe('OG metadata and cover follow the gallery lifecycle', () => {
     expect(meta.description).toContain('Welcome text of og-live');
   });
 
+  it('previews a Markdown welcome message as plain text (issue 2701)', async () => {
+    await addEvent('og-markdown', { welcome_message: '**Welcome** to [our day](https://example.com)!\n\n- rule one\n- rule two' });
+    const meta = await og.buildOgMetadata('og-markdown', '/gallery/og-markdown');
+    expect(meta.description).toBe('Welcome to our day! rule one rule two');
+  });
+
   it.each(['og-expired', 'og-draft', 'og-archived', 'og-inactive'])(
     'emits only generic branding for %s',
     async (slug) => {
