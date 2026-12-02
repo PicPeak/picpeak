@@ -283,6 +283,20 @@ export function mapPointToFrame(params: EditParams, width: number, height: numbe
   return { x: fcx + (x - fcx) * cos - (y - fcy) * sin, y: fcy + (x - fcx) * sin + (y - fcy) * cos };
 }
 
+/** A point of the upright source (fractions) on the edited image (fractions, may fall outside 0..1): the server's mapPointToEdited. */
+export function mapPointToEdited(params: EditParams, width: number, height: number, point: { x: number; y: number }) {
+  const at = mapPointToFrame(params, width, height, point);
+  const crop = effectiveCrop(params, width, height);
+  return { x: (at.x - crop.left) / crop.width, y: (at.y - crop.top) / crop.height };
+}
+
+/** The inverse: fractions of the edited image -> fractions of the upright source (the server's mapPointFromEdited). */
+export function mapPointFromEdited(params: EditParams, width: number, height: number, point: { x: number; y: number }) {
+  const out: OutputSize = { width: 1, height: 1, crop: effectiveCrop(params, width, height) };
+  const p = inverseMapper(params, width, height, out)(point.x, point.y);
+  return { x: p.x / width, y: p.y / height };
+}
+
 // ------------------------------------------------------------ light, colour
 //
 // The same scene-referred pipeline as the server (photoEditMath.js, which

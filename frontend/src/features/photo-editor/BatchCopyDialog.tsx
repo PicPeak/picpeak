@@ -46,12 +46,44 @@ const Tile: React.FC<{ photo: AdminPhoto; chosen: boolean; onToggle: () => void 
   );
 };
 
+/**
+ * What a copy can take, and what it takes unless asked: light, colour and
+ * detail. Masks and the retouch are off by default, as in Lightroom: a mask
+ * is placed in each photo's own frame, and spots and red eyes belong to one
+ * photo (a copy suits a burst of the same scene only).
+ */
+export type CopyPart = 'tone' | 'geometry' | 'masks' | 'retouch';
+export const COPY_PARTS: CopyPart[] = ['tone', 'geometry', 'masks', 'retouch'];
+export const DEFAULT_COPY_PARTS: Record<CopyPart, boolean> = { tone: true, geometry: false, masks: false, retouch: false };
+
+export function useCopyPartLabels(): Record<CopyPart, string> {
+  const { t } = useTranslation();
+  return {
+    tone: t('photoEditor.batch.tone', 'Light, colour and detail'),
+    geometry: t('photoEditor.batch.geometry', 'Crop and rotation'),
+    masks: t('photoEditor.batch.masks', 'Masks'),
+    retouch: t('photoEditor.batch.retouch', 'Spot removal and red eye'),
+  };
+}
+
+/** What copying masks or the retouch means, said once they are ticked. */
+export const CopyPartNotes: React.FC<{ parts: Record<CopyPart, boolean> }> = ({ parts }) => {
+  const { t } = useTranslation();
+  if (!parts.masks && !parts.retouch) return null;
+  return (
+    <Notice tone="info" size="sm">
+      {t('photoEditor.batch.localNote', 'Masks, spots and red eyes are copied to the same place in each photo, not on the same subject: they suit a series of the same scene. They replace what the photos had of them.')}
+    </Notice>
+  );
+};
+
 /** Copy the open photo's settings to other photos of the gallery, like Lightroom's sync. */
 export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose, eventId, photos, sourceId, params, onQueued }) => {
   const { t } = useTranslation();
   const targets = useMemo(() => photos.filter((p) => !isVideo(p) && p.id !== sourceId), [photos, sourceId]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [parts, setParts] = useState<Record<'tone' | 'geometry', boolean>>({ tone: true, geometry: false });
+  const [parts, setParts] = useState<Record<CopyPart, boolean>>(DEFAULT_COPY_PARTS);
+  const partLabels = useCopyPartLabels();
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) setSelected(new Set()); }, [open]);
 
@@ -60,7 +92,7 @@ export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose,
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const chosenParts = (['tone', 'geometry'] as const).filter((part) => parts[part]);
+  const chosenParts = COPY_PARTS.filter((part) => parts[part]);
 
   // What the copy replaces: the chosen photos that have an edit of their own.
   const overwritten = targets.filter((p) => p.edited && selected.has(p.id)).length;
@@ -115,7 +147,7 @@ export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose,
       <div className="space-y-4">
         <fieldset className="flex flex-wrap gap-4">
           <legend className="sr-only">{t('photoEditor.batch.parts', 'Settings to copy')}</legend>
-          {(['tone', 'geometry'] as const).map((part) => (
+          {COPY_PARTS.map((part) => (
             <label key={part} className="flex items-center gap-2 text-sm text-body">
               <input
                 type="checkbox"
@@ -123,9 +155,7 @@ export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose,
                 onChange={(e) => setParts((prev) => ({ ...prev, [part]: e.target.checked }))}
                 className="w-4 h-4 accent-[var(--ui-accent-strong)]"
               />
-              {part === 'tone'
-                ? t('photoEditor.batch.tone', 'Light, colour and detail')
-                : t('photoEditor.batch.geometry', 'Crop and rotation')}
+              {partLabels[part]}
             </label>
           ))}
         </fieldset>
@@ -134,6 +164,7 @@ export const BatchCopyDialog: React.FC<BatchCopyDialogProps> = ({ open, onClose,
             {t('photoEditor.batch.geometryNote', 'The crop is copied as a share of each photo, so photos of another shape are cropped differently.')}
           </Notice>
         )}
+        <CopyPartNotes parts={parts} />
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(targets.map((p) => p.id)))}>
             {t('photoEditor.batch.selectAll', 'Select all')}

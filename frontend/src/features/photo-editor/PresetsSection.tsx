@@ -4,7 +4,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { Button, useConfirm } from '../../components/common';
 import { photoEditorService, type PhotoEditPreset } from '../../services/photoEditor.service';
 import { Section } from './controls';
-import { type EditParams, toParams } from './editMath';
+import { type EditParams, type EditPart, toParams } from './editMath';
 import { PRESET_NAME_MAX } from './limits';
 import { notify } from './notify';
 
@@ -18,6 +18,14 @@ interface PresetsSectionProps {
 }
 
 const byName = (a: PhotoEditPreset, b: PhotoEditPreset) => a.name.localeCompare(b.name);
+
+/**
+ * What applying a preset changes: light, colour and detail, and the masks
+ * when it holds gradients (a preset never holds brush strokes, spots or red
+ * eyes: the server leaves them out). Its masks replace the photo's, as a
+ * copy of the masks does.
+ */
+export const presetParts = (params: Partial<EditParams>): EditPart[] => (params.masks?.length ? ['tone', 'masks'] : ['tone']);
 
 /** The panel's presets: the studio's saved edits, shared by every admin. */
 export const PresetsSection: React.FC<PresetsSectionProps> = ({ params, onApply, onPreview }) => {
@@ -113,6 +121,9 @@ export const PresetsSection: React.FC<PresetsSectionProps> = ({ params, onApply,
         />
         <Button type="submit" size="sm" variant="secondary" disabled={!name.trim()}>{t('photoEditor.presets.save', 'Save')}</Button>
       </form>
+      {(params.masks.some((mask) => mask.kind === 'brush') || params.spots.length > 0 || params.redEye.length > 0) && (
+        <p className="text-xs text-muted">{t('photoEditor.presets.localLeftOut', 'A preset keeps gradients, not brush strokes, spots or red eyes: those belong to this photo.')}</p>
+      )}
     </Section>
   );
 };

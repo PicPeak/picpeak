@@ -15,6 +15,9 @@ import type { Marking } from './markings';
 import { PaneOverlays, StageStatus, px } from './StageParts';
 import type { PhotoEditSession } from './usePhotoEditSession';
 import { useStageFrame } from './useStageFrame';
+import { LocalOverlay } from './LocalOverlay';
+import { pickSource } from './localTools';
+import type { LocalTools } from './useLocalTools';
 import { type CompareMode, type Zoom, FIT, panBy, stepZoom, zoomAbout, zoomSteps } from './viewLayout';
 
 export interface StageHandle {
@@ -40,6 +43,8 @@ interface EditorStageProps {
   clipping: Frame['clipping'];
   /** The mask laid over the result in red (its index), or none. */
   overlay: number | null;
+  /** The local tools (masks, spots, red eyes) working on the "after" picture. */
+  tools: LocalTools;
   /** Guests' drawings to lay over every picture (none while they are switched off), and the one to stand out. */
   markings: Marking[];
   highlighted: number | null;
@@ -65,7 +70,7 @@ const SPLIT_STEP = 0.02;
 const SPLIT_STEP_COARSE = 0.1;
 
 export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
-  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, overlay, markings, highlighted, rawNotice, chromeHidden, onShowChrome,
+  session, params, cropMode, compare, split, onSplit, zoom, onZoom, cropAspect, fineGrid, clipping, overlay, tools, markings, highlighted, rawNotice, chromeHidden, onShowChrome,
   children,
 }, ref) => {
   const { t } = useTranslation();
@@ -235,6 +240,19 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
         {layout && layout.panes.map((pane) => (
           <React.Fragment key={pane.before ? 'before' : 'after'}>
             <PaneOverlays pane={pane} comparing={comparing} markings={markings} highlighted={highlighted} params={params} base={base} mode={mode} />
+            {!cropMode && !pane.before && base && session.ready && (tools.tool || tools.maskId) && (
+              <div className="absolute" style={px(pane.image)}>
+                <LocalOverlay
+                  params={params}
+                  base={base}
+                  image={pane.image}
+                  tools={tools}
+                  edit={edit}
+                  pickSource={(spot) => pickSource(base.searchImage(), spot)}
+                  onMaskMade={() => tools.setOverlay(true)}
+                />
+              </div>
+            )}
             {cropMode && effective && !pane.before && (
               <div className="absolute" style={px(pane.image)} onDoubleClick={(event) => event.stopPropagation()}>
                 <CropOverlay

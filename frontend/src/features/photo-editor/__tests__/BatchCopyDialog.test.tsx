@@ -77,3 +77,20 @@ describe('BatchCopyDialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });
+
+describe('the masks and the retouch as parts (round 5)', () => {
+  it('offers them off by default and sends them only when ticked, with what they mean', async () => {
+    service.copyTo.mockImplementation(async (_e: number, ids: number[]) => ({ queued: ids.length, skipped: [] }));
+    open(rows(2));
+    const masks = screen.getByRole('checkbox', { name: 'Masks' });
+    const retouch = screen.getByRole('checkbox', { name: 'Spot removal and red eye' });
+    expect(masks).not.toBeChecked();
+    expect(retouch).not.toBeChecked();
+    await userEvent.click(masks);
+    await userEvent.click(retouch);
+    expect(screen.getByText(/the same place in each photo, not on the same subject/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    await userEvent.click(screen.getByRole('button', { name: /Copy to 2 photos/ }));
+    await waitFor(() => expect(service.copyTo).toHaveBeenCalledWith(1, [10, 11], params, ['tone', 'masks', 'retouch']));
+  });
+});

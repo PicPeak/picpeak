@@ -13246,7 +13246,10 @@
       "queued_other": "Einstellungen auf {{count}} Fotos übertragen",
       "progress": "Wird übertragen … {{done}} von {{total}}",
       "overwrites_one": "{{count}} der gewählten Fotos hat schon eine Bearbeitung. Die kopierten Einstellungen ersetzen diese Teile davon.",
-      "overwrites_other": "{{count}} der gewählten Fotos haben schon eine Bearbeitung. Die kopierten Einstellungen ersetzen diese Teile davon."
+      "overwrites_other": "{{count}} der gewählten Fotos haben schon eine Bearbeitung. Die kopierten Einstellungen ersetzen diese Teile davon.",
+      "localNote": "Masken, Stellen und rote Augen kommen in jedem Foto an dieselbe Stelle, nicht auf dasselbe Motiv: Sie passen zu einer Serie derselben Szene. Sie ersetzen, was die Fotos davon hatten.",
+      "masks": "Masken",
+      "retouch": "Bereichsreparatur und rote Augen"
     },
     "canvas": {
       "before": "Original",
@@ -13291,7 +13294,8 @@
       "save": "Speichern",
       "saved": "Vorgabe gespeichert",
       "rename": "{{name}} umbenennen",
-      "renameField": "Neuer Name für {{name}}"
+      "renameField": "Neuer Name für {{name}}",
+      "localLeftOut": "Ein Preset behält Verläufe, keine Pinselstriche, Stellen oder roten Augen: Die gehören zu diesem Foto."
     },
     "sections": {
       "colour": "Farbe",
@@ -13301,7 +13305,9 @@
       "presets": "Vorgaben",
       "raw": "Kamera-RAW",
       "reset": "{{section}} zurücksetzen",
-      "filter": "Filter"
+      "filter": "Filter",
+      "masks": "Masken",
+      "retouch": "Retusche"
     },
     "shortcuts": {
       "previous": "Vorheriges Foto",
@@ -13547,6 +13553,66 @@
     "page": {
       "edit": "Fotos bearbeiten",
       "editHelp": "Den Editor mit den hier gelisteten Fotos öffnen, die ausgewählten schon ausgewählt"
+    },
+    "masks": {
+      "add": "Neue Maske",
+      "amount": "Stärke",
+      "brush": "Pinsel",
+      "brushArea": "Maske malen",
+      "brushHelp": "Umschalt zieht eine gerade Linie, gehaltenes Alt radiert.",
+      "brushSettings": "Pinsel",
+      "copyName": "{{name}} Kopie",
+      "delete": "{{name}} löschen",
+      "duplicate": "{{name}} duplizieren",
+      "empty": "Male eine Maske oder zieh einen Verlauf über das Foto; jede hat ihre eigenen Regler.",
+      "erase": "Radieren",
+      "feather": "Weiche Kante",
+      "flow": "Fluss",
+      "full": "Höchstens {{count}} Masken je Foto.",
+      "handleEnd": "Ende des Verlaufs",
+      "handleHeight": "Höhe des Verlaufs",
+      "handleMove": "Verlauf verschieben",
+      "handleRotate": "Verlauf drehen",
+      "handleStart": "Anfang des Verlaufs",
+      "handleWidth": "Breite des Verlaufs",
+      "hide": "{{name}} ausblenden",
+      "invert": "{{name}} umkehren",
+      "inverted": "umgekehrt",
+      "linear": "Linearer Verlauf",
+      "linearArea": "Ziehen, um einen linearen Verlauf zu zeichnen",
+      "list": "Masken dieses Fotos",
+      "noDetail": "Dieser Browser zeigt die Klarheit einer Maske nur im gespeicherten Foto.",
+      "overlay": "Maskenüberlagerung zeigen (O)",
+      "radial": "Radialer Verlauf",
+      "radialArea": "Ziehen, um einen radialen Verlauf zu zeichnen",
+      "rename": "{{name}} umbenennen",
+      "renameField": "Neuer Name für {{name}}",
+      "settingsOf": "Einstellungen von {{name}}",
+      "show": "{{name}} zeigen",
+      "size": "Größe",
+      "newName": {
+        "brush": "Pinsel {{count}}",
+        "linear": "Linearer Verlauf {{count}}",
+        "radial": "Radialer Verlauf {{count}}"
+      }
+    },
+    "retouch": {
+      "clone": "Kopieren",
+      "count": "{{spots}} von {{maxSpots}} Stellen, {{eyes}} rote Augen",
+      "darken": "Abdunkeln",
+      "deleteEye": "Dieses rote Auge löschen",
+      "deleteSpot": "Diese Stelle löschen",
+      "eyeArea": "Auf ein rotes Auge klicken oder darüber ziehen",
+      "eyeHelp": "Klick auf eine rote Pupille oder zieh einen Kreis darüber. Nur Rot in der Pupille ändert sich.",
+      "heal": "Reparieren",
+      "kind": "Reparieren oder kopieren",
+      "opacity": "Deckkraft",
+      "pupil": "Pupillengröße",
+      "redEye": "Rote Augen",
+      "source": "Quelle der Stelle",
+      "spot": "Bereichsreparatur",
+      "spotArea": "Auf eine Stelle klicken oder darüber malen, um sie zu entfernen",
+      "spotHelp": "Klick auf eine Stelle oder mal über eine Leitung; die Quelle wird gewählt und lässt sich woandershin ziehen (gestrichelt). Entf löscht die gewählte Stelle."
     }
   }
 }

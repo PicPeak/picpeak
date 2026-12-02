@@ -70,6 +70,8 @@ vi.mock('../renderer', () => ({
     readOutput() { return { width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]) }; }
     toneStats() { return { p005: -8, p10: -6, p50: -3, p99: -0.5, p995: -0.2, clipped: 0 }; }
     maxTextureSize() { return mocks.rendererView.maxTexture; }
+    // A flat picture for the spot source search: every place looks alike, the nearest wins.
+    searchImage() { return { width: 60, height: 40, lum: new Float32Array(60 * 40).fill(0.5) }; }
     luts = new Map<string, unknown>();
     hasLut(hash: string) { return this.luts.has(hash); }
     addLut(hash: string, lut: unknown) { this.luts.set(hash, lut); }

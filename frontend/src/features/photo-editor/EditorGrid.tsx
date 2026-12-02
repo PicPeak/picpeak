@@ -24,6 +24,8 @@ import { type PhotoEditPreset, photoEditorService } from '../../services/photoEd
 import { type EditParams, type EditPart, DEFAULT_PARAMS, toParams } from './editMath';
 import { useFilterName, useFilters } from './FilterSection';
 import { BATCH_SIZE } from './limits';
+import { COPY_PARTS, type CopyPart, CopyPartNotes, DEFAULT_COPY_PARTS, useCopyPartLabels } from './BatchCopyDialog';
+import { presetParts } from './PresetsSection';
 import { EDIT_FILTERS, type EditFilter, PhotoThumb, matchesEditFilter, tileLabel, useEditFilterLabels, useStatusLabels } from './PhotoThumb';
 
 interface EditorGridProps {
@@ -72,7 +74,8 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
   const [presetId, setPresetId] = useState('');
   const [filterId, setFilterId] = useState('');
   const [amount, setAmount] = useState(100);
-  const [parts, setParts] = useState<Record<'tone' | 'geometry', boolean>>({ tone: true, geometry: false });
+  const [parts, setParts] = useState<Record<CopyPart, boolean>>(DEFAULT_COPY_PARTS);
+  const partLabels = useCopyPartLabels();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // What the view shows; photos that left the list or the view are no longer chosen.
@@ -151,7 +154,7 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
 
   const applyPreset = () => {
     const preset = presets.find((p) => String(p.id) === presetId);
-    if (preset) void copy(toParams(preset.params), ['tone']);
+    if (preset) void copy(toParams(preset.params), presetParts(preset.params));
   };
   const applyFilter = () => {
     const filter = filters.find((f) => f.id === filterId);
@@ -159,7 +162,7 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
     void copy({ ...DEFAULT_PARAMS, filter: ref }, ['filter']);
   };
   const paste = () => {
-    const copied = (['tone', 'geometry'] as const).filter((part) => parts[part]);
+    const copied = COPY_PARTS.filter((part) => parts[part]);
     if (clipboard && copied.length) void copy(clipboard, copied);
   };
   const develop = () => run(async (part) => {
@@ -216,19 +219,20 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
         )}
         <Button size="sm" variant="secondary" disabled={none} onClick={applyFilter}>{filterId ? t('photoEditor.grid.applyFilter', 'Apply filter') : t('photoEditor.grid.removeFilter', 'Remove filter')}</Button>
         <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
-        {(['tone', 'geometry'] as const).map((part) => (
+        {COPY_PARTS.map((part) => (
           <label key={part} className="flex items-center gap-1 text-body">
             <input type="checkbox" checked={parts[part]} onChange={(e) => setParts((prev) => ({ ...prev, [part]: e.target.checked }))} className="h-4 w-4 accent-[var(--ui-accent-strong)]" />
-            {part === 'tone' ? t('photoEditor.batch.tone', 'Light, colour and detail') : t('photoEditor.batch.geometry', 'Crop and rotation')}
+            {partLabels[part]}
           </label>
         ))}
-        <Button size="sm" variant="secondary" disabled={none || !clipboard || !(parts.tone || parts.geometry)} title={clipboard ? undefined : t('photoEditor.grid.nothingCopied', 'Copy the settings of a photo first (Copy settings in the single view).')} onClick={paste}>
+        <Button size="sm" variant="secondary" disabled={none || !clipboard || !COPY_PARTS.some((part) => parts[part])} title={clipboard ? undefined : t('photoEditor.grid.nothingCopied', 'Copy the settings of a photo first (Copy settings in the single view).')} onClick={paste}>
           {t('photoEditor.grid.paste', 'Paste settings')}
         </Button>
         <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
         <Button size="sm" variant="ghost" disabled={none || rawCount === 0} onClick={() => void develop()}>{t('photoEditor.grid.develop', { count: rawCount, defaultValue: 'Develop RAW ({{count}})' })}</Button>
         <Button size="sm" variant="ghost" disabled={none} onClick={() => void reset()}>{t('photoEditor.actions.reset', 'Reset to original')}</Button>
       </div>
+      {(parts.masks || parts.retouch) && <div className="px-4 pt-3"><CopyPartNotes parts={parts} /></div>}
       {(progress || outcome) && (
         <div className="px-4 pt-3">
           {progress ? (

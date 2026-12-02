@@ -13281,7 +13281,10 @@
       "queued_other": "Settings copied to {{count}} photos",
       "progress": "Copying… {{done}} of {{total}}",
       "overwrites_one": "{{count}} of the chosen photos already has an edit. The copied settings replace those parts of it.",
-      "overwrites_other": "{{count}} of the chosen photos already have an edit. The copied settings replace those parts of it."
+      "overwrites_other": "{{count}} of the chosen photos already have an edit. The copied settings replace those parts of it.",
+      "localNote": "Masks, spots and red eyes are copied to the same place in each photo, not on the same subject: they suit a series of the same scene. They replace what the photos had of them.",
+      "masks": "Masks",
+      "retouch": "Spot removal and red eye"
     },
     "canvas": {
       "before": "Original",
@@ -13326,7 +13329,8 @@
       "save": "Save",
       "saved": "Preset saved",
       "rename": "Rename {{name}}",
-      "renameField": "New name for {{name}}"
+      "renameField": "New name for {{name}}",
+      "localLeftOut": "A preset keeps gradients, not brush strokes, spots or red eyes: those belong to this photo."
     },
     "sections": {
       "colour": "Colour",
@@ -13336,7 +13340,9 @@
       "presets": "Presets",
       "raw": "Camera RAW",
       "reset": "Reset {{section}}",
-      "filter": "Filter"
+      "filter": "Filter",
+      "masks": "Masks",
+      "retouch": "Retouch"
     },
     "shortcuts": {
       "previous": "Previous photo",
@@ -13582,6 +13588,66 @@
     "page": {
       "edit": "Edit photos",
       "editHelp": "Open the editor with the photos listed here, the ones chosen already chosen"
+    },
+    "masks": {
+      "add": "New mask",
+      "amount": "Amount",
+      "brush": "Brush",
+      "brushArea": "Paint the mask",
+      "brushHelp": "Shift draws a straight line, Alt erases while held.",
+      "brushSettings": "Brush",
+      "copyName": "{{name}} copy",
+      "delete": "Delete {{name}}",
+      "duplicate": "Duplicate {{name}}",
+      "empty": "Paint a mask or drag a gradient over the photo; each has sliders of its own.",
+      "erase": "Erase",
+      "feather": "Feather",
+      "flow": "Flow",
+      "full": "At most {{count}} masks a photo.",
+      "handleEnd": "End of the gradient",
+      "handleHeight": "Height of the gradient",
+      "handleMove": "Move the gradient",
+      "handleRotate": "Turn the gradient",
+      "handleStart": "Start of the gradient",
+      "handleWidth": "Width of the gradient",
+      "hide": "Hide {{name}}",
+      "invert": "Invert {{name}}",
+      "inverted": "inverted",
+      "linear": "Linear gradient",
+      "linearArea": "Drag to draw a linear gradient",
+      "list": "Masks of this photo",
+      "noDetail": "This browser shows a mask’s clarity only in the saved photo.",
+      "overlay": "Show the mask overlay (O)",
+      "radial": "Radial gradient",
+      "radialArea": "Drag to draw a radial gradient",
+      "rename": "Rename {{name}}",
+      "renameField": "New name for {{name}}",
+      "settingsOf": "Settings of {{name}}",
+      "show": "Show {{name}}",
+      "size": "Size",
+      "newName": {
+        "brush": "Brush {{count}}",
+        "linear": "Linear gradient {{count}}",
+        "radial": "Radial gradient {{count}}"
+      }
+    },
+    "retouch": {
+      "clone": "Clone",
+      "count": "{{spots}} of {{maxSpots}} spots, {{eyes}} red eyes",
+      "darken": "Darken",
+      "deleteEye": "Delete this red eye",
+      "deleteSpot": "Delete this spot",
+      "eyeArea": "Click or drag over a red eye",
+      "eyeHelp": "Click a red pupil, or drag a circle over it. Only red inside the pupil changes.",
+      "heal": "Heal",
+      "kind": "Heal or clone",
+      "opacity": "Opacity",
+      "pupil": "Pupil size",
+      "redEye": "Red eye",
+      "source": "Source of the spot",
+      "spot": "Spot removal",
+      "spotArea": "Click or paint over a spot to remove it",
+      "spotHelp": "Click a spot or paint over a wire; the source is picked for you and can be dragged elsewhere (dashed). Delete removes the spot picked."
     }
   }
 }

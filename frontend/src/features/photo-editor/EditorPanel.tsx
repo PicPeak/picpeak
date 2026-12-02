@@ -11,8 +11,11 @@ import { EditSlider, Section, curvedScale } from './controls';
 import { type EditParams, type FilterRef, type SliderKey, DEFAULT_PARAMS, GEOMETRY_KEYS, SLIDERS, STRAIGHTEN_MAX, isIdentity } from './editMath';
 import { FilterSection } from './FilterSection';
 import { type Clipping, HistogramPanel } from './HistogramPanel';
-import { PresetsSection } from './PresetsSection';
+import { PresetsSection, presetParts } from './PresetsSection';
 import { RawSection } from './RawSection';
+import { MasksSection } from './MasksSection';
+import { RetouchSection } from './RetouchSection';
+import type { LocalTools } from './useLocalTools';
 import type { PhotoEditSession } from './usePhotoEditSession';
 
 const LIGHT: SliderKey[] = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'];
@@ -54,11 +57,13 @@ interface EditorPanelProps {
   onClipping: (clipping: Clipping) => void;
   /** Guests' markings on the photo, listed above the controls while they are shown. */
   markingsList: React.ReactNode;
+  /** The local tools: the masks and the retouch sections drive them. */
+  tools: LocalTools;
 }
 
 export const EditorPanel: React.FC<EditorPanelProps> = ({
   eventId, session, cropMode, onCropMode, aspect, onAspect, onSwapAspect, onAuto, onStraightening, onChanged, shownParams, onPreview, onPreviewFilter,
-  clipping, onClipping, markingsList,
+  clipping, onClipping, markingsList, tools,
 }) => {
   const { t } = useTranslation();
   const { params, ready, raw, backend, edit } = session;
@@ -178,13 +183,16 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
           {(backend === 'canvas' || backend === 'webgl') && <p className="text-xs text-muted">{t('photoEditor.detailNoPreview', 'This browser shows clarity and sharpening only in the saved photo.')}</p>}
         </Section>
 
+        <MasksSection params={params} edit={edit} tools={tools} backend={backend} />
+        <RetouchSection params={params} edit={edit} tools={tools} />
+
         {raw && (
           <RawSection eventId={eventId} onChanged={onChanged} onDeveloped={session.takeServerState} onReset={reset(RAW)} changed={changed(params, RAW)}>
             {RAW.map(slider)}
           </RawSection>
         )}
 
-        <PresetsSection params={params} onApply={(preset) => edit({ type: 'apply', params: preset, parts: ['tone'] })} onPreview={onPreview} />
+        <PresetsSection params={params} onApply={(preset) => edit({ type: 'apply', params: preset, parts: presetParts(preset) })} onPreview={onPreview} />
 
         <div className="border-t border-line pt-4">
           <Button size="sm" variant="ghost" leftIcon={<RotateCcw className="w-4 h-4" />} onClick={() => edit({ type: 'resetAll' })} disabled={isIdentity(params)}>

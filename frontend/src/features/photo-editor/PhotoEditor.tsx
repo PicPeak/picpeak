@@ -21,6 +21,7 @@ import { activeAspect, aspectRatio, swappedAspect } from './aspects';
 import { type EditParams, type EditPart, frameSize, isIdentity, mergeParts, toParams } from './editMath';
 import { type EditorCommand, resolveEditorKey } from './keymap';
 import type { LocalTool } from './localTools';
+import { useLocalTools } from './useLocalTools';
 import { BatchCopyDialog } from './BatchCopyDialog';
 import { CloseDialog } from './CloseDialog';
 import { EditorFooter } from './EditorFooter';
@@ -34,6 +35,7 @@ import { MarkingsList } from './MarkingsView';
 import type { Marking } from './markings';
 import { EDITOR_TOASTS, notify } from './notify';
 import { ShortcutsHelp } from './ShortcutsHelp';
+import { presetParts } from './PresetsSection';
 import { useFullscreen } from './useFullscreen';
 import { useMarkings } from './useMarkings';
 import { usePhotoEditSession } from './usePhotoEditSession';
@@ -151,15 +153,15 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   const settle = useCallback(async () => (await duplicateLanded()) && settleEdit(), [duplicateLanded, settleEdit]);
   const landed = useCallback(async () => (await duplicateLanded()) && landedEdit(), [duplicateLanded, landedEdit]);
   const [cropMode, setCropMode] = useState(false);
-  // The local tool on the stage (spot removal, red eye, a mask's brush or gradient), and the mask overlay (O).
-  const [tool, setTool] = useState<LocalTool>(null);
-  const [overlayOn, setOverlayOn] = useState(false);
-  // The mask chosen in the panel (by id), which the brush paints and the overlay shows.
-  const [maskId, setMaskId] = useState<string | null>(null);
+  // The local tools on the stage (spot removal, red eye, a mask's brush or gradient), the mask chosen, the overlay (O).
+  const tools = useLocalTools(selected.photo?.id);
+  const { tool, setTool, maskId } = tools;
+  // A tool works on the result alone: crop mode and a comparison end.
   const chooseTool = useCallback((next: LocalTool) => {
-    setTool((now) => (now === next ? null : next));
+    tools.choose(next);
     if (next) { setCropMode(false); setCompare('after'); }
-  }, []);
+  }, [tools]);
+  const stageTools = { ...tools, choose: chooseTool };
   // The single photo or the grid of all of them.
   const [view, setView] = useState<'loupe' | 'grid'>(initialView);
   const [filmstripChoice, setFilmstripChoice] = useState<boolean | null>(readFilmstrip);
@@ -213,10 +215,8 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     markings: showMarkings,
     highlighted: hoveredMarking ?? chosenMarking,
   } : null);
-  // Another photo starts fitted, out of crop mode, with no chip chosen, no tool and no mask.
+  // Another photo starts fitted, out of crop mode, with no chip chosen (useLocalTools: no tool, no mask).
   useEffect(() => {
-    setTool(null);
-    setMaskId(null);
     setCropMode(false);
     setAspectLock('free');
     setZoom(FIT);
@@ -225,12 +225,12 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   const enterCrop = useCallback((on: boolean) => {
     setCropMode(on);
     if (on) { setCompare('after'); setTool(null); }
-  }, []);
+  }, [setTool]);
   const chooseCompare = useCallback((mode: CompareMode) => {
     compareChosen.current = true;
     setCompare(mode);
-    if (mode !== 'after') setCropMode(false);
-  }, []);
+    if (mode !== 'after') { setCropMode(false); setTool(null); }
+  }, [setTool]);
   const toggleCompare = (mode: CompareMode) => chooseCompare(compare === mode ? 'after' : mode);
 
   // Moving on keeps the work, as Lightroom does.
@@ -422,7 +422,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     brushTool: () => chooseTool('brush'),
     linearTool: () => chooseTool('linear'),
     radialTool: () => chooseTool('radial'),
-    maskOverlay: () => setOverlayOn((on) => !on),
+    maskOverlay: () => tools.setOverlay((on) => !on),
     rotateLeft: () => edit({ type: 'rotate', direction: -1 }),
     rotateRight: () => edit({ type: 'rotate', direction: 1 }),
     swapAspect,
@@ -595,7 +595,8 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
           cropAspect={cropAspect}
           fineGrid={straightening}
           clipping={clipping}
-          overlay={overlayOn ? overlayIndex : null}
+          overlay={tools.overlay ? overlayIndex : null}
+          tools={stageTools}
           markings={showMarkings ? markings : NO_MARKINGS}
           highlighted={hoveredMarking ?? chosenMarking}
           rawNotice={rawNotice}
@@ -617,10 +618,11 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
           onStraightening={setStraightening}
           onChanged={onChanged}
           shownParams={shownParams}
-          onPreview={(tryParams) => setTried(tryParams ? { params: tryParams, parts: ['tone'] } : null)}
+          onPreview={(tryParams) => setTried(tryParams ? { params: tryParams, parts: presetParts(tryParams) } : null)}
           onPreviewFilter={(filter) => setTried(filter === undefined ? null : { params: { ...params, filter }, parts: ['filter'] })}
           clipping={clipping}
           onClipping={setClipping}
+          tools={stageTools}
           // Beside the picture, not over it: the list never hides what a drawing points at.
           markingsList={showMarkings ? <MarkingsList markings={markings} chosen={chosenMarking} onChoose={setChosenMarking} onHover={setHoveredMarking} /> : null}
         />

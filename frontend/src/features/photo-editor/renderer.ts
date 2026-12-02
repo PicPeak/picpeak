@@ -24,7 +24,7 @@ import {
 } from './editMath';
 import { CLIP_HIGHLIGHT, CLIP_SHADOW, FRAGMENT_SHADER, MASK_OVERLAY, MASK_OVERLAY_SHARE, MAX_SHADER_MASKS, UNIFORMS, VERTEX_SHADER, lutLayout } from './shader';
 import { LOCAL_KEYS, type Mask, hasRetouch, retouchSource } from './editLocal';
-import { type RasterRect, rasterMask, rasterSize, shapeKey, strokeChange } from './localTools';
+import { type RasterRect, rasterMask, rasterSize, searchImage, shapeKey, strokeChange } from './localTools';
 import type { Rect } from './viewLayout';
 
 type RenderBackend = 'webgl2' | 'webgl' | 'canvas';
@@ -158,6 +158,7 @@ export class EditRenderer {
   private readonly maskData: [Uint8Array, Uint8Array];
   private readonly maskSlots: Array<{ key: string; mask: Mask | null }> = Array.from({ length: MAX_SHADER_MASKS }, () => ({ key: '', mask: null }));
   private maskTextures: WebGLTexture[] = [];
+  private search: ReturnType<typeof searchImage> | null = null;
   private gl: GL | null = null;
   private program: WebGLProgram | null = null;
   private textures: WebGLTexture[] = [];
@@ -485,6 +486,15 @@ export class EditRenderer {
       });
     });
     return any ? out : null;
+  }
+
+  /** The base, small, for picking a spot's source (localTools.pickSource): the unhealed picture, worked out once. */
+  searchImage(): ReturnType<typeof searchImage> {
+    if (!this.search) {
+      const raw = this.basePixels instanceof Uint16Array;
+      this.search = searchImage(this.basePixels, this.width, this.height, raw ? 3 : 4, raw ? 65535 : 255);
+    }
+    return this.search;
   }
 
   /** The size of the picture a view draws, in base pixels. */
