@@ -4,10 +4,12 @@
  * Brazilian Portuguese (pt) content for the email templates that had none,
  * keyed by template_key (issue 2617).
  *
- * One source for both paths that create pt rows: the boot seeders insert it
- * with a template they create (fresh installs), and migration 378 fills it in
- * for templates that already exist (upgrades). Neither ever overwrites a pt
- * row that has content. Every {{token}} matches the English template.
+ * The boot seeders insert it with a template they create (fresh installs).
+ * Migration 378 filled the same text in for templates that already existed
+ * (upgrades), from its own snapshot (migrations/core/snapshots), so a change
+ * here reaches existing installs only through a new migration. Neither ever
+ * overwrites a pt row that has content. Every {{token}} matches the English
+ * template.
  */
 const PT_EMAIL_TEMPLATES = {
   album_shipped: {

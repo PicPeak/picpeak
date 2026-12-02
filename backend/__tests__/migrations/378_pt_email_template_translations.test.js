@@ -156,6 +156,26 @@ function suite(label, connect) {
       expect(Number(before.n)).toBe(19);
     });
 
+    it('down() still finds the rows up() wrote after the service\'s pt wording changes', async () => {
+      // The seeders' copy (ptEmailTemplates.js) will be reworded later; the
+      // migration must keep the content it wrote, or down() leaves its rows.
+      await migration.up(db);
+      let reloaded;
+      jest.isolateModules(() => {
+        jest.doMock('../../src/services/ptEmailTemplates', () => ({
+          PT_EMAIL_TEMPLATES: Object.fromEntries(Object.entries(PT_EMAIL_TEMPLATES)
+            .map(([key, value]) => [key, { ...value, subject: `${value.subject} (revisado)` }])),
+        }));
+        reloaded = require('../../migrations/core/378_pt_email_template_translations');
+      });
+      jest.dontMock('../../src/services/ptEmailTemplates');
+      await reloaded.down(db);
+      expect(await translation(db, ids.plain, 'pt')).toBeUndefined();
+      expect(await translation(db, ids.legacy, 'pt')).toBeUndefined();
+      expect((await translation(db, ids.edited, 'pt')).subject).toBe('Minha versão');
+      await migration.up(db);
+    });
+
     it('down() removes only the pt rows it wrote', async () => {
       await migration.down(db);
       expect(await translation(db, ids.plain, 'pt')).toBeUndefined();

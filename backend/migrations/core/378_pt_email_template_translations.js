@@ -5,9 +5,10 @@
  * The CRM quote / invoice / contract / booking / customer-document mails,
  * event reminders, gallery delivery and lifecycle, photo sales and
  * PicTransfer mails only had en / de rows, so a pt recipient got the English
- * mail. The content lives in src/services/ptEmailTemplates.js, which
- * the boot seeders also insert with every template they create; this
- * migration covers templates that already exist on an upgraded install.
+ * mail. The boot seeders insert the content of src/services/ptEmailTemplates.js
+ * with every template they create; this migration covers templates that
+ * already exist on an upgraded install, from a snapshot of that content
+ * (snapshots/378_pt_email_templates.js).
  *
  * Per template present in the database:
  *   - A pt row with any content → the template is left alone (an admin
@@ -31,7 +32,9 @@
  * place.
  */
 
-const { PT_EMAIL_TEMPLATES } = require('../../src/services/ptEmailTemplates');
+// A snapshot, not the application's code: the content as of this migration,
+// so down() matches what up() wrote whatever the seeders' copy says later.
+const { PT_EMAIL_TEMPLATES } = require('./snapshots/378_pt_email_templates');
 
 const FIELDS = ['subject', 'body_html', 'body_text'];
 const isBlank = (row) => FIELDS.every((field) => !String(row[field] || '').trim());
