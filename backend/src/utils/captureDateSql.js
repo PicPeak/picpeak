@@ -60,9 +60,12 @@ const captureDateOrderSql = (client) => (client === 'pg'
  * gallery and the admin photo list; the browser's capture-date comparator
  * (frontend useGalleryFiltering) sorts the loaded gallery by the same rule.
  *
- * The stored name stands in where there is no original one: external imports
- * keep the camera name in filename, and '' counts as none because the gallery
- * API reports it to the browser as null.
+ * source_filename first: the camera name written once at ingest and kept
+ * across a replace (migration 193), which overwrites original_filename with
+ * the uploaded render's name and would drop the photo out of its burst. Then
+ * original_filename, for rows written without one, then the stored name:
+ * external imports keep the camera name in filename. '' counts as none on
+ * each, because the gallery API reports it to the browser as null.
  *
  * Compared byte by byte, so every side can agree: BINARY is SQLite's default,
  * and PostgreSQL is told so, since its database collation decides otherwise
@@ -74,6 +77,6 @@ const captureDateOrderSql = (client) => (client === 'pg'
  * @param {string} client  knex client name (db.client.config.client)
  */
 const captureNameTieBreakSql = (client) => (
-  `COALESCE(NULLIF(photos.original_filename, ''), photos.filename)${client === 'pg' ? ' COLLATE "C"' : ''}`);
+  `COALESCE(NULLIF(photos.source_filename, ''), NULLIF(photos.original_filename, ''), photos.filename)${client === 'pg' ? ' COLLATE "C"' : ''}`);
 
 module.exports = { captureDateOrderSql, captureNameTieBreakSql };

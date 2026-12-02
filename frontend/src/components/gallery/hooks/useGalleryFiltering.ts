@@ -182,11 +182,12 @@ export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAl
           // A burst shares one EXIF second: the camera's file name, then id,
           // break the tie by the server's rule (issue 2617), which is
           // captureNameTieBreakSql in backend/src/utils/captureDateSql.js:
-          // the display name, compared bytewise. `<` compares UTF-16 code
+          // the camera name kept across a replace (source_filename), else the
+          // display name, compared bytewise. `<` compares UTF-16 code
           // units, the same order except between a character outside the
           // Basic Multilingual Plane and one from U+E000 up.
-          const nameA = photoDisplayFilename(a);
-          const nameB = photoDisplayFilename(b);
+          const nameA = a.source_filename || photoDisplayFilename(a);
+          const nameB = b.source_filename || photoDisplayFilename(b);
           return flip * (new Date(captureDateB).getTime() - new Date(captureDateA).getTime()
             || (nameB < nameA ? -1 : nameB > nameA ? 1 : 0)
             || b.id - a.id);

@@ -104,4 +104,16 @@ describe('useGalleryFiltering capture-date sort (issue 2617)', () => {
     const { result } = renderHook(() => useGalleryFiltering({ ...baseOptions, sourcePhotos: emptyName }));
     expect(result.current.map((p) => p.id)).toEqual([3, 2, 1]);
   });
+
+  it('keys on the camera name kept across a replace, as the server does', () => {
+    // A replace overwrites original_filename with the uploaded name;
+    // source_filename keeps the camera's (migration 193).
+    const replaced: Photo[] = [
+      { ...makePhoto(1, 'IMG_0003.jpg', burst), source_filename: 'IMG_0003.jpg' },
+      { ...makePhoto(2, 'Smith_Wedding_final.jpg', burst), source_filename: 'IMG_0002.jpg' },
+      { ...makePhoto(3, 'IMG_0001.jpg', burst), source_filename: '' },
+    ];
+    const { result } = renderHook(() => useGalleryFiltering({ ...baseOptions, sourcePhotos: replaced }));
+    expect(result.current.map((p) => p.id)).toEqual([3, 2, 1]);
+  });
 });
