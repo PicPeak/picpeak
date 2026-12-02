@@ -852,6 +852,19 @@ function htmlToText(html) {
   return html
     .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<script[\s\S]*?<\/script>/gi, '')
+    // A list becomes one "- item" (or "1. item") line per entry, set off on
+    // its own lines (issue 2701: a welcome message with a list).
+    .replace(/<(ul|ol)\b([^>]*)>([\s\S]*?)<\/\1>/gi, (match, tag, attrs, inner) => {
+      const ordered = tag.toLowerCase() === 'ol';
+      const start = /\bstart\s*=\s*["']?(\d+)/i.exec(attrs);
+      let number = ordered && start ? parseInt(start[1], 10) : 1;
+      const items = [];
+      inner.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (m, item) => {
+        items.push(`${ordered ? `${number++}.` : '-'} ${item.trim()}`);
+        return '';
+      });
+      return `\n${items.join('\n')}\n`;
+    })
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
     .replace(/<[^>]*>/g, '')

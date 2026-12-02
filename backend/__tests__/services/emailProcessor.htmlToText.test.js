@@ -72,4 +72,15 @@ describe('htmlToText', () => {
     expect(out).not.toMatch(/background-color/);
     expect(out).not.toMatch(/\.button/);
   });
+
+  // Issue 2701: a welcome message with a list keeps its items apart in the
+  // plain-text part of the e-mail.
+  it('writes list items as "- item" and "1. item" lines', () => {
+    const { formatWelcomeMessage } = require('../../src/utils/formatters');
+    expect(htmlToText(`<p><em>${formatWelcomeMessage('Rules:\n- one\n- **two**\n\n1. first\n2. second')}</em></p>`))
+      .toBe('Rules:\n- one\n- two\n\n1. first\n2. second');
+    expect(htmlToText('<ol start="3"><li>c</li><li>d</li></ol>')).toBe('3. c\n4. d');
+    expect(htmlToText('<p>Hi<br />there</p><ul><li>a</li></ul><p>Bye</p>')).toBe('Hi\nthere\n- a\nBye');
+  });
 });
+
