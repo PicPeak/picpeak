@@ -7,10 +7,11 @@
  * source frame (editLocal.ts), so the drawing maps through the turn, flips,
  * straighten and crop as the render does.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type EditParams, mapPointFromEdited, mapPointToEdited, outputSize } from './editMath';
 import { type Mask, type RedEye, type Spot, CAPS, RANGES, pointCount } from './editLocal';
+import { EditorIsTop } from './editorLayer';
 import type { EditAction } from './editorState';
 import type { LocalTool } from './localTools';
 import { type LocalTools, newMask } from './useLocalTools';
@@ -207,11 +208,14 @@ export const LocalOverlay: React.FC<LocalOverlayProps> = ({ params, base, image,
     follow((p) => onMove(fromScreen(p)));
   };
 
-  // Delete or Backspace takes away the spot or eye picked (outside text fields).
+  // Delete or Backspace takes away the spot or eye picked (outside text
+  // fields, and not while a dialog is over the editor: the key is its).
+  const editorIsTop = useContext(EditorIsTop);
   useEffect(() => {
     if (!picked) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+      if (!editorIsTop()) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       event.preventDefault();
@@ -221,7 +225,7 @@ export const LocalOverlay: React.FC<LocalOverlayProps> = ({ params, base, image,
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [picked, params.spots, params.redEye, edit, setPicked]);
+  }, [picked, params.spots, params.redEye, edit, setPicked, editorIsTop]);
 
   const path = (points: number[], dx = 0, dy = 0) => {
     const screen = [];

@@ -4,7 +4,8 @@
  * the panel and the stage, with their keys, the overlay, undo and save.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Modal } from '../../../components/common';
 import userEvent from '@testing-library/user-event';
 import { lastFrame, openEditor, resetEditorMocks, service, state, toast } from './editorTestKit';
 
@@ -140,6 +141,26 @@ describe('spot removal and red-eye', () => {
     key({ key: 'Escape' });
     key({ key: 'Escape' });
     expect(screen.queryByTestId('local-overlay')).toBeNull();
+  });
+
+  it('leaves the picked spot or eye alone while a dialog is on top: Delete there is the dialog\'s (Codex round 64)', async () => {
+    await openEditor();
+    key({ key: 'q' });
+    drag([[150, 150]]);
+    expect(await screen.findByTestId('spot-0')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Red eye' }));
+    drag([[400, 100], [410, 100]]);
+    expect(screen.getByTestId('eye-0')).toBeInTheDocument();
+    const onTop = render(<Modal open onClose={() => {}} title="On top"><button type="button">Fine</button></Modal>);
+    const button = screen.getByRole('button', { name: 'Fine' });
+    button.focus();
+    fireEvent.keyDown(button, { key: 'Delete' });
+    fireEvent.keyDown(button, { key: 'Backspace' });
+    expect(screen.getByTestId('eye-0')).toBeInTheDocument();
+    onTop.unmount();
+    // Back on the editor, Delete takes the picked eye away.
+    key({ key: 'Delete' });
+    expect(screen.queryByTestId('eye-0')).toBeNull();
   });
 
   it('paints a spot along a wire, and takes out a red eye with a drag', async () => {

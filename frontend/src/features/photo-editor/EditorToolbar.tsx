@@ -2,13 +2,14 @@
  * The photo editor's toolbar (issue 2619): the photo's name and place in the
  * list, moving on, the compare modes, undo, copying settings, saving.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronDown, ChevronLeft, ChevronRight, ClipboardPaste, Columns2, Copy, Film, Grid3X3, Image as ImageIcon, Keyboard, Layers, Maximize, Minimize,
   MonitorUp, PanelRightClose, PencilLine, Redo2, Rows2, Save, SplitSquareHorizontal, SplitSquareVertical, Square, SquareDashed, Undo2, X,
 } from 'lucide-react';
 import { Badge, Button } from '../../components/common';
+import { EditorIsTop } from './editorLayer';
 import { COMPARE_MODES, type CompareMode } from './viewLayout';
 
 const COMPARE_ICONS: Record<CompareMode, React.ReactNode> = {
@@ -76,12 +77,14 @@ const SaveButton: React.FC<{
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
+  const editorIsTop = useContext(EditorIsTop);
   useEffect(() => {
     if (!open) return undefined;
     const away = (event: PointerEvent) => { if (!boxRef.current?.contains(event.target as Node)) setOpen(false); };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      // The menu is what Escape closes first.
+      // A dialog over the editor takes its Escape; under it the menu is what Escape closes first.
+      if (!editorIsTop()) return;
       event.stopPropagation();
       setOpen(false);
     };
@@ -91,7 +94,7 @@ const SaveButton: React.FC<{
       document.removeEventListener('pointerdown', away);
       window.removeEventListener('keydown', escape, true);
     };
-  }, [open]);
+  }, [open, editorIsTop]);
   const save = <Button variant="primary" size="sm" isLoading={saving} disabled={disabled} leftIcon={<Save className="h-4 w-4" />} onClick={onSave} className={onSaveDuplicate ? 'rounded-r-none' : undefined}>{t('photoEditor.actions.save', 'Save')}</Button>;
   if (!onSaveDuplicate) return save;
   const choose = (action: () => void) => () => { setOpen(false); action(); };

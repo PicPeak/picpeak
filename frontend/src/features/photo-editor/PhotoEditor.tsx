@@ -29,6 +29,7 @@ import { EditorGrid } from './EditorGrid';
 import { EditorPanel } from './EditorPanel';
 import { EditorStage, type StageHandle } from './EditorStage';
 import { EditorToolbar } from './EditorToolbar';
+import { EditorIsTop } from './editorLayer';
 import { Filmstrip } from './Filmstrip';
 import type { Clipping } from './HistogramPanel';
 import { MarkingsList } from './MarkingsView';
@@ -496,8 +497,11 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   keys.current = { keymap, view };
   const trapFocus = useRef(keepFocusInside);
   trapFocus.current = keepFocusInside;
+  const layerRef = useRef<{ isTop: () => boolean } | null>(null);
+  const editorIsTop = useCallback(() => layerRef.current?.isTop() ?? false, []);
   useEffect(() => {
     const layer = pushDialogLayer();
+    layerRef.current = layer;
     const onKey = (event: KeyboardEvent) => {
       if (!layer.isTop() || event.isComposing) return;
       if (event.key === 'Tab') { trapFocus.current(event); return; }
@@ -516,7 +520,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       commands.current[command]();
     };
     window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); layer.release(); };
+    return () => { window.removeEventListener('keydown', onKey); layer.release(); layerRef.current = null; };
   }, []);
 
   if (!photo) return null;
@@ -551,6 +555,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     <div ref={attachRoot} tabIndex={-1} className="ui-dark fixed inset-0 z-50 flex flex-col bg-canvas text-body focus:outline-none" role="dialog" aria-modal="true" aria-label={t('photoEditor.title', 'Edit photo')}>
       {/* What the editor opens (dialogs, questions, messages) is put inside it: in fullscreen nothing else shows. */}
       <DialogHost.Provider value={root}>
+      <EditorIsTop.Provider value={editorIsTop}>
       <ConfirmDialogProvider>
       {!chromeHidden && (
       <EditorToolbar
@@ -675,6 +680,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       />
       <ToastContainer containerId={EDITOR_TOASTS} position="bottom-right" autoClose={5000} newestOnTop closeOnClick pauseOnHover theme="dark" />
       </ConfirmDialogProvider>
+      </EditorIsTop.Provider>
       </DialogHost.Provider>
     </div>
   );

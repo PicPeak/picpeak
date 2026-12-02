@@ -5,7 +5,8 @@
  * offers a duplicate while the studio does.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Modal } from '../../../components/common';
 import userEvent from '@testing-library/user-event';
 import { lastFrame, openEditor, rendererView, resetEditorMocks, service, state, toast } from './editorTestKit';
 import { LUT_WAIT_MS } from '../limits';
@@ -171,6 +172,18 @@ describe('filters', () => {
 
 describe('save as duplicate', () => {
   const menu = () => screen.getByRole('button', { name: 'More ways to save' });
+
+  it('leaves Escape to a dialog on top while its menu is open (Codex round 64)', async () => {
+    await openEditor();
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    await userEvent.click(menu());
+    expect(screen.getByRole('menuitem', { name: /Save as duplicate/ })).toBeInTheDocument();
+    const closeTop = vi.fn();
+    const onTop = render(<Modal open onClose={closeTop} title="On top"><button type="button">Fine</button></Modal>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Fine' }), { key: 'Escape' });
+    expect(closeTop).toHaveBeenCalledTimes(1);
+    onTop.unmount();
+  });
 
   it('is offered beside Save: the edit goes onto a copy, this photo keeps what it had', async () => {
     service.duplicate.mockResolvedValue({ id: 9, filename: 'x_edit.jpg', original_filename: 'p1-edit.cr3' });
