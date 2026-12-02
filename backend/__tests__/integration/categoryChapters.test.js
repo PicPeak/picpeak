@@ -204,6 +204,19 @@ describe('category chapter markers (issue 2548)', () => {
     expect(list.find((c) => c.id === legacy).chapter_time_suggestion).toBe('16:40');
   });
 
+  it('breaks a tie on the capture instant by the camera name, as the gallery orders it', async () => {
+    // Two bodies in different zones fire in the same second: one instant,
+    // two camera clocks. The gallery shows IMG_0001 first (captureDateSql),
+    // so the marker takes its clock, not the one uploaded first.
+    const event = await makeEvent();
+    const cat = await makeCategory('Tie', event.id);
+    const instant = new Date(2026, 7, 1, 9, 5).toISOString();
+    await addPhoto(event.id, cat, 'IMG_0002.jpg', instant, { captured_at_wall: '2026-08-01T03:05:00' });
+    await addPhoto(event.id, cat, 'IMG_0001.jpg', instant, { captured_at_wall: '2026-08-01T04:05:00' });
+    const list = (await admin(request(app).get(`/api/admin/categories/event/${event.id}`)).expect(200)).body;
+    expect(list.find((c) => c.id === cat).chapter_time_suggestion).toBe('04:05');
+  });
+
   it('suggests from the photos a guest sees, not from hidden or unfinished ones', async () => {
     const event = await makeEvent();
     const cat = await makeCategory('Visible', event.id);

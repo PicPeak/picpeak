@@ -10,7 +10,7 @@
 const { db } = require('../database/db');
 const { hasColumnCached } = require('../utils/schemaCache');
 const { livePhotos, wherePhotoProcessed, applyPhotoVisibilityFilter } = require('../utils/photoVisibility');
-const { captureDateOrderSql } = require('../utils/captureDateSql');
+const { captureDateOrderSql, captureNameTieBreakSql } = require('../utils/captureDateSql');
 const { photoWallClock } = require('../utils/dateNormalize');
 
 const CHAPTER_STYLES = ['off', 'divider', 'hero'];
@@ -86,7 +86,8 @@ function wallTimeOf(photo) {
  * carry the time of a photo the gallery does not show. Map category id -> 'HH:MM'.
  * Earliest by the normalised capture date: on SQLite captured_at holds epoch
  * ms integers and ISO text side by side, and a plain MIN puts every integer
- * before every text value (captureDateSql.js).
+ * before every text value (captureDateSql.js). A tie goes to the camera name
+ * first, then id, so the marker takes the photo the gallery shows first.
  */
 async function suggestedChapterTimes(eventId) {
   const visible = applyPhotoVisibilityFilter(wherePhotoProcessed(livePhotos(db)), 'guest');
@@ -96,7 +97,8 @@ async function suggestedChapterTimes(eventId) {
     .whereNotNull('captured_at')
     .select(
       'category_id', 'captured_at', 'captured_at_wall',
-      db.raw(`ROW_NUMBER() OVER (PARTITION BY category_id ORDER BY ${captureDateOrderSql(db.client.config.client)}, id) as rn`)
+      db.raw(`ROW_NUMBER() OVER (PARTITION BY category_id ORDER BY ${captureDateOrderSql(db.client.config.client)}, `
+        + `${captureNameTieBreakSql(db.client.config.client)}, id) as rn`)
     )
     .as('ranked');
   const rows = await db.from(ranked).where('rn', 1).select('category_id', 'captured_at', 'captured_at_wall');
