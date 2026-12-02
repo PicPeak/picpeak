@@ -25,7 +25,7 @@ import {
 import { CLIP_HIGHLIGHT, CLIP_SHADOW, FRAGMENT_SHADER, MASK_OVERLAY, MASK_OVERLAY_SHARE, MAX_SHADER_MASKS, UNIFORMS, VERTEX_SHADER, lutLayout } from './shader';
 import { LOCAL_KEYS, type Mask, hasRetouch, retouchSource } from './editLocal';
 import { type RasterRect, rasterMask, rasterSize, searchImage, shapeKey, strokeChange } from './localTools';
-import type { Rect } from './viewLayout';
+import { type Rect, isMagnified } from './viewLayout';
 
 type RenderBackend = 'webgl2' | 'webgl' | 'canvas';
 /** edit: the result as cropped; frame: the whole turned frame, for cropping. */
@@ -518,6 +518,8 @@ export class EditRenderer {
       return {
         params: pane.before ? this.before(frame.params) : frame.params,
         before: pane.before,
+        // Magnified past 1.5 device pixels a base pixel: drawn crisp, the pixels as they are.
+        crisp: isMagnified(scale, density),
         clipping: pane.before ? { highlights: false, shadows: false } : frame.clipping,
         overlay: pane.before ? null : frame.overlay ?? null,
         map: [
@@ -542,7 +544,7 @@ export class EditRenderer {
       for (const pane of panes) {
         if (pane.right <= pane.left || pane.bottom <= pane.top) continue;
         gl.scissor(pane.left, height - pane.bottom, pane.right - pane.left, pane.bottom - pane.top);
-        this.drawGl(gl, pane.params, pane.map, width, height, pane.clipping, pane.before, pane.overlay);
+        this.drawGl(gl, pane.params, pane.map, width, height, pane.clipping, pane.before, pane.overlay, pane.crisp);
       }
       return;
     }
@@ -558,12 +560,17 @@ export class EditRenderer {
     ctx.putImageData(image, 0, 0);
   }
 
-  private drawGl(gl: GL, params: EditParams, map: number[], width: number, height: number, clipping: Frame['clipping'], before = false, overlay: number | null = null) {
+  private drawGl(
+    gl: GL, params: EditParams, map: number[], width: number, height: number, clipping: Frame['clipping'], before = false, overlay: number | null = null,
+    crisp = false,
+  ) {
     const u = this.uniforms;
     const p = this.prep(params);
     // "After" from the healed picture, "before" from the original.
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, !before && this.healed ? this.healed : this.textures[0]);
+    // Magnified, nearest: every pixel of the base a sharp square. Otherwise bilinear, as the server samples.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, crisp ? gl.NEAREST : gl.LINEAR);
     const masks = this.maskUniforms(params);
     gl.uniform1f(u.u_masks, masks ? 1 : 0);
     if (masks) gl.uniform4fv(u.u_maskAdj, masks);

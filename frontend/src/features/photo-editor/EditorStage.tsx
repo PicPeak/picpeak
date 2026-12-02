@@ -145,12 +145,38 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
     window.addEventListener('pointercancel', end, true);
     return () => { window.removeEventListener('pointerup', end, true); window.removeEventListener('pointercancel', end, true); };
   }, []);
+  // Two fingers on a touch screen pinch the zoom about their middle (a trackpad's pinch comes as the wheel).
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ distance: number; scale: number } | null>(null);
+  const spread = () => {
+    const [a, b] = [...touches.current.values()];
+    return { distance: Math.hypot(a.x - b.x, a.y - b.y), middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+  const endTouch = (event: React.PointerEvent) => {
+    if (event.pointerType !== 'touch') return;
+    touches.current.delete(event.pointerId);
+    if (touches.current.size < 2) pinch.current = null;
+  };
   const startPan = (event: React.PointerEvent) => {
+    if (event.pointerType === 'touch') {
+      touches.current.set(event.pointerId, pointIn(event));
+      if (touches.current.size === 2 && view.current.layout) {
+        drag.current = null;
+        pinch.current = { distance: Math.max(1, spread().distance), scale: view.current.layout.scale };
+        return;
+      }
+    }
     if (event.button !== 0 || view.current.zoom.scale === null) return;
     drag.current = { x: event.clientX, y: event.clientY };
   };
   const pan = (event: React.PointerEvent) => {
-    const { layout: now, zoom: at } = view.current;
+    const { layout: now, zoom: at, steps: all } = view.current;
+    if (event.pointerType === 'touch' && touches.current.has(event.pointerId)) touches.current.set(event.pointerId, pointIn(event));
+    if (pinch.current && touches.current.size === 2 && now && all.length) {
+      const { distance, middle } = spread();
+      zoomTo(Math.min(all[all.length - 1], Math.max(now.fitScale, pinch.current.scale * (distance / pinch.current.distance))), middle);
+      return;
+    }
     if (!drag.current || !now) return;
     // Released where nothing was heard (outside the window): no button is held any more.
     if (!(event.buttons & 1)) {
@@ -228,6 +254,8 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
           startPan(event);
         }}
         onPointerMove={pan}
+        onPointerUp={endTouch}
+        onPointerCancel={endTouch}
         onDoubleClick={(event) => zoomToggle(pointIn(event))}
       >
         <div
@@ -290,6 +318,21 @@ export const EditorStage = forwardRef<StageHandle, EditorStageProps>(({
           <div className="absolute bottom-0 left-0 flex items-center gap-1 rounded-lg bg-shell px-1 py-0.5 text-xs text-body" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
             <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.zoom.out', 'Zoom out')} title={t('photoEditor.zoom.out', 'Zoom out')} disabled={fitted} onClick={() => zoomTo(stepZoom(steps, layout.scale, -1))}><Minus className="h-3.5 w-3.5" /></Button>
             <button type="button" data-testid="zoom-level" className="min-w-[4.5rem] rounded px-1 py-1 text-center tabular-nums hover:bg-hover" title={t('photoEditor.zoom.toggle', 'Fit / 100%')} onClick={() => zoomToggle()}>{zoomLabel}</button>
+            {/* Every step, 200 to 800 % included: past 100 % the preview's pixels are shown magnified, crisp. */}
+            <select
+              aria-label={t('photoEditor.zoom.menu', 'Zoom')}
+              className="rounded bg-transparent py-1 text-xs text-body hover:bg-hover"
+              value={fitted ? 'fit' : String(percent)}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === 'fit') onZoom(FIT);
+                else zoomTo((Number(value) / 100) * full);
+              }}
+            >
+              <option value="fit">{t('photoEditor.zoom.fitShort', 'Fit')}</option>
+              {steps.slice(1).map((step) => Math.round(step * density * 100)).map((value) => <option key={value} value={String(value)}>{`${value}%`}</option>)}
+              {!fitted && !steps.slice(1).some((step) => Math.round(step * density * 100) === percent) && <option value={String(percent)}>{`${percent}%`}</option>}
+            </select>
             <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.zoom.in', 'Zoom in')} title={t('photoEditor.zoom.in', 'Zoom in')} disabled={steps.length < 2 || layout.scale >= steps[steps.length - 1] * 0.999} onClick={() => zoomTo(stepZoom(steps, layout.scale, 1))}><Plus className="h-3.5 w-3.5" /></Button>
             {previewOnly && (
               <span className="px-1 text-muted">

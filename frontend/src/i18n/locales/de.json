@@ -13462,7 +13462,9 @@
       "out": "Verkleinern",
       "toggle": "Einpassen / 100 %",
       "previewOnly": "Vorschau, nicht die volle Auflösung",
-      "rawPreviewOnly": "RAW-Vorschau mit 2048 px, nicht die volle Auflösung"
+      "rawPreviewOnly": "RAW-Vorschau mit 2048 px, nicht die volle Auflösung",
+      "menu": "Zoom",
+      "fitShort": "Einpassen"
     },
     "loadingRaw": "Die RAW-Vorschau wird entwickelt. Das dauert ein paar Sekunden …",
     "retryLoad": "Erneut versuchen",

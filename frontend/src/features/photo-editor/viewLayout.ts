@@ -144,16 +144,28 @@ export function panBy(layout: StageLayout, zoom: Zoom, dx: number, dy: number): 
 
 /**
  * The scales the zoom steps through, in stage pixels per pixel of the
- * picture: fit, then two-thirds steps up to `full` (one picture pixel per
- * device pixel). Only fit when the picture is not larger than that.
+ * picture: fit, then steps up to `full` (one picture pixel per device
+ * pixel), then 2, 4 and 8 times that.
  */
 export function zoomSteps(fitScale: number, full: number): number[] {
   const steps = [fitScale];
   for (const share of [0.125, 0.25, 1 / 3, 0.5, 2 / 3, 1]) {
     if (share * full > fitScale * 1.05) steps.push(share * full);
   }
+  // Past 100 %: the preview's pixels magnified, for spot healing (round 5b).
+  for (const times of MAGNIFICATIONS) {
+    if (times * full > steps[steps.length - 1] * 1.01) steps.push(times * full);
+  }
   return steps;
 }
+
+/** The magnifications past one picture pixel per device pixel. */
+export const MAGNIFICATIONS = [2, 4, 8];
+// From this many device pixels a picture pixel the base is drawn crisp (nearest), not smoothed.
+const CRISP_FROM = 1.5;
+
+/** Whether a picture shown at `scale` stage pixels a pixel, on a screen of `density`, is magnified enough to be drawn crisp. */
+export const isMagnified = (scale: number, density: number) => scale * density >= CRISP_FROM;
 
 /** The next step up (`direction` 1) or down (-1) from `scale`. */
 export function stepZoom(steps: number[], scale: number, direction: 1 | -1): number {

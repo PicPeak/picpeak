@@ -4,7 +4,7 @@
  * under the pointer there.
  */
 import { describe, expect, it } from 'vitest';
-import { FIT, PANE_GAP, layoutStage, panBy, stepZoom, zoomAbout, zoomSteps, type CompareMode } from '../viewLayout';
+import { FIT, PANE_GAP, isMagnified, layoutStage, panBy, stepZoom, zoomAbout, zoomSteps, type CompareMode } from '../viewLayout';
 
 const stage = { width: 968, height: 668 };
 const options = { sourceScale: 3, split: 0.5 };
@@ -99,16 +99,25 @@ describe('zoom', () => {
     expect(panBy(fit, FIT, 50, 50)).toEqual(FIT);
   });
 
-  it('steps from fit up to one picture pixel per device pixel, and no further', () => {
+  it('steps from fit up to one picture pixel per device pixel, then 200, 400 and 800 % (round 5b)', () => {
     const steps = zoomSteps(0.4, 1);
     expect(steps[0]).toBe(0.4);
-    expect(steps[steps.length - 1]).toBe(1);
+    expect(steps.slice(-4)).toEqual([1, 2, 4, 8]);
     expect(stepZoom(steps, 0.4, 1)).toBe(0.5);
-    expect(stepZoom(steps, 1, 1)).toBe(1);
+    expect(stepZoom(steps, 1, 1)).toBe(2);
+    expect(stepZoom(steps, 8, 1)).toBe(8);
     expect(stepZoom(steps, 0.5, -1)).toBe(0.4);
     expect(stepZoom(steps, 0.4, -1)).toBe(0.4);
-    // A picture smaller than the stage has only "fit".
-    expect(zoomSteps(1, 1)).toEqual([1]);
+    // A picture smaller than the stage: fit, then the magnifications.
+    expect(zoomSteps(1, 1)).toEqual([1, 2, 4, 8]);
+  });
+
+  it('draws the picture\'s pixels crisp once one covers more than one and a half device pixels', () => {
+    expect(isMagnified(1, 1)).toBe(false);
+    expect(isMagnified(1.4, 1)).toBe(false);
+    expect(isMagnified(2, 1)).toBe(true);
+    // A dense screen: a stage pixel is two device pixels.
+    expect(isMagnified(1, 2)).toBe(true);
   });
 });
 

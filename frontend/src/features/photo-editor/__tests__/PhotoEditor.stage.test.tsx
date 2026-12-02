@@ -161,6 +161,31 @@ describe('zoom and pan', () => {
     expect(left.image.x - left.clip.x).toBeCloseTo(right.image.x - right.clip.x, 6);
   });
 
+  it('goes beyond 100 %: 200, 400 and 800 % from the zoom menu, the keys and a pinch (round 5b)', async () => {
+    await openEditor();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Zoom' }), '400');
+    expect(zoomLabel()).toBe('400%');
+    expect(lastFrame().panes[0].image.width).toBeCloseTo(2048 * 4, 3);
+    key({ key: '+', ctrlKey: true });
+    expect(zoomLabel()).toBe('800%');
+    key({ key: '+', ctrlKey: true });
+    expect(zoomLabel()).toBe('800%');
+    key({ key: '0', ctrlKey: true });
+    // Two fingers apart: the picture grows about their middle.
+    const touch = (type: string, pointerId: number, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY: 300, button: 0, buttons: 1 });
+      Object.assign(event, { pointerId, pointerType: 'touch' });
+      fireEvent(stage(), event);
+    };
+    const fit = lastFrame().panes[0].image.width;
+    touch('pointerdown', 1, 400);
+    touch('pointerdown', 2, 500);
+    touch('pointermove', 2, 700);
+    touch('pointerup', 2, 700);
+    touch('pointerup', 1, 400);
+    expect(lastFrame().panes[0].image.width).toBeCloseTo(fit * 3, 0);
+  });
+
   it('says so when 100% is the preview\'s, not the photo\'s', async () => {
     service.get.mockImplementation(async (_e: number, id: number) => ({ ...state(id), raw: false }));
     await openEditor();
