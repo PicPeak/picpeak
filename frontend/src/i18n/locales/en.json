@@ -13547,7 +13547,9 @@
     },
     "filmstrip": {
       "label": "Filmstrip",
-      "toggle": "Filmstrip"
+      "toggle": "Filmstrip",
+      "show": "Show filmstrip",
+      "hide": "Hide filmstrip"
     },
     "save": {
       "more": "More ways to save",

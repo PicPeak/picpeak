@@ -598,7 +598,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
         )}
       </div>
 
-      {view === 'loupe' && !chromeHidden && filmstripOn && <Filmstrip photos={editable} currentId={photo.id} onPick={(photoId) => { void goTo(photoId); }} />}
+      {view === 'loupe' && !chromeHidden && <Filmstrip photos={editable} currentId={photo.id} onPick={(photoId) => { void goTo(photoId); }} open={filmstripOn} onToggle={toggleFilmstrip} />}
       {view === 'grid' && shortcutsOpen && <div className="relative"><ShortcutsHelp keymap={keymap} /></div>}
       {!chromeHidden && <EditorFooter eventId={eventId} photos={photos} backend={backend} onChanged={onChanged} />}
 

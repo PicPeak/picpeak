@@ -27,7 +27,7 @@ describe('the filmstrip', () => {
     service.get.mockImplementation(async (_e: number, id: number) => jpegState(id));
     await openEditor({ photos: gallery });
     const strip = screen.getByRole('navigation', { name: 'Filmstrip' });
-    const tiles = within(strip).getAllByRole('button');
+    const tiles = within(within(strip).getByRole('list')).getAllByRole('button');
     expect(tiles.map((tile) => tile.getAttribute('aria-label'))).toEqual([
       'A.jpg, Edited', 'B.CR3, RAW developed', 'C.jpg, Being applied, Edited', 'D.jpg, Render failed, Edited', 'E.CR3',
     ]);
@@ -56,6 +56,25 @@ describe('the filmstrip', () => {
     // Hidden with the rest in "the picture alone".
     key({ key: 'h' });
     expect(screen.queryByRole('navigation', { name: 'Filmstrip' })).toBeNull();
+  });
+
+  it('collapses to a thin handle with the chevron on its edge, one state with T and the toolbar', async () => {
+    await openEditor();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide filmstrip' }));
+    expect(screen.queryByRole('navigation', { name: 'Filmstrip' })).toBeNull();
+    expect(localStorage.getItem('picpeak.photoEditor.filmstrip')).toBe('0');
+    expect(screen.getByRole('button', { name: 'Filmstrip' })).toHaveAttribute('aria-pressed', 'false');
+    const handle = screen.getByRole('button', { name: 'Show filmstrip' });
+    expect(handle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(handle);
+    expect(screen.getByRole('navigation', { name: 'Filmstrip' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide filmstrip' })).toHaveAttribute('aria-expanded', 'true');
+    expect(localStorage.getItem('picpeak.photoEditor.filmstrip')).toBe('1');
+    key({ key: 't' });
+    expect(screen.getByRole('button', { name: 'Show filmstrip' })).toBeInTheDocument();
+    // Hidden with the rest in "the picture alone", handle too.
+    key({ key: 'h' });
+    expect(screen.queryByRole('button', { name: 'Show filmstrip' })).toBeNull();
   });
 
   it('starts as the studio says for an admin who has not chosen', async () => {

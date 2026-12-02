@@ -13512,7 +13512,9 @@
     },
     "filmstrip": {
       "label": "Filmstreifen",
-      "toggle": "Filmstreifen"
+      "toggle": "Filmstreifen",
+      "show": "Filmstreifen zeigen",
+      "hide": "Filmstreifen ausblenden"
     },
     "save": {
       "more": "Weitere Arten zu speichern",
