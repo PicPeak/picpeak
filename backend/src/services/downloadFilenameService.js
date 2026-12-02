@@ -117,10 +117,13 @@ function zipEntryPath(photo, entryName, hasMultipleTypes) {
  * archiver writes a Date's UTC fields, so that wall clock goes in as UTC.
  * undefined when the row has neither, which leaves the date to archiver: the
  * moment an appended stream or buffer is added, the mtime of a file it reads
- * from disk itself.
+ * from disk itself. An undated external or reference file gets undefined too:
+ * its uploaded_at is the import time, and the file's own mtime, which
+ * archive.file keeps, says more.
  */
 function zipEntryDate(photo) {
-  const wall = photoWallClock(photo) || toServerWallClock(photo.uploaded_at);
+  const imported = photo.source_origin === 'external' || photo.source_origin === 'reference';
+  const wall = photoWallClock(photo) || (imported ? null : toServerWallClock(photo.uploaded_at));
   return wall ? new Date(`${wall}Z`) : undefined;
 }
 

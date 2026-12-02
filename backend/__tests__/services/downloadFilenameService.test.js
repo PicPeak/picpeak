@@ -107,6 +107,19 @@ describe('zipEntryDate (issue 2617)', () => {
     expect(zipEntryDate({ captured_at_wall: '2025-00-01T09:45:03', captured_at: null, uploaded_at: null })).toBeUndefined();
   });
 
+  it('leaves an undated imported file to archiver, which keeps its mtime', () => {
+    // An external or reference row's uploaded_at is the import time; the file
+    // on disk carries a better date, which archive.file reads itself.
+    for (const source_origin of ['external', 'reference']) {
+      expect(zipEntryDate({ source_origin, captured_at_wall: null, captured_at: null, uploaded_at: '2026-01-01T10:00:00.000Z' }))
+        .toBeUndefined();
+      expect(shown(zipEntryDate({ source_origin, captured_at_wall: '2025-06-01T09:45:04', captured_at: null, uploaded_at: '2026-01-01T10:00:00.000Z' })))
+        .toBe('2025-06-01T09:45:04');
+    }
+    expect(shown(zipEntryDate({ source_origin: 'managed', captured_at_wall: null, captured_at: null, uploaded_at: '2023-03-04 05:06:08' })))
+      .toBe(serverWall('2023-03-04T05:06:08.000Z'));
+  });
+
   it('leaves the date to archiver when the row has none', () => {
     expect(zipEntryDate({ captured_at_wall: null, captured_at: null, uploaded_at: null })).toBeUndefined();
   });
