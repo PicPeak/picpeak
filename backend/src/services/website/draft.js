@@ -47,6 +47,11 @@ async function setSiteVisible(enabled) {
   publicSite.clearPublicSiteCache();
 }
 
+/** Whether the public site switch is on (the website, or the landing page before it). */
+async function isSiteVisible() {
+  return flag((await getAppSettings(['general_public_site_enabled'])).general_public_site_enabled);
+}
+
 /** The draft, created on first use (with the legacy import). */
 async function ensureDraft(adminId = null) {
   const existing = await readRow('draft');
@@ -320,4 +325,4 @@ async function renderPreview(rawDocument, pageId, admin, { videoAsPoster = false
   return renderPage({ ...(await buildContext(document, page, { preview: true, allowed, packages })), videoAsPoster });
 }
 
-module.exports = { getEditorState, saveDraft, publish, renderPreview, referencesAdminMay, setSiteVisible };
+module.exports = { getEditorState, saveDraft, publish, renderPreview, referencesAdminMay, setSiteVisible, isSiteVisible };

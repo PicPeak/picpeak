@@ -41,9 +41,14 @@ const canEdit = requirePermission('cms.edit');
 
 // The website at the site root, on or off. A site-wide switch (it also
 // switches a landing page still shown there): settings.edit on top of
-// cms.edit, and logged. The one route before the flag gate: with the builder
-// off, `/` still serves the landing page an install had before it, and this
-// is the only way to take that offline. Off only, then; on needs the builder.
+// cms.edit, and logged. These two come before the flag gate: with the
+// builder off, `/` still serves the landing page an install had before it,
+// and Settings › CMS offers this switch to take it offline. Off only, then;
+// on needs the builder.
+router.get('/visibility', canView, requirePermission('settings.view'), handleAsync(async (req, res) => {
+  res.json({ enabled: await websiteService.isSiteVisible() });
+}));
+
 router.put('/visibility', canEdit, requirePermission('settings.edit'), [
   body('enabled').isBoolean(),
 ], handleAsync(async (req, res) => {

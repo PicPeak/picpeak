@@ -2277,9 +2277,10 @@
       "signals": [],
       "reason": "Website builder admin (issue 2618) is not reported as its own capability: no page content, slugs, blocks, images, gallery opt-ins or publish counts.",
       "route_signatures": [
+        "GET /visibility",
+        "PUT /visibility",
         "GET /",
         "PUT /draft",
-        "PUT /visibility",
         "GET /contact-settings",
         "PUT /contact-settings",
         "GET /booking",

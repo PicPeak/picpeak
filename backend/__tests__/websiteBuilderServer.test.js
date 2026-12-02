@@ -186,6 +186,8 @@ describe('with the builder switched off after the landing page moved into it', (
     await setSetting('general_public_site_enabled', true);
     clearCaches();
     expect((await request(app).get('/')).text).toContain('Legacy landing');
+    // Settings › CMS reads whether it is live, to offer the switch.
+    expect((await request(app).get('/api/admin/website/visibility').set(admin)).body).toEqual({ enabled: true });
 
     const on = await visibility(true);
     expect(on.status).toBe(403);
@@ -195,6 +197,7 @@ describe('with the builder switched off after the landing page moved into it', (
     expect((await visibility(false)).status).toBe(200);
     clearCaches();
     expect((await request(app).get('/')).status).toBe(302);
+    expect((await request(app).get('/api/admin/website/visibility').set(admin)).body).toEqual({ enabled: false });
     const logged = await db('activity_logs').where({ activity_type: 'website_visibility_changed' }).orderBy('id', 'desc').first();
     expect(JSON.parse(logged.metadata)).toEqual({ enabled: false });
     // The rest of the builder's API stays closed.

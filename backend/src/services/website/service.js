@@ -29,6 +29,7 @@ module.exports = {
   SYSTEM_PAGE_SLUGS: publicPages.SYSTEM_PAGE_SLUGS,
   referencesAdminMay: draft.referencesAdminMay,
   setSiteVisible: draft.setSiteVisible,
+  isSiteVisible: draft.isSiteVisible,
   resolvePublicPage: publicPages.resolvePublicPage,
   isWebsiteActive: publicPages.isWebsiteActive,
   publishedPhotoIds: publicPages.publishedPhotoIds,
