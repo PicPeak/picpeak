@@ -13,7 +13,7 @@ import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { getHiddenPhotoColumns, getPhotoViewMode, setHiddenPhotoColumns, setPhotoViewMode, type PhotoListColumn, type PhotoViewMode } from '../../utils/photoViewPrefs';
 import { defaultCategoryLabel, isVideoItem, mediaSplitLabel, selectLabel, splitMediaCount } from '../../utils/mediaCounts';
 import { Badge, Button, ColumnMenuHeader, useConfirm } from '../common';
-import { EditStatusIcons } from '../../features/photo-editor/PhotoThumb';
+import { EditStatusIcons, editStatuses } from '../../features/photo-editor/PhotoThumb';
 import type { ColumnMenuOption } from '../common';
 import { PermissionGate } from './PermissionGate';
 import { PhotoColumnChooser } from './PhotoColumnChooser';
@@ -734,9 +734,6 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
               </div>
             </button>
 
-            {/* The photo editor's marks (issue 2619): under the checkbox, clear of the other corners' badges. */}
-            {showEditMarks && <EditStatusIcons photo={photo} className="absolute top-10 right-2 z-10 flex-col pointer-events-auto" />}
-
             {/* Visibility badge (#172). Same badge vocabulary as the list
                 view's row badges — icon + short label, tooltip carrying the
                 explanation. It shares the top-left corner with the category
@@ -886,12 +883,16 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
               </div>
             </div>
 
-            {/* Category Badge - move to top-left and prevent overlap with select checkbox */}
-            {defaultCategoryLabel(t, photo) && (
-              <div className={`absolute left-2 ${isHidden || isMissing ? 'top-9' : 'top-2'} pointer-events-none`}>
-                <span className="px-2 py-1 text-xs font-medium bg-white/90 text-body rounded max-w-[70%] whitespace-nowrap overflow-hidden text-ellipsis">
-                  {defaultCategoryLabel(t, photo)}
-                </span>
+            {/* Category Badge - move to top-left and prevent overlap with select checkbox.
+                The photo editor's marks (issue 2619) follow it on its row, where they are read with it. */}
+            {(defaultCategoryLabel(t, photo) || (showEditMarks && editStatuses(photo).length > 0)) && (
+              <div className={`absolute left-2 ${isHidden || isMissing ? 'top-9' : 'top-2'} z-10 flex max-w-[calc(100%-3rem)] items-center gap-1 pointer-events-none`}>
+                {defaultCategoryLabel(t, photo) && (
+                  <span className="px-2 py-1 text-xs font-medium bg-white/90 text-body rounded max-w-[70%] whitespace-nowrap overflow-hidden text-ellipsis">
+                    {defaultCategoryLabel(t, photo)}
+                  </span>
+                )}
+                {showEditMarks && <EditStatusIcons photo={photo} className="shrink-0 pointer-events-auto" />}
               </div>
             )}
 

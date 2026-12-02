@@ -110,7 +110,7 @@ const photo = (id: number, over: Record<string, unknown>) => ({
   type: 'photo', media_type: 'image', mime_type: 'image/jpeg', size: 10, uploaded_at: '2026-01-01T00:00:00Z', ...over,
 });
 const PHOTOS = [
-  photo(1, { edited: true, edit_rev: 2, edit_applied_rev: 2 }),
+  photo(1, { edited: true, edit_rev: 2, edit_applied_rev: 2, category_name: 'Ceremony' }),
   photo(2, { edited: true, edit_rev: 3, edit_applied_rev: 2 }),
   photo(3, { edited: true, edit_rev: 1, edit_applied_rev: 0, edit_failed: true }),
   photo(4, { edited: true, edit_rev: 1, edit_applied_rev: 1, duplicate_of_photo_id: 1 }),
@@ -167,6 +167,12 @@ describe('EventDetailsPage with the photo editor', () => {
     expect(marks(4)).toEqual(['Edited', 'Duplicate']);
     expect(marks(5)).toEqual([]);
     expect(within(tile(1)).getByRole('img', { name: 'Edited' })).toHaveAttribute('title', 'Edited');
+    // On the category badge's row, right after it, at the top left.
+    const mark = within(tile(1)).getByRole('img', { name: 'Edited' });
+    const row = mark.closest('div.absolute') as HTMLElement;
+    expect(row.className).toContain('left-2');
+    expect(row.firstElementChild).toHaveTextContent('Ceremony');
+    expect(within(tile(5)).queryByRole('img')).toBeNull();
   });
 
   it('starts the editor in its grid over the photos listed, with the ones chosen on the page', async () => {
