@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { lastFrame, openEditor, resetEditorMocks, service, state } from './editorTestKit';
+import { lastFrame, openEditor, resetEditorMocks, service, state, toast } from './editorTestKit';
 
 beforeEach(resetEditorMocks);
 
@@ -219,5 +219,53 @@ describe('local work kept whole (Codex round 56)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reset to original' }));
     await waitFor(() => expect(service.copyTo).toHaveBeenCalled());
     expect(service.copyTo.mock.calls[0][3]).toEqual(['tone', 'geometry', 'filter', 'masks', 'retouch']);
+  });
+});
+
+describe('local work that could not be saved (challenge of Codex round 60)', () => {
+  const stroke = (y: number) => ({ erase: false, radius: 0.01, feather: 50, flow: 80, points: Array.from({ length: 1000 }, (_, i) => (i % 2 ? y : (i / 2) / 600)) });
+  const brush = { id: 'big', name: 'Big', kind: 'brush', hidden: false, invert: false, amount: 100,
+    adjust: { exposure: 1, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, temperature: 0, tint: 0, saturation: 0, clarity: 0 },
+    strokes: [0.1, 0.2, 0.3, 0.4, 0.5].map(stroke) };
+
+  it('refuses a duplicate of a mask that would go past the points one photo may hold, and says so', async () => {
+    service.get.mockImplementation(async (_e: number, id: number) => jpeg(id, { masks: [brush] }));
+    await openEditor();
+    await userEvent.click(screen.getByRole('button', { name: 'Big' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Big' }));
+    expect(within(screen.getByRole('list', { name: 'Masks of this photo' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('4000 points'), expect.anything());
+    expect(screen.queryByText('Not saved')).toBeNull();
+  });
+
+  it('keeps a linear gradient\'s ends apart when one is dragged onto the other', async () => {
+    service.get.mockImplementation(async (_e: number, id: number) => jpeg(id));
+    service.save.mockImplementation(async (_e: number, id: number, params: any) => jpeg(id, params));
+    await openEditor();
+    key({ key: 'm' });
+    drag([[100, 50], [100, 120], [100, 200]]);
+    const handles = screen.getByTestId('linear-handles');
+    const end = within(handles).getByRole('slider', { name: 'End of the gradient' });
+    drag([[100, 200], [100, 120], [100, 51], [100, 50]], {}, end);
+    key({ key: 's', ctrlKey: true });
+    await waitFor(() => expect(service.save).toHaveBeenCalled());
+    const { linear } = saved().masks[0];
+    expect(Math.hypot(linear.x2 - linear.x1, linear.y2 - linear.y1)).toBeGreaterThanOrEqual(0.001);
+  });
+
+  it('drops a spot being made when the photo changes under the pointer: nothing goes onto the next photo', async () => {
+    service.get.mockImplementation(async (_e: number, id: number) => jpeg(id));
+    service.save.mockImplementation(async (_e: number, id: number, params: any) => jpeg(id, params));
+    await openEditor();
+    key({ key: 'q' });
+    pointer(overlay(), 'pointerdown', 150, 150);
+    // Still held: the arrow key moves on.
+    key({ key: 'ArrowRight' });
+    await waitFor(() => expect(service.get).toHaveBeenCalledWith(1, 2));
+    await waitFor(() => expect(screen.getByLabelText('Edited preview').getAttribute('data-backend')).toBeTruthy());
+    pointer(window, 'pointerup', 150, 150);
+    expect(screen.queryByText('Not saved')).toBeNull();
+    key({ key: 's', ctrlKey: true });
+    expect(service.save).not.toHaveBeenCalled();
   });
 });

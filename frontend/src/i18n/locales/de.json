@@ -13636,6 +13636,10 @@
       "spot": "Bereichsreparatur",
       "spotArea": "Auf eine Stelle klicken oder darüber malen, um sie zu entfernen",
       "spotHelp": "Klick auf eine Stelle oder mal über eine Leitung; die Quelle wird gewählt und lässt sich woandershin ziehen (gestrichelt). Entf löscht die gewählte Stelle."
+    },
+    "local": {
+      "full": "Ein Foto hält höchstens {{masks}} Masken, {{strokes}} Striche je Maske und {{points}} Punkte aus Strichen und Stellen: Die Änderung wird nicht gemacht.",
+      "invalid": "Eine so kleine Maske oder Stelle lässt sich nicht behalten: Die Änderung wird nicht gemacht."
     }
   }
 }

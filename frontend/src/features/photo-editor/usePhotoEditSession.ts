@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
 import { type EditParams, type Lut, DEFAULT_PARAMS, PARTS, isIdentity, toParams } from './editMath';
+import { CAPS, validateLocal } from './editLocal';
 import { type EditorAction, editorReducer, initialEditorState } from './editorState';
 import { BASE_SIZES, LUT_WAIT_MS } from './limits';
 import { notify } from './notify';
@@ -256,8 +257,26 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   readyRef.current = ready;
   /** A change from the controls and keys: only to a photo whose own state is loaded. */
   const edit = useCallback((action: EditorAction) => {
-    if (readyRef.current) dispatch(action);
-  }, []);
+    if (!readyRef.current) return;
+    // Masks, spots and red eyes are checked as the server checks them before
+    // they enter the history: a duplicate past the caps, a gradient dragged
+    // to nothing never becomes an edit no save would take.
+    if (action.type === 'masks' || action.type === 'spots' || action.type === 'redEye') {
+      const now = shown.current.params;
+      const checked = validateLocal({
+        masks: action.type === 'masks' ? action.masks : now.masks,
+        spots: action.type === 'spots' ? action.spots : now.spots,
+        redEye: action.type === 'redEye' ? action.redEye : now.redEye,
+      });
+      if ('error' in checked) {
+        notify.once('local-refused', /at most/.test(checked.error)
+          ? t('photoEditor.local.full', { masks: CAPS.masks, strokes: CAPS.strokes, points: CAPS.points, defaultValue: 'One photo holds at most {{masks}} masks, {{strokes}} strokes a mask and {{points}} points of strokes and spots: the change is not made.' })
+          : t('photoEditor.local.invalid', 'A mask or spot this small cannot be kept: the change is not made.'));
+        return;
+      }
+    }
+    dispatch(action);
+  }, [t]);
 
   // A save on its way, and what the editor shows now: a save that lands
   // after the editor moved on only updates the photo it was for.

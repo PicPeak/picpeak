@@ -71,7 +71,12 @@ export const LocalOverlay: React.FC<LocalOverlayProps> = ({ params, base, image,
   });
 
   // ---- one drag at a time, followed on the window (it may leave the picture).
+  // A drag still held when the overlay goes (another photo opened, the tool
+  // put away) is dropped, not committed: what it made belonged to the photo it started on.
+  const gesture = useRef<(() => void) | null>(null);
+  useEffect(() => () => { gesture.current?.(); gesture.current = null; }, []);
   const follow = (onMove: (p: Point, event: PointerEvent) => void, onEnd?: (p: Point, moved: boolean) => void, start?: Point) => {
+    gesture.current?.();
     let moved = false;
     const move = (event: PointerEvent) => {
       const p = local(event);
@@ -79,16 +84,21 @@ export const LocalOverlay: React.FC<LocalOverlayProps> = ({ params, base, image,
       moved = true;
       onMove(p, event);
     };
-    const end = (event: PointerEvent) => {
+    const detach = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
+      if (gesture.current === detach) gesture.current = null;
+    };
+    const end = (event: PointerEvent) => {
+      detach();
       onEnd?.(local(event), moved);
       edit({ type: 'commit' });
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
+    gesture.current = detach;
   };
 
   const onPointerDown = (event: React.PointerEvent) => {

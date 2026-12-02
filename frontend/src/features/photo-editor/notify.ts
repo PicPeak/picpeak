@@ -14,6 +14,8 @@ export const notify = {
   success: (message: string) => { toast.success(message, here); },
   info: (message: string) => { toast.info(message, here); },
   error: (message: string) => { toast.error(message, here); },
+  /** One message at a time under `id`: a drag that keeps hitting the same wall says it once. */
+  once: (id: string, message: string) => { toast.error(message, { ...here, toastId: id }); },
   /** A failed request: what the server said, else `fallback`. */
   failure: (error: unknown, fallback: string) => { toast.error(serverMessage(error) || fallback, here); },
 };

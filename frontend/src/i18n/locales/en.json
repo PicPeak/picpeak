@@ -13671,6 +13671,10 @@
       "spot": "Spot removal",
       "spotArea": "Click or paint over a spot to remove it",
       "spotHelp": "Click a spot or paint over a wire; the source is picked for you and can be dragged elsewhere (dashed). Delete removes the spot picked."
+    },
+    "local": {
+      "full": "One photo holds at most {{masks}} masks, {{strokes}} strokes a mask and {{points}} points of strokes and spots: the change is not made.",
+      "invalid": "A mask or spot this small cannot be kept: the change is not made."
     }
   }
 }
