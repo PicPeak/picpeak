@@ -165,9 +165,13 @@ router.post('/:eventId/photos/edit/batch', ...gate, async (req, res) => {
         continue;
       }
       // The copied parts over what the photo has; re-validated as a whole.
-      const merged = math.validateEditParams(math.mergeParts(photoEdits.paramsOf(photo), params, parts));
+      // Checked here against the row as read; written over the row as it is
+      // when the save's transaction reaches it, so a save landing meanwhile
+      // keeps the parts this copy does not touch.
+      const mergeOver = (row) => math.validateEditParams(math.mergeParts(photoEdits.paramsOf(row), params, parts));
+      const merged = mergeOver(photo);
       if (merged.error) return res.status(400).json({ error: merged.error });
-      changes.push({ photo, params: merged.params });
+      changes.push({ photo, params: merged.params, merge: (current) => mergeOver(current).params });
     }
     const revisions = changes.length ? await photoEdits.saveEdits(changes) : {};
     await logActivity('photo_edits_copied', { count: changes.length, parts }, eventId, actor(req));

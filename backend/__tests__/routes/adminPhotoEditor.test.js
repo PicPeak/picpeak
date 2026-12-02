@@ -422,6 +422,28 @@ describe('presets, batch copy and local work (round 5)', () => {
     await applyEdits();
   });
 
+  it('a batch copy merges into the edit as it is when written: a save landing meanwhile keeps its other parts (Codex round 57)', async () => {
+    await setFlag(true);
+    const photoEdits = require('../../src/services/photoEdits');
+    const math = require('../../src/utils/photoEditMath');
+    const original = photoEdits.saveEdits;
+    // Another admin's save lands after the batch read the photo and before it writes.
+    const spy = jest.spyOn(photoEdits, 'saveEdits').mockImplementationOnce(async (changes, options) => {
+      const fresh = await row(secondId);
+      await original([{ photo: fresh, params: math.validateEditParams({ exposure: 0.9 }).params }]);
+      return original(changes, options);
+    });
+    try {
+      await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)
+        .send({ photo_ids: [secondId], params: { rotate: 90 }, parts: ['geometry'] })).expect(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(JSON.parse((await row(secondId)).edit_params)).toMatchObject({ rotate: 90, exposure: 0.9 });
+    await auth(request(adminApp).put(editUrl(secondId)).send({ params: null })).expect(200);
+    await applyEdits();
+  });
+
   it('a batch reset naming every part leaves no edit at all, local work included (Codex round 56)', async () => {
     await auth(request(adminApp).put(editUrl(secondId)).send({ params: { exposure: 0.4, ...local } })).expect(200);
     await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)

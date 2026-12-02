@@ -76,11 +76,28 @@ const DEVELOP_CHUNK = 200;
  * was read as (no edit, the same revision); a row that changed meanwhile is
  * left alone and missing from the result. The default RAW develop is queued
  * from such an earlier read and must never replace an edit saved since.
+ *
+ * A change with `merge(current)` (a batch copy of some parts) has its params
+ * worked out here, from the row as it is inside the transaction (locked on
+ * PostgreSQL; SQLite has one writer): a save that landed after the caller
+ * read the photo keeps the parts the copy was not asked to change. `merge`
+ * returns validated params, or undefined to leave the photo alone.
  */
 async function saveEdits(changes, { onlyUnedited = false } = {}) {
   const revisions = {};
   await db.transaction(async (trx) => {
-    for (const { photo, params: asked } of changes) {
+    for (const change of changes) {
+      let { photo, params: asked } = change;
+      if (change.merge) {
+        const read = trx('photos').where({ id: photo.id });
+        if (trx.client.config.client === 'pg') read.forUpdate();
+        const current = await read.first();
+        if (!current) continue;
+        const merged = change.merge(current);
+        if (merged === undefined) continue;
+        photo = current;
+        asked = merged;
+      }
       // As every writer stores an edit (photoEditRows.storedEditParams).
       const next = storedEditParams(photo, asked);
       const update = {
