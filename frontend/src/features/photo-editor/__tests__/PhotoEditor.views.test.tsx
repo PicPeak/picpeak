@@ -148,6 +148,20 @@ describe('the grid', () => {
     expect(chosen()).toEqual(['C.jpg', 'D.jpg']);
   });
 
+  it('starts a Shift range at the clicked tile when the filter hid the last one clicked', async () => {
+    service.get.mockImplementation(async (_e: number, id: number) => jpegState(id));
+    const unedited = (p: any) => ({ ...p, edited: false, edit_rev: 0, edit_applied_rev: 0, edit_failed: false, edit_developed: false });
+    await openEditor({ photos: gallery.map((p: any) => (p.id === 3 || p.id === 6 ? unedited(p) : p)) });
+    key({ key: 'g' });
+    await screen.findByRole('listbox', { name: 'Photos' });
+    // The open photo (A, edited) is the anchor; showing only unedited photos hides it.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'unedited');
+    fireEvent.click(tile('C.jpg'), { shiftKey: true });
+    expect(chosen()).toEqual(['C.jpg']);
+    fireEvent.click(tile('E.CR3'), { shiftKey: true });
+    expect(chosen()).toEqual(['C.jpg', 'E.CR3']);
+  });
+
   it('opens with G and the open photo chosen; chooses by click, Shift for a range, Ctrl/⌘ to add', async () => {
     await openGrid();
     expect(chosen()).toEqual(['A.jpg']);

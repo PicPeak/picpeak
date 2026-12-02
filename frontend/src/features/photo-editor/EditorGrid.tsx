@@ -93,8 +93,10 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
 
   const choose = (event: React.MouseEvent | React.KeyboardEvent, id: number) => {
     if (event.shiftKey) {
-      const from = ids.indexOf(anchor);
       const to = ids.indexOf(id);
+      // An anchor the filter hides starts the range at the tile clicked.
+      const from = ids.includes(anchor) ? ids.indexOf(anchor) : to;
+      if (from !== ids.indexOf(anchor)) setAnchor(id);
       const range = ids.slice(Math.min(from, to), Math.max(from, to) + 1);
       setSelected((prev) => new Set([...((event.ctrlKey || event.metaKey) ? prev : []), ...range]));
       return;
