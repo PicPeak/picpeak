@@ -4,7 +4,7 @@
  * many photos at once; and the studio's keys taking effect in the editor.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { confirm, editorReady, openEditor, resetEditorMocks, service, state } from './editorTestKit';
 import { DEFAULT_PARAMS } from '../editMath';
@@ -178,6 +178,28 @@ describe('the grid', () => {
     expect(service.save).toHaveBeenCalledTimes(1);
   });
 
+  it('goes back to the photo only once the grid\'s change and the photo\'s new state are in (Codex round 62)', async () => {
+    service.listPresets.mockResolvedValue([{ id: 7, name: 'Warm', params: { ...DEFAULT_PARAMS, temperature: 30 } }]);
+    let answer: (value: unknown) => void = () => {};
+    await openGrid();
+    service.copyTo.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    service.save.mockImplementation(async (_e: number, id: number, params: any) => jpegState(id, params));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Preset' }), 'Warm');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply preset' }));
+    // Back at once, while the copy is on its way: the grid stays until it is in.
+    key({ key: 'e' });
+    expect(screen.getByRole('listbox', { name: 'Photos' })).toBeInTheDocument();
+    service.get.mockImplementation(async (_e: number, id: number) => jpegState(id, id === 1 ? { ...DEFAULT_PARAMS, temperature: 30 } : null));
+    await act(async () => { answer({ queued: 1, skipped: [] }); });
+    key({ key: 'e' });
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Photos' })).toBeNull());
+    await waitFor(() => expect(screen.getByLabelText('photoEditor.sliders.temperature')).toHaveValue('30'));
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    key({ key: 's', ctrlKey: true });
+    await waitFor(() => expect(service.save).toHaveBeenCalled());
+    expect(service.save.mock.calls.at(-1)[2]).toMatchObject({ temperature: 30, exposure: 1 });
+  });
+
   it('applies a preset, a filter and the copied settings to the chosen photos, and develops the RAWs', async () => {
     service.listPresets.mockResolvedValue([{ id: 7, name: 'Warm', params: { ...DEFAULT_PARAMS, temperature: 30 } }]);
     service.listFilters.mockResolvedValue([
@@ -282,19 +304,20 @@ describe('the grid', () => {
     await openGrid();
     fireEvent.keyDown(tile('C.jpg'), { key: 'Enter' });
     await waitFor(() => expect(service.get).toHaveBeenCalledWith(1, 3));
-    expect(screen.queryByRole('listbox', { name: 'Photos' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Photos' })).toBeNull());
     key({ key: 'g' });
     await screen.findByRole('listbox', { name: 'Photos' });
     fireEvent.doubleClick(tile('A.jpg'));
     await waitFor(() => expect(service.get).toHaveBeenLastCalledWith(1, 1));
     key({ key: 'g' });
     await screen.findByRole('listbox', { name: 'Photos' });
+    // Back once nothing of the grid is on its way (here: at once).
     key({ key: 'Escape' });
-    expect(screen.queryByRole('listbox', { name: 'Photos' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Photos' })).toBeNull());
     await userEvent.click(screen.getByRole('radio', { name: 'All photos (grid)' }));
     await screen.findByRole('listbox', { name: 'Photos' });
     key({ key: 'e' });
-    expect(screen.queryByRole('listbox', { name: 'Photos' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Photos' })).toBeNull());
   });
 });
 

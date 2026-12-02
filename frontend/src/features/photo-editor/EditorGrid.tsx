@@ -42,6 +42,8 @@ interface EditorGridProps {
   onOpen: (photoId: number) => void;
   /** These photos' saved edits changed on the server. */
   onChanged: (photoIds: number[]) => void;
+  /** A batch on its way: the editor waits for it before it shows a photo again. */
+  onWork?: (work: Promise<void>) => void;
 }
 
 /**
@@ -58,7 +60,7 @@ type PartAnswer = { changed: number; skipped: number[]; missing?: number[] };
 const NAMES_SHOWN = 10;
 
 
-export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, currentId, initialSelection, clipboard, onOpen, onChanged }) => {
+export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, currentId, initialSelection, clipboard, onOpen, onChanged, onWork }) => {
   const { t } = useTranslation();
   const viewLabels = useEditFilterLabels();
   const confirm = useConfirm();
@@ -115,7 +117,12 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
    * changing anything) changed nothing; a part without an answer, or with a
    * server error, may have been changed, so its photos are read again.
    */
-  const run = async (send: (part: number[]) => Promise<PartAnswer>) => {
+  const run = (send: (part: number[]) => Promise<PartAnswer>) => {
+    const work = runParts(send);
+    onWork?.(work);
+    return work;
+  };
+  const runParts = async (send: (part: number[]) => Promise<PartAnswer>) => {
     const targets = [...chosen];
     const result: Outcome = { done: 0, skipped: [], missing: [], refused: [], unknown: [], total: targets.length };
     const changed: number[] = [];

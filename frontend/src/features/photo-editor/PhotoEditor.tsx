@@ -250,6 +250,19 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     setSelected({ photo: editable[at], index: at });
     return true;
   }, [editable, photo, settle]);
+  // What the grid has on its way, and the open photo's state read again
+  // after it: a photo is shown again only once both are in, or a change
+  // made to it meanwhile would be saved over what the grid did.
+  const gridWork = useRef<Promise<unknown> | null>(null);
+  const serverRefresh = useRef<Promise<unknown> | null>(null);
+  const gridSettled = useCallback(async () => {
+    while (gridWork.current || serverRefresh.current) {
+      const pending = [gridWork.current, serverRefresh.current];
+      await Promise.allSettled(pending);
+      if (gridWork.current === pending[0]) gridWork.current = null;
+      if (serverRefresh.current === pending[1]) serverRefresh.current = null;
+    }
+  }, []);
   // The grid works on what is saved: the open photo is saved first.
   const showView = useCallback(async (next: 'loupe' | 'grid') => {
     if (next === view) return;
@@ -257,13 +270,15 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       if (!(await settle())) return;
       setCropMode(false);
       setShortcutsOpen(false);
+    } else {
+      await gridSettled();
     }
     setView(next);
-  }, [view, settle]);
+  }, [view, settle, gridSettled]);
   // The grid changed photos on the server: the list is stale, and so is the open photo's saved edit.
   const changedOnServer = useCallback((photoIds: number[]) => {
     onChanged();
-    void session.takeServerState(photoIds);
+    serverRefresh.current = session.takeServerState(photoIds);
   }, [onChanged, session]);
 
   // Save as duplicate: the edit goes onto a copy, placed after this photo;
@@ -470,7 +485,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
       else if (tools.picked) tools.setPicked(null);
       else if (tool) setTool(null);
       else if (cropMode) enterCrop(false);
-      else if (view === 'grid') setView('loupe');
+      else if (view === 'grid') void showView('loupe');
       else void close();
     },
     shortcuts: () => setShortcutsOpen((s) => !s),
@@ -584,8 +599,9 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
           currentId={photo.id}
           initialSelection={initialSelection}
           clipboard={clipboard}
-          onOpen={(photoId) => { void goTo(photoId).then((moved) => { if (moved) setView('loupe'); }); }}
+          onOpen={(photoId) => { void gridSettled().then(() => goTo(photoId)).then((moved) => { if (moved) setView('loupe'); }); }}
           onChanged={changedOnServer}
+          onWork={(work) => { gridWork.current = work; }}
         />
       )}
       {/* Kept while the grid shows: the renderer and the photo's state stay for the way back. */}
