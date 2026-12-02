@@ -91,7 +91,7 @@ router.post('/', async (req, res) => {
     if (count >= MAX_PRESETS) return res.status(409).json({ error: `At most ${MAX_PRESETS} presets` });
     const now = new Date().toISOString();
     const inserted = await db('photo_edit_presets').insert({
-      name, params: math.canonicalJson(params), created_by_admin_id: req.admin.id, created_at: now, updated_at: now,
+      name, params: math.canonicalJson(math.presetParams(params)), created_by_admin_id: req.admin.id, created_at: now, updated_at: now,
     }).returning('id');
     const id = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
     await logActivity('photo_edit_preset_created', { preset_id: id }, null, actor(req));
@@ -117,7 +117,7 @@ router.put('/:id', async (req, res) => {
       if (error) return res.status(400).json({ error });
       const filterRefused = await require('../services/photoEditFilters').filterRefusal(params);
       if (filterRefused) return res.status(400).json({ error: filterRefused });
-      update.params = math.canonicalJson(params);
+      update.params = math.canonicalJson(math.presetParams(params));
     }
     await db('photo_edit_presets').where({ id }).update(update);
     res.json(toPayload(await db('photo_edit_presets').where({ id }).first()));

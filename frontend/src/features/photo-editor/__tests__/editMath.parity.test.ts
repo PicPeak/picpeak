@@ -7,6 +7,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import * as math from '../editMath';
+import * as local from '../editLocal';
 import { applyEdit, normalizeCrop } from '../editorState';
 import { DEFAULT_KEYMAP, EDITOR_COMMANDS, FIXED_COMMANDS, MAX_COMBOS, RESERVED } from '../keymap';
 import { BASE_SIZES, BATCH_SIZE, LUT_LIMITS, PRESET_NAME_MAX } from '../limits';
@@ -35,7 +36,7 @@ describe('the parameter schema', () => {
     expect(math.MIN_CROP).toBe(fixtures.schema.minCrop);
     expect(math.TONE_KEYS).toEqual(fixtures.schema.toneKeys);
     expect([...math.GEOMETRY_KEYS]).toEqual(fixtures.schema.geometryKeys);
-    expect(['tone', 'geometry', 'filter'] satisfies math.EditPart[]).toEqual(fixtures.schema.parts);
+    expect(math.PARTS).toEqual(fixtures.schema.parts);
     expect({ batch: BATCH_SIZE, presetName: PRESET_NAME_MAX, baseSizes: [...BASE_SIZES], lut: { ...LUT_LIMITS } }).toEqual(fixtures.schema.limits);
   });
 
@@ -162,6 +163,68 @@ describe('editMath matches the server fixtures', () => {
       const p = map(x, y);
       expect(m[0] * x + m[1] * y + m[2]).toBeCloseTo(p.x, 6);
       expect(m[3] * x + m[4] * y + m[5]).toBeCloseTo(p.y, 6);
+    }
+  });
+});
+
+describe('local work (round 5): masks, spots, red eyes', () => {
+  const fx = fixtures.local;
+  it('has the server\'s sliders, caps, ranges and numbers', () => {
+    expect({
+      sliders: local.LOCAL_SLIDERS, keys: local.LOCAL_KEYS, caps: { ...local.CAPS },
+      ranges: JSON.parse(JSON.stringify(local.RANGES)), retouch: JSON.parse(JSON.stringify(local.RETOUCH)), wb: { ...math.LOCAL_WB },
+    }).toEqual(JSON.parse(JSON.stringify(fx.constants)));
+  });
+
+  it('weighs every mask at every probe as the server does, and sums the local sliders the same way', () => {
+    const [W, H] = fx.size;
+    fx.masks.forEach((mask: local.Mask, i: number) => {
+      const weight = local.maskWeight(mask, W, H);
+      fx.probes.forEach(([x, y]: number[], j: number) => expect(weight(x, y)).toBeCloseTo(fx.weights[i][j], 9));
+    });
+    const compiled = local.compileMasks(fx.masks, W, H)!;
+    fx.probes.forEach(([x, y]: number[], j: number) => {
+      const d = new Float64Array(10);
+      local.localAt(compiled, x, y, d);
+      deepClose(Array.from(d), fx.deltas[j]);
+    });
+  });
+
+  it('gives each pixel the server\'s colour with local sliders, for a JPEG and a RAW', () => {
+    for (const c of fx.pixels) {
+      const params = math.toParams(c.params);
+      deepClose(fixtures.pixelsIn.map((px: number[]) => math.referencePixel(px, params, { loc: c.loc, dc: 0.2, ds: 0.05 })), c.out);
+      deepClose(fixtures.pixelsIn.map((px: number[]) => math.referencePixel(px, params, { loc: c.loc, linear: true, exposureBias: 1 })), c.raw);
+    }
+  });
+
+  it('heals, clones and takes the red out exactly as the server does, 8-bit and 16-bit', () => {
+    for (const r of fx.retouch) {
+      const img = r.bits === 16 ? Uint16Array.from(r.in) : Uint8Array.from(r.in);
+      local.retouchSource(img, r.width, r.height, 3, fx.retouchParams, r.bits === 16 ? 65535 : 255);
+      expect(Array.from(img)).toEqual(r.out);
+    }
+    // The browser's own canvas pixels (RGBA, clamped) give the same.
+    const r8 = fx.retouch[0];
+    const rgba = new Uint8ClampedArray(r8.width * r8.height * 4);
+    for (let i = 0; i < r8.width * r8.height; i++) { rgba.set(r8.in.slice(i * 3, i * 3 + 3), i * 4); rgba[i * 4 + 3] = 255; }
+    local.retouchSource(rgba, r8.width, r8.height, 4, fx.retouchParams, 255);
+    const rgb = [];
+    for (let i = 0; i < r8.width * r8.height; i++) rgb.push(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
+    expect(rgb).toEqual(r8.out);
+  });
+
+  it('checks local work as the server does: the same values kept, the same refused', () => {
+    for (const c of fx.validation) {
+      const out = local.validateLocal(c.in);
+      expect(out).toEqual({ masks: c.out.masks, spots: c.out.spots, redEye: c.out.redEye });
+    }
+    for (const input of fx.refused) expect(local.validateLocal(input)).toHaveProperty('error');
+  });
+
+  it('copies the masks and the retouch as parts of their own', () => {
+    for (const c of fx.mergeParts) {
+      expect(math.mergeParts(math.toParams(c.source), math.toParams(c.from), c.parts)).toEqual(c.out);
     }
   });
 });

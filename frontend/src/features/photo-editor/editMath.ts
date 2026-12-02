@@ -6,6 +6,8 @@
  * math goes into both files, the GLSL in shader.ts and the fixtures.
  */
 
+import { type Mask, type RedEye, type Spot, masksUseDetail } from './editLocal';
+
 export interface CropRect { x: number; y: number; w: number; h: number }
 /** A film look in an edit: the filter, its LUT's content hash, the strength (1..100 %). */
 export interface FilterRef { id: string; lut: string; amount: number }
@@ -37,6 +39,10 @@ export interface EditParams {
   /** Camera RAW only: developed with the default look even without other changes. */
   develop: boolean;
   filter: FilterRef | null;
+  /** Local work (editLocal.ts): masks with their own sliders, healed or cloned spots, red eyes. */
+  masks: Mask[];
+  spots: Spot[];
+  redEye: RedEye[];
 }
 
 export type SliderKey = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks'
@@ -62,8 +68,13 @@ export const STRAIGHTEN_MAX = 45;
 export const MIN_CROP = 0.02;
 export const TONE_KEYS = [...Object.keys(SLIDERS), 'bw', 'develop', 'filter'] as Array<SliderKey | 'bw' | 'develop' | 'filter'>;
 export const GEOMETRY_KEYS = ['rotate', 'flipH', 'flipV', 'straighten', 'crop'] as const;
-/** What a copy can carry: light, colour and detail (the filter with them), the crop and turns, the filter alone. */
-export type EditPart = 'tone' | 'geometry' | 'filter';
+/**
+ * What a copy can carry: light, colour and detail (the filter with them), the
+ * crop and turns, the filter alone, the masks, and the retouch (spots and red eyes).
+ */
+export type EditPart = 'tone' | 'geometry' | 'filter' | 'masks' | 'retouch';
+export const PARTS: EditPart[] = ['tone', 'geometry', 'filter', 'masks', 'retouch'];
+const LOCAL_LISTS = ['masks', 'spots', 'redEye'] as const;
 
 export const DEFAULT_PARAMS: EditParams = Object.freeze({
   v: 1,
@@ -88,6 +99,9 @@ export const DEFAULT_PARAMS: EditParams = Object.freeze({
   nr: 0,
   develop: false,
   filter: null,
+  masks: Object.freeze([]) as unknown as Mask[],
+  spots: Object.freeze([]) as unknown as Spot[],
+  redEye: Object.freeze([]) as unknown as RedEye[],
 }) as EditParams;
 
 /** Stored parameters (or none, or some of them) as a full set. */
@@ -117,12 +131,14 @@ export function normalizeFilter(filter: FilterRef | null): FilterRef | null {
 /** True when the params change nothing (saved as no edit). */
 export function isIdentity(params: EditParams | null | undefined): boolean {
   if (!params) return true;
-  return (Object.keys(DEFAULT_PARAMS) as Array<keyof EditParams>).every((key) => (
-    key === 'crop' || key === 'filter' ? !params[key] : params[key] === DEFAULT_PARAMS[key]
-  ));
+  return (Object.keys(DEFAULT_PARAMS) as Array<keyof EditParams>).every((key) => {
+    if (key === 'crop' || key === 'filter') return !params[key];
+    if ((LOCAL_LISTS as readonly string[]).includes(key)) return !(params[key] as unknown[] | undefined)?.length;
+    return params[key] === DEFAULT_PARAMS[key];
+  });
 }
 
-/** `source` with the parts of `from` that a copy carries: 'tone', 'geometry' and/or 'filter'. */
+/** `source` with the parts of `from` that a copy carries: 'tone', 'geometry', 'filter', 'masks' and/or 'retouch'. */
 export function mergeParts(source: EditParams | null, from: EditParams, parts: EditPart[]): EditParams {
   const out: EditParams = { ...DEFAULT_PARAMS, ...(source || {}) };
   const target = out as unknown as Record<string, unknown>;
@@ -136,6 +152,10 @@ export function mergeParts(source: EditParams | null, from: EditParams, parts: E
   if (parts.includes('tone')) for (const key of TONE_KEYS) target[key] = copy(key);
   if (parts.includes('geometry')) for (const key of GEOMETRY_KEYS) target[key] = copy(key);
   if (parts.includes('filter')) target.filter = copy('filter');
+  // Deep copies: an edit never shares a mask or a spot with another.
+  const copyList = (key: string) => JSON.parse(JSON.stringify(fromAll[key] || []));
+  if (parts.includes('masks')) target.masks = copyList('masks');
+  if (parts.includes('retouch')) { target.spots = copyList('spots'); target.redEye = copyList('redEye'); }
   return out;
 }
 
@@ -399,6 +419,12 @@ export function whiteBalanceMatrix(temperature: number, tint: number): Mat3 {
 }
 
 interface Sigmoid { n: number; phi: number; e: number }
+/** A mask's temperature and tint as gains per channel, in EV at the slider's end: the server's LOCAL_WB. */
+export const LOCAL_WB = Object.freeze(Object.fromEntries((
+  [['temperature', [100, 0]], ['tint', [0, 100]]] as Array<[string, [number, number]]>
+).map(([key, [t, n]]) => [key, apply3(whiteBalanceMatrix(t, n), [1, 1, 1]).map((v) => Math.log2(v))]))) as Readonly<Record<'temperature' | 'tint', number[]>>;
+const clampUnit = (v: number) => (v < -1 ? -1 : v > 1 ? 1 : v);
+
 export function fitSigmoid(contrast = 1.5, black = 0.000152): Sigmoid {
   const ratio = (G0 * (1 - black)) / (black * (1 - G0));
   const fit = (n: number) => {
@@ -429,6 +455,8 @@ export interface Prepared {
   sharpen: number;
   shadows: number;
   highlights: number;
+  /** Contrast slider / 100: a mask's contrast is added to it. */
+  contrast: number;
   gamma: number;
   whites: number;
   blacks: number;
@@ -445,6 +473,8 @@ export interface Prepared {
   /** Where the shoulder ends: for neutrals, and for the strongest colour. */
   shoulder: number;
   shoulderColour: number;
+  /** The masks need the detail planes. */
+  localDetail: boolean;
 }
 
 const contrastLuminance = (prep: Prepared, y: number) => (prep.gamma === 1 || y <= 0 ? y : G0 * (y / G0) ** prep.gamma);
@@ -460,6 +490,7 @@ export function prepare(params: EditParams, { linear = false, exposureBias = 0 }
     sharpen: params.sharpen / 100,
     shadows: params.shadows / 100,
     highlights: params.highlights / 100,
+    contrast: params.contrast / 100,
     gamma: 2 ** (T.contrastGain * params.contrast / 100),
     whites: params.whites / 100,
     blacks: params.blacks / 100,
@@ -473,6 +504,7 @@ export function prepare(params: EditParams, { linear = false, exposureBias = 0 }
     lift: 0,
     shoulder: 1,
     shoulderColour: 1,
+    localDetail: masksUseDetail(params.masks),
   };
   const white = apply3(matrix, [prep.baseline, prep.baseline, prep.baseline]);
   const whiteLuminance = luminance(white[0], white[1], white[2]);
@@ -501,65 +533,87 @@ function skinWeight(r: number, g: number, b: number) {
   return Math.exp(-(away / T.skinWidth) * (away / T.skinWidth));
 }
 
-export function scenePixel(prep: Prepared, r0: number, g0: number, b0: number, dc: number, ds: number, result: number[] = [0, 0, 0]) {
+/** The server's scenePixel; `loc` the masks' local sliders at the pixel (editLocal LOCAL_KEYS order) or null. */
+export function scenePixel(
+  prep: Prepared, r0: number, g0: number, b0: number, dc: number, ds: number, result: number[] = [0, 0, 0], loc: ArrayLike<number> | null = null,
+) {
   const m = prep.matrix;
   let r = m[0] * r0 + m[1] * g0 + m[2] * b0;
   let g = m[3] * r0 + m[4] * g0 + m[5] * b0;
   let b = m[6] * r0 + m[7] * g0 + m[8] * b0;
+  let { clarity, highlights, shadows, gamma, whites, blacks, saturation, lift } = prep;
+  if (loc) {
+    const t = loc[6] / 100;
+    const n = loc[7] / 100;
+    const e = loc[0];
+    if (t || n || e) {
+      r *= 2 ** (e + t * LOCAL_WB.temperature[0] + n * LOCAL_WB.tint[0]);
+      g *= 2 ** (e + t * LOCAL_WB.temperature[1] + n * LOCAL_WB.tint[1]);
+      b *= 2 ** (e + t * LOCAL_WB.temperature[2] + n * LOCAL_WB.tint[2]);
+    }
+    if (loc[1]) gamma = 2 ** (T.contrastGain * clampUnit(prep.contrast + loc[1] / 100));
+    highlights = clampUnit(highlights + loc[2] / 100);
+    shadows = clampUnit(shadows + loc[3] / 100);
+    whites = clampUnit(whites + loc[4] / 100);
+    blacks = clampUnit(blacks + loc[5] / 100);
+    saturation = clampUnit(saturation + loc[8] / 100);
+    clarity = clampUnit(clarity + loc[9] / 100);
+    lift = blacks > 0 ? Math.min(T.blacksLift * blacks, 0.5 * prep.whiteLight) : 0;
+  }
   let y = luminance(r, g, b);
   const level = levelOf(y);
   const local = limiter(dc, T.localLimit);
   let detail = 0;
-  if (prep.clarity || prep.sharpen) {
+  if (clarity || prep.sharpen) {
     const gate = smoothstep(T.detailShadowGate[0], T.detailShadowGate[1], level)
       * (prep.linear ? 1 : 1 - smoothstep(T.detailWhiteGate[0], T.detailWhiteGate[1], y));
-    if (prep.clarity > 0) detail += T.clarityGain * prep.clarity * local * coring(dc, T.clarityCore) * gate;
-    else if (prep.clarity < 0) detail += T.claritySoften * prep.clarity * dc;
+    if (clarity > 0) detail += T.clarityGain * clarity * local * coring(dc, T.clarityCore) * gate;
+    else if (clarity < 0) detail += T.claritySoften * clarity * dc;
     if (prep.sharpen) detail += T.sharpenGain * prep.sharpen * limiter(ds, T.sharpenLimit) * coring(ds, T.sharpenCore) * gate;
     detail /= 1 + Math.abs(detail);
   }
   const zone = level - T.zoneLocal * local - LOG_G0;
   let shift = detail;
-  if (prep.highlights) {
+  if (highlights) {
     let weight = smoothstep(T.highlightZone[0], T.highlightZone[1], zone);
     // To the left on a JPEG the pull ends at white: what clipped has no
     // detail to bring back and would only turn grey.
-    if (prep.highlights < 0 && !prep.linear) weight *= 1 - smoothstep(prep.whiteZone - T.highlightTaper, prep.whiteZone, zone);
-    shift += T.zoneGain * prep.highlights * weight;
+    if (highlights < 0 && !prep.linear) weight *= 1 - smoothstep(prep.whiteZone - T.highlightTaper, prep.whiteZone, zone);
+    shift += T.zoneGain * highlights * weight;
   }
-  if (prep.shadows) {
-    shift += T.zoneGain * prep.shadows * (1 - smoothstep(T.shadowZone[0], T.shadowZone[1], zone))
-      * (prep.shadows > 0 ? smoothstep(T.shadowFloor[0], T.shadowFloor[1], zone) : 1);
+  if (shadows) {
+    shift += T.zoneGain * shadows * (1 - smoothstep(T.shadowZone[0], T.shadowZone[1], zone))
+      * (shadows > 0 ? smoothstep(T.shadowFloor[0], T.shadowFloor[1], zone) : 1);
   }
   if (shift) {
     const gain = 2 ** shift;
     r *= gain; g *= gain; b *= gain;
   }
-  if (prep.gamma !== 1) {
+  if (gamma !== 1) {
     y = luminance(r, g, b);
     if (y > 0) {
-      const gain = contrastLuminance(prep, y) / y;
+      const gain = (G0 * (y / G0) ** gamma) / y;
       r *= gain; g *= gain; b *= gain;
     }
   }
-  if (prep.whites || prep.blacks) {
+  if (whites || blacks) {
     const end = levelOf(luminance(r, g, b)) - T.zoneLocal * local;
-    let ends = prep.whites * smoothstep(prep.whiteLevel - T.whitesWindow, prep.whiteLevel, end);
-    if (prep.blacks < 0) ends += T.blacksGain * prep.blacks * (1 - smoothstep(prep.blackLevel, prep.blackLevel + T.blacksWindow, end));
+    let ends = whites * smoothstep(prep.whiteLevel - T.whitesWindow, prep.whiteLevel, end);
+    if (blacks < 0) ends += T.blacksGain * blacks * (1 - smoothstep(prep.blackLevel, prep.blackLevel + T.blacksWindow, end));
     if (ends) {
       const gain = 2 ** ends;
       r *= gain; g *= gain; b *= gain;
     }
-    if (prep.lift) {
+    if (lift) {
       // Blacks to the right: black is lifted, white is not.
-      const lift = prep.lift * Math.max(0, 1 - luminance(r, g, b) / prep.whiteLight);
-      r += lift; g += lift; b += lift;
+      const raise = lift * Math.max(0, 1 - luminance(r, g, b) / prep.whiteLight);
+      r += raise; g += raise; b += raise;
     }
   }
   y = luminance(r, g, b);
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
-  let k = 1 + prep.saturation;
+  let k = 1 + saturation;
   if (prep.vibrance > 0) {
     const chroma = (max - min) / Math.max(max, 1e-6);
     k *= 1 + prep.vibrance * (1 - chroma) * (1 - chroma) * (1 - T.vibranceSkin * skinWeight(r, g, b));
@@ -578,7 +632,8 @@ export function scenePixel(prep: Prepared, r0: number, g0: number, b0: number, d
   return result;
 }
 
-export function outputPixel(prep: Prepared, rgb: number[]) {
+/** The server's outputPixel; `boost` how far a mask's local exposure lifted white (2^EV, 1 without). */
+export function outputPixel(prep: Prepared, rgb: number[], boost = 1) {
   let r = rgb[0];
   let g = rgb[1];
   let b = rgb[2];
@@ -593,13 +648,13 @@ export function outputPixel(prep: Prepared, rgb: number[]) {
     if (spread) rgb[3 - hi - lo] = rgb[lo] + t * (rgb[hi] - rgb[lo]);
     return rgb;
   }
-  if (prep.shoulderColour > 1) {
+  if (prep.shoulderColour * boost > 1) {
     const peak = Math.max(r, g, b);
     const knee = T.shoulderKnee;
     if (peak > knee) {
       // A neutral ends where white went, a colour where the strongest colour went.
       const chroma = Math.min(1, (peak - Math.max(0, Math.min(r, g, b))) / peak);
-      const end = prep.shoulder + (prep.shoulderColour - prep.shoulder) * chroma;
+      const end = (prep.shoulder + (prep.shoulderColour - prep.shoulder) * chroma) * boost;
       if (end > 1) {
         const u = (peak - knee) / (1 - knee);
         const top = (end - knee) / (1 - knee);
@@ -646,14 +701,17 @@ export function applyLut(lut: Lut, amount: number, rgb: number[]): number[] {
   return rgb;
 }
 
+/** The shoulder's boost for a pixel's local sliders (outputPixel). */
+export const localBoost = (loc: ArrayLike<number> | null) => (loc && loc[0] > 0 ? 2 ** loc[0] : 1);
+
 export function referencePixel(
   rgb: number[], params: EditParams,
-  { dc = 0, ds = 0, linear = false, exposureBias = 0, prep, lut }: {
-    dc?: number; ds?: number; linear?: boolean; exposureBias?: number; prep?: Prepared; lut?: Lut | null;
+  { dc = 0, ds = 0, linear = false, exposureBias = 0, prep, lut, loc = null }: {
+    dc?: number; ds?: number; linear?: boolean; exposureBias?: number; prep?: Prepared; lut?: Lut | null; loc?: ArrayLike<number> | null;
   } = {},
 ): [number, number, number] {
   const p = prep || prepare(params, { linear, exposureBias });
-  const out = outputPixel(p, scenePixel(p, decode(p, rgb[0]), decode(p, rgb[1]), decode(p, rgb[2]), dc, ds));
+  const out = outputPixel(p, scenePixel(p, decode(p, rgb[0]), decode(p, rgb[1]), decode(p, rgb[2]), dc, ds, [0, 0, 0], loc), localBoost(loc));
   const encoded: [number, number, number] = [linearToSrgb(clamp01(out[0])), linearToSrgb(clamp01(out[1])), linearToSrgb(clamp01(out[2]))];
   if (params.filter && lut) applyLut(lut, params.filter.amount / 100, encoded);
   return encoded;

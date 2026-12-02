@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const m = require('../../src/utils/photoEditMath');
 const keys = require('../../src/utils/photoEditorKeys');
+const loc = require('../../src/utils/photoEditLocal');
 
 const v = (input) => {
   const r = m.validateEditParams(input);
@@ -121,6 +122,91 @@ const lutCase = (() => {
     })),
   };
 })();
+// Round 5: masks, spots and red eyes (photoEditLocal.js).
+const localCase = (() => {
+  const W = 600;
+  const H = 400;
+  const masks = v({ masks: [
+    { id: 'lin', name: 'Sky', kind: 'linear', linear: { x1: 0.5, y1: 0.05, x2: 0.45, y2: 0.6 }, adjust: { exposure: -1.2, temperature: -30, saturation: 20 }, amount: 80 },
+    { id: 'rad', name: 'Face', kind: 'radial', radial: { cx: 0.4, cy: 0.55, rx: 0.15, ry: 0.08, angle: 25, feather: 60 }, invert: true, adjust: { shadows: 40, clarity: -30, tint: 15 } },
+    { id: 'hard', name: 'Hard', kind: 'radial', radial: { cx: 0.7, cy: 0.3, rx: 0.05, ry: 0.05, angle: 0, feather: 0 }, adjust: { whites: 50, blacks: -40, contrast: 30, highlights: -50 } },
+    { id: 'br', name: 'Brush', kind: 'brush', adjust: { exposure: 0.8 }, strokes: [
+      { radius: 0.04, feather: 50, flow: 80, points: [0.1, 0.1, 0.3, 0.2, 0.35, 0.5] },
+      { radius: 0.02, feather: 0, flow: 100, points: [0.6, 0.8] },
+      { erase: true, radius: 0.03, feather: 30, flow: 60, points: [0.28, 0.18, 0.3, 0.3] },
+    ] },
+  ] }).masks;
+  const probes = [];
+  for (let y = 0.025; y < 1; y += 0.075) for (let x = 0.0125; x < 1; x += 0.0875) probes.push([x * W, y * H]);
+  const compiled = loc.compileMasks(masks, W, H);
+  const locals = [new Float64Array(10), Float64Array.from([1.5, 30, -40, 60, 20, -30, -50, 40, 35, 50]), Float64Array.from([-2, -20, 80, -60, -50, 70, 90, -80, -100, -70])];
+  const params = [sets.identity, sets.tone, sets.mixed];
+  const retouchImage = (bits) => {
+    const w = 48; const h = 32; const max = bits === 16 ? 65535 : 255;
+    const img = (bits === 16 ? Uint16Array : Uint8Array).from({ length: w * h * 3 }, (_, i) => {
+      const p = Math.floor(i / 3); const x = p % w; const y = Math.floor(p / w); const c = i % 3;
+      const base = 0.35 + 0.25 * Math.sin(x / 5 + c) * Math.cos(y / 7) + ((p * 2654435761) % 97) / 970;
+      return Math.round(Math.max(0, Math.min(1, base)) * max);
+    });
+    // A blemish, and a red pupil.
+    for (let y = 10; y < 14; y++) for (let x = 12; x < 16; x++) img[(y * w + x) * 3 + 1] = 0;
+    for (let y = 20; y < 27; y++) for (let x = 30; x < 37; x++) { const s = (y * w + x) * 3; img[s] = Math.round(0.8 * max); img[s + 1] = Math.round(0.15 * max); img[s + 2] = Math.round(0.12 * max); }
+    return { w, h, max, img };
+  };
+  const retouchParams = v({
+    spots: [
+      { kind: 'heal', points: [0.2917, 0.375], radius: 0.06, feather: 40, opacity: 100, dx: 0.25, dy: 0.1 },
+      { kind: 'clone', points: [0.1, 0.8, 0.3, 0.85], radius: 0.03, feather: 20, opacity: 70, dx: 0.0, dy: -0.4 },
+      { kind: 'heal', points: [0.02, 0.05], radius: 0.05, feather: 0, opacity: 90, dx: 0.3, dy: 0.2 },
+    ],
+    redEye: [{ x: 0.6979, y: 0.7344, radius: 0.08, pupil: 80, darken: 60 }],
+  });
+  const retouch = [8, 16].map((bits) => {
+    const { w, h, max, img } = retouchImage(bits);
+    const input = Array.from(img);
+    loc.retouchSource(img, w, h, 3, retouchParams, max);
+    return { bits, width: w, height: h, in: input, out: Array.from(img) };
+  });
+  return {
+    constants: { sliders: loc.LOCAL_SLIDERS, keys: loc.LOCAL_KEYS, caps: loc.CAPS, ranges: loc.RANGES, retouch: loc.RETOUCH, wb: m.LOCAL_WB },
+    size: [W, H],
+    masks,
+    weights: masks.map((mask) => probes.map(([x, y]) => loc.maskWeight(mask, W, H)(x, y))),
+    probes,
+    deltas: probes.map(([x, y]) => { const d = new Float64Array(10); loc.localAt(compiled, x, y, d); return Array.from(d); }),
+    pixels: params.flatMap((p) => locals.map((l) => ({
+      params: p, loc: Array.from(l),
+      out: pixels.map((px) => m.referencePixel(px, p, { loc: l, dc: 0.2, ds: 0.05 })),
+      raw: pixels.map((px) => m.referencePixel(px, p, { loc: l, linear: true, exposureBias: 1 })),
+    }))),
+    retouchParams,
+    retouch,
+    validation: [
+      { masks: [{ id: 'a1', name: '  Left ', kind: 'brush', strokes: [{ radius: 0.123456, feather: 33.3, flow: 66.6, points: [0.111111, 0.2, 0.5, 0.55555] }] }],
+        spots: [{ kind: 'clone', points: [0.5, 0.5], radius: 0.01, feather: 10, opacity: 50, dx: 0.123456, dy: 0 }],
+        redEye: [{ x: 0.3, y: 0.3, radius: 0.02, pupil: 50.4, darken: 99.6 }] },
+      { masks: [{ id: 'b', name: 'R', kind: 'radial', radial: { cx: 0.5, cy: 0.5, rx: 0.3, ry: 0.2, angle: -12.345, feather: 50 }, amount: 40.4, adjust: { exposure: 1.234, clarity: 12.6 } }] },
+    ].map((input) => ({ in: input, out: v(input) })),
+    refused: [
+      { masks: [{ id: 'x', name: 'x', kind: 'linear', linear: { x1: 0, y1: 0, x2: 0, y2: 0 } }] },
+      { masks: [{ id: 'X', name: 'x', kind: 'radial', radial: { cx: 0, cy: 0, rx: 0.1, ry: 0.1, angle: 0, feather: 0 } }] },
+      { masks: [{ id: 'x', name: 'x', kind: 'brush', strokes: [], radial: {} }] },
+      { masks: [{ id: 'x', name: 'x', kind: 'brush', strokes: [{ radius: 0.1, feather: 0, flow: 0, points: [0, 0] }] }] },
+      { masks: [{ id: 'x', name: 'x', kind: 'brush', adjust: { vibrance: 10 }, strokes: [] }] },
+      { masks: Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, name: 'm', kind: 'brush', strokes: [] })) },
+      { masks: [{ id: 'a', name: 'a', kind: 'brush', strokes: [] }, { id: 'a', name: 'b', kind: 'brush', strokes: [] }] },
+      { spots: [{ kind: 'heal', points: [0.5, 0.5], radius: 0.01, feather: 0, opacity: 100, dx: 0, dy: 0 }] },
+      { spots: [{ kind: 'heal', points: [0.5, 0.5], radius: 0.2, feather: 0, opacity: 100, dx: 0.1, dy: 0 }] },
+      { spots: [{ kind: 'blur', points: [0.5, 0.5], radius: 0.01, feather: 0, opacity: 100, dx: 0.1, dy: 0 }] },
+      { redEye: [{ x: 0.5, y: 0.5, radius: 0.01, pupil: 5, darken: 50 }] },
+      { masks: [{ id: 'x', name: 'x', kind: 'brush', strokes: Array.from({ length: 9 }, () => ({ radius: 0.01, feather: 0, flow: 50, points: Array.from({ length: 1000 }, () => 0.5) })) }] },
+    ],
+    mergeParts: [['masks'], ['retouch'], ['tone']].map((parts) => ({
+      source: sets.geometry, from: { ...sets.tone, masks, spots: retouchParams.spots, redEye: retouchParams.redEye }, parts,
+      out: m.mergeParts(sets.geometry, { ...sets.tone, masks, spots: retouchParams.spots, redEye: retouchParams.redEye }, parts),
+    })),
+  };
+})();
 const out = {
   note: 'Generated by makePhotoEditMathFixtures.js from backend/src/utils/photoEditMath.js (issue 2619).',
   // The parameter schema, which the browser's defaults and sliders must match key for key.
@@ -167,5 +253,6 @@ const out = {
     return { width, height, sigma: 2.5, in: values, out: Array.from(plane) };
   })(),
   sigmas: { in: [1365, 0.5], out: m.detailSigmas(1365, 0.5) },
+  local: localCase,
 };
 fs.writeFileSync(path.join(__dirname, 'photoEditMath.fixtures.json'), `${JSON.stringify(out, null, 1)}\n`);

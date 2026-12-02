@@ -382,6 +382,59 @@ describe('batch copy and presets', () => {
   });
 });
 
+describe('presets, batch copy and local work (round 5)', () => {
+  const local = {
+    masks: [
+      { id: 'sky', name: 'Sky', kind: 'linear', linear: { x1: 0.5, y1: 0, x2: 0.5, y2: 0.5 }, adjust: { exposure: -1 } },
+      { id: 'face', name: 'Face', kind: 'brush', adjust: { shadows: 30 }, strokes: [{ radius: 0.05, feather: 50, flow: 80, points: [0.4, 0.4, 0.5, 0.5] }] },
+    ],
+    spots: [{ kind: 'heal', points: [0.3, 0.3], radius: 0.02, feather: 30, opacity: 100, dx: 0.1, dy: 0 }],
+    redEye: [{ x: 0.6, y: 0.4, radius: 0.02, pupil: 70, darken: 50 }],
+  };
+
+  it('keeps gradients in a preset, never brush strokes, spots or red eyes (they belong to one photo)', async () => {
+    await setFlag(true);
+    const base = '/api/admin/photo-edit-presets';
+    const created = await auth(request(presetApp).post(base).send({ name: 'Sky down', params: { contrast: 10, ...local } })).expect(201);
+    expect(created.body.params.masks.map((m) => m.id)).toEqual(['sky']);
+    expect(created.body.params.spots).toEqual([]);
+    expect(created.body.params.redEye).toEqual([]);
+    const updated = await auth(request(presetApp).put(`${base}/${created.body.id}`).send({ params: { ...local } })).expect(200);
+    expect(updated.body.params.masks.map((m) => m.id)).toEqual(['sky']);
+    expect(updated.body.params.spots).toEqual([]);
+    await auth(request(presetApp).delete(`${base}/${created.body.id}`)).expect(204);
+  });
+
+  it('copies masks and the retouch only when asked for, as parts of their own', async () => {
+    const batch = (parts) => auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)
+      .send({ photo_ids: [secondId], params: { exposure: 0.3, ...local }, parts })).expect(200);
+    await batch(['tone']);
+    expect(JSON.parse((await row(secondId)).edit_params)).not.toHaveProperty('masks');
+    await batch(['masks']);
+    let stored = JSON.parse((await row(secondId)).edit_params);
+    expect(stored.masks.map((m) => m.id)).toEqual(['sky', 'face']);
+    expect(stored).not.toHaveProperty('spots');
+    await batch(['retouch']);
+    stored = JSON.parse((await row(secondId)).edit_params);
+    expect(stored.spots).toHaveLength(1);
+    expect(stored.redEye).toHaveLength(1);
+    await auth(request(adminApp).put(editUrl(secondId)).send({ params: null })).expect(200);
+    await applyEdits();
+  });
+
+  it('renders a saved mask, spot and red eye, and refuses an edit past the caps', async () => {
+    await auth(request(adminApp).put(editUrl(secondId)).send({ params: { ...local } })).expect(200);
+    await applyEdits();
+    expect((await row(secondId)).edit_applied_rev).toBe((await row(secondId)).edit_rev);
+    const tooMany = { masks: Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, name: 'm', kind: 'brush', strokes: [] })) };
+    const res = await auth(request(adminApp).put(editUrl(secondId)).send({ params: tooMany }));
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/at most 8/);
+    await auth(request(adminApp).put(editUrl(secondId)).send({ params: null })).expect(200);
+    await applyEdits();
+  });
+});
+
 describe('an edited photo whose render fails', () => {
   it('is left out of the archives, which still go out; never its unedited original', async () => {
     const dir = path.join(process.env.STORAGE_PATH, 'events/active/edit-route');

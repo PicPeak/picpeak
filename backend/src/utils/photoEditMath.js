@@ -10,14 +10,18 @@
  * fixtures in __tests__/fixtures/photoEditMath.fixtures.json pin this module
  * and the TypeScript copy to the same numbers; change the math in both.
  *
- * Order, for every output pixel:
+ * Order:
+ *   0. retouch, once on the whole source (photoEditLocal.js): healed and
+ *      cloned spots, then red eyes, on the pixels as decoded.
+ * Then for every output pixel:
  *   1. geometry: EXIF-upright source -> rotate in 90 degree steps (clockwise)
  *      -> flip -> straighten (a small rotation about the centre) -> crop.
  *      Applied as an inverse map with bilinear sampling.
  *   2. light and colour, in linear light (see the section below): decode,
  *      white balance and exposure as one matrix, detail, shadows and
  *      highlights, contrast, whites and blacks, vibrance and saturation,
- *      black & white, then the output transform (a highlight shoulder for a
+ *      black & white, each with the masks' local sliders at that pixel added
+ *      to its global one (photoEditLocal.js), then the output transform (a highlight shoulder for a
  *      JPEG, a sigmoid tone curve for a camera RAW) and the sRGB encoding.
  *   3. the filter, a 3D LUT on the display-referred, sRGB-encoded result
  *      (see applyLut), mixed in by its strength.
@@ -27,6 +31,7 @@
  */
 
 const EDIT_VERSION = 1;
+const localWork = require('./photoEditLocal');
 
 // The sliders: [min, max, decimals]. Everything else in the JSON is geometry
 // or a switch.
@@ -54,7 +59,10 @@ const MIN_CROP = 0.02;
 // goes with light and colour, and on its own as the part 'filter'.
 const TONE_KEYS = Object.keys(SLIDERS).concat(['bw', 'develop', 'filter']);
 const GEOMETRY_KEYS = ['rotate', 'flipH', 'flipV', 'straighten', 'crop'];
-const PARTS = ['tone', 'geometry', 'filter'];
+// Masks travel as a part of their own, and the retouch (spots and red eyes,
+// which belong to one photo) as another; both are off unless asked for.
+const PARTS = ['tone', 'geometry', 'filter', 'masks', 'retouch'];
+const LOCAL_LISTS = ['masks', 'spots', 'redEye'];
 // A filter in an edit: which one (its id, for the editor) and its LUT's
 // content hash, which names the data the photo is rendered with whatever
 // happens to the filter later (photoEditFilters.js).
@@ -75,6 +83,11 @@ const DEFAULT_PARAMS = Object.freeze({
   develop: false,
   // A film look: { id, lut, amount } (amount 1..100 %), or none.
   filter: null,
+  // Local work (photoEditLocal.js): masks with their own sliders, healed or
+  // cloned spots, red eyes. Empty lists are left out of the stored JSON.
+  masks: Object.freeze([]),
+  spots: Object.freeze([]),
+  redEye: Object.freeze([]),
 });
 
 const KNOWN_KEYS = new Set(Object.keys(DEFAULT_PARAMS));
@@ -164,6 +177,11 @@ function validateEditParams(input) {
     // At 0 % a filter changes nothing: no filter.
     params.filter = amount ? { id: filter.id, lut: filter.lut, amount } : null;
   }
+  const lists = localWork.validateLocal({ masks: input.masks, spots: input.spots, redEye: input.redEye });
+  if (lists.error) return { error: lists.error };
+  params.masks = lists.masks;
+  params.spots = lists.spots;
+  params.redEye = lists.redEye;
   return { params };
 }
 
@@ -172,6 +190,7 @@ function isIdentity(params) {
   if (!params) return true;
   return Object.keys(DEFAULT_PARAMS).every((key) => {
     if (key === 'crop' || key === 'filter') return !params[key];
+    if (LOCAL_LISTS.includes(key)) return !params[key] || params[key].length === 0;
     return params[key] === DEFAULT_PARAMS[key];
   });
 }
@@ -181,11 +200,18 @@ function hasGeometry(params) {
   return Boolean(params && (params.rotate || params.flipH || params.flipV || params.straighten || params.crop));
 }
 
-/** The params as stored: keys in one order, so equal edits are equal strings. */
+/**
+ * The params as stored: keys in one order, so equal edits are equal strings.
+ * Empty local lists are left out, so an edit stored before they existed
+ * reads back as the same string.
+ */
 function canonicalJson(params) {
   const ordered = {};
+  const lists = localWork.canonicalLocal({ masks: params.masks || [], spots: params.spots || [], redEye: params.redEye || [] });
   for (const key of Object.keys(DEFAULT_PARAMS)) {
-    if (key === 'crop' && params.crop) ordered[key] = { x: params.crop.x, y: params.crop.y, w: params.crop.w, h: params.crop.h };
+    if (LOCAL_LISTS.includes(key)) {
+      if (lists[key].length) ordered[key] = lists[key];
+    } else if (key === 'crop' && params.crop) ordered[key] = { x: params.crop.x, y: params.crop.y, w: params.crop.w, h: params.crop.h };
     else if (key === 'filter' && params.filter) ordered[key] = { id: params.filter.id, lut: params.filter.lut, amount: params.filter.amount };
     else ordered[key] = params[key] ?? DEFAULT_PARAMS[key];
   }
@@ -206,15 +232,28 @@ function parseStoredParams(raw) {
 /**
  * `source` merged with the parts of `from` that batch copy carries:
  * 'tone' (light, colour, detail, black & white, the filter), 'geometry',
- * and 'filter' alone.
+ * 'filter' alone, 'masks' and 'retouch' (spots and red eyes).
  */
 function mergeParts(source, from, parts) {
   const out = { ...DEFAULT_PARAMS, ...(source || {}) };
   const copy = (key) => ((key === 'crop' || key === 'filter') && from[key] ? { ...from[key] } : from[key] ?? DEFAULT_PARAMS[key]);
+  // Deep copies: an edit never shares a mask or a spot with another.
+  const copyList = (key) => JSON.parse(JSON.stringify(from[key] || []));
   if (parts.includes('tone')) for (const key of TONE_KEYS) out[key] = copy(key);
   if (parts.includes('geometry')) for (const key of GEOMETRY_KEYS) out[key] = copy(key);
   if (parts.includes('filter')) out.filter = copy('filter');
+  if (parts.includes('masks')) out.masks = copyList('masks');
+  if (parts.includes('retouch')) { out.spots = copyList('spots'); out.redEye = copyList('redEye'); }
   return out;
+}
+
+/**
+ * What a preset keeps of an edit: everything but what belongs to one photo,
+ * its brush strokes, healed spots and red eyes. Gradients stay (a darkened
+ * sky is a look); a brush mask follows one photo's subject.
+ */
+function presetParams(params) {
+  return { ...params, masks: (params.masks || []).filter((mask) => mask.kind !== 'brush'), spots: [], redEye: [] };
 }
 
 // ---------------------------------------------------------------- geometry
@@ -526,6 +565,17 @@ function whiteBalanceMatrix(temperature, tint) {
   return m.map((v) => v / norm);
 }
 
+/**
+ * A mask's temperature and tint (photoEditLocal.js) as gains per channel:
+ * what the global white balance does to white at the slider's end, in EV,
+ * scaled by the local slider. Worked out once.
+ */
+const LOCAL_WB = Object.freeze(Object.fromEntries([['temperature', [100, 0]], ['tint', [0, 100]]].map(([key, [t, n]]) => {
+  const white = apply3(whiteBalanceMatrix(t, n), [1, 1, 1]);
+  return [key, Object.freeze(white.map((v) => Math.log2(v)))];
+})));
+const clampUnit = (v) => (v < -1 ? -1 : v > 1 ? 1 : v);
+
 // ---- the sigmoid of the RAW look
 
 /**
@@ -573,6 +623,7 @@ function prepare(params, { linear = false, exposureBias = 0 } = {}) {
     sharpen: params.sharpen / 100,
     shadows: params.shadows / 100,
     highlights: params.highlights / 100,
+    contrast: params.contrast / 100,
     gamma: 2 ** (T.contrastGain * params.contrast / 100),
     whites: params.whites / 100,
     blacks: params.blacks / 100,
@@ -586,6 +637,8 @@ function prepare(params, { linear = false, exposureBias = 0 } = {}) {
     lift: 0,
     shoulder: 1,
     shoulderColour: 1,
+    // The masks need the detail planes (their clarity, or a slider that reads the local level).
+    localDetail: localWork.masksUseDetail(params.masks),
   };
   // The white end: where the brightest input (diffuse white, or the sensor's
   // clipping point times the baseline) lands after exposure and contrast.
@@ -631,40 +684,61 @@ function skinWeight(r, g, b) {
 /**
  * One pixel from linear input to linear scene output, before the output
  * transform. `dc`, `ds`: the pixel's log luminance minus its clarity and
- * sharpening blur (0 without detail).
+ * sharpening blur (0 without detail). `loc`: the masks' local sliders at
+ * the pixel (photoEditLocal.LOCAL_KEYS order) or null; each is added to its
+ * global slider, exposure and white balance as gains after the global matrix.
  */
-function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0]) {
+function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0], loc = null) {
   const m = prep.matrix;
   let r = m[0] * r0 + m[1] * g0 + m[2] * b0;
   let g = m[3] * r0 + m[4] * g0 + m[5] * b0;
   let b = m[6] * r0 + m[7] * g0 + m[8] * b0;
+  let { clarity, highlights, shadows, gamma, whites, blacks, saturation, lift } = prep;
+  if (loc) {
+    const t = loc[6] / 100;
+    const n = loc[7] / 100;
+    const e = loc[0];
+    if (t || n || e) {
+      r *= 2 ** (e + t * LOCAL_WB.temperature[0] + n * LOCAL_WB.tint[0]);
+      g *= 2 ** (e + t * LOCAL_WB.temperature[1] + n * LOCAL_WB.tint[1]);
+      b *= 2 ** (e + t * LOCAL_WB.temperature[2] + n * LOCAL_WB.tint[2]);
+    }
+    if (loc[1]) gamma = 2 ** (T.contrastGain * clampUnit(prep.contrast + loc[1] / 100));
+    highlights = clampUnit(highlights + loc[2] / 100);
+    shadows = clampUnit(shadows + loc[3] / 100);
+    whites = clampUnit(whites + loc[4] / 100);
+    blacks = clampUnit(blacks + loc[5] / 100);
+    saturation = clampUnit(saturation + loc[8] / 100);
+    clarity = clampUnit(clarity + loc[9] / 100);
+    lift = blacks > 0 ? Math.min(T.blacksLift * blacks, 0.5 * prep.whiteLight) : 0;
+  }
   let y = luminance(r, g, b);
   const level = levelOf(y);
   const local = limiter(dc, T.localLimit);
 
   // Detail and tonal zones, one gain.
   let detail = 0;
-  if (prep.clarity || prep.sharpen) {
+  if (clarity || prep.sharpen) {
     const gate = smoothstep(T.detailShadowGate[0], T.detailShadowGate[1], level)
       * (prep.linear ? 1 : 1 - smoothstep(T.detailWhiteGate[0], T.detailWhiteGate[1], y));
-    if (prep.clarity > 0) detail += T.clarityGain * prep.clarity * local * coring(dc, T.clarityCore) * gate;
-    else if (prep.clarity < 0) detail += T.claritySoften * prep.clarity * dc;
+    if (clarity > 0) detail += T.clarityGain * clarity * local * coring(dc, T.clarityCore) * gate;
+    else if (clarity < 0) detail += T.claritySoften * clarity * dc;
     if (prep.sharpen) detail += T.sharpenGain * prep.sharpen * limiter(ds, T.sharpenLimit) * coring(ds, T.sharpenCore) * gate;
     detail /= 1 + Math.abs(detail);
   }
   const zone = level - T.zoneLocal * local - LOG_G0;
   let shift = detail;
   // Left darkens the bright zones (recovery), right brightens them.
-  if (prep.highlights) {
+  if (highlights) {
     let weight = smoothstep(T.highlightZone[0], T.highlightZone[1], zone);
     // To the left on a JPEG the pull ends at white: what clipped has no
     // detail to bring back and would only turn grey.
-    if (prep.highlights < 0 && !prep.linear) weight *= 1 - smoothstep(prep.whiteZone - T.highlightTaper, prep.whiteZone, zone);
-    shift += T.zoneGain * prep.highlights * weight;
+    if (highlights < 0 && !prep.linear) weight *= 1 - smoothstep(prep.whiteZone - T.highlightTaper, prep.whiteZone, zone);
+    shift += T.zoneGain * highlights * weight;
   }
-  if (prep.shadows) {
-    shift += T.zoneGain * prep.shadows * (1 - smoothstep(T.shadowZone[0], T.shadowZone[1], zone))
-      * (prep.shadows > 0 ? smoothstep(T.shadowFloor[0], T.shadowFloor[1], zone) : 1);
+  if (shadows) {
+    shift += T.zoneGain * shadows * (1 - smoothstep(T.shadowZone[0], T.shadowZone[1], zone))
+      * (shadows > 0 ? smoothstep(T.shadowFloor[0], T.shadowFloor[1], zone) : 1);
   }
   if (shift) {
     const gain = 2 ** shift;
@@ -672,27 +746,27 @@ function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0]) {
   }
 
   // Contrast around middle grey.
-  if (prep.gamma !== 1) {
+  if (gamma !== 1) {
     y = luminance(r, g, b);
     if (y > 0) {
-      const gain = contrastLuminance(prep, y) / y;
+      const gain = (G0 * (y / G0) ** gamma) / y;
       r *= gain; g *= gain; b *= gain;
     }
   }
 
   // Whites and blacks.
-  if (prep.whites || prep.blacks) {
+  if (whites || blacks) {
     const end = levelOf(luminance(r, g, b)) - T.zoneLocal * local;
-    let ends = prep.whites * smoothstep(prep.whiteLevel - T.whitesWindow, prep.whiteLevel, end);
-    if (prep.blacks < 0) ends += T.blacksGain * prep.blacks * (1 - smoothstep(prep.blackLevel, prep.blackLevel + T.blacksWindow, end));
+    let ends = whites * smoothstep(prep.whiteLevel - T.whitesWindow, prep.whiteLevel, end);
+    if (blacks < 0) ends += T.blacksGain * blacks * (1 - smoothstep(prep.blackLevel, prep.blackLevel + T.blacksWindow, end));
     if (ends) {
       const gain = 2 ** ends;
       r *= gain; g *= gain; b *= gain;
     }
-    if (prep.lift) {
+    if (lift) {
       // Blacks to the right: black is lifted, white is not.
-      const lift = prep.lift * Math.max(0, 1 - luminance(r, g, b) / prep.whiteLight);
-      r += lift; g += lift; b += lift;
+      const raise = lift * Math.max(0, 1 - luminance(r, g, b) / prep.whiteLight);
+      r += raise; g += raise; b += raise;
     }
   }
 
@@ -700,7 +774,7 @@ function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0]) {
   y = luminance(r, g, b);
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
-  let k = 1 + prep.saturation;
+  let k = 1 + saturation;
   if (prep.vibrance > 0) {
     const chroma = (max - min) / Math.max(max, 1e-6);
     k *= 1 + prep.vibrance * (1 - chroma) * (1 - chroma) * (1 - T.vibranceSkin * skinWeight(r, g, b));
@@ -719,8 +793,13 @@ function scenePixel(prep, r0, g0, b0, dc, ds, result = [0, 0, 0]) {
   return result;
 }
 
-/** Scene to display, still linear: the RAW sigmoid or the JPEG shoulder. In place. */
-function outputPixel(prep, rgb) {
+/**
+ * Scene to display, still linear: the RAW sigmoid or the JPEG shoulder. In
+ * place. `boost`: how far a mask's local exposure lifted white at this pixel
+ * (2^EV, 1 without), so the shoulder of a JPEG rolls it off instead of
+ * clipping it.
+ */
+function outputPixel(prep, rgb, boost = 1) {
   let r = rgb[0];
   let g = rgb[1];
   let b = rgb[2];
@@ -736,13 +815,13 @@ function outputPixel(prep, rgb) {
     if (spread) rgb[3 - hi - lo] = rgb[lo] + t * (rgb[hi] - rgb[lo]);
     return rgb;
   }
-  if (prep.shoulderColour > 1) {
+  if (prep.shoulderColour * boost > 1) {
     const peak = Math.max(r, g, b);
     const knee = T.shoulderKnee;
     if (peak > knee) {
       // A neutral ends where white went, a colour where the strongest colour went.
       const chroma = Math.min(1, (peak - Math.max(0, Math.min(r, g, b))) / peak);
-      const end = prep.shoulder + (prep.shoulderColour - prep.shoulder) * chroma;
+      const end = (prep.shoulder + (prep.shoulderColour - prep.shoulder) * chroma) * boost;
       if (end > 1) {
         const u = (peak - knee) / (1 - knee);
         const top = (end - knee) / (1 - knee);
@@ -810,21 +889,24 @@ function filterStep(params, lut) {
   return (rgb) => applyLut(lut, amount, rgb);
 }
 
+/** The shoulder's boost for a pixel's local sliders (outputPixel). */
+const localBoost = (loc) => (loc && loc[0] > 0 ? 2 ** loc[0] : 1);
+
 /**
  * One pixel by the formulas (the CPU reference): `rgb` as stored (0..1),
- * `dc` / `ds` the detail differences, `lut` the filter's. Returns display
- * sRGB in [0, 1].
+ * `dc` / `ds` the detail differences, `lut` the filter's, `loc` the masks'
+ * local sliders there (photoEditLocal.localAt). Returns display sRGB in [0, 1].
  */
-function referencePixel(rgb, params, { dc = 0, ds = 0, linear = false, exposureBias = 0, prep, lut } = {}) {
+function referencePixel(rgb, params, { dc = 0, ds = 0, linear = false, exposureBias = 0, prep, lut, loc = null } = {}) {
   const p = prep || prepare(params, { linear, exposureBias });
-  const out = outputPixel(p, scenePixel(p, decode(p, rgb[0]), decode(p, rgb[1]), decode(p, rgb[2]), dc, ds));
+  const out = outputPixel(p, scenePixel(p, decode(p, rgb[0]), decode(p, rgb[1]), decode(p, rgb[2]), dc, ds, [0, 0, 0], loc), localBoost(loc));
   const encoded = [linearToSrgb(clamp01(out[0])), linearToSrgb(clamp01(out[1])), linearToSrgb(clamp01(out[2]))];
   const filter = filterStep(params, lut);
   return filter ? filter(encoded) : encoded;
 }
 
 /** Whether the edit needs the detail planes (the log luminance and its blurs). */
-const usesDetail = (prep) => Boolean(prep.clarity || prep.sharpen || prep.shadows || prep.highlights || prep.whites || prep.blacks);
+const usesDetail = (prep) => Boolean(prep.clarity || prep.sharpen || prep.shadows || prep.highlights || prep.whites || prep.blacks || prep.localDetail);
 
 // ------------------------------------------------------------- blur, detail
 
@@ -935,6 +1017,13 @@ function encoder() {
  */
 function renderEdit(src, width, height, channels, params, { maxPixels = Infinity, linear = false, exposureBias = 0, lut = null } = {}) {
   const filter = filterStep(params, lut);
+  // The retouch first, on the source itself (handed to this render, not shared).
+  if (localWork.hasRetouch(params)) localWork.retouchSource(src, width, height, channels, params, linear ? 65535 : 255);
+  // The masks, evaluated at each output pixel's source point.
+  const masks = localWork.compileMasks(params.masks, width, height);
+  const loc = masks ? new Float64Array(localWork.LOCAL_KEYS.length) : null;
+  let atX = 0;
+  let atY = 0;
   const out = outputSize(params, width, height, { maxPixels });
   const map = inverseMapper(params, width, height, out);
   const prep = prepare(params, { linear, exposureBias });
@@ -946,6 +1035,8 @@ function renderEdit(src, width, height, channels, params, { maxPixels = Infinity
   const table = linear ? null : Float64Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 255));
   const sample = (x, y) => {
     if (plain) {
+      atX = x + 0.5;
+      atY = y + 0.5;
       const s = (y * width + x) * channels;
       if (table) {
         px[0] = table[src[s]]; px[1] = table[src[s + 1]]; px[2] = table[src[s + 2]];
@@ -954,6 +1045,8 @@ function renderEdit(src, width, height, channels, params, { maxPixels = Infinity
       px[0] = src[s]; px[1] = src[s + 1]; px[2] = src[s + 2];
     } else {
       const p = map(x + 0.5, y + 0.5);
+      atX = p.x;
+      atY = p.y;
       sampleBilinear(src, width, height, channels, p.x, p.y, px);
     }
     px[0] = decode(prep, px[0] / scale); px[1] = decode(prep, px[1] / scale); px[2] = decode(prep, px[2] / scale);
@@ -988,7 +1081,8 @@ function renderEdit(src, width, height, channels, params, { maxPixels = Infinity
       sample(x, y);
       const dc = level ? (level[i] - clarityBlur[i]) / LEVEL_SCALE : 0;
       const ds = sharpenBlur ? (level[i] - sharpenBlur[i]) / LEVEL_SCALE : 0;
-      outputPixel(prep, scenePixel(prep, px[0], px[1], px[2], dc, ds, rgb));
+      const here = masks && localWork.localAt(masks, atX, atY, loc) ? loc : null;
+      outputPixel(prep, scenePixel(prep, px[0], px[1], px[2], dc, ds, rgb, here), localBoost(here));
       const o = i * 3;
       if (filter) {
         rgb[0] = encode.unrounded(rgb[0]); rgb[1] = encode.unrounded(rgb[1]); rgb[2] = encode.unrounded(rgb[2]);
@@ -1094,6 +1188,7 @@ function autoTone(stats, { linear = false } = {}) {
 module.exports = {
   LIMITS,
   TUNING,
+  LOCAL_WB,
   AUTO,
   LUMA,
   MIN_LEVEL,
@@ -1113,6 +1208,7 @@ module.exports = {
   canonicalJson,
   parseStoredParams,
   mergeParts,
+  presetParams,
   effectiveCrop,
   outputSize,
   inverseMapper,
