@@ -60,4 +60,30 @@ describe('PhotoGridWithLayouts bilingual welcome', () => {
     expect(empty.container.querySelector('[data-gallery-text="secondary"]')).toBeNull();
     expect(empty.container.querySelector('.whitespace-pre-line')).toBeNull();
   });
+
+  // Issue 2701: the welcome message's Markdown subset, in both languages.
+  it('renders the Markdown of both languages: a list, bold and a link', () => {
+    const { container } = renderGrid('Rules:\n- **private** use\n- see [us](https://example.com)', '- one\n- two');
+    const box = container.querySelector('[data-welcome-message]') as HTMLElement;
+    expect(box).not.toBeNull();
+    const lists = box.querySelectorAll('ul');
+    expect(lists).toHaveLength(2);
+    expect(lists[0].querySelectorAll('li')).toHaveLength(2);
+    expect(box.querySelector('strong')?.textContent).toBe('private');
+    const link = box.querySelector('a') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('https://example.com');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer nofollow');
+    expect(box.querySelector('[data-gallery-text="secondary"] ul li')?.textContent).toBe('one');
+    expect(box.textContent).not.toContain('**');
+  });
+
+  it('shows a plain message as before: centred, line breaks kept, raw HTML as text', () => {
+    const { container } = renderGrid('Welcome!\nEnjoy <b>the</b> photos', null);
+    const box = container.querySelector('[data-welcome-message]') as HTMLElement;
+    expect(box.closest('.text-center')).not.toBeNull();
+    const paragraph = box.querySelector('p') as HTMLElement;
+    expect(paragraph.innerHTML).toBe('Welcome!<br>Enjoy &lt;b&gt;the&lt;/b&gt; photos');
+    expect(box.querySelector('b')).toBeNull();
+  });
 });
