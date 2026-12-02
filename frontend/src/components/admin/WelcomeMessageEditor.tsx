@@ -1,7 +1,7 @@
 import React from 'react';
 import { HelpCircle } from 'lucide-react';
-import DOMPurify from 'dompurify';
 import { useTranslation } from 'react-i18next';
+import { WelcomeMessageContent } from '../common/WelcomeMessageContent';
 
 interface WelcomeMessageEditorProps {
   value: string;
@@ -21,22 +21,6 @@ export const WelcomeMessageEditor: React.FC<WelcomeMessageEditorProps> = ({
     onChange(e.target.value);
   };
 
-  // Convert newlines to <br> tags for preview with XSS sanitization
-  const getPreviewHtml = () => {
-    // First sanitize the input to remove any malicious content
-    const sanitized = DOMPurify.sanitize(value, {
-      ALLOWED_TAGS: [], // Strip all HTML tags, only allow text
-      ALLOWED_ATTR: [],
-      KEEP_CONTENT: true
-    });
-    // Then convert newlines to <br> tags
-    return sanitized
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line.length > 0)
-      .join('<br />');
-  };
-
   return (
     <div className="space-y-2">
       <div className="relative">
@@ -53,17 +37,15 @@ export const WelcomeMessageEditor: React.FC<WelcomeMessageEditorProps> = ({
       </div>
       
       <div className="text-xs text-muted">
-        {t('events.welcomeEditor.tip', 'Tip: Press Enter to create a new line. Each line will appear as a separate paragraph in emails.')}
+        {t('events.welcomeEditor.markdownHint', 'Formatting: **bold**, *italic*, [link text](https://…). Lines starting with “- ” or “1. ” become a list; a blank line starts a new paragraph.')}
       </div>
 
       {value && (
         <div className="mt-4">
           <p className="text-sm font-medium text-body mb-2">{t('events.welcomeEditor.preview', 'Preview:')}</p>
-          <div className="p-4 bg-subtle rounded-lg border border-line">
-            <div
-              className="text-sm text-body whitespace-pre-wrap"
-              dangerouslySetInnerHTML={{ __html: getPreviewHtml() }}
-            />
+          {/* Rendered as the gallery renders it (issue 2701): centred, lists aligned. */}
+          <div className="p-4 bg-subtle rounded-lg border border-line text-center">
+            <WelcomeMessageContent source={value} className="text-sm text-body" data-testid="welcome-preview" />
           </div>
         </div>
       )}

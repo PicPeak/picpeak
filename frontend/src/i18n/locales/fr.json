@@ -1336,7 +1336,6 @@
     "walkthroughEnabledHelp": "Clients et invités voient lors de leur première visite une courte présentation de ce que propose cette galerie. Ils peuvent la passer et la rouvrir avec l'icône d'aide.",
     "welcomeEditor": {
       "lineBreaksPreserved": "Les sauts de ligne sont conservés dans les e-mails",
-      "tip": "Astuce : appuyez sur Entrée pour créer une nouvelle ligne. Chaque ligne apparaîtra comme un paragraphe distinct dans les e-mails.",
       "preview": "Aperçu :"
     },
     "chapterMarkers": {

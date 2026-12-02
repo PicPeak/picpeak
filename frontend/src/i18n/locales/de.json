@@ -3563,8 +3563,8 @@
     "walkthroughEnabledHelp": "Kunden und Gäste sehen beim ersten Besuch eine kurze Einführung in das, was diese Galerie bietet. Sie können sie überspringen und über das Hilfe-Symbol erneut öffnen.",
     "welcomeEditor": {
       "lineBreaksPreserved": "Zeilenumbrüche bleiben in E-Mails erhalten",
-      "tip": "Tipp: Mit der Eingabetaste beginnst du eine neue Zeile. Jede Zeile erscheint in E-Mails als eigener Absatz.",
-      "preview": "Vorschau:"
+      "preview": "Vorschau:",
+      "markdownHint": "Formatierung: **fett**, *kursiv*, [Linktext](https://…). Zeilen, die mit „- “ oder „1. “ beginnen, werden zur Liste; eine Leerzeile beginnt einen neuen Absatz."
     },
     "chapterMarkers": {
       "label": "Kapitelmarken",

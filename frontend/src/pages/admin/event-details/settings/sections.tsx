@@ -229,6 +229,10 @@ export const GeneralSection: React.FC<FieldsProps & {
         inputClassName={inputClass}
         labelClassName={labelClass}
       />
+      {/* The gallery and the e-mails render this Markdown subset (issue 2701). */}
+      <p id="settings-welcome-hint" className="text-xs text-muted mt-1">
+        {t('events.welcomeEditor.markdownHint', 'Formatting: **bold**, *italic*, [link text](https://…). Lines starting with “- ” or “1. ” become a list; a blank line starts a new paragraph.')}
+      </p>
     </SectionCard>
   );
 };

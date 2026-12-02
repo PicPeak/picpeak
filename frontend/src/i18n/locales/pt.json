@@ -1445,7 +1445,6 @@
     "walkthroughEnabledHelp": "Clientes e convidados veem na primeira visita um breve tour pelo que esta galeria oferece. Eles podem pular e abrir de novo pelo ícone de ajuda.",
     "welcomeEditor": {
       "lineBreaksPreserved": "As quebras de linha são mantidas nos e-mails",
-      "tip": "Dica: prima Enter para criar uma nova linha. Cada linha aparecerá como um parágrafo separado nos e-mails.",
       "preview": "Pré-visualização:"
     },
     "chapterMarkers": {
