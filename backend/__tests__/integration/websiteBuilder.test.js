@@ -1162,30 +1162,20 @@ describe('picker inventories page and search', () => {
   });
 });
 
-describe('the public site switch as the settings page writes it', () => {
-  // On SQLite the settings writer stores the switch as 1, not as JSON true.
-  const writeSwitch = (on) => request(app).put('/api/admin/settings/general').set(auth(adminId)).send({ general_public_site_enabled: on });
-
-  test('turns the published website on and off', async () => {
-    await setFeatureFlags(db, { websiteBuilder: true });
-    const rev = (await request(app).get('/api/admin/website').set(auth(adminId))).body.draft.revision;
-    const document = { pages: [{ id: 'home', title: 'Home', slug: 'home', isHome: true, blocks: [{ id: 'h', type: 'hero', heading: 'Switch test' }] }] };
-    const saved = await request(app).put('/api/admin/website/draft').set(auth(adminId)).send({ document, revision: rev }).expect(200);
-    await request(app).post('/api/admin/website/publish').set(auth(adminId)).send({ revision: saved.body.draft.revision }).expect(200);
-
-    expect((await writeSwitch(true)).status).toBe(200);
+describe('the public site switch has one writer', () => {
+  // PUT /admin/website/visibility checks there is something to show and logs
+  // the change; the generic settings writers ignore the key, as the other
+  // reserved keys.
+  test('the general settings leave general_public_site_enabled as it is', async () => {
+    await setSetting('general_public_site_enabled', false);
+    for (const value of [true, 'true', 1]) {
+      const res = await request(app).put('/api/admin/settings/general').set(auth(adminId)).send({ general_public_site_enabled: value });
+      expect(res.status).toBe(200);
+    }
+    const res = await request(app).put('/api/admin/settings/seo').set(auth(adminId)).send({ general_public_site_enabled: true });
+    expect(res.status).toBe(200);
     const stored = await db('app_settings').where({ setting_key: 'general_public_site_enabled' }).first();
-    cache.clearWebsiteCache();
-    expect((await service.resolvePublicPage('')).html).toContain('Switch test');
-    expect((await request(app).get('/api/admin/website').set(auth(adminId))).body.publicSiteEnabled).toBe(true);
-    // Whatever shape the writer chose, the template counts as visible now.
-    expect(stored).toBeTruthy();
-    expect((await service._internal.initialDocument()).imported).toBe(true);
-
-    expect((await writeSwitch(false)).status).toBe(200);
-    cache.clearWebsiteCache();
-    expect(await service.resolvePublicPage('')).toBeNull();
-    expect((await request(app).get('/api/admin/website').set(auth(adminId))).body.publicSiteEnabled).toBe(false);
+    expect(decodeSettingValue(db, stored.setting_value)).toBe(false);
   });
 });
 

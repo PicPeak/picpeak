@@ -19,10 +19,7 @@ const { normalizeSlideshowFit } = require('../services/eventSettings');
 const { clearMaintenanceCache } = require('../middleware/maintenance');
 const { clearSettingsCache, initializeRateLimiters, RATE_LIMIT_DEFAULTS } = require('../services/rateLimitService');
 const { SETTING_KEY: GALLERY_PASSWORD_SETTING, purgeRecoverablePasswords, purgePlanForSettingWrite } = require('../utils/galleryPasswordVault');
-const {
-  clearPublicSiteCache,
-  getRawPublicSiteSettings,
-} = require('../services/publicSiteService');
+const { clearPublicSiteCache } = require('../services/publicSiteService');
 const { upsertAppSetting } = require('../utils/appSettings');
 const { clearShareLinkSettingsCache } = require('../services/shareLinkService');
 const { invalidateSiteUrlCache, isEnvPinned, envPinnedBase } = require('../utils/frontendUrl');
@@ -90,6 +87,11 @@ const isReservedSettingKey = (key) => RESERVED_SETTING_KEYS.includes(key)
   // Friendly Captcha API key (issue 2618).
   || key.startsWith('website_captcha_')
   || key.startsWith('website_contact_')
+  // The public site: PUT /admin/website/visibility is the only writer of the
+  // switch (it checks there is something to show and logs the change); the
+  // landing page's HTML and CSS have no editor since the page moved into the
+  // builder (they are still read and served until the website replaces them).
+  || key.startsWith('general_public_site_')
   || key === 'transfer_max_upload_size_mb'
   // Derived, read-only fields the GET response adds for the General tab
   // (#705). They are computed from the environment, never stored, so a
@@ -1851,13 +1853,6 @@ async function prepareGeneralSettings(settings, ctx) {
     .normaliseCustomerDocumentSettings(settings);
   if (documentSettingsError) return { error: documentSettingsError };
 
-  // The landing page's HTML and CSS have no editor of their own (the page
-  // moved into the website builder, issue 2618). The stored page is still
-  // served until the website replaces it, so the two are not written here.
-  delete settings.general_public_site_html;
-  delete settings.general_public_site_custom_css;
-  ctx.publicSiteKeysTouched = Object.keys(settings).some((key) => key.startsWith('general_public_site_'));
-
   // Per-file size limits (MB) are validated on save like the count, so an
   // out-of-range value can't be persisted — otherwise the public endpoint
   // would advertise the raw value while getMaxFileSizeMb() normalizes it,
@@ -1964,21 +1959,6 @@ async function prepareGeneralSettings(settings, ctx) {
     }
     settings.event_default_delivery_days = days;
   }
-
-  if (ctx.publicSiteKeysTouched) {
-    if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_enabled')) {
-      settings.general_public_site_enabled = formatBoolean(settings.general_public_site_enabled);
-    }
-
-    if (settings.general_public_site_enabled === true) {
-      const { general_public_site_html: html } = await getRawPublicSiteSettings();
-      if (!html || !String(html).trim()) {
-        return {
-          error: 'Public site HTML must be provided before enabling the public landing page.'
-        };
-      }
-    }
-  }
 }
 
 // PUT /general: caches and queues that follow the written values.
@@ -1988,9 +1968,6 @@ async function afterGeneralSettings(settings, ctx) {
     clearMaintenanceCache();
   }
 
-  if (ctx.publicSiteKeysTouched) {
-    clearPublicSiteCache();
-  }
   if (ctx.uploadLimitTouched) {
     clearMaxFilesPerUploadCache();
     clearMaxFileSizeCache();
