@@ -210,7 +210,7 @@ export const GalleryFolioLayout: React.FC<GalleryFolioLayoutProps> = ({
         laneMarks={isVideoItem(photo) ? (
           <span className="folio-video-mark">
             <Play className="w-3 h-3" aria-hidden="true" fill="currentColor" />
-            <span className="sr-only">{t('common.video', 'Video')}</span>
+            <span className="sr-only">{t('common.video', 'video')}</span>
           </span>
         ) : undefined}
         className="folio-tile photo-card group"

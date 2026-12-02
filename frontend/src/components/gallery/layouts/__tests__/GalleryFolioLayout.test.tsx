@@ -121,7 +121,7 @@ describe('Gallery Folio', () => {
     expect(album.mock.calls[0][0].photos.map((p: { width: number; height: number }) => [p.width, p.height]))
       .toEqual([[6000, 4000], [4000, 6000], [6000, 4000]]);
     // The video carries a badge; the cover is a photo, never the video.
-    expect(screen.getAllByText('Video')).toHaveLength(1);
+    expect(screen.getAllByText('video')).toHaveLength(1);
   });
 
   it('crops the cover around the event\'s focal point, from the uncropped preview', () => {
@@ -287,7 +287,7 @@ describe('Gallery Folio', () => {
     const lane = badge.closest('[data-photo-card-lane]') as HTMLElement;
     expect(lane).not.toBeNull();
     expect(within(lane).getByRole('button', { name: 'Like photo' })).toBeInTheDocument();
-    const video = screen.getByText('Video').closest('[data-photo-card-lane]');
+    const video = screen.getByText('video').closest('[data-photo-card-lane]');
     expect(video).not.toBeNull();
   });
 
