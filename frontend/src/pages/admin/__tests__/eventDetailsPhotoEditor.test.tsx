@@ -269,6 +269,23 @@ describe('EventDetailsPage with the photo editor', () => {
     expect(getEventPhotos).toHaveBeenCalledWith(1, expect.not.objectContaining({ edit: 'unedited' }));
   });
 
+  it('adds a duplicate made from a photo of its set, after its original, with its state (Codex round 61)', async () => {
+    renderPage();
+    const filter = await screen.findByRole('combobox', { name: 'Edits' });
+    getEventPhotos.mockResolvedValue([PHOTOS[4]]);
+    await userEvent.selectOptions(filter, 'unedited');
+    await waitFor(() => expect(screen.queryByTestId('admin-photo-tile-1')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Edit photos' }));
+    await screen.findByRole('dialog', { name: 'Edit photo' });
+    // A copy of photo 5 was made; its render then failed. Another gallery photo's copy is no part of this set.
+    const copy = { ...PHOTOS[4], id: 77, filename: 'p5_edit.jpg', duplicate_of_photo_id: 5, edited: true, edit_rev: 1, edit_applied_rev: 0, edit_failed: true };
+    const stranger = { ...PHOTOS[0], id: 78, duplicate_of_photo_id: 1 };
+    getEventPhotos.mockImplementation(async (_id: number, filters: { edit?: string }) => (filters?.edit === 'unedited' ? [PHOTOS[4]] : [...PHOTOS, copy, stranger]));
+    await act(async () => { (editorProps.mock.calls.at(-1)![0].onChanged as () => void)(); });
+    await waitFor(() => expect((editorProps.mock.calls.at(-1)![0].photos as { id: number }[]).map((p) => p.id)).toEqual([5, 77]));
+    expect((editorProps.mock.calls.at(-1)![0].photos as Array<{ edit_failed?: boolean }>)[1].edit_failed).toBe(true);
+  });
+
   it.each([
     ['the flag is off', () => { flags.photoEditor = false; }],
     ['the admin may not edit photos', () => { permissions.edit = false; }],

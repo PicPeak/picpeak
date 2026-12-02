@@ -148,10 +148,31 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
     enabled: editorSet !== null,
     refetchInterval: (query) => photoListPollInterval(query.state.data as AdminPhoto[] | undefined),
   });
+  // A "Save as duplicate" copy made from a photo of the set joins it, right
+  // after its original (a copy of that copy after it), so it is in the grid
+  // and the filmstrip and its render's state reaches the footer. The set's
+  // own photos keep the order they were opened in.
   const editorPhotos = useMemo(() => {
     if (!editorSet) return [];
     const fresh = new Map([...photos, ...(galleryPhotos || [])].map((photo) => [photo.id, photo]));
-    return editorSet.photos.map((photo) => fresh.get(photo.id) ?? photo);
+    const inSet = new Set(editorSet.photos.map((photo) => photo.id));
+    const copiesOf = new Map<number, AdminPhoto[]>();
+    for (const photo of fresh.values()) {
+      if (!photo.duplicate_of_photo_id || inSet.has(photo.id)) continue;
+      copiesOf.set(photo.duplicate_of_photo_id, [...(copiesOf.get(photo.duplicate_of_photo_id) || []), photo]);
+    }
+    const out: AdminPhoto[] = [];
+    const added = new Set<number>();
+    const withCopies = (photo: AdminPhoto) => {
+      out.push(photo);
+      for (const copy of copiesOf.get(photo.id) || []) {
+        if (added.has(copy.id)) continue;
+        added.add(copy.id);
+        withCopies(copy);
+      }
+    };
+    for (const photo of editorSet.photos) withCopies(fresh.get(photo.id) ?? photo);
+    return out;
   }, [editorSet, photos, galleryPhotos]);
   const editablePhotos = photos.filter((photo) => photo.media_type !== 'video' && !String(photo.mime_type || '').startsWith('video/'));
   // A value left from before the editor was switched off would filter with no control to undo it.
