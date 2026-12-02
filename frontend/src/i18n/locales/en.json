@@ -5587,6 +5587,23 @@
         "sourceExternal": "External folder",
         "range_one": "Group {{from}}–{{to}} of {{count}}",
         "range_other": "Groups {{from}}–{{to}} of {{count}}"
+      },
+      "filterArea": {
+        "label": "Filters",
+        "active_one": "{{count}} active",
+        "active_other": "{{count}} active",
+        "inForce": "Filters in force",
+        "search": "“{{term}}”",
+        "category": "Category",
+        "videos": "Videos",
+        "photos": "Photos",
+        "credit": "Credit",
+        "rating": "★ {{count}}+",
+        "likes": "Liked",
+        "favorites": "Favourites",
+        "comments": "Comments",
+        "colours": "Colour labels ({{count}})",
+        "decisions": "Decisions ({{count}})"
       }
     },
     "events": {

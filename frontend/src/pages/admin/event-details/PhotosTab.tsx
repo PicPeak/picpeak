@@ -12,6 +12,7 @@ import { FolderBrowser, FolderRequestsPanel } from '../../../components/admin/fo
 import { folderQueryKey, foldersService } from '../../../services/folders.service';
 import { toBoolean } from '../../../utils/parsers';
 import { ExternalSourceBar } from './ExternalSourceBar';
+import { PhotoFilterArea } from './PhotoFilterArea';
 import { useFeatureEnabled } from '../../../contexts/FeatureFlagsContext';
 import { useEditorFits } from '../../../features/photo-editor/viewport';
 
@@ -276,7 +277,8 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
         </Card>
       )}
 
-      {/* Photo Filters */}
+      {/* The filters, as one box that folds away (round 5b). */}
+      <PhotoFilterArea photoFilters={photoFilters} feedbackFilters={feedbackFilters} categories={filterCategories}>
       <PhotoFilters
         categories={filterCategories}
         selectedCategory={photoFilters.category_id}
@@ -321,6 +323,7 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
         isLoading={photosLoading}
         hasVideos={hasVideos}
       />
+      </PhotoFilterArea>
 
       {/* Actions Bar: one toolbar row, every button of one height, wrapping as a whole on a narrow screen. */}
       <div role="toolbar" aria-label={t('photoEditor.page.toolbar', 'Photo actions')} className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">

@@ -203,6 +203,33 @@ describe('EventDetailsPage with the photo editor', () => {
     expect(exportButton).toHaveAccessibleDescription('Select photos or apply filters to export');
   });
 
+  it('folds the whole filter area away, remembers it, and names the filters in force (round 5b)', async () => {
+    renderPage();
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Edits' }), 'duplicates');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Photo visibility' }), 'hidden');
+    const header = screen.getByRole('button', { name: /^Filters/ });
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    // This test's i18n gives the key for a string with a count.
+    expect(header).toHaveTextContent('admin.photos.filterArea.active');
+    await userEvent.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    // Both boxes folded: the bar and the feedback filters.
+    expect(screen.queryByRole('combobox', { name: 'Edits' })).toBeNull();
+    expect(screen.getByText('Feedback Filters')).not.toBeVisible();
+    const chips = within(screen.getByRole('list', { name: 'Filters in force' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(chips).toEqual(['Hidden Photos', 'Duplicates']);
+    expect(localStorage.getItem('picpeak.admin.photoFilters.collapsed')).toBe('1');
+    // Still filtering.
+    expect(getEventPhotos).toHaveBeenLastCalledWith(1, expect.objectContaining({ edit: 'duplicates', visibility: 'hidden' }));
+  });
+
+  it('opens folded when this browser folded it', async () => {
+    localStorage.setItem('picpeak.admin.photoFilters.collapsed', '1');
+    renderPage();
+    expect(await screen.findByRole('button', { name: /^Filters/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('combobox', { name: 'Edits' })).toBeNull();
+  });
+
   it.each([
     ['the flag is off', () => { flags.photoEditor = false; }],
     ['the admin may not edit photos', () => { permissions.edit = false; }],

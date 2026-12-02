@@ -6247,6 +6247,23 @@
         "sourceExternal": "Externer Ordner",
         "range_one": "Gruppe {{from}}–{{to}} von {{count}}",
         "range_other": "Gruppen {{from}}–{{to}} von {{count}}"
+      },
+      "filterArea": {
+        "label": "Filter",
+        "active_one": "{{count}} aktiv",
+        "active_other": "{{count}} aktiv",
+        "inForce": "Aktive Filter",
+        "search": "„{{term}}“",
+        "category": "Kategorie",
+        "videos": "Videos",
+        "photos": "Fotos",
+        "credit": "Urheber",
+        "rating": "★ {{count}}+",
+        "likes": "Mit Likes",
+        "favorites": "Favoriten",
+        "comments": "Kommentare",
+        "colours": "Farbmarkierungen ({{count}})",
+        "decisions": "Entscheidungen ({{count}})"
       }
     },
     "events": {
