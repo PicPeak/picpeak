@@ -1,8 +1,9 @@
 import React from 'react';
-import { Search, Filter, SortAsc, SortDesc, UserRound, Eye, FolderCheck } from 'lucide-react';
+import { Search, Filter, SortAsc, SortDesc, UserRound, Eye, FolderCheck, PencilLine } from 'lucide-react';
 import { Input } from '../common';
 import { useTranslation } from 'react-i18next';
 import type { PhotoSortKey, PhotoVisibility } from '../../services/photos.service';
+import { EDIT_FILTERS, type EditFilter, useEditFilterLabels } from '../../features/photo-editor/PhotoThumb';
 
 interface PhotoFiltersProps {
   categories: Array<{ id: number | string; name: string; slug: string }>;
@@ -21,6 +22,9 @@ interface PhotoFiltersProps {
   // Curated selection (issue 2356); shown only for a gallery that has one.
   selection?: 'all' | 'in' | 'out';
   onSelectionChange?: (selection: 'all' | 'in' | 'out') => void;
+  // The photo editor's views (issue 2619); shown only while it is on.
+  editFilter?: EditFilter;
+  onEditFilterChange?: (filter: EditFilter) => void;
   // Credit filter (#1561). Rendered only when the event has at least one
   // credited photo. `creditNoneValue` is the backend's "no credit" token.
   credits?: Array<{ name: string; count: number }>;
@@ -46,6 +50,8 @@ export const PhotoFilters: React.FC<PhotoFiltersProps> = ({
   onVisibilityChange,
   selection = 'all',
   onSelectionChange,
+  editFilter = 'all',
+  onEditFilterChange,
   credits = [],
   creditNoneCount = 0,
   creditNoneValue = '__none__',
@@ -53,6 +59,7 @@ export const PhotoFilters: React.FC<PhotoFiltersProps> = ({
   onCreditChange,
 }) => {
   const { t } = useTranslation();
+  const editFilterLabels = useEditFilterLabels();
   const handleSortToggle = () => {
     onSortChange(sortBy, sortOrder === 'asc' ? 'desc' : 'asc');
   };
@@ -127,6 +134,20 @@ export const PhotoFilters: React.FC<PhotoFiltersProps> = ({
               <option value="all">{t('admin.photos.selection.all', 'Selection and full view')}</option>
               <option value="in">{t('admin.photos.selection.in', 'In the selection')}</option>
               <option value="out">{t('admin.photos.selection.out', 'Only in the full view')}</option>
+            </select>
+          </div>
+        )}
+
+        {onEditFilterChange && (
+          <div className="flex items-center gap-2">
+            <PencilLine className="w-5 h-5 text-faint" aria-hidden="true" />
+            <select
+              value={editFilter}
+              onChange={(e) => onEditFilterChange(e.target.value as EditFilter)}
+              aria-label={t('photoEditor.editFilter.filterLabel', 'Edits')}
+              className="px-3 py-2 border border-line-strong rounded-lg bg-panel text-heading focus:ring-2 focus:ring-accent focus:border-accent-dark"
+            >
+              {EDIT_FILTERS.map((option) => <option key={option} value={option}>{editFilterLabels[option]}</option>)}
             </select>
           </div>
         )}

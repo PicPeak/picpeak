@@ -4,6 +4,10 @@
  * at once. Click chooses one, Shift a range, Ctrl or ⌘ adds or removes one;
  * a double click (or Enter) opens the photo in the single view.
  *
+ * The grid shows every photo, the edited, the not edited or the duplicates.
+ * Only what it shows can be chosen: tiles a view hides drop out of the
+ * choice, and Select all takes the tiles shown.
+ *
  * What a choice can get: a preset, a filter, the settings copied in the
  * single view (the parts asked for), the RAW develop, or the original back.
  * Each goes to the server in parts of BATCH_SIZE photos, one after the
@@ -20,7 +24,7 @@ import { type PhotoEditPreset, photoEditorService } from '../../services/photoEd
 import { type EditParams, type EditPart, DEFAULT_PARAMS, toParams } from './editMath';
 import { useFilterName, useFilters } from './FilterSection';
 import { BATCH_SIZE } from './limits';
-import { PhotoThumb, tileLabel, useStatusLabels } from './PhotoThumb';
+import { EDIT_FILTERS, type EditFilter, PhotoThumb, matchesEditFilter, tileLabel, useEditFilterLabels, useStatusLabels } from './PhotoThumb';
 
 interface EditorGridProps {
   eventId: number;
@@ -28,6 +32,8 @@ interface EditorGridProps {
   photos: AdminPhoto[];
   /** The photo open in the single view: chosen when the grid opens. */
   currentId: number;
+  /** Chosen when the grid opens instead (the event page's choice), those of them in the list. */
+  initialSelection?: number[];
   /** The settings copied in the single view, if any. */
   clipboard: EditParams | null;
   /** Open a photo in the single view. */
@@ -50,8 +56,9 @@ type PartAnswer = { changed: number; skipped: number[]; missing?: number[] };
 const NAMES_SHOWN = 10;
 
 
-export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, currentId, clipboard, onOpen, onChanged }) => {
+export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, currentId, initialSelection, clipboard, onOpen, onChanged }) => {
   const { t } = useTranslation();
+  const viewLabels = useEditFilterLabels();
   const confirm = useConfirm();
   const labels = useStatusLabels();
   const nameOf = useFilterName();
@@ -59,7 +66,8 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
   const [presets, setPresets] = useState<PhotoEditPreset[]>([]);
   useEffect(() => { photoEditorService.listPresets().then(setPresets).catch(() => setPresets([])); }, []);
 
-  const [selected, setSelected] = useState<Set<number>>(() => new Set([currentId]));
+  const [selected, setSelected] = useState<Set<number>>(() => new Set(initialSelection?.length ? initialSelection : [currentId]));
+  const [shownFilter, setShownFilter] = useState<EditFilter>('all');
   const [anchor, setAnchor] = useState<number>(currentId);
   const [presetId, setPresetId] = useState('');
   const [filterId, setFilterId] = useState('');
@@ -67,8 +75,14 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
   const [parts, setParts] = useState<Record<'tone' | 'geometry', boolean>>({ tone: true, geometry: false });
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  // Photos that left the list are no longer chosen.
-  const ids = useMemo(() => photos.map((photo) => photo.id), [photos]);
+  // What the view shows; photos that left the list or the view are no longer chosen.
+  const shown = useMemo(() => photos.filter((photo) => matchesEditFilter(photo, shownFilter)), [photos, shownFilter]);
+  const ids = useMemo(() => shown.map((photo) => photo.id), [shown]);
+  const showOnly = (next: EditFilter) => {
+    setShownFilter(next);
+    const keep = new Set(photos.filter((photo) => matchesEditFilter(photo, next)).map((photo) => photo.id));
+    setSelected((prev) => new Set([...prev].filter((id) => keep.has(id))));
+  };
   const chosen = ids.filter((id) => selected.has(id));
   const offeredFilters = filters.filter((filter) => !filter.hidden);
 
@@ -169,11 +183,14 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
       ? t('photoEditor.grid.andMore', { names: shown, count: list.length - NAMES_SHOWN, defaultValue: '{{names}} and {{count}} more' })
       : shown;
   };
-  const rawCount = photos.filter((photo) => selected.has(photo.id) && photo.is_raw).length;
+  const rawCount = shown.filter((photo) => selected.has(photo.id) && photo.is_raw).length;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label={t('photoEditor.grid.label', 'All photos')}>
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-shell px-4 py-2 text-sm">
+        <select className="input w-auto py-1 text-sm" value={shownFilter} disabled={busy} onChange={(e) => showOnly(e.target.value as EditFilter)} aria-label={t('photoEditor.editFilter.label', 'Show')}>
+          {EDIT_FILTERS.map((option) => <option key={option} value={option}>{viewLabels[option]}</option>)}
+        </select>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected(new Set(ids))}>{t('photoEditor.batch.selectAll', 'Select all')}</Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected(new Set())}>{t('photoEditor.batch.selectNone', 'Select none')}</Button>
         <span className="text-muted" aria-live="polite">{t('photoEditor.batch.selected', { count: chosen.length, defaultValue: '{{count}} selected' })}</span>
@@ -239,7 +256,7 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
         </div>
       )}
       <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 overflow-y-auto p-4" aria-label={t('photoEditor.grid.photos', 'Photos')} aria-multiselectable="true" role="listbox">
-        {photos.map((photo) => {
+        {shown.map((photo) => {
           const isChosen = selected.has(photo.id);
           return (
             <li key={photo.id} role="option" aria-selected={isChosen}>

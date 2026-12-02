@@ -1,0 +1,198 @@
+/**
+ * The photo editor on the event page (issue 2619, round 5): while it is on,
+ * the Photos tab filters edited, not edited and duplicate photos (in the
+ * listing query, with the other filters), marks each tile with where its
+ * edit stands, and starts the editor in its grid with the photos chosen
+ * there. With the flag off, or without photos.edit, none of it shows.
+ */
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+vi.mock('react-i18next', async () => {
+  const actual = await vi.importActual<typeof import('react-i18next')>('react-i18next');
+  return {
+    ...actual,
+    useTranslation: () => ({
+      t: (k: string, fb?: unknown) => (typeof fb === 'string' ? fb : k),
+      i18n: { language: 'en' },
+    }),
+  };
+});
+
+vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+
+const getEvent = vi.fn();
+vi.mock('../../../services/events.service', () => ({
+  eventsService: {
+    getEvent: (...args: unknown[]) => getEvent(...args),
+    getEventCategories: vi.fn().mockResolvedValue([]),
+    updateEvent: vi.fn(),
+    deleteEvent: vi.fn(),
+    extendExpiration: vi.fn(),
+    duplicateEvent: vi.fn(),
+    resetPassword: vi.fn(),
+    publishEvent: vi.fn(),
+    renameEvent: vi.fn(),
+    revealNow: vi.fn(),
+    archiveEvent: vi.fn(),
+    sendGalleryEmail: vi.fn(),
+  },
+}));
+
+const getEventPhotos = vi.fn();
+vi.mock('../../../services/photos.service', () => ({
+  CREDIT_FILTER_NONE: '__none__',
+  photosService: {
+    getEventPhotos: (...args: unknown[]) => getEventPhotos(...args),
+    getFilterSummary: vi.fn().mockResolvedValue({}),
+    getPhotoCredits: vi.fn().mockResolvedValue({ credits: [], none: 0 }),
+    formatBytes: (n: number) => `${n} B`,
+  },
+}));
+
+vi.mock('../../../services/feedback.service', () => ({
+  feedbackService: {
+    getEventFeedbackSettings: vi.fn().mockResolvedValue({ identity_mode: 'simple' }),
+  },
+}));
+
+vi.mock('../../../services/cssTemplates.service', () => ({
+  cssTemplatesService: { getEnabledTemplates: vi.fn().mockResolvedValue([]) },
+}));
+
+vi.mock('../../../hooks/usePublicSettings', () => ({
+  PUBLIC_SETTINGS_QUERY_KEY: ['public-settings'],
+  usePublicSettings: () => ({ data: {} }),
+}));
+
+const flags = { photoEditor: true };
+vi.mock('../../../contexts/FeatureFlagsContext', () => ({
+  useFeatureFlags: () => ({ flags, isLoading: false }),
+  useFeatureEnabled: (name: string) => Boolean((flags as Record<string, boolean>)[name]),
+}));
+
+const editorProps = vi.fn();
+vi.mock('../../../features/photo-editor/PhotoEditor', () => ({
+  default: (props: Record<string, unknown>) => { editorProps(props); return <div role="dialog" aria-label="Edit photo" />; },
+}));
+
+// The Settings draft reads the download-resolution overrides directly.
+vi.mock('../../../config/api', () => ({
+  api: { get: vi.fn().mockResolvedValue({ data: undefined }), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+}));
+
+const permissions = { edit: true };
+vi.mock('../../../contexts/PermissionsContext', () => ({
+  usePermissions: () => ({
+    hasAnyPermission: (list: string[]) => list.some((p) => p !== 'photos.edit' || permissions.edit),
+    hasPermission: (p: string) => p !== 'photos.edit' || permissions.edit,
+    hasAllPermissions: (list: string[]) => list.every((p) => p !== 'photos.edit' || permissions.edit),
+    isSuperAdmin: false,
+    isLoading: false,
+  }),
+  usePermission: (p: string) => p !== 'photos.edit' || permissions.edit,
+}));
+
+import { EventDetailsPage } from '../EventDetailsPage';
+import { ConfirmDialogProvider } from '../../../components/common/ConfirmDialog';
+import { UnsavedChangesProvider } from '../../../contexts/UnsavedChangesContext';
+
+const EVENT = {
+  id: 1, event_name: 'ZZTEST', slug: 'zztest', event_type: 'wedding', event_date: '2026-09-01T00:00:00.000Z',
+  expires_at: '2027-09-01T00:00:00.000Z', is_active: true, is_archived: false, source_mode: 'managed', photo_count: 3, video_count: 0,
+};
+const photo = (id: number, over: Record<string, unknown>) => ({
+  id, filename: `p${id}.jpg`, original_filename: `P${id}.jpg`, path: `p${id}.jpg`, url: `/p${id}.jpg`, thumbnail_url: `/t/p${id}.jpg`,
+  type: 'photo', media_type: 'image', mime_type: 'image/jpeg', size: 10, uploaded_at: '2026-01-01T00:00:00Z', ...over,
+});
+const PHOTOS = [
+  photo(1, { edited: true, edit_rev: 2, edit_applied_rev: 2 }),
+  photo(2, { edited: true, edit_rev: 3, edit_applied_rev: 2 }),
+  photo(3, { edited: true, edit_rev: 1, edit_applied_rev: 0, edit_failed: true }),
+  photo(4, { edited: true, edit_rev: 1, edit_applied_rev: 1, duplicate_of_photo_id: 1 }),
+  photo(5, {}),
+];
+
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <ConfirmDialogProvider>
+        <UnsavedChangesProvider>
+          <MemoryRouter initialEntries={['/admin/events/1?tab=photos']}>
+            <Routes>
+              <Route path="/admin/events/:id" element={<EventDetailsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </UnsavedChangesProvider>
+      </ConfirmDialogProvider>
+    </QueryClientProvider>
+  );
+}
+const tile = (id: number) => screen.getByTestId(`admin-photo-tile-${id}`);
+const marks = (id: number) => [...tile(id).querySelectorAll('[data-edit-status]')].map((el) => el.getAttribute('aria-label'));
+
+describe('EventDetailsPage with the photo editor', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    flags.photoEditor = true;
+    permissions.edit = true;
+    localStorage.clear();
+    getEvent.mockResolvedValue(EVENT);
+    getEventPhotos.mockResolvedValue(PHOTOS);
+  });
+
+  it('filters edited, not edited and duplicate photos in the listing query, with the other filters', async () => {
+    renderPage();
+    const filter = await screen.findByRole('combobox', { name: 'Edits' });
+    expect(Array.from((filter as HTMLSelectElement).options).map((o) => o.value)).toEqual(['all', 'edited', 'unedited', 'duplicates']);
+    await userEvent.selectOptions(filter, 'duplicates');
+    await waitFor(() => expect(getEventPhotos).toHaveBeenLastCalledWith(1, expect.objectContaining({ edit: 'duplicates' })));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Photo visibility' }), 'hidden');
+    await waitFor(() => expect(getEventPhotos).toHaveBeenLastCalledWith(1, expect.objectContaining({ edit: 'duplicates', visibility: 'hidden' })));
+    await userEvent.selectOptions(filter, 'all');
+    await waitFor(() => expect(getEventPhotos.mock.calls.at(-1)?.[1]?.edit).toBeUndefined());
+  });
+
+  it('marks edited tiles, with their own state while applied or failed, and duplicates, named for screen readers', async () => {
+    renderPage();
+    await waitFor(() => expect(tile(1)).toBeInTheDocument());
+    expect(marks(1)).toEqual(['Edited']);
+    expect(marks(2)).toEqual(['Being applied', 'Edited']);
+    expect(marks(3)).toEqual(['Render failed', 'Edited']);
+    expect(marks(4)).toEqual(['Edited', 'Duplicate']);
+    expect(marks(5)).toEqual([]);
+    expect(within(tile(1)).getByRole('img', { name: 'Edited' })).toHaveAttribute('title', 'Edited');
+  });
+
+  it('starts the editor in its grid over the photos listed, with the ones chosen on the page', async () => {
+    renderPage();
+    await waitFor(() => expect(tile(2)).toBeInTheDocument());
+    await userEvent.click(within(tile(2)).getByRole('checkbox'));
+    await userEvent.click(within(tile(4)).getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit photos' }));
+    await screen.findByRole('dialog', { name: 'Edit photo' });
+    const props = editorProps.mock.calls.at(-1)![0];
+    expect(props).toMatchObject({ eventId: 1, initialView: 'grid', initialPhotoId: 2, initialSelection: [2, 4] });
+    expect((props.photos as { id: number }[]).map((p) => p.id)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it.each([
+    ['the flag is off', () => { flags.photoEditor = false; }],
+    ['the admin may not edit photos', () => { permissions.edit = false; }],
+  ])('shows none of it while %s', async (_label, setUp) => {
+    setUp();
+    renderPage();
+    await waitFor(() => expect(tile(1)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Edit photos' })).toBeNull();
+    if (!flags.photoEditor) {
+      expect(screen.queryByRole('combobox', { name: 'Edits' })).toBeNull();
+      expect(marks(1)).toEqual([]);
+      expect(getEventPhotos.mock.calls.at(-1)?.[1]?.edit).toBeUndefined();
+    }
+  });
+});

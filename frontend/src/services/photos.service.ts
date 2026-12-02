@@ -269,6 +269,8 @@ export interface PhotoFilters {
   unavailable?: boolean;
   /** In the curated selection, or only in the full view (issue 2356). */
   selection?: 'in' | 'out';
+  /** The photo editor's views (issue 2619): with a saved edit, without one, its duplicates. Only while it is on. */
+  edit?: 'edited' | 'unedited' | 'duplicates';
   logic?: 'AND' | 'OR';
 }
 
@@ -366,6 +368,7 @@ class PhotosService {
       if (filters.moderation) params.append('moderation', filters.moderation);
       if (filters.unavailable) params.append('unavailable', 'true');
       if (filters.selection) params.append('selection', filters.selection);
+      if (filters.edit) params.append('edit', filters.edit);
       if (filters.logic) params.append('logic', filters.logic);
     }
     

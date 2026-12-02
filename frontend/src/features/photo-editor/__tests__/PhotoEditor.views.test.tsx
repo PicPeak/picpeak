@@ -113,6 +113,41 @@ describe('the grid', () => {
     expect(document.activeElement).toBe(last);
   });
 
+  it('shows the edited, the not edited or the duplicates; the choice and Select all keep to the tiles shown', async () => {
+    const withCopy = [...gallery, { id: 7, filename: 'a_edit_1a2b3c4d5e6f.jpg', original_filename: 'A-edit.jpg', media_type: 'image', mime_type: 'image/jpeg', edited: true, edit_rev: 1, edit_applied_rev: 1, duplicate_of_photo_id: 1 }] as any;
+    service.get.mockImplementation(async (_e: number, id: number) => jpegState(id));
+    await openEditor({ photos: withCopy });
+    key({ key: 'g' });
+    await screen.findByRole('listbox', { name: 'Photos' });
+    const shown = () => within(screen.getByRole('listbox', { name: 'Photos' })).getAllByRole('button').map((b) => b.title);
+    // A copy is told apart by its badge.
+    expect(screen.getByRole('button', { name: 'A-edit.jpg, Edited, Duplicate' })).toBeInTheDocument();
+    fireEvent.click(tile('E.CR3'), { shiftKey: true });
+    expect(chosen()).toEqual(['A.jpg', 'B.CR3', 'C.jpg', 'D.jpg', 'E.CR3']);
+    const filter = screen.getByRole('combobox', { name: 'Show' });
+    await userEvent.selectOptions(filter, 'unedited');
+    expect(shown()).toEqual(['E.CR3']);
+    expect(chosen()).toEqual(['E.CR3']);
+    await userEvent.selectOptions(filter, 'all');
+    // What was hidden is no longer chosen.
+    expect(chosen()).toEqual(['E.CR3']);
+    await userEvent.selectOptions(filter, 'duplicates');
+    expect(shown()).toEqual(['A-edit.jpg']);
+    await userEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(chosen()).toEqual(['A-edit.jpg']);
+    await userEvent.selectOptions(filter, 'edited');
+    expect(shown()).toEqual(['A.jpg', 'B.CR3', 'C.jpg', 'D.jpg', 'A-edit.jpg']);
+    await userEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(chosen()).toHaveLength(5);
+  });
+
+  it('opens in the grid with the photos chosen on the event page, when it is started there', async () => {
+    service.get.mockImplementation(async (_e: number, id: number) => jpegState(id));
+    await openEditor({ photos: gallery, initialPhotoId: 3, initialView: 'grid', initialSelection: [3, 4, 99] });
+    await screen.findByRole('listbox', { name: 'Photos' });
+    expect(chosen()).toEqual(['C.jpg', 'D.jpg']);
+  });
+
   it('opens with G and the open photo chosen; chooses by click, Shift for a range, Ctrl/⌘ to add', async () => {
     await openGrid();
     expect(chosen()).toEqual(['A.jpg']);

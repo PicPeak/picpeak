@@ -13411,7 +13411,8 @@
       "failed": "Render failed",
       "applying": "Being applied",
       "developed": "RAW developed",
-      "edited": "Edited"
+      "edited": "Edited",
+      "duplicate": "Duplicate"
     },
     "toast": {
       "copied": "Settings copied",
@@ -13564,6 +13565,18 @@
       "label": "View",
       "grid": "All photos (grid)",
       "loupe": "Single photo"
+    },
+    "editFilter": {
+      "all": "Edited or not",
+      "edited": "Edited",
+      "unedited": "Not edited",
+      "duplicates": "Duplicates",
+      "label": "Show",
+      "filterLabel": "Edits"
+    },
+    "page": {
+      "edit": "Edit photos",
+      "editHelp": "Open the editor with the photos listed here, the ones chosen already chosen"
     }
   }
 }

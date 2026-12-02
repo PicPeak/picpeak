@@ -13,6 +13,7 @@ import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { getHiddenPhotoColumns, getPhotoViewMode, setHiddenPhotoColumns, setPhotoViewMode, type PhotoListColumn, type PhotoViewMode } from '../../utils/photoViewPrefs';
 import { defaultCategoryLabel, isVideoItem, mediaSplitLabel, selectLabel, splitMediaCount } from '../../utils/mediaCounts';
 import { Badge, Button, ColumnMenuHeader, useConfirm } from '../common';
+import { EditStatusIcons } from '../../features/photo-editor/PhotoThumb';
 import type { ColumnMenuOption } from '../common';
 import { PermissionGate } from './PermissionGate';
 import { PhotoColumnChooser } from './PhotoColumnChooser';
@@ -54,6 +55,8 @@ interface AdminPhotoGridProps {
   canModerate?: boolean;
   /** Days a deleted photo stays in the trash (issue 1733); 0 or unknown: deleting is final. */
   trashRetentionDays?: number;
+  /** Where each photo's edit stands, as small icons (the photo editor is on; issue 2619). */
+  showEditMarks?: boolean;
 }
 
 // The moderation route takes this many photo ids per request (issue 743).
@@ -72,7 +75,8 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
   sortOrder,
   onSortChange,
   canModerate = false,
-  trashRetentionDays
+  trashRetentionDays,
+  showEditMarks = false,
 }) => {
   const { t } = useTranslation();
   const confirm = useConfirm();
@@ -730,6 +734,9 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
               </div>
             </button>
 
+            {/* The photo editor's marks (issue 2619): under the checkbox, clear of the other corners' badges. */}
+            {showEditMarks && <EditStatusIcons photo={photo} className="absolute top-10 right-2 z-10 flex-col pointer-events-auto" />}
+
             {/* Visibility badge (#172). Same badge vocabulary as the list
                 view's row badges — icon + short label, tooltip carrying the
                 explanation. It shares the top-left corner with the category
@@ -1162,6 +1169,7 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
                           {photo.moderation_status && (
                             <span className="flex-shrink-0">{reviewBadge(photo, 'soft')}</span>
                           )}
+                          {showEditMarks && <EditStatusIcons photo={photo} className="flex-shrink-0" />}
                           {isMissing && (
                             <span className="flex-shrink-0" data-testid={`admin-photo-missing-badge-${photo.id}`}>
                               <Badge

@@ -60,6 +60,10 @@ interface PhotoEditorProps {
   onChanged: () => void;
   /** The admin may change the studio's editor settings (the RAW notice's "Don't show again"). */
   canEditSettings?: boolean;
+  /** Open in the grid (started from the event page) rather than on the photo. */
+  initialView?: 'loupe' | 'grid';
+  /** Chosen in the grid when it opens: the photos chosen on the event page. */
+  initialSelection?: number[];
 }
 
 const CLIPBOARD_KEY = 'picpeak.photoEditor.clipboard';
@@ -113,7 +117,7 @@ function readClipboard(): EditParams | null {
   }
 }
 
-const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, photos, initialPhotoId, onClose, onChanged, canEditSettings = false }, ref) => {
+const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, photos, initialPhotoId, onClose, onChanged, canEditSettings = false, initialView = 'loupe', initialSelection }, ref) => {
   const { t } = useTranslation();
   const { settings, keymap, update: updateSettings } = useEditorSettings();
   const editable = useMemo(() => photos.filter((p) => !isVideo(p)), [photos]);
@@ -147,7 +151,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   const landed = useCallback(async () => (await duplicateLanded()) && landedEdit(), [duplicateLanded, landedEdit]);
   const [cropMode, setCropMode] = useState(false);
   // The single photo or the grid of all of them.
-  const [view, setView] = useState<'loupe' | 'grid'>('loupe');
+  const [view, setView] = useState<'loupe' | 'grid'>(initialView);
   const [filmstripChoice, setFilmstripChoice] = useState<boolean | null>(readFilmstrip);
   const filmstripOn = filmstripChoice ?? settings.filmstrip;
   const toggleFilmstrip = useCallback(() => {
@@ -547,6 +551,7 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
           eventId={eventId}
           photos={editable}
           currentId={photo.id}
+          initialSelection={initialSelection}
           clipboard={clipboard}
           onOpen={(photoId) => { void goTo(photoId).then((moved) => { if (moved) setView('loupe'); }); }}
           onChanged={changedOnServer}

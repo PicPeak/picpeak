@@ -13376,7 +13376,8 @@
       "failed": "Rendern fehlgeschlagen",
       "applying": "Wird angewendet",
       "developed": "RAW entwickelt",
-      "edited": "Bearbeitet"
+      "edited": "Bearbeitet",
+      "duplicate": "Duplikat"
     },
     "toast": {
       "copied": "Einstellungen kopiert",
@@ -13529,6 +13530,18 @@
       "label": "Ansicht",
       "grid": "Alle Fotos (Raster)",
       "loupe": "Einzelnes Foto"
+    },
+    "editFilter": {
+      "all": "Bearbeitet oder nicht",
+      "edited": "Bearbeitet",
+      "unedited": "Nicht bearbeitet",
+      "duplicates": "Duplikate",
+      "label": "Zeigen",
+      "filterLabel": "Bearbeitungen"
+    },
+    "page": {
+      "edit": "Fotos bearbeiten",
+      "editHelp": "Den Editor mit den hier gelisteten Fotos öffnen, die ausgewählten schon ausgewählt"
     }
   }
 }
