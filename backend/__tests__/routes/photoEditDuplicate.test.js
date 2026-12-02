@@ -396,3 +396,57 @@ describe('save as duplicate', () => {
     expect(fs.readdirSync(storageFile('events/active/dup')).sort()).toEqual(before);
   });
 });
+
+describe('a duplicate stays tied to its original where privacy and visibility follow it (Codex round 62)', () => {
+  it('follows its original out of and into an external gallery\'s curated selection on every recompute', async () => {
+    const { recomputeSelection } = require('../../src/services/externalSelection');
+    await db('events').where({ id: event.id }).update({ source_mode: 'reference', external_path: 'shoot', selection_path: 'picked' });
+    await db('photos').where({ id: secondId }).update({ external_relpath: 'shoot/all/toast.jpg' });
+    try {
+      await recomputeSelection(event.id);
+      expect([true, 1]).toContain((await db('photos').where({ id: secondId }).first()).selection_hidden);
+      const copy = (await duplicate(secondId, { exposure: 0.3 }).expect(201)).body;
+      // The import's recompute (it runs on every import) keeps the copy out with its original.
+      await recomputeSelection(event.id);
+      expect([true, 1]).toContain((await db('photos').where({ id: copy.id }).first()).selection_hidden);
+      // Picked into the selection later: both come in.
+      await db('photos').where({ id: secondId }).update({ external_relpath: 'shoot/picked/toast.jpg' });
+      await recomputeSelection(event.id);
+      expect([false, 0]).toContain((await db('photos').where({ id: copy.id }).first()).selection_hidden);
+      await db('photos').where({ id: copy.id }).del();
+    } finally {
+      await db('events').where({ id: event.id }).update({ source_mode: 'managed', external_path: null, selection_path: null });
+      await db('photos').where({ id: secondId }).update({ external_relpath: null, selection_hidden: false });
+    }
+  });
+
+  it('carries a named guest\'s link, so erasing the guest clears the credit on the copy too', async () => {
+    const { clearGuestCredits } = require('../../src/services/photoCredit');
+    const guestId = unwrap(await db('gallery_guests').insert({ event_id: event.id, name: 'Anna', identifier: `g-${Date.now()}`, created_at: new Date().toISOString() }).returning('id'));
+    await db('photos').where({ id: secondId }).update({ uploader_guest_id: guestId, credit_name: 'Anna', credit_source: 'guest', credit_visible_to_guests: true });
+    try {
+      const copy = (await duplicate(secondId, { exposure: 0.3 }).expect(201)).body;
+      expect(await db('photos').where({ id: copy.id }).first()).toMatchObject({ uploader_guest_id: guestId, credit_name: 'Anna' });
+      await clearGuestCredits([guestId]);
+      for (const id of [secondId, copy.id]) {
+        expect(await db('photos').where({ id }).first()).toMatchObject({ uploader_guest_id: null, credit_name: null, credit_source: null });
+      }
+      await db('photos').where({ id: copy.id }).del();
+    } finally {
+      await db('photos').where({ id: secondId }).update({ uploader_guest_id: null, credit_name: null, credit_source: null, credit_visible_to_guests: false });
+    }
+  });
+
+  it('a copy of an erased guest\'s upload made after the erasure carries no name', async () => {
+    const guestId = unwrap(await db('gallery_guests').insert({ event_id: event.id, name: 'Ben', identifier: `g-${Date.now()}-b`, is_deleted: true, created_at: new Date().toISOString() }).returning('id'));
+    // The original still names the guest (an erasure racing the copy).
+    await db('photos').where({ id: secondId }).update({ uploader_guest_id: guestId, credit_name: 'Ben', credit_source: 'guest' });
+    try {
+      const copy = (await duplicate(secondId, { exposure: 0.3 }).expect(201)).body;
+      expect(await db('photos').where({ id: copy.id }).first()).toMatchObject({ uploader_guest_id: null, credit_name: null });
+      await db('photos').where({ id: copy.id }).del();
+    } finally {
+      await db('photos').where({ id: secondId }).update({ uploader_guest_id: null, credit_name: null, credit_source: null });
+    }
+  });
+});

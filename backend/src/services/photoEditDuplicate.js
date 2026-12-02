@@ -196,9 +196,14 @@ async function duplicatePhoto(photo, asked, { adminId }) {
       credit_name: photo.credit_name ?? null,
       credit_source: photo.credit_source ?? null,
       credit_visible_to_guests: photo.credit_visible_to_guests ?? false,
+      // The named guest the credit is of: erasing the guest clears it on the
+      // copy as on the original (photoCredit.clearGuestCredits matches by it).
+      uploader_guest_id: photo.uploader_guest_id ?? null,
       // Its own price in a priced gallery, a free photo (0) included; null
       // leaves the gallery's price to apply, as for the original.
       photo_price: photo.photo_price ?? null,
+      // In or out of a curated selection as its original is: every recompute
+      // keeps a copy with its original (externalSelection.recomputeSelection).
       selection_hidden: photo.selection_hidden ?? false,
       ...focal,
       uploaded_by: 'admin',
@@ -231,6 +236,8 @@ async function duplicatePhoto(photo, asked, { adminId }) {
       throw refusal(capMessage, 409, 'PHOTO_CAP_REACHED');
     }
     const id = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    // A guest erased while the copy was made: its credit goes now, as for an upload.
+    if (row.uploader_guest_id) await require('./photoCredit').settleGuestCredit(id, { uploader_guest_id: row.uploader_guest_id });
     return livePhotos(db).where({ id }).first();
   } finally {
     releaseClaim();
