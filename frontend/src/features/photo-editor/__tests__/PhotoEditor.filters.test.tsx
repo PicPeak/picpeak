@@ -85,6 +85,23 @@ describe('filters', () => {
       await waitFor(() => expect(service.duplicate).toHaveBeenCalledTimes(1));
     });
 
+    it('holds Next back through the whole duplicate, its wait for the filter included; a failed copy keeps the edit here (Codex round 59)', async () => {
+      service.duplicate.mockRejectedValue({ response: { status: 409, data: { error: 'The gallery is full' } } });
+      const slow = deferred();
+      service.lut.mockReturnValueOnce(slow.promise);
+      await openEditor();
+      await userEvent.click(await within(filters()).findByRole('radio', { name: 'Warm film' }));
+      fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true });
+      await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+      await act(async () => { slow.resolve(LUT); });
+      await waitFor(() => expect(service.duplicate).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByText('Not saved')).toBeInTheDocument());
+      // Still on the first photo, with the edit that could not go to the copy, and nothing saved over it.
+      expect(service.get).not.toHaveBeenCalledWith(1, 2);
+      expect(service.save).not.toHaveBeenCalled();
+      expect(within(filters()).getByRole('radio', { name: 'Warm film' })).toHaveAttribute('aria-checked', 'true');
+    });
+
     it('keeps what the admin changes while Save as duplicate waits for it', async () => {
       service.duplicate.mockResolvedValue({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' });
       const slow = deferred();

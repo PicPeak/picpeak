@@ -278,28 +278,33 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
     const photoId = photo.id;
     const sent = params;
     setDuplicating(true);
-    // Not a look the admin cannot see: a filter on its way is waited for,
-    // one that failed or does not come refuses the copy.
-    // Without anything to wait for, the edit goes back at once, in this event.
-    if (!session.lutSeen(sent) && !(await session.lutReady(sent))) {
-      notify.error(t('photoEditor.filters.unloadedSave', 'The filter could not be loaded, so the edit is not saved: the preview does not show it. Load it again, or choose another.'));
-      setDuplicating(false);
-      return;
-    }
-    // After a wait, only if the admin changed nothing meanwhile: a change
-    // made while the filter came stays here, unsaved, and is not in the copy.
-    session.discard(photoId, sent);
+    // The whole operation is the duplicate's flight, its wait for a filter
+    // included: moving on or closing while it runs waits for it, and stops
+    // when it fails (the edit back here, unsaved). One that never took the
+    // edit off this photo (its filter refused) lets them go on: the edit is
+    // still here, and their own save decides.
     let flight: Promise<boolean> | null = null;
     flight = (async () => {
       try {
-        const copy = await photoEditorService.duplicate(eventId, photoId, sent);
-        onChanged();
-        notify.success(t('photoEditor.save.duplicated', { name: copy.original_filename || copy.filename, defaultValue: 'Saved as a new photo, {{name}}, after this one. This photo is as it was.' }));
-        return true;
-      } catch (error) {
-        notify.failure(error, t('photoEditor.save.duplicateFailed', 'The duplicate could not be made'));
-        session.giveBack(photoId, sent);
-        return false;
+        // Not a look the admin cannot see: a filter on its way is waited for,
+        // one that failed or does not come refuses the copy.
+        if (!session.lutSeen(sent) && !(await session.lutReady(sent))) {
+          notify.error(t('photoEditor.filters.unloadedSave', 'The filter could not be loaded, so the edit is not saved: the preview does not show it. Load it again, or choose another.'));
+          return true;
+        }
+        // After a wait, only if the admin changed nothing meanwhile: a change
+        // made while the filter came stays here, unsaved, and is not in the copy.
+        session.discard(photoId, sent);
+        try {
+          const copy = await photoEditorService.duplicate(eventId, photoId, sent);
+          onChanged();
+          notify.success(t('photoEditor.save.duplicated', { name: copy.original_filename || copy.filename, defaultValue: 'Saved as a new photo, {{name}}, after this one. This photo is as it was.' }));
+          return true;
+        } catch (error) {
+          notify.failure(error, t('photoEditor.save.duplicateFailed', 'The duplicate could not be made'));
+          session.giveBack(photoId, sent);
+          return false;
+        }
       } finally {
         if (duplicateFlight.current === flight) duplicateFlight.current = null;
         setDuplicating(false);
