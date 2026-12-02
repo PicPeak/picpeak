@@ -93,11 +93,19 @@ async function recomputeSelection(eventId, conn = db, { selectionPath } = {}) {
     .whereNotNull('external_relpath')
     .whereNot((q) => q.whereRaw(...startsWithPrefix))
     .update({ selection_hidden: formatBoolean(true) });
-  // Then the copies take their originals' flag.
-  changed += await photos().where(copyOfPresent)
-    .whereExists(conn('photos as original').select(conn.raw('1'))
-      .whereRaw('original.id = photos.duplicate_of_photo_id').whereRaw('original.selection_hidden <> photos.selection_hidden'))
-    .update({ selection_hidden: conn('photos as original').select('original.selection_hidden').whereRaw('original.id = photos.duplicate_of_photo_id') });
+  // Then the copies take their originals' flag, one generation a pass (a
+  // copy of a copy after its own original), until none changes. A copy is
+  // newer than its original, so there is no cycle; the bound is the number
+  // of copies, the longest chain there can be.
+  const copies = Number((await photos().where(copyOfPresent).count({ n: '*' }).first()).n);
+  for (let pass = 0; pass < copies; pass += 1) {
+    const moved = await photos().where(copyOfPresent)
+      .whereExists(conn('photos as original').select(conn.raw('1'))
+        .whereRaw('original.id = photos.duplicate_of_photo_id').whereRaw('original.selection_hidden <> photos.selection_hidden'))
+      .update({ selection_hidden: conn('photos as original').select('original.selection_hidden').whereRaw('original.id = photos.duplicate_of_photo_id') });
+    if (moved === 0) break;
+    changed += moved;
+  }
   return changed;
 }
 

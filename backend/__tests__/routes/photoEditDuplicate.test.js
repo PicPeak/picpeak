@@ -449,4 +449,59 @@ describe('a duplicate stays tied to its original where privacy and visibility fo
       await db('photos').where({ id: secondId }).update({ uploader_guest_id: null, credit_name: null, credit_source: null });
     }
   });
+
+  // A copy is copied in turn once it is processed (the route refuses one still processing).
+  const processedCopyOf = async (id, exposure) => {
+    const copy = (await duplicate(id, { exposure }).expect(201)).body;
+    await db('photos').where({ id: copy.id }).update({ processing_status: 'complete' });
+    return copy;
+  };
+
+  it('follows its first ancestor with a source path through copies of copies, out and back in (Codex round 63)', async () => {
+    const { recomputeSelection } = require('../../src/services/externalSelection');
+    await db('events').where({ id: event.id }).update({ source_mode: 'reference', external_path: 'shoot', selection_path: 'picked' });
+    await db('photos').where({ id: secondId }).update({ external_relpath: 'shoot/picked/toast.jpg' });
+    const hidden = async (id) => [true, 1].includes((await db('photos').where({ id }).first()).selection_hidden);
+    let chain = [];
+    try {
+      const copy = await processedCopyOf(secondId, 0.3);
+      const copyOfCopy = await processedCopyOf(copy.id, 0.5);
+      const third = await processedCopyOf(copyOfCopy.id, 0.7);
+      chain = [copy.id, copyOfCopy.id, third.id];
+      await recomputeSelection(event.id);
+      for (const id of [secondId, ...chain]) expect([id, await hidden(id)]).toEqual([id, false]);
+      // Moved out of the selection: every generation goes out with it.
+      await db('photos').where({ id: secondId }).update({ external_relpath: 'shoot/all/toast.jpg' });
+      await recomputeSelection(event.id);
+      for (const id of [secondId, ...chain]) expect([id, await hidden(id)]).toEqual([id, true]);
+      // And back in: every generation comes back.
+      await db('photos').where({ id: secondId }).update({ external_relpath: 'shoot/picked/toast.jpg' });
+      await recomputeSelection(event.id);
+      for (const id of [secondId, ...chain]) expect([id, await hidden(id)]).toEqual([id, false]);
+    } finally {
+      if (chain.length) await db('photos').whereIn('id', chain).del();
+      await db('events').where({ id: event.id }).update({ source_mode: 'managed', external_path: null, selection_path: null });
+      await db('photos').where({ id: secondId }).update({ external_relpath: null, selection_hidden: false });
+    }
+  });
+
+  it('carries a named guest\'s link through a copy of a copy, so erasing the guest clears every generation (Codex round 63)', async () => {
+    const { clearGuestCredits } = require('../../src/services/photoCredit');
+    const guestId = unwrap(await db('gallery_guests').insert({ event_id: event.id, name: 'Cleo', identifier: `g-${Date.now()}-c`, created_at: new Date().toISOString() }).returning('id'));
+    await db('photos').where({ id: secondId }).update({ uploader_guest_id: guestId, credit_name: 'Cleo', credit_source: 'guest', credit_visible_to_guests: true });
+    let chain = [];
+    try {
+      const copy = await processedCopyOf(secondId, 0.3);
+      const copyOfCopy = await processedCopyOf(copy.id, 0.5);
+      chain = [copy.id, copyOfCopy.id];
+      expect(await db('photos').where({ id: copyOfCopy.id }).first()).toMatchObject({ uploader_guest_id: guestId, credit_name: 'Cleo' });
+      await clearGuestCredits([guestId]);
+      for (const id of [secondId, ...chain]) {
+        expect(await db('photos').where({ id }).first()).toMatchObject({ uploader_guest_id: null, credit_name: null, credit_source: null });
+      }
+    } finally {
+      if (chain.length) await db('photos').whereIn('id', chain).del();
+      await db('photos').where({ id: secondId }).update({ uploader_guest_id: null, credit_name: null, credit_source: null, credit_visible_to_guests: false });
+    }
+  });
 });
