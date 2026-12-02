@@ -25,6 +25,8 @@ vi.mock('../../../hooks/useLocalizedDate', () => ({
 }));
 vi.mock('../../../components/admin/CMSEditor', () => ({ CMSEditor: () => <div>editor</div> }));
 vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => false }));
+// The landing page's off switch is not what this test is about.
+vi.mock('../../../hooks/usePermission', () => ({ usePermission: () => false }));
 
 const stored = { slug: 'impressum', title_en: 'Imprint', title_de: 'Impressum', content_en: '<p>x</p>', content_de: '<p>x</p>', logo_url: null as string | null };
 let current = { ...stored };

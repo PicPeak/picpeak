@@ -65,7 +65,12 @@ export const websiteService = {
     const r = await api.put<EditorState>('/admin/website/draft', { document, revision });
     return r.data;
   },
-  /** Show the website at the site root, or not. */
+  /** Whether the site root shows the website (or the landing page before it). Works with the builder off. */
+  async getVisibility(): Promise<{ enabled: boolean }> {
+    const r = await api.get<{ enabled: boolean }>('/admin/website/visibility');
+    return r.data;
+  },
+  /** Show the website at the site root, or not. With the builder off, only "not". */
   async setVisibility(enabled: boolean): Promise<void> {
     await api.put('/admin/website/visibility', { enabled });
   },

@@ -7095,6 +7095,9 @@
     "editInWebsite": "In der Website bearbeiten",
     "savedAtOnce": "Änderungen an rechtlichen Seiten und Systemseiten gelten, sobald sie gespeichert sind. Sie gehören nicht zum Entwurf der Website.",
     "landingMoved": "Die Startseite wird jetzt unter Website bearbeitet. Um sie zu gestalten oder zu ändern, schalten Sie unter Einstellungen › Funktionen den „Website-Baukasten“ ein; eine bestehende Startseite bleibt bis dahin, wie sie ist.",
+    "landingLive": "Deine Startseite wird weiterhin an der Hauptadresse gezeigt. Hier kannst du sie offline nehmen.",
+    "landingOfflineMessage": "Besucher sehen sie nicht mehr an der Hauptadresse. Sie bleibt gespeichert: Schalte den Website-Baukasten ein, um sie wieder zu zeigen oder eine neue Website zu bauen.",
+    "landingOfflineDone": "Die Startseite ist offline.",
     "openFeatures": "Funktionen öffnen"
   },
   "validation": {

@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { toast } from 'react-toastify';
 
-import { Card, Loading, Notice, useConfirm } from '../../components/common';
+import { Button, Card, Loading, Notice, useConfirm } from '../../components/common';
 import { useFeatureEnabled } from '../../contexts/FeatureFlagsContext';
+import { usePermission } from '../../hooks/usePermission';
+import { websiteService } from '../../services/website.service';
+import { apiErrorText } from '../../utils/apiErrorText';
 import { CmsPageEditor } from '../../components/admin/cms/CmsPageEditor';
 import { useCmsPageTitle } from '../../components/admin/cms/cmsPageTitle';
 import { cmsService, type CMSPage as CMSPageRow } from '../../services/cms.service';
@@ -17,7 +21,9 @@ import { settingsTabHref } from '../../features/settings/settingsNav';
  * is edited in the website builder (issue 2618): while the builder is off
  * this tab says so and links to its switch; while it is on, the builder's
  * Pages panel edits the CMS pages too (the same data, the same editor) and
- * this tab links each one there.
+ * this tab links each one there. While the builder is off, a landing page
+ * the install had before it still shows at the site root, and this tab is
+ * where it can be taken offline (the builder has that switch otherwise).
  */
 export const CMSPage: React.FC = () => {
   const { t } = useTranslation();
@@ -25,6 +31,33 @@ export const CMSPage: React.FC = () => {
   const confirm = useConfirm();
   const [selected, setSelected] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const queryClient = useQueryClient();
+  // A site-wide switch: settings.edit on top of cms.edit, as on the server.
+  const canEditCms = usePermission('cms.edit');
+  const canEditSettings = usePermission('settings.edit');
+  const canSwitchSite = canEditCms && canEditSettings;
+  const siteVisible = useQuery({
+    queryKey: ['website-visibility'],
+    queryFn: websiteService.getVisibility,
+    enabled: !websiteBuilderOn && canSwitchSite,
+  });
+  const takeOffline = useMutation({
+    mutationFn: () => websiteService.setVisibility(false),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['website-visibility'] });
+      toast.success(t('cms.landingOfflineDone', 'The landing page is offline.'));
+    },
+    onError: (err) => toast.error(apiErrorText(err)),
+  });
+  const confirmTakeOffline = async () => {
+    const ok = await confirm({
+      title: t('website.landingOfflineTitle', 'Take the landing page offline?'),
+      message: t('cms.landingOfflineMessage', 'Visitors no longer see it at the site root. It stays stored: switch on the website builder to show it again or to build a new site.'),
+      confirmLabel: t('website.landingOffline', 'Take the landing page offline'),
+      variant: 'danger',
+    });
+    if (ok) takeOffline.mutate();
+  };
 
   const { data: pages, isLoading } = useQuery({
     queryKey: ['cms-pages'],
@@ -78,6 +111,17 @@ export const CMSPage: React.FC = () => {
         <Notice tone="info" size="sm" className="mb-4"
           action={<Link to={settingsTabHref('features')} className="text-sm font-medium text-accent hover:underline">{t('cms.openFeatures', 'Open Features')}</Link>}>
           {t('cms.landingMoved', 'The landing page is edited under Website now. To build or change it, switch on “Website builder” in Settings › Features; a landing page you already have stays as it is until then.')}
+        </Notice>
+      )}
+
+      {!websiteBuilderOn && canSwitchSite && siteVisible.data?.enabled && (
+        <Notice tone="warning" size="sm" className="mb-4"
+          action={(
+            <Button size="sm" variant="ghost" isLoading={takeOffline.isPending} onClick={() => { void confirmTakeOffline(); }}>
+              {t('website.landingOffline', 'Take the landing page offline')}
+            </Button>
+          )}>
+          {t('cms.landingLive', 'Your landing page is still shown at the site root. You can take it offline here.')}
         </Notice>
       )}
 

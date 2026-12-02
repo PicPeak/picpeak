@@ -6412,6 +6412,9 @@
     "editInWebsite": "Edit in Website",
     "savedAtOnce": "Changes to legal and system pages apply as soon as they are saved. They are not part of the website draft.",
     "landingMoved": "The landing page is edited under Website now. To build or change it, switch on “Website builder” in Settings › Features; a landing page you already have stays as it is until then.",
+    "landingLive": "Your landing page is still shown at the site root. You can take it offline here.",
+    "landingOfflineMessage": "Visitors no longer see it at the site root. It stays stored: switch on the website builder to show it again or to build a new site.",
+    "landingOfflineDone": "The landing page is offline.",
     "openFeatures": "Open Features"
   },
   "eventTypes": {

@@ -4,7 +4,7 @@
  * and system pages alike; while it is on, the builder's Pages panel edits
  * them all, and the tab only says so and links each one there.
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
@@ -30,6 +30,13 @@ const page = (slug: string) => ({ id: slug.length, slug, title_en: `Title ${slug
 const PAGES = SLUGS.map(page);
 const flagOn = vi.fn(() => false);
 vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => flagOn() }));
+const granted = vi.fn((_permission: string) => true);
+vi.mock('../../../hooks/usePermission', () => ({ usePermission: (permission: string) => granted(permission) }));
+const siteLive = vi.fn(() => Promise.resolve({ enabled: false }));
+const setVisibility = vi.fn((_enabled: boolean) => Promise.resolve());
+vi.mock('../../../services/website.service', () => ({
+  websiteService: { getVisibility: () => siteLive(), setVisibility: (enabled: boolean) => setVisibility(enabled) },
+}));
 
 import { CMSPage } from '../CMSPage';
 
@@ -83,4 +90,45 @@ it('shows no stray 0 for a flag SQLite stores as a number', async () => {
   const texts: string[] = [];
   while (walker.nextNode()) texts.push((walker.currentNode.nodeValue || '').trim());
   expect(texts).not.toContain('0');
+});
+
+describe('the landing page still shown at the site root while the builder is off', () => {
+  beforeEach(() => {
+    flagOn.mockReturnValue(false);
+    granted.mockImplementation(() => true);
+    setVisibility.mockClear();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  });
+
+  it('can be taken offline here, after a confirmation', async () => {
+    siteLive.mockResolvedValueOnce({ enabled: true }).mockResolvedValue({ enabled: false });
+    renderPage();
+    expect(await screen.findByText(/still shown at the site root/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Take the landing page offline' }));
+    await waitFor(() => expect(setVisibility).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(screen.queryByText(/still shown at the site root/)).toBeNull());
+  });
+
+  it('says nothing when the site root shows no landing page', async () => {
+    siteLive.mockResolvedValue({ enabled: false });
+    renderPage();
+    await screen.findAllByText('editor');
+    expect(screen.queryByText(/still shown at the site root/)).toBeNull();
+  });
+
+  it('is not offered without the permission to change site-wide settings', async () => {
+    siteLive.mockResolvedValue({ enabled: true });
+    granted.mockImplementation((permission) => permission !== 'settings.edit');
+    renderPage();
+    await screen.findAllByText('editor');
+    expect(screen.queryByRole('button', { name: 'Take the landing page offline' })).toBeNull();
+  });
+
+  it('is not shown while the builder is on: the builder has the switch', async () => {
+    siteLive.mockResolvedValue({ enabled: true });
+    flagOn.mockReturnValue(true);
+    renderPage();
+    await screen.findByText(/managed under Website/);
+    expect(screen.queryByText(/still shown at the site root/)).toBeNull();
+  });
 });
