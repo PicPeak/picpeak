@@ -14,6 +14,8 @@ interface PhotoEditState {
   /** The upright original: crops are fractions of it. */
   width: number | null;
   height: number | null;
+  /** The picture the server retouches and a spot's budget there (null without the photo's size). */
+  retouch?: { width: number; height: number; budget_bytes: number } | null;
 }
 
 export interface PhotoEditPreset {

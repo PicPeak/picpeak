@@ -13677,7 +13677,8 @@
     },
     "local": {
       "full": "One photo holds at most {{masks}} masks, {{strokes}} strokes a mask and {{points}} points of strokes and spots: the change is not made.",
-      "invalid": "A mask or spot this small cannot be kept: the change is not made."
+      "invalid": "A mask or spot this small cannot be kept: the change is not made.",
+      "tooLarge": "This spot is too large for the server to work out ({{need}} MiB of at most {{budget}} MiB): make it smaller or split it into shorter strokes. The change is not made."
     }
   }
 }

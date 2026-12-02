@@ -25,6 +25,8 @@ const SOURCE_TAG_LENGTH = 10;
 const maxPixels = () => intEnv('PHOTO_EDIT_MAX_PIXELS', 36000000);
 // The memory one spot's retouch may take on the render's worker thread (photoEditLocal.spotWorkspace).
 const retouchBudgetBytes = () => intEnv('PHOTO_EDIT_RETOUCH_MAX_MB', 512) * 2 ** 20;
+// A sensor with more than this many times the pixel limit is developed at half size.
+const HALF_SIZE_OVER = 1.5;
 
 const jpegQuality = () => Math.min(100, Math.max(60, intEnv('PHOTO_EDIT_JPEG_QUALITY', 92)));
 
@@ -173,11 +175,47 @@ function storedEditParams(photo, params) {
   return raw ? { ...asked, develop: true } : asked;
 }
 
+/**
+ * The picture the render retouches, as far as the row tells, and the
+ * budget a spot has there: a RAW's develop (at half size past
+ * HALF_SIZE_OVER times the pixel limit), anything else decoded within the
+ * pixel limit. Null without the photo's size.
+ */
+function retouchFrame(photo) {
+  const width = Number(photo.width);
+  const height = Number(photo.height);
+  if (!(width > 0 && height > 0)) return null;
+  const limit = maxPixels();
+  let size = { width, height };
+  if (require('./rawDevelop').isRawPhoto(photo)) {
+    if (width * height > HALF_SIZE_OVER * limit) size = { width: Math.floor(width / 2), height: Math.floor(height / 2) };
+  } else if (width * height > limit) {
+    const scale = Math.sqrt(limit / (width * height));
+    size = { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+  }
+  return { ...size, budget_bytes: retouchBudgetBytes() };
+}
+
+/** Why an edit's retouch cannot be saved for this photo (a spot over the budget), or null. */
+function retouchRefusal(photo, params) {
+  const frame = params && params.spots && params.spots.length ? retouchFrame(photo) : null;
+  const over = frame && require('../utils/photoEditLocal').retouchOverBudget(params, frame.width, frame.height, frame.budget_bytes);
+  if (!over) return null;
+  return {
+    error: `Spot ${over.index + 1} needs ${Math.ceil(over.bytes / 2 ** 20)} MiB to be worked out on the server, more than the ${Math.floor(frame.budget_bytes / 2 ** 20)} MiB a retouch may take: make it smaller or split it into shorter strokes`,
+    code: 'RETOUCH_TOO_LARGE',
+    spot: over.index + 1,
+  };
+}
+
 module.exports = {
   storedEditParams,
   EDIT_COLUMNS,
   maxPixels,
   retouchBudgetBytes,
+  HALF_SIZE_OVER,
+  retouchFrame,
+  retouchRefusal,
   jpegQuality,
   concurrency,
   isVideoRow,

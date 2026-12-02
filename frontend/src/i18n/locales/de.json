@@ -13223,7 +13223,7 @@
     "panel": "Einstellungen",
     "loading": "Foto wird geladen …",
     "loadError": "Das Foto konnte nicht zum Bearbeiten geladen werden.",
-    "staleError": "Dieses Foto wurde geändert, sein neuer Stand konnte aber nicht gelesen werden. Laden Sie es erneut, bevor Sie es bearbeiten.",
+    "staleError": "Dieses Foto wurde geändert, sein neuer Stand konnte aber nicht gelesen werden. Lade es erneut, bevor du es bearbeitest.",
     "position": "{{current}} von {{total}}",
     "unsaved": "Nicht gespeichert",
     "gone": "Dieses Foto ist nicht mehr in der Liste der Galerie. Du kannst deine Änderungen noch speichern; beim Schließen ohne Speichern gehen sie verloren.",
@@ -13403,8 +13403,8 @@
         "renditionsMany": "ihre Vorschauen konnten nicht neu erstellt werden.",
         "developOne": "seine RAW-Entwicklung braucht LibRaw (dcraw_emu), das auf dem Server nicht installiert ist.",
         "developMany": "ihre RAW-Entwicklung braucht LibRaw (dcraw_emu), das auf dem Server nicht installiert ist.",
-        "retouchOne": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt zu viel davon, um auf dem Server berechnet zu werden; verkleinern Sie sie oder teilen Sie sie in kürzere Striche.",
-        "retouchMany": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt jeweils zu viel davon, um auf dem Server berechnet zu werden; verkleinern Sie sie oder teilen Sie sie in kürzere Striche."
+        "retouchOne": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt zu viel davon, um auf dem Server berechnet zu werden; verkleinere sie oder teile sie in kürzere Striche.",
+        "retouchMany": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt jeweils zu viel davon, um auf dem Server berechnet zu werden; verkleinere sie oder teile sie in kürzere Striche."
       },
       "failed": "Rendern fehlgeschlagen",
       "applying": "Wird angewendet",
@@ -13642,7 +13642,8 @@
     },
     "local": {
       "full": "Ein Foto hält höchstens {{masks}} Masken, {{strokes}} Striche je Maske und {{points}} Punkte aus Strichen und Stellen: Die Änderung wird nicht gemacht.",
-      "invalid": "Eine so kleine Maske oder Stelle lässt sich nicht behalten: Die Änderung wird nicht gemacht."
+      "invalid": "Eine so kleine Maske oder Stelle lässt sich nicht behalten: Die Änderung wird nicht gemacht.",
+      "tooLarge": "Diese Stelle ist zu groß, um auf dem Server berechnet zu werden ({{need}} MiB von höchstens {{budget}} MiB): Mach sie kleiner oder teile sie in kürzere Striche. Die Änderung wird nicht gemacht."
     }
   }
 }

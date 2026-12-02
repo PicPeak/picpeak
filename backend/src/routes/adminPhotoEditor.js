@@ -114,6 +114,9 @@ async function editPayload(photo) {
     // The upright original: crops and focal points are fractions of it.
     width: photo.width || null,
     height: photo.height || null,
+    // The picture the render retouches and a spot's budget there, so the
+    // editor refuses a stroke the save would (photoEditLocal.spotWorkspace).
+    retouch: photoEdits.retouchFrame(photo),
   };
 }
 
@@ -159,6 +162,10 @@ router.post('/:eventId/photos/edit/batch', ...gate, async (req, res) => {
     const missing = ids.filter((id) => !found.has(id));
     const changes = [];
     const skipped = [];
+    // A photo the copy does not fit (a spot over the retouch budget there,
+    // or past a cap after a save landed meanwhile) is left as it is: named
+    // in `skipped`, with why.
+    const refused = new Map();
     for (const photo of photos) {
       if (refusal(photo, event)) {
         skipped.push(photo.id);
@@ -171,11 +178,13 @@ router.post('/:eventId/photos/edit/batch', ...gate, async (req, res) => {
       const mergeOver = (row) => math.validateEditParams(math.mergeParts(photoEdits.paramsOf(row), params, parts));
       const merged = mergeOver(photo);
       if (merged.error) return res.status(400).json({ error: merged.error });
+      const tooLarge = photoEdits.retouchRefusal(photo, merged.params);
+      if (tooLarge) {
+        refused.set(photo.id, tooLarge.error);
+        continue;
+      }
       changes.push({ photo, params: merged.params, merge: mergeOver });
     }
-    // A photo whose edit changed meanwhile so that the copy no longer fits it
-    // (past a cap, say) is left as it is: named in `skipped`, with why.
-    const refused = new Map();
     const revisions = changes.length ? await photoEdits.saveEdits(changes, { refused }) : {};
     const queued = Object.keys(revisions).length;
     const reasons = Object.fromEntries(refused);
@@ -283,6 +292,8 @@ router.put('/:eventId/photos/:photoId/edit', ...gate, async (req, res) => {
       params = result.params;
       const filterRefused = await filters.filterRefusal(params);
       if (filterRefused) return res.status(400).json({ error: filterRefused });
+      const tooLarge = photoEdits.retouchRefusal(photo, params);
+      if (tooLarge) return res.status(400).json(tooLarge);
     }
     await photoEdits.saveEdits([{ photo, params }]);
     const saved = await livePhotos(db).where({ id: photo.id }).first();
@@ -313,6 +324,8 @@ router.post('/:eventId/photos/:photoId/edit/duplicate', ...gate, async (req, res
     if (!params) return res.status(400).json({ error: 'There is no edit to save as a duplicate' });
     const filterRefused = await filters.filterRefusal(params);
     if (filterRefused) return res.status(400).json({ error: filterRefused });
+    const tooLarge = photoEdits.retouchRefusal(photo, params);
+    if (tooLarge) return res.status(400).json(tooLarge);
     const copy = await photoEdits.duplicatePhoto(photo, params, { adminId: req.admin.id });
     await logActivity('photo_edit_duplicated', { photo_id: photo.id, duplicate_id: copy.id }, photo.event_id, actor(req));
     res.status(201).json({ id: copy.id, filename: copy.filename, original_filename: copy.original_filename });

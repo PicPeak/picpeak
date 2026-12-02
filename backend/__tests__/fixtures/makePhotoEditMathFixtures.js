@@ -164,6 +164,10 @@ const localCase = (() => {
     ],
     redEye: [{ x: 0.6979, y: 0.7344, radius: 0.08, pupil: 80, darken: 60 }],
   });
+  // What a spot's retouch takes on the server, which the editor checks a stroke by (round 68).
+  const workspace = [[48, 32], [6000, 4000], [4000, 6000], [7348, 4899]].flatMap(([w, h]) => retouchParams.spots.map((spot) => ({
+    spot, width: w, height: h, ...loc.spotWorkspace(spot, w, h),
+  })));
   const retouch = [8, 16].map((bits) => {
     const { w, h, max, img } = retouchImage(bits);
     const input = Array.from(img);
@@ -184,6 +188,7 @@ const localCase = (() => {
     }))),
     retouchParams,
     retouch,
+    workspace,
     validation: [
       { masks: [{ id: 'a1', name: '  Left ', kind: 'brush', strokes: [{ radius: 0.123456, feather: 33.3, flow: 66.6, points: [0.111111, 0.2, 0.5, 0.55555] }] }],
         spots: [{ kind: 'clone', points: [0.5, 0.5], radius: 0.01, feather: 10, opacity: 50, dx: 0.123456, dy: 0 }],

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
 import { type EditParams, type Lut, DEFAULT_PARAMS, PARTS, isIdentity, toParams } from './editMath';
-import { CAPS, validateLocal } from './editLocal';
+import { CAPS, retouchOverBudget, validateLocal } from './editLocal';
 import { type EditorAction, editorReducer, initialEditorState } from './editorState';
 import { BASE_SIZES, LUT_WAIT_MS } from './limits';
 import { notify } from './notify';
@@ -46,6 +46,8 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   const [saving, setSaving] = useState(false);
   const [backend, setBackend] = useState<string>('');
   const [raw, setRaw] = useState(false);
+  // The picture the server retouches and a spot's budget there (its save refuses past it).
+  const retouchFrame = useRef<{ width: number; height: number; budget_bytes: number } | null>(null);
   // While a RAW's develop preview is fetched: that takes a few seconds.
   const [developing, setDeveloping] = useState(false);
   // A RAW shown through its 8-bit base, the camera's own JPEG: this browser has no WebGL 2.
@@ -136,6 +138,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
         const long = Math.max(state.width || 0, state.height || 0);
         loaded.current = { photoId: photo.id, version: state.source_version, long, raw: renderer.linear, size: BASE_SIZES[0], abort: abort.signal };
         setRaw(state.raw);
+        retouchFrame.current = state.retouch ?? null;
         setRawFallback(state.raw && !renderer.linear);
         setSourceScale(long ? long / Math.max(renderer.width, renderer.height) : Infinity);
         const start = toParams(state.params);
@@ -277,6 +280,19 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
           ? t('photoEditor.local.full', { masks: CAPS.masks, strokes: CAPS.strokes, points: CAPS.points, defaultValue: 'One photo holds at most {{masks}} masks, {{strokes}} strokes a mask and {{points}} points of strokes and spots: the change is not made.' })
           : t('photoEditor.local.invalid', 'A mask or spot this small cannot be kept: the change is not made.'));
         return;
+      }
+      // A new or changed spot the server could not work out within its
+      // budget is refused as its save would be, with the same numbers.
+      const frame = retouchFrame.current;
+      if (action.type === 'spots' && frame) {
+        const over = retouchOverBudget({ spots: action.spots.filter((spot) => !now.spots.includes(spot)) }, frame.width, frame.height, frame.budget_bytes);
+        if (over) {
+          notify.once('local-refused', t('photoEditor.local.tooLarge', {
+            need: Math.ceil(over.bytes / 2 ** 20), budget: Math.floor(frame.budget_bytes / 2 ** 20),
+            defaultValue: 'This spot is too large for the server to work out ({{need}} MiB of at most {{budget}} MiB): make it smaller or split it into shorter strokes. The change is not made.',
+          }));
+          return;
+        }
       }
     }
     dispatch(action);

@@ -259,6 +259,21 @@ describe('local work that could not be saved (challenge of Codex round 60)', () 
     expect(screen.queryByText('Not saved')).toBeNull();
   });
 
+  it('refuses a spot the server could not work out within its budget, and says so (challenge of round 68)', async () => {
+    // A budget of 1 MiB on the 6000 x 4000 picture the server retouches: a large spot is over it.
+    service.get.mockImplementation(async (_e: number, id: number) => ({ ...jpeg(id), retouch: { width: 6000, height: 4000, budget_bytes: 2 ** 20 } }));
+    await openEditor();
+    key({ key: 'q' });
+    fireEvent.change(screen.getByLabelText('Size', { selector: '#photo-edit-spot-size' }), { target: { value: '8' } });
+    drag([[150, 150]]);
+    expect(screen.queryByTestId('spot-0')).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('too large for the server'), expect.anything());
+    // A small one fits.
+    fireEvent.change(screen.getByLabelText('Size', { selector: '#photo-edit-spot-size' }), { target: { value: '0.2' } });
+    drag([[300, 150]]);
+    expect(await screen.findByTestId('spot-0')).toBeInTheDocument();
+  });
+
   it('keeps a linear gradient\'s ends apart when one is dragged onto the other', async () => {
     service.get.mockImplementation(async (_e: number, id: number) => jpeg(id));
     service.save.mockImplementation(async (_e: number, id: number, params: any) => jpeg(id, params));

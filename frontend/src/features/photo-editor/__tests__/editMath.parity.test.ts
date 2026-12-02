@@ -203,6 +203,13 @@ describe('local work (round 5): masks, spots, red eyes', () => {
     }
   });
 
+  it('works out a spot\'s workspace on the server\'s numbers, so a stroke is refused as the save would be (challenge of round 68)', () => {
+    expect(fx.workspace.length).toBeGreaterThan(0);
+    for (const w of fx.workspace) {
+      expect([w.width, w.height, local.spotWorkspace(w.spot, w.width, w.height)]).toEqual([w.width, w.height, { pixels: w.pixels, bytes: w.bytes }]);
+    }
+  });
+
   it('heals, clones and takes the red out exactly as the server does, 8-bit and 16-bit', () => {
     for (const r of fx.retouch) {
       const img = r.bits === 16 ? Uint16Array.from(r.in) : Uint8Array.from(r.in);

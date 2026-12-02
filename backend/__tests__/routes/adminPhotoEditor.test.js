@@ -201,7 +201,7 @@ describe('an edit, saved and applied', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ width: 800, height: 600 });
     // What the editor reads, and nothing else.
-    expect(Object.keys(res.body).sort()).toEqual(['height', 'params', 'raw', 'source_version', 'width']);
+    expect(Object.keys(res.body).sort()).toEqual(['height', 'params', 'raw', 'retouch', 'source_version', 'width']);
     expect(res.body.params).toMatchObject({ rotate: 90, exposure: 0.5 });
     const listed = (await auth(request(adminApp).get(`/api/admin/photos/${event.id}/photos`))).body.photos;
     expect(listed.find((p) => p.id === photoId)).toMatchObject({ edit_rev: 1, edit_applied_rev: 0, edit_failed: false });
@@ -491,6 +491,45 @@ describe('presets, batch copy and local work (round 5)', () => {
     expect(res.body.error).toMatch(/at most 8/);
     await auth(request(adminApp).put(editUrl(secondId)).send({ params: null })).expect(200);
     await applyEdits();
+  });
+});
+
+describe('a retouch over the server\'s budget (challenge of round 68)', () => {
+  // An 8-point zigzag with the largest brush over a 6000 x 4000 photo: some 640 MiB.
+  const zigzag = { kind: 'heal', points: [0.05, 0.05, 0.95, 0.2, 0.05, 0.35, 0.95, 0.5, 0.05, 0.65, 0.95, 0.8, 0.05, 0.95, 0.95, 0.95], radius: 0.08, feather: 20, opacity: 100, dx: 0, dy: -0.05 };
+  const small = { kind: 'heal', points: [0.3, 0.3], radius: 0.02, feather: 30, opacity: 100, dx: 0.1, dy: 0 };
+  let size;
+  beforeAll(async () => {
+    await setFlag(true);
+    size = await db('photos').where({ id: secondId }).first('width', 'height');
+    await db('photos').where({ id: secondId }).update({ width: 6000, height: 4000 });
+  });
+  afterAll(async () => {
+    await db('photos').where({ id: secondId }).update({ width: size.width, height: size.height, edit_params: null, edit_rev: 0, edit_applied_rev: 0, edit_width: null, edit_height: null });
+  });
+
+  it('is refused on save, naming the spot, before anything is stored', async () => {
+    const before = await row(secondId);
+    const res = await auth(request(adminApp).put(editUrl(secondId)).send({ params: { spots: [small, zigzag] } })).expect(400);
+    expect(res.body).toMatchObject({ code: 'RETOUCH_TOO_LARGE', spot: 2 });
+    expect(res.body.error).toMatch(/Spot 2 needs \d+ MiB/);
+    expect((await row(secondId)).edit_rev).toBe(before.edit_rev);
+    // One within the budget is taken.
+    await auth(request(adminApp).put(editUrl(secondId)).send({ params: { spots: [small] } })).expect(200);
+  });
+
+  it('is refused for a duplicate, and named as skipped with its reason in a batch copy', async () => {
+    const dup = await auth(request(adminApp).post(editUrl(secondId, '/duplicate')).send({ params: { spots: [zigzag] } })).expect(400);
+    expect(dup.body.code).toBe('RETOUCH_TOO_LARGE');
+    const batch = await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)
+      .send({ photo_ids: [secondId], params: { spots: [zigzag] }, parts: ['retouch'] })).expect(200);
+    expect(batch.body.skipped).toEqual([secondId]);
+    expect(batch.body.reasons[secondId]).toMatch(/Spot 1 needs/);
+  });
+
+  it('gives the editor the size the render retouches at and the budget, to check a stroke the same way', async () => {
+    const res = await auth(request(adminApp).get(editUrl(secondId))).expect(200);
+    expect(res.body.retouch).toEqual({ width: 6000, height: 4000, budget_bytes: 512 * 2 ** 20 });
   });
 });
 

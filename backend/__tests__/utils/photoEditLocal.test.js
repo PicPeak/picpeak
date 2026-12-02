@@ -48,6 +48,7 @@ describe('shared fixtures (local)', () => {
       deepClose(fixtures.pixelsIn.map((px) => math.referencePixel(px, c.params, { loc, dc: 0.2, ds: 0.05 })), c.out);
       deepClose(fixtures.pixelsIn.map((px) => math.referencePixel(px, c.params, { loc, linear: true, exposureBias: 1 })), c.raw);
     }
+    for (const w of fx.workspace) expect(local.spotWorkspace(w.spot, w.width, w.height)).toEqual({ pixels: w.pixels, bytes: w.bytes });
     for (const r of fx.retouch) {
       const img = (r.bits === 16 ? Uint16Array : Uint8Array).from(r.in);
       local.retouchSource(img, r.width, r.height, 3, fx.retouchParams, r.bits === 16 ? 65535 : 255);
@@ -338,5 +339,17 @@ describe('the retouch workspace (Codex round 66)', () => {
     }
     // Far from the stroke nothing changed.
     expect(img[(10 * W + 200) * 3]).toBe(before[(10 * W + 200) * 3]);
+  });
+});
+
+describe('the retouch budget before saving (challenge of round 68)', () => {
+  it('names the first spot whose workspace is over the budget', () => {
+    const zigzag = { kind: 'heal', points: [0.05, 0.05, 0.95, 0.2, 0.05, 0.35, 0.95, 0.5, 0.05, 0.65, 0.95, 0.8, 0.05, 0.95, 0.95, 0.95], radius: 0.08, feather: 20, opacity: 100, dx: 0, dy: -0.05 };
+    const small = { kind: 'heal', points: [0.3, 0.3], radius: 0.02, feather: 30, opacity: 100, dx: 0.1, dy: 0 };
+    const over = local.retouchOverBudget({ spots: [small, zigzag, small] }, 6000, 4000, 512 * 2 ** 20);
+    expect(over).toEqual({ index: 1, bytes: local.spotWorkspace(zigzag, 6000, 4000).bytes });
+    expect(over.bytes).toBeGreaterThan(512 * 2 ** 20);
+    expect(local.retouchOverBudget({ spots: [small] }, 6000, 4000, 512 * 2 ** 20)).toBeNull();
+    expect(local.retouchOverBudget({}, 6000, 4000, 1)).toBeNull();
   });
 });

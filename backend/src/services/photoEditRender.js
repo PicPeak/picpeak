@@ -13,7 +13,7 @@ const { getStorage } = require('./storage');
 const editState = require('./photoEditState');
 const { DELIVERY_KEY } = require('./photoResolver');
 const {
-  EDIT_COLUMNS, APPLIED_COLUMNS, maxPixels, retouchBudgetBytes, jpegQuality, concurrency, appliedView, withEditColumns, sourceTag, paramsOf, isRenderKeyOf, dropRender,
+  EDIT_COLUMNS, APPLIED_COLUMNS, maxPixels, HALF_SIZE_OVER, retouchBudgetBytes, jpegQuality, concurrency, appliedView, withEditColumns, sourceTag, paramsOf, isRenderKeyOf, dropRender,
 } = require('./photoEditRows');
 
 // The unedited preview a face scan of an edited photo reads; the editor asks
@@ -23,9 +23,6 @@ const BASE_LONG_EDGE = 1920;
 // Times a render is tried for one request while the row changes under it
 // (a save, a replaced source).
 const RENDER_ATTEMPTS = 3;
-
-// A sensor with more than this many times the pixel limit is developed at half size.
-const HALF_SIZE_OVER = 1.5;
 
 // JPEG quality of the unedited preview the editor works on.
 const BASE_JPEG_QUALITY = 90;

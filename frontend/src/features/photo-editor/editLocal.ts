@@ -670,6 +670,34 @@ function spotRegion(spot: Pick<Spot, 'points' | 'radius'>, width: number, height
   return { left, top, region: regionFrom(rows, w, h) };
 }
 
+// The bytes a pixel takes while a spot is worked out on the server (the
+// server's numbers, pinned by the fixtures): cover and source; for a heal the
+// difference and whether it is known; a heal's coarser levels 13 a cell.
+const SPOT_BYTES = { clone: 16, heal: 29, level: 13 } as const;
+
+/** What a spot's retouch takes on a `width` x `height` source: its pixels and their bytes. */
+export function spotWorkspace(spot: Pick<Spot, 'kind' | 'points' | 'radius'>, width: number, height: number) {
+  const { region } = spotRegion(spot, width, height);
+  let bytes = region.n * SPOT_BYTES[spot.kind];
+  if (spot.kind === 'heal') {
+    for (let level = region; level.w > 1 || level.h > 1;) {
+      level = coarserRegion(level);
+      bytes += level.n * SPOT_BYTES.level;
+    }
+  }
+  return { pixels: region.n, bytes };
+}
+
+/** The first spot whose workspace is over `budgetBytes`, as the server checks a save; null when all fit. */
+export function retouchOverBudget(params: Partial<LocalWork>, width: number, height: number, budgetBytes: number) {
+  const spots = params.spots || [];
+  for (let index = 0; index < spots.length; index++) {
+    const { bytes } = spotWorkspace(spots[index], width, height);
+    if (bytes > budgetBytes) return { index, bytes };
+  }
+  return null;
+}
+
 /** One spot, healed or cloned, into `img` (in place). */
 function applySpot(img: Pixels, width: number, height: number, channels: number, maxValue: number, spot: Spot) {
   const long = Math.max(width, height);

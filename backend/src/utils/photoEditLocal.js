@@ -753,6 +753,21 @@ function spotWorkspace(spot, width, height) {
   return { pixels: region.n, bytes };
 }
 
+/**
+ * The first spot of an edit whose workspace on a `width` x `height` source is
+ * over `budgetBytes`: `{ index, bytes }`, or null when every one fits. What
+ * the server checks before it saves an edit and the editor before it takes a
+ * stroke, with the same numbers the render refuses by.
+ */
+function retouchOverBudget(params, width, height, budgetBytes) {
+  const spots = (params && params.spots) || [];
+  for (let index = 0; index < spots.length; index++) {
+    const { bytes } = spotWorkspace(spots[index], width, height);
+    if (bytes > budgetBytes) return { index, bytes };
+  }
+  return null;
+}
+
 /** One spot, healed or cloned, into `img` (in place); refused past `budgetBytes`. */
 function applySpot(img, width, height, channels, maxValue, spot, budgetBytes) {
   const long = Math.max(width, height);
@@ -890,5 +905,6 @@ module.exports = {
   localAt,
   hasRetouch,
   spotWorkspace,
+  retouchOverBudget,
   retouchSource,
 };

@@ -29863,6 +29863,400 @@
     ]
    }
   ],
+  "workspace": [
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.2917,
+      0.375
+     ],
+     "radius": 0.06,
+     "feather": 40,
+     "opacity": 100,
+     "dx": 0.25,
+     "dy": 0.1
+    },
+    "width": 48,
+    "height": 32,
+    "pixels": 100,
+    "bytes": 3407
+   },
+   {
+    "spot": {
+     "kind": "clone",
+     "points": [
+      0.1,
+      0.8,
+      0.3,
+      0.85
+     ],
+     "radius": 0.03,
+     "feather": 20,
+     "opacity": 70,
+     "dx": 0,
+     "dy": -0.4
+    },
+    "width": 48,
+    "height": 32,
+    "pixels": 147,
+    "bytes": 2352
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.02,
+      0.05
+     ],
+     "radius": 0.05,
+     "feather": 0,
+     "opacity": 90,
+     "dx": 0.3,
+     "dy": 0.2
+    },
+    "width": 48,
+    "height": 32,
+    "pixels": 36,
+    "bytes": 1226
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.1,
+      0.1,
+      0.5,
+      0.9,
+      0.9,
+      0.1
+     ],
+     "radius": 0.03,
+     "feather": 30,
+     "opacity": 100,
+     "dx": 0.05,
+     "dy": 0.1
+    },
+    "width": 48,
+    "height": 32,
+    "pixels": 806,
+    "bytes": 27469
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.02,
+      0.97,
+      0.98,
+      0.03
+     ],
+     "radius": 0.02,
+     "feather": 10,
+     "opacity": 100,
+     "dx": 0.1,
+     "dy": 0
+    },
+    "width": 48,
+    "height": 32,
+    "pixels": 568,
+    "bytes": 19449
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.2917,
+      0.375
+     ],
+     "radius": 0.06,
+     "feather": 40,
+     "opacity": 100,
+     "dx": 0.25,
+     "dy": 0.1
+    },
+    "width": 6000,
+    "height": 4000,
+    "pixels": 524900,
+    "bytes": 17503184
+   },
+   {
+    "spot": {
+     "kind": "clone",
+     "points": [
+      0.1,
+      0.8,
+      0.3,
+      0.85
+     ],
+     "radius": 0.03,
+     "feather": 20,
+     "opacity": 70,
+     "dx": 0,
+     "dy": -0.4
+    },
+    "width": 6000,
+    "height": 4000,
+    "pixels": 677580,
+    "bytes": 10841280
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.02,
+      0.05
+     ],
+     "radius": 0.05,
+     "feather": 0,
+     "opacity": 90,
+     "dx": 0.3,
+     "dy": 0.2
+    },
+    "width": 6000,
+    "height": 4000,
+    "pixels": 211844,
+    "bytes": 7064149
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.1,
+      0.1,
+      0.5,
+      0.9,
+      0.9,
+      0.1
+     ],
+     "radius": 0.03,
+     "feather": 30,
+     "opacity": 100,
+     "dx": 0.05,
+     "dy": 0.1
+    },
+    "width": 6000,
+    "height": 4000,
+    "pixels": 4843342,
+    "bytes": 161532336
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.02,
+      0.97,
+      0.98,
+      0.03
+     ],
+     "radius": 0.02,
+     "feather": 10,
+     "opacity": 100,
+     "dx": 0.1,
+     "dy": 0
+    },
+    "width": 6000,
+    "height": 4000,
+    "pixels": 2768978,
+    "bytes": 92379741
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.2917,
+      0.375
+     ],
+     "radius": 0.06,
+     "feather": 40,
+     "opacity": 100,
+     "dx": 0.25,
+     "dy": 0.1
+    },
+    "width": 4000,
+    "height": 6000,
+    "pixels": 524900,
+    "bytes": 17503184
+   },
+   {
+    "spot": {
+     "kind": "clone",
+     "points": [
+      0.1,
+      0.8,
+      0.3,
+      0.85
+     ],
+     "radius": 0.03,
+     "feather": 20,
+     "opacity": 70,
+     "dx": 0,
+     "dy": -0.4
+    },
+    "width": 4000,
+    "height": 6000,
+    "pixels": 580896,
+    "bytes": 9294336
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.02,
+      0.05
+     ],
+     "radius": 0.05,
+     "feather": 0,
+     "opacity": 90,
+     "dx": 0.3,
+     "dy": 0.2
+    },
+    "width": 4000,
+    "height": 6000,
+    "pixels": 229964,
+    "bytes": 7668123
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.1,
+      0.1,
+      0.5,
+      0.9,
+      0.9,
+      0.1
+     ],
+     "radius": 0.03,
+     "feather": 30,
+     "opacity": 100,
+     "dx": 0.05,
+     "dy": 0.1
+    },
+    "width": 4000,
+    "height": 6000,
+    "pixels": 5218720,
+    "bytes": 174049616
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.02,
+      0.97,
+      0.98,
+      0.03
+     ],
+     "radius": 0.02,
+     "feather": 10,
+     "opacity": 100,
+     "dx": 0.1,
+     "dy": 0
+    },
+    "width": 4000,
+    "height": 6000,
+    "pixels": 2738540,
+    "bytes": 91363620
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.2917,
+      0.375
+     ],
+     "radius": 0.06,
+     "feather": 40,
+     "opacity": 100,
+     "dx": 0.25,
+     "dy": 0.1
+    },
+    "width": 7348,
+    "height": 4899,
+    "pixels": 786769,
+    "bytes": 26234352
+   },
+   {
+    "spot": {
+     "kind": "clone",
+     "points": [
+      0.1,
+      0.8,
+      0.3,
+      0.85
+     ],
+     "radius": 0.03,
+     "feather": 20,
+     "opacity": 70,
+     "dx": 0,
+     "dy": -0.4
+    },
+    "width": 7348,
+    "height": 4899,
+    "pixels": 1014705,
+    "bytes": 16235280
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.02,
+      0.05
+     ],
+     "radius": 0.05,
+     "feather": 0,
+     "opacity": 90,
+     "dx": 0.3,
+     "dy": 0.2
+    },
+    "width": 7348,
+    "height": 4899,
+    "pixels": 317955,
+    "bytes": 10605884
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.1,
+      0.1,
+      0.5,
+      0.9,
+      0.9,
+      0.1
+     ],
+     "radius": 0.03,
+     "feather": 30,
+     "opacity": 100,
+     "dx": 0.05,
+     "dy": 0.1
+    },
+    "width": 7348,
+    "height": 4899,
+    "pixels": 7207454,
+    "bytes": 240368136
+   },
+   {
+    "spot": {
+     "kind": "heal",
+     "points": [
+      0.02,
+      0.97,
+      0.98,
+      0.03
+     ],
+     "radius": 0.02,
+     "feather": 10,
+     "opacity": 100,
+     "dx": 0.1,
+     "dy": 0
+    },
+    "width": 7348,
+    "height": 4899,
+    "pixels": 4140352,
+    "bytes": 138112687
+   }
+  ],
   "validation": [
    {
     "in": {
