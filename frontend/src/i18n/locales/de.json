@@ -4036,7 +4036,7 @@
       "rawHelp": "Ein RAW-Foto wird über die Vorschau gezeigt, die die Kamera darin gespeichert hat, bis es aus seinen Sensordaten entwickelt wird: im Foto-Editor oder hier für jeden Upload.",
       "rawAuto": "Neue RAW-Uploads automatisch entwickeln",
       "rawAutoNote": "Beansprucht bei jedem RAW-Upload den Prozessor des Servers. Bis ein RAW entwickelt ist, sehen Gäste die Vorschau der Kamera.",
-      "rawMoved": "Das Entwickeln von RAW-Uploads stellst du jetzt bei den Einstellungen der Fotobearbeitung ein.",
+      "rawMoved": "Das Entwickeln von RAW-Uploads stellen Sie jetzt bei den Einstellungen der Fotobearbeitung ein.",
       "rawMovedLink": "Einstellungen, Fotobearbeitung"
     },
     "categories": {
@@ -5087,7 +5087,7 @@
     "editor": {
       "title": "Fotobearbeitung",
       "description": "Die Fotobearbeitung für alle Admins: was Speichern anbietet, Tasten, Vorgaben und Filter.",
-      "readOnly": "Du siehst diese Einstellungen; ändern kannst du sie mit der Berechtigung, Einstellungen zu bearbeiten.",
+      "readOnly": "Sie sehen diese Einstellungen; ändern können Sie sie mit der Berechtigung, Einstellungen zu bearbeiten.",
       "needsPhotosEdit": "Vorgaben und Filter verwalten Admins, die Fotos bearbeiten dürfen.",
       "general": {
         "title": "Speichern und Öffnen",
@@ -5102,21 +5102,21 @@
       },
       "keys": {
         "title": "Tastenkürzel",
-        "taken": "Diese Taste ist schon „{{command}}“. Gib diesem Befehl zuerst eine andere Taste.",
+        "taken": "Diese Taste ist schon „{{command}}“. Geben Sie diesem Befehl zuerst eine andere Taste.",
         "resetAll": "Alle zurücksetzen",
-        "help": "Die Tasten der Fotobearbeitung, für alle Admins gleich. Wähle eine Taste und drücke die, die es sein soll; eine Taste gilt auf jedem Tastaturlayout so, wie sie schreibt.",
+        "help": "Die Tasten der Fotobearbeitung, für alle Admins gleich. Wählen Sie eine Taste und drücken Sie die, die es sein soll; eine Taste gilt auf jedem Tastaturlayout so, wie sie schreibt.",
         "command": "Befehl",
         "keys": "Tasten",
         "actions": "Aktionen",
         "none": "Keine Taste",
-        "press": "Drücke eine Taste… (Esc: abbrechen)",
+        "press": "Drücken Sie eine Taste… (Esc: abbrechen)",
         "change": "Eine Taste von „{{command}}“ ändern",
         "remove": "Eine Taste von „{{command}}“ entfernen",
         "add": "Eine Taste zu „{{command}}“ hinzufügen",
         "reset": "Zurück zu den Standardtasten von „{{command}}“",
         "fixed": "Fest",
-        "reserved": "{{keys}} gehört dem Browser oder dem System ({{what}}). Wähle eine andere Taste.",
-        "takenNote": "Seine Taste gehört jetzt „{{command}}“: gib ihm eine andere.",
+        "reserved": "{{keys}} gehört dem Browser oder dem System ({{what}}). Wählen Sie eine andere Taste.",
+        "takenNote": "Seine Taste gehört jetzt „{{command}}“: Geben Sie ihm eine andere.",
         "reservedFor": {
           "selectAll": "alles auswählen",
           "copy": "kopieren",
@@ -5166,10 +5166,10 @@
         "import": ".cube importieren",
         "importFile": ".cube-Datei zum Importieren",
         "replaceFile": ".cube-Datei für den Filter",
-        "help": "Film-Looks für die Fotobearbeitung, als 3D-LUTs (Adobe / Resolve .cube, 2 bis 65 Punkte). Ein Filter liegt in einer Stärke über dem Bild, das die Regler ergeben. Licht und Farbe einer Bearbeitung speicherst du im Editor als Filter.",
+        "help": "Film-Looks für die Fotobearbeitung, als 3D-LUTs (Adobe / Resolve .cube, 2 bis 65 Punkte). Ein Filter liegt in einer Stärke über dem Bild, das die Regler ergeben. Licht und Farbe einer Bearbeitung speichern Sie im Editor als Filter.",
         "ours": "Mitgeliefert",
         "own": "Eigene des Studios",
-        "none": "Noch keine: importiere eine .cube-Datei oder speichere im Editor einen Look.",
+        "none": "Noch keine: Importieren Sie eine .cube-Datei oder speichern Sie im Editor einen Look.",
         "renameField": "Neuer Name für {{name}}",
         "fromLook": "Gespeicherter Look",
         "fromCube": ".cube, {{size}} Punkte",
@@ -7498,8 +7498,8 @@
       "limitReached": "Eine Zeichnung kann höchstens {{max}} Striche enthalten.",
       "overlayLabel": "Zeichnung auf dem Foto",
       "outsideCrop": "Ein Teil der Zeichnung liegt außerhalb des aktuellen Zuschnitts.",
-      "imageChanged": "Das Foto hat sich geändert, seit du darauf gezeichnet hast. Lade die Galerie neu und zeichne erneut.",
-      "photoUpdated": "Das Foto wurde aktualisiert. Bitte zeichne erneut."
+      "imageChanged": "Das Foto hat sich geändert, seit Sie darauf gezeichnet haben. Laden Sie die Galerie neu und zeichnen Sie erneut.",
+      "photoUpdated": "Das Foto wurde aktualisiert. Bitte zeichnen Sie erneut."
     }
   },
   "filter": {
@@ -13223,10 +13223,10 @@
     "panel": "Einstellungen",
     "loading": "Foto wird geladen …",
     "loadError": "Das Foto konnte nicht zum Bearbeiten geladen werden.",
-    "staleError": "Dieses Foto wurde geändert, sein neuer Stand konnte aber nicht gelesen werden. Lade es erneut, bevor du es bearbeitest.",
+    "staleError": "Dieses Foto wurde geändert, sein neuer Stand konnte aber nicht gelesen werden. Laden Sie es erneut, bevor Sie es bearbeiten.",
     "position": "{{current}} von {{total}}",
     "unsaved": "Nicht gespeichert",
-    "gone": "Dieses Foto ist nicht mehr in der Liste der Galerie. Du kannst deine Änderungen noch speichern; beim Schließen ohne Speichern gehen sie verloren.",
+    "gone": "Dieses Foto ist nicht mehr in der Liste der Galerie. Sie können Ihre Änderungen noch speichern; beim Schließen ohne Speichern gehen sie verloren.",
     "detailNoPreview": "Dieser Browser zeigt Klarheit und Schärfe erst im gespeicherten Foto.",
     "actions": {
       "auto": "Automatisch",
@@ -13309,7 +13309,7 @@
     "presets": {
       "confirmDelete": "Die Vorgabe „{{name}}“ löschen?",
       "delete": "{{name}} löschen",
-      "empty": "Noch keine Vorgaben. Speichere die aktuellen Einstellungen als Vorgabe.",
+      "empty": "Noch keine Vorgaben. Speichern Sie die aktuellen Einstellungen als Vorgabe.",
       "namePlaceholder": "Name der Vorgabe",
       "save": "Speichern",
       "saved": "Vorgabe gespeichert",
@@ -13403,8 +13403,8 @@
         "renditionsMany": "ihre Vorschauen konnten nicht neu erstellt werden.",
         "developOne": "seine RAW-Entwicklung braucht LibRaw (dcraw_emu), das auf dem Server nicht installiert ist.",
         "developMany": "ihre RAW-Entwicklung braucht LibRaw (dcraw_emu), das auf dem Server nicht installiert ist.",
-        "retouchOne": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt zu viel davon, um auf dem Server berechnet zu werden; verkleinere sie oder teile sie in kürzere Striche.",
-        "retouchMany": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt jeweils zu viel davon, um auf dem Server berechnet zu werden; verkleinere sie oder teile sie in kürzere Striche."
+        "retouchOne": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt zu viel davon, um auf dem Server berechnet zu werden; verkleinern Sie sie oder teilen Sie sie in kürzere Striche.",
+        "retouchMany": "eine Bereichsreparatur (Reparieren oder Kopieren) bedeckt jeweils zu viel davon, um auf dem Server berechnet zu werden; verkleinern Sie sie oder teilen Sie sie in kürzere Striche."
       },
       "failed": "Rendern fehlgeschlagen",
       "applying": "Wird angewendet",
@@ -13433,7 +13433,7 @@
       "developAll": "Alle unbearbeiteten RAW-Fotos entwickeln …",
       "queued_one": "{{count}} RAW-Foto wird entwickelt",
       "queued_other": "{{count}} RAW-Fotos werden entwickelt",
-      "noWebgl2": "Dieser Browser kann die RAW-Entwicklung nicht als Vorschau zeigen: Du siehst das JPEG der Kamera. Das gespeicherte Foto wird aus dem RAW entwickelt.",
+      "noWebgl2": "Dieser Browser kann die RAW-Entwicklung nicht als Vorschau zeigen: Sie sehen das JPEG der Kamera. Das gespeicherte Foto wird aus dem RAW entwickelt.",
       "developAllTitle_one": "{{count}} RAW-Foto entwickeln?",
       "developAllTitle_other": "{{count}} RAW-Fotos entwickeln?",
       "developAllMessage": "Jedes RAW-Foto dieser Galerie ohne Bearbeitung wird aus seinen Sensordaten entwickelt. Das beansprucht eine Weile den Prozessor des Servers; Gäste sehen danach die entwickelten Fotos statt der Vorschauen der Kameras.",
@@ -13487,22 +13487,22 @@
       "pending": "Wartet auf Freigabe"
     },
     "display": {
-      "blocked": "Der Browser hat das Anzeigefenster blockiert. Erlaube Pop-ups für diese Seite und versuche es erneut.",
-      "placed": "Das Anzeigefenster liegt auf deinem anderen Bildschirm. Drücke dort F für Vollbild.",
-      "hint": "Zieh das Anzeigefenster auf deinen anderen Bildschirm und drücke dort F für Vollbild.",
+      "blocked": "Der Browser hat das Anzeigefenster blockiert. Erlauben Sie Pop-ups für diese Seite und versuchen Sie es erneut.",
+      "placed": "Das Anzeigefenster liegt auf Ihrem anderen Bildschirm. Drücken Sie dort F für Vollbild.",
+      "hint": "Ziehen Sie das Anzeigefenster auf Ihren anderen Bildschirm und drücken Sie dort F für Vollbild.",
       "show": "Anzeigen",
       "after": "Nachher",
       "before": "Vorher",
       "asEditor": "Wie im Editor",
-      "waiting": "Warte auf den Editor …",
-      "waitingHelp": "Öffne ein Foto im Foto-Editor und wähle dort „Zweiter Bildschirm“. Dieses Fenster zeigt dann das Foto, das du bearbeitest.",
+      "waiting": "Warten auf den Editor …",
+      "waitingHelp": "Öffnen Sie ein Foto im Foto-Editor und wählen Sie dort „Zweiter Bildschirm“. Dieses Fenster zeigt dann das Foto, das Sie bearbeiten.",
       "fullscreen": "Vollbild (F)",
       "leaveFullscreen": "Vollbild verlassen (F)"
     },
     "filters": {
       "saved": "Als Filter gespeichert",
       "none": "Keiner",
-      "olderVersion": "Dieses Foto behält die Fassung des Filters, mit der es gespeichert wurde. Wähle den Filter neu, um seine aktuelle Fassung zu nehmen.",
+      "olderVersion": "Dieses Foto behält die Fassung des Filters, mit der es gespeichert wurde. Wählen Sie den Filter neu, um seine aktuelle Fassung zu nehmen.",
       "amount": "Stärke",
       "lookName": "Name des neuen Filters",
       "saveLookHelp": "Licht und Farbe dieser Bearbeitung als Filter, für andere Fotos. Zuschnitt, Drehung und Details gehören nicht dazu.",
@@ -13521,7 +13521,7 @@
       },
       "unloaded": "Dieser Filter konnte nicht geladen werden: Die Vorschau zeigt das Foto ohne ihn, und die Bearbeitung wird erst gespeichert, wenn er geladen ist.",
       "reload": "Filter erneut laden",
-      "unloadedSave": "Der Filter konnte nicht geladen werden, darum wird die Bearbeitung nicht gespeichert: Die Vorschau zeigt ihn nicht. Lade ihn erneut oder wähle einen anderen."
+      "unloadedSave": "Der Filter konnte nicht geladen werden, darum wird die Bearbeitung nicht gespeichert: Die Vorschau zeigt ihn nicht. Laden Sie ihn erneut oder wählen Sie einen anderen."
     },
     "grid": {
       "confirmReset_one": "{{count}} Foto auf das Original zurücksetzen? Seine Bearbeitung wird entfernt.",
@@ -13533,7 +13533,7 @@
       "noFilter": "Kein Filter",
       "applyFilter": "Filter anwenden",
       "removeFilter": "Filter entfernen",
-      "nothingCopied": "Kopiere zuerst die Einstellungen eines Fotos (Einstellungen kopieren in der Einzelansicht).",
+      "nothingCopied": "Kopieren Sie zuerst die Einstellungen eines Fotos (Einstellungen kopieren in der Einzelansicht).",
       "paste": "Einstellungen einfügen",
       "develop": "RAW entwickeln ({{count}})",
       "progress": "Läuft… {{done}} von {{total}}",
@@ -13590,7 +13590,7 @@
       "copyName": "{{name}} Kopie",
       "delete": "{{name}} löschen",
       "duplicate": "{{name}} duplizieren",
-      "empty": "Male eine Maske oder zieh einen Verlauf über das Foto; jede hat ihre eigenen Regler.",
+      "empty": "Malen Sie eine Maske oder ziehen Sie einen Verlauf über das Foto; jede hat ihre eigenen Regler.",
       "erase": "Radieren",
       "feather": "Weiche Kante",
       "flow": "Fluss",
@@ -13629,7 +13629,7 @@
       "deleteEye": "Dieses rote Auge löschen",
       "deleteSpot": "Diese Stelle löschen",
       "eyeArea": "Auf ein rotes Auge klicken oder darüber ziehen",
-      "eyeHelp": "Klick auf eine rote Pupille oder zieh einen Kreis darüber. Nur Rot in der Pupille ändert sich.",
+      "eyeHelp": "Klicken Sie auf eine rote Pupille oder ziehen Sie einen Kreis darüber. Nur Rot in der Pupille ändert sich.",
       "heal": "Reparieren",
       "kind": "Reparieren oder kopieren",
       "opacity": "Deckkraft",
@@ -13638,12 +13638,12 @@
       "source": "Quelle der Stelle",
       "spot": "Bereichsreparatur",
       "spotArea": "Auf eine Stelle klicken oder darüber malen, um sie zu entfernen",
-      "spotHelp": "Klick auf eine Stelle oder mal über eine Leitung; die Quelle wird gewählt und lässt sich woandershin ziehen (gestrichelt). Entf löscht die gewählte Stelle."
+      "spotHelp": "Klicken Sie auf eine Stelle oder malen Sie über eine Leitung; die Quelle wird gewählt und lässt sich woandershin ziehen (gestrichelt). Entf löscht die gewählte Stelle."
     },
     "local": {
       "full": "Ein Foto hält höchstens {{masks}} Masken, {{strokes}} Striche je Maske und {{points}} Punkte aus Strichen und Stellen: Die Änderung wird nicht gemacht.",
       "invalid": "Eine so kleine Maske oder Stelle lässt sich nicht behalten: Die Änderung wird nicht gemacht.",
-      "tooLarge": "Diese Stelle ist zu groß, um auf dem Server berechnet zu werden ({{need}} MiB von höchstens {{budget}} MiB): Mach sie kleiner oder teile sie in kürzere Striche. Die Änderung wird nicht gemacht."
+      "tooLarge": "Diese Stelle ist zu groß, um auf dem Server berechnet zu werden ({{need}} MiB von höchstens {{budget}} MiB): Machen Sie sie kleiner oder teilen Sie sie in kürzere Striche. Die Änderung wird nicht gemacht."
     }
   }
 }
