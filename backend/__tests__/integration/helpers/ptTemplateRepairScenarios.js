@@ -82,9 +82,21 @@ function definePtTemplateRepairScenarios(ctx) {
     expect((await render(templateKey, 'pt')).subject).not.toBe(before.en.subject);
   });
 
-  it('falls back to the oldest translation when neither the language nor English has one', async () => {
+  it('leaves the "any row" fallback of a template without pt as the engine answered it before', async () => {
+    // A ru row older than the de one: an order by id would hand fr recipients
+    // the ru text, where the unordered query (SQLite walks the
+    // (template_id, language) index) gave them de until now.
+    const template = await setTemplate('transfer_ready', LEGACY, [
+      { language: 'ru', subject: 'Русская тема', body_html: '<p>ru</p>', body_text: 'ru' },
+      { language: 'de', subject: 'Deutscher Betreff', body_html: '<p>de</p>', body_text: 'de' },
+    ]);
+    const before = await ctx().db('email_template_translations').where({ template_id: template.id }).first();
+    expect((await render('transfer_ready', 'fr')).subject).toBe(before.subject);
+  });
+
+  it('does not let a pt row take over from another language when neither the language nor English has one', async () => {
     // pt sorts before sl in the (template_id, language) index; the fallback
-    // must not depend on which row the engine happens to list first.
+    // must not hand the pt text added in issue 2617 to everyone else.
     await setTemplate('transfer_ready', LEGACY, [
       { language: 'sl', subject: 'Slovenski naslov', body_html: '<p>sl</p>', body_text: 'sl' },
       { language: 'pt', subject: 'Assunto em português', body_html: '<p>pt</p>', body_text: 'pt' },

@@ -974,13 +974,18 @@ async function processTemplate(template, variables, language = 'en') {
     }
 
     if (!translation) {
-      // Oldest first: without an order the engine decides (SQLite walks the
-      // (template_id, language) index), and a language added later could
-      // take over every recipient who has no row of their own.
+      // Any other row, unordered as it always was: the engine decides
+      // (SQLite walks the (template_id, language) index). A pt row only when
+      // there is no other: pt sorts ahead of ru and sl, so the pt text added
+      // in issue 2617 would otherwise take over every recipient without a
+      // row of their own on a template that has neither en nor their language.
       translation = await db('email_template_translations')
         .where({ template_id: template.id })
-        .orderBy('id')
-        .first();
+        .whereNot({ language: 'pt' })
+        .first()
+        || await db('email_template_translations')
+          .where({ template_id: template.id })
+          .first();
     }
 
     if (translation) {
