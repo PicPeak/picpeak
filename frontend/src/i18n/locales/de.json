@@ -5933,6 +5933,9 @@
       "websiteShown": "Die Website wurde an der Startadresse gezeigt",
       "websiteHidden": "Die Website wurde offline genommen",
       "websiteContactSettingsUpdated": "Die Einstellungen des Website-Kontaktformulars wurden geändert",
+      "websiteGalleryOn": "{{eventName}} wurde auf die Website gestellt",
+      "websiteGalleryOnPassword": "{{eventName}} wurde auf die Website gestellt: Die daraus gewählten Fotos sind öffentlich, obwohl die Galerie ein Passwort hat",
+      "websiteGalleryOff": "{{eventName}} wurde von der Website genommen",
       "fontUploaded": "Schrift hochgeladen: {{family}}",
       "fontDeleted": "Schrift entfernt: {{family}}"
     },
@@ -6502,6 +6505,7 @@
       "album_product_withdrawn": "Freigabe von {{productName}} in {{eventName}} zurückgenommen",
       "website_visibility_changed": "Website gezeigt oder offline genommen",
       "website_contact_settings_updated": "Einstellungen des Website-Kontaktformulars geändert",
+      "website_gallery_changed": "Galerie auf die Website gestellt oder davon genommen",
       "font_uploaded": "Schrift hochgeladen: {{family}}",
       "font_deleted": "Schrift entfernt: {{family}}"
     },

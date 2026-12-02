@@ -181,6 +181,7 @@ export type ActivityType =
   // Website builder (issue 2618).
   | "website_visibility_changed"
   | "website_contact_settings_updated"
+  | "website_gallery_changed"
   | "font_uploaded"
   | "font_deleted"
   | "security_settings_updated"

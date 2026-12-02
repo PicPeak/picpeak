@@ -2315,6 +2315,18 @@ describe('site-wide switches take the settings permission and are logged', () =>
     expect(JSON.parse((await logged('website_visibility_changed')).metadata)).toEqual({ enabled: true });
   });
 
+  test('putting a gallery on the website or taking it off is logged, with whether it has a password', async () => {
+    await setFeatureFlags(db, { websiteBuilder: true });
+    const eventId = await insertEvent({ show_on_website: 0, require_password: 1, created_by: adminId });
+    await request(app).put(`/api/admin/website/galleries/${eventId}`).set(auth(adminId)).send({ showOnWebsite: true }).expect(200);
+    let row = await logged('website_gallery_changed');
+    expect(row.event_id).toBe(eventId);
+    expect(JSON.parse(row.metadata)).toEqual({ showOnWebsite: true, passwordProtected: true });
+    await request(app).put(`/api/admin/website/galleries/${eventId}`).set(auth(adminId)).send({ showOnWebsite: 'false' }).expect(200);
+    row = await logged('website_gallery_changed');
+    expect(JSON.parse(row.metadata)).toEqual({ showOnWebsite: false, passwordProtected: true });
+  });
+
   test('the contact settings: reading takes settings.view, saving is logged without secrets', async () => {
     expect((await request(app).get('/api/admin/website/contact-settings').set(auth(viewerId))).status).toBe(403);
     expect((await request(app).get('/api/admin/website/contact-settings').set(auth(cmsEditorId))).status).toBe(200);

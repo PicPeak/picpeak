@@ -5279,6 +5279,9 @@
       "websiteShown": "The website was put at the site root",
       "websiteHidden": "The website was taken offline",
       "websiteContactSettingsUpdated": "The website contact form settings were changed",
+      "websiteGalleryOn": "{{eventName}} was put on the website",
+      "websiteGalleryOnPassword": "{{eventName}} was put on the website: the photos picked from it are public, although it has a password",
+      "websiteGalleryOff": "{{eventName}} was taken off the website",
       "fontUploaded": "Font uploaded: {{family}}",
       "fontDeleted": "Font removed: {{family}}"
     },
@@ -5850,6 +5853,7 @@
       "album_product_withdrawn": "Release of {{productName}} withdrawn in {{eventName}}",
       "website_visibility_changed": "Website shown or taken offline",
       "website_contact_settings_updated": "Website contact form settings changed",
+      "website_gallery_changed": "Gallery put on or taken off the website",
       "font_uploaded": "Font uploaded: {{family}}",
       "font_deleted": "Font removed: {{family}}"
     },

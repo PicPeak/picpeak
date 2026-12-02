@@ -230,6 +230,9 @@ router.put('/galleries/:id', canEdit, requirePermission('events.edit'), [
   // isBoolean() lets "false" and "0" through; Boolean() would make them true.
   const showOnWebsite = parseBooleanInput(req.body.showOnWebsite, false);
   await websiteService.setGalleryOnWebsite(event.id, showOnWebsite);
+  // Logged like the other site-wide switches: with a password, the photos
+  // picked from it become public.
+  await logActivity('website_gallery_changed', { showOnWebsite, passwordProtected: requiresGalleryPassword(event) }, event.id, actorOf(req));
   res.json({ id: event.id, showOnWebsite });
 }));
 
