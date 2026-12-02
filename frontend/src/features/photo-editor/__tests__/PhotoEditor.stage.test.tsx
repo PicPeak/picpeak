@@ -7,7 +7,7 @@ import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { editorReady, lastFrame, openEditor, rendererView, resetEditorMocks, service, state } from './editorTestKit';
+import { editorReady, lastFrame, openEditor, rendererView, resetEditorMocks, service, state, toast } from './editorTestKit';
 import { DEFAULT_PARAMS } from '../editMath';
 
 beforeEach(resetEditorMocks);
@@ -306,6 +306,30 @@ describe('a lost GPU context', () => {
     expect(screen.getByLabelText('photoEditor.sliders.exposure')).toHaveValue('1');
     expect(screen.getByText('Not saved')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Undo/ })).not.toBeDisabled();
+  });
+
+  it('neither moves on nor closes as saved while a reload holds unsaved work, pending or failed (Codex round 59)', async () => {
+    const onClose = vi.fn();
+    await openEditor({ onClose });
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    // The reload of this photo does not come back (pending), then fails.
+    let fail: (reason: unknown) => void = () => {};
+    service.get.mockImplementation((_e: number, id: number) => (id === 1 ? new Promise((_r, reject) => { fail = reject; }) : Promise.resolve(state(id))));
+    rendererView.webgl2 = false;
+    await act(async () => { rendererView.instances[0].onContextLost(); });
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    expect(service.get).not.toHaveBeenCalledWith(1, 2);
+    expect(service.save).not.toHaveBeenCalled();
+    await act(async () => { fail(new Error('Network Error')); });
+    await userEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    expect(service.get).not.toHaveBeenCalledWith(1, 2);
+    // Save and close: the work cannot be saved now, so the editor stays.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await userEvent.click(await screen.findByRole('button', { name: /Save and close/ }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(service.save).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('loaded again'), expect.anything());
   });
 
   it('keeps an unsaved edit over a newer saved state the reload brings', async () => {

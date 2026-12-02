@@ -13447,7 +13447,8 @@
       "pasted": "Light, colour and detail pasted",
       "reset": "Original restored",
       "saved": "Edit saved",
-      "saveFailed": "The edit could not be saved"
+      "saveFailed": "The edit could not be saved",
+      "heldOverReload": "This photo is being loaded again: its unsaved edit is kept, and can be saved once the photo is back."
     },
     "viewer": {
       "downloadEdited": "Edited",

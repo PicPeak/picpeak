@@ -13412,7 +13412,8 @@
       "pasted": "Licht, Farbe und Details eingefügt",
       "reset": "Original wiederhergestellt",
       "saved": "Bearbeitung gespeichert",
-      "saveFailed": "Die Bearbeitung konnte nicht gespeichert werden"
+      "saveFailed": "Die Bearbeitung konnte nicht gespeichert werden",
+      "heldOverReload": "Dieses Foto wird neu geladen: Seine ungespeicherte Bearbeitung bleibt erhalten und kann gespeichert werden, sobald das Foto wieder da ist."
     },
     "viewer": {
       "downloadEdited": "Bearbeitet",

@@ -265,8 +265,23 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   const shown = useRef({ photoId: photo?.id, params, saved, loadedFor });
   shown.current = { photoId: photo?.id, params, saved, loadedFor };
 
+  /**
+   * This photo is being loaded again (Try again, after the preview was
+   * lost) and its working edit has unsaved changes the reload keeps: they
+   * are the admin's, and cannot be saved until it is back. Until then
+   * saving, moving on and closing as saved refuse, whether the reload is
+   * on its way or failed.
+   */
+  const heldOverReload = useCallback(() => Boolean(photo) && shown.current.loadedFor !== photo!.id
+    && workingFor.current === photo!.id && !sameParams(shown.current.params, shown.current.saved), [photo]);
+  const refuseHeld = useCallback(() => {
+    notify.error(t('photoEditor.toast.heldOverReload', 'This photo is being loaded again: its unsaved edit is kept, and can be saved once the photo is back.'));
+    return false;
+  }, [t]);
+
   const save = useCallback((): Promise<boolean> => {
     if (saveFlight.current) return saveFlight.current;
+    if (heldOverReload()) return Promise.resolve(refuseHeld());
     // Nothing of this photo to save until its own state is loaded: the
     // working edit is still the previous photo's.
     if (!photo || shown.current.loadedFor !== photo.id) return Promise.resolve(true);
@@ -309,18 +324,19 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     })();
     saveFlight.current = flight;
     return flight;
-  }, [photo, eventId, raw, t, onChanged, lutReady]);
+  }, [photo, eventId, raw, t, onChanged, lutReady, heldOverReload, refuseHeld]);
 
   /** Save until nothing is left unsaved (a save on its way first). False when one failed. */
   const settle = useCallback(async () => {
     for (let round = 0; round < SETTLE_ROUNDS; round++) {
-      // A photo still loading has nothing of its own to save.
+      if (heldOverReload()) return saveFlight.current ? saveFlight.current.then(() => refuseHeld()) : refuseHeld();
+      // A photo loading for the first time has nothing of its own to save.
       if (!photo || shown.current.loadedFor !== photo.id) return saveFlight.current ? saveFlight.current : true;
       if (!(await save())) return false;
       if (sameParams(shown.current.params, shown.current.saved)) return true;
     }
     return false;
-  }, [save, photo]);
+  }, [save, photo, heldOverReload, refuseHeld]);
 
   /**
    * Drops the unsaved changes: the edit is the saved one again, with nothing
