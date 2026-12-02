@@ -94,7 +94,11 @@ function decodeRow(row) {
 /** Store LUT values (0..1, size^3 * 3) once; returns its hash. */
 async function storeLut(size, values, conn = db) {
   const { data, hash } = encodeLut(values);
-  if (!(await conn('photo_edit_luts').where({ hash }).first('hash'))) {
+  // Stored already: marked used in the same statement that finds it, so a
+  // clean-up cannot take it before the filter or edit that is handed this
+  // hash names it. Gone (or never there): written.
+  const found = await conn('photo_edit_luts').where({ hash }).update({ used_at: new Date().toISOString() });
+  if (!found) {
     if ((await lutBytes(conn)) + data.length > lutMaxBytes()) {
       // What nothing names goes first; still too much, the new one is refused.
       await collectLuts({ conn });
@@ -446,7 +450,10 @@ async function restoreLutRows(rows) {
     if (!Number.isInteger(size) || size < MIN_SIZE || size > MAX_SIZE) continue;
     const bytes = Buffer.from(row.data, 'base64');
     if (bytes.length !== size ** 3 * 6 || crypto.createHash('sha256').update(bytes).digest('hex') !== row.hash) continue;
-    const inserted = await db('photo_edit_luts').insert({ hash: row.hash, size, data: bytes.toString('base64'), created_at: new Date().toISOString() })
+    const now = new Date().toISOString();
+    // One there already is marked used: the restored edits name it now.
+    if (await db('photo_edit_luts').where({ hash: row.hash }).update({ used_at: now })) continue;
+    const inserted = await db('photo_edit_luts').insert({ hash: row.hash, size, data: bytes.toString('base64'), created_at: now })
       .onConflict('hash').ignore();
     if (inserted && (Array.isArray(inserted) ? inserted.length : inserted)) written++;
   }

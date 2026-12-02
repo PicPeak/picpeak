@@ -252,3 +252,27 @@ describe('the edit pass', () => {
     expect(await db('photo_edit_luts').where({ hash }).first()).toBeUndefined();
   });
 });
+
+describe('a LUT handed out again (Codex round 61)', () => {
+  const filters = require('../../src/services/photoEditFilters');
+  const old = (hash) => db('photo_edit_luts').where({ hash }).update({ created_at: new Date(Date.now() - 3 * 864e5).toISOString(), used_at: null });
+  it('is marked used when a replace, an import or a baked look finds it stored already', async () => {
+    const parsed = filters.parseCube(freshCube());
+    const hash = await filters.storeLut(parsed.size, parsed.values);
+    await old(hash);
+    // Handed out again (the LUT a filter is about to name): a clean-up meanwhile keeps it.
+    expect(await filters.storeLut(parsed.size, parsed.values)).toBe(hash);
+    await filters.collectLuts();
+    expect(await db('photo_edit_luts').where({ hash }).first('hash')).toEqual({ hash });
+  });
+
+  it('is marked used when an archive restore finds it stored already', async () => {
+    const parsed = filters.parseCube(freshCube());
+    const hash = await filters.storeLut(parsed.size, parsed.values);
+    const row = await db('photo_edit_luts').where({ hash }).first('hash', 'size', 'data');
+    await old(hash);
+    await filters.restoreLutRows([row]);
+    await filters.collectLuts();
+    expect(await db('photo_edit_luts').where({ hash }).first('hash')).toEqual({ hash });
+  });
+});
