@@ -64,3 +64,11 @@ describe('migration 380 on SQLite', () => {
     await expect(migration.down(db)).resolves.toBeUndefined();
   });
 });
+
+describe('migration 380 source (review)', () => {
+  it('seeds the flag through formatBoolean, as the other flag migrations do', () => {
+    const source = require('fs').readFileSync(require.resolve('../../migrations/core/380_photo_editor'), 'utf8');
+    expect(source).toMatch(/formatBoolean\(false\)/);
+    expect(source).not.toMatch(/value:\s*false/);
+  });
+});

@@ -34,6 +34,8 @@
  *
  * Additive only; down() drops what up() added.
  */
+const { formatBoolean } = require('../../src/utils/dbCompat');
+
 exports.up = async function up(knex) {
   const columns = [
     ['edit_params', (t) => t.text('edit_params').nullable()],
@@ -70,7 +72,7 @@ exports.up = async function up(knex) {
   }
   if (await knex.schema.hasTable('feature_flags')) {
     const flag = await knex('feature_flags').where({ key: 'photoEditor' }).first();
-    if (!flag) await knex('feature_flags').insert({ key: 'photoEditor', value: false });
+    if (!flag) await knex('feature_flags').insert({ key: 'photoEditor', value: formatBoolean(false) });
   }
 };
 
