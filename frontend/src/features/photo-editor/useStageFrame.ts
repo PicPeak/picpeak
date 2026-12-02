@@ -14,6 +14,8 @@ interface StageView {
   zoom: Zoom;
   /** Clipped highlights and shadows painted on the result. */
   clipping: Frame['clipping'];
+  /** The mask laid over the result in red (its index), or none. */
+  overlay?: number | null;
 }
 
 /**
@@ -22,7 +24,7 @@ interface StageView {
  * at most one frame per animation frame and always the newest state. The
  * editor's stage and the second display's are both drawn by it.
  */
-export function useStageFrame(session: PhotoEditSession, { params, mode, compare, split, zoom, clipping }: StageView) {
+export function useStageFrame(session: PhotoEditSession, { params, mode, compare, split, zoom, clipping, overlay = null }: StageView) {
   const { ready, sourceScale, epoch, rendererRef, wantLargerBase, needLut } = session;
   const boxRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -51,7 +53,7 @@ export function useStageFrame(session: PhotoEditSession, { params, mode, compare
   // ---- drawing: at most one frame per animation frame, from the newest state.
   const latest = useRef<Frame | null>(null);
   latest.current = layout ? {
-    width: size.width, height: size.height, density, params, mode, panes: layout.panes.map(({ before, image, clip }) => ({ before, image, clip })), clipping,
+    width: size.width, height: size.height, density, params, mode, panes: layout.panes.map(({ before, image, clip }) => ({ before, image, clip })), clipping, overlay,
   } : null;
   const pending = useRef(false);
   const mounted = useRef(true);
@@ -64,7 +66,13 @@ export function useStageFrame(session: PhotoEditSession, { params, mode, compare
     });
   }, [rendererRef]);
   // Whatever changes the picture, and a renderer that replaced another (epoch).
-  useEffect(() => { if (latest.current) draw(); }, [draw, params, mode, compare, split, zoom, size, density, epoch, ready, clipping]);
+  useEffect(() => { if (latest.current) draw(); }, [draw, params, mode, compare, split, zoom, size, density, epoch, ready, clipping, overlay]);
+  // What the renderer finishes later (the detail of a healed picture) is drawn when it is there.
+  useEffect(() => {
+    if (!renderer) return undefined;
+    renderer.onUpdated = draw;
+    return () => { if (renderer.onUpdated === draw) renderer.onUpdated = null; };
+  }, [renderer, draw]);
   // Set again on every set-up: StrictMode (the dev server) runs set-up,
   // clean-up and set-up, and a flag only ever cleared would stop all drawing.
   useEffect(() => {

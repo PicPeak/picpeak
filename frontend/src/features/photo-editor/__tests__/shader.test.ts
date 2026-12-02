@@ -21,7 +21,7 @@ describe('the fragment shader source', () => {
   });
 
   it('declares exactly the uniforms the renderer sets, and uses each', () => {
-    const declared = [...FRAGMENT_SHADER.matchAll(/^uniform \w+ (\w+);$/gm)].map((match) => match[1]);
+    const declared = [...FRAGMENT_SHADER.matchAll(/^uniform \w+ (\w+)(?:\[\d+\])?;$/gm)].map((match) => match[1]);
     expect(declared.sort()).toEqual([...UNIFORMS].sort());
     for (const name of UNIFORMS) expect(FRAGMENT_SHADER.split(name).length).toBeGreaterThan(2);
   });

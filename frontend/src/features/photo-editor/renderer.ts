@@ -6,6 +6,13 @@
  * linear develop (WebGL2 only). Nothing goes to the server while a slider
  * moves.
  *
+ * Local work (round 5): the retouch (spots, red eyes) is done here on the
+ * base pixels with the server's code (editLocal.retouchSource) and the
+ * healed picture uploaded beside the original, which "before" keeps
+ * showing; the masks' weights are rastered (localTools.rasterMask) into two
+ * RGBA textures, a painted stroke redrawing only what it reaches. All three
+ * backends take both; the canvas fallback samples the rasters on the CPU.
+ *
  * The canvas covers the editor's stage. A frame is one or two panes (before
  * and after, viewLayout.ts), each drawn with its own scissor into the one
  * canvas, so a comparison needs no second context.
@@ -13,9 +20,11 @@
 import {
   type EditParams, type Lut, type OutputSize, type Prepared, type ToneStats, DEFAULT_PARAMS, LUMA, applyLut, clamp01,
   detailTexture, frameSize, inverseAffine, linearPixels, linearToSrgb, mergeParts, outputPixel, outputSize, prepare,
-  RAW_SIGMOID, scenePixel, toneStats,
+  RAW_SIGMOID, localBoost, scenePixel, toneStats,
 } from './editMath';
-import { CLIP_HIGHLIGHT, CLIP_SHADOW, FRAGMENT_SHADER, UNIFORMS, VERTEX_SHADER, lutLayout } from './shader';
+import { CLIP_HIGHLIGHT, CLIP_SHADOW, FRAGMENT_SHADER, MASK_OVERLAY, MASK_OVERLAY_SHARE, MAX_SHADER_MASKS, UNIFORMS, VERTEX_SHADER, lutLayout } from './shader';
+import { LOCAL_KEYS, type Mask, hasRetouch, retouchSource } from './editLocal';
+import { type RasterRect, rasterMask, rasterSize, shapeKey, strokeChange } from './localTools';
 import type { Rect } from './viewLayout';
 
 type RenderBackend = 'webgl2' | 'webgl' | 'canvas';
@@ -39,6 +48,8 @@ export interface Frame {
   panes: PaneDraw[];
   /** Paint clipped highlights and shadows of the "after" panes (never part of the saved photo). */
   clipping: { highlights: boolean; shadows: boolean };
+  /** The mask (its index) laid over the "after" panes in red, or none. */
+  overlay?: number | null;
 }
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
@@ -84,9 +95,16 @@ function toRgba(rgb: Float32Array, count: number): Float32Array {
   return out;
 }
 
-const untoned = (params: EditParams) => mergeParts(params, DEFAULT_PARAMS, ['tone']);
-// Texture unit of the filter's LUT: 0 and 1 hold the image and its detail, 2 the offscreen target.
+// "Before": light and colour, the masks and the retouch at their defaults (the crop and turn stay).
+const untoned = (params: EditParams) => mergeParts(params, DEFAULT_PARAMS, ['tone', 'masks', 'retouch']);
+// Texture units: 0 the image (the original, or the healed one while "after"
+// is drawn), 1 its detail, 2 the offscreen target, 3 the filter's LUT, 4 and
+// 5 the masks' weights; the healed image is kept on 6 between draws.
 const LUT_UNIT = 3;
+const MASK_UNITS = [4, 5];
+const HEALED_UNIT = 6;
+// After a spot changed, the detail texture is made again once it rests this long.
+const DETAIL_REBUILD_MS = 250;
 
 /** A LUT as the RGBA texture of its tiled slices (lutLayout), values 0..1. */
 function lutTexels(lut: Lut): { width: number; height: number; texels: Float32Array } {
@@ -125,8 +143,21 @@ export class EditRenderer {
   readonly canvas: HTMLCanvasElement;
   /** Called when the browser took the GPU context away: the owner builds a new renderer. */
   onContextLost: (() => void) | null = null;
-  /** The base as linear light, RGB: textures, statistics and the CPU path read it. */
-  private readonly light: Float32Array;
+  /** Called when something it made later (the detail of a healed picture) wants the frame drawn again. */
+  onUpdated: (() => void) | null = null;
+  /** The base as linear light, RGB, healed: textures, statistics and the CPU path read it. */
+  private light: Float32Array;
+  /** The unhealed base: its pixels as decoded and as linear light ("before"). */
+  private readonly basePixels: Uint8ClampedArray | Uint16Array;
+  private readonly originalLight: Float32Array;
+  private retouchKey = '';
+  private healed: WebGLTexture | null = null;
+  private detailTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The masks' weights: two RGBA rasters (a mask a channel), what each slot shows, and their textures. */
+  readonly maskRaster: { width: number; height: number };
+  private readonly maskData: [Uint8Array, Uint8Array];
+  private readonly maskSlots: Array<{ key: string; mask: Mask | null }> = Array.from({ length: MAX_SHADER_MASKS }, () => ({ key: '', mask: null }));
+  private maskTextures: WebGLTexture[] = [];
   private gl: GL | null = null;
   private program: WebGLProgram | null = null;
   private textures: WebGLTexture[] = [];
@@ -146,13 +177,18 @@ export class EditRenderer {
     if (raw) {
       this.width = raw.width;
       this.height = raw.height;
+      this.basePixels = raw.data;
       this.light = linearPixels({ rgb16: raw.data }, raw.width * raw.height);
     } else {
       const image = source as ImageSource;
       this.width = 'naturalWidth' in image ? image.naturalWidth : image.width;
       this.height = 'naturalHeight' in image ? image.naturalHeight : image.height;
-      this.light = linearPixels({ rgba: readRgba(image, this.width, this.height) }, this.width * this.height);
+      this.basePixels = readRgba(image, this.width, this.height);
+      this.light = linearPixels({ rgba: this.basePixels as Uint8ClampedArray }, this.width * this.height);
     }
+    this.originalLight = this.light;
+    this.maskRaster = rasterSize(this.width, this.height);
+    this.maskData = [0, 1].map(() => new Uint8Array(this.maskRaster.width * this.maskRaster.height * 4)) as [Uint8Array, Uint8Array];
     const options = { antialias: false, premultipliedAlpha: false, alpha: false };
     let canvas = document.createElement('canvas');
     const gl2 = canvas.getContext('webgl2', options) as WebGL2RenderingContext | null;
@@ -288,14 +324,23 @@ export class EditRenderer {
       detail = texture(1, () => gl2.texImage2D(gl.TEXTURE_2D, 0, gl2.RGBA16F, this.width, this.height, 0, gl.RGBA, gl.FLOAT,
         detailTexture(this.baselineLight(), this.width, this.height)));
     }
-    if (!image || gl.getError() !== gl.NO_ERROR) return false;
+    // The masks' weights, 8-bit (every WebGL takes it), empty until a mask comes.
+    const masks = MASK_UNITS.map((unit, i) => texture(unit, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.maskRaster.width, this.maskRaster.height, 0,
+      gl.RGBA, gl.UNSIGNED_BYTE, this.maskData[i])));
+    if (!image || masks.some((m) => !m) || gl.getError() !== gl.NO_ERROR) return false;
     this.textures = detail ? [image, detail] : [image];
+    this.maskTextures = masks as WebGLTexture[];
+    this.textures.push(...this.maskTextures);
     this.hasDetail = Boolean(detail);
 
     for (const name of UNIFORMS) this.uniforms[name] = gl.getUniformLocation(program, name);
     gl.uniform1i(this.uniforms.u_image, 0);
     gl.uniform1i(this.uniforms.u_detail, 1);
     gl.uniform1i(this.uniforms.u_lut, LUT_UNIT);
+    gl.uniform1i(this.uniforms.u_mask0, MASK_UNITS[0]);
+    gl.uniform1i(this.uniforms.u_mask1, MASK_UNITS[1]);
+    gl.uniform1f(this.uniforms.u_masks, 0);
+    gl.uniform1f(this.uniforms.u_overlay, -1);
     gl.uniform1f(this.uniforms.u_lutAmount, 0);
     gl.uniform2f(this.uniforms.u_srcSize, this.width, this.height);
     gl.uniform1f(this.uniforms.u_linear, this.linear ? 1 : 0);
@@ -333,6 +378,115 @@ export class EditRenderer {
     return before;
   }
 
+  /**
+   * Bring the healed picture and the masks' rasters to the edit drawn: the
+   * retouch done again when the spots or the red eyes changed, a mask's
+   * raster when its shape did (only what a stroke reaches when strokes changed).
+   */
+  private syncLocal(params: EditParams) {
+    const retouchKey = hasRetouch(params) ? JSON.stringify([params.spots, params.redEye]) : '';
+    if (retouchKey !== this.retouchKey) {
+      this.retouchKey = retouchKey;
+      this.applyRetouch(params);
+    }
+    const masks = params.masks || [];
+    const dirty: Array<RasterRect | null | undefined> = [undefined, undefined];
+    const { width: rw, height: rh } = this.maskRaster;
+    for (let i = 0; i < MAX_SHADER_MASKS; i++) {
+      const mask = masks[i] ?? null;
+      const key = shapeKey(mask);
+      const slot = this.maskSlots[i];
+      if (key === slot.key) continue;
+      const rect = strokeChange(slot.mask, mask, this.width, this.height, rw, rh) ?? { left: 0, top: 0, right: rw, bottom: rh };
+      rasterMask(mask, this.width, this.height, rw, rh, this.maskData[i >> 2], i % 4, rect);
+      slot.key = key;
+      slot.mask = mask;
+      const t = i >> 2;
+      const was = dirty[t];
+      dirty[t] = was ? { left: Math.min(was.left, rect.left), top: Math.min(was.top, rect.top), right: Math.max(was.right, rect.right), bottom: Math.max(was.bottom, rect.bottom) } : rect;
+    }
+    const gl = this.gl;
+    if (!gl) return;
+    dirty.forEach((rect, t) => {
+      if (!rect || rect.bottom <= rect.top) return;
+      // Whole rows: what a sub-image upload of one band takes without row strides.
+      gl.activeTexture(gl.TEXTURE0 + MASK_UNITS[t]);
+      gl.bindTexture(gl.TEXTURE_2D, this.maskTextures[t]);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, rect.top, rw, rect.bottom - rect.top, gl.RGBA, gl.UNSIGNED_BYTE,
+        this.maskData[t].subarray(rect.top * rw * 4, rect.bottom * rw * 4));
+    });
+  }
+
+  /** The retouch on a copy of the base: the light, the healed texture, then the detail once the spots rest. */
+  private applyRetouch(params: EditParams) {
+    const gl = this.gl;
+    if (!this.retouchKey) {
+      this.light = this.originalLight;
+      if (gl && this.healed) gl.deleteTexture(this.healed);
+      this.healed = null;
+    } else {
+      const pixels = this.basePixels.slice() as Uint8ClampedArray | Uint16Array;
+      const raw = pixels instanceof Uint16Array;
+      retouchSource(pixels, this.width, this.height, raw ? 3 : 4, params, raw ? 65535 : 255);
+      this.light = raw ? linearPixels({ rgb16: pixels }, this.width * this.height) : linearPixels({ rgba: pixels as Uint8ClampedArray }, this.width * this.height);
+      if (gl) {
+        if (!this.healed) {
+          this.healed = gl.createTexture();
+          gl.activeTexture(gl.TEXTURE0 + HEALED_UNIT);
+          gl.bindTexture(gl.TEXTURE_2D, this.healed);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        }
+        gl.activeTexture(gl.TEXTURE0 + HEALED_UNIT);
+        gl.bindTexture(gl.TEXTURE_2D, this.healed);
+        if (raw) {
+          const gl2 = gl as WebGL2RenderingContext;
+          gl2.texImage2D(gl.TEXTURE_2D, 0, gl2.RGBA16F, this.width, this.height, 0, gl.RGBA, gl.FLOAT, toRgba(this.light, this.width * this.height));
+        } else {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.width, this.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer));
+        }
+      }
+    }
+    // The detail of the picture as healed, once the spots rest (a drag moves them many times a second).
+    if (!this.hasDetail) return;
+    if (this.detailTimer) clearTimeout(this.detailTimer);
+    this.detailTimer = setTimeout(() => {
+      this.flushDetail();
+      this.onUpdated?.();
+    }, DETAIL_REBUILD_MS);
+  }
+
+  /** The detail texture made from the picture as it is healed now, if it waits (the shader check reads at once). */
+  flushDetail() {
+    if (!this.detailTimer) return;
+    clearTimeout(this.detailTimer);
+    this.detailTimer = null;
+    const gl = this.gl;
+    if (!gl || !this.textures[1]) return;
+    const gl2 = gl as WebGL2RenderingContext;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.textures[1]);
+    gl2.texImage2D(gl.TEXTURE_2D, 0, gl2.RGBA16F, this.width, this.height, 0, gl.RGBA, gl.FLOAT, detailTexture(this.baselineLight(), this.width, this.height));
+  }
+
+  /** The masks' sliders for the shader: three vec4 a slot, times each mask's amount; 0 for a hidden one. */
+  private maskUniforms(params: EditParams): Float32Array | null {
+    const masks = params.masks || [];
+    const out = new Float32Array(MAX_SHADER_MASKS * 12);
+    let any = false;
+    masks.slice(0, MAX_SHADER_MASKS).forEach((mask, i) => {
+      if (mask.hidden || !mask.amount) return;
+      LOCAL_KEYS.forEach((key, k) => {
+        const value = mask.adjust[key] * mask.amount / 100;
+        if (value) any = true;
+        out[i * 12 + k] = value;
+      });
+    });
+    return any ? out : null;
+  }
+
   /** The size of the picture a view draws, in base pixels. */
   outputSize(params: EditParams, mode: ViewMode): OutputSize {
     return viewGeometry(params, this.width, this.height, mode).out;
@@ -340,6 +494,7 @@ export class EditRenderer {
 
   /** Draw a frame; the canvas takes the stage's size. One draw call a pane on the GPU. */
   draw(frame: Frame) {
+    this.syncLocal(frame.params);
     const density = this.gl ? frame.density : Math.min(frame.density, Math.sqrt(CPU_MAX_PIXELS / Math.max(1, frame.width * frame.height)));
     const width = Math.max(1, Math.round(frame.width * density));
     const height = Math.max(1, Math.round(frame.height * density));
@@ -352,7 +507,9 @@ export class EditRenderer {
       const k = 1 / (scale * density);
       return {
         params: pane.before ? this.before(frame.params) : frame.params,
+        before: pane.before,
         clipping: pane.before ? { highlights: false, shadows: false } : frame.clipping,
+        overlay: pane.before ? null : frame.overlay ?? null,
         map: [
           map[0] * k, map[1] * k, map[2] - (map[0] * pane.image.x + map[1] * pane.image.y) / scale,
           map[3] * k, map[4] * k, map[5] - (map[3] * pane.image.x + map[4] * pane.image.y) / scale,
@@ -375,7 +532,7 @@ export class EditRenderer {
       for (const pane of panes) {
         if (pane.right <= pane.left || pane.bottom <= pane.top) continue;
         gl.scissor(pane.left, height - pane.bottom, pane.right - pane.left, pane.bottom - pane.top);
-        this.drawGl(gl, pane.params, pane.map, width, height, pane.clipping);
+        this.drawGl(gl, pane.params, pane.map, width, height, pane.clipping, pane.before, pane.overlay);
       }
       return;
     }
@@ -387,13 +544,21 @@ export class EditRenderer {
       image.data[i] = image.data[i + 1] = image.data[i + 2] = grey;
       image.data[i + 3] = 255;
     }
-    for (const pane of panes) this.drawCpu(image.data, width, pane.params, pane.map, pane, pane.clipping);
+    for (const pane of panes) this.drawCpu(image.data, width, pane.params, pane.map, pane, pane.clipping, pane.before, pane.overlay);
     ctx.putImageData(image, 0, 0);
   }
 
-  private drawGl(gl: GL, params: EditParams, map: number[], width: number, height: number, clipping: Frame['clipping']) {
+  private drawGl(gl: GL, params: EditParams, map: number[], width: number, height: number, clipping: Frame['clipping'], before = false, overlay: number | null = null) {
     const u = this.uniforms;
     const p = this.prep(params);
+    // "After" from the healed picture, "before" from the original.
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, !before && this.healed ? this.healed : this.textures[0]);
+    const masks = this.maskUniforms(params);
+    gl.uniform1f(u.u_masks, masks ? 1 : 0);
+    if (masks) gl.uniform4fv(u.u_maskAdj, masks);
+    gl.uniform1f(u.u_overlay, overlay ?? -1);
+    gl.uniform1f(u.u_contrast, p.contrast);
     const m = p.matrix;
     gl.uniform2f(u.u_outSize, width, height);
     gl.uniform3f(u.u_mapX, map[0], map[1], map[2]);
@@ -424,10 +589,14 @@ export class EditRenderer {
   /** The CPU pass over a rectangle of `data` (RGBA rows of `stride` pixels): nearest sample, no detail. */
   private drawCpu(
     data: Uint8ClampedArray | Uint8Array, stride: number, params: EditParams, map: number[],
-    rect: { left: number; top: number; right: number; bottom: number }, clipping: Frame['clipping'],
+    rect: { left: number; top: number; right: number; bottom: number }, clipping: Frame['clipping'], before = false, overlay: number | null = null,
   ) {
     const prep = this.prep(params);
     const rgb = [0, 0, 0];
+    const light = before ? this.originalLight : this.light;
+    const masks = this.maskUniforms(params);
+    const { width: rw, height: rh } = this.maskRaster;
+    const loc = new Float64Array(LOCAL_KEYS.length);
     const lut = params.filter ? this.luts.get(params.filter.lut)?.lut : undefined;
     const amount = params.filter ? params.filter.amount / 100 : 0;
     for (let y = rect.top; y < rect.bottom; y++) {
@@ -436,7 +605,18 @@ export class EditRenderer {
         const sy = map[3] * (x + 0.5) + map[4] * (y + 0.5) + map[5];
         if (sx < 0 || sy < 0 || sx >= this.width || sy >= this.height) continue;
         const s = ((sy | 0) * this.width + (sx | 0)) * 3;
-        outputPixel(prep, scenePixel(prep, this.light[s], this.light[s + 1], this.light[s + 2], 0, 0, rgb));
+        // The masks' weights at the nearest texel of their rasters.
+        const texel = masks || overlay !== null ? ((Math.min(rh - 1, (sy * rh / this.height) | 0) * rw) + Math.min(rw - 1, (sx * rw / this.width) | 0)) * 4 : 0;
+        let here: Float64Array | null = null;
+        if (masks) {
+          loc.fill(0);
+          for (let i = 0; i < MAX_SHADER_MASKS; i++) {
+            const w = this.maskData[i >> 2][texel + (i % 4)] / 255;
+            if (w) for (let k = 0; k < LOCAL_KEYS.length; k++) loc[k] += w * masks[i * 12 + k];
+          }
+          here = loc;
+        }
+        outputPixel(prep, scenePixel(prep, light[s], light[s + 1], light[s + 2], 0, 0, rgb, here), localBoost(here));
         const most = Math.max(rgb[0], rgb[1], rgb[2]);
         const paint = clipping.highlights && most >= 1 ? CLIP_HIGHLIGHT : clipping.shadows && most <= 0 ? CLIP_SHADOW : null;
         const o = (y * stride + x) * 4;
@@ -445,6 +625,10 @@ export class EditRenderer {
         } else {
           rgb[0] = linearToSrgb(clamp01(rgb[0])); rgb[1] = linearToSrgb(clamp01(rgb[1])); rgb[2] = linearToSrgb(clamp01(rgb[2]));
           if (lut) applyLut(lut, amount, rgb);
+          if (overlay !== null) {
+            const shown = MASK_OVERLAY_SHARE * (this.maskData[overlay >> 2][texel + (overlay % 4)] / 255);
+            for (let c = 0; c < 3; c++) rgb[c] += (MASK_OVERLAY[c] - rgb[c]) * shown;
+          }
           data[o] = rgb[0] * 255; data[o + 1] = rgb[1] * 255; data[o + 2] = rgb[2] * 255;
         }
         data[o + 3] = 255;
@@ -458,6 +642,7 @@ export class EditRenderer {
    * costs the canvas nothing. The histogram and the shader check read these.
    */
   readOutput(params: EditParams, longEdge: number): { width: number; height: number; data: Uint8Array } {
+    this.syncLocal(params);
     const { out, map } = viewGeometry(params, this.width, this.height, 'edit');
     const scale = Math.min(1, longEdge / Math.max(out.width, out.height));
     const width = Math.max(1, Math.round(out.width * scale));
@@ -502,12 +687,16 @@ export class EditRenderer {
 
   dispose() {
     this.onContextLost = null;
+    this.onUpdated = null;
+    if (this.detailTimer) clearTimeout(this.detailTimer);
     if (this.gl) this.release(this.gl);
   }
 
   /** Free a context's resources: a failed set-up's too, browsers cap live contexts. */
   private release(gl: GL) {
     for (const texture of this.textures) gl.deleteTexture(texture);
+    if (this.healed) gl.deleteTexture(this.healed);
+    this.healed = null;
     this.luts.clear();
     if (this.target) {
       gl.deleteFramebuffer(this.target.framebuffer);

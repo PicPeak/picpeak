@@ -543,7 +543,7 @@ function membrane(values: Float32Array, known: Uint8Array, w: number, h: number)
 }
 
 /** The pixels a spot covers on a `width` x `height` source, with a border: { left, top, right, bottom }. */
-export function spotBounds(spot: Pick<Spot, 'points' | 'radius'>, width: number, height: number, dx = 0, dy = 0) {
+function spotBounds(spot: Pick<Spot, 'points' | 'radius'>, width: number, height: number) {
   const long = Math.max(width, height);
   const radius = spot.radius * long;
   const pts = toPixels(spot.points, width, height);
@@ -553,10 +553,10 @@ export function spotBounds(spot: Pick<Spot, 'points' | 'radius'>, width: number,
     minY = Math.min(minY, pts[i + 1]); maxY = Math.max(maxY, pts[i + 1]);
   }
   return {
-    left: Math.max(0, Math.floor(minX + dx * width - radius) - 2),
-    top: Math.max(0, Math.floor(minY + dy * height - radius) - 2),
-    right: Math.min(width, Math.ceil(maxX + dx * width + radius) + 2),
-    bottom: Math.min(height, Math.ceil(maxY + dy * height + radius) + 2),
+    left: Math.max(0, Math.floor(minX - radius) - 2),
+    top: Math.max(0, Math.floor(minY - radius) - 2),
+    right: Math.min(width, Math.ceil(maxX + radius) + 2),
+    bottom: Math.min(height, Math.ceil(maxY + radius) + 2),
   };
 }
 
