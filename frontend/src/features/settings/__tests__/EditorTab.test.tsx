@@ -217,3 +217,30 @@ describe('Settings, Editor', () => {
     expect(service.listPresets).not.toHaveBeenCalled();
   });
 });
+
+describe('others\' presets and filters (review of PR 2697)', () => {
+  it('shows what the admin may not change read-only: no rename, no delete, no other LUT, no strength', async () => {
+    perms.settings = false;
+    service.listPresets.mockResolvedValue([
+      { id: 1, name: 'Mine', params: { v: 1 }, can_manage: true },
+      { id: 2, name: 'Theirs', params: { v: 1 }, can_manage: false },
+    ]);
+    service.listFilters.mockResolvedValue([
+      FILTERS[0],
+      { ...FILTERS[1], can_manage: false },
+      { id: 'u3', name: 'Own look', builtin: false, hidden: false, lut: 'c'.repeat(64), size: 33, default_amount: 80, source: 'look', can_manage: true },
+    ]);
+    render(<EditorTab />);
+    expect(await screen.findByRole('button', { name: 'Rename Mine' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename Theirs' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete Theirs' })).toBeNull();
+    expect(screen.getAllByText('Made by another admin').length).toBe(2);
+    expect(screen.queryByRole('button', { name: 'Rename Studio' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Another LUT for Studio' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete Studio' })).toBeNull();
+    expect(screen.getByRole('spinbutton', { name: 'Strength Studio starts at' })).toBeDisabled();
+    // Export stays: it changes nothing.
+    expect(screen.getByRole('button', { name: 'Export Studio as .cube' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete Own look' })).toBeInTheDocument();
+  });
+});

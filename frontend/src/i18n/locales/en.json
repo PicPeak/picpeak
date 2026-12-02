@@ -4480,7 +4480,9 @@
         "replace": "Another LUT for {{name}}",
         "export": "Export {{name}} as .cube",
         "delete": "Delete {{name}}"
-      }
+      },
+      "others": "Made by another admin",
+      "othersHelp": "Only the admin who made it, or one who may change the settings, can change it."
     }
   },
   "analytics": {

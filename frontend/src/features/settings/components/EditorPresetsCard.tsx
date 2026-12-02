@@ -7,7 +7,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Pencil, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
-import { Button, Card, Notice, useConfirm } from '../../../components/common';
+import { Badge, Button, Card, Notice, useConfirm } from '../../../components/common';
 import { type PhotoEditFilter, type PhotoEditPreset, photoEditorService } from '../../../services/photoEditor.service';
 import { type Lut } from '../../photo-editor/editMath';
 import { saveBlob } from '../../../utils/saveBlob';
@@ -141,8 +141,15 @@ export const EditorPresetsCard: React.FC = () => {
               ) : (
                 <span className="min-w-0 flex-1 truncate text-sm text-body">{preset.name}</span>
               )}
-              <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.presets.rename', { name: preset.name, defaultValue: 'Rename {{name}}' })} onClick={() => setRenaming({ id: preset.id, name: preset.name })}><Pencil className="h-4 w-4" /></Button>
-              <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.presets.delete', { name: preset.name, defaultValue: 'Delete {{name}}' })} onClick={() => void remove(preset)}><Trash2 className="h-4 w-4" /></Button>
+              {/* Its maker or settings.edit changes it; the others apply it only. */}
+              {preset.can_manage !== false ? (
+                <>
+                  <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.presets.rename', { name: preset.name, defaultValue: 'Rename {{name}}' })} onClick={() => setRenaming({ id: preset.id, name: preset.name })}><Pencil className="h-4 w-4" /></Button>
+                  <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.presets.delete', { name: preset.name, defaultValue: 'Delete {{name}}' })} onClick={() => void remove(preset)}><Trash2 className="h-4 w-4" /></Button>
+                </>
+              ) : (
+                <Badge tone="neutral" title={t('settings.editor.othersHelp', 'Only the admin who made it, or one who may change the settings, can change it.')}>{t('settings.editor.others', 'Made by another admin')}</Badge>
+              )}
             </li>
           ))}
         </ul>

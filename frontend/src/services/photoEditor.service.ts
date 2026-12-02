@@ -20,6 +20,9 @@ export interface PhotoEditPreset {
   id: number;
   name: string;
   params: EditParams;
+  /** Who made it, and whether this admin may rename or delete it (its maker, or settings.edit). */
+  created_by?: number | null;
+  can_manage?: boolean;
 }
 
 export type { EditPart };
@@ -54,6 +57,9 @@ export interface PhotoEditFilter {
   size: number | null;
   default_amount: number;
   source: 'builtin' | 'cube' | 'look';
+  /** Who made it, and whether this admin may change it (its maker, or settings.edit; never a built-in). */
+  created_by?: number | null;
+  can_manage?: boolean;
 }
 
 const base = (eventId: number) => `/admin/photos/${eventId}/photos`;

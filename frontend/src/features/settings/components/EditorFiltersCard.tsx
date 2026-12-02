@@ -135,17 +135,26 @@ export const EditorFiltersCard: React.FC<EditorFiltersCardProps> = ({ hidden, ca
               )}
               <label className="flex items-center gap-1 text-xs text-muted">
                 {t('photoEditor.filters.amount', 'Strength')}
-                <input type="number" min={1} max={100} defaultValue={filter.default_amount} className="input w-16 py-1 text-sm"
+                <input type="number" min={1} max={100} defaultValue={filter.default_amount} className="input w-16 py-1 text-sm" disabled={filter.can_manage === false}
                   aria-label={t('settings.editor.filters.amountOf', { name: filter.name, defaultValue: 'Strength {{name}} starts at' })}
                   onBlur={(e) => {
                     const amount = Math.round(Number(e.target.value));
                     if (amount !== filter.default_amount && amount >= 1 && amount <= 100) void attempt(() => photoEditorService.updateFilter(filter.id, { default_amount: amount }));
                   }} />
               </label>
-              <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.filters.rename', { name: filter.name, defaultValue: 'Rename {{name}}' })} onClick={() => setRenaming({ id: filter.id, name: filter.name })}><Pencil className="h-4 w-4" /></Button>
-              <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.filters.replace', { name: filter.name, defaultValue: 'Another LUT for {{name}}' })} onClick={() => { replacing.current = filter.id; replaceRef.current?.click(); }}><Replace className="h-4 w-4" /></Button>
+              {/* Its maker or settings.edit changes it; export is for everyone. */}
+              {filter.can_manage !== false && (
+                <>
+                  <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.filters.rename', { name: filter.name, defaultValue: 'Rename {{name}}' })} onClick={() => setRenaming({ id: filter.id, name: filter.name })}><Pencil className="h-4 w-4" /></Button>
+                  <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.filters.replace', { name: filter.name, defaultValue: 'Another LUT for {{name}}' })} onClick={() => { replacing.current = filter.id; replaceRef.current?.click(); }}><Replace className="h-4 w-4" /></Button>
+                </>
+              )}
               <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.filters.export', { name: filter.name, defaultValue: 'Export {{name}} as .cube' })} onClick={() => void exportCube(filter)}><Download className="h-4 w-4" /></Button>
-              <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.filters.delete', { name: filter.name, defaultValue: 'Delete {{name}}' })} onClick={() => void remove(filter)}><Trash2 className="h-4 w-4" /></Button>
+              {filter.can_manage !== false ? (
+                <Button size="icon-sm" variant="ghost" aria-label={t('settings.editor.filters.delete', { name: filter.name, defaultValue: 'Delete {{name}}' })} onClick={() => void remove(filter)}><Trash2 className="h-4 w-4" /></Button>
+              ) : (
+                <Badge tone="neutral" title={t('settings.editor.othersHelp', 'Only the admin who made it, or one who may change the settings, can change it.')}>{t('settings.editor.others', 'Made by another admin')}</Badge>
+              )}
             </li>
           ))}
         </ul>

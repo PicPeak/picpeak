@@ -105,8 +105,13 @@ export const PresetsSection: React.FC<PresetsSectionProps> = ({ params, onApply,
                 {preset.name}
               </button>
             )}
-            <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.presets.rename', { name: preset.name, defaultValue: 'Rename {{name}}' })} title={t('photoEditor.presets.rename', { name: preset.name, defaultValue: 'Rename {{name}}' })} onClick={() => setRenaming({ id: preset.id, name: preset.name })}><Pencil className="w-4 h-4" /></Button>
-            <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.presets.delete', { name: preset.name, defaultValue: 'Delete {{name}}' })} title={t('photoEditor.presets.delete', { name: preset.name, defaultValue: 'Delete {{name}}' })} onClick={() => void deletePreset(preset)}><Trash2 className="w-4 h-4" /></Button>
+            {/* Its maker or settings.edit renames and deletes it; everyone applies it. */}
+            {preset.can_manage !== false && (
+              <>
+                <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.presets.rename', { name: preset.name, defaultValue: 'Rename {{name}}' })} title={t('photoEditor.presets.rename', { name: preset.name, defaultValue: 'Rename {{name}}' })} onClick={() => setRenaming({ id: preset.id, name: preset.name })}><Pencil className="w-4 h-4" /></Button>
+                <Button size="icon-sm" variant="ghost" aria-label={t('photoEditor.presets.delete', { name: preset.name, defaultValue: 'Delete {{name}}' })} title={t('photoEditor.presets.delete', { name: preset.name, defaultValue: 'Delete {{name}}' })} onClick={() => void deletePreset(preset)}><Trash2 className="w-4 h-4" /></Button>
+              </>
+            )}
           </li>
         ))}
       </ul>

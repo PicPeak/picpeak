@@ -212,3 +212,17 @@ describe('the panel\'s order (round 5b)', () => {
     expect(headings[headings.length - 1]).toBe('Filter');
   });
 });
+
+describe('presets of other admins (review of PR 2697)', () => {
+  it('applies them, and offers rename and delete only for the admin\'s own', async () => {
+    service.listPresets.mockResolvedValue([
+      { id: 1, name: 'Mine', params: { v: 1, contrast: 10 }, can_manage: true },
+      { id: 2, name: 'Theirs', params: { v: 1, contrast: 20 }, can_manage: false },
+    ]);
+    await openEditor();
+    expect(await screen.findByRole('button', { name: 'Theirs' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Rename Mine' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename Theirs' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete Theirs' })).toBeNull();
+  });
+});

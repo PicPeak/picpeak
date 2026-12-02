@@ -5178,7 +5178,9 @@
         "replace": "Andere LUT für {{name}}",
         "export": "{{name}} als .cube exportieren",
         "delete": "{{name}} löschen"
-      }
+      },
+      "others": "Von einem anderen Admin",
+      "othersHelp": "Ändern können es nur der Admin, der es angelegt hat, oder wer die Einstellungen ändern darf."
     }
   },
   "branding": {
