@@ -185,3 +185,39 @@ describe('presets and copies of local work', () => {
     expect(saved()).toMatchObject({ contrast: 10, masks: [expect.objectContaining({ id: 'sky' }), expect.objectContaining({ kind: 'brush' })] });
   });
 });
+
+describe('local work kept whole (Codex round 56)', () => {
+  beforeEach(() => {
+    service.get.mockImplementation(async (_e: number, id: number) => jpeg(id));
+    service.save.mockImplementation(async (_e: number, id: number, params: any) => jpeg(id, params));
+  });
+
+  it('gives back every part of the edit when the duplicate cannot be made: masks, spots and red eyes too', async () => {
+    service.duplicate.mockRejectedValue({ response: { status: 409, data: { error: 'The gallery is full' } } });
+    await openEditor();
+    key({ key: 'k' });
+    drag([[50, 50], [90, 60], [130, 80]]);
+    key({ key: 'q' });
+    drag([[200, 200]]);
+    key({ key: 'Escape' });
+    await userEvent.click(screen.getByRole('button', { name: 'Red eye' }));
+    drag([[300, 100]]);
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure', { selector: '#photo-edit-exposure' }), { target: { value: '0.5' } });
+    key({ key: 's', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(service.duplicate).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText('Not saved')).toBeInTheDocument());
+    key({ key: 's', ctrlKey: true });
+    await waitFor(() => expect(service.save).toHaveBeenCalled());
+    expect(saved()).toMatchObject({ exposure: 0.5, masks: [expect.objectContaining({ kind: 'brush' })], spots: [expect.any(Object)], redEye: [expect.any(Object)] });
+  });
+
+  it('puts every part back in the grid\'s Reset to original, so no edit is left', async () => {
+    service.copyTo.mockImplementation(async (_e: number, ids: number[]) => ({ queued: ids.length, skipped: [] }));
+    await openEditor();
+    key({ key: 'g' });
+    await screen.findByRole('listbox', { name: 'Photos' });
+    await userEvent.click(screen.getByRole('button', { name: 'Reset to original' }));
+    await waitFor(() => expect(service.copyTo).toHaveBeenCalled());
+    expect(service.copyTo.mock.calls[0][3]).toEqual(['tone', 'geometry', 'filter', 'masks', 'retouch']);
+  });
+});

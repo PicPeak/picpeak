@@ -232,7 +232,7 @@ describe('the grid', () => {
     expect(service.copyTo).not.toHaveBeenCalled();
     service.copyTo.mockRejectedValueOnce({ response: { data: { error: 'An archived gallery cannot be edited' } } });
     await userEvent.click(screen.getByRole('button', { name: 'Reset to original' }));
-    await waitFor(() => expect(service.copyTo).toHaveBeenCalledWith(1, [1, 4], DEFAULT_PARAMS, ['tone', 'geometry']));
+    await waitFor(() => expect(service.copyTo).toHaveBeenCalledWith(1, [1, 4], DEFAULT_PARAMS, ['tone', 'geometry', 'filter', 'masks', 'retouch']));
     expect(await screen.findByText('An archived gallery cannot be edited: A.jpg, D.jpg not changed')).toBeInTheDocument();
   });
 

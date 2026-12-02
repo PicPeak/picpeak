@@ -7,7 +7,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AdminPhoto } from '../../services/photos.service';
 import { photoEditorService } from '../../services/photoEditor.service';
-import { type EditParams, type Lut, DEFAULT_PARAMS, isIdentity, toParams } from './editMath';
+import { type EditParams, type Lut, DEFAULT_PARAMS, PARTS, isIdentity, toParams } from './editMath';
 import { type EditorAction, editorReducer, initialEditorState } from './editorState';
 import { BASE_SIZES, LUT_WAIT_MS } from './limits';
 import { notify } from './notify';
@@ -353,7 +353,8 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   const giveBack = useCallback((photoId: number, back: EditParams) => {
     if (shown.current.photoId !== photoId || shown.current.loadedFor !== photoId) return;
     if (!sameParams(shown.current.params, shown.current.saved)) return;
-    dispatch({ type: 'apply', params: back, parts: ['tone', 'geometry', 'filter'] });
+    // Every part of it: light and colour, crop, filter, masks and the retouch.
+    dispatch({ type: 'apply', params: back, parts: PARTS });
   }, []);
 
   /** Waits for a save on its way; false when it failed. */

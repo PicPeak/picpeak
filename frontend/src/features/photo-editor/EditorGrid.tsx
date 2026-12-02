@@ -21,7 +21,7 @@ import { Check } from 'lucide-react';
 import { Button, Notice, useConfirm } from '../../components/common';
 import type { AdminPhoto } from '../../services/photos.service';
 import { type PhotoEditPreset, photoEditorService } from '../../services/photoEditor.service';
-import { type EditParams, type EditPart, DEFAULT_PARAMS, toParams } from './editMath';
+import { type EditParams, type EditPart, DEFAULT_PARAMS, PARTS, toParams } from './editMath';
 import { useFilterName, useFilters } from './FilterSection';
 import { BATCH_SIZE } from './limits';
 import { COPY_PARTS, type CopyPart, CopyPartNotes, DEFAULT_COPY_PARTS, useCopyPartLabels } from './BatchCopyDialog';
@@ -174,7 +174,8 @@ export const EditorGrid: React.FC<EditorGridProps> = ({ eventId, photos, current
       message: t('photoEditor.grid.confirmReset', { count: chosen.length, defaultValue: 'Put {{count}} photos back to their original? Their edits are removed.' }),
       variant: 'danger',
     });
-    if (ok) void copy(DEFAULT_PARAMS, ['tone', 'geometry']);
+    // Every part: what is left is no edit at all, as a reset of one photo stores.
+    if (ok) void copy(DEFAULT_PARAMS, PARTS);
   };
 
   const busy = progress !== null;

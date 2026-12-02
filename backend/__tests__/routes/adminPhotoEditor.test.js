@@ -422,6 +422,14 @@ describe('presets, batch copy and local work (round 5)', () => {
     await applyEdits();
   });
 
+  it('a batch reset naming every part leaves no edit at all, local work included (Codex round 56)', async () => {
+    await auth(request(adminApp).put(editUrl(secondId)).send({ params: { exposure: 0.4, ...local } })).expect(200);
+    await auth(request(adminApp).post(`/api/admin/photos/${event.id}/photos/edit/batch`)
+      .send({ photo_ids: [secondId], params: {}, parts: ['tone', 'geometry', 'filter', 'masks', 'retouch'] })).expect(200);
+    expect((await row(secondId)).edit_params).toBeNull();
+    await applyEdits();
+  });
+
   it('renders a saved mask, spot and red eye, and refuses an edit past the caps', async () => {
     await auth(request(adminApp).put(editUrl(secondId)).send({ params: { ...local } })).expect(200);
     await applyEdits();
