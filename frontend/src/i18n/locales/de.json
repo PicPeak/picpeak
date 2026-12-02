@@ -13223,6 +13223,7 @@
     "panel": "Einstellungen",
     "loading": "Foto wird geladen …",
     "loadError": "Das Foto konnte nicht zum Bearbeiten geladen werden.",
+    "staleError": "Dieses Foto wurde geändert, sein neuer Stand konnte aber nicht gelesen werden. Laden Sie es erneut, bevor Sie es bearbeiten.",
     "position": "{{current}} von {{total}}",
     "unsaved": "Nicht gespeichert",
     "gone": "Dieses Foto ist nicht mehr in der Liste der Galerie. Du kannst deine Änderungen noch speichern; beim Schließen ohne Speichern gehen sie verloren.",

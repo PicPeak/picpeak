@@ -40,6 +40,9 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   // state is here they are the previous photo's, and nothing may change or
   // save them.
   const [loadedFor, setLoadedFor] = useState<number | null>(null);
+  // The load error is a changed photo whose new state could not be read
+  // (takeServerState): what the editor holds is older than what is saved.
+  const [stale, setStale] = useState(false);
   const [saving, setSaving] = useState(false);
   const [backend, setBackend] = useState<string>('');
   const [raw, setRaw] = useState(false);
@@ -103,6 +106,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
     const gone = () => abort.signal.aborted || !canvasHostRef.current;
     setLoadState('loading');
     setLoadedFor(null);
+    setStale(false);
     setDeveloping(false);
     (async () => {
       try {
@@ -398,14 +402,26 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   const hasUnsaved = useCallback(() => !sameParams(shown.current.params, shown.current.saved), []);
 
   /**
-   * The server changed these photos' saved edits (a develop of all RAWs): the
-   * open one takes its new saved state, and the working edit too unless it
-   * has unsaved changes (those stay, now against the new state).
+   * The server changed these photos' saved edits (the grid, a develop of all
+   * RAWs): the open one takes its new saved state, and the working edit too
+   * unless it has unsaved changes (those stay, now against the new state).
+   * When the new state cannot be read, the photo is not edited or saved on
+   * the old one: it stands as not loaded, with a notice and Try again,
+   * which loads it again (unsaved changes kept, as on any reload).
    */
   const takeServerState = useCallback(async (photoIds: number[]) => {
     const openId = shown.current.photoId;
     if (openId === undefined || shown.current.loadedFor !== openId || !photoIds.includes(openId)) return;
-    const next = toParams((await photoEditorService.get(eventId, openId)).params);
+    let next: EditParams;
+    try {
+      next = toParams((await photoEditorService.get(eventId, openId)).params);
+    } catch {
+      if (shown.current.photoId !== openId) return;
+      setLoadedFor(null);
+      setStale(true);
+      setLoadState('error');
+      return;
+    }
     if (shown.current.photoId !== openId) return;
     if (sameParams(shown.current.params, shown.current.saved)) dispatch({ type: 'replace', params: next });
     setSaved(next);
@@ -423,7 +439,7 @@ export function usePhotoEditSession({ eventId, photo, onChanged }: SessionOption
   }, [save]);
 
   return {
-    params, saved, dirty: !sameParams(params, saved), ready, loadState, developing, raw, rawFallback, backend, sourceScale, saving, epoch,
+    params, saved, dirty: !sameParams(params, saved), ready, loadState, stale, developing, raw, rawFallback, backend, sourceScale, saving, epoch,
     // A RAW nobody developed yet: the editor shows the develop, guests the camera's preview.
     undeveloped: ready && raw && isIdentity(saved),
     canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,

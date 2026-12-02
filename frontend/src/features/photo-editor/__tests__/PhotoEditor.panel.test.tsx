@@ -162,6 +162,25 @@ describe('the Camera RAW group', () => {
     expect(screen.getByText('Not saved')).toBeInTheDocument();
   });
 
+  it('when the developed state cannot be read, the open photo waits for Try again instead of being saved over it (Codex round 65)', async () => {
+    const { service, state } = await import('./editorTestKit');
+    const { DEFAULT_PARAMS } = await import('../editMath');
+    service.countUndeveloped.mockResolvedValue(2);
+    service.developRaw.mockResolvedValue({ queued: 2, photo_ids: [1, 2] });
+    await openEditor();
+    fireEvent.change(slider('exposure'), { target: { value: '1' } });
+    service.get.mockRejectedValueOnce(new Error('offline'));
+    await userEvent.click(screen.getByRole('button', { name: 'Develop all unedited RAW photos…' }));
+    expect(await screen.findByText('This photo was changed and its new state could not be read. Load it again before editing it.')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    expect(service.save).not.toHaveBeenCalled();
+    service.get.mockImplementation(async (_e: number, id: number) => state(id, { ...DEFAULT_PARAMS, develop: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // Loaded again: the unsaved change is kept, now against the developed state.
+    await waitFor(() => expect(screen.getByText('Not saved')).toBeInTheDocument());
+    expect(slider('exposure')).toHaveValue('1');
+  });
+
   it('leaves the setting for every upload to the settings, and links there', async () => {
     await openEditor();
     expect(screen.queryByRole('switch', { name: /Develop new RAW uploads automatically/ })).toBeNull();

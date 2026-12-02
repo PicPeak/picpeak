@@ -13258,6 +13258,7 @@
     "panel": "Adjustments",
     "loading": "Loading photo…",
     "loadError": "The photo could not be loaded for editing.",
+    "staleError": "This photo was changed and its new state could not be read. Load it again before editing it.",
     "position": "{{current}} of {{total}}",
     "unsaved": "Not saved",
     "gone": "This photo is no longer in the gallery’s list. You can still save your changes to it; closing without saving discards them.",

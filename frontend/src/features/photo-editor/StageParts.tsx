@@ -63,7 +63,9 @@ export const StageStatus: React.FC<{ session: PhotoEditSession }> = ({ session }
   if (session.loadState === 'error') {
     return (
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm">
-        <p className="text-danger-text">{t('photoEditor.loadError', 'The photo could not be loaded for editing.')}</p>
+        <p className="text-danger-text">{session.stale
+          ? t('photoEditor.staleError', 'This photo was changed and its new state could not be read. Load it again before editing it.')
+          : t('photoEditor.loadError', 'The photo could not be loaded for editing.')}</p>
         <Button size="sm" variant="secondary" onClick={session.retry}>{t('photoEditor.retryLoad', 'Try again')}</Button>
       </div>
     );

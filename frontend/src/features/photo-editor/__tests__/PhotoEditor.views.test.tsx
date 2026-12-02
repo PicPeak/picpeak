@@ -200,6 +200,30 @@ describe('the grid', () => {
     expect(service.save.mock.calls.at(-1)[2]).toMatchObject({ temperature: 30, exposure: 1 });
   });
 
+  it('when the photo\'s new state cannot be read after a grid change, it is not edited or saved on the old one until it is (Codex round 65)', async () => {
+    service.listPresets.mockResolvedValue([{ id: 7, name: 'Warm', params: { ...DEFAULT_PARAMS, temperature: 30 } }]);
+    await openGrid();
+    service.save.mockImplementation(async (_e: number, id: number, params: any) => jpegState(id, params));
+    service.get.mockRejectedValueOnce(new Error('offline'));
+    await screen.findByRole('option', { name: 'Warm' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Preset' }), 'Warm');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply preset' }));
+    expect(await screen.findByText(/photos? changed/)).toBeInTheDocument();
+    key({ key: 'e' });
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Photos' })).toBeNull());
+    // The old state is not offered: a notice, and Try again.
+    expect(await screen.findByText('This photo was changed and its new state could not be read. Load it again before editing it.')).toBeInTheDocument();
+    key({ key: 's', ctrlKey: true });
+    expect(service.save).not.toHaveBeenCalled();
+    service.get.mockImplementation(async (_e: number, id: number) => jpegState(id, id === 1 ? { ...DEFAULT_PARAMS, temperature: 30 } : null));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByLabelText('photoEditor.sliders.temperature')).toHaveValue('30'));
+    fireEvent.change(screen.getByLabelText('photoEditor.sliders.exposure'), { target: { value: '1' } });
+    key({ key: 's', ctrlKey: true });
+    await waitFor(() => expect(service.save).toHaveBeenCalled());
+    expect(service.save.mock.calls.at(-1)[2]).toMatchObject({ temperature: 30, exposure: 1 });
+  });
+
   it('applies a preset, a filter and the copied settings to the chosen photos, and develops the RAWs', async () => {
     service.listPresets.mockResolvedValue([{ id: 7, name: 'Warm', params: { ...DEFAULT_PARAMS, temperature: 30 } }]);
     service.listFilters.mockResolvedValue([
