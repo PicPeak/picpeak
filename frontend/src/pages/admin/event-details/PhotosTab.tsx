@@ -13,7 +13,7 @@ import { folderQueryKey, foldersService } from '../../../services/folders.servic
 import { toBoolean } from '../../../utils/parsers';
 import { ExternalSourceBar } from './ExternalSourceBar';
 import { PhotoFilterArea } from './PhotoFilterArea';
-import { photoListPollInterval } from './utils';
+import { useEditorPhotos } from '../../../features/photo-editor/useEditorPhotos';
 import { useFeatureEnabled } from '../../../contexts/FeatureFlagsContext';
 import { useEditorFits } from '../../../features/photo-editor/viewport';
 
@@ -139,41 +139,8 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
   // may come back empty; the editor stays, with its own close and unsaved
   // handling, over those photos as the list has them now, or as they were.
   const [editorSet, setEditorSet] = useState<{ photos: AdminPhoto[]; initialPhotoId: number; selection: number[] } | null>(null);
-  // Their rows come from the gallery's whole listing, not the page's filter:
-  // a photo saved out of "Not edited" still shows its revision, its failure
-  // and its Retry in the editor. Polled as the page polls while an edit is applied.
-  const { data: galleryPhotos } = useQuery({
-    queryKey: ['admin-event-photos', id, 'editor'],
-    queryFn: () => photosService.getEventPhotos(eventId, {}),
-    enabled: editorSet !== null,
-    refetchInterval: (query) => photoListPollInterval(query.state.data as AdminPhoto[] | undefined),
-  });
-  // A "Save as duplicate" copy made from a photo of the set joins it, right
-  // after its original (a copy of that copy after it), so it is in the grid
-  // and the filmstrip and its render's state reaches the footer. The set's
-  // own photos keep the order they were opened in.
-  const editorPhotos = useMemo(() => {
-    if (!editorSet) return [];
-    const fresh = new Map([...photos, ...(galleryPhotos || [])].map((photo) => [photo.id, photo]));
-    const inSet = new Set(editorSet.photos.map((photo) => photo.id));
-    const copiesOf = new Map<number, AdminPhoto[]>();
-    for (const photo of fresh.values()) {
-      if (!photo.duplicate_of_photo_id || inSet.has(photo.id)) continue;
-      copiesOf.set(photo.duplicate_of_photo_id, [...(copiesOf.get(photo.duplicate_of_photo_id) || []), photo]);
-    }
-    const out: AdminPhoto[] = [];
-    const added = new Set<number>();
-    const withCopies = (photo: AdminPhoto) => {
-      out.push(photo);
-      for (const copy of copiesOf.get(photo.id) || []) {
-        if (added.has(copy.id)) continue;
-        added.add(copy.id);
-        withCopies(copy);
-      }
-    };
-    for (const photo of editorSet.photos) withCopies(fresh.get(photo.id) ?? photo);
-    return out;
-  }, [editorSet, photos, galleryPhotos]);
+  // Its rows, its duplicates and its polling: useEditorPhotos, as for the viewer's editor.
+  const editorPhotos = useEditorPhotos(eventId, editorSet ? editorSet.photos : null, photos);
   const editablePhotos = photos.filter((photo) => photo.media_type !== 'video' && !String(photo.mime_type || '').startsWith('video/'));
   // A value left from before the editor was switched off would filter with no control to undo it.
   useEffect(() => {

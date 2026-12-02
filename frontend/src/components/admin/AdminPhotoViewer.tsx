@@ -33,6 +33,7 @@ import { useEditorFits } from '../../features/photo-editor/viewport';
 
 // The photo editor is its own chunk, fetched when it is opened.
 import type { PhotoEditorHandle } from '../../features/photo-editor/PhotoEditor';
+import { useEditorPhotos } from '../../features/photo-editor/useEditorPhotos';
 
 const PhotoEditor = React.lazy(() => import('../../features/photo-editor/PhotoEditor'));
 
@@ -72,6 +73,13 @@ export const AdminPhotoViewer: React.FC<AdminPhotoViewerProps> = (props) => {
   // viewer's photo gone, a video in its place, the list empty for a moment)
   // and whatever the flag or the permission reads on a refetch.
   const [editorOn, setEditorOn] = useState<number | null>(null);
+  // The photos it works over: the list as it was when it opened, with rows
+  // from the gallery's whole listing, polled, and its duplicates (as for the
+  // Photos tab's Edit photos), so a photo saved out of a filter such as
+  // "Not edited" still shows its render's state in the footer.
+  const [editorSet, setEditorSet] = useState<AdminPhoto[] | null>(null);
+  const editorPhotos = useEditorPhotos(eventId, editorOn !== null ? editorSet : null, photos);
+  const openEditor = (photoId: number) => { setEditorSet(photos); setEditorOn(photoId); };
   const editor = useRef<PhotoEditorHandle>(null);
   // The studio's editor settings are settings.edit (the RAW notice's "Don't show again").
   const canEditSettings = usePermission('settings.edit');
@@ -92,7 +100,7 @@ export const AdminPhotoViewer: React.FC<AdminPhotoViewerProps> = (props) => {
           {...selection}
           currentPhoto={selection.currentPhoto}
           onClose={closeViewer}
-          onOpenEditor={setEditorOn}
+          onOpenEditor={openEditor}
           editorOpen={editorOn !== null}
         />
       )}
@@ -101,10 +109,11 @@ export const AdminPhotoViewer: React.FC<AdminPhotoViewerProps> = (props) => {
           <PhotoEditor
             ref={editor}
             eventId={eventId}
-            photos={photos}
+            photos={editorPhotos}
             initialPhotoId={editorOn}
             onClose={(photoId) => {
               setEditorOn(null);
+              setEditorSet(null);
               // The viewer goes on with the photo the editor was closed on.
               const at = photos.findIndex((p) => p.id === photoId);
               if (at >= 0) setCurrentIndex(at);

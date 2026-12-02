@@ -34,7 +34,8 @@ vi.mock('react-i18next', async () => {
 });
 vi.mock('../AdminAuthenticatedImage', () => ({ AdminAuthenticatedImage: ({ alt }: { alt: string }) => <img alt={alt} /> }));
 vi.mock('../AdminAuthenticatedVideo', () => ({ AdminAuthenticatedVideo: () => null }));
-vi.mock('../../../services/photos.service', () => ({ photosService: { formatBytes: (n: number) => `${n} B`, downloadPhoto } }));
+const getEventPhotos = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+vi.mock('../../../services/photos.service', () => ({ photosService: { formatBytes: (n: number) => `${n} B`, downloadPhoto, getEventPhotos } }));
 vi.mock('../../../services/feedback.service', async () => {
   const actual = await vi.importActual<typeof import('../../../services/feedback.service')>('../../../services/feedback.service');
   return { ...actual, feedbackService: { getEventFeedback: vi.fn().mockResolvedValue({ feedback: [] }) } };
@@ -42,10 +43,12 @@ vi.mock('../../../services/feedback.service', async () => {
 // The editor chunk itself is not under test here: a marker stands in. It
 // counts its mounts, as an editor that was taken away and put back would
 // have lost its unsaved edit.
-const editorMounts = vi.hoisted(() => ({ count: 0 }));
+const editorMounts = vi.hoisted(() => ({ count: 0, props: [] as Array<Record<string, unknown>> }));
 vi.mock('../../../features/photo-editor/PhotoEditor', async () => {
   const { useEffect } = await vi.importActual<typeof import('react')>('react');
-  const EditorStub = ({ onClose }: { onClose: (photoId?: number) => void }) => {
+  const EditorStub = (props: { onClose: (photoId?: number) => void }) => {
+    const { onClose } = props;
+    editorMounts.props.push(props as unknown as Record<string, unknown>);
     useEffect(() => { editorMounts.count += 1; }, []);
     return (
       <div role="dialog" aria-label="photo editor stub">
@@ -283,3 +286,15 @@ describe('a guest\'s drawing in the admin viewer', () => {
   });
 });
 
+
+describe('the editor opened from the viewer (Codex round 63)', () => {
+  it('reads its photos from the gallery\'s whole listing, so a failure after the save reaches its footer under a filter', async () => {
+    const user = userEvent.setup();
+    getEventPhotos.mockResolvedValue([{ ...image, edited: true, edit_rev: 1, edit_applied_rev: 0, edit_failed: true }]);
+    renderViewer(image);
+    await user.click(screen.getByRole('button', { name: 'Edit photo' }));
+    await screen.findByRole('dialog', { name: 'photo editor stub' });
+    await waitFor(() => expect((editorMounts.props.at(-1)!.photos as Array<{ edit_failed?: boolean }>)[0].edit_failed).toBe(true));
+    expect(getEventPhotos).toHaveBeenCalledWith(42, {});
+  });
+});
