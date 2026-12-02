@@ -25,6 +25,11 @@ describe('WelcomeMessageEditor', () => {
     expect(screen.getByText(/\*\*bold\*\*, \*italic\*, \[link text\]\(https:\/\/…\)/)).toBeInTheDocument();
   });
 
+  it('caps the field at the 10,000 characters the server accepts', () => {
+    render(<Harness />);
+    expect(screen.getByRole('textbox')).toHaveAttribute('maxLength', '10000');
+  });
+
   it('previews lists, bold and links live, as the gallery shows them', () => {
     render(<Harness />);
     fireEvent.change(screen.getByRole('textbox'), {

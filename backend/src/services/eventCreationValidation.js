@@ -4,6 +4,9 @@ const { AppError } = require('../utils/errors');
 const { normaliseEventTimeTriple } = require('./eventService');
 const { PROTECTION_LEVELS, HERO_LOGO_SIZES, HERO_LOGO_POSITIONS } = require('./eventSettings');
 const optionalText = Joi.string().allow('', null);
+// Same cap as the welcome message's translations (contentTranslations.js);
+// the renderer runs synchronously wherever the message is shown (issue 2701).
+const WELCOME_MESSAGE_MAX = 10000;
 const schema = Joi.object({
   // NFC, like every other stored name: macOS input arrives decomposed.
   event_name: Joi.string().trim().normalize('NFC').min(1).max(255).required(),
@@ -19,7 +22,7 @@ const schema = Joi.object({
   // Six-character floor, the same as the admin route's; '' still means none.
   client_password: Joi.string().min(6).max(1024).allow('', null),
   color_theme: optionalText,
-  welcome_message: optionalText,
+  welcome_message: optionalText.max(WELCOME_MESSAGE_MAX),
   photo_cap: Joi.number().integer().min(1).allow(null),
   download_limit: Joi.number().integer().min(1).max(2147483647).allow(null),
   guest_name_mode: Joi.string().valid('off', 'optional', 'required'),
@@ -56,4 +59,4 @@ async function validateCreationInput(data) {
   normaliseEventTimeTriple(value); // Reject before password hashing or filesystem writes.
   return value;
 }
-module.exports = { validateCreationInput };
+module.exports = { validateCreationInput, WELCOME_MESSAGE_MAX };
