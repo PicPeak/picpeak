@@ -17,7 +17,7 @@ const { livePhotos } = require('../../utils/photoVisibility');
 const { renderPage } = require('./renderer');
 const { flag } = require('./validators');
 const { clearWebsiteCache } = require('./cache');
-const { parseDocument, readRow } = require('./rows');
+const { parseDocument, readRow, lockDraftRow } = require('./rows');
 const { legacySite, initialDocument, legacyLandingLive, importRefusal } = require('./legacyLanding');
 const { buildContext } = require('./context');
 
@@ -177,6 +177,24 @@ async function referencesAdminMay(admin, { photoIds = [], eventIds = [] }, store
   };
 }
 
+/**
+ * Refuses a document that points at an upload that is gone (deleted from a
+ * tab while another still showed it). Inside the caller's transaction, after
+ * the draft lock; on PostgreSQL the rows are share-locked, so a delete that
+ * has not committed yet waits for this save.
+ */
+async function assertAssetsExist(assetIds, trx) {
+  if (!assetIds.length) return;
+  const query = trx('website_assets').whereIn('public_id', assetIds);
+  if (trx.client.config.client === 'pg') query.forShare();
+  const found = new Set(await query.pluck('public_id'));
+  const missing = assetIds.filter((id) => !found.has(id));
+  if (missing.length) {
+    throw refusal('An upload this website uses was deleted. Remove it from the page or pick another image, then save again.', 409,
+      'WEBSITE_ASSET_MISSING', missing.map((id) => ({ code: 'ASSET_MISSING', assetId: id })));
+  }
+}
+
 function revisionConflict() {
   return new AppError('The website was changed elsewhere. Reload to get the latest version.', 409, 'WEBSITE_REVISION_CONFLICT');
 }
@@ -219,24 +237,28 @@ async function saveDraft(rawDocument, expectedRevision, admin) {
   const adminId = admin.id;
   const { document, errors } = normalizeDocument(rawDocument, { reservedSlugs: await cmsSlugs() });
   if (errors.length) throw validationError(errors);
-  await assertReferencesAllowed(admin, collectReferences(document), await storedReferences());
-  const current = await ensureDraft(adminId);
-  if (expectedRevision != null && Number(expectedRevision) !== Number(current.revision)) {
-    throw revisionConflict();
-  }
-  const written = {
-    state: 'draft',
-    document: JSON.stringify(document),
-    revision: Number(current.revision) + 1,
-    updated_by: adminId,
-    updated_at: new Date().toISOString(),
-  };
-  const updated = await db('website_documents')
-    .where({ state: 'draft', revision: current.revision })
-    .update({ document: written.document, revision: written.revision, updated_by: adminId, updated_at: written.updated_at });
-  if (!updated) {
-    throw revisionConflict();
-  }
+  const refs = collectReferences(document);
+  await assertReferencesAllowed(admin, refs, await storedReferences());
+  await ensureDraft(adminId);
+  const written = await db.transaction(async (trx) => {
+    const current = await lockDraftRow(trx);
+    if (expectedRevision != null && Number(expectedRevision) !== Number(current.revision)) {
+      throw revisionConflict();
+    }
+    await assertAssetsExist(refs.assetIds, trx);
+    const row = {
+      state: 'draft',
+      document: JSON.stringify(document),
+      revision: Number(current.revision) + 1,
+      updated_by: adminId,
+      updated_at: new Date().toISOString(),
+    };
+    const updated = await trx('website_documents')
+      .where({ state: 'draft', revision: current.revision })
+      .update({ document: row.document, revision: row.revision, updated_by: adminId, updated_at: row.updated_at });
+    if (!updated) throw revisionConflict();
+    return row;
+  });
   return editorState(written, await readRow('published'));
 }
 
@@ -254,14 +276,14 @@ async function publish(expectedRevision, adminId) {
   const reserved = await cmsSlugs();
   const result = await db.transaction(async (trx) => {
     // On PostgreSQL the draft row is locked, so concurrent publishes (and a
-    // save) wait for this one; SQLite serialises writers anyway.
-    const draftQuery = trx('website_documents').where({ state: 'draft' });
-    if (trx.client.config.client === 'pg') draftQuery.forUpdate();
-    const draft = await draftQuery.first();
+    // save, or an upload's delete) wait for this one; SQLite serialises
+    // writers anyway.
+    const draft = await lockDraftRow(trx);
     if (!draft) throw new AppError('There is nothing to publish yet', 404, 'WEBSITE_NO_DRAFT');
     if (Number(expectedRevision) !== Number(draft.revision)) throw revisionConflict();
-    const { errors } = normalizeDocument(parseDocument(draft), { reservedSlugs: reserved });
+    const { document: checked, errors } = normalizeDocument(parseDocument(draft), { reservedSlugs: reserved });
     if (errors.length) throw validationError(errors);
+    await assertAssetsExist(collectReferences(checked).assetIds, trx);
     const now = new Date().toISOString();
     const values = {
       document: draft.document,

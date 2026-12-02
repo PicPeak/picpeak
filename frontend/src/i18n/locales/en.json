@@ -13575,6 +13575,7 @@
     "previewStale": "Preview out of date: it could not be refreshed.",
     "previewRetry": "Refresh preview",
     "galleryOff": "{{names}} is not on the website. Remove the pick, or switch the gallery on in its settings or in the image picker.",
+    "assetMissing": "An upload this website uses was deleted. Remove it from the page or pick another image, then save again.",
     "legacyImported": "Your previous landing page was imported here. Visitors still see it unchanged at the site root; review it and publish when you are ready, and the website takes its place.",
     "showAtRoot": "Show it at the site root",
     "takeOffline": "Take offline",

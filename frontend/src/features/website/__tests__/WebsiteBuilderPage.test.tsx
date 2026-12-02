@@ -354,6 +354,25 @@ describe('WebsiteBuilderPage', () => {
     }
   });
 
+  it('an upload deleted from another tab is its own error: the panel stays where it is and the edit stays', async () => {
+    vi.mocked(websiteService.saveDraft).mockRejectedValue({
+      response: {
+        status: 409,
+        data: { code: 'WEBSITE_ASSET_MISSING', error: 'An upload this website uses was deleted.', details: [{ code: 'ASSET_MISSING', assetId: 'abc123' }] },
+      },
+    });
+    renderPage();
+    fireEvent.click(await screen.findByText('Hello there'));
+    fireEvent.change(screen.getByLabelText('Heading'), { target: { value: 'Welcome' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(String(vi.mocked(toast.error).mock.calls.at(-1)?.[0])).toMatch(/was deleted.*pick another image/);
+    expect(screen.queryByText(/Someone else saved the website/)).toBeNull();
+    // Still on the block being edited, not sent to the Pages panel.
+    expect(screen.getByLabelText('Heading')).toHaveValue('Welcome');
+    expect(screen.getByRole('button', { name: 'Save draft' })).not.toBeDisabled();
+  });
+
   it('a pick from a gallery that is off is its own error, not a conflict, and the edit stays', async () => {
     vi.mocked(websiteService.saveDraft).mockRejectedValue({
       response: {

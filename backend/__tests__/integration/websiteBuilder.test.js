@@ -759,6 +759,74 @@ describe('uploads', () => {
     expect((await request(app).delete(`/api/admin/website/assets/${uploaded.id}`).set(auth(adminId))).status).toBe(204);
     expect((await request(app).get(uploaded.previewUrl)).status).toBe(404);
   });
+
+  describe('a deleted upload and a draft that still points at it', () => {
+    const uploadOne = async (name) => {
+      const png = await sharp({ create: { width: 800, height: 600, channels: 3, background: { r: 0, g: 120, b: 60 } } }).png().toBuffer();
+      return (await request(app).post('/api/admin/website/assets').set(auth(adminId)).attach('file', png, name).expect(201)).body.asset;
+    };
+    const editor = async () => (await request(app).get('/api/admin/website').set(auth(adminId))).body;
+    const withImage = (doc, id) => {
+      const copy = JSON.parse(JSON.stringify(doc));
+      copy.pages[0].blocks.push({ id: `img${id.slice(0, 6)}`, type: 'imageText', image: { source: 'asset', id } });
+      return copy;
+    };
+
+    test('deleted first, then a stale tab saves the draft with it: the save is refused, naming it', async () => {
+      const asset = await uploadOne('stale.png');
+      const state = await editor();
+      await request(app).delete(`/api/admin/website/assets/${asset.id}`).set(auth(adminId)).expect(204);
+      const res = await request(app).put('/api/admin/website/draft').set(auth(adminId))
+        .send({ document: withImage(state.document, asset.id), revision: state.draft.revision });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('WEBSITE_ASSET_MISSING');
+      expect(res.body.details).toEqual([{ code: 'ASSET_MISSING', assetId: asset.id }]);
+      expect((await editor()).draft.revision).toBe(state.draft.revision);
+    });
+
+    test('saved first, then deleted: the delete is refused', async () => {
+      const asset = await uploadOne('kept.png');
+      const state = await editor();
+      const saved = await request(app).put('/api/admin/website/draft').set(auth(adminId))
+        .send({ document: withImage(state.document, asset.id), revision: state.draft.revision }).expect(200);
+      expect((await request(app).delete(`/api/admin/website/assets/${asset.id}`).set(auth(adminId))).status).toBe(409);
+      await request(app).put('/api/admin/website/draft').set(auth(adminId))
+        .send({ document: state.document, revision: saved.body.draft.revision }).expect(200);
+      await request(app).delete(`/api/admin/website/assets/${asset.id}`).set(auth(adminId)).expect(204);
+    });
+
+    test('a save and a delete at the same moment never both go through', async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const asset = await uploadOne(`race-${round}.png`);
+        const state = await editor();
+        // eslint-disable-next-line no-await-in-loop -- one round at a time
+        const [save, del] = await Promise.all([
+          request(app).put('/api/admin/website/draft').set(auth(adminId)).send({ document: withImage(state.document, asset.id), revision: state.draft.revision }),
+          request(app).delete(`/api/admin/website/assets/${asset.id}`).set(auth(adminId)),
+        ]);
+        expect([save.status, del.status].sort()).toEqual(save.status === 200 ? [200, 409] : [204, 409]);
+        if (save.status === 200) {
+          const after = await editor();
+          await request(app).put('/api/admin/website/draft').set(auth(adminId)).send({ document: state.document, revision: after.draft.revision }).expect(200);
+        }
+      }
+    });
+
+    test('a stored draft that points at a deleted upload is not published', async () => {
+      const asset = await uploadOne('gone.png');
+      const state = await editor();
+      const saved = await request(app).put('/api/admin/website/draft').set(auth(adminId))
+        .send({ document: withImage(state.document, asset.id), revision: state.draft.revision }).expect(200);
+      // As a draft stored before this check, or restored without the upload.
+      await db('website_assets').where({ public_id: asset.id }).del();
+      const before = await db('website_documents').where({ state: 'published' }).first();
+      const res = await request(app).post('/api/admin/website/publish').set(auth(adminId)).send({ revision: saved.body.draft.revision });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('WEBSITE_ASSET_MISSING');
+      expect(await db('website_documents').where({ state: 'published' }).first()).toEqual(before);
+      await request(app).put('/api/admin/website/draft').set(auth(adminId)).send({ document: state.document, revision: saved.body.draft.revision }).expect(200);
+    });
+  });
 });
 
 describe('hero video', () => {

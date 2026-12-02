@@ -26,6 +26,7 @@ const { getStoragePath } = require('../../config/storage');
 const { sniffImageFileType, validateFileContent } = require('../../utils/fileSecurityUtils');
 const { generatePreviewImage, orientedDimensions } = require('../imageProcessor');
 const { MEDIA_WIDTHS, parseRenditionKeys, editorBase } = require('./media');
+const { lockDraftRow } = require('./rows');
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_VIDEO_SECONDS = 120;
@@ -165,21 +166,32 @@ async function removeUploadFiles(publicId) {
 }
 
 /** Whether a stored document (draft or published) still uses the asset. */
-async function isAssetInUse(publicId) {
-  const rows = await db('website_documents').select('state', 'document');
+async function isAssetInUse(publicId, conn = db) {
+  const rows = await conn('website_documents').select('state', 'document');
   return rows.filter((row) => row.document.includes(`"id":"${publicId}"`)).map((row) => row.state);
 }
 
+/**
+ * One transaction under the draft lock (rows.js lockDraftRow), as a save and
+ * a publish take it: a save that lands between the check and the delete
+ * can't happen. The row goes first and the check follows, so on PostgreSQL a
+ * save that share-locked the row commits before the check reads the draft.
+ * The files go only once the row is gone for good.
+ */
 async function deleteAsset(publicId) {
-  const row = await db('website_assets').where({ public_id: publicId }).first();
-  if (!row) throw new AppError('Upload not found', 404, 'WEBSITE_ASSET_NOT_FOUND');
-  const usedBy = await isAssetInUse(publicId);
-  if (usedBy.length) {
-    const err = new AppError('The image is still used on the website. Remove it from the page first.', 409, 'WEBSITE_ASSET_IN_USE');
-    err.details = { usedBy };
-    throw err;
-  }
-  await db('website_assets').where({ id: row.id }).del();
+  const row = await db.transaction(async (trx) => {
+    await lockDraftRow(trx);
+    const found = await trx('website_assets').where({ public_id: publicId }).first();
+    if (!found) throw new AppError('Upload not found', 404, 'WEBSITE_ASSET_NOT_FOUND');
+    await trx('website_assets').where({ id: found.id }).del();
+    const usedBy = await isAssetInUse(publicId, trx);
+    if (usedBy.length) {
+      const err = new AppError('The image is still used on the website. Remove it from the page first.', 409, 'WEBSITE_ASSET_IN_USE');
+      err.details = { usedBy };
+      throw err;
+    }
+    return found;
+  });
   await removeUploadFiles(row.public_id);
 }
 

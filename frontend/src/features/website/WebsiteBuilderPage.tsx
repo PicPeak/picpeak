@@ -191,6 +191,10 @@ export const WebsiteBuilderPage: React.FC = () => {
       toast.error(t('website.galleryOff', '{{names}} is not on the website. Remove the pick, or switch the gallery on in its settings or in the image picker.', { names }));
       return;
     }
+    if (code === 'WEBSITE_ASSET_MISSING') {
+      toast.error(t('website.assetMissing', 'An upload this website uses was deleted. Remove it from the page or pick another image, then save again.'));
+      return;
+    }
     const details = refused as ValidationProblem[] | undefined;
     if (code === 'WEBSITE_ONE_CONTACT_FORM' && Array.isArray(details) && details[0]?.pageId) {
       // Straight to the second form, where the notice says what to do.
