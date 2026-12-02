@@ -4,8 +4,9 @@
  *
  *   - An install that uses the landing page (switched on, or its HTML or CSS
  *     edited from what migration 043 seeds) gets the `websiteBuilder` flag
- *     switched on and its page imported as the website's draft, by the same
- *     rules the builder applies on first open (document.js legacyImport),
+ *     switched on (unless an admin already set it) and its page imported as
+ *     the website's draft, by the same rules the builder applies on first
+ *     open (document.js legacyImport),
  *     including leaving a page too long for a custom-HTML block uncut and
  *     un-imported. Nothing is published: `/` keeps serving the old page
  *     until someone publishes from the builder.
@@ -114,9 +115,12 @@ exports.up = async function up(knex) {
 
   const now = new Date().toISOString();
   if (await knex.schema.hasTable('feature_flags')) {
+    // Only a flag nobody chose yet: no row, or 379's seeded row (an admin's
+    // save through Settings › Features records updated_by). A flag an admin
+    // switched off stays off; the draft below is imported either way.
     const flag = await knex('feature_flags').where({ key: 'websiteBuilder' }).first();
-    if (flag) await knex('feature_flags').where({ key: 'websiteBuilder' }).update({ value: formatBoolean(true) });
-    else await knex('feature_flags').insert({ key: 'websiteBuilder', value: formatBoolean(true) });
+    if (!flag) await knex('feature_flags').insert({ key: 'websiteBuilder', value: formatBoolean(true) });
+    else if (flag.updated_by == null) await knex('feature_flags').where({ key: 'websiteBuilder' }).update({ value: formatBoolean(true) });
   }
   if (!(await knex('app_settings').where({ setting_key: MARKER }).first())) {
     await knex('app_settings').insert({ setting_key: MARKER, setting_value: JSON.stringify(true), setting_type: 'general', updated_at: now });

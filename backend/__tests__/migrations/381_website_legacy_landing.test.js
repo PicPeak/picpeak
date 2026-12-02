@@ -22,7 +22,7 @@ const landing = async ({ enabled = false, html = DEFAULT_PUBLIC_SITE_HTML.trim()
   await setSetting('general_public_site_html', html);
   await setSetting('general_public_site_custom_css', css);
   await db('website_documents').del();
-  await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false });
+  await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: null });
   await db('app_settings').where({ setting_key: 'website_legacy_landing_migrated' }).del();
 };
 const flagOn = async () => Boolean((await db('feature_flags').where({ key: 'websiteBuilder' }).first()).value);
@@ -65,6 +65,24 @@ test.each([
     expect(document.customCss).toBe(today.customCss);
     expect(document.pages[0].blocks[0].html).toBe(today.pages[0].blocks[0].html);
   }
+});
+
+test('a flag an admin already switched off stays off; the page is still imported', async () => {
+  await landing({ enabled: true });
+  const [inserted] = await db('admin_users').insert({ username: 'flag-owner', email: 'flag-owner@example.com', password_hash: 'x', created_at: new Date().toISOString() }).returning('id');
+  const adminId = inserted?.id ?? inserted;
+  await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: adminId });
+  await migration.up(db);
+  expect(await flagOn()).toBe(false);
+  expect(await draft()).toBeTruthy();
+  expect(await marked()).toBe(true);
+});
+
+test('a flag row nobody wrote yet (no row at all) is switched on', async () => {
+  await landing({ enabled: true });
+  await db('feature_flags').where({ key: 'websiteBuilder' }).del();
+  await migration.up(db);
+  expect(await flagOn()).toBe(true);
 });
 
 test('the migration is a snapshot: it loads no application code', () => {
