@@ -336,7 +336,9 @@ const PhotoEditor = forwardRef<PhotoEditorHandle, PhotoEditorProps>(({ eventId, 
   // query string counts: the editor lies over one tab of the gallery's page.
   // The editor's own close asks its own question (CloseDialog) and never
   // navigates, so one action is asked about once.
-  useUnsavedChanges(dirty, session.discard, { anyLocation: true });
+  // A duplicate on its way counts: its edit was taken off this photo and
+  // lives only in that request until it lands (or comes back).
+  useUnsavedChanges(dirty || duplicating, session.discard, { anyLocation: true });
 
   // The editor is a window of its own: the focus starts in it, stays in it
   // (Tab goes round), and returns to where it was when it closes.

@@ -172,3 +172,21 @@ describe('the leave guard', () => {
     expect(screen.getByLabelText('photoEditor.sliders.exposure')).toHaveValue('0');
   });
 });
+
+describe('the leave guard while a duplicate is made (Codex round 56)', () => {
+  it('still asks while the edit lives only in the duplicate request', async () => {
+    let finish: (value: unknown) => void = () => {};
+    service.duplicate.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const router = await openInApp();
+    edit();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(service.duplicate).toHaveBeenCalled());
+    await act(() => router.navigate('/admin/events'));
+    expect(await screen.findByText('Discard unsaved changes?')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }));
+    await act(async () => { finish({ id: 9, filename: 'x.jpg', original_filename: 'x.jpg' }); });
+    // Made: nothing is left to lose, leaving asks nothing.
+    await act(() => router.navigate('/admin/events'));
+    expect(await screen.findByText('the list of galleries')).toBeInTheDocument();
+  });
+});
