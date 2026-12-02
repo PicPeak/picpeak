@@ -228,6 +228,20 @@ describe('save as duplicate', () => {
     }
   });
 
+  it('carries everything of the edit, masks, spots and red eyes included (round 5)', async () => {
+    const local = {
+      masks: [{ id: 'b1', name: 'Brush 1', kind: 'brush', adjust: { exposure: 0.5 }, strokes: [{ radius: 0.03, feather: 50, flow: 80, points: [0.2, 0.2, 0.3, 0.3] }] }],
+      spots: [{ kind: 'clone', points: [0.5, 0.5], radius: 0.01, feather: 30, opacity: 100, dx: 0.1, dy: 0 }],
+      redEye: [{ x: 0.4, y: 0.4, radius: 0.02, pupil: 60, darken: 40 }],
+    };
+    const res = await duplicate(photoId, { contrast: 10, ...local }).expect(201);
+    const stored = JSON.parse((await db('photos').where({ id: res.body.id }).first()).edit_params);
+    expect(stored).toMatchObject({ contrast: 10, masks: [expect.objectContaining({ id: 'b1', strokes: [expect.objectContaining({ points: [0.2, 0.2, 0.3, 0.3] })] })] });
+    expect(stored.spots).toEqual([expect.objectContaining({ kind: 'clone', dx: 0.1 })]);
+    expect(stored.redEye).toEqual([expect.objectContaining({ pupil: 60 })]);
+    await db('photos').where({ id: res.body.id }).del();
+  });
+
   it('refuses a copy without an edit, of a video, with the flag off or without photos.edit', async () => {
     expect((await duplicate(secondId, {})).status).toBe(400);
     expect((await duplicate(secondId, { develop: true })).status).toBe(400);

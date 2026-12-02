@@ -55,6 +55,12 @@ const cube = (size, fn) => [`LUT_3D_SIZE ${size}`, ...Array.from({ length: size 
   return fn(r / (size - 1), g / (size - 1), b / (size - 1)).map((v) => v.toFixed(6)).join(' ');
 })].join('\n');
 
+const LOCAL = {
+  masks: [{ id: 'lift', name: 'Lift', kind: 'radial', radial: { cx: 0.3, cy: 0.5, rx: 0.05, ry: 0.05, angle: 0, feather: 30 }, adjust: { exposure: 1 } }],
+  spots: [{ kind: 'heal', points: [0.1, 0.8], radius: 0.02, feather: 30, opacity: 100, dx: 0.1, dy: -0.1 }],
+  redEye: [{ x: 0.2, y: 0.2, radius: 0.02, pupil: 70, darken: 50 }],
+};
+
 beforeAll(async () => {
   ({ db, cleanup } = await bootCrmDb());
   ({ adminId } = await seedMinimal(db));
@@ -89,7 +95,8 @@ beforeAll(async () => {
   // The editor's state: a filter, an edit using it, a duplicate, a preset, settings, a drawing's geometry.
   filter = (await auth(request(filterApp).post('/api/admin/photo-edit-filters/import')
     .send({ name: 'Red', cube: cube(2, (r, g, b) => [Math.min(1, r + 0.3), g * 0.7, b * 0.7]) })).expect(201)).body;
-  const params = { crop: { x: 0, y: 0, w: 0.5, h: 1 }, filter: { id: filter.id, lut: filter.lut, amount: 100 } };
+  // With local work (round 5): a mask, a healed spot, a red eye, away from the corner the colour is read at.
+  const params = { crop: { x: 0, y: 0, w: 0.5, h: 1 }, filter: { id: filter.id, lut: filter.lut, amount: 100 }, ...LOCAL };
   await auth(request(app).put(`/api/admin/photos/${eventId}/photos/${photoId}/edit`).send({ params })).expect(200);
   copyId = (await auth(request(app).post(`/api/admin/photos/${eventId}/photos/${photoId}/edit/duplicate`).send({ params: { saturation: -100 } })).expect(201)).body.id;
   await require('../../src/services/photoProcessor').processPhoto(copyId);
@@ -109,6 +116,13 @@ afterAll(async () => {
 });
 
 describe('what the backups carry', () => {
+  it('keeps the local work in the edit the database holds', async () => {
+    const stored = JSON.parse((await db('photos').where({ id: photoId }).first()).edit_params);
+    expect(stored.masks).toEqual([expect.objectContaining({ id: 'lift', kind: 'radial' })]);
+    expect(stored.spots).toHaveLength(1);
+    expect(stored.redEye).toHaveLength(1);
+  });
+
   it('the scheduled database backup and the portable export list every table the editor writes', async () => {
     const { databaseBackupService } = require('../../src/services/databaseBackup');
     const backed = await databaseBackupService.getTables();
@@ -157,6 +171,9 @@ describe('an install restored without the renders', () => {
     const { data } = await sharp(res.body).raw().toBuffer({ resolveWithObject: true });
     expect(Math.abs(data[0] - 166)).toBeLessThanOrEqual(4);
     expect(Math.abs(data[1] - 89)).toBeLessThanOrEqual(4);
+    // The mask, rendered again too: brighter where it lies (x 0.3 of the source, its centre, in the crop's 400 px).
+    const at = (x, y) => data[(y * 400 + x) * 3 + 1];
+    expect(at(240, 200)).toBeGreaterThan(at(0, 0) + 20);
 
     // The thumbnail is cut again from the edit, not from the original.
     const thumb = await guest('get', `/thumbnail/${photoId}?e=1`).expect(200);

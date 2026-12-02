@@ -64,7 +64,13 @@ describe('.picpeak roundtrip of the photo editor', () => {
     const filter = await filters.createFilter({
       name: 'Red', size: 2, values: lut2((r, g, b) => [Math.min(1, r + 0.3), g * 0.7, b * 0.7]), source: 'cube', adminId,
     });
-    const params = math.validateEditParams({ crop: { x: 0, y: 0, w: 0.5, h: 1 }, filter: { id: filter.id, lut: filter.lut, amount: 100 } }).params;
+    // With local work (round 5): a mask, a healed spot and a red eye travel in edit_params.
+    const params = math.validateEditParams({
+      crop: { x: 0, y: 0, w: 0.5, h: 1 }, filter: { id: filter.id, lut: filter.lut, amount: 100 },
+      masks: [{ id: 'lift', name: 'Lift', kind: 'radial', radial: { cx: 0.3, cy: 0.5, rx: 0.05, ry: 0.05, angle: 0, feather: 30 }, adjust: { exposure: 1 } }],
+      spots: [{ kind: 'heal', points: [0.1, 0.8], radius: 0.02, feather: 30, opacity: 100, dx: 0.1, dy: -0.1 }],
+      redEye: [{ x: 0.2, y: 0.2, radius: 0.02, pupil: 70, darken: 50 }],
+    }).params;
     await photoEdits.saveEdits([{ photo: await db('photos').where({ id: photoId }).first(), params }]);
     const copy = await photoEdits.duplicatePhoto(await db('photos').where({ id: photoId }).first(), math.validateEditParams({ saturation: -100 }).params, { adminId });
     await db('photos').where({ id: copy.id }).update({ processing_status: 'complete' });
@@ -87,6 +93,7 @@ describe('.picpeak roundtrip of the photo editor', () => {
     const before = await snapshot();
     expect(before.luts.length).toBeGreaterThan(0);
     expect(before.photos.find((row) => row.id === copy.id).duplicate_of_photo_id).toBe(photoId);
+    expect(JSON.parse(before.photos.find((row) => row.id === photoId).edit_params)).toMatchObject({ masks: [expect.any(Object)], spots: [expect.any(Object)], redEye: [expect.any(Object)] });
 
     const { createPicpeak } = require('../../src/services/picpeakExportService');
     const { importFromPicpeak } = require('../../src/services/picpeakImportService');
@@ -109,6 +116,8 @@ describe('.picpeak roundtrip of the photo editor', () => {
       const { data, info } = await sharp(rendered).raw().toBuffer({ resolveWithObject: true });
       expect(info.width).toBe(400);
       expect(Math.abs(data[0] - 166)).toBeLessThanOrEqual(4);
+      // And the mask with it: brighter at its centre.
+      expect(data[(200 * 400 + 240) * 3 + 1]).toBeGreaterThan(data[1] + 20);
     } finally {
       fs.rmSync(path.dirname(filePath), { recursive: true, force: true });
     }
