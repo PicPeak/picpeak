@@ -252,6 +252,23 @@ describe('EventDetailsPage with the photo editor', () => {
     await waitFor(() => expect((editorProps.mock.calls.at(-1)![0].photos as { edited?: boolean }[])[0].edited).toBe(true));
   });
 
+  it('keeps the editor\'s photos fresh outside the page\'s filter: a failure after the save reaches its footer (Codex round 57)', async () => {
+    renderPage();
+    const filter = await screen.findByRole('combobox', { name: 'Edits' });
+    getEventPhotos.mockResolvedValue([PHOTOS[4]]);
+    await userEvent.selectOptions(filter, 'unedited');
+    await waitFor(() => expect(screen.queryByTestId('admin-photo-tile-1')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Edit photos' }));
+    await screen.findByRole('dialog', { name: 'Edit photo' });
+    // Saved, then its render failed: the filtered list no longer has it, the gallery's does.
+    const failed = { ...PHOTOS[4], edited: true, edit_rev: 1, edit_applied_rev: 0, edit_failed: true, edit_error: 'render' };
+    getEventPhotos.mockImplementation(async (_id: number, filters: { edit?: string }) => (filters?.edit === 'unedited' ? [] : [failed]));
+    await act(async () => { (editorProps.mock.calls.at(-1)![0].onChanged as () => void)(); });
+    await waitFor(() => expect((editorProps.mock.calls.at(-1)![0].photos as Array<{ edit_failed?: boolean }>)[0].edit_failed).toBe(true));
+    // The gallery's listing, not the page's filter, is what the editor reads.
+    expect(getEventPhotos).toHaveBeenCalledWith(1, expect.not.objectContaining({ edit: 'unedited' }));
+  });
+
   it.each([
     ['the flag is off', () => { flags.photoEditor = false; }],
     ['the admin may not edit photos', () => { permissions.edit = false; }],

@@ -13,6 +13,7 @@ import { folderQueryKey, foldersService } from '../../../services/folders.servic
 import { toBoolean } from '../../../utils/parsers';
 import { ExternalSourceBar } from './ExternalSourceBar';
 import { PhotoFilterArea } from './PhotoFilterArea';
+import { photoListPollInterval } from './utils';
 import { useFeatureEnabled } from '../../../contexts/FeatureFlagsContext';
 import { useEditorFits } from '../../../features/photo-editor/viewport';
 
@@ -138,11 +139,20 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
   // may come back empty; the editor stays, with its own close and unsaved
   // handling, over those photos as the list has them now, or as they were.
   const [editorSet, setEditorSet] = useState<{ photos: AdminPhoto[]; initialPhotoId: number; selection: number[] } | null>(null);
+  // Their rows come from the gallery's whole listing, not the page's filter:
+  // a photo saved out of "Not edited" still shows its revision, its failure
+  // and its Retry in the editor. Polled as the page polls while an edit is applied.
+  const { data: galleryPhotos } = useQuery({
+    queryKey: ['admin-event-photos', id, 'editor'],
+    queryFn: () => photosService.getEventPhotos(eventId, {}),
+    enabled: editorSet !== null,
+    refetchInterval: (query) => photoListPollInterval(query.state.data as AdminPhoto[] | undefined),
+  });
   const editorPhotos = useMemo(() => {
     if (!editorSet) return [];
-    const live = new Map(photos.map((photo) => [photo.id, photo]));
-    return editorSet.photos.map((photo) => live.get(photo.id) ?? photo);
-  }, [editorSet, photos]);
+    const fresh = new Map([...photos, ...(galleryPhotos || [])].map((photo) => [photo.id, photo]));
+    return editorSet.photos.map((photo) => fresh.get(photo.id) ?? photo);
+  }, [editorSet, photos, galleryPhotos]);
   const editablePhotos = photos.filter((photo) => photo.media_type !== 'video' && !String(photo.mime_type || '').startsWith('video/'));
   // A value left from before the editor was switched off would filter with no control to undo it.
   useEffect(() => {
