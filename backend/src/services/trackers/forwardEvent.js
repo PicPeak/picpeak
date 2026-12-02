@@ -88,8 +88,10 @@ async function forwardEvent(upstream, event, { userAgent, ip, hostname, cacheTok
   try {
     return await integrationRelay(upstream.base + endpoint, {
       method: 'POST', headers, body: Buffer.from(JSON.stringify(payload)),
+      // A collector on a private address (self-hosted Umami on the LAN, a
+      // local dev server) needs its origin in INTEGRATION_PRIVATE_ORIGINS:
+      // an opt-in, never implied by NODE_ENV (unset is not production).
       signal: controller.signal, maxBytes: MAX_RESPONSE_BYTES,
-      allowPrivate: process.env.NODE_ENV !== 'production',
     });
   } finally { clearTimeout(timer); }
 }

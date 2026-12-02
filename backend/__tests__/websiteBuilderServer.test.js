@@ -236,6 +236,8 @@ describe('website page views sent to the configured analytics, when chosen', () 
       req.on('end', () => { received.push({ path: req.url, headers: req.headers, body: JSON.parse(body || '{}') }); res.end('{}'); });
     });
     await new Promise((resolve) => collector.listen(0, '127.0.0.1', resolve));
+    // A collector on a private address is an explicit opt-in.
+    process.env.INTEGRATION_PRIVATE_ORIGINS = `http://127.0.0.1:${collector.address().port}`;
     await setSetting('analytics_tracker_provider', 'umami', 'analytics');
     await setSetting('analytics_umami_url', `http://127.0.0.1:${collector.address().port}`, 'analytics');
     await setSetting('analytics_umami_website_id', 'site-123', 'analytics');
@@ -244,6 +246,7 @@ describe('website page views sent to the configured analytics, when chosen', () 
   });
   afterAll(async () => {
     delete process.env.ANALYTICS_ALLOW_INSECURE_HTTP;
+    delete process.env.INTEGRATION_PRIVATE_ORIGINS;
     await new Promise((resolve) => collector.close(resolve));
   });
 
