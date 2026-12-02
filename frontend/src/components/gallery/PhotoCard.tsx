@@ -886,13 +886,16 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
                 {!isSelectionMode && downloadButton}
               </div>
               {/* The controls that have no other home on the page: never
-                  dropped. With the layout's control, three boxes of 32 px and
-                  the gaps: 112 px, which the lane of a 130 px tile holds. */}
+                  dropped. The checkbox is a 32 px box; the cart a pill as
+                  wide as its price (about 50 px for "€5.00"), a 32 px box
+                  once in the cart. Without the client's toggle that is about
+                  90 px with the gaps, which the lane of a 130 px tile holds;
+                  with it, a long price can overrun the narrowest tile. */}
               <div data-lane-controls="end" className="flex shrink-0 items-center gap-1 pointer-events-auto">
                 <PhotoPurchaseBadge
                   photo={photo}
                   compact
-                  className={`relative bottom-auto left-auto ${LANE_CONTROL_BOX} ${LANE_CONTROL_SKIN} ${LANE_CONTROL_REST} data-[in-cart]:bg-accent-strong data-[in-cart]:text-accent-fg`}
+                  className={`relative bottom-auto left-auto shrink-0 ${LANE_CONTROL_SKIN} ${LANE_CONTROL_REST} data-[in-cart]:bg-accent-strong data-[in-cart]:text-accent-fg`}
                 />
                 {checkbox(
                   `${laneShown(isSelected || isSelectionMode || overlayVisible)} ${LANE_CONTROL_BOX} ${LANE_CONTROL_SKIN} ${isSelected ? 'bg-accent-strong text-accent-fg' : LANE_CONTROL_REST}`,

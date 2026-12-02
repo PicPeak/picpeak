@@ -26,10 +26,12 @@ interface PurchaseBadgePhoto {
  * photos alike. Photos that are not for sale (no sale_token) get no chip.
  */
 /**
- * `compact`: a 32 px round button with the cart icon alone, the price in its
- * name and tooltip, for a tile row too narrow for the chip (Gallery Folio).
- * It has no skin of its own: the row it sits in passes one in `className`,
- * so every control of that row looks alike.
+ * `compact`: a 32 px high pill with the price alone, for a tile row too
+ * narrow for the chip (Gallery Folio); a check in a 32 px circle once the
+ * photo is in the cart. The price stays visible: one tap adds the photo, and
+ * on a touch screen there is no tooltip to read it in first. It has no skin
+ * of its own: the row it sits in passes one in `className`, so every
+ * control of that row looks alike.
  */
 export const PhotoPurchaseBadge: React.FC<{ photo: PurchaseBadgePhoto; className?: string; compact?: boolean }> = ({ photo, className, compact = false }) => {
   const { t } = useTranslation();
@@ -47,7 +49,7 @@ export const PhotoPurchaseBadge: React.FC<{ photo: PurchaseBadgePhoto; className
     <button
       type="button"
       className={twMerge(compact
-        ? 'absolute bottom-2 left-2 z-10 inline-flex w-8 h-8 items-center justify-center rounded-full pointer-events-auto'
+        ? `absolute bottom-2 left-2 z-10 inline-flex h-8 items-center justify-center rounded-full pointer-events-auto ${inCart ? 'w-8' : 'min-w-8 px-2.5 text-xs font-semibold tabular-nums whitespace-nowrap'}`
         : 'photo-sales-chip absolute bottom-2 left-2 z-10 inline-flex items-center gap-1.5 rounded-full py-1 pl-2 pr-2.5 text-xs font-semibold pointer-events-auto', className)}
       aria-label={inCart
         ? t('photoSales.inCartOpen', 'In your cart — open the cart')
@@ -61,8 +63,8 @@ export const PhotoPurchaseBadge: React.FC<{ photo: PurchaseBadgePhoto; className
     >
       {inCart
         ? <Check className={compact ? 'w-4 h-4' : 'w-3.5 h-3.5'} aria-hidden="true" />
-        : <ShoppingCart className={compact ? 'w-4 h-4' : 'w-3.5 h-3.5'} aria-hidden="true" />}
-      {!compact && (inCart ? t('photoSales.inCart', 'In cart') : priceLabel)}
+        : !compact && <ShoppingCart className="w-3.5 h-3.5" aria-hidden="true" />}
+      {compact ? (!inCart && priceLabel) : (inCart ? t('photoSales.inCart', 'In cart') : priceLabel)}
     </button>
   );
 };

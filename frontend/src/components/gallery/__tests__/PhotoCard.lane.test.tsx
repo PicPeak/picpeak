@@ -146,7 +146,10 @@ describe('PhotoCard lane mode', () => {
       'Like photo', expect.stringMatching(/Add photo to cart for/), expect.stringMatching(/^Select /),
     ]);
     for (const button of own) {
-      expect(button).toHaveClass('w-8', 'h-8', 'rounded-full', 'bg-white/90', 'shadow-md');
+      expect(button).toHaveClass('h-8', 'rounded-full', 'bg-white/90', 'shadow-md');
+      // The cart carries its price instead of an icon, and grows to fit it.
+      if (button.hasAttribute('data-photo-purchase')) continue;
+      expect(button).toHaveClass('w-8');
       expect(button.querySelector('svg, [data-lane-unchecked]')).not.toBeNull();
     }
     // 16 px glyphs throughout.
@@ -167,12 +170,25 @@ describe('PhotoCard lane mode', () => {
     expect(checked.querySelector('svg')).not.toBeNull();
   });
 
-  it('shows the cart as one button, the price in its name', () => {
+  it('shows the cart\'s price on the tile: a tap adds at once, so a touch screen must see it first', () => {
     renderCard();
     const cart = within(end()).getByRole('button', { name: /Add photo to cart for/ });
-    expect(cart.textContent).toBe('');
+    const price = cart.getAttribute('aria-label')!.replace('Add photo to cart for ', '');
+    expect(price).toMatch(/5/);
+    expect(cart.textContent).toBe(price);
+    expect(cart).toHaveClass('h-8', 'min-w-8', 'whitespace-nowrap');
     // The lane's skin, not the dark chip of the other layouts.
     expect(cart).not.toHaveClass('photo-sales-chip');
+  });
+
+  it('shows a cart that holds the photo as its check alone', () => {
+    renderCard();
+    fireEvent.click(within(end()).getByRole('button', { name: /Add photo to cart for/ }));
+    const inCart = within(end()).getByRole('button', { name: 'In your cart — open the cart' });
+    expect(inCart.textContent).toBe('');
+    expect(inCart).toHaveClass('w-8', 'h-8');
+    // The cart lives in session storage: empty it for the tests after this one.
+    sessionStorage.clear();
   });
 
   it('keeps the colour dot in the row while the actions show, ahead of like and download', () => {
