@@ -109,6 +109,9 @@ describe('spot removal and red-eye', () => {
   it('adds a spot with Q and a click, picks its source, lets it be dragged elsewhere and deleted', async () => {
     await openEditor();
     key({ key: 'q' });
+    // Its cursor shows the size a new spot takes, as the brush's does (round 5b).
+    pointer(overlay(), 'pointermove', 150, 150);
+    expect(screen.getByTestId('spot-cursor').querySelector('circle')!.getAttribute('r')).not.toBe('0');
     drag([[150, 150]]);
     expect(await screen.findByTestId('spot-0')).toBeInTheDocument();
     expect(screen.getByTestId('spot-source-0')).toBeInTheDocument();

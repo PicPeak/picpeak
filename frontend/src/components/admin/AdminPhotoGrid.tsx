@@ -888,7 +888,7 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
             {(defaultCategoryLabel(t, photo) || (showEditMarks && editStatuses(photo).length > 0)) && (
               <div className={`absolute left-2 ${isHidden || isMissing ? 'top-9' : 'top-2'} z-10 flex max-w-[calc(100%-3rem)] items-center gap-1 pointer-events-none`}>
                 {defaultCategoryLabel(t, photo) && (
-                  <span className="px-2 py-1 text-xs font-medium bg-white/90 text-body rounded max-w-[70%] whitespace-nowrap overflow-hidden text-ellipsis">
+                  <span className="min-w-0 px-2 py-1 text-xs font-medium bg-white/90 text-body rounded whitespace-nowrap overflow-hidden text-ellipsis">
                     {defaultCategoryLabel(t, photo)}
                   </span>
                 )}

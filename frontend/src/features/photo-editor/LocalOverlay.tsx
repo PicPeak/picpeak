@@ -364,11 +364,14 @@ export const LocalOverlay: React.FC<LocalOverlayProps> = ({ params, base, image,
   const draftLayer = draft && (
     <g fill="none" className="stroke-[var(--ui-accent-strong)]" strokeOpacity={0.9} data-testid="local-draft">{outline(draft.points, draft.radius)}</g>
   );
-  // The brush's cursor: its size, and where the feather starts.
-  const cursor = tool === 'brush' && hover && (
-    <g pointerEvents="none" data-testid="brush-cursor">
-      <circle cx={hover.x} cy={hover.y} r={lengthOnScreen(brush.size)} fill="none" className="stroke-white" strokeWidth={1.5} />
-      <circle cx={hover.x} cy={hover.y} r={lengthOnScreen(brush.size) * (1 - brush.feather / 100)} fill="none" className="stroke-white" strokeWidth={1} strokeDasharray="3 3" />
+  // The cursor of the brush, a new spot or a new red eye: its size, and where its feather starts, at any zoom.
+  const cursorSize = tool === 'brush' ? { size: brush.size, inner: 1 - brush.feather / 100 }
+    : tool === 'spot' ? { size: spotSettings.size, inner: 1 - spotSettings.feather / 100 }
+      : tool === 'redeye' ? { size: eyeSettings.size, inner: eyeSettings.pupil / 100 } : null;
+  const cursor = cursorSize && hover && !draft && (
+    <g pointerEvents="none" data-testid={`${tool}-cursor`}>
+      <circle cx={hover.x} cy={hover.y} r={lengthOnScreen(cursorSize.size)} fill="none" className="stroke-white" strokeWidth={1.5} />
+      <circle cx={hover.x} cy={hover.y} r={lengthOnScreen(cursorSize.size) * cursorSize.inner} fill="none" className="stroke-white" strokeWidth={1} strokeDasharray="3 3" />
     </g>
   );
   const label: Record<NonNullable<LocalTool>, string> = {
@@ -383,7 +386,7 @@ export const LocalOverlay: React.FC<LocalOverlayProps> = ({ params, base, image,
     <svg
       ref={svgRef}
       data-testid="local-overlay"
-      className={`absolute inset-0 h-full w-full overflow-visible ${tool ? (tool === 'brush' ? 'cursor-none' : 'cursor-crosshair') : 'pointer-events-none'}`}
+      className={`absolute inset-0 h-full w-full overflow-visible ${tool ? (tool === 'linear' || tool === 'radial' ? 'cursor-crosshair' : 'cursor-none') : 'pointer-events-none'}`}
       width={image.width}
       height={image.height}
       role={tool ? 'application' : undefined}
