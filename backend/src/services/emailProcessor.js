@@ -895,10 +895,14 @@ function linksToText(html) {
 // own line. Whitespace that only indents the HTML source is dropped. The
 // output is collected in chunks and the state of the current line is
 // tracked, so the walk stays linear in the size of the HTML.
+const MAX_LIST_INDENT_LEVELS = 8;
 function listsToText(html) {
   // <p> too: inside an item (what the e-mail editor writes) a paragraph
   // ends at the item's indent; outside a list it is passed through.
   const tag = /<(\/?)(ul|ol|li|p)\b([^<>]*)>/gi;
+  // Two spaces per level, at most 8 levels: deeper items keep that indent,
+  // so deep nesting cannot multiply the text's size.
+  const indentFor = (depth) => '  '.repeat(Math.min(Math.max(depth, 0), MAX_LIST_INDENT_LEVELS));
   const lists = [];
   const parts = [];
   let empty = true; // nothing written yet
@@ -934,7 +938,7 @@ function listsToText(html) {
   while ((match = tag.exec(html)) !== null) {
     const text = html.slice(last, match.index);
     // Text between two items (after a </li>) gets a line of its own.
-    if (itemClosed && lists.length > 0 && text.trim()) breakLine('  '.repeat(lists.length - 1));
+    if (itemClosed && lists.length > 0 && text.trim()) breakLine(indentFor(lists.length - 1));
     append(text);
     if (text.trim()) listJustEnded = false;
     last = tag.lastIndex;
@@ -942,7 +946,7 @@ function listsToText(html) {
     const name = match[2].toLowerCase();
     if (name === 'p') {
       if (lists.length === 0) write(match[0]);
-      else if (closing) breakLine('  '.repeat(lists.length));
+      else if (closing) breakLine(indentFor(lists.length));
       continue;
     }
     itemClosed = closing && name === 'li';
@@ -950,12 +954,12 @@ function listsToText(html) {
       listJustEnded = false;
       if (!closing) {
         const list = lists[lists.length - 1];
-        breakLine('  '.repeat(Math.max(0, lists.length - 1)));
+        breakLine(indentFor(lists.length - 1));
         write(list && list.ordered ? `${list.next++}. ` : '- ');
       }
     } else if (closing) {
       if (lists.length > 0) lists.pop();
-      breakLine('  '.repeat(lists.length));
+      breakLine(indentFor(lists.length));
       listJustEnded = lists.length === 0;
     } else {
       if (lists.length === 0) {
@@ -1014,9 +1018,18 @@ function htmlToText(html) {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, '\'')
-    .replace(/[ \t]+\n/g, '\n')
+    .split('\n').map(trimLineEnd).join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+// Spaces and tabs at the end of a line, dropped in one backward scan: a
+// regex like /[ \t]+\n/ restarts inside every run of spaces and grows with
+// the square of its length.
+function trimLineEnd(line) {
+  let end = line.length;
+  while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end -= 1;
+  return end === line.length ? line : line.slice(0, end);
 }
 
 // Keys whose values are already HTML or are server-generated URLs and so

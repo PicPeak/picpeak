@@ -173,5 +173,22 @@ describe('htmlToText', () => {
   it('keeps what follows a style block after a character that grows in lower case', () => {
     expect(htmlToText('<p>\u0130\u0130 \u0130stanbul</p><style>p{}</style><p>after</p>')).toBe('\u0130\u0130 \u0130stanbul\n\nafter');
   });
+
+  // Codex round 8: deep nesting must not blow up the indentation, and the
+  // trailing-whitespace trim must stay linear.
+  it('caps the list indent at 8 levels and stays linear on deep nesting and long space runs', () => {
+    const deep = '<ul><li>x'.repeat(2000) + '</li></ul>'.repeat(2000);
+    const lines = htmlToText(deep).split('\n');
+    expect(lines).toHaveLength(2000);
+    expect(lines[3]).toBe('      - x');
+    expect(lines[8]).toBe(`${' '.repeat(16)}- x`);
+    expect(lines[1999]).toBe(`${' '.repeat(16)}- x`);
+    for (const html of [deep, `a${' '.repeat(100000)}b`, `${'a \t '.repeat(50000)}\n`]) {
+      htmlToText(html); // warm-up
+      const started = performance.now();
+      htmlToText(html);
+      expect(performance.now() - started).toBeLessThan(50);
+    }
+  });
 });
 
