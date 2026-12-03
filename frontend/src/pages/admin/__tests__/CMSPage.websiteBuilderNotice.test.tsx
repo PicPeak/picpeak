@@ -109,6 +109,16 @@ describe('the landing page still shown at the site root while the builder is off
     await waitFor(() => expect(screen.queryByText(/still shown at the site root/)).toBeNull());
   });
 
+  it('says so when it cannot tell whether the landing page is live, and can try again', async () => {
+    siteLive.mockRejectedValueOnce(new Error('Forbidden')).mockResolvedValue({ enabled: true });
+    renderPage();
+    expect(await screen.findByText(/Could not check whether your landing page/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/You can take it offline here/)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not check/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Take the landing page offline' })).toBeInTheDocument();
+  });
+
   it('says nothing when the site root shows no landing page', async () => {
     siteLive.mockResolvedValue({ enabled: false });
     renderPage();

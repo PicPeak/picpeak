@@ -206,6 +206,23 @@ describe('with the builder switched off after the landing page moved into it', (
     clearCaches();
   });
 
+  test('whoever may switch it off may read it: settings.edit without settings.view', async () => {
+    const { mintAdminToken } = require('./integration/helpers/crmDb');
+    const idOf = (rows) => rows[0]?.id ?? rows[0];
+    const roleId = idOf(await db('roles').insert({ name: 'site_switcher', display_name: 'Site switcher' }).returning('id'));
+    const permissions = await db('permissions').whereIn('name', ['cms.view', 'cms.edit', 'settings.edit']);
+    expect(permissions).toHaveLength(3);
+    await db('role_permissions').insert(permissions.map((p) => ({ role_id: roleId, permission_id: p.id })));
+    const switcherId = idOf(await db('admin_users').insert({ username: 'site-switcher', email: 'site-switcher@example.com', password_hash: 'x', role_id: roleId, is_active: true, must_change_password: false, created_at: new Date().toISOString() }).returning('id'));
+    require('../src/middleware/permissions').clearPermissionCache();
+    const switcher = { Authorization: `Bearer ${mintAdminToken(switcherId)}` };
+    await setFeatureFlags(db, { websiteBuilder: false });
+    await setSetting('general_public_site_enabled', true);
+    const read = await request(app).get('/api/admin/website/visibility').set(switcher);
+    expect(read.status).toBe(200);
+    expect(read.body).toEqual({ enabled: true });
+  });
+
   test('with the builder on, the switch works both ways as before', async () => {
     await setFeatureFlags(db, { websiteBuilder: true });
     expect((await visibility(false)).status).toBe(200);

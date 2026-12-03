@@ -44,8 +44,9 @@ const canEdit = requirePermission('cms.edit');
 // cms.edit, and logged. These two come before the flag gate: with the
 // builder off, `/` still serves the landing page an install had before it,
 // and Settings › CMS offers this switch to take it offline. Off only, then;
-// on needs the builder.
-router.get('/visibility', canView, requirePermission('settings.view'), handleAsync(async (req, res) => {
+// on needs the builder. Reading it takes settings.view or settings.edit, so
+// whoever may switch it off can see that it is on.
+router.get('/visibility', canView, requirePermission(['settings.view', 'settings.edit']), handleAsync(async (req, res) => {
   res.json({ enabled: await websiteService.isSiteVisible() });
 }));
 

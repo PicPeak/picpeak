@@ -114,6 +114,17 @@ export const CMSPage: React.FC = () => {
         </Notice>
       )}
 
+      {!websiteBuilderOn && canSwitchSite && siteVisible.isError && (
+        <Notice tone="danger" size="sm" className="mb-4"
+          action={(
+            <Button size="sm" variant="ghost" isLoading={siteVisible.isFetching} onClick={() => { void siteVisible.refetch(); }}>
+              {t('common.retry', 'Retry')}
+            </Button>
+          )}>
+          {t('cms.landingLiveUnknown', 'Could not check whether your landing page is still shown at the site root.')}
+        </Notice>
+      )}
+
       {!websiteBuilderOn && canSwitchSite && siteVisible.data?.enabled && (
         <Notice tone="warning" size="sm" className="mb-4"
           action={(
