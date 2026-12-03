@@ -33,7 +33,9 @@ const MIN_TILE_HEIGHT_FOR_RATING_ROW = 104;
  * so like, download, the cart, the checkbox and the layout's own control
  * (which takes the box from here) read as one row of buttons.
  */
-export const LANE_CONTROL_BOX = 'w-8 h-8 shrink-0 items-center justify-center rounded-full';
+// 28 px in a lane under 8rem (a 126 px tile: two columns on a 320 px phone
+// with airy spacing), where three 32 px controls and the gaps would not fit.
+export const LANE_CONTROL_BOX = 'w-8 h-8 shrink-0 items-center justify-center rounded-full [@container_(max-width:8rem)]:w-7 [@container_(max-width:8rem)]:h-7';
 const LANE_CONTROL_SKIN = 'shadow-md transition-colors';
 const LANE_CONTROL_REST = 'bg-white/90 text-neutral-800 hover:bg-white';
 
@@ -886,12 +888,13 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
                 {!isSelectionMode && downloadButton}
               </div>
               {/* The controls that have no other home on the page: never
-                  dropped. The checkbox is a 32 px box; the cart a pill as
-                  wide as its price (about 50 px for "€5.00"), a 32 px box
-                  once in the cart. Without the client's toggle that is about
-                  90 px with the gaps, which the lane of a 130 px tile holds;
-                  with it, a long price can overrun the narrowest tile. */}
-              <div data-lane-controls="end" className="flex shrink-0 items-center gap-1 pointer-events-auto">
+                  dropped. With the layout's control, three 32 px boxes and
+                  the gaps: 112 px; under 8rem of lane all three are 28 px,
+                  100 px, which the 110 px lane of the narrowest tile (126 px)
+                  holds. The cart shows its price as a pill only from 12rem
+                  of lane, and over this group on the first tap below that
+                  (PhotoPurchaseBadge), hence `relative`. */}
+              <div data-lane-controls="end" className="relative flex shrink-0 items-center gap-1 pointer-events-auto">
                 <PhotoPurchaseBadge
                   photo={photo}
                   compact

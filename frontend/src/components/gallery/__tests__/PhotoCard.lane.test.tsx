@@ -170,15 +170,61 @@ describe('PhotoCard lane mode', () => {
     expect(checked.querySelector('svg')).not.toBeNull();
   });
 
-  it('shows the cart\'s price on the tile: a tap adds at once, so a touch screen must see it first', () => {
+  it('shows the cart\'s price in a lane wide enough for it, its icon in a narrower one', () => {
     renderCard();
     const cart = within(end()).getByRole('button', { name: /Add photo to cart for/ });
     const price = cart.getAttribute('aria-label')!.replace('Add photo to cart for ', '');
     expect(price).toMatch(/5/);
-    expect(cart.textContent).toBe(price);
-    expect(cart).toHaveClass('h-8', 'min-w-8', 'whitespace-nowrap');
+    // The lane is the container both ask (real bounds: e2e harness, see PR).
+    const label = cart.querySelector('[data-lane-price]') as HTMLElement;
+    expect(label.textContent).toBe(price);
+    expect(label.className).toContain('[@container_(min-width:12rem)]:inline');
+    expect(label).toHaveClass('hidden');
+    expect(cart.querySelector('svg')!.getAttribute('class')).toContain('[@container_(min-width:12rem)]:hidden');
     // The lane's skin, not the dark chip of the other layouts.
     expect(cart).not.toHaveClass('photo-sales-chip');
+  });
+
+  it('in a narrow lane, shows the price on the first tap and adds on the second', () => {
+    // As the container query leaves it in a lane under 12rem: the price hidden.
+    const style = document.createElement('style');
+    style.textContent = '[data-lane-price] { display: none; }';
+    document.head.appendChild(style);
+    try {
+      renderCard();
+      const cart = within(end()).getByRole('button', { name: /Add photo to cart for/ });
+      const price = cart.getAttribute('aria-label')!.replace('Add photo to cart for ', '');
+      fireEvent.click(cart);
+      // Not added yet: the price shows, over the lane, as the button that adds.
+      const shown = within(end()).getByRole('button', { name: `Add photo to cart for ${price}`, expanded: true });
+      expect(shown).toBe(cart);
+      const tag = end().querySelector('[data-lane-price-reveal]') as HTMLElement;
+      expect(tag).toHaveTextContent(price);
+      expect(tag).toHaveClass('absolute', 'right-0', 'whitespace-nowrap');
+      expect(within(end()).queryByRole('button', { name: 'In your cart — open the cart' })).toBeNull();
+      // A tap elsewhere puts it away again.
+      fireEvent.pointerDown(document.body);
+      expect(end().querySelector('[data-lane-price-reveal]')).toBeNull();
+      fireEvent.click(cart);
+      fireEvent.click(end().querySelector('[data-lane-price-reveal]') as HTMLElement);
+      expect(within(end()).getByRole('button', { name: 'In your cart — open the cart' })).toBeInTheDocument();
+    } finally {
+      style.remove();
+      sessionStorage.clear();
+    }
+  });
+
+  it('shrinks every lane control to 28 px in a lane under 8rem, so three fit on the narrowest tile', () => {
+    renderCard({ isSelectionMode: true });
+    for (const control of [
+      within(start()).getByRole('button', { name: 'Hide from guests' }).closest('[data-lane-controls]')!.firstElementChild as HTMLElement,
+      within(end()).getByRole('button', { name: /Add photo to cart for/ }),
+      within(end()).getByRole('checkbox'),
+    ]) {
+      if (control.textContent === 'Hide from guests') continue;
+      expect(control.className).toContain('[@container_(max-width:8rem)]:w-7');
+      expect(control.className).toContain('[@container_(max-width:8rem)]:h-7');
+    }
   });
 
   it('shows a cart that holds the photo as its check alone', () => {
