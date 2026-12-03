@@ -89,9 +89,14 @@ exports.up = async function up(knex) {
     if (existing && !isBlank(existing)) continue;
 
     if (!rows.some((row) => row.language === 'en')) {
-      // The "any row" step was this unordered query until now; asking the
-      // same question keeps whatever it answered on this engine.
-      const anyRow = await knex('email_template_translations').where({ template_id: template.id }).first();
+      // The renderer's "any row" step (emailProcessor.processTemplate): the
+      // unordered query, passing over pt while any other row exists. Asking
+      // the same question keeps whatever it answers on this engine.
+      const anyRow = await knex('email_template_translations')
+        .where({ template_id: template.id })
+        .whereNot({ language: 'pt' })
+        .first()
+        || await knex('email_template_translations').where({ template_id: template.id }).first();
       const english = rendered(template, rows, anyRow, 'en');
       const german = rendered(template, rows, anyRow, 'de');
       if (hasContent(english)) await insert(template.id, 'en', english);

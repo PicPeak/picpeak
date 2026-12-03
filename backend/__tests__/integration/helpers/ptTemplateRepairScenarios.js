@@ -82,6 +82,24 @@ function definePtTemplateRepairScenarios(ctx) {
     expect((await render(templateKey, 'pt')).subject).not.toBe(before.en.subject);
   });
 
+  // Same, with an empty pt row beside it: the renderer passes over pt for
+  // its "any row", so the migration must too, or it pins the legacy columns
+  // as English instead of the customised row recipients get.
+  it.each([
+    ['ru', 'transfer_files_received', 'Файлы получены — {{transfer_title}}'],
+    ['sl', 'transfer_link_expired', 'Povezava je potekla — {{transfer_title}}'],
+  ])('keeps every other language on a lone customised %s row beside an empty pt row', async (language, templateKey, subject) => {
+    await setTemplate(templateKey, LEGACY, [
+      { language: 'pt', subject: '', body_html: '', body_text: '' },
+      { language, subject, body_html: `<p>${language}: {{download_url}}</p>`, body_text: `${language}: {{download_url}}` },
+    ]);
+
+    const before = await renderAll(templateKey, ['en', 'de', 'fr', language]);
+    expect(before.fr.subject).toBe(subject.replace('{{transfer_title}}', vars.transfer_title));
+    await ctx().migration.up(ctx().db);
+    expect(await renderAll(templateKey, ['en', 'de', 'fr', language])).toEqual(before);
+  });
+
   it('leaves the "any row" fallback of a template without pt as the engine answered it before', async () => {
     // A ru row older than the de one: an order by id would hand fr recipients
     // the ru text, where the unordered query (SQLite walks the
