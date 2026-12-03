@@ -121,5 +121,22 @@ describe('htmlToText', () => {
     });
     expect(htmlToText(html)).toBe('Your gallery is ready.\n\nSee venue (https://example.com/venue)\n- bring shoes');
   });
+
+  // Codex round 3: sendRawEmail runs this per recipient on newsletter-sized
+  // HTML, so it has to stay linear.
+  it('stays linear on large lists, many links and broken tags', () => {
+    const items = `<ul>${'<li>item</li>'.repeat(15000)}</ul>`;
+    const block = '<p>Hi <a href="https://e.example/a">a</a> and https://e.example/b <a href="https://e.example/b">b</a></p>'
+      + '<ol><li>x<ul><li>y</li></ul>tail</li></ol>';
+    const mixed = block.repeat(Math.ceil(200000 / block.length));
+    const broken = '<a '.repeat(30000) + '<li '.repeat(30000) + '<a href="https://e.example">x'.repeat(5000);
+    for (const html of [items, mixed, broken]) {
+      htmlToText(html); // warm-up
+      const started = performance.now();
+      htmlToText(html);
+      expect(performance.now() - started).toBeLessThan(50);
+    }
+    expect(htmlToText(items).split('\n')).toHaveLength(15000);
+  });
 });
 

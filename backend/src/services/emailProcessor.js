@@ -844,40 +844,78 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplat
 // (https://…)". Not when the label already is the address (with or without
 // its scheme), when the mail prints the URL elsewhere anyway, or when the
 // link has no text (a logo); other schemes (tel:, #, javascript:) keep the
-// label only.
+// label only. One pass: the printed URLs are collected once, and each link
+// is found with indexOf from where the last one ended.
+const PRINTED_URL = /(?:https?:\/\/|mailto:)[^\s<>"']+/gi;
 function linksToText(html) {
-  const visible = html.replace(/<[^>]*>/g, ' ');
+  const printed = new Set();
+  for (const [url] of html.replace(/<[^<>]*>/g, ' ').matchAll(PRINTED_URL)) {
+    printed.add(url);
+    printed.add(url.replace(/[.,;:!?)\]]+$/, ''));
+  }
   const bare = (value) => value.replace(/^(?:https?:\/\/|mailto:)/i, '').replace(/\/$/, '').toLowerCase();
-  return html.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (match, attrs, inner) => {
-    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+  const lower = html.toLowerCase();
+  const open = /<a\b([^<>]*)>/gi;
+  const parts = [];
+  let last = 0;
+  let match;
+  while ((match = open.exec(html)) !== null) {
+    const close = lower.indexOf('</a>', open.lastIndex);
+    if (close === -1) break;
+    const inner = html.slice(open.lastIndex, close);
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(match[1]);
     const url = href ? (href[1] ?? href[2] ?? href[3] ?? '').trim() : '';
-    const label = inner.replace(/<[^>]*>/g, '').trim();
-    if (!/^(?:https?:|mailto:)/i.test(url) || !label) return inner;
-    if (bare(label) === bare(url) || visible.includes(url)) return inner;
-    return `${inner} (${url})`;
-  });
+    const label = inner.replace(/<[^<>]*>/g, '').trim();
+    parts.push(html.slice(last, match.index), inner);
+    if (/^(?:https?:|mailto:)/i.test(url) && label && bare(label) !== bare(url) && !printed.has(url)) {
+      parts.push(` (${url})`);
+    }
+    last = close + 4;
+    open.lastIndex = last;
+  }
+  parts.push(html.slice(last));
+  return parts.join('');
 }
 
 // Lists become one "- item" / "1. item" line per entry (issue 2701), nested
 // lists indented two spaces per level. Every text node is kept: text after a
 // nested list continues at its item's indent, text between items gets its
-// own line. Whitespace that only indents the HTML source is dropped.
+// own line. Whitespace that only indents the HTML source is dropped. The
+// output is collected in chunks and the state of the current line is
+// tracked, so the walk stays linear in the size of the HTML.
 function listsToText(html) {
-  const tag = /<(\/?)(ul|ol|li)\b([^>]*)>/gi;
+  const tag = /<(\/?)(ul|ol|li)\b([^<>]*)>/gi;
   const lists = [];
-  let out = '';
-  let last = 0;
-  const breakLine = (indent = '') => {
-    out = out.replace(/[ \t]+$/, '');
-    if (out && !out.endsWith('\n')) out += '\n';
-    out += indent;
+  const parts = [];
+  let empty = true; // nothing written yet
+  let lineStart = true; // the current line holds no text yet
+  let indent = ''; // written before the next text on a fresh line
+  const breakLine = (nextIndent = '') => {
+    if (!empty && !lineStart) parts.push('\n');
+    lineStart = true;
+    indent = nextIndent;
+  };
+  const write = (text) => {
+    if (!text) return;
+    parts.push(lineStart ? indent + text : text);
+    empty = false;
+    const newline = text.lastIndexOf('\n');
+    lineStart = newline !== -1 && !text.slice(newline + 1).trim();
+    if (lineStart) indent = '';
   };
   const append = (text) => {
-    if (lists.length > 0 && !text.trim()) return;
-    out += /(^|\n) *$/.test(out) && lists.length > 0 ? text.replace(/^\s+/, '') : text;
+    if (lists.length > 0) {
+      // Inside a list every chunk ends at a list tag, which starts a line
+      // of its own: the source's line breaks and indentation around it go.
+      if (!text.trim()) return;
+      write((lineStart ? text.replace(/^\s+/, '') : text).replace(/\s+$/, ''));
+    } else {
+      write(text);
+    }
   };
   let itemClosed = false;
   let listJustEnded = false;
+  let last = 0;
   let match;
   while ((match = tag.exec(html)) !== null) {
     const text = html.slice(last, match.index);
@@ -894,22 +932,25 @@ function listsToText(html) {
       if (!closing) {
         const list = lists[lists.length - 1];
         breakLine('  '.repeat(Math.max(0, lists.length - 1)));
-        out += list && list.ordered ? `${list.next++}. ` : '- ';
+        write(list && list.ordered ? `${list.next++}. ` : '- ');
       }
     } else if (closing) {
       if (lists.length > 0) lists.pop();
       breakLine('  '.repeat(lists.length));
       listJustEnded = lists.length === 0;
     } else {
-      // Two lists in a row stay two lists: a blank line between them.
-      if (lists.length === 0) breakLine(listJustEnded ? '\n' : '');
+      if (lists.length === 0) {
+        breakLine();
+        // Two lists in a row stay two lists: a blank line between them.
+        if (listJustEnded) parts.push('\n');
+      }
       listJustEnded = false;
       const start = /\bstart\s*=\s*["']?(\d+)/i.exec(match[3]);
       lists.push({ ordered: name === 'ol', next: name === 'ol' && start ? parseInt(start[1], 10) : 1 });
     }
   }
   append(html.slice(last));
-  return out;
+  return parts.join('');
 }
 
 // Convert an HTML body to a plain-text fallback. The naive
