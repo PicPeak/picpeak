@@ -4,6 +4,7 @@
  * the draft. Their `/` keeps serving the old page until they publish.
  */
 const { bootCrmDb } = require('../integration/helpers/crmDb');
+const { decodeSettingValue } = require('../helpers/settingValue');
 const migration = require('../../migrations/core/381_website_legacy_landing');
 const { DEFAULT_PUBLIC_SITE_HTML } = require('../../src/constants/publicSiteDefaults');
 
@@ -24,7 +25,7 @@ const landing = async ({ enabled = false, html = DEFAULT_PUBLIC_SITE_HTML.trim()
   await db('website_documents').del();
   // As migration 379 seeds the flag: off, with the time it recorded.
   const seeded = await db('app_settings').where({ setting_key: 'website_builder_flag_seeded_at' }).first();
-  await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: null, updated_at: seeded ? JSON.parse(seeded.setting_value) : null });
+  await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: null, updated_at: seeded ? decodeSettingValue(db, seeded.setting_value) : null });
   await db('app_settings').where({ setting_key: 'website_legacy_landing_migrated' }).del();
 };
 const flagOn = async () => Boolean((await db('feature_flags').where({ key: 'websiteBuilder' }).first()).value);
