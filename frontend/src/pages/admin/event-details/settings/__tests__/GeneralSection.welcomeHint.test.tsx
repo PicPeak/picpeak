@@ -3,7 +3,7 @@
  * gallery renders (issue 2701).
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { GeneralSection } from '../sections';
 import { eventFieldsFromEvent } from '../draft';
@@ -27,4 +27,16 @@ describe('GeneralSection — welcome message hint', () => {
     const hint = screen.getByText(/\*\*bold\*\*, \*italic\*, \[link text\]\(https:\/\/…\)/);
     expect(hint).toHaveAttribute('id', 'settings-welcome-hint');
   });
+
+  it('caps the welcome message and its translations at 10,000 characters as a person counts them', () => {
+    const event = { id: 1, event_name: 'G', welcome_message: '' } as unknown as Event;
+    const set = vi.fn();
+    render(<GeneralSection f={eventFieldsFromEvent(event, null)} set={set} phoneFieldEnabled={false} event={event} />);
+    const field = document.getElementById('settings-welcome') as HTMLTextAreaElement;
+    expect(field).not.toHaveAttribute('maxLength');
+    fireEvent.change(field, { target: { value: '\u{1F600}'.repeat(10001) } });
+    const sent = set.mock.calls.at(-1)?.[0].welcome_message as string;
+    expect(Array.from(sent)).toHaveLength(10000);
+  });
 });
+

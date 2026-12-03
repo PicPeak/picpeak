@@ -25,9 +25,15 @@ describe('WelcomeMessageEditor', () => {
     expect(screen.getByText(/\*\*bold\*\*, \*italic\*, \[link text\]\(https:\/\/…\)/)).toBeInTheDocument();
   });
 
-  it('caps the field at the 10,000 characters the server accepts', () => {
+  it('caps the field at 10,000 characters as a person counts them, as the server does', () => {
     render(<Harness />);
-    expect(screen.getByRole('textbox')).toHaveAttribute('maxLength', '10000');
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    // No native maxlength: it counts UTF-16 units and would stop at 5,000 emoji.
+    expect(field).not.toHaveAttribute('maxLength');
+    fireEvent.change(field, { target: { value: '\u{1F600}'.repeat(10000) } });
+    expect(Array.from(field.value)).toHaveLength(10000);
+    fireEvent.change(field, { target: { value: '\u{1F600}'.repeat(10001) } });
+    expect(Array.from(field.value)).toHaveLength(10000);
   });
 
   it('previews lists, bold and links live, as the gallery shows them', () => {

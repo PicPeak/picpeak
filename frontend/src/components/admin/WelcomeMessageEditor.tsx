@@ -2,6 +2,7 @@ import React from 'react';
 import { HelpCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { WelcomeMessageContent } from '../common/WelcomeMessageContent';
+import { clampCodePoints, WELCOME_MESSAGE_MAX } from '../../utils/textLength';
 
 interface WelcomeMessageEditorProps {
   value: string;
@@ -18,7 +19,7 @@ export const WelcomeMessageEditor: React.FC<WelcomeMessageEditorProps> = ({
 }) => {
   const { t } = useTranslation();
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    onChange(e.target.value);
+    onChange(clampCodePoints(e.target.value, WELCOME_MESSAGE_MAX));
   };
 
   return (
@@ -29,7 +30,6 @@ export const WelcomeMessageEditor: React.FC<WelcomeMessageEditorProps> = ({
           onChange={handleChange}
           placeholder={placeholder}
           rows={rows}
-          maxLength={10000}
           className="w-full px-3 py-2 border border-line-strong bg-panel text-heading placeholder-faint rounded-lg focus:ring-2 focus:ring-accent focus:border-accent-dark transition-colors resize-none font-mono text-sm"
         />
         <div className="absolute top-2 right-2 text-faint" title={t('events.welcomeEditor.lineBreaksPreserved', 'Line breaks will be preserved in emails')}>

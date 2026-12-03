@@ -55,3 +55,35 @@ test('the shared creation validation (v1 API) refuses 10,001', async () => {
   await expect(validateCreationInput({ event_name: 'x', event_type: 'wedding', welcome_message: 'a'.repeat(10000) })).resolves.toBeTruthy();
   await expect(validateCreationInput({ event_name: 'x', event_type: 'wedding', welcome_message: 'a'.repeat(10001) })).rejects.toBeTruthy();
 });
+
+// Codex challenge round: one counting rule everywhere, code points (what a
+// person sees as characters), so 10,000 emoji pass every path and 10,001
+// fail every path.
+describe('counted in characters as a person sees them (code points)', () => {
+  const at = '\u{1F600}'.repeat(10000);
+  const over = '\u{1F600}'.repeat(10001);
+
+  test('admin create', async () => {
+    expect((await auth(request(app).post('/api/admin/events')).send({ ...base, event_name: 'Emoji ok', welcome_message: at })).status).toBe(200);
+    expect((await auth(request(app).post('/api/admin/events')).send({ ...base, event_name: 'Emoji over', welcome_message: over })).status).toBe(400);
+  });
+
+  test('admin update', async () => {
+    expect((await auth(request(app).put(`/api/admin/events/${id}`)).send({ welcome_message: at })).status).toBe(200);
+    expect((await auth(request(app).put(`/api/admin/events/${id}`)).send({ welcome_message: over })).status).toBe(400);
+  });
+
+  test('the shared creation validation (v1 API)', async () => {
+    const { validateCreationInput } = require('../../src/services/eventCreationValidation');
+    await expect(validateCreationInput({ event_name: 'x', event_type: 'wedding', welcome_message: at })).resolves.toBeTruthy();
+    await expect(validateCreationInput({ event_name: 'x', event_type: 'wedding', welcome_message: over })).rejects.toBeTruthy();
+  });
+
+  test('a translation of the welcome message', async () => {
+    const { validateItem } = require('../../src/services/contentTranslations');
+    const item = (text) => ({ entity_type: 'event', entity_id: id, field: 'welcome_message', language: 'de', text });
+    expect(() => validateItem(item(at), 0)).not.toThrow();
+    expect(() => validateItem(item(over), 0)).toThrow(/at most 10000/);
+  });
+});
+

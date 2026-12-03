@@ -9,6 +9,7 @@
  * original field, and rendered as text nodes by the gallery.
  */
 const { db } = require('../database/db');
+const { codePointLength } = require('../utils/textLength');
 const { hasColumnCached } = require('../utils/schemaCache');
 const { parseBooleanInput } = require('../utils/parsers');
 
@@ -86,7 +87,10 @@ function validateItem(item, index) {
   if (item.text !== null && item.text !== undefined && typeof item.text !== 'string') {
     throw new TranslationError(`${where}.text must be text or null`);
   }
-  if (typeof item.text === 'string' && item.text.trim().length > fields[field]) {
+  // The welcome message is limited in code points on every path (issue 2701);
+  // the other fields keep their UTF-16 count, as their primary columns do.
+  const measure = entityType === 'event' && field === 'welcome_message' ? codePointLength : (text) => text.length;
+  if (typeof item.text === 'string' && measure(item.text.trim()) > fields[field]) {
     throw new TranslationError(`${where}.text must be at most ${fields[field]} characters`);
   }
   return { entity_type: entityType, entity_id: entityId, field, language, text: cleanTranslation(entityType, field, item.text) };
@@ -226,6 +230,7 @@ module.exports = {
   TRANSLATABLE_FIELDS,
   MAX_ITEMS_PER_SAVE,
   TranslationError,
+  validateItem,
   languageSettingsOf,
   cleanTranslation,
   saveTranslations,

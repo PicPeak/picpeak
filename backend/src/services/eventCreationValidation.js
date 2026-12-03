@@ -3,6 +3,7 @@ const eventTypes = require('./eventTypeService');
 const { AppError } = require('../utils/errors');
 const { normaliseEventTimeTriple } = require('./eventService');
 const { PROTECTION_LEVELS, HERO_LOGO_SIZES, HERO_LOGO_POSITIONS } = require('./eventSettings');
+const { codePointLength } = require('../utils/textLength');
 const optionalText = Joi.string().allow('', null);
 // Same cap as the welcome message's translations (contentTranslations.js);
 // the renderer runs synchronously wherever the message is shown (issue 2701).
@@ -22,7 +23,12 @@ const schema = Joi.object({
   // Six-character floor, the same as the admin route's; '' still means none.
   client_password: Joi.string().min(6).max(1024).allow('', null),
   color_theme: optionalText,
-  welcome_message: optionalText.max(WELCOME_MESSAGE_MAX),
+  // Counted in code points, like the admin routes and the editor.
+  welcome_message: optionalText.custom((value, helpers) => (
+    typeof value === 'string' && codePointLength(value) > WELCOME_MESSAGE_MAX
+      ? helpers.error('string.max', { limit: WELCOME_MESSAGE_MAX })
+      : value
+  )),
   photo_cap: Joi.number().integer().min(1).allow(null),
   download_limit: Joi.number().integer().min(1).max(2147483647).allow(null),
   guest_name_mode: Joi.string().valid('off', 'optional', 'required'),
