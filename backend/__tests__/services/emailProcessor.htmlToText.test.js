@@ -82,5 +82,44 @@ describe('htmlToText', () => {
     expect(htmlToText('<ol start="3"><li>c</li><li>d</li></ol>')).toBe('3. c\n4. d');
     expect(htmlToText('<p>Hi<br />there</p><ul><li>a</li></ul><p>Bye</p>')).toBe('Hi\nthere\n- a\nBye');
   });
+
+  // Codex round 2: sendRawEmail runs arbitrary HTML (newsletters, composed
+  // mails) through this, so a list conversion must never drop text.
+  it('indents nested lists and keeps text after a nested list', () => {
+    expect(htmlToText('<ul><li>Parent<ol><li>Child</li><li>Second</li></ol>Important tail</li><li>Next</li></ul>'))
+      .toBe('- Parent\n  1. Child\n  2. Second\n  Important tail\n- Next');
+    expect(htmlToText('<ol><li>a<ul><li>b<ol start="4"><li>c</li></ol>after c</li></ul>after b</li></ol>end'))
+      .toBe('1. a\n  - b\n    4. c\n    after c\n  after b\nend');
+  });
+
+  it('keeps text that sits between items and ignores source indentation', () => {
+    expect(htmlToText('<ul>\n  <li>a</li>\n  stray\n  <li>b</li>\n</ul>')).toBe('- a\nstray\n- b');
+    expect(htmlToText('<p>x</p></li></ul><li>lonely</li>')).toBe('x\n- lonely');
+  });
+
+  it('keeps a link target the label does not already show', () => {
+    expect(htmlToText('<p>See <a href="https://example.com/venue">venue</a></p>')).toBe('See venue (https://example.com/venue)');
+    expect(htmlToText('<a href="https://example.com/a?b=1&amp;c=2">here</a>')).toBe('here (https://example.com/a?b=1&c=2)');
+    expect(htmlToText('<a href="https://example.com/">https://example.com/</a>')).toBe('https://example.com/');
+    expect(htmlToText('<a href="https://example.com">example.com</a>')).toBe('example.com');
+    expect(htmlToText('<a href="mailto:hi@example.com">hi@example.com</a>')).toBe('hi@example.com');
+    expect(htmlToText('<a href="mailto:hi@example.com">Write us</a>')).toBe('Write us (mailto:hi@example.com)');
+  });
+
+  it('does not repeat a URL the mail already prints, nor add non-web targets', () => {
+    expect(htmlToText('<p><a href="https://g.example/x">Open gallery</a></p><p>Or copy: https://g.example/x</p>'))
+      .toBe('Open gallery\n\nOr copy: https://g.example/x');
+    expect(htmlToText('<a href="tel:+491">+49 1</a> <a href="#top">top</a> <a href="javascript:x()">x</a>')).toBe('+49 1 top x');
+    expect(htmlToText('<a href="https://example.com"><img src="logo.png"></a>Hi')).toBe('Hi');
+  });
+
+  it('keeps the welcome message link in the text derived for a template without body_text', () => {
+    const { formatWelcomeMessage } = require('../../src/utils/formatters');
+    const { safeTemplateReplace } = require('../../src/services/emailProcessor');
+    const html = safeTemplateReplace('<p>Your gallery is ready.</p>{{#if welcome_message}}<p><em>{{welcome_message}}</em></p>{{/if}}', {
+      welcome_message: formatWelcomeMessage('See [venue](https://example.com/venue)\n- bring **shoes**'),
+    });
+    expect(htmlToText(html)).toBe('Your gallery is ready.\n\nSee venue (https://example.com/venue)\n- bring shoes');
+  });
 });
 

@@ -840,6 +840,78 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplat
 </html>`;
 }
 
+// A web or mail link keeps its destination in the plain text: "venue
+// (https://…)". Not when the label already is the address (with or without
+// its scheme), when the mail prints the URL elsewhere anyway, or when the
+// link has no text (a logo); other schemes (tel:, #, javascript:) keep the
+// label only.
+function linksToText(html) {
+  const visible = html.replace(/<[^>]*>/g, ' ');
+  const bare = (value) => value.replace(/^(?:https?:\/\/|mailto:)/i, '').replace(/\/$/, '').toLowerCase();
+  return html.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (match, attrs, inner) => {
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+    const url = href ? (href[1] ?? href[2] ?? href[3] ?? '').trim() : '';
+    const label = inner.replace(/<[^>]*>/g, '').trim();
+    if (!/^(?:https?:|mailto:)/i.test(url) || !label) return inner;
+    if (bare(label) === bare(url) || visible.includes(url)) return inner;
+    return `${inner} (${url})`;
+  });
+}
+
+// Lists become one "- item" / "1. item" line per entry (issue 2701), nested
+// lists indented two spaces per level. Every text node is kept: text after a
+// nested list continues at its item's indent, text between items gets its
+// own line. Whitespace that only indents the HTML source is dropped.
+function listsToText(html) {
+  const tag = /<(\/?)(ul|ol|li)\b([^>]*)>/gi;
+  const lists = [];
+  let out = '';
+  let last = 0;
+  const breakLine = (indent = '') => {
+    out = out.replace(/[ \t]+$/, '');
+    if (out && !out.endsWith('\n')) out += '\n';
+    out += indent;
+  };
+  const append = (text) => {
+    if (lists.length > 0 && !text.trim()) return;
+    out += /(^|\n) *$/.test(out) && lists.length > 0 ? text.replace(/^\s+/, '') : text;
+  };
+  let itemClosed = false;
+  let listJustEnded = false;
+  let match;
+  while ((match = tag.exec(html)) !== null) {
+    const text = html.slice(last, match.index);
+    // Text between two items (after a </li>) gets a line of its own.
+    if (itemClosed && lists.length > 0 && text.trim()) breakLine('  '.repeat(lists.length - 1));
+    append(text);
+    if (text.trim()) listJustEnded = false;
+    last = tag.lastIndex;
+    const closing = match[1] === '/';
+    const name = match[2].toLowerCase();
+    itemClosed = closing && name === 'li';
+    if (name === 'li') {
+      listJustEnded = false;
+      if (!closing) {
+        const list = lists[lists.length - 1];
+        breakLine('  '.repeat(Math.max(0, lists.length - 1)));
+        out += list && list.ordered ? `${list.next++}. ` : '- ';
+      }
+    } else if (closing) {
+      if (lists.length > 0) lists.pop();
+      breakLine('  '.repeat(lists.length));
+      listJustEnded = lists.length === 0;
+    } else {
+      // Two lists in a row stay two lists: a blank line between them.
+      if (lists.length === 0) breakLine(listJustEnded ? '\n' : '');
+      listJustEnded = false;
+      const start = /\bstart\s*=\s*["']?(\d+)/i.exec(match[3]);
+      lists.push({ ordered: name === 'ol', next: name === 'ol' && start ? parseInt(start[1], 10) : 1 });
+    }
+  }
+  append(html.slice(last));
+  return out;
+}
+
 // Convert an HTML body to a plain-text fallback. The naive
 // `html.replace(/<[^>]*>/g, '')` strips angle-bracket tags but leaves the
 // *contents* of <style> and <script> intact — so any HTML wrapped by
@@ -849,22 +921,10 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplat
 // runs of whitespace so the result is presentable in a plain-text reader.
 function htmlToText(html) {
   if (typeof html !== 'string' || html.length === 0) return '';
-  return html
+  const body = html
     .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    // A list becomes one "- item" (or "1. item") line per entry, set off on
-    // its own lines (issue 2701: a welcome message with a list).
-    .replace(/<(ul|ol)\b([^>]*)>([\s\S]*?)<\/\1>/gi, (match, tag, attrs, inner) => {
-      const ordered = tag.toLowerCase() === 'ol';
-      const start = /\bstart\s*=\s*["']?(\d+)/i.exec(attrs);
-      let number = ordered && start ? parseInt(start[1], 10) : 1;
-      const items = [];
-      inner.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (m, item) => {
-        items.push(`${ordered ? `${number++}.` : '-'} ${item.trim()}`);
-        return '';
-      });
-      return `\n${items.join('\n')}\n`;
-    })
+    .replace(/<script[\s\S]*?<\/script>/gi, '');
+  return listsToText(linksToText(body))
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
     .replace(/<[^>]*>/g, '')
