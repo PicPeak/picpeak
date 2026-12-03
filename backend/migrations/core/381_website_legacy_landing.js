@@ -115,12 +115,17 @@ exports.up = async function up(knex) {
 
   const now = new Date().toISOString();
   if (await knex.schema.hasTable('feature_flags')) {
-    // Only a flag nobody chose yet: no row, or 379's seeded row (an admin's
-    // save through Settings › Features records updated_by). A flag an admin
-    // switched off stays off; the draft below is imported either way.
+    // Only a flag nobody chose yet: no row, or the row 379 seeded, untouched
+    // (its updated_at still the time 379 recorded; a save through Settings ›
+    // Features moves it). updated_by can't tell: deleting the admin empties
+    // it. A flag an admin set stays as it is; the draft below is imported
+    // either way.
     const flag = await knex('feature_flags').where({ key: 'websiteBuilder' }).first();
+    const seededAt = settingValue(await knex('app_settings').where({ setting_key: 'website_builder_flag_seeded_at' }).first());
+    const untouched = flag && typeof seededAt === 'string' && flag.updated_at != null
+      && new Date(flag.updated_at).getTime() === new Date(seededAt).getTime();
     if (!flag) await knex('feature_flags').insert({ key: 'websiteBuilder', value: formatBoolean(true) });
-    else if (flag.updated_by == null) await knex('feature_flags').where({ key: 'websiteBuilder' }).update({ value: formatBoolean(true) });
+    else if (untouched) await knex('feature_flags').where({ key: 'websiteBuilder' }).update({ value: formatBoolean(true) });
   }
   if (!(await knex('app_settings').where({ setting_key: MARKER }).first())) {
     await knex('app_settings').insert({ setting_key: MARKER, setting_value: JSON.stringify(true), setting_type: 'general', updated_at: now });

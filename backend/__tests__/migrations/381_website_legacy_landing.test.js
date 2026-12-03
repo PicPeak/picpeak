@@ -22,7 +22,9 @@ const landing = async ({ enabled = false, html = DEFAULT_PUBLIC_SITE_HTML.trim()
   await setSetting('general_public_site_html', html);
   await setSetting('general_public_site_custom_css', css);
   await db('website_documents').del();
-  await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: null });
+  // As migration 379 seeds the flag: off, with the time it recorded.
+  const seeded = await db('app_settings').where({ setting_key: 'website_builder_flag_seeded_at' }).first();
+  await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: null, updated_at: seeded ? JSON.parse(seeded.setting_value) : null });
   await db('app_settings').where({ setting_key: 'website_legacy_landing_migrated' }).del();
 };
 const flagOn = async () => Boolean((await db('feature_flags').where({ key: 'websiteBuilder' }).first()).value);
@@ -71,11 +73,36 @@ test('a flag an admin already switched off stays off; the page is still imported
   await landing({ enabled: true });
   const [inserted] = await db('admin_users').insert({ username: 'flag-owner', email: 'flag-owner@example.com', password_hash: 'x', created_at: new Date().toISOString() }).returning('id');
   const adminId = inserted?.id ?? inserted;
-  await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: adminId });
+  // As PUT /admin/feature-flags writes it: updated_at moves with the save.
+  await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: adminId, updated_at: new Date(Date.now() + 60000).toISOString() });
   await migration.up(db);
   expect(await flagOn()).toBe(false);
   expect(await draft()).toBeTruthy();
   expect(await marked()).toBe(true);
+});
+
+test('an admin\'s "off" stays off after their account is deleted (foreign keys on)', async () => {
+  await landing({ enabled: true });
+  await db.raw('PRAGMA foreign_keys = ON');
+  try {
+    const [inserted] = await db('admin_users').insert({ username: 'gone-admin', email: 'gone-admin@example.com', password_hash: 'x', created_at: new Date().toISOString() }).returning('id');
+    const adminId = inserted?.id ?? inserted;
+    // Settings › Features saved later than the seed, by this admin.
+    await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: adminId, updated_at: new Date(Date.now() + 60000).toISOString() });
+    await db('admin_users').where({ id: adminId }).del();
+    expect((await db('feature_flags').where({ key: 'websiteBuilder' }).first()).updated_by).toBeNull();
+    await migration.up(db);
+    expect(await flagOn()).toBe(false);
+  } finally {
+    await db.raw('PRAGMA foreign_keys = OFF');
+  }
+});
+
+test('the row migration 379 seeded, untouched, is switched on', async () => {
+  await landing({ enabled: true });
+  expect(await db('app_settings').where({ setting_key: 'website_builder_flag_seeded_at' }).first()).toBeTruthy();
+  await migration.up(db);
+  expect(await flagOn()).toBe(true);
 });
 
 test('a flag row nobody wrote yet (no row at all) is switched on', async () => {

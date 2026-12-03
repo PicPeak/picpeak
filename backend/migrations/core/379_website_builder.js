@@ -17,6 +17,8 @@
  */
 const { formatBoolean } = require('../../src/utils/dbCompat');
 
+const SEEDED_AT = 'website_builder_flag_seeded_at';
+
 exports.up = async function up(knex) {
   if (!(await knex.schema.hasTable('website_documents'))) {
     await knex.schema.createTable('website_documents', (t) => {
@@ -65,7 +67,18 @@ exports.up = async function up(knex) {
 
   if (await knex.schema.hasTable('feature_flags')) {
     const flag = await knex('feature_flags').where({ key: 'websiteBuilder' }).first();
-    if (!flag) await knex('feature_flags').insert({ key: 'websiteBuilder', value: formatBoolean(false) });
+    if (!flag) {
+      // The seed's time, kept in app_settings: migration 381 tells this
+      // untouched row from an admin's choice by it (updated_by can't tell:
+      // it is emptied when that admin's account is deleted).
+      const seededAt = new Date().toISOString();
+      await knex('feature_flags').insert({ key: 'websiteBuilder', value: formatBoolean(false), updated_at: seededAt });
+      if (await knex.schema.hasTable('app_settings')) {
+        await knex('app_settings').insert({
+          setting_key: SEEDED_AT, setting_value: JSON.stringify(seededAt), setting_type: 'general', updated_at: seededAt,
+        }).onConflict('setting_key').merge();
+      }
+    }
   }
 };
 
@@ -75,6 +88,9 @@ exports.down = async function down(knex) {
   }
   if (await knex.schema.hasTable('feature_flags')) {
     await knex('feature_flags').where({ key: 'websiteBuilder' }).del();
+  }
+  if (await knex.schema.hasTable('app_settings')) {
+    await knex('app_settings').where({ setting_key: SEEDED_AT }).del();
   }
   if (await knex.schema.hasTable('events') && await knex.schema.hasColumn('events', 'show_on_website')) {
     await knex.schema.alterTable('events', (t) => t.dropColumn('show_on_website'));
