@@ -33,7 +33,7 @@ const { formatBoolean } = require('../utils/dbCompat');
 const { getAppSetting } = require('../utils/appSettings');
 const { getStorage } = require('./storage');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
-const { getUseOriginalFilenames, getZipEntryNames, zipEntryDate } = require('./downloadFilenameService');
+const { getUseOriginalFilenames, getZipEntryNames, zipEntryDateFor } = require('./downloadFilenameService');
 const { getInstanceTimeZone } = require('../utils/galleryExpiry');
 const { sanitizeForZipEntry, buildContentDisposition } = require('../utils/filenameSanitizer');
 const {
@@ -898,9 +898,9 @@ async function streamTransferArchive(transfer, res) {
           stream.destroy();
           break;
         }
-        archive.append(guard.track(stream), { name, date: zipEntryDate(photo, timeZone) });
+        archive.append(guard.track(stream), { name, date: await zipEntryDateFor(photo, timeZone) });
       } else {
-        archive.file(resolvePhotoFilePath(event, photo), { name, date: zipEntryDate(photo, timeZone) });
+        archive.file(resolvePhotoFilePath(event, photo), { name, date: await zipEntryDateFor(photo, timeZone) });
       }
       appended += 1;
     } catch (err) {

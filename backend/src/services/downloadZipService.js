@@ -23,7 +23,7 @@ const { db } = require('../database/db');
 const { applyPhotoVisibilityFilter, livePhotos, wherePhotoProcessed } = require('../utils/photoVisibility');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
 const { getStorage } = require('./storage');
-const { getUseOriginalFilenames, getZipEntryNames, zipEntryPath, zipEntryDate } = require('./downloadFilenameService');
+const { getUseOriginalFilenames, getZipEntryNames, zipEntryPath, zipEntryDateFor } = require('./downloadFilenameService');
 const { uniquifyZipNames } = require('../utils/filenameSanitizer');
 const { getInstanceTimeZone } = require('../utils/galleryExpiry');
 const {
@@ -417,7 +417,7 @@ class DownloadZipService {
                 if (!preview) throw new Error('No sales preview of this photo');
                 archive.append(preview.buffer, {
                   name: finalName(previewDownloadName(archiveName, preview.extension)),
-                  date: zipEntryDate(photo, timeZone),
+                  date: await zipEntryDateFor(photo, timeZone),
                 });
                 continue;
               }
@@ -429,7 +429,7 @@ class DownloadZipService {
 
             if (rendered) {
               // A capped HEIC/AVIF/RAW comes back as JPEG: name it so.
-              archive.append(rendered, { name: finalName(renderedDownloadType(rendered, photo, archiveName).name), date: zipEntryDate(photo, timeZone) });
+              archive.append(rendered, { name: finalName(renderedDownloadType(rendered, photo, archiveName).name), date: await zipEntryDateFor(photo, timeZone) });
             } else if (storageKey) {
               await waitForReadSlot();
               if (cancelled) return;
@@ -441,10 +441,10 @@ class DownloadZipService {
                 if (cancelled) return;
                 return failBuild(new Error('Build invalidated'));
               }
-              archive.append(trackRead(stream), { name: finalName(archiveName), date: zipEntryDate(photo, timeZone) });
+              archive.append(trackRead(stream), { name: finalName(archiveName), date: await zipEntryDateFor(photo, timeZone) });
             } else {
               const filePath = resolvePhotoFilePath(event, photo);
-              archive.file(filePath, { name: finalName(archiveName), date: zipEntryDate(photo, timeZone) });
+              archive.file(filePath, { name: finalName(archiveName), date: await zipEntryDateFor(photo, timeZone) });
             }
           }
 
