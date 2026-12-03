@@ -173,6 +173,19 @@ describe('PhotoLightbox — annotate mode (issue 1733)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  // Issue 2700 follow-up: an Escape that ends an IME composition in the
+  // comment field belongs to the field, not to the mode.
+  it('stays in the mode for an Escape that ends an IME composition in the comment field', async () => {
+    open();
+    await startDrawing();
+    const field = await screen.findByPlaceholderText('Write a comment...');
+    field.focus();
+    act(() => { fireEvent.keyDown(field, { key: 'Escape', isComposing: true }); });
+    act(() => { fireEvent.keyDown(field, { key: 'Escape', keyCode: 229 }); });
+    expect(screen.getByRole('toolbar', { name: 'Drawing tools' })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('takes the Select actions out of reach while drawing', async () => {
     open();
     // Present before: the role query only finds what a keyboard can reach.
