@@ -5,6 +5,7 @@
  * key (encrypted at rest, never sent back); reCAPTCHA uses the keys of
  * Settings › Security, whether or not the galleries use it.
  */
+const crypto = require('crypto');
 const { db } = require('../../database/db');
 const { getAppSettings, upsertAppSetting } = require('../../utils/appSettings');
 const { createSecretBox } = require('../../utils/secretBox');
@@ -60,6 +61,11 @@ async function readContactSettings() {
         siteKey: typeof s[KEYS.friendlySiteKey] === 'string' ? s[KEYS.friendlySiteKey] : '',
         endpoint: s[KEYS.friendlyEndpoint] === 'eu' ? 'eu' : 'global',
         apiKeySet: Boolean(s[KEYS.friendlyApiKey]),
+        // Changes whenever the key is replaced (a digest of the stored
+        // ciphertext, fresh IV each time), so an editor can tell a colleague
+        // replaced it; says nothing about the key itself.
+        apiKeyVersion: s[KEYS.friendlyApiKey]
+          ? crypto.createHash('sha256').update(String(s[KEYS.friendlyApiKey])).digest('hex').slice(0, 12) : '',
         // Stored, but no longer readable with this server's secret (JWT_SECRET
         // or WEBSITE_SECRET_KEY changed): it has to be entered again.
         apiKeyUnreadable: Boolean(s[KEYS.friendlyApiKey]) && decrypt(s[KEYS.friendlyApiKey]) === null,

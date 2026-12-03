@@ -18,10 +18,14 @@ vi.mock('../../../services/website.service', () => ({
 import { websiteService, type ContactSettings } from '../../../services/website.service';
 import { CONTACT_SETTINGS_KEY, useContactSettingsDraft } from '../contactSettingsDraft';
 
-const settings = (over: { recipients?: string[]; siteKey?: string; revision?: number } = {}): ContactSettings => ({
+const settings = (over: { recipients?: string[]; siteKey?: string; revision?: number; apiKeyVersion?: string } = {}): ContactSettings => ({
   revision: over.revision ?? 1,
   contact: { recipients: over.recipients ?? [], defaultRecipient: '', confirmation: false },
-  captcha: { provider: 'none', friendly: { siteKey: over.siteKey ?? '', endpoint: 'global', apiKeySet: false }, recaptchaReady: false },
+  captcha: {
+    provider: 'none',
+    friendly: { siteKey: over.siteKey ?? '', endpoint: 'global', apiKeySet: !!over.apiKeyVersion, apiKeyVersion: over.apiKeyVersion ?? '' },
+    recaptchaReady: false,
+  },
 });
 
 function setup(initial: ContactSettings) {
@@ -119,5 +123,48 @@ describe('contact settings draft', () => {
     vi.mocked(websiteService.saveContactSettings).mockResolvedValue(settings({ recipients: ['mine@studio.example'], siteKey: 'FCMNEW0001', revision: 3 }));
     await act(async () => { await hook.result.current.save(); });
     expect(vi.mocked(websiteService.saveContactSettings).mock.calls.at(-1)?.[0].revision).toBe(2);
+  });
+
+  it('two admins replace the API key: the refetch keeps the revision, so the second save is refused', async () => {
+    const { client, hook } = setup(settings({ revision: 3, apiKeyVersion: 'aaaa' }));
+    await waitFor(() => expect(hook.result.current.draft).not.toBeNull());
+    act(() => hook.result.current.set({ apiKey: 'MY-NEW-KEY' }));
+    // A colleague replaced the key meanwhile: only its version shows that.
+    act(() => { client.setQueryData(CONTACT_SETTINGS_KEY, settings({ revision: 4, apiKeyVersion: 'bbbb' })); });
+    await waitFor(() => expect(hook.result.current.conflict).toBe(true));
+    vi.mocked(websiteService.saveContactSettings).mockRejectedValue({ response: { status: 409, data: { code: 'WEBSITE_CONTACT_CONFLICT' } } });
+    vi.mocked(websiteService.saveContactSettings).mockClear();
+    await act(async () => { await hook.result.current.save().catch(() => {}); });
+    expect(vi.mocked(websiteService.saveContactSettings).mock.calls[0][0].revision).toBe(3);
+  });
+
+  it('a key typed while a colleague changes another setting takes the newer revision', async () => {
+    const { client, hook } = setup(settings({ revision: 3, apiKeyVersion: 'aaaa' }));
+    await waitFor(() => expect(hook.result.current.draft).not.toBeNull());
+    act(() => hook.result.current.set({ apiKey: 'MY-NEW-KEY' }));
+    act(() => { client.setQueryData(CONTACT_SETTINGS_KEY, settings({ revision: 4, apiKeyVersion: 'aaaa', recipients: ['c@studio.example'] })); });
+    await waitFor(() => expect(hook.result.current.draft?.recipients).toBe('c@studio.example'));
+    expect(hook.result.current.conflict).toBe(false);
+    vi.mocked(websiteService.saveContactSettings).mockClear();
+    vi.mocked(websiteService.saveContactSettings).mockResolvedValue(settings({ revision: 5, apiKeyVersion: 'cccc', recipients: ['c@studio.example'] }));
+    await act(async () => { await hook.result.current.save(); });
+    expect(vi.mocked(websiteService.saveContactSettings).mock.calls[0][0].revision).toBe(4);
+  });
+
+  it('discarding after a conflict takes the newer revision and clears the conflict', async () => {
+    const { client, hook } = setup(settings({ revision: 1 }));
+    await waitFor(() => expect(hook.result.current.draft).not.toBeNull());
+    act(() => hook.result.current.set({ recipients: 'mine@studio.example' }));
+    act(() => { client.setQueryData(CONTACT_SETTINGS_KEY, settings({ recipients: ['theirs@studio.example'], revision: 2 })); });
+    await waitFor(() => expect(hook.result.current.conflict).toBe(true));
+    act(() => hook.result.current.discard());
+    expect(hook.result.current.draft?.recipients).toBe('theirs@studio.example');
+    expect(hook.result.current.conflict).toBe(false);
+    expect(hook.result.current.dirty).toBe(false);
+    act(() => hook.result.current.set({ recipients: 'again@studio.example' }));
+    vi.mocked(websiteService.saveContactSettings).mockClear();
+    vi.mocked(websiteService.saveContactSettings).mockResolvedValue(settings({ recipients: ['again@studio.example'], revision: 3 }));
+    await act(async () => { await hook.result.current.save(); });
+    expect(vi.mocked(websiteService.saveContactSettings).mock.calls[0][0].revision).toBe(2);
   });
 });

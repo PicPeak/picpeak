@@ -2162,6 +2162,23 @@ describe('spam check on the contact form', () => {
     expect((await request(app).get('/api/admin/website/contact-settings').set(auth(adminId))).body.captcha.provider).toBe('friendly');
   });
 
+  test('a replaced API key shows as a new key version, which says nothing about the key', async () => {
+    const version = async () => (await request(app).get('/api/admin/website/contact-settings').set(auth(adminId))).body.captcha.friendly.apiKeyVersion;
+    await settings({ captcha: { friendly: { siteKey: 'FCMTEST0123', apiKey: 'K1-first-key' } } }).expect(200);
+    const first = await version();
+    expect(first).toMatch(/^[0-9a-f]{12}$/);
+    await settings({ contact: { recipients: ['v@studio.example'] } }).expect(200);
+    expect(await version()).toBe(first);
+    await settings({ captcha: { friendly: { apiKey: 'K2-second-key' } } }).expect(200);
+    const second = await version();
+    expect(second).toMatch(/^[0-9a-f]{12}$/);
+    expect(second).not.toBe(first);
+    const crypto = require('crypto');
+    for (const key of ['K1-first-key', 'K2-second-key']) expect(crypto.createHash('sha256').update(key).digest('hex')).not.toContain(second);
+    // Back to what the tests after this one expect.
+    await settings({ captcha: { friendly: { apiKey: 'A1-secret-key', endpoint: 'eu' } }, contact: { recipients: [] } }).expect(200);
+  });
+
   test('a refused save changes nothing: the keys stay, and so does the check', async () => {
     const before = (await request(app).get('/api/admin/website/contact-settings').set(auth(adminId))).body;
     expect(before.captcha.provider).toBe('friendly');

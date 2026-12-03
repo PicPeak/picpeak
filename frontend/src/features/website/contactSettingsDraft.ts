@@ -50,6 +50,7 @@ function takeUntouched(draft: ContactDraft, was: ContactDraft, next: ContactDraf
   return out;
 }
 
+const keyVersionOf = (data: ContactSettings) => data.captcha.friendly.apiKeyVersion ?? '';
 const recipientList = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
 const CONFLICT = 'WEBSITE_CONTACT_CONFLICT';
 
@@ -59,7 +60,9 @@ export function useContactSettingsDraft() {
   const query = useQuery({ queryKey: CONTACT_SETTINGS_KEY, queryFn: websiteService.getContactSettings });
   const server = query.data;
   // held: a refetch clashed with an edit; the revision stays the edit's own.
-  const [state, setState] = useState<{ draft: ContactDraft; accepted: ContactDraft; revision: number; held?: boolean } | null>(null);
+  // keyVersion: the saved API key's version the draft was taken from (the
+  // key itself never comes back, so its field can't show a replacement).
+  const [state, setState] = useState<{ draft: ContactDraft; accepted: ContactDraft; revision: number; keyVersion: string; held?: boolean } | null>(null);
   const [conflict, setConflict] = useState(false);
   // The server value the draft already took in (a save's answer is taken in
   // by the save itself, field by field).
@@ -69,8 +72,9 @@ export function useContactSettingsDraft() {
     if (!server || adopted.current === server) return;
     adopted.current = server;
     const next = fromServer(server);
+    const keyVersion = keyVersionOf(server);
     setState((s) => {
-      if (!s) return { draft: next, accepted: next, revision: server.revision };
+      if (!s) return { draft: next, accepted: next, revision: server.revision, keyVersion };
       // A read that started before a save and answered after it: older than
       // what the draft already took in, so not taken.
       if (server.revision < s.revision) return s;
@@ -79,9 +83,17 @@ export function useContactSettingsDraft() {
       // refused (409) instead of overwriting the colleague's value, and the
       // conflict shows now. Otherwise the newer revision is taken in.
       // Once held, it stays held until the latest is loaded or a save answers.
-      const clash = s.held || FIELDS.some((f) => s.draft[f] !== s.accepted[f] && next[f] !== s.accepted[f] && s.draft[f] !== next[f]);
+      // A new key typed here while a colleague replaced the saved one clashes too.
+      const keyClash = s.draft.apiKey !== '' && keyVersion !== s.keyVersion;
+      const clash = s.held || keyClash || FIELDS.some((f) => s.draft[f] !== s.accepted[f] && next[f] !== s.accepted[f] && s.draft[f] !== next[f]);
       if (clash) setConflict(true);
-      return { draft: takeUntouched(s.draft, s.accepted, next), accepted: next, revision: clash ? s.revision : server.revision, held: clash };
+      return {
+        draft: takeUntouched(s.draft, s.accepted, next),
+        accepted: next,
+        revision: clash ? s.revision : server.revision,
+        keyVersion: clash ? s.keyVersion : keyVersion,
+        held: clash,
+      };
     });
   }, [server]);
 
@@ -109,7 +121,7 @@ export function useContactSettingsDraft() {
       adopted.current = saved;
       await takeWriteAnswer(queryClient, CONTACT_SETTINGS_KEY, saved);
       // Fields still as sent take the saved value; what was typed meanwhile stays.
-      setState((s) => (s ? { draft: takeUntouched(s.draft, sent, next), accepted: next, revision: saved.revision } : s));
+      setState((s) => (s ? { draft: takeUntouched(s.draft, sent, next), accepted: next, revision: saved.revision, keyVersion: keyVersionOf(saved) } : s));
       // The preview's and the live pages' forms change with it.
       void queryClient.invalidateQueries({ queryKey: ['website-preview'] });
       return saved;
@@ -124,7 +136,23 @@ export function useContactSettingsDraft() {
     const latest = await queryClient.fetchQuery({ queryKey: CONTACT_SETTINGS_KEY, queryFn: websiteService.getContactSettings, staleTime: 0 });
     adopted.current = latest;
     const next = fromServer(latest);
-    setState({ draft: next, accepted: next, revision: latest.revision });
+    setState({ draft: next, accepted: next, revision: latest.revision, keyVersion: keyVersionOf(latest) });
+    setConflict(false);
+  };
+
+  /**
+   * Back to the settings last taken in. After a conflict those are the
+   * newer ones: their revision is taken too, so the next save is not refused
+   * again for an edit that is gone.
+   */
+  const discard = () => {
+    const latest = adopted.current;
+    if (!state) return;
+    if (!state.held || !latest) {
+      setState({ ...state, draft: state.accepted });
+      return;
+    }
+    setState({ draft: state.accepted, accepted: state.accepted, revision: latest.revision, keyVersion: keyVersionOf(latest) });
     setConflict(false);
   };
 
@@ -136,7 +164,7 @@ export function useContactSettingsDraft() {
     conflict,
     isSaving: mutation.isPending,
     set: (patch: Partial<ContactDraft>) => setState((s) => (s ? { ...s, draft: { ...s.draft, ...patch } } : s)),
-    discard: () => setState((s) => (s ? { ...s, draft: s.accepted } : s)),
+    discard,
     save,
     loadLatest,
   };

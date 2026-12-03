@@ -44,7 +44,8 @@ export interface ContactSettings {
   captcha: {
     provider: CaptchaProvider;
     /** apiKeyUnreadable: stored but no longer readable with the server's secret; enter it again. */
-    friendly: { siteKey: string; endpoint: 'global' | 'eu'; apiKeySet: boolean; apiKeyUnreadable?: boolean };
+    /** apiKeyVersion: changes whenever the key is replaced; '' without a key. */
+    friendly: { siteKey: string; endpoint: 'global' | 'eu'; apiKeySet: boolean; apiKeyVersion?: string; apiKeyUnreadable?: boolean };
     /** The reCAPTCHA keys of Settings › Security are there. */
     recaptchaReady: boolean;
   };
