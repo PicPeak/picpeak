@@ -10,7 +10,6 @@ const applicationWork = require('../services/activeApplicationWork');
 const { resolvePhotoFilePath } = require('../services/photoResolver');
 const maintenanceJobs = require('../services/maintenanceJobState');
 const { photoWallClock } = require('../utils/dateNormalize');
-const { getInstanceTimeZone } = require('../utils/galleryExpiry');
 
 // Run state for every sweep lives in the database, not in this process
 // (#1181): the status poll answers from whichever replica it reaches, so a
@@ -345,6 +344,8 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
           'photos.source_origin', 'photos.external_relpath', 'photos.event_id',
           'photos.captured_at', 'photos.exif_json', 'photos.captured_at_wall',
           'photos.media_type', 'photos.type', 'photos.mime_type',
+          // An imported video's version, which the video write is fenced on.
+          'photos.size_bytes', 'photos.source_mtime_ms',
           'events.source_mode', 'events.external_path', 'events.slug'
         );
     } catch (err) {
@@ -370,7 +371,6 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
       const { extractPhotoExif } = require('../services/photoExif');
       const { resolvePhotoStorageKey } = require('../services/photoResolver');
       const { extractVideoMetadata } = require('../services/videoProcessor');
-      const { zipEntryWallClock } = require('../services/downloadFilenameService');
       let exifCount = 0;
       let wallCount = 0;
       let successCount = 0;
@@ -383,9 +383,6 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
       // Same reasoning as the dimension repair: detached from the request, so
       // an unexpected throw must not leave the claim held.
       try {
-        // The zone a video's entry shows its instant in (issue 2705), for
-        // telling whether a clock read here moves it.
-        const timeZone = await getInstanceTimeZone();
         for (const photo of photos) {
           // The timer renews; this only notices it has already failed.
           if (lease.lost()) { lostClaim = true; break; }
@@ -465,13 +462,18 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             }
 
             // A video's clock, and its date where it had none, in one write,
-            // fenced like the photo's below. Its archive goes when its entry
-            // moves: a date filled, or a clock that reads otherwise than the
-            // instant in the studio's zone it showed.
+            // fenced like the photo's below and, for an imported file, on
+            // its size and mtime too: a rescan that replaced it in place
+            // keeps the path and name, and its own (possibly failed) probe
+            // decides then. Its archive goes whenever a date or a clock is
+            // stored: whether a clock moves the entry depends on the studio
+            // zone, which can change while this runs.
             if (isVideo) {
               const values = { captured_at_wall: capture.wall || '' };
-              const row = db('photos').where({ id: photo.id, path: photo.path, filename: photo.filename })
-                .whereNull('captured_at_wall');
+              const row = db('photos').where({
+                id: photo.id, path: photo.path, filename: photo.filename,
+                ...(isExternal ? { size_bytes: photo.size_bytes, source_mtime_ms: photo.source_mtime_ms } : {}),
+              }).whereNull('captured_at_wall');
               if (needsDate && capture.capturedAt) {
                 values.captured_at = capture.capturedAt.toISOString();
                 row.whereNull('captured_at');
@@ -483,10 +485,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
               if (values.captured_at) successCount++;
               else if (needsDate) missingCount++;
               else wallCount++;
-              const shown = zipEntryWallClock({ ...photo, captured_at_wall: null }, timeZone);
-              if (values.captured_at || zipEntryWallClock({ ...photo, ...values }, timeZone) !== shown) {
-                datedEvents.add(photo.event_id);
-              }
+              if (values.captured_at || values.captured_at_wall) datedEvents.add(photo.event_id);
               continue;
             }
 

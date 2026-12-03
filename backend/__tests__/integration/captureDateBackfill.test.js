@@ -499,6 +499,46 @@ describe('capture date backfill (#1172)', () => {
       expect(invalidate).toHaveBeenCalledWith(eventId);
     });
 
+    it('writes nothing from a probe of a version a rescan replaced in place meanwhile', async () => {
+      // Same path and filename, new bytes: the rescan records the new size
+      // and mtime and, as its own probe failed, clears both capture fields.
+      const { photoId } = await seedVideo({ name: 'swapped', row: { size_bytes: 100, source_mtime_ms: 1000 } });
+      probe.mockImplementation(async () => {
+        await db('photos').where({ id: photoId })
+          .update({ size_bytes: 200, source_mtime_ms: 2000, captured_at: null, captured_at_wall: null });
+        return ffprobe(iphoneTags);
+      });
+
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      const done = await finished();
+
+      const row = await db('photos').where({ id: photoId }).first();
+      expect(row.captured_at).toBeNull();
+      expect(row.captured_at_wall).toBeNull();
+      expect(done.body.lastResult).toMatchObject({ skipped: 1, wallClock: 0 });
+    });
+
+    it('drops the archive for a stored clock even when the studio zone changes mid-run', async () => {
+      // At the start the clock reads as the instant in the studio zone, so
+      // the entry looked unmoved; the zone changes while the clip is probed,
+      // and the rebuild that change set off showed the instant in the new one.
+      await db('business_profile').where({ id: 1 }).update({ timezone: 'America/Denver' });
+      try {
+        const { eventId } = await seedVideo({ name: 'zone' });
+        probe.mockImplementation(async () => {
+          await db('business_profile').where({ id: 1 }).update({ timezone: 'Asia/Tokyo' });
+          return ffprobe(iphoneTags);
+        });
+
+        await request(app).post('/api/admin/photos/repair-capture-dates');
+        await finished();
+
+        expect(invalidate).toHaveBeenCalledWith(eventId);
+      } finally {
+        await db('business_profile').where({ id: 1 }).update({ timezone: null });
+      }
+    });
+
     it('leaves a clip whose file is gone for the next run', async () => {
       const { photoId } = await seedVideo({ name: 'gone', writeFile: false });
 
