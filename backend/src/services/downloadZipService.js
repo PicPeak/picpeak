@@ -588,7 +588,8 @@ class DownloadZipService {
    */
   async invalidateZonedVideoArchives() {
     const building = [...this.activeBuilds.keys()];
-    const rows = await db('photos')
+    // Live rows only: a trashed video is in no archive.
+    const rows = await livePhotos(db)
       .join('events', 'photos.event_id', 'events.id')
       .where(function () {
         this.where('photos.media_type', 'video').orWhere('photos.type', 'video')

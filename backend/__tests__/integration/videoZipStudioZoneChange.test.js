@@ -58,12 +58,14 @@ describe('studio time zone change and prebuilt archives (issue 2705)', () => {
     const undated = await gallery([{ ...utcClip, captured_at: null }]);
     const photos = await gallery([{ media_type: 'image', mime_type: 'image/jpeg', captured_at: '2026-06-14T20:00:00.000Z', captured_at_wall: '' }]);
     const uncached = await gallery([utcClip], { cached: false });
+    // In the trash: not in the archive.
+    const trashed = await gallery([{ ...utcClip, deleted_at: '2026-11-01T00:00:00.000Z' }]);
 
     await profile.updateProfile({ timezone: 'America/Denver' }, 1);
 
     const dropped = invalidate.mock.calls.map(([id]) => id).sort();
     expect(dropped).toEqual([zoned, unread].sort());
-    for (const id of [walled, undated, photos, uncached]) expect(dropped).not.toContain(id);
+    for (const id of [walled, undated, photos, uncached, trashed]) expect(dropped).not.toContain(id);
   });
 
   it('leaves every archive alone when the zone stays the same, or another field changes', async () => {
