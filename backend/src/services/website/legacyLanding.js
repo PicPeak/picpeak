@@ -8,7 +8,7 @@ const { db } = require('../../database/db');
 const { getAppSettings } = require('../../utils/appSettings');
 const { legacyImport, newPageId } = require('./document');
 const { flag } = require('./validators');
-const { readRow } = require('./rows');
+const { parseDocument, readRow } = require('./rows');
 
 function starterDocument() {
   const home = newPageId();
@@ -59,6 +59,18 @@ async function legacyLandingLive(published) {
   return flag(settings.website_legacy_landing_migrated);
 }
 
+/**
+ * Whether the landing page was in use once, though it may be switched off
+ * now (switched off, the untouched template no longer counts as used):
+ * migration 381 marked the install, or the draft holds the page the builder
+ * imported from it.
+ */
+async function legacyLandingWasShown() {
+  if (flag((await getAppSettings(['website_legacy_landing_migrated'])).website_legacy_landing_migrated)) return true;
+  const draft = parseDocument(await readRow('draft'));
+  return !!draft?.pages?.some((page) => (page.blocks || []).some((block) => block.type === 'customHtml' && block.legacy === true));
+}
+
 /** Whether this admin is still to be told where the landing page went. */
 async function legacyLandingNotice(adminId) {
   if (!(await legacyLandingLive(await readRow('published')))) return false;
@@ -78,4 +90,4 @@ async function importRefusal({ published }) {
 }
 
 module.exports = {
-  legacySite, initialDocument, legacyLandingLive, legacyLandingNotice, dismissLegacyLandingNotice, importRefusal };
+  legacySite, initialDocument, legacyLandingLive, legacyLandingWasShown, legacyLandingNotice, dismissLegacyLandingNotice, importRefusal };

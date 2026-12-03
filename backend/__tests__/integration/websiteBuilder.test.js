@@ -1876,6 +1876,51 @@ describe('showing the website at the site root', () => {
   });
 });
 
+describe('a landing page taken offline can be shown again', () => {
+  const visibility = (enabled) => request(app).put('/api/admin/website/visibility').set(auth(adminId)).send({ enabled });
+  const legacyDraft = (legacy) => JSON.stringify({ pages: [{ id: 'home', slug: 'home', title: 'Home', isHome: true,
+    blocks: [{ id: 'old', type: 'customHtml', html: '<p>Old page</p>', ...(legacy ? { legacy: true } : {}) }] }] });
+  const SITE_KEYS = ['general_public_site_html', 'general_public_site_custom_css', 'general_public_site_enabled', 'website_legacy_landing_migrated'];
+  let kept; let keptSettings;
+  beforeEach(async () => {
+    await setFeatureFlags(db, { websiteBuilder: true });
+    kept = await db('website_documents').select();
+    keptSettings = await db('app_settings').whereIn('setting_key', SITE_KEYS).select();
+    await db('app_settings').where({ setting_key: 'website_legacy_landing_migrated' }).del();
+    await db('website_documents').del();
+    // The seeded template, unedited: in use only while switched on.
+    await setSetting('general_public_site_html', require('../../src/constants/publicSiteDefaults').DEFAULT_PUBLIC_SITE_HTML.trim());
+    await setSetting('general_public_site_custom_css', '');
+    await setSetting('general_public_site_enabled', true);
+  });
+  afterEach(async () => {
+    await db('website_documents').del();
+    if (kept.length) await db('website_documents').insert(kept);
+    await db('app_settings').whereIn('setting_key', SITE_KEYS).del();
+    if (keptSettings.length) await db('app_settings').insert(keptSettings);
+    require('../../src/services/publicSiteService').clearPublicSiteCache();
+  });
+
+  test('one migration 381 moved into the builder', async () => {
+    await setSetting('website_legacy_landing_migrated', true);
+    await db('website_documents').insert({ state: 'draft', document: legacyDraft(true), revision: 1, updated_at: new Date().toISOString() });
+    expect((await visibility(false)).status).toBe(200);
+    expect((await visibility(true)).status).toBe(200);
+  });
+
+  test('one the builder imported when it first opened', async () => {
+    await db('website_documents').insert({ state: 'draft', document: legacyDraft(true), revision: 1, updated_at: new Date().toISOString() });
+    expect((await visibility(false)).status).toBe(200);
+    expect((await visibility(true)).status).toBe(200);
+  });
+
+  test('the untouched template nobody showed stays refused', async () => {
+    await setSetting('general_public_site_enabled', false);
+    await db('website_documents').insert({ state: 'draft', document: legacyDraft(false), revision: 1, updated_at: new Date().toISOString() });
+    expect((await visibility(true)).body.code).toBe('WEBSITE_NOTHING_TO_SHOW');
+  });
+});
+
 describe('website traffic in analytics', () => {
   test('daily views, top pages, referrers and devices over the chosen days, with analytics.view', async () => {
     await setFeatureFlags(db, { websiteBuilder: true });

@@ -18,7 +18,7 @@ const { renderPage } = require('./renderer');
 const { flag } = require('./validators');
 const { clearWebsiteCache } = require('./cache');
 const { parseDocument, readRow, lockDraftRow } = require('./rows');
-const { legacySite, initialDocument, legacyLandingLive, importRefusal } = require('./legacyLanding');
+const { legacySite, initialDocument, legacyLandingLive, legacyLandingWasShown, importRefusal } = require('./legacyLanding');
 const { buildContext } = require('./context');
 
 async function cmsSlugs() {
@@ -36,11 +36,12 @@ function rowSummary(row) {
 /**
  * Show the website at the site root, or not (general_public_site_enabled,
  * which also switches the single-page landing page). On needs something to
- * show: a published website, or a landing page the install uses; the
- * untouched template is not it.
+ * show: a published website, or a landing page the install uses or used
+ * (one taken offline comes back); the untouched template nobody showed is
+ * not it.
  */
 async function setSiteVisible(enabled) {
-  if (enabled && !(await readRow('published')) && !(await legacySite()).used) {
+  if (enabled && !(await readRow('published')) && !(await legacySite()).used && !(await legacyLandingWasShown())) {
     throw new AppError('Publish the website first: there is nothing to show yet', 409, 'WEBSITE_NOTHING_TO_SHOW');
   }
   await upsertAppSetting('general_public_site_enabled', JSON.stringify(formatBoolean(enabled)), 'general');
