@@ -31,6 +31,7 @@ const { db } = require('../database/db');
 const { getStorage } = require('./storage');
 const { createArchiveStreamGuard } = require('../utils/archiveStreamGuard');
 const { getUseOriginalFilenames, getZipEntryNames, zipEntryDate } = require('./downloadFilenameService');
+const { getInstanceTimeZone } = require('../utils/galleryExpiry');
 const { renderPhotoForDownload, renderPreviewForDownload, previewDownloadName, renderedDownloadType, resolveWatermarkSettings, isVideo } = require('./downloadRendition');
 const { isGalleryPriced, resolveForcedWatermarkSettingsForPhoto } = require('../modules/photoSales/priceRules');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
@@ -467,6 +468,8 @@ class DownloadJobService {
       const box = parseResolution(resolution);
       const storage = getStorage();
       const entryNames = getZipEntryNames(photos, await progress.wait(getUseOriginalFilenames()));
+      // The studio's zone for a video's instant (issue 2705), read once.
+      const timeZone = await progress.wait(getInstanceTimeZone());
       tmpDir = await progress.wait(fsp.mkdtemp(path.join(os.tmpdir(), 'picpeak-dljob-')));
       const tmpPath = path.join(tmpDir, `${crypto.randomBytes(4).toString('hex')}.zip`);
       const packaged = [];
@@ -571,7 +574,7 @@ class DownloadJobService {
               };
               completeEntry = (error) => { archive.removeListener('entry', onEntry); failed(error); };
               archive.once('entry', onEntry);
-              archive.append(source, { name: entryName, date: zipEntryDate(photo) });
+              archive.append(source, { name: entryName, date: zipEntryDate(photo, timeZone) });
             }));
             await report();
           }

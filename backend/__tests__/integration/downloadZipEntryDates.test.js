@@ -88,7 +88,7 @@ describe('ZIP entry dates (issue 2617)', () => {
   });
 
   // resolution: 'original' streams the stored bytes, a box renders a copy.
-  async function fixture(resolution) {
+  async function fixture(resolution, rows = PHOTOS) {
     const slug = `zip-dates-${++sequence}`;
     const id = idOf(await db('events').insert({
       slug, event_type: 'wedding', event_name: slug, event_date: '2026-08-01',
@@ -101,11 +101,12 @@ describe('ZIP entry dates (issue 2617)', () => {
     }).returning('id'));
     const image = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#689abc' } }).jpeg().toBuffer();
     const ids = [];
-    for (const photo of PHOTOS) {
+    for (const photo of rows) {
       const key = `events/active/${slug}/individual/${photo.filename}`;
       await storage.put(key, image);
       ids.push(idOf(await db('photos').insert({
         event_id: id, path: key, type: 'individual', media_type: 'image', mime_type: 'image/jpeg',
+        // A row may say it is a video; the bytes do not matter to the date.
         size_bytes: image.length, source_origin: 'managed', ...photo,
       }).returning('id')));
     }
@@ -186,5 +187,92 @@ describe('ZIP entry dates (issue 2617)', () => {
     expect(await streamTransferArchive({ id: transferId, title: 'dates' }, res)).toBe(3);
     await ended;
     expect(zipEntryTimes(Buffer.concat(chunks))).toEqual(EXPECTED);
+  });
+  // A video's captured_at is a real instant (issue 2705): its entry shows the
+  // recording's own clock where the file carried one, else the instant in
+  // the studio's zone, else in the server's. Photos are unchanged.
+  describe('videos (issue 2705)', () => {
+    const video = { type: 'individual', media_type: 'video', mime_type: 'video/quicktime', uploaded_at: '2026-07-01T10:00:00.000Z' };
+    const ROWS = [
+      { ...video, filename: 'iphone.mov', captured_at: '2026-06-14T20:00:00.000Z', captured_at_wall: '2026-06-14T14:00:00-06:00' },
+      { ...video, filename: 'utc.mp4', mime_type: 'video/mp4', captured_at: '2026-06-14T20:00:00.000Z', captured_at_wall: '' },
+      // Marked a video by its mime type alone, media_type left at 'image'.
+      { ...video, filename: 'watched.mp4', media_type: 'image', mime_type: 'video/mp4', captured_at: '2026-06-14T21:00:00.000Z', captured_at_wall: null },
+      { filename: 'photo.jpg', captured_at: '2026-06-14T20:00:00.000Z', captured_at_wall: '', uploaded_at: '2026-07-01T10:00:00.000Z' },
+    ];
+    const inStudioZone = {
+      'iphone.mov': '2026-06-14T14:00:00',
+      'utc.mp4': '2026-06-14T14:00:00',
+      'watched.mp4': '2026-06-14T15:00:00',
+      'photo.jpg': serverWall('2026-06-14T20:00:00.000Z'),
+    };
+    const setStudioZone = (timezone) => db('business_profile').where({ id: 1 }).update({ timezone });
+    afterEach(() => setStudioZone(null));
+
+    const zipOf = async (key) => new Promise((resolve, reject) => {
+      storage.get(key).then((stream) => {
+        const chunks = [];
+        stream.on('data', (c) => chunks.push(c));
+        stream.on('end', () => resolve(Buffer.concat(chunks)));
+        stream.on('error', reject);
+      }, reject);
+    });
+
+    it('download-all, download-selected, the prebuilt archive, a job and a transfer use the studio zone', async () => {
+      await setStudioZone('America/Denver');
+      const { event, ids, token } = await fixture('original', ROWS);
+
+      const all = await request(app).get(`/api/gallery/${event.slug}/download-all`)
+        .set('Authorization', `Bearer ${token}`).buffer(true).parse(collect);
+      expect(zipEntryTimes(all.body)).toEqual(inStudioZone);
+
+      const selected = await request(app).post(`/api/gallery/${event.slug}/download-selected`)
+        .set('Authorization', `Bearer ${token}`).send({ photo_ids: ids }).buffer(true).parse(collect);
+      expect(zipEntryTimes(selected.body)).toEqual(inStudioZone);
+
+      const built = await require('../../src/services/downloadZipService').generateZip(event.id);
+      expect(built.success).toBe(true);
+      expect(zipEntryTimes(await zipOf(built.key))).toEqual(inStudioZone);
+
+      const jobs = require('../../src/services/downloadJobService');
+      const created = await request(app).post(`/api/gallery/${event.slug}/download-jobs`)
+        .set('Authorization', `Bearer ${token}`).send({ photo_ids: ids });
+      expect(created.status).toBe(202);
+      const job = await jobs.getStatus(created.body.token);
+      await jobs.liveBuilds.get(job.id);
+      const ready = await jobs.getStatus(job.token);
+      expect(ready.status).toBe('ready');
+      expect(zipEntryTimes(await require('fs').promises.readFile(path.join(process.env.STORAGE_PATH, ready.zip_path))))
+        .toEqual(inStudioZone);
+
+      const now = new Date().toISOString();
+      const transferId = idOf(await db('transfers').insert({
+        token: crypto.randomBytes(32).toString('hex'), title: 'video dates',
+        expires_at: new Date(Date.now() + 864e5).toISOString(), download_count: 0,
+        is_active: 1, grace_days: 7, allow_uploads: 0, delivery_method: 'link',
+        created_at: now, updated_at: now,
+      }).returning('id'));
+      await db('transfer_files').insert(ids.map((photoId, i) => ({ transfer_id: transferId, photo_id: photoId, sort_order: i })));
+      const res = new PassThrough();
+      res.setHeader = () => {};
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      const ended = new Promise((resolve) => res.on('end', resolve));
+      await require('../../src/services/transferService').streamTransferArchive({ id: transferId, title: 'video dates' }, res);
+      await ended;
+      expect(zipEntryTimes(Buffer.concat(chunks))).toEqual(inStudioZone);
+    });
+
+    it('falls back to the server zone for a UTC-only clip without a studio zone', async () => {
+      const { event, token } = await fixture('original', ROWS);
+      const all = await request(app).get(`/api/gallery/${event.slug}/download-all`)
+        .set('Authorization', `Bearer ${token}`).buffer(true).parse(collect);
+      expect(zipEntryTimes(all.body)).toEqual({
+        'iphone.mov': '2026-06-14T14:00:00',
+        'utc.mp4': serverWall('2026-06-14T20:00:00.000Z'),
+        'watched.mp4': serverWall('2026-06-14T21:00:00.000Z'),
+        'photo.jpg': serverWall('2026-06-14T20:00:00.000Z'),
+      });
+    });
   });
 });
