@@ -143,5 +143,31 @@ describe('htmlToText', () => {
     }
     expect(htmlToText(items).split('\n')).toHaveLength(15000);
   });
+
+  // Codex challenge round: a URL's path and query are case-sensitive.
+  it('keeps the destination when only the case of the path or query differs', () => {
+    expect(htmlToText('<a href="https://e.example/a?token=ABC">https://e.example/a?token=abc</a>'))
+      .toBe('https://e.example/a?token=abc (https://e.example/a?token=ABC)');
+    expect(htmlToText('<a href="https://e.example/Path">https://e.example/path</a>'))
+      .toBe('https://e.example/path (https://e.example/Path)');
+    // Scheme and host are not.
+    expect(htmlToText('<a href="HTTPS://E.Example/Path">https://e.example/Path</a>')).toBe('https://e.example/Path');
+    expect(htmlToText('<a href="mailto:Anna@Example.com">Anna@example.com</a>')).toBe('Anna@example.com');
+  });
+
+  it('keeps paragraph-wrapped nested lists, as the e-mail editor writes them, in their items', () => {
+    expect(htmlToText('<ul><li><p>Parent</p><ul><li><p>Child</p></li></ul><p>Tail</p></li><li><p>Next</p></li></ul><p>After</p>'))
+      .toBe('- Parent\n  - Child\n  Tail\n- Next\nAfter');
+    expect(htmlToText('<ol><li><p>One</p><p>more</p></li></ol>')).toBe('1. One\n  more');
+  });
+
+  it('stays linear on unclosed tags and blocks', () => {
+    for (const html of ['<'.repeat(40000), '<style'.repeat(10000), '<script'.repeat(10000), '</p><p'.repeat(10000), '<p'.repeat(20000)]) {
+      htmlToText(html); // warm-up
+      const started = performance.now();
+      htmlToText(html);
+      expect(performance.now() - started).toBeLessThan(50);
+    }
+  });
 });
 

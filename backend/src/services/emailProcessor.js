@@ -853,7 +853,18 @@ function linksToText(html) {
     printed.add(url);
     printed.add(url.replace(/[.,;:!?)\]]+$/, ''));
   }
-  const bare = (value) => value.replace(/^(?:https?:\/\/|mailto:)/i, '').replace(/\/$/, '').toLowerCase();
+  // Scheme and host compare case-insensitively, path and query as typed: a
+  // token in a query differs from one in another case.
+  const addressKey = (value) => {
+    const trimmed = value.trim();
+    if (/^mailto:/i.test(trimmed) || (!/^https?:\/\//i.test(trimmed) && /^[^/\s]+@[^/\s]+$/.test(trimmed))) {
+      const address = trimmed.replace(/^mailto:/i, '');
+      const at = address.lastIndexOf('@');
+      return `mailto:${address.slice(0, at)}${address.slice(at).toLowerCase()}`;
+    }
+    const [, host, rest] = /^(?:https?:\/\/)?([^/?#]*)([\s\S]*)$/i.exec(trimmed);
+    return host.toLowerCase() + (rest === '/' ? '' : rest);
+  };
   // ASCII-only folding keeps offsets equal to `html` ('İ'.toLowerCase() is two code units).
   const lower = html.replace(/[A-Z]/g, (c) => c.toLowerCase());
   const open = /<a\b([^<>]*)>/gi;
@@ -868,7 +879,7 @@ function linksToText(html) {
     const url = href ? (href[1] ?? href[2] ?? href[3] ?? '').trim() : '';
     const label = inner.replace(/<[^<>]*>/g, '').trim();
     parts.push(html.slice(last, match.index), inner);
-    if (/^(?:https?:|mailto:)/i.test(url) && label && bare(label) !== bare(url) && !printed.has(url)) {
+    if (/^(?:https?:|mailto:)/i.test(url) && label && addressKey(label) !== addressKey(url) && !printed.has(url)) {
       parts.push(` (${url})`);
     }
     last = close + 4;
@@ -885,7 +896,9 @@ function linksToText(html) {
 // output is collected in chunks and the state of the current line is
 // tracked, so the walk stays linear in the size of the HTML.
 function listsToText(html) {
-  const tag = /<(\/?)(ul|ol|li)\b([^<>]*)>/gi;
+  // <p> too: inside an item (what the e-mail editor writes) a paragraph
+  // ends at the item's indent; outside a list it is passed through.
+  const tag = /<(\/?)(ul|ol|li|p)\b([^<>]*)>/gi;
   const lists = [];
   const parts = [];
   let empty = true; // nothing written yet
@@ -927,6 +940,11 @@ function listsToText(html) {
     last = tag.lastIndex;
     const closing = match[1] === '/';
     const name = match[2].toLowerCase();
+    if (name === 'p') {
+      if (lists.length === 0) write(match[0]);
+      else if (closing) breakLine('  '.repeat(lists.length));
+      continue;
+    }
     itemClosed = closing && name === 'li';
     if (name === 'li') {
       listJustEnded = false;
@@ -954,6 +972,25 @@ function listsToText(html) {
   return parts.join('');
 }
 
+// Drops every <name>…</name> block (style, script) with its content, in one
+// pass: each closing tag is looked up once from where the block opened, and
+// an opening tag with no closing one leaves the rest as it is.
+function stripBlocks(html, name) {
+  const lower = html.toLowerCase();
+  const open = `<${name}`;
+  const close = `</${name}>`;
+  const parts = [];
+  let last = 0;
+  for (let start = lower.indexOf(open); start !== -1; start = lower.indexOf(open, last)) {
+    const end = lower.indexOf(close, start);
+    if (end === -1) break;
+    parts.push(html.slice(last, start));
+    last = end + close.length;
+  }
+  parts.push(html.slice(last));
+  return parts.join('');
+}
+
 // Convert an HTML body to a plain-text fallback. The naive
 // `html.replace(/<[^>]*>/g, '')` strips angle-bracket tags but leaves the
 // *contents* of <style> and <script> intact — so any HTML wrapped by
@@ -963,13 +1000,13 @@ function listsToText(html) {
 // runs of whitespace so the result is presentable in a plain-text reader.
 function htmlToText(html) {
   if (typeof html !== 'string' || html.length === 0) return '';
-  const body = html
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '');
+  const body = stripBlocks(stripBlocks(html, 'style'), 'script');
+  // Tag patterns stop at the next '<': a stray '<' is text, and many of
+  // them cannot make each match scan to the end of the mail.
   return listsToText(linksToText(body))
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<\/p>\s*<p[^<>]*>/gi, '\n\n')
+    .replace(/<[^<>]*>/g, '')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
