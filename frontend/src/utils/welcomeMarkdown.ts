@@ -30,6 +30,21 @@ const escapeHtml = (text: string): string => text
 const isSpace = (ch: string | undefined): boolean => ch === undefined || /\s/.test(ch);
 const isPunctuation = (ch: string | undefined): boolean => ch !== undefined && /[\p{P}\p{S}]/u.test(ch);
 
+/** The code point that ends just before `index`, or undefined at the start. */
+const codePointBefore = (text: string, index: number): string | undefined => {
+  if (index <= 0) return undefined;
+  const low = text.charCodeAt(index - 1);
+  const start = low >= 0xdc00 && low <= 0xdfff && index >= 2
+    && text.charCodeAt(index - 2) >= 0xd800 && text.charCodeAt(index - 2) <= 0xdbff ? index - 2 : index - 1;
+  return text.slice(start, index);
+};
+
+/** The code point that starts at `index`, or undefined at the end. */
+const codePointAt = (text: string, index: number): string | undefined => {
+  const code = text.codePointAt(index);
+  return code === undefined ? undefined : String.fromCodePoint(code);
+};
+
 /** A run of * or _ that may open and/or close emphasis. */
 interface Delimiter {
   ch: string;
@@ -81,8 +96,10 @@ function renderInline(text: string, allowLinks: boolean): string {
     if (ch === '*' || ch === '_') {
       let j = i;
       while (text[j] === ch) j += 1;
-      const before = text[i - 1];
-      const after = text[j];
+      // Whole code points on both sides: an emoji is two UTF-16 units, and
+      // its halves are neither punctuation nor symbol.
+      const before = codePointBefore(text, i);
+      const after = codePointAt(text, j);
       const leftFlanking = !isSpace(after) && (!isPunctuation(after) || isSpace(before) || isPunctuation(before));
       const rightFlanking = !isSpace(before) && (!isPunctuation(before) || isSpace(after) || isPunctuation(after));
       flush();

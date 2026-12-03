@@ -132,6 +132,26 @@
       "html": "<p>a*b</p>"
     },
     {
+      "name": "emoji next to underscore bold",
+      "input": "🎉__Welcome__🎉",
+      "html": "<p>🎉<strong>Welcome</strong>🎉</p>"
+    },
+    {
+      "name": "emoji next to underscore italic",
+      "input": "🎉_Welcome_🎉",
+      "html": "<p>🎉<em>Welcome</em>🎉</p>"
+    },
+    {
+      "name": "emphasis around an emoji",
+      "input": "**🎉** and *😀 hi 😀*",
+      "html": "<p><strong>🎉</strong> and <em>😀 hi 😀</em></p>"
+    },
+    {
+      "name": "emoji next to asterisk emphasis",
+      "input": "😀**big**😀 and 😀*it*😀",
+      "html": "<p>😀<strong>big</strong>😀 and 😀<em>it</em>😀</p>"
+    },
+    {
       "name": "underscores inside words stay",
       "input": "file_name_here and snake_case",
       "html": "<p>file_name_here and snake_case</p>"
