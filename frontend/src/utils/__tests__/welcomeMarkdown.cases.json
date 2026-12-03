@@ -92,6 +92,46 @@
       "html": "<p><em><strong>both</strong></em> and <strong>a <em>b</em></strong></p>"
     },
     {
+      "name": "intraword italic inside bold",
+      "input": "**ab*cd*ef**",
+      "html": "<p><strong>ab<em>cd</em>ef</strong></p>"
+    },
+    {
+      "name": "intraword bold inside italic",
+      "input": "*ab**cd**ef*",
+      "html": "<p><em>ab<strong>cd</strong>ef</em></p>"
+    },
+    {
+      "name": "intraword italic",
+      "input": "foo*bar*baz",
+      "html": "<p>foo<em>bar</em>baz</p>"
+    },
+    {
+      "name": "intraword bold",
+      "input": "foo**bar**baz",
+      "html": "<p>foo<strong>bar</strong>baz</p>"
+    },
+    {
+      "name": "multiple-of-3 rule keeps a run literal",
+      "input": "*foo**bar*",
+      "html": "<p><em>foo**bar</em></p>"
+    },
+    {
+      "name": "intraword underscores never emphasise",
+      "input": "a__b__c and x_y_z",
+      "html": "<p>a__b__c and x_y_z</p>"
+    },
+    {
+      "name": "punctuation-flanked emphasis",
+      "input": "**\"quoted\"** and *(aside)*",
+      "html": "<p><strong>&quot;quoted&quot;</strong> and <em>(aside)</em></p>"
+    },
+    {
+      "name": "lone intraword asterisk stays",
+      "input": "a*b",
+      "html": "<p>a*b</p>"
+    },
+    {
       "name": "underscores inside words stay",
       "input": "file_name_here and snake_case",
       "html": "<p>file_name_here and snake_case</p>"
@@ -259,7 +299,7 @@
     {
       "name": "emphasis markers around HTML stay escaped",
       "input": "**<script>**x**</script>**",
-      "html": "<p><strong>&lt;script&gt;</strong>x<strong>&lt;/script&gt;</strong></p>"
+      "html": "<p><strong>&lt;script&gt;<strong>x</strong>&lt;/script&gt;</strong></p>"
     },
     {
       "name": "ampersands and entities escaped",

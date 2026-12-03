@@ -28,15 +28,18 @@ const escapeHtml = (text) => text
   .replace(/'/g, '&#39;');
 
 const isSpace = (ch) => ch === undefined || /\s/.test(ch);
-const isWordChar = (ch) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+const isPunctuation = (ch) => ch !== undefined && /[\p{P}\p{S}]/u.test(ch);
 
 /**
- * One line's inline markup. Emphasis is matched with a delimiter stack, as
- * CommonMark does, in a single pass: each closer looks down the stack for
- * the nearest opener of its character, takes two characters from both when
- * both have two (strong), else one (em), and drops the openers in between.
- * A closer that finds none raises a floor for its character, so the next
- * one never searches below it again; the whole line stays linear.
+ * One line's inline markup. Emphasis follows CommonMark's delimiter-run
+ * rules: a run of * or _ opens when it is left-flanking and closes when it
+ * is right-flanking (an _ inside a word does neither), and a closer takes
+ * the nearest opener of its character down a stack, two characters from
+ * both for strong when both have two, else one for em, dropping the
+ * openers in between. When either run could both open and close, the two
+ * lengths may not add up to a multiple of 3 unless both are (the "multiple
+ * of 3" rule). A closer that finds no opener raises a floor for its kind,
+ * so no later closer of that kind searches below it: one linear pass.
  */
 function renderInline(text, allowLinks) {
   const tokens = [];
@@ -67,16 +70,17 @@ function renderInline(text, allowLinks) {
       while (text[j] === ch) j += 1;
       const before = text[i - 1];
       const after = text[j];
-      const leftFlanking = !isSpace(after);
-      const rightFlanking = !isSpace(before);
+      const leftFlanking = !isSpace(after) && (!isPunctuation(after) || isSpace(before) || isPunctuation(before));
+      const rightFlanking = !isSpace(before) && (!isPunctuation(before) || isSpace(after) || isPunctuation(after));
       flush();
       delimiters.push({
         ch,
         token: tokens.length,
         length: j - i,
-        // An underscore inside a word (snake_case) neither opens nor closes.
-        canOpen: ch === '*' ? leftFlanking : leftFlanking && !isWordChar(before),
-        canClose: ch === '*' ? rightFlanking : rightFlanking && !isWordChar(after),
+        original: j - i,
+        // An underscore run inside a word (snake_case) neither opens nor closes.
+        canOpen: ch === '*' ? leftFlanking : leftFlanking && (!rightFlanking || isPunctuation(before)),
+        canClose: ch === '*' ? rightFlanking : rightFlanking && (!leftFlanking || isPunctuation(after)),
         open: '',
         close: '',
       });
@@ -90,12 +94,19 @@ function renderInline(text, allowLinks) {
   flush();
 
   const openers = [];
-  const floor = { '*': 0, _: 0 };
+  const floor = {};
+  const kind = (d) => `${d.ch}${d.canOpen ? 1 : 0}${d.original % 3}`;
+  // The multiple-of-3 rule: forbidden when either run can both open and
+  // close and the lengths sum to a multiple of 3, unless both are one.
+  const forbidden = (opener, closer) => (opener.canClose || closer.canOpen)
+    && (opener.original + closer.original) % 3 === 0
+    && !(opener.original % 3 === 0 && closer.original % 3 === 0);
   for (const closer of delimiters) {
     while (closer.canClose && closer.length > 0) {
+      const bottom = floor[kind(closer)] ?? 0;
       let k = openers.length - 1;
-      while (k >= floor[closer.ch] && openers[k].ch !== closer.ch) k -= 1;
-      if (k < floor[closer.ch]) { floor[closer.ch] = openers.length; break; }
+      while (k >= bottom && (openers[k].ch !== closer.ch || forbidden(openers[k], closer))) k -= 1;
+      if (k < bottom) { floor[kind(closer)] = openers.length; break; }
       const opener = openers[k];
       const used = opener.length >= 2 && closer.length >= 2 ? 2 : 1;
       const tag = used === 2 ? 'strong' : 'em';
