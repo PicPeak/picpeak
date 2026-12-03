@@ -149,6 +149,30 @@ describe('face scan attempt guard (issue 2069)', () => {
     }
   });
 
+  it('scans the original of an edited photo whose edited preview cannot be made (Codex round 71)', async () => {
+    const photoEdits = require('../../src/services/photoEdits');
+    const { ensurePreviewImage } = require('../../src/services/imageProcessor');
+    const original = jest.spyOn(photoEdits, 'originalPreviewJpeg').mockResolvedValue(mockPreviewBuffer);
+    const usual = ensurePreviewImage.getMockImplementation();
+    // The preview is cut from the edit's render, and that render fails.
+    ensurePreviewImage.mockImplementationOnce(async () => { throw new Error('the edit could not be rendered'); });
+    try {
+      const { photoId } = await seedPendingPhoto();
+      await db('photos').where({ id: photoId }).update({
+        edit_params: JSON.stringify({ v: 1, exposure: 0.5 }), edit_rev: 1, edit_applied_rev: 0,
+      });
+      const claimed = await faceQueue.claimNextPhoto();
+      await expect(faceProcessor.processPhotoFaces(claimed)).resolves.toMatchObject({ status: 'done' });
+      expect(original).toHaveBeenCalled();
+      expect(ensurePreviewImage.mock.calls.filter(([row]) => row && row.id === photoId)).toEqual([]);
+      expect((await db('photos').where({ id: photoId }).first()).face_status).not.toBe('failed');
+    } finally {
+      original.mockRestore();
+      ensurePreviewImage.mockReset();
+      ensurePreviewImage.mockImplementation(usual);
+    }
+  });
+
   it('commits the faces of a normal scan and clears the claim id', async () => {
     const { photoId } = await seedPendingPhoto();
     const claimed = await faceQueue.claimNextPhoto();
