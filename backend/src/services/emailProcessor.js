@@ -854,7 +854,8 @@ function linksToText(html) {
     printed.add(url.replace(/[.,;:!?)\]]+$/, ''));
   }
   const bare = (value) => value.replace(/^(?:https?:\/\/|mailto:)/i, '').replace(/\/$/, '').toLowerCase();
-  const lower = html.toLowerCase();
+  // ASCII-only folding keeps offsets equal to `html` ('İ'.toLowerCase() is two code units).
+  const lower = html.replace(/[A-Z]/g, (c) => c.toLowerCase());
   const open = /<a\b([^<>]*)>/gi;
   const parts = [];
   let last = 0;

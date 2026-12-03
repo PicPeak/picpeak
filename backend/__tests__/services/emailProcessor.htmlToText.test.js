@@ -14,6 +14,11 @@ jest.mock('../../src/database/db', () => ({ db: jest.fn() }));
 const { htmlToText } = require('../../src/services/emailProcessor');
 
 describe('htmlToText', () => {
+  it('keeps text after a link when characters before it change length in lower case', () => {
+    const text = htmlToText('<p>İpek: <a href="https://example.com/g">gallery</a>. Keep private.</p>');
+    expect(text).toContain('İpek: gallery (https://example.com/g). Keep private.');
+  });
+
   it('returns empty string for empty input', () => {
     expect(htmlToText('')).toBe('');
     expect(htmlToText(null)).toBe('');
