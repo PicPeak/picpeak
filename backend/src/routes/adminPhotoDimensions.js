@@ -344,7 +344,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
           'photos.source_origin', 'photos.external_relpath', 'photos.event_id',
           'photos.captured_at', 'photos.exif_json', 'photos.captured_at_wall',
           'photos.media_type', 'photos.type', 'photos.mime_type',
-          // An imported video's version, which the video write is fenced on.
+          // An imported file's version, which every write is fenced on.
           'photos.size_bytes', 'photos.source_mtime_ms',
           'events.source_mode', 'events.external_path', 'events.slug'
         );
@@ -390,6 +390,14 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
           try {
             const event = { source_mode: photo.source_mode, external_path: photo.external_path, slug: photo.slug };
             const isExternal = photo.source_origin === 'external' || photo.source_origin === 'reference';
+            // Every write below is fenced on the file that was read: id, path
+            // and name, and for an imported file its size and mtime, since a
+            // rescan that replaces it in place keeps the path and name and
+            // its own read decides then.
+            const fence = {
+              id: photo.id, path: photo.path, filename: photo.filename,
+              ...(isExternal ? { size_bytes: photo.size_bytes, source_mtime_ms: photo.source_mtime_ms } : {}),
+            };
 
             // Two source shapes, same split the thumbnail regenerator uses
             // (imageProcessor.js:391-420). External rows live on a local mount
@@ -462,18 +470,12 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             }
 
             // A video's clock, and its date where it had none, in one write,
-            // fenced like the photo's below and, for an imported file, on
-            // its size and mtime too: a rescan that replaced it in place
-            // keeps the path and name, and its own (possibly failed) probe
-            // decides then. Its archive goes whenever a date or a clock is
+            // fenced like the photo's below. Its archive goes whenever a date or a clock is
             // stored: whether a clock moves the entry depends on the studio
             // zone, which can change while this runs.
             if (isVideo) {
               const values = { captured_at_wall: capture.wall || '' };
-              const row = db('photos').where({
-                id: photo.id, path: photo.path, filename: photo.filename,
-                ...(isExternal ? { size_bytes: photo.size_bytes, source_mtime_ms: photo.source_mtime_ms } : {}),
-              }).whereNull('captured_at_wall');
+              const row = db('photos').where(fence).whereNull('captured_at_wall');
               if (needsDate && capture.capturedAt) {
                 values.captured_at = capture.capturedAt.toISOString();
                 row.whereNull('captured_at');
@@ -494,7 +496,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // and stays for the next run. Details read again replace '{}'
             // only, and only when the file has some after all.
             if (exif && (!emptyExif || Object.keys(exif).length)) {
-              const row = db('photos').where({ id: photo.id, path: photo.path, filename: photo.filename });
+              const row = db('photos').where(fence);
               exifCount += await (emptyExif ? row.where('exif_json', '{}') : row.whereNull('exif_json'))
                 .update({ exif_json: JSON.stringify(exif) });
             }
@@ -508,7 +510,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // which '' and a clock reading the same leave as it was.
             if (!needsDate && needsWall && capture) {
               const walled = await db('photos')
-                .where({ id: photo.id, path: photo.path, filename: photo.filename })
+                .where(fence)
                 .whereNull('captured_at_wall')
                 .update({ captured_at_wall: capture.wall || '' });
               wallCount += walled;
@@ -547,7 +549,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // land on it. Matching the identity that was actually read means the
             // update affects no rows and the row is simply skipped.
             const updated = await db('photos')
-              .where({ id: photo.id, path: photo.path, filename: photo.filename })
+              .where(fence)
               .whereNull('captured_at')
               .update({ captured_at: captured.toISOString(), captured_at_wall: capture.wall || '' });
             // Counted, not dropped: without this a candidate that was read but

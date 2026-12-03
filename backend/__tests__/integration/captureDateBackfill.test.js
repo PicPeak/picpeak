@@ -277,6 +277,32 @@ describe('capture date backfill (#1172)', () => {
     expect(done.body.lastResult.exif).toBe(0);
   });
 
+  it('writes nothing from a read of a photo a rescan replaced in place meanwhile', async () => {
+    // Same path and filename, new bytes: the rescan records the new size and
+    // mtime and, as its own read failed, leaves the capture fields NULL.
+    const { photoId } = await seed({ relpath: 'swapped.jpg', exifIso: '2026-06-01T09:45:03Z' });
+    await db('photos').where({ id: photoId }).update({ size_bytes: 100, source_mtime_ms: 1000 });
+    const imageProcessor = require('../../src/services/imageProcessor');
+    const original = imageProcessor.extractCapture;
+    const read = jest.spyOn(imageProcessor, 'extractCapture').mockImplementation(async (localPath) => {
+      await db('photos').where({ id: photoId })
+        .update({ size_bytes: 200, source_mtime_ms: 2000, captured_at: null, captured_at_wall: null, exif_json: null });
+      return original(localPath);
+    });
+    try {
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      const done = await settle();
+
+      const row = await db('photos').where({ id: photoId }).first();
+      expect(row.captured_at).toBeNull();
+      expect(row.captured_at_wall).toBeNull();
+      expect(row.exif_json).toBeNull();
+      expect(done.body.lastResult).toMatchObject({ success: 0, skipped: 1, exif: 0 });
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('counts a photo with no EXIF separately from a failure', async () => {
     // "The mount is broken" and "these files carry no date" need different
     // answers from an operator, so they are not the same number.
