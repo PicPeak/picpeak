@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useDialogLayer } from '../common/dialogLayer';
 import { Button, Input } from '../common';
 import { useGuestIdentity } from '../../contexts/GuestIdentityContext';
 
@@ -26,8 +27,6 @@ export const GuestRecoveryModal: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
-  if (!recoveryOpen) return null;
-
   const reset = () => {
     setStep('email');
     setEmail('');
@@ -41,6 +40,12 @@ export const GuestRecoveryModal: React.FC = () => {
     reset();
     closeRecovery();
   };
+
+  // On the dialog stack (issue 2700): Escape closes this dialog, not the
+  // lightbox under it, and no other key reaches the lightbox meanwhile.
+  useDialogLayer(recoveryOpen, handleClose);
+
+  if (!recoveryOpen) return null;
 
   const backToPrompt = () => {
     reset();

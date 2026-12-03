@@ -258,17 +258,22 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (layerRef.current && !layerRef.current.isTop()) return;
+      // A key that is part of an IME composition belongs to the field it is
+      // typed in. Safari ends the composition before the keydown, so only
+      // keyCode 229 tells it apart.
+      if (e.isComposing || e.keyCode === 229) return;
       // Not from a field: there the arrows move the caret, +, - and d are
       // text, and switching photos would drop the comment being written.
-      // Escape leaves the field, so the next one closes the lightbox; one
-      // that ends an IME composition stays with the field.
+      // Escape leaves the field, so the next one closes the lightbox.
       if (isTypingTarget(e.target)) {
-        if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) (e.target as HTMLElement).blur();
+        if (e.key === 'Escape') (e.target as HTMLElement).blur();
         return;
       }
       switch (e.key) {
         case 'Escape':
-          onClose();
+          // Not the auto-repeat of an Escape held down: its first press left
+          // a field, and closing would drop the comment being written there.
+          if (!e.repeat) onClose();
           break;
         case 'ArrowLeft':
           goToPrevious();

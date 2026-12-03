@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useDialogLayer } from '../common/dialogLayer';
 import { Button, Input } from '../common';
 import { useGuestIdentity } from '../../contexts/GuestIdentityContext';
 
@@ -31,8 +32,6 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  if (!promptOpen) return null;
-
   const handleClose = () => {
     setName('');
     setEmail('');
@@ -41,6 +40,14 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
     closePrompt();
     onCancel?.();
   };
+
+  // On the dialog stack (issue 2700): while the prompt is open over the
+  // lightbox, the lightbox leaves every key alone. Escape closes the prompt
+  // when it may be cancelled, and is swallowed otherwise.
+  useDialogLayer(promptOpen, allowCancel ? handleClose : null);
+
+  if (!promptOpen) return null;
+
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

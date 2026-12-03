@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { pushDialogLayer } from './dialogLayer';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, AlertTriangle, X } from 'lucide-react';
 import { Button } from './Button';
@@ -100,9 +101,14 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     if (!options) return;
     cancelButtonRef.current?.focus();
+    // On the dialog stack (issue 2700), in the capture phase: a confirm over
+    // the gallery lightbox takes Escape and Enter, the lightbox does not.
+    const layer = pushDialogLayer();
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!layer.isTop()) return;
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         settle(false);
       } else if (e.key === 'Enter') {
         // Don't hijack Enter when the focus is in an editable element — covers
@@ -113,8 +119,11 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
         settle(true);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      layer.release();
+    };
   }, [options, settle]);
 
   const variant = options?.variant ?? 'primary';

@@ -7,7 +7,9 @@
  * closed the lightbox under it. Keys from a field, and every key while a
  * dialog is open on top, are now left alone.
  */
-import { render, screen, fireEvent } from '@testing-library/react';
+import React from 'react';
+import { flushSync } from 'react-dom';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Photo } from '../../../types';
@@ -39,6 +41,8 @@ vi.mock('react-toastify', () => ({ toast: { error: vi.fn(), success: vi.fn() } }
 
 import { PhotoLightbox } from '../PhotoLightbox';
 import { FeedbackLimitReachedModal } from '../FeedbackLimitReachedModal';
+import { FeedbackIdentityModal } from '../FeedbackIdentityModal';
+import { ConfirmDialogProvider, useConfirm } from '../../common/ConfirmDialog';
 
 vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 
@@ -194,4 +198,77 @@ describe('PhotoLightbox keys (issue 2700)', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(shown()).toEqual([11]);
   });
+
+  it('does not close on the auto-repeat of an Escape held in a field', () => {
+    const { onClose } = renderLightbox();
+    withField('textarea', (field) => {
+      field.focus();
+      fireEvent.keyDown(field, { key: 'Escape' });
+      fireEvent.keyDown(document.body, { key: 'Escape', repeat: true });
+      fireEvent.keyDown(document.body, { key: 'Escape', repeat: true });
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves keys that are part of an IME composition alone', () => {
+    const { onClose } = renderLightbox();
+    for (const key of ['ArrowRight', 'd', '+', 'Escape']) {
+      fireEvent.keyDown(document.body, { key, isComposing: true });
+      fireEvent.keyDown(document.body, { key, keyCode: 229 });
+    }
+    expect(shown()).toEqual([11]);
+    expect(saveToDevice).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('lets one Escape close only the identity prompt that was open before the lightbox', async () => {
+    // Masonry: the prompt opens from a tile's like, then the lightbox mounts
+    // under it. One Escape closes the prompt, not both: the prompt really
+    // unmounts (and leaves the dialog stack) while the event is still out.
+    const onClose = vi.fn();
+    const client = new QueryClient();
+    let showLightbox: () => void = () => {};
+    const Page = () => {
+      const [prompt, setPrompt] = React.useState(true);
+      const [lightbox, setLightbox] = React.useState(false);
+      showLightbox = () => setLightbox(true);
+      return (
+        <QueryClientProvider client={client}>
+          {/* flushSync: in a browser the prompt's close is flushed between
+              two listeners of the same keydown, so it has left the stack
+              before the lightbox's listener runs. */}
+          <FeedbackIdentityModal isOpen={prompt} onClose={() => flushSync(() => setPrompt(false))} onSubmit={vi.fn()} feedbackType="like" />
+          {lightbox && <PhotoLightbox photos={photos} initialIndex={1} onClose={onClose} slug="g" />}
+        </QueryClientProvider>
+      );
+    };
+    render(<Page />);
+    act(() => showLightbox());
+    await act(async () => { fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('leaves Escape to a confirm opened over the lightbox', async () => {
+    const onClose = vi.fn();
+    let ask: () => Promise<boolean> = async () => false;
+    const Asker = () => { const confirm = useConfirm(); ask = () => confirm({ title: 'Sure?', message: 'Really?' }); return null; };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConfirmDialogProvider>
+          <Asker />
+          <PhotoLightbox photos={photos} initialIndex={1} onClose={onClose} slug="g" />
+        </ConfirmDialogProvider>
+      </QueryClientProvider>,
+    );
+    let answer: Promise<boolean> = Promise.resolve(true);
+    act(() => { answer = ask(); });
+    await screen.findByText('Really?');
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+    await expect(answer).resolves.toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
+
