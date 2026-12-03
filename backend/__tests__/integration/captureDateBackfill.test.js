@@ -481,6 +481,24 @@ describe('capture date backfill (#1172)', () => {
       expect(invalidate).toHaveBeenCalledWith(eventId);
     });
 
+    it('reads a clip a replacement left with \'\' once migration 388 has run (upgrade path)', async () => {
+      // replacePhoto ran the photo EXIF reader on a new clip before this
+      // release: '' and no date, and the backfill skipped it for good.
+      const { eventId, photoId } = await seedVideo({ name: 'legacy', row: { captured_at: null, captured_at_wall: '' } });
+      probe.mockResolvedValue(ffprobe(iphoneTags));
+      expect((await request(app).post('/api/admin/photos/repair-capture-dates')).body.count).toBe(0);
+
+      await require('../../migrations/core/388_reread_legacy_video_capture_clocks').up(db);
+      expect((await status()).body.pending).toBe(1);
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      await finished();
+
+      const row = await db('photos').where({ id: photoId }).first();
+      expect(new Date(row.captured_at).toISOString()).toBe('2026-06-14T20:00:00.000Z');
+      expect(row.captured_at_wall).toBe('2026-06-14T14:00:00-06:00');
+      expect(invalidate).toHaveBeenCalledWith(eventId);
+    });
+
     it('leaves a clip whose file is gone for the next run', async () => {
       const { photoId } = await seedVideo({ name: 'gone', writeFile: false });
 
