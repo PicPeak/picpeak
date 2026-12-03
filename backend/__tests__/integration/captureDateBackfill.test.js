@@ -17,7 +17,7 @@ const sharp = require('sharp');
 const jpegBehindSegments = require('../helpers/jpegBehindSegments');
 
 describe('capture date backfill (#1172)', () => {
-  let tmpDir; let db; let app; let mediaRoot;
+  let tmpDir; let db; let app; let mediaRoot; let probe;
 
   const writeJpegWithExif = async (abs, iso) => {
     await fs.promises.mkdir(path.dirname(abs), { recursive: true });
@@ -59,6 +59,12 @@ describe('capture date backfill (#1172)', () => {
     }));
     jest.doMock('../../src/utils/logger', () => ({
       debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
+    }));
+    // ffprobe is stood in for; the tags it reports go through the real reader.
+    probe = jest.fn();
+    jest.doMock('../../src/services/mediaProcessService', () => ({
+      ...jest.requireActual('../../src/services/mediaProcessService'),
+      probeVideo: (...args) => probe(...args),
     }));
 
     ({ db } = await require('./helpers/crmDb').bootCrmDb());
@@ -313,13 +319,15 @@ describe('capture date backfill (#1172)', () => {
     // default from migration 048. Filtering on media_type alone queued it every
     // run: extractCaptureDate returns null for a video, captured_at stays null,
     // and the backlog never cleared.
+    // A video is read for its recording clock only, once (issue 2705); this
+    // one has been ('').
     const { eventId } = await seed({ relpath: 'clip.jpg', exifIso: '2026-06-01T09:45:03Z', writeFile: false });
     await db('photos').del();
     await db('photos').insert({
       event_id: eventId, filename: 'clip.mp4', path: 'capfill/clip.mp4',
       type: 'video', media_type: 'image', mime_type: 'video/mp4',
       source_origin: 'external', external_relpath: 'trip/clip.mp4',
-      uploaded_at: new Date().toISOString(), captured_at: null,
+      uploaded_at: new Date().toISOString(), captured_at: null, captured_at_wall: '',
     });
 
     const res = await request(app).post('/api/admin/photos/repair-capture-dates');
@@ -397,5 +405,111 @@ describe('capture date backfill (#1172)', () => {
     // Not an error and not "no EXIF" — the date was found, another writer just
     // got there first. It stays in the backlog for the next run.
     expect(done.body.lastResult).toMatchObject({ noExif: 0, failed: 0, skipped: 1 });
+  });
+  // A video's recording clock (issue 2705): read once from its tags, where
+  // the file still has them. Its prebuilt archive goes only when the clock
+  // (or a date it fills) moves the video's entry.
+  describe('videos (issue 2705)', () => {
+    const iphoneTags = { 'com.apple.quicktime.creationdate': '2026-06-14T14:00:00-0600', creation_time: '2026-06-14T20:00:01.000000Z' };
+    const utcTags = { creation_time: '2026-06-14T20:00:00.000000Z' };
+    const ffprobe = (tags) => ({ format: { duration: 3, tags }, streams: [{ codec_type: 'video', width: 1920, height: 1080 }] });
+    let invalidate;
+
+    beforeEach(() => {
+      probe.mockReset();
+      invalidate = jest.spyOn(require('../../src/services/downloadZipService'), 'invalidateIfBuilt').mockResolvedValue();
+    });
+    afterEach(() => invalidate.mockRestore());
+
+    async function seedVideo({ name, row = {}, writeFile = true }) {
+      const { eventId } = await seed({ relpath: `${name}.jpg`, exifIso: '2026-06-01T09:45:03Z', writeFile: false });
+      await db('photos').del();
+      if (writeFile) {
+        await fs.promises.mkdir(path.join(mediaRoot, 'trip'), { recursive: true });
+        await fs.promises.writeFile(path.join(mediaRoot, 'trip', `${name}.mov`), 'not really a video');
+      }
+      const [p] = await db('photos').insert({
+        event_id: eventId, filename: `${name}.mov`, path: `capfill/${name}.mov`,
+        type: 'individual', media_type: 'video', mime_type: 'video/quicktime',
+        source_origin: 'external', external_relpath: `trip/${name}.mov`,
+        uploaded_at: new Date().toISOString(), captured_at: '2026-06-14T20:00:00.000Z', captured_at_wall: null,
+        ...row,
+      }).returning('id');
+      return { eventId, photoId: typeof p === 'object' ? p.id : p };
+    }
+
+    it('fills the clock of an iPhone clip, drops its archive, and reads it once', async () => {
+      const { eventId, photoId } = await seedVideo({ name: 'iphone' });
+      probe.mockResolvedValue(ffprobe(iphoneTags));
+      expect((await status()).body.pending).toBe(1);
+
+      expect((await request(app).post('/api/admin/photos/repair-capture-dates')).body.count).toBe(1);
+      const done = await finished();
+
+      const row = await db('photos').where({ id: photoId }).first();
+      expect(row.captured_at_wall).toBe('2026-06-14T14:00:00-06:00');
+      // The instant it had is left alone.
+      expect(new Date(row.captured_at).toISOString()).toBe('2026-06-14T20:00:00.000Z');
+      expect(done.body.lastResult).toMatchObject({ wallClock: 1, failed: 0 });
+      expect(invalidate).toHaveBeenCalledWith(eventId);
+      expect((await status()).body.pending).toBe(0);
+      expect((await request(app).post('/api/admin/photos/repair-capture-dates')).body.count).toBe(0);
+    });
+
+    it('marks a dated UTC-only clip as read and keeps its archive: its entry does not move', async () => {
+      const { photoId } = await seedVideo({ name: 'utc' });
+      probe.mockResolvedValue(ffprobe(utcTags));
+
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      await finished();
+
+      expect((await db('photos').where({ id: photoId }).first()).captured_at_wall).toBe('');
+      expect(invalidate).not.toHaveBeenCalled();
+    });
+
+    it('dates an undated clip with its clock and drops its archive', async () => {
+      const { eventId, photoId } = await seedVideo({ name: 'undated', row: { captured_at: null } });
+      probe.mockResolvedValue(ffprobe(iphoneTags));
+
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      const done = await finished();
+
+      const row = await db('photos').where({ id: photoId }).first();
+      expect(new Date(row.captured_at).toISOString()).toBe('2026-06-14T20:00:00.000Z');
+      expect(row.captured_at_wall).toBe('2026-06-14T14:00:00-06:00');
+      expect(done.body.lastResult).toMatchObject({ success: 1, failed: 0 });
+      expect(invalidate).toHaveBeenCalledWith(eventId);
+    });
+
+    it('leaves a clip whose file is gone for the next run', async () => {
+      const { photoId } = await seedVideo({ name: 'gone', writeFile: false });
+
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      const done = await finished();
+
+      expect(done.body.lastResult).toMatchObject({ failed: 1 });
+      expect((await db('photos').where({ id: photoId }).first()).captured_at_wall).toBeNull();
+      expect(probe).not.toHaveBeenCalled();
+      expect(invalidate).not.toHaveBeenCalled();
+    });
+
+    it('leaves a photo\'s reading as it was', async () => {
+      // A photo beside the video still goes through the EXIF reader only.
+      const { eventId } = await seedVideo({ name: 'mixed' });
+      probe.mockResolvedValue(ffprobe(utcTags));
+      await writeJpegWithExif(path.join(mediaRoot, 'trip', 'beside.jpg'), '2026-06-01T09:45:03Z');
+      const [p] = await db('photos').insert({
+        event_id: eventId, filename: 'beside.jpg', path: 'capfill/beside.jpg', type: 'individual',
+        source_origin: 'external', external_relpath: 'trip/beside.jpg',
+        uploaded_at: new Date().toISOString(), captured_at: null,
+      }).returning('id');
+
+      await request(app).post('/api/admin/photos/repair-capture-dates');
+      await finished();
+
+      const photo = await db('photos').where({ id: typeof p === 'object' ? p.id : p }).first();
+      expect(photo.captured_at_wall).toBe('2026-06-01T09:45:03');
+      expect(probe).toHaveBeenCalledTimes(1);
+    });
   });
 });

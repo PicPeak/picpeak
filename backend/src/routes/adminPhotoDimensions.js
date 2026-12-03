@@ -10,6 +10,7 @@ const applicationWork = require('../services/activeApplicationWork');
 const { resolvePhotoFilePath } = require('../services/photoResolver');
 const maintenanceJobs = require('../services/maintenanceJobState');
 const { photoWallClock } = require('../utils/dateNormalize');
+const { getInstanceTimeZone } = require('../utils/galleryExpiry');
 
 // Run state for every sweep lives in the database, not in this process
 // (#1181): the status poll answers from whichever replica it reaches, so a
@@ -51,6 +52,14 @@ function whereNotVideo(q) {
     .where(function () {
       this.whereNull('photos.mime_type').orWhere('photos.mime_type', 'not like', 'video/%');
     });
+}
+
+// A video, by any of the same three markers.
+function whereVideo(q) {
+  q.where(function () {
+    this.where('photos.media_type', 'video').orWhere('photos.type', 'video')
+      .orWhere('photos.mime_type', 'like', 'video/%');
+  });
 }
 
 // The photo's event is not archived (needs the `events` join). Archiving
@@ -307,17 +316,25 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
         // a photo is read for them once and never again.
         // And every photo whose camera clock was never read (issue 2305):
         // '' marks a file read without one, so it is not read again.
-        .where(function () {
-          this.whereNull('photos.captured_at').orWhereNull('photos.exif_json')
-            .orWhereNull('photos.captured_at_wall');
-        })
         // Three markers, because no single one is reliable. fileWatcher's
         // auto-import sets type='video' and a video/* mime but never
         // media_type (fileWatcher.js:128-130), so those rows keep the 'image'
         // default from migration 048 and a media_type-only filter queues them
         // forever: extractCaptureDate returns null for a video, captured_at
         // stays null, and every run picks it up again.
-        .modify(whereNotVideo)
+        // A video is read for its recording clock instead (issue 2705), and
+        // only while that was never read: '' marks one read without it, and
+        // its date comes with the same read.
+        .where(function () {
+          this.where(function () {
+            this.modify(whereNotVideo).where(function () {
+              this.whereNull('photos.captured_at').orWhereNull('photos.exif_json')
+                .orWhereNull('photos.captured_at_wall');
+            });
+          }).orWhere(function () {
+            this.modify(whereVideo).whereNull('photos.captured_at_wall');
+          });
+        })
         // Archiving deletes the originals from storage but keeps the photos
         // rows (archiveService.js:166,199). Those files are inside the zip and
         // nothing here can read them, so including them would fail every row
@@ -327,6 +344,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
           'photos.id', 'photos.path', 'photos.filename',
           'photos.source_origin', 'photos.external_relpath', 'photos.event_id',
           'photos.captured_at', 'photos.exif_json', 'photos.captured_at_wall',
+          'photos.media_type', 'photos.type', 'photos.mime_type',
           'events.source_mode', 'events.external_path', 'events.slug'
         );
     } catch (err) {
@@ -351,6 +369,8 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
       const { extractCapture, withLocalCopy } = require('../services/imageProcessor');
       const { extractPhotoExif } = require('../services/photoExif');
       const { resolvePhotoStorageKey } = require('../services/photoResolver');
+      const { extractVideoMetadata } = require('../services/videoProcessor');
+      const { zipEntryWallClock } = require('../services/downloadFilenameService');
       let exifCount = 0;
       let wallCount = 0;
       let successCount = 0;
@@ -363,6 +383,9 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
       // Same reasoning as the dimension repair: detached from the request, so
       // an unexpected throw must not leave the claim held.
       try {
+        // The zone a video's entry shows its instant in (issue 2705), for
+        // telling whether a clock read here moves it.
+        const timeZone = await getInstanceTimeZone();
         for (const photo of photos) {
           // The timer renews; this only notices it has already failed.
           if (lease.lost()) { lostClaim = true; break; }
@@ -386,7 +409,15 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // did not reach it (issue 2617) left exactly this pair behind.
             // A file this run finds a date in has its details read again.
             const emptyExif = photo.exif_json === '{}';
+            const isVideo = photo.media_type === 'video' || photo.type === 'video'
+              || String(photo.mime_type || '').startsWith('video/');
             const readFile = async (localPath) => {
+              if (isVideo) {
+                // ffprobe throws on a file it cannot read: a failure, as for
+                // a photo, and the row stays for the next run.
+                const probed = await extractVideoMetadata(localPath);
+                return { capture: { capturedAt: probed.capturedAt ? new Date(probed.capturedAt) : null, wall: probed.capturedWall }, exif: null };
+              }
               const capture = needsDate || needsWall ? await extractCapture(localPath) : null;
               const rereadExif = emptyExif && needsDate && Boolean(capture && capture.capturedAt);
               return { capture, exif: !photo.exif_json || rereadExif ? await extractPhotoExif(localPath) : null };
@@ -431,6 +462,32 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
                 await fs.access(localPath);
                 return readFile(localPath);
               }));
+            }
+
+            // A video's clock, and its date where it had none, in one write,
+            // fenced like the photo's below. Its archive goes when its entry
+            // moves: a date filled, or a clock that reads otherwise than the
+            // instant in the studio's zone it showed.
+            if (isVideo) {
+              const values = { captured_at_wall: capture.wall || '' };
+              const row = db('photos').where({ id: photo.id, path: photo.path, filename: photo.filename })
+                .whereNull('captured_at_wall');
+              if (needsDate && capture.capturedAt) {
+                values.captured_at = capture.capturedAt.toISOString();
+                row.whereNull('captured_at');
+              }
+              if (!await row.update(values)) {
+                skippedCount++;
+                continue;
+              }
+              if (values.captured_at) successCount++;
+              else if (needsDate) missingCount++;
+              else wallCount++;
+              const shown = zipEntryWallClock({ ...photo, captured_at_wall: null }, timeZone);
+              if (values.captured_at || zipEntryWallClock({ ...photo, ...values }, timeZone) !== shown) {
+                datedEvents.add(photo.event_id);
+              }
+              continue;
             }
 
             // Same fence as the date below, and whereNull for the same
@@ -572,6 +629,16 @@ router.get('/repair-capture-dates/status', adminAuth, requirePermission('system.
       .count({ pending: db.raw('CASE WHEN photos.captured_at IS NULL OR photos.exif_json IS NULL OR photos.captured_at_wall IS NULL THEN 1 END') })
       .first();
 
+    // Videos whose recording clock was never read (issue 2705). Not in the
+    // totals above: those count photo capture dates.
+    const videos = await db('photos')
+      .join('events', 'photos.event_id', 'events.id')
+      .modify(whereVideo)
+      .modify(whereEventNotArchived)
+      .whereNull('photos.captured_at_wall')
+      .count('photos.id as pending')
+      .first();
+
     const total = Number(counts.total);
     const withCaptureDate = Number(counts.dated);
     // Read from the shared row, so this answers the same on every replica.
@@ -583,7 +650,7 @@ router.get('/repair-capture-dates/status', adminAuth, requirePermission('system.
       withoutCaptureDate: total - withCaptureDate,
       // What a run would read: no capture date, or camera details never read
       // (issue 1733, D1).
-      pending: Number(counts.pending),
+      pending: Number(counts.pending) + Number(videos.pending),
       isRunning: state.isRunning,
       lastResult: state.lastResult
     });
