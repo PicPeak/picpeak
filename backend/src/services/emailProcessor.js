@@ -976,7 +976,8 @@ function listsToText(html) {
 // pass: each closing tag is looked up once from where the block opened, and
 // an opening tag with no closing one leaves the rest as it is.
 function stripBlocks(html, name) {
-  const lower = html.toLowerCase();
+  // ASCII-only folding keeps offsets equal to `html` ('İ' lower-cases to two units).
+  const lower = html.replace(/[A-Z]/g, (c) => c.toLowerCase());
   const open = `<${name}`;
   const close = `</${name}>`;
   const parts = [];

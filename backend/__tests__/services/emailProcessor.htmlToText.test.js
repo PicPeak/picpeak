@@ -169,5 +169,9 @@ describe('htmlToText', () => {
       expect(performance.now() - started).toBeLessThan(50);
     }
   });
+
+  it('keeps what follows a style block after a character that grows in lower case', () => {
+    expect(htmlToText('<p>\u0130\u0130 \u0130stanbul</p><style>p{}</style><p>after</p>')).toBe('\u0130\u0130 \u0130stanbul\n\nafter');
+  });
 });
 
