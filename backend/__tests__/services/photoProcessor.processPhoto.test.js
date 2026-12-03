@@ -265,6 +265,8 @@ describe('photoProcessor.processPhoto', () => {
     await processPhoto(203);
     let finalUpdate = dbModule.__recorded().updateCalls.pop();
     expect(finalUpdate.data.captured_at).toBe('2025-06-15T12:30:00.000Z');
+    // Read, no clock of its own in this clip (issue 2705).
+    expect(finalUpdate.data.captured_at_wall).toBe('');
     expect(finalUpdate.data).toMatchObject({ width: 1080, height: 1920 });
     // The EXIF reader is for images.
     expect(imageProcessor.extractCapture).not.toHaveBeenCalled();
@@ -274,6 +276,31 @@ describe('photoProcessor.processPhoto', () => {
     await processPhoto(203);
     finalUpdate = dbModule.__recorded().updateCalls.pop();
     expect(finalUpdate.data).not.toHaveProperty('captured_at');
+  });
+
+  it('writes an iPhone clip\'s own clock, and never over one already read (issue 2705)', async () => {
+    const row = {
+      id: 205, event_id: 9, filename: 'iphone.mov', mime_type: 'video/quicktime', media_type: 'video',
+      size_bytes: 1, captured_at: null, captured_at_wall: null,
+    };
+    dbModule.__setEvent({ id: 9, slug: 'wedding', event_name: 'Wedding' });
+    const result = {
+      thumbnailKey: 'thumbnails/thumb_iphone.jpg',
+      metadata: { duration: 3, width: 1080, height: 1920, capturedAt: '2026-06-14T20:00:00.000Z', capturedWall: '2026-06-14T14:00:00-06:00' },
+    };
+    const { processPhoto } = require('../../src/services/photoProcessor');
+
+    dbModule.__setPhoto(row);
+    videoProcessor.processUploadedVideo.mockResolvedValueOnce(result);
+    await processPhoto(205);
+    let finalUpdate = dbModule.__recorded().updateCalls.pop();
+    expect(finalUpdate.data).toMatchObject({ captured_at: '2026-06-14T20:00:00.000Z', captured_at_wall: '2026-06-14T14:00:00-06:00' });
+
+    dbModule.__setPhoto({ ...row, captured_at_wall: '' });
+    videoProcessor.processUploadedVideo.mockResolvedValueOnce(result);
+    await processPhoto(205);
+    finalUpdate = dbModule.__recorded().updateCalls.pop();
+    expect(finalUpdate.data).not.toHaveProperty('captured_at_wall');
   });
 
   it('records why a video completed on the placeholder tile (issue 1430, item 6)', async () => {
