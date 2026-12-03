@@ -58,13 +58,21 @@ function managedKey(key) {
  * The local files that stay in an inventory beside the object store's: what
  * is not under a managed root, and fonts on this disk the store does not
  * have (placed there before uploads went to the store, or by hand; listed
- * and served all the same, fontsService), as the font list merges them.
+ * and served all the same, fontsService), as the font list merges them: a
+ * family's weight the store has in any format is the store's, so the disk's
+ * older file for it stays out (a restore onto one backend would otherwise
+ * bring it back by format).
  */
 function localBesideStore(localFiles, remote, keyOf) {
+  const { fontSlotOf } = require('./fontsService');
   const inStore = new Set(remote.map(file => file.relativePath));
+  const storeSlots = new Set(remote.map(file => fontSlotOf(file.relativePath)).filter(Boolean));
   return localFiles.filter((file) => {
     const key = keyOf(file);
-    return !managedKey(key) || (under(key, 'fonts') && !inStore.has(key));
+    if (!managedKey(key)) return true;
+    if (!under(key, 'fonts') || inStore.has(key)) return false;
+    const slot = fontSlotOf(key);
+    return !slot || !storeSlots.has(slot);
   });
 }
 

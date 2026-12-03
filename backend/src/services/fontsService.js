@@ -114,6 +114,30 @@ async function readFamilyMeta(folderAbs, folderName) {
   return DEFAULT_GENERIC;
 }
 
+/** A weight file's name ('400.woff2') as { weight, format }, or null. */
+function weightFileOf(name) {
+  const match = /^(\d+)\.(woff2|woff|ttf)$/i.exec(name);
+  if (!match) return null;
+  const weight = parseInt(match[1], 10);
+  if (weight < 1 || weight > 1000) return null;
+  return { weight, format: match[2].toLowerCase() };
+}
+
+/**
+ * The family and weight a stored font file serves, as one string
+ * ('studio serif/400'), for `fonts/<Folder>/<weight>.<ext>`; null for any
+ * other file. Families match by name as listFonts merges them (case and
+ * hyphens aside). Where the object store and this disk both hold a slot,
+ * the store's file is the one listed and served (listFonts), so backups and
+ * exports leave the disk's out (recoveryFiles.localBesideStore).
+ */
+function fontSlotOf(key) {
+  const parts = String(key).split('/');
+  if (parts.length !== 3 || parts[0] !== FONTS_PREFIX || !parts[1] || parts[1].startsWith('.')) return null;
+  const file = weightFileOf(parts[2]);
+  return file ? `${familyDisplayName(parts[1]).toLowerCase()}/${file.weight}` : null;
+}
+
 /**
  * A family from its folder's files ({ name, version }): { family, weights,
  * generic, formats, versions, source }, or null without a usable weight file.
@@ -122,11 +146,9 @@ function familyFromFiles(folderName, files, generic, source, where) {
   const formats = {};
   const versions = {};
   for (const { name, version } of files) {
-    const match = /^(\d+)\.(woff2|woff|ttf)$/i.exec(name);
-    if (!match) continue; // ignore non-numeric weight names and other files
-    const weight = parseInt(match[1], 10);
-    if (weight < 1 || weight > 1000) continue;
-    const format = match[2].toLowerCase();
+    const file = weightFileOf(name);
+    if (!file) continue; // ignore non-numeric weight names and other files
+    const { weight, format } = file;
     if (!formats[weight] || FONT_FORMATS.indexOf(format) < FONT_FORMATS.indexOf(formats[weight])) {
       formats[weight] = format;
       versions[weight] = version;
@@ -388,6 +410,7 @@ async function deleteUploadedFamily(family) {
 
 module.exports = {
   listFonts,
+  fontSlotOf,
   clearFontsCache,
   fontFormatOf,
   saveUploadedFont,

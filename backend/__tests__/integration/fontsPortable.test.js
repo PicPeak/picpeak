@@ -100,4 +100,32 @@ describe('with an object store, fonts only on this disk still travel', () => {
     const keys = keysOf(await collectFiles(false, []));
     expect(keys).toEqual(expect.arrayContaining(['fonts/Disk-Only/700.woff2', 'fonts/Bucket-Serif/400.woff2']));
   });
+
+  describe('a weight replaced in the store, its old file still on this disk', () => {
+    // The disk's 400.woff2 from before uploads went to the store; the
+    // upload that replaced it went to the store as 400.ttf.
+    beforeAll(() => {
+      const legacy = path.join(process.env.STORAGE_PATH, 'fonts', 'Replaced-Sans', '400.woff2');
+      fs.mkdirSync(path.dirname(legacy), { recursive: true });
+      fs.writeFileSync(legacy, Buffer.concat([Buffer.from('wOF2'), Buffer.alloc(60, 3)]));
+      objects.set('fonts/Replaced-Sans/400.ttf', Buffer.concat([Buffer.from([0, 1, 0, 0]), Buffer.alloc(60, 4)]));
+      require('../../src/services/fontsService').clearFontsCache();
+    });
+
+    test('the live list serves the store\'s file', async () => {
+      const family = (await require('../../src/services/fontsService').listFonts()).find((f) => f.family === 'Replaced Sans');
+      expect(family.formats[400]).toBe('ttf');
+    });
+
+    test('backups and exports carry only that file, so a restore brings back the font that was live', async () => {
+      const { collectFiles } = require('../../src/services/picpeakExportService');
+      const backupService = require('../../src/services/backupService');
+      for (const keys of [keysOf(await backupService.getFilesToBackup({})), keysOf(await collectFiles(false, []))]) {
+        expect(keys).toContain('fonts/Replaced-Sans/400.ttf');
+        expect(keys).not.toContain('fonts/Replaced-Sans/400.woff2');
+        // A weight the store does not have stays, as before.
+        expect(keys).toContain('fonts/Disk-Only/700.woff2');
+      }
+    });
+  });
 });
