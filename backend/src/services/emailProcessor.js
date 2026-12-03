@@ -1209,13 +1209,20 @@ async function processTemplate(template, variables, language = 'en') {
   }
 
   // Format welcome message for HTML display (preserve line breaks)
+  // The welcome message's Markdown (issue 2701): HTML for the HTML body, the
+  // same text as plain text (list lines, links as 'label (url)', no
+  // markers) for the subject and the text body, which are not HTML.
+  let textVariables = processedVariables;
   if (processedVariables.welcome_message) {
-    processedVariables.welcome_message = formatWelcomeMessage(processedVariables.welcome_message);
+    const welcomeSource = processedVariables.welcome_message;
+    processedVariables.welcome_message = formatWelcomeMessage(welcomeSource);
+    const { renderWelcomeMarkdown } = require('../utils/welcomeMarkdown');
+    textVariables = { ...processedVariables, welcome_message: htmlToText(renderWelcomeMarkdown(welcomeSource)) };
   }
 
-  subject = safeTemplateReplace(subject, processedVariables);
+  subject = safeTemplateReplace(subject, textVariables);
   htmlBody = safeTemplateReplace(htmlBody, processedVariables, { escapeHtml: true });
-  textBody = safeTemplateReplace(textBody, processedVariables);
+  textBody = safeTemplateReplace(textBody, textVariables);
 
   // Inject client access section if client_link is provided (#172)
   if (processedVariables.client_link) {
@@ -2199,5 +2206,7 @@ module.exports = {
   safeTemplateReplace,
   getSupportEmail,
   getRecipientLanguage,
-  htmlToText
+  htmlToText,
+  // Internal, for tests only.
+  __test: { processTemplate },
 };
