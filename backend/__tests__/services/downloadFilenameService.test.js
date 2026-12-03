@@ -124,3 +124,53 @@ describe('zipEntryDate (issue 2617)', () => {
     expect(zipEntryDate({ captured_at_wall: null, captured_at: null, uploaded_at: null })).toBeUndefined();
   });
 });
+
+// A video's instant has no camera clock behind it (issue 2705): its entry
+// shows the recording's own wall clock where the file carried one, else the
+// instant in the studio's time zone, else in the server's.
+describe('zipEntryDate for a video (issue 2705)', () => {
+  const shown = (date) => date.toISOString().slice(0, 19);
+  const serverWall = (iso) => {
+    const d = new Date(iso);
+    return shown(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds())));
+  };
+  const instant = '2026-06-14T20:00:00.000Z';
+  const upload = '2026-07-01T10:00:00.000Z';
+
+  it('shows an iPhone clip\'s own clock, whatever the studio zone', () => {
+    const clip = { media_type: 'video', mime_type: 'video/quicktime', captured_at_wall: '2026-06-14T14:00:00-06:00', captured_at: instant, uploaded_at: upload };
+    expect(shown(zipEntryDate(clip))).toBe('2026-06-14T14:00:00');
+    expect(shown(zipEntryDate(clip, 'Asia/Tokyo'))).toBe('2026-06-14T14:00:00');
+  });
+
+  it('shows a UTC-only clip in the studio zone when one is given', () => {
+    for (const marker of [{ media_type: 'video' }, { type: 'video', media_type: 'image' }, { media_type: 'image', mime_type: 'video/mp4' }]) {
+      for (const captured_at_wall of [null, '']) {
+        expect(shown(zipEntryDate({ ...marker, captured_at_wall, captured_at: instant, uploaded_at: upload }, 'America/Denver')))
+          .toBe('2026-06-14T14:00:00');
+      }
+    }
+    // Winter: the zone's own offset on that day, not today's.
+    expect(shown(zipEntryDate({ media_type: 'video', captured_at_wall: '', captured_at: '2026-01-14T20:00:00.000Z' }, 'America/Denver')))
+      .toBe('2026-01-14T13:00:00');
+  });
+
+  it('shows a UTC-only clip in the server zone without a studio zone', () => {
+    expect(shown(zipEntryDate({ media_type: 'video', captured_at_wall: '', captured_at: instant, uploaded_at: upload })))
+      .toBe(serverWall(instant));
+    expect(shown(zipEntryDate({ media_type: 'video', captured_at_wall: '', captured_at: instant, uploaded_at: upload }, null)))
+      .toBe(serverWall(instant));
+  });
+
+  it('leaves photos as they were: their instant is the camera clock read in the server zone', () => {
+    expect(shown(zipEntryDate({ media_type: 'image', mime_type: 'image/jpeg', captured_at_wall: '', captured_at: instant, uploaded_at: upload }, 'America/Denver')))
+      .toBe(serverWall(instant));
+    expect(shown(zipEntryDate({ media_type: 'image', captured_at_wall: null, captured_at: null, uploaded_at: upload }, 'America/Denver')))
+      .toBe(serverWall(upload));
+  });
+
+  it('keeps the upload-time fallback of an undated clip in the server zone', () => {
+    expect(shown(zipEntryDate({ media_type: 'video', captured_at_wall: '', captured_at: null, uploaded_at: upload }, 'America/Denver')))
+      .toBe(serverWall(upload));
+  });
+});
