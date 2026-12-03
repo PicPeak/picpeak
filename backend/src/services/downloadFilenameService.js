@@ -12,6 +12,7 @@
  */
 
 const path = require('path');
+const fsp = require('fs').promises;
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 const { photoWallClock, toServerWallClock } = require('../utils/dateNormalize');
@@ -117,14 +118,41 @@ function zipEntryPath(photo, entryName, hasMultipleTypes) {
  * archiver writes a Date's UTC fields, so that wall clock goes in as UTC.
  * undefined when the row has neither, which leaves the date to archiver: the
  * moment an appended stream or buffer is added, the mtime of a file it reads
- * from disk itself. An undated external or reference file gets undefined too:
- * its uploaded_at is the import time, and the file's own mtime, which
- * archive.file keeps, says more.
+ * from disk itself.
+ *
+ * An imported (external or reference) file without a capture time is dated by
+ * zipEntryDateFor instead, which reads its mtime.
  */
 function zipEntryDate(photo) {
-  const imported = photo.source_origin === 'external' || photo.source_origin === 'reference';
-  const wall = photoWallClock(photo) || (imported ? null : toServerWallClock(photo.uploaded_at));
+  const wall = photoWallClock(photo) || toServerWallClock(photo.uploaded_at);
   return wall ? new Date(`${wall}Z`) : undefined;
+}
+
+const isImported = (photo) => photo.source_origin === 'external' || photo.source_origin === 'reference';
+
+/**
+ * zipEntryDate, except for an imported file without a capture time: its
+ * uploaded_at is the import time, so it carries the file's own mtime, as
+ * archiver writes it for a file it reads itself (archive.file). Passed
+ * explicitly on every path, because a streamed original or a rendered copy is
+ * appended as a stream or buffer, which archiver dates with the moment it is
+ * added. The stored source_mtime_ms when the file cannot be read, then the
+ * upload time.
+ */
+async function zipEntryDateFor(photo) {
+  if (!isImported(photo) || photoWallClock(photo)) return zipEntryDate(photo);
+  try {
+    const { resolveExternalPhotoPath } = require('./externalMediaService');
+    // A Date of this realm: archiver takes anything that is not instanceof
+    // Date for no date at all (the build time), and fs.stat's Date is not one
+    // under jest.
+    return new Date((await fsp.stat(resolveExternalPhotoPath(photo))).mtimeMs);
+  } catch (_) {
+    if (photo.source_mtime_ms != null && Number.isFinite(Number(photo.source_mtime_ms))) {
+      return new Date(Number(photo.source_mtime_ms));
+    }
+    return zipEntryDate(photo);
+  }
 }
 
 module.exports = {
@@ -135,4 +163,5 @@ module.exports = {
   getZipEntryNames,
   zipEntryPath,
   zipEntryDate,
+  zipEntryDateFor,
 };

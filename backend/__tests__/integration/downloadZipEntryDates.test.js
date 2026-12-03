@@ -61,10 +61,16 @@ const PHOTOS = [
   { filename: 'instant.jpg', captured_at: '2024-12-24T17:00:10.000Z', captured_at_wall: '', uploaded_at: '2026-01-01T10:00:00.000Z' },
   { filename: 'upload.jpg', captured_at: null, captured_at_wall: null, uploaded_at: '2023-03-04T05:06:08.000Z' },
 ];
+// An imported file without any capture time keeps the file's own mtime, as
+// archiver wrote it for a file it read itself (its UTC fields), on every path:
+// a streamed original, a rendered copy, the prebuilt archive. Its uploaded_at
+// is only the import time.
+const EXTERNAL_MTIME = '2020-02-03T04:05:06.000Z';
 const EXPECTED = {
   'camera.jpg': '2025-06-01T09:45:04',
   'instant.jpg': serverWall('2024-12-24T17:00:10.000Z'),
   'upload.jpg': serverWall('2023-03-04T05:06:08.000Z'),
+  'external.jpg': '2020-02-03T04:05:06',
 };
 
 describe('ZIP entry dates (issue 2617)', () => {
@@ -72,7 +78,11 @@ describe('ZIP entry dates (issue 2617)', () => {
   let sequence = 0;
   const idOf = (rows) => rows[0]?.id ?? rows[0];
 
+  let mediaRoot;
+
   beforeAll(async () => {
+    mediaRoot = await require('fs').promises.mkdtemp(path.join(require('os').tmpdir(), 'picpeak-zip-dates-media-'));
+    process.env.EXTERNAL_MEDIA_ROOT = mediaRoot;
     ({ db, cleanup } = await bootCrmDb());
     await seedMinimal(db);
     storage = require('../../src/services/storage').getStorage();
@@ -85,6 +95,7 @@ describe('ZIP entry dates (issue 2617)', () => {
     await Promise.all(require('../../src/services/downloadJobService').liveBuilds.values());
     await require('../../src/services/downloadZipService').stop();
     if (cleanup) await cleanup();
+    await require('fs').promises.rm(mediaRoot, { recursive: true, force: true });
   });
 
   // resolution: 'original' streams the stored bytes, a box renders a copy.
@@ -109,6 +120,16 @@ describe('ZIP entry dates (issue 2617)', () => {
         size_bytes: image.length, source_origin: 'managed', ...photo,
       }).returning('id')));
     }
+    // The imported file: on the mount, mtime set, no capture time, imported today.
+    const externalFile = path.join(mediaRoot, slug, 'external.jpg');
+    await require('fs').promises.mkdir(path.dirname(externalFile), { recursive: true });
+    await require('fs').promises.writeFile(externalFile, image);
+    await require('fs').promises.utimes(externalFile, new Date(EXTERNAL_MTIME), new Date(EXTERNAL_MTIME));
+    ids.push(idOf(await db('photos').insert({
+      event_id: id, path: `${slug}/external.jpg`, filename: 'external.jpg', type: 'individual', media_type: 'image',
+      mime_type: 'image/jpeg', size_bytes: image.length, source_origin: 'external', external_relpath: `${slug}/external.jpg`,
+      captured_at: null, captured_at_wall: null, uploaded_at: new Date().toISOString(),
+    }).returning('id')));
     const event = await db('events').where({ id }).first();
     const token = jwt.sign(
       { eventId: event.id, eventSlug: event.slug, type: 'gallery', accessLevel: 'client' },
@@ -183,7 +204,7 @@ describe('ZIP entry dates (issue 2617)', () => {
     res.on('data', (c) => chunks.push(c));
     const ended = new Promise((resolve) => res.on('end', resolve));
     const { streamTransferArchive } = require('../../src/services/transferService');
-    expect(await streamTransferArchive({ id: transferId, title: 'dates' }, res)).toBe(3);
+    expect(await streamTransferArchive({ id: transferId, title: 'dates' }, res)).toBe(4);
     await ended;
     expect(zipEntryTimes(Buffer.concat(chunks))).toEqual(EXPECTED);
   });

@@ -7,6 +7,7 @@ const {
   pickRawDownloadName,
   getZipEntryNames,
   zipEntryDate,
+  zipEntryDateFor,
 } = require('../../src/services/downloadFilenameService');
 
 describe('pickRawDownloadName', () => {
@@ -107,16 +108,20 @@ describe('zipEntryDate (issue 2617)', () => {
     expect(zipEntryDate({ captured_at_wall: '2025-00-01T09:45:03', captured_at: null, uploaded_at: null })).toBeUndefined();
   });
 
-  it('leaves an undated imported file to archiver, which keeps its mtime', () => {
+  it('dates an undated imported file by its mtime, kept in the row when the file is unreadable', async () => {
     // An external or reference row's uploaded_at is the import time; the file
-    // on disk carries a better date, which archive.file reads itself.
+    // itself says more (the ZIP paths are covered in downloadZipEntryDates).
+    // The file cannot be reached here, so the stored mtime stands in, then
+    // the upload time.
     for (const source_origin of ['external', 'reference']) {
-      expect(zipEntryDate({ source_origin, captured_at_wall: null, captured_at: null, uploaded_at: '2026-01-01T10:00:00.000Z' }))
-        .toBeUndefined();
-      expect(shown(zipEntryDate({ source_origin, captured_at_wall: '2025-06-01T09:45:04', captured_at: null, uploaded_at: '2026-01-01T10:00:00.000Z' })))
+      const row = { source_origin, external_relpath: '../outside/x.jpg', captured_at_wall: null, captured_at: null, uploaded_at: '2023-03-04 05:06:08' };
+      expect((await zipEntryDateFor({ ...row, source_mtime_ms: Date.parse('2020-02-03T04:05:06.000Z') })).toISOString())
+        .toBe('2020-02-03T04:05:06.000Z');
+      expect(shown(await zipEntryDateFor({ ...row, source_mtime_ms: null }))).toBe(serverWall('2023-03-04T05:06:08.000Z'));
+      expect(shown(await zipEntryDateFor({ ...row, captured_at_wall: '2025-06-01T09:45:04', source_mtime_ms: 1 })))
         .toBe('2025-06-01T09:45:04');
     }
-    expect(shown(zipEntryDate({ source_origin: 'managed', captured_at_wall: null, captured_at: null, uploaded_at: '2023-03-04 05:06:08' })))
+    expect(shown(await zipEntryDateFor({ source_origin: 'managed', captured_at_wall: null, captured_at: null, uploaded_at: '2023-03-04 05:06:08', source_mtime_ms: 1 })))
       .toBe(serverWall('2023-03-04T05:06:08.000Z'));
   });
 
