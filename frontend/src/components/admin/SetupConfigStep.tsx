@@ -188,7 +188,7 @@ export const SetupConfigStep: React.FC<Props> = ({ selectedFeatures, onDone }) =
           {t('setup.config.siteUrl', 'Public address')}
         </h3>
         <p className="text-xs text-neutral-500">
-          {t('setup.config.siteUrlHint', 'Where your clients will reach this gallery. Prefilled with the address you opened right now — change it if you will put PicPeak behind a domain or reverse proxy. You can update this any time in Settings → General.')}
+          {t('setup.config.siteUrlHint', 'Where your clients will reach this gallery. Prefilled with the address you opened right now — change it if you will put Epix behind a domain or reverse proxy. You can update this any time in Settings → General.')}
         </p>
         <Input
           type="url"

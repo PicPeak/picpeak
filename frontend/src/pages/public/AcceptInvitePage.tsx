@@ -343,7 +343,7 @@ export const AcceptInvitePage: React.FC = () => {
           >
             <img
               src="/picpeak-logo-transparent.png"
-              alt="PicPeak"
+              alt="Epix"
               className="w-[180px] h-[130px] object-contain"
             />
           </div>

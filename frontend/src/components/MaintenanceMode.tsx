@@ -29,10 +29,10 @@ export const MaintenanceMode: React.FC = () => {
                   : buildResourceUrl(settings.branding_logo_url))
                 : '/picpeak-logo-transparent.png'
               } 
-              alt={settings?.branding_company_name || 'PicPeak'}
+              alt={settings?.branding_company_name || 'Epix'}
               className="h-12 w-auto object-contain"
             />
-            {settings?.branding_company_name && settings.branding_company_name !== 'PicPeak' && (
+            {settings?.branding_company_name && settings.branding_company_name !== 'Epix' && (
               <div className="ml-4 text-center">
                 <h2 className="text-xl font-semibold text-neutral-800">{settings.branding_company_name}</h2>
                 {settings.branding_company_tagline && (

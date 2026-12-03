@@ -318,7 +318,7 @@ const ImportHistoricalInvoiceModal: React.FC<ImportModalProps> = ({ onClose }) =
         <div className="p-5 space-y-4">
           <p className="text-xs text-neutral-500">
             {t('bills.importHelp',
-              'Attach a PDF from a previous billing system. The customer sees this original document in their portal — picpeak does not regenerate it.')}
+              'Attach a PDF from a previous billing system. The customer sees this original document in their portal — Epix does not regenerate it.')}
           </p>
 
           {/* Customer picker */}

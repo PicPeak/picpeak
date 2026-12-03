@@ -138,7 +138,7 @@
     "uploading": "Nalaganje...",
     "transferring": "Prenašanje",
     "processing": "Obdelava fotografij...",
-    "processingHint": "Datoteke so naložene. PicPeak zdaj ustvarja sličice in bere metapodatke. To stran lahko zapustite — obdelava se nadaljuje v ozadju.",
+    "processingHint": "Datoteke so naložene. Epix zdaj ustvarja sličice in bere metapodatke. To stran lahko zapustite — obdelava se nadaljuje v ozadju.",
     "processingProgress": "Končano {{complete}} od {{total}}",
     "retryFailed": "Ponovni poskus ni uspel",
     "uploadComplete": "Nalaganje končano!",
@@ -425,7 +425,7 @@
     "categories": "Kategorije",
     "eventInformation": "Informacije o dogodku",
     "sourceMode": "Način vira",
-    "sourceModeManaged": "Upravljano (nalaganje v PicPeak)",
+    "sourceModeManaged": "Upravljano (nalaganje v Epix)",
     "sourceModeReference": "Sklic na zunanjo mapo",
     "sourceModeHelp": "Uporabite upravljani način za neposredna nalaganja ali določite priklopljeno mapo /external-media pri uporabi lokalne shrambe.",
     "externalFolder": "Zunanja mapa",
@@ -852,7 +852,7 @@
     },
     "updateNotifications": {
       "title": "Obvestila o posodobitvah",
-      "description": "Prejmite e-poštna obvestila, ko so na voljo nove različice PicPeak.",
+      "description": "Prejmite e-poštna obvestila, ko so na voljo nove različice Epix.",
       "enableEmails": "Omogoči e-poštna obvestila",
       "enableEmailsDesc": "Pošlji e-pošto administratorjem, ko je na voljo nova različica",
       "recipients": "Prejemniki e-pošte",
@@ -1145,8 +1145,8 @@
       },
       "galleries": {
         "title": "Galerije",
-        "description": "Osnovna površina PicPeak. Vedno na voljo.",
-        "locked": "Galerije so temelj PicPeak in jih ni mogoče izklopiti."
+        "description": "Osnovna površina Epix. Vedno na voljo.",
+        "locked": "Galerije so temelj Epix in jih ni mogoče izklopiti."
       },
       "reminderEmails": {
         "title": "Opomniki po e-pošti",
@@ -1415,8 +1415,8 @@
     "livePreview": "Živi predogled",
     "heroPlaceholderText": "Hero fotografija vašega dogodka bo prikazana tukaj",
     "whiteLabel": "White label",
-    "hidePoweredBy": "Skrij oznako »Powered by PicPeak«",
-    "hidePoweredByHelp": "Odstranite navedbo PicPeak iz nog galerij za popolnoma white-label izkušnjo",
+    "hidePoweredBy": "Skrij oznako »Powered by Epix«",
+    "hidePoweredByHelp": "Odstranite navedbo Epix iz nog galerij za popolnoma white-label izkušnjo",
     "logoCustomization": "Prilagoditev logotipa",
     "changeLogo": "Spremeni logotip",
     "logoSizeSmall": "Majhen (32 px)",
@@ -1563,7 +1563,7 @@
       "upToDate": "Uporabljate najnovejšo različico",
       "updateNow": "Posodobi zdaj",
       "updateDialog": {
-        "title": "Posodobi PicPeak",
+        "title": "Posodobi Epix",
         "detectedEnv": "Zaznano okolje",
         "beforeUpdating": "Pred posodobitvijo:",
         "updateCommands": "Ukazi za posodobitev:",

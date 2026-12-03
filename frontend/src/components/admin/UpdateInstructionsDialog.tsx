@@ -138,7 +138,7 @@ export const UpdateInstructionsDialog: React.FC<UpdateInstructionsDialogProps> =
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700">
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-              {t('admin.updates.updateDialog.title', 'Update PicPeak')}
+              {t('admin.updates.updateDialog.title', 'Update Epix')}
               {/* The server response is authoritative; the prop covers the
                   window before the query resolves. */}
               {(data?.targetVersion || targetVersion) && (

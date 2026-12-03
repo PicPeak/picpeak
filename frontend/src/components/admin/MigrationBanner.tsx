@@ -38,7 +38,7 @@ export const MigrationBanner: React.FC = () => {
           <div className="flex items-start gap-3 min-w-0">
             <Info className="w-5 h-5 text-blue-600 dark:text-blue-300 flex-shrink-0 mt-0.5" />
             <div className="text-sm text-blue-900 dark:text-blue-100 min-w-0">
-              <p className="font-medium">{t('migrationBanner.title', "PicPeak's image registry has moved")}</p>
+              <p className="font-medium">{t('migrationBanner.title', "Epix's image registry has moved")}</p>
               <p className="text-blue-800 dark:text-blue-200 mt-0.5">
                 {t('migrationBanner.body', {
                   defaultValue: 'Update your docker-compose.yml to pull from {{newPath}} — the old path is no longer being updated.',

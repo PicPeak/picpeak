@@ -38,6 +38,9 @@ const config: VitestUserConfig = {
   server: {
     port: 5173,
     host: true,
+    // Allow tunnel/share hosts (quick tunnels get a new random
+    // trycloudflare.com subdomain on every restart).
+    allowedHosts: true,
     proxy: {
       '/api': {
         target: 'http://localhost:3001',

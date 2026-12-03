@@ -30,7 +30,7 @@ const ProxiedNotice: React.FC = () => {
           <p>
             {t(
               'settings.analytics.proxiedNoticeText',
-              'PicPeak forwards sanitized page views and gallery events without loading third-party code. The collector receives visitor IP and user agent, but no query strings, page titles, referrers, tokens or account identifiers. Production collectors must use HTTPS.',
+              'Epix forwards sanitized page views and gallery events without loading third-party code. The collector receives visitor IP and user agent, but no query strings, page titles, referrers, tokens or account identifiers. Production collectors must use HTTPS.',
             )}
           </p>
           {/* Easy to mistake for broken analytics after an upgrade (issue 1910). */}
@@ -64,7 +64,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
         <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-4">
           {t(
             'settings.analytics.providerDescription',
-            'Choose Umami or Rybbit for public gallery analytics. PicPeak forwards data only; arbitrary custom scripts are no longer supported.',
+            'Choose Umami or Rybbit for public gallery analytics. Epix forwards data only; arbitrary custom scripts are no longer supported.',
           )}
         </p>
 
@@ -244,7 +244,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               <div className="text-sm text-blue-800 dark:text-blue-200">
                 {t(
                   'settings.analytics.providerNoneInfo',
-                  'No external events forwarded. The admin dashboard still shows summary cards + the daily chart from PicPeak\'s own access_logs; the device-breakdown chart uses a coarse user-agent heuristic.',
+                  'No external events forwarded. The admin dashboard still shows summary cards + the daily chart from Epix\'s own access_logs; the device-breakdown chart uses a coarse user-agent heuristic.',
                 )}
               </div>
             </div>

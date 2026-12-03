@@ -947,10 +947,10 @@ export const BrandingPage: React.FC = () => {
               />
               <div>
                 <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
-                  {t('branding.hidePoweredBy', 'Hide "Powered by PicPeak" branding')}
+                  {t('branding.hidePoweredBy', 'Hide "Powered by Epix" branding')}
                 </span>
                 <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                  {t('branding.hidePoweredByHelp', 'Remove the PicPeak attribution from gallery footers for a fully white-labeled experience')}
+                  {t('branding.hidePoweredByHelp', 'Remove the Epix attribution from gallery footers for a fully white-labeled experience')}
                 </p>
               </div>
             </label>

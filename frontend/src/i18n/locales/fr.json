@@ -138,7 +138,7 @@
     "uploading": "Téléversement en cours...",
     "transferring": "Transfert en cours",
     "processing": "Traitement des photos...",
-    "processingHint": "Les fichiers sont téléversés. PicPeak génère maintenant les miniatures et lit les métadonnées. Vous pouvez quitter cette page — le travail continue en arrière-plan.",
+    "processingHint": "Les fichiers sont téléversés. Epix génère maintenant les miniatures et lit les métadonnées. Vous pouvez quitter cette page — le travail continue en arrière-plan.",
     "processingProgress": "{{complete}} sur {{total}} terminé",
     "retryFailed": "Réessayer les fichiers échoués",
     "uploadComplete": "Téléversement terminé !",
@@ -425,7 +425,7 @@
     "categories": "Catégories",
     "eventInformation": "Informations sur l'événement",
     "sourceMode": "Mode source",
-    "sourceModeManaged": "Géré (téléversement vers PicPeak)",
+    "sourceModeManaged": "Géré (téléversement vers Epix)",
     "sourceModeReference": "Référencer un dossier externe",
     "sourceModeHelp": "Utilisez le mode géré pour les téléversements directs ou pointez vers un dossier /external-media monté lorsque vous utilisez un stockage local.",
     "externalFolder": "Dossier externe",
@@ -852,7 +852,7 @@
     },
     "updateNotifications": {
       "title": "Notifications de mise à jour",
-      "description": "Recevez des notifications par e-mail lorsqu'une nouvelle version de PicPeak est disponible.",
+      "description": "Recevez des notifications par e-mail lorsqu'une nouvelle version de Epix est disponible.",
       "enableEmails": "Activer les notifications par e-mail",
       "enableEmailsDesc": "Envoyer un e-mail aux administrateurs lorsqu'une nouvelle version est disponible",
       "recipients": "Destinataires des e-mails",
@@ -1145,8 +1145,8 @@
       },
       "galleries": {
         "title": "Galeries",
-        "description": "La surface principale de PicPeak. Toujours disponible.",
-        "locked": "Les galeries sont la base de PicPeak et ne peuvent pas être désactivées."
+        "description": "La surface principale de Epix. Toujours disponible.",
+        "locked": "Les galeries sont la base de Epix et ne peuvent pas être désactivées."
       },
       "reminderEmails": {
         "title": "E-mails de rappel",
@@ -1421,8 +1421,8 @@
     "pdfFontSavedToast": "Police PDF enregistrée.",
     "heroPlaceholderText": "La photo d'en-tête de votre événement apparaîtra ici",
     "whiteLabel": "Marque blanche",
-    "hidePoweredBy": "Masquer la mention \"Propulsé par PicPeak\"",
-    "hidePoweredByHelp": "Supprimez la mention PicPeak des pieds de page des galeries pour une expérience entièrement en marque blanche",
+    "hidePoweredBy": "Masquer la mention \"Propulsé par Epix\"",
+    "hidePoweredByHelp": "Supprimez la mention Epix des pieds de page des galeries pour une expérience entièrement en marque blanche",
     "logoCustomization": "Personnalisation du logo",
     "changeLogo": "Modifier le logo",
     "logoSizeSmall": "Petit (32px)",
@@ -1574,7 +1574,7 @@
       "upToDate": "Vous êtes à jour",
       "updateNow": "Mettre à jour maintenant",
       "updateDialog": {
-        "title": "Mettre à jour PicPeak",
+        "title": "Mettre à jour Epix",
         "detectedEnv": "Environnement détecté",
         "beforeUpdating": "Avant de mettre à jour :",
         "updateCommands": "Commandes de mise à jour :",

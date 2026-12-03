@@ -327,7 +327,7 @@ export const SetupPage: React.FC = () => {
             const cls = resolveLoginLogoClasses(undefined);
             return (
               <div className={`${cls.frameOuter} mx-auto mb-6 rounded-2xl flex items-center justify-center`} style={{ backgroundColor: '#eee6d2' }}>
-                <img src="/picpeak-logo-transparent.png" alt="PicPeak" className={`${cls.frameInner} object-contain`} />
+                <img src="/picpeak-logo-transparent.png" alt="Epix" className={`${cls.frameInner} object-contain`} />
               </div>
             );
           })()}

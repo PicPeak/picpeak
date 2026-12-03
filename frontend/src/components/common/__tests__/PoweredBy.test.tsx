@@ -26,37 +26,37 @@ describe('PoweredBy', () => {
     mockUsePublicSettings.mockReset();
   });
 
-  it('renders the "Powered by PicPeak" attribution by default', () => {
+  it('renders the "Powered by Epix" attribution by default', () => {
     setSettings({});
     render(<PoweredBy />);
     expect(screen.getByText(/Powered by/)).toBeInTheDocument();
-    expect(screen.getByText('PicPeak')).toBeInTheDocument();
+    expect(screen.getByText('Epix')).toBeInTheDocument();
   });
 
   it('renders nothing while settings are still loading (no attribution flash)', () => {
     setSettings(undefined);
     const { container } = render(<PoweredBy />);
     expect(container).toBeEmptyDOMElement();
-    expect(screen.queryByText('PicPeak')).not.toBeInTheDocument();
+    expect(screen.queryByText('Epix')).not.toBeInTheDocument();
   });
 
   it('renders nothing when branding_hide_powered_by is enabled (white-label)', () => {
     setSettings({ branding_hide_powered_by: true });
     const { container } = render(<PoweredBy />);
     expect(container).toBeEmptyDOMElement();
-    expect(screen.queryByText('PicPeak')).not.toBeInTheDocument();
+    expect(screen.queryByText('Epix')).not.toBeInTheDocument();
   });
 
   it('renders when branding_hide_powered_by is explicitly false', () => {
     setSettings({ branding_hide_powered_by: false });
     render(<PoweredBy />);
-    expect(screen.getByText('PicPeak')).toBeInTheDocument();
+    expect(screen.getByText('Epix')).toBeInTheDocument();
   });
 
   it('forwards className and style to the wrapping paragraph', () => {
     setSettings({});
     render(<PoweredBy className="text-xs mt-2" style={{ opacity: 0.5 }} />);
-    const paragraph = screen.getByText('PicPeak').closest('p');
+    const paragraph = screen.getByText('Epix').closest('p');
     expect(paragraph).toHaveClass('text-xs', 'mt-2');
     expect(paragraph).toHaveStyle({ opacity: '0.5' });
   });
@@ -68,7 +68,7 @@ describe('PoweredBy', () => {
     it('renders a span, not a paragraph, so it can live inside one', () => {
       setSettings({});
       const { container } = render(<PoweredBy inline />);
-      expect(screen.getByText('PicPeak').closest('p')).toBeNull();
+      expect(screen.getByText('Epix').closest('p')).toBeNull();
       expect(container.querySelector('span')).not.toBeNull();
     });
 

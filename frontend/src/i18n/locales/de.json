@@ -12,11 +12,11 @@
     "error": "Die Quellenzuweisung konnte nicht geändert werden. Prüfe, ob der Ordner existiert und keine andere Quelle überschneidet."
   },
   "productUsagePrompt": {
-    "title": "PicPeak mitgestalten?",
-    "intro": "Helfen Sie, PicPeak mit freiwilligen Produktnutzungsberichten weiterzuentwickeln. Prüfen Sie vor Ihrer Entscheidung, welche pseudonymen Daten geteilt werden, wer sie sehen kann und wohin sie gesendet werden."
+    "title": "Epix mitgestalten?",
+    "intro": "Helfen Sie, Epix mit freiwilligen Produktnutzungsberichten weiterzuentwickeln. Prüfen Sie vor Ihrer Entscheidung, welche pseudonymen Daten geteilt werden, wer sie sehen kann und wohin sie gesendet werden."
   },
   "productUsage": {
-    "fields": "usage.v5-Berichte enthalten einen Installationsfingerabdruck, die PicPeak-Version, UTC-Berichtsdatum und Erstellungszeit, Schema- und Signaturmetadaten, die Galerie-Layouts aus einer festen Liste, 87 Funktionssignale (64 Paare aus Konfiguriert und Genutzt, 23 reine Konfigurationswerte) sowie zwei Gesamtzahlen der Installation: gespeicherte Galerien und Fotoeinträge ohne Videos. Entwürfe, archivierte Galerien und deren erhaltene Fotoeinträge zählen mit. Der Katalog unten erklärt jedes Feld. Keine Aktionszähler, keine Beobachtung von Besuchern.",
+    "fields": "usage.v5-Berichte enthalten einen Installationsfingerabdruck, die Epix-Version, UTC-Berichtsdatum und Erstellungszeit, Schema- und Signaturmetadaten, die Galerie-Layouts aus einer festen Liste, 87 Funktionssignale (64 Paare aus Konfiguriert und Genutzt, 23 reine Konfigurationswerte) sowie zwei Gesamtzahlen der Installation: gespeicherte Galerien und Fotoeinträge ohne Videos. Entwürfe, archivierte Galerien und deren erhaltene Fotoeinträge zählen mit. Der Katalog unten erklärt jedes Feld. Keine Aktionszähler, keine Beobachtung von Besuchern.",
     "catalogTitle": "Vollständiger Katalog: 87 Funktionssignale und 2 Bestandszahlen (usage.v5)",
     "catalogExplanation": "„Konfiguriert“ beschreibt, ob eine Funktion technisch verfügbar oder eingerichtet ist. „Integriert“ heißt: immer verfügbar, ohne Nutzungsnachweis. „Genutzt“ ist ein einzelnes Ja/Nein für die ganze Installation seit der Zustimmung zu diesem Schema; ein angenommener Auftrag zählt als gestartet, nicht als abgeschlossen. Reine Konfigurationssignale haben kein Genutzt-Feld. Der Bestand enthält nur die aktuellen Gesamtzahlen der Galerie- und Fotoeinträge, ohne Aufschlüsselung nach Galerien. Nutzungsmarker speichern keine Personen, Objektkennungen, Zeitpunkte oder Häufigkeiten.",
     "catalogSearch": "Funktionsname oder Schlüssel suchen",
@@ -287,7 +287,7 @@
         "used": "Eine dokumentierte erfolgreiche authentifizierte Admin-Funktionsoperation wurde seit Zustimmung zu diesem Schema beobachtet. Keine Person, Operationshistorie, Parameter oder Anzahlen."
       },
       "portable_backup": {
-        "name": "Portabler PicPeak-Export/Import",
+        "name": "Portabler Epix-Export/Import",
         "configured": "Integrierte Funktion ist verfügbar; dies ist kein Nutzungsnachweis.",
         "used": "Eine dokumentierte erfolgreiche authentifizierte Admin-Funktionsoperation wurde seit Zustimmung zu diesem Schema beobachtet. Keine Person, Operationshistorie, Parameter oder Anzahlen."
       },
@@ -481,10 +481,10 @@
       }
     },
     "auditTitle": "Export- und Löschquittungen",
-    "auditDescription": "Lade deine privaten Nachweise herunter. PicPeak speichert nur die letzte Exportquittung während der Teilnahme und die letzte Löschbestätigung. Sie enthalten keinen Installationshash, keinen Schlüssel und keine Bericht- oder Feedbackinhalte. Ein Opt-out entfernt die lokale Exportquittung, die Löschbestätigung ohne Identitätsbezug bleibt erhalten. Der Collector führt keinen Export- oder Zugriffsverlauf.",
+    "auditDescription": "Lade deine privaten Nachweise herunter. Epix speichert nur die letzte Exportquittung während der Teilnahme und die letzte Löschbestätigung. Sie enthalten keinen Installationshash, keinen Schlüssel und keine Bericht- oder Feedbackinhalte. Ein Opt-out entfernt die lokale Exportquittung, die Löschbestätigung ohne Identitätsbezug bleibt erhalten. Der Collector führt keinen Export- oder Zugriffsverlauf.",
     "auditDownload": "Datenschutzquittungen herunterladen",
     "title": "Produktnutzung & Feedback",
-    "noticeTitle": "Gestalte PicPeak mit",
+    "noticeTitle": "Gestalte Epix mit",
     "notice": "Freiwillige Nutzungsberichte zeigen, welche Funktionen für die Community wichtig sind. Es wird nichts übermittelt, bis du dich aktiv dafür entscheidest.",
     "ignore": "Ignorieren",
     "ignoreHint": "Wenn du ignorierst, erscheint dieser Hinweis nicht erneut. Du kannst jederzeit unter Einstellungen → Produktnutzung teilnehmen.",
@@ -492,7 +492,7 @@
     "cancel": "Abbrechen",
     "loading": "Teilnahmeeinstellungen werden geladen …",
     "failed": "Der Vorgang konnte nicht abgeschlossen werden. Prüfe den Status und versuche es erneut.",
-    "purpose": "Hilf mit, PicPeak-Funktionen, Fehlerbehebungen und Wartung zu priorisieren, mit groben Informationen über teilnehmende Installationen.",
+    "purpose": "Hilf mit, Epix-Funktionen, Fehlerbehebungen und Wartung zu priorisieren, mit groben Informationen über teilnehmende Installationen.",
     "consentTitle": "Produktnutzung freiwillig teilen",
     "sectionFields": "Was ein Bericht enthält",
     "sectionExcluded": "Was niemals enthalten ist",
@@ -501,11 +501,11 @@
     "sectionDeletion": "Beenden und löschen",
     "sectionFeedback": "Feedback ist getrennt",
     "excluded": "Automatische Berichte enthalten keine Besucheraktivität, keine Klickverläufe, keine Aufschlüsselung nach Galerien oder Fotos, keine Namen, E-Mail-Adressen, Domains, Dateinamen oder Bildinhalte, keine biometrischen Ergebnisse, keine Finanzwerte und keine Konfigurationsgeheimnisse.",
-    "transport": "Dein PicPeak-Backend verwahrt den Signaturschlüssel und sendet einmal pro UTC-Tag, während ein Admin angemeldet ist, einen signierten Nutzungsbericht an {{collector}}. Du kannst Berichte vorab ansehen und jeden angenommenen Bericht genau so herunterladen, wie er beim Collector angekommen ist; wiederholte Übertragungen zählen nicht doppelt. Abgelehnte Versuche und getrennt gesendetes Feedback gehören nicht zu diesem Export.",
+    "transport": "Dein Epix-Backend verwahrt den Signaturschlüssel und sendet einmal pro UTC-Tag, während ein Admin angemeldet ist, einen signierten Nutzungsbericht an {{collector}}. Du kannst Berichte vorab ansehen und jeden angenommenen Bericht genau so herunterladen, wie er beim Collector angekommen ist; wiederholte Übertragungen zählen nicht doppelt. Abgelehnte Versuche und getrennt gesendetes Feedback gehören nicht zu diesem Export.",
     "sectionOneWay": "Nur senden, kein Rückkanal",
-    "oneWay": "PicPeak sendet ausschließlich. Es ruft beim Collector nichts ab, holt keine Anweisungen und bietet ihm keinen Endpunkt, den er aufrufen könnte: auf diesem Weg gibt es weder einen geplanten Job noch eine eingehende Route. Aus einer Antwort wird nur die Bestätigung für das gerade gesendete Paket gelesen, und jedes ihrer Felder wird gegen dieses Paket geprüft, bevor sie angenommen wird; alles andere wird verworfen. Ein von dir angeforderter Datenexport wird dir als Datei übergeben und niemals ausgewertet oder ausgeführt. Über diesen Kanal können also weder Code noch Konfiguration oder Inhalte in deine Installation gelangen, auch nicht von einem übernommenen Collector.",
+    "oneWay": "Epix sendet ausschließlich. Es ruft beim Collector nichts ab, holt keine Anweisungen und bietet ihm keinen Endpunkt, den er aufrufen könnte: auf diesem Weg gibt es weder einen geplanten Job noch eine eingehende Route. Aus einer Antwort wird nur die Bestätigung für das gerade gesendete Paket gelesen, und jedes ihrer Felder wird gegen dieses Paket geprüft, bevor sie angenommen wird; alles andere wird verworfen. Ein von dir angeforderter Datenexport wird dir als Datei übergeben und niemals ausgewertet oder ausgeführt. Über diesen Kanal können also weder Code noch Konfiguration oder Inhalte in deine Installation gelangen, auch nicht von einem übernommenen Collector.",
     "visibility": "Teilnehmende Installationen können den gemeinsamen Datensatz der aktuellen Funktionskombinationen und Bestandszahlen einsehen, auch Gruppen mit nur einem Eintrag, sowie aggregierte Zeitverläufe. Betreuer können alle aufbewahrten Originalberichte und privates Feedback einsehen und exportieren. Das erlaubt keine Veröffentlichung privaten Feedbacks. Schema und Quellcode sind öffentlich. Dein Fingerabdruck und deine Daten sind pseudonym, nicht anonym. Halte deinen Abfrage-Hash geheim: Er gewährt Lesezugriff auf deine Berichte und den Teilnehmerdatensatz.",
-    "deletion": "Deaktivieren stoppt die Erfassung sofort und fordert die Löschung deiner Berichte, Aggregatbeiträge, Rückmeldungen, Veröffentlichungen, Stimmen und Sitzungen an. Bei einem Ausfall bleiben nur die für die Löschung nötigen Zugangsdaten erhalten, die Oberfläche zeigt die ausstehende Löschung. Nach der Bestätigung werden Hash und Schlüssel lokal gelöscht; eine erneute Teilnahme erzeugt eine neue Identität. Der Collector behält einen Einweg-Sperrwert und kurzlebige Missbrauchszähler ohne Installationsbezug. PicPeak speichert eine herunterladbare lokale Löschquittung ohne den alten Hash, Schlüssel oder Inhalte.",
+    "deletion": "Deaktivieren stoppt die Erfassung sofort und fordert die Löschung deiner Berichte, Aggregatbeiträge, Rückmeldungen, Veröffentlichungen, Stimmen und Sitzungen an. Bei einem Ausfall bleiben nur die für die Löschung nötigen Zugangsdaten erhalten, die Oberfläche zeigt die ausstehende Löschung. Nach der Bestätigung werden Hash und Schlüssel lokal gelöscht; eine erneute Teilnahme erzeugt eine neue Identität. Der Collector behält einen Einweg-Sperrwert und kurzlebige Missbrauchszähler ohne Installationsbezug. Epix speichert eine herunterladbare lokale Löschquittung ohne den alten Hash, Schlüssel oder Inhalte.",
     "feedbackDisclosure": "Feedback wird getrennt von den automatischen Berichten und nur beim Absenden übertragen. Jeder Beitrag ist anonym, sofern du keinen Namen angibst, und nur für Betreuer sichtbar, sofern du die Veröffentlichung nicht ausdrücklich erlaubst. Öffentliche Beiträge werden vorher geprüft. Eine Empfehlung fürs Marketing zu verwenden braucht eine zusätzliche Erlaubnis.",
     "consentCheck": "Ich habe diese Hinweise gelesen und stimme der Teilnahme ausdrücklich zu.",
     "enable": "Produktnutzung aktivieren",
@@ -535,7 +535,7 @@
     "saveName": "Diesen Namen lokal merken",
     "saved": "Einstellung gespeichert. Neue Beiträge bleiben standardmäßig anonym.",
     "allowPublic": "Ich erlaube, diesen Text und den angegebenen Namen nach Prüfung im Nutzungsportal zu veröffentlichen.",
-    "allowMarketing": "Ich erlaube zusätzlich, diese Empfehlung und den angegebenen Namen für Marketing auf der PicPeak-Homepage zu verwenden.",
+    "allowMarketing": "Ich erlaube zusätzlich, diese Empfehlung und den angegebenen Namen für Marketing auf der Epix-Homepage zu verwenden.",
     "sendFeedback": "Feedback absenden",
     "feedbackSent": "Feedback erhalten. Eine Veröffentlichung braucht deine Erlaubnis und die Prüfung durch die Betreuer.",
     "states": {
@@ -830,7 +830,7 @@
     "uploading": "Wird hochgeladen...",
     "transferring": "Übertragung",
     "processing": "Fotos werden verarbeitet...",
-    "processingHint": "Dateien sind hochgeladen. PicPeak erstellt jetzt Thumbnails und liest Metadaten. Sie können diese Seite verlassen — die Verarbeitung läuft im Hintergrund weiter.",
+    "processingHint": "Dateien sind hochgeladen. Epix erstellt jetzt Thumbnails und liest Metadaten. Sie können diese Seite verlassen — die Verarbeitung läuft im Hintergrund weiter.",
     "processingProgress": "{{complete}} von {{total}} fertig",
     "processingFailed_one": "{{count}} Foto konnte nicht verarbeitet werden",
     "processingFailed_other": "{{count}} Fotos konnten nicht verarbeitet werden",
@@ -1203,13 +1203,13 @@
       },
       "restoreError": {
         "RESTORE_MANIFEST_INVALID": "Die Datei ist kein Backup, das diese Instanz wiederherstellen kann.",
-        "RESTORE_LEDGER_UNKNOWN_MIGRATIONS": "Dieses Backup stammt aus einer neueren PicPeak-Release-Linie: Seine Datenbank enthält Migrationen, die diese Version nicht kennt. Stellen Sie es auf einer PicPeak-Version wieder her, die sie enthält.",
+        "RESTORE_LEDGER_UNKNOWN_MIGRATIONS": "Dieses Backup stammt aus einer neueren Epix-Release-Linie: Seine Datenbank enthält Migrationen, die diese Version nicht kennt. Stellen Sie es auf einer Epix-Version wieder her, die sie enthält.",
         "RESTORE_PRIVILEGE_MISSING": "Der Datenbankbenutzer dieser Instanz darf keine Wiederherstellung ausführen (PostgreSQL-SUPERUSER ist erforderlich).",
         "RESTORE_CAPACITY_LIMIT": "Auf dem Speichervolume ist nicht genug Platz für dieses Backup frei.",
         "RESTORE_CAPACITY_UNKNOWN": "Der freie Platz auf dem Speichervolume konnte nicht ermittelt werden.",
         "RESTORE_ARCHIVE_LIMIT": "Das Backup ist größer, als diese Instanz annimmt.",
-        "PORTABLE_ARCHIVE_REFUSED": "Die Backup-Datei ist beschädigt oder wurde nicht von PicPeak erstellt.",
-        "UNSUPPORTED_ARCHIVE_FILE": "Das Backup enthält eine Datei, die PicPeak nicht exportiert hätte.",
+        "PORTABLE_ARCHIVE_REFUSED": "Die Backup-Datei ist beschädigt oder wurde nicht von Epix erstellt.",
+        "UNSUPPORTED_ARCHIVE_FILE": "Das Backup enthält eine Datei, die Epix nicht exportiert hätte.",
         "RESTORE_TABLE_CHECKSUM": "Das Backup ist beschädigt: Eine Tabelle stimmt nicht mit ihrer gespeicherten Prüfsumme überein.",
         "RESTORE_DRAIN_TIMEOUT": "Laufende Vorgänge wurden nicht rechtzeitig beendet, deshalb wurde die Wiederherstellung nicht gestartet. Versuchen Sie es erneut, wenn keine Uploads, Downloads oder Backups laufen.",
         "RESTORE_ROLLED_BACK": "Die Wiederherstellung ist fehlgeschlagen und wurde zurückgesetzt.",
@@ -1749,7 +1749,7 @@
       "RSYNC_REMOTE_PATH_NOT_FOUND": "Der Zielpfad existiert auf dem Ziel nicht, sein übergeordnetes Verzeichnis ebenfalls nicht. rsync legt nur das letzte Verzeichnis des Pfads an; legen Sie das übergeordnete zuerst an.",
       "RSYNC_REMOTE_PATH_DENIED": "Das Ziel verweigert dem SSH-Benutzer den Zugriff auf den Zielpfad. Prüfen Sie dessen Berechtigungen.",
       "RESTORE_REMOTE_MANIFEST_NOT_FOUND": "Das Rsync-Ziel hat kein manifests-Verzeichnis (oder das ausgewählte Manifest liegt dort nicht mehr). Backups von vor der Manifest-Kopie aufs Ziel lassen sich nicht direkt von dort wiederherstellen: Spiegel von Hand zurückkopieren oder ein neues Backup erstellen.",
-      "RESTORE_LEDGER_UNKNOWN_MIGRATIONS": "Dieses Backup stammt aus einer neueren PicPeak-Release-Linie: Seine Datenbank enthält Migrationen, die diese Version nicht kennt. Stellen Sie es auf einer PicPeak-Version wieder her, die sie enthält.",
+      "RESTORE_LEDGER_UNKNOWN_MIGRATIONS": "Dieses Backup stammt aus einer neueren Epix-Release-Linie: Seine Datenbank enthält Migrationen, die diese Version nicht kennt. Stellen Sie es auf einer Epix-Version wieder her, die sie enthält.",
       "S3_ENDPOINT_FORBIDDEN": "Der S3-Endpunkt zeigt auf eine Link-Local-, Cloud-Metadaten- oder reservierte Adresse. Solche Ziele können nie freigegeben werden.",
       "S3_ENDPOINT_UNRESOLVED": "Der Hostname des S3-Endpunkts konnte nicht aufgelöst werden.",
       "S3_ENDPOINT_INVALID": "Der S3-Endpunkt ist keine gültige URL.",
@@ -2108,7 +2108,7 @@
     "categories": "Kategorien",
     "eventInformation": "Veranstaltungsinformationen",
     "sourceMode": "Quellenmodus",
-    "sourceModeManaged": "Verwaltet (Upload nach PicPeak)",
+    "sourceModeManaged": "Verwaltet (Upload nach Epix)",
     "sourceModeReference": "Externen Ordner referenzieren",
     "sourceModeHelp": "Nutzen Sie den verwalteten Modus für direkte Uploads oder verweisen Sie auf einen gemounteten /external-media Ordner.",
     "externalFolder": "Externer Ordner",
@@ -2816,7 +2816,7 @@
     },
     "updateNotifications": {
       "title": "Update-Benachrichtigungen",
-      "description": "Erhalten Sie E-Mail-Benachrichtigungen, wenn neue Versionen von PicPeak verfügbar sind.",
+      "description": "Erhalten Sie E-Mail-Benachrichtigungen, wenn neue Versionen von Epix verfügbar sind.",
       "enableEmails": "E-Mail-Benachrichtigungen aktivieren",
       "enableEmailsDesc": "E-Mail an Admins senden, wenn eine neue Version verfügbar ist",
       "recipients": "E-Mail-Empfänger",
@@ -2868,7 +2868,7 @@
     "analytics": {
       "title": "Analyse",
       "providerHeading": "Analytics-Anbieter",
-      "providerDescription": "Wählen Sie Umami oder Rybbit für öffentliche Galerie-Analysen. PicPeak leitet nur Daten weiter; eigene Tracker-Skripte werden nicht mehr unterstützt.",
+      "providerDescription": "Wählen Sie Umami oder Rybbit für öffentliche Galerie-Analysen. Epix leitet nur Daten weiter; eigene Tracker-Skripte werden nicht mehr unterstützt.",
       "providerLabel": "Anbieter",
       "provider": {
         "none": "Keiner",
@@ -2876,13 +2876,13 @@
         "rybbit": "Rybbit",
         "custom": "Custom (eigenes Skript einfügen)"
       },
-      "providerNoneInfo": "Keine Ereignisse werden extern weitergeleitet. Das Admin-Dashboard zeigt weiterhin Übersicht und Tagesverlauf aus PicPeaks access_logs; Geräte werden grob anhand des User-Agents zugeordnet.",
+      "providerNoneInfo": "Keine Ereignisse werden extern weitergeleitet. Das Admin-Dashboard zeigt weiterhin Übersicht und Tagesverlauf aus Epixs access_logs; Geräte werden grob anhand des User-Agents zugeordnet.",
       "proxiedNotice": "Datenbasierte Analytics-Weiterleitung",
       "customDisabled": "Eigene Skripte deaktiviert",
       "customDisabledHelp": "Ihr bisheriges eigenes Snippet ist deaktiviert und wird nicht an Besucher gesendet. Wählen Sie Umami, Rybbit oder Keinen und speichern Sie, um das alte Snippet zu löschen.",
-      "proxiedNoticeText": "PicPeak leitet bereinigte Seitenaufrufe und Galerie-Ereignisse weiter, ohne Drittanbieter-Code zu laden. Der Anbieter erhält Besucher-IP und User-Agent, aber keine URL-Parameter, Seitentitel, Referrer, Tokens oder Konto-Kennungen. In Produktion muss der Anbieter HTTPS verwenden.",
+      "proxiedNoticeText": "Epix leitet bereinigte Seitenaufrufe und Galerie-Ereignisse weiter, ohne Drittanbieter-Code zu laden. Der Anbieter erhält Besucher-IP und User-Agent, aber keine URL-Parameter, Seitentitel, Referrer, Tokens oder Konto-Kennungen. In Produktion muss der Anbieter HTTPS verwenden.",
       "privacySignalsText": "Besucher, deren Browser Do Not Track oder Global Privacy Control sendet (bei Brave die Voreinstellung), werden nicht gezählt: Kein Ereignis verlässt ihren Browser.",
-      "customOnlyCspWarningText": "PicPeak liefert eine strikte CSP aus (`script-src 'self'; connect-src 'self'`). Anders als bei den Optionen Umami und Rybbit oben wird ein eingefügtes Snippet nicht über PicPeak geleitet — tragen Sie die Domain Ihres Trackers sowohl in `script-src` (zum Laden des Skripts) als auch in `connect-src` (für die gesendeten Ereignisse) Ihrer Reverse-Proxy- oder nginx-CSP-Konfiguration ein, sonst blockiert der Browser sie stillschweigend.",
+      "customOnlyCspWarningText": "Epix liefert eine strikte CSP aus (`script-src 'self'; connect-src 'self'`). Anders als bei den Optionen Umami und Rybbit oben wird ein eingefügtes Snippet nicht über Epix geleitet — tragen Sie die Domain Ihres Trackers sowohl in `script-src` (zum Laden des Skripts) als auch in `connect-src` (für die gesendeten Ereignisse) Ihrer Reverse-Proxy- oder nginx-CSP-Konfiguration ein, sonst blockiert der Browser sie stillschweigend.",
       "rybbitUrl": "Rybbit-URL",
       "rybbitUrlHelp": "URL Ihrer Rybbit-Instanz — `https://app.rybbit.io` für SaaS oder `https://rybbit.ihre-domain.de` für selbst gehostet.",
       "rybbitWebsiteId": "Site-ID",
@@ -3084,8 +3084,8 @@
       },
       "galleries": {
         "title": "Galerien",
-        "description": "Der Kern von PicPeak. Immer verfügbar.",
-        "locked": "Galerien sind die Grundlage von PicPeak und können nicht deaktiviert werden."
+        "description": "Der Kern von Epix. Immer verfügbar.",
+        "locked": "Galerien sind die Grundlage von Epix und können nicht deaktiviert werden."
       },
       "incomingMail": {
         "title": "Eingehende E-Mails",
@@ -3360,14 +3360,14 @@
       "saveError": "SSO-Einstellungen konnten nicht gespeichert werden",
       "roleMapping": {
         "title": "Rollen-Mapping",
-        "intro": "Weisen Sie PicPeak-Rollen aus einem Rollen- oder Gruppen-Claim im ID-Token zu. Rollen werden bei jeder SSO-Anmeldung neu ausgewertet — der IdP wird zur führenden Quelle.",
+        "intro": "Weisen Sie Epix-Rollen aus einem Rollen- oder Gruppen-Claim im ID-Token zu. Rollen werden bei jeder SSO-Anmeldung neu ausgewertet — der IdP wird zur führenden Quelle.",
         "enabled": "Rollen-Mapping aktivieren",
         "enabledHint": "Aus: Bestehende Admins behalten ihre Rolle, neue Benutzer erhalten die Standardrolle oben.",
         "claim": "Rollen-Claim (Punkt-Pfad)",
         "claimHint": "Keycloak: realm_access.roles · Authentik: groups · Entra ID: roles oder groups",
-        "mappings": "Zuordnungen (IdP-Wert → PicPeak-Rolle)",
+        "mappings": "Zuordnungen (IdP-Wert → Epix-Rolle)",
         "noMappings": "Noch keine Zuordnungen — ohne Zuordnung erhält keine Anmeldung eine Rolle vom IdP.",
-        "idpValuePlaceholder": "IdP-Rolle oder -Gruppe, z. B. picpeak-admins",
+        "idpValuePlaceholder": "IdP-Rolle oder -Gruppe, z. B. epix-admins",
         "addMapping": "Zuordnung hinzufügen",
         "requireRole": "Zugeordnete Rolle für die Anmeldung verlangen",
         "requireRoleHint": "SSO-Anmeldungen ohne zugeordnete Rolle werden abgelehnt — nur Mitglieder der zugeordneten IdP-Gruppen kommen hinein. Der letzte aktive Super Admin wird durch das Mapping nie herabgestuft."
@@ -3378,7 +3378,7 @@
         "disableLocalLoginHint": "Die Anmeldeseite zeigt nur noch den SSO-Button und die API lehnt Passwort-Anmeldungen ab. Nur möglich, solange SSO aktiviert ist; wird SSO deaktiviert, ist die Passwort-Anmeldung automatisch wieder möglich.",
         "breakGlassHint": "Ausgesperrt, weil der IdP down oder falsch konfiguriert ist? Setzen Sie die Umgebungsvariable OIDC_BREAK_GLASS=true am Backend und starten Sie neu — die Passwort-Anmeldung ist sofort wieder möglich.",
         "logoutFromIdp": "Auch beim Identity Provider abmelden",
-        "logoutFromIdpHint": "Die Abmeldung von PicPeak beendet auch die IdP-Sitzung (RP-initiated Logout). Gilt nur für Sitzungen, die per SSO angemeldet wurden; ohne diese Option bleibt die IdP-Sitzung bestehen und der nächste SSO-Klick meldet direkt wieder an.",
+        "logoutFromIdpHint": "Die Abmeldung von Epix beendet auch die IdP-Sitzung (RP-initiated Logout). Gilt nur für Sitzungen, die per SSO angemeldet wurden; ohne diese Option bleibt die IdP-Sitzung bestehen und der nächste SSO-Klick meldet direkt wieder an.",
         "postLogoutRedirectUri": "Post-Logout-Redirect-URI (beim IdP-Client registrieren, z. B. Keycloak „Valid post logout redirect URIs“)"
       }
     },
@@ -3596,8 +3596,8 @@
     "pdfFontSavedToast": "PDF-Schriftart gespeichert.",
     "heroPlaceholderText": "Das Hero-Foto Ihrer Veranstaltung wird hier angezeigt",
     "whiteLabel": "White Label",
-    "hidePoweredBy": "\"Powered by PicPeak\" Branding ausblenden",
-    "hidePoweredByHelp": "Entfernen Sie die PicPeak-Kennzeichnung aus Galerie-Fußzeilen für ein vollständig personalisiertes Erscheinungsbild",
+    "hidePoweredBy": "\"Powered by Epix\" Branding ausblenden",
+    "hidePoweredByHelp": "Entfernen Sie die Epix-Kennzeichnung aus Galerie-Fußzeilen für ein vollständig personalisiertes Erscheinungsbild",
     "logoCustomization": "Logo-Anpassung",
     "changeLogo": "Logo ändern",
     "logoSizeSmall": "Klein (32px)",
@@ -3779,12 +3779,11 @@
       "channelBeta": "Beta",
       "beta": "BETA",
       "viewReleaseNotes": "Versionshinweise anzeigen",
-      "viewOnGithub": "PicPeak auf GitHub ansehen",
       "updateAvailableShort": "v{{version}} verfügbar",
       "upToDate": "Alles aktuell",
       "updateNow": "Jetzt aktualisieren",
       "updateDialog": {
-        "title": "PicPeak aktualisieren",
+        "title": "Epix aktualisieren",
         "detectedEnv": "Erkannte Umgebung",
         "beforeUpdating": "Vor dem Update:",
         "updateCommands": "Update-Befehle:",
@@ -3808,7 +3807,6 @@
       "releaseNotes": "Versionshinweise",
       "changelogError": "Versionshinweise konnten nicht geladen werden. Bitte die Release-Seiten direkt auf GitHub prüfen.",
       "noReleases": "Keine Versionshinweise verfügbar.",
-      "viewOnGitHub": "Auf GitHub ansehen",
       "noNotes": "Keine Versionshinweise hinterlegt.",
       "dismissUntilNext": "Bis zur nächsten Version ausblenden"
     },
@@ -4370,10 +4368,8 @@
     "catalogedMedia": "{{size}} katalogisiert",
     "storageUnavailable": "nicht verfügbar",
     "catalogedMediaOnly": "katalogisiert — Objekte liegen in S3",
-    "viewReleaseNotes": "Versionshinweise auf GitHub ansehen",
     "expandSidebar": "Seitenleiste ausklappen",
-    "collapseSidebar": "Seitenleiste einklappen",
-    "viewOnGithub": "PicPeak auf GitHub ansehen"
+    "collapseSidebar": "Seitenleiste einklappen"
   },
   "acceptInvitation": {
     "title": "Einladung annehmen",
@@ -4470,7 +4466,7 @@
     "title": "Analytics Dashboard",
     "subtitle": "Galerie-Performance und Besucherengagement verfolgen",
     "detailedSubtitle": "Detaillierte Analysen mit Umami",
-    "embedUnavailable": "Externe Dashboards benötigen einen HTTPS-Host außerhalb des PicPeak-Cookie-Bereichs und einen Browser mit Unterstützung für Iframes ohne Zugangsdaten. Die integrierten Statistiken bleiben verfügbar.",
+    "embedUnavailable": "Externe Dashboards benötigen einen HTTPS-Host außerhalb des Epix-Cookie-Bereichs und einen Browser mit Unterstützung für Iframes ohne Zugangsdaten. Die integrierten Statistiken bleiben verfügbar.",
     "embedCspHint": "Für die Einbettung muss zusätzlich der Ursprung des Dashboards in der frame-src-Direktive der Content-Security-Policy des Reverse-Proxys eingetragen sein; ohne diesen Eintrag bleibt der Rahmen leer.",
     "openDashboard": "Dashboard in neuem Tab öffnen",
     "loadingAnalytics": "Analytik wird geladen...",
@@ -4834,7 +4830,7 @@
     "urgentMatters": "Bei dringenden Anliegen kontaktieren Sie bitte"
   },
   "migrationBanner": {
-    "title": "Die Image-Registry von PicPeak wurde verschoben",
+    "title": "Die Image-Registry von Epix wurde verschoben",
     "body": "Aktualisieren Sie Ihre docker-compose.yml, um Images von {{newPath}} zu beziehen — der alte Pfad wird nicht mehr aktualisiert.",
     "link": "Migrationshinweise ansehen"
   },
@@ -5227,11 +5223,11 @@
     "tokenRegenerated": "Kundenzugangs-Link neu generiert"
   },
   "setup": {
-    "title": "Willkommen bei PicPeak",
+    "title": "Willkommen bei Epix",
     "subtitle": "Erstellen Sie Ihr Administrator-Konto, um loszulegen",
     "tokenStepSubtitle": "Geben Sie zunächst Ihren einmaligen Setup-Token ein",
     "accountStepSubtitle": "Erstellen Sie nun Ihr Administrator-Konto",
-    "usageSubtitle": "Wie möchten Sie PicPeak nutzen?",
+    "usageSubtitle": "Wie möchten Sie Epix nutzen?",
     "usageAlwaysOn": "Galerien, Analysen und Benutzerverwaltung sind immer enthalten. Wählen Sie unten optionale Funktionen — Sie können dies jederzeit in den Einstellungen ändern.",
     "usageGroupCrm": "Kundenverwaltung",
     "usageGroupAccounting": "Buchhaltung",
@@ -5241,7 +5237,7 @@
     "finish": "Einrichtung abschließen",
     "featuresSaveFailed": "Ihre Funktionsauswahl konnte nicht gespeichert werden — Sie können sie später unter Einstellungen → Funktionen festlegen.",
     "restoreStepSubtitle": "Aus einem Backup wiederherstellen",
-    "restoreEntry": "Wechsel von einer anderen PicPeak-Instanz?",
+    "restoreEntry": "Wechsel von einer anderen Epix-Instanz?",
     "restoreEntryHint": "Stellen Sie stattdessen ein .picpeak-Backup wieder her, anstatt neu einzurichten.",
     "restoreIntro": "Laden Sie ein .picpeak-Backup hoch, um eine andere Instanz auf diese zu klonen. Dies ersetzt alles außer dem gerade erstellten Konto.",
     "config": {
@@ -5270,7 +5266,7 @@
       "finish": "Einrichtung abschließen",
       "saveFailed": "Einige Einstellungen konnten nicht gespeichert werden — prüfen Sie die Angaben unten oder wählen Sie „Vorerst überspringen“ und schliessen Sie sie in den Einstellungen ab.",
       "siteUrl": "Öffentliche Adresse",
-      "siteUrlHint": "Unter dieser Adresse erreichen Ihre Kundinnen und Kunden die Galerie. Vorausgefüllt mit der Adresse, die Sie gerade geöffnet haben — ändern Sie sie, wenn Sie PicPeak hinter einer Domain oder einem Reverse Proxy betreiben. Sie können das jederzeit unter Einstellungen → Allgemein anpassen.",
+      "siteUrlHint": "Unter dieser Adresse erreichen Ihre Kundinnen und Kunden die Galerie. Vorausgefüllt mit der Adresse, die Sie gerade geöffnet haben — ändern Sie sie, wenn Sie Epix hinter einer Domain oder einem Reverse Proxy betreiben. Sie können das jederzeit unter Einstellungen → Allgemein anpassen.",
       "siteUrlInvalid": "Geben Sie die vollständige Adresse inklusive http:// oder https:// an, zum Beispiel https://galerie.example.com",
       "siteUrlRejected": "Der Server hat diese Adresse abgelehnt. Verwenden Sie den vollständigen Ursprung, zum Beispiel https://galerie.example.com oder http://192.168.1.50:3000.",
       "fromEmailRequiredPlaceholder": "Absenderadresse (erforderlich)",
@@ -5294,9 +5290,9 @@
     },
     "usageReporting": {
       "subtitle": "Noch eine Sache",
-      "intro": "Helfen Sie, PicPeak mit freiwilligen Produktnutzungsberichten weiterzuentwickeln. Die Berichte verwenden eine pseudonyme Installations-ID. Prüfen Sie vor Ihrer Entscheidung, was geteilt wird.",
+      "intro": "Helfen Sie, Epix mit freiwilligen Produktnutzungsberichten weiterzuentwickeln. Die Berichte verwenden eine pseudonyme Installations-ID. Prüfen Sie vor Ihrer Entscheidung, was geteilt wird.",
       "oneWayTitle": "Die Berichterstattung bleibt unter Ihrer Kontrolle",
-      "oneWayDesc": "PicPeak sendet signierte Nutzungsberichte. Dieser Kanal kann keine Befehle auf Ihrer Installation ausführen. Fotos, Kundennamen, E-Mails und die Verfolgung von Galeriebesuchern sind ausgeschlossen.",
+      "oneWayDesc": "Epix sendet signierte Nutzungsberichte. Dieser Kanal kann keine Befehle auf Ihrer Installation ausführen. Fotos, Kundennamen, E-Mails und die Verfolgung von Galeriebesuchern sind ausgeschlossen.",
       "mutualTitle": "Sehen, was alle anderen nutzen",
       "mutualDesc": "Teilnehmer können geteilte Funktionskombinationen und Galerie-/Fotoanzahlen einsehen, auch für Gruppen mit nur einer Installation. Die Einwilligungsinformationen erläutern den vollständigen Umfang.",
       "feedbackTitle": "Feedback direkt teilen",
@@ -5309,15 +5305,15 @@
     },
     "community": {
       "subtitle": "Alles bereit",
-      "mission": "PicPeak gibt es, damit Fotografinnen und Fotografen ihre Galerien und Kundendaten selbst besitzen — auf dem eigenen Server, ohne monatliche SaaS-Gebühren. Danke, dass Sie es ausprobieren.",
+      "mission": "Epix gibt es, damit Fotografinnen und Fotografen ihre Galerien und Kundendaten selbst besitzen — auf dem eigenen Server, ohne monatliche SaaS-Gebühren. Danke, dass Sie es ausprobieren.",
       "bugTitle": "Fehler gefunden?",
       "bugDesc": "Melden Sie ihn und wir sehen ihn uns an.",
       "featureTitle": "Wunschfunktion?",
-      "featureDesc": "Sagen Sie uns, was PicPeak für Sie besser machen würde.",
+      "featureDesc": "Sagen Sie uns, was Epix für Sie besser machen würde.",
       "starTitle": "Gefällt es Ihnen? Erzählen Sie davon",
       "starDesc": "Empfiehl es anderen Fotografen, teile es und gib dem Projekt einen Stern auf GitHub.",
       "supportTitle": "Entwicklung unterstützen",
-      "supportDesc": "Optional — spendier mir einen Kaffee, um PicPeak am Leben zu halten.",
+      "supportDesc": "Optional — spendier mir einen Kaffee, um Epix am Leben zu halten.",
       "finish": "Fertig → Dashboard"
     },
     "stepOf": "Schritt {{current}} von {{total}}",
@@ -6418,7 +6414,7 @@
     }
   },
   "ledger": {
-    "intro": "Dient nur dem Treuhänder-Export — picpeak führt keine doppelte Buchhaltung. Der vorbelegte Kontenplan + die MWST-Codes folgen dem Schweizer/LI KMU-Kontenrahmen; passen Sie sie an das Setup Ihres Treuhänders an.",
+    "intro": "Dient nur dem Treuhänder-Export — Epix führt keine doppelte Buchhaltung. Der vorbelegte Kontenplan + die MWST-Codes folgen dem Schweizer/LI KMU-Kontenrahmen; passen Sie sie an das Setup Ihres Treuhänders an.",
     "settingsSaved": "Zuordnungen gespeichert.",
     "saveDefaults": "Zuordnungen speichern",
     "accountType": {
@@ -6779,7 +6775,7 @@
     },
     "import": "Historische Rechnung importieren",
     "importTitle": "Historische Rechnung importieren",
-    "importHelp": "Hänge ein PDF aus einem früheren Abrechnungssystem an. Der Kunde sieht dieses Originaldokument in seinem Portal — picpeak erzeugt es nicht neu.",
+    "importHelp": "Hänge ein PDF aus einem früheren Abrechnungssystem an. Der Kunde sieht dieses Originaldokument in seinem Portal — Epix erzeugt es nicht neu.",
     "importedToast": "Rechnung importiert.",
     "importError": "Import fehlgeschlagen",
     "importing": "Importiere…",
@@ -6989,7 +6985,7 @@
     },
     "qrDisclaimer": {
       "title": "QR-Rechnung / Bankdaten — vor dem Produktivbetrieb prüfen",
-      "body": "Picpeak ist Open Source. Wir erzeugen den QR-Code und den IBAN-Block aus den von Ihnen eingegebenen Werten — wir prüfen sie nicht. Drucken Sie eine Testrechnung und scannen Sie sie mit der App Ihrer Bank, bevor Sie echte Rechnungen versenden. Für Fehler, die aus dem Versand einer Rechnung mit falschen Daten entstehen, übernehmen wir keine Haftung."
+      "body": "Epix ist Open Source. Wir erzeugen den QR-Code und den IBAN-Block aus den von Ihnen eingegebenen Werten — wir prüfen sie nicht. Drucken Sie eine Testrechnung und scannen Sie sie mit der App Ihrer Bank, bevor Sie echte Rechnungen versenden. Für Fehler, die aus dem Versand einer Rechnung mit falschen Daten entstehen, übernehmen wir keine Haftung."
     },
     "logoUploadedToast": "PDF-Logo hochgeladen.",
     "logoConfirmClear": "PDF-Logo entfernen? Der Renderer greift dann auf das Branding-Logo zurück, sofern eines hinterlegt ist.",
@@ -7460,7 +7456,7 @@
       "save": "Speichern",
       "saveError": "Speichern fehlgeschlagen",
       "savedToast": "Vertrag gespeichert.",
-      "schriftformWarning": "Signaturtyp: einfache elektronische Signatur (EES). Ausreichend für routinemäßige Fotografieverträge in CH / DE / AT / FL. NICHT ausreichend für Dokumente, die gesetzlich Schriftform / forme qualifiée verlangen: Bürgschaft (DE § 766 BGB), Verbraucherdarlehensvertrag (DE § 492 BGB), befristete Arbeitsverträge (DE § 14 Abs. 4 TzBfG) und Ähnliches. Dafür ist eine qualifizierte elektronische Signatur (QES) eines Vertrauensdiensteanbieters erforderlich — picpeak bietet keine QES.",
+      "schriftformWarning": "Signaturtyp: einfache elektronische Signatur (EES). Ausreichend für routinemäßige Fotografieverträge in CH / DE / AT / FL. NICHT ausreichend für Dokumente, die gesetzlich Schriftform / forme qualifiée verlangen: Bürgschaft (DE § 766 BGB), Verbraucherdarlehensvertrag (DE § 492 BGB), befristete Arbeitsverträge (DE § 14 Abs. 4 TzBfG) und Ähnliches. Dafür ist eine qualifizierte elektronische Signatur (QES) eines Vertrauensdiensteanbieters erforderlich — Epix bietet keine QES.",
       "searchCustomer": "Nach E-Mail suchen…",
       "systemBadge": "System",
       "titleEdit": "Vertrag bearbeiten",
@@ -7475,7 +7471,7 @@
       "hideInactive": "Inaktive ausblenden",
       "disclaimerTitle": "Nur Beispiele — lassen Sie sie von Ihrem Anwalt prüfen",
       "disclaimerLink": "CRM-Haftungshinweis lesen",
-      "disclaimerBody": "Die mitgelieferten „System“-Bausteine stammen vom picpeak-Maintainer, nicht von einem Anwalt. Sie sind ausschließlich als Ausgangspunkt gedacht — lassen Sie jeden Baustein, den Sie versenden wollen, von Ihrem eigenen Anwalt prüfen und anpassen. Änderungen an System-Bausteinen bleiben erhalten; ersetzen Sie den mitgelieferten Text einfach durch die anwaltlich geprüfte Fassung.",
+      "disclaimerBody": "Die mitgelieferten „System“-Bausteine stammen vom Epix-Maintainer, nicht von einem Anwalt. Sie sind ausschließlich als Ausgangspunkt gedacht — lassen Sie jeden Baustein, den Sie versenden wollen, von Ihrem eigenen Anwalt prüfen und anpassen. Änderungen an System-Bausteinen bleiben erhalten; ersetzen Sie den mitgelieferten Text einfach durch die anwaltlich geprüfte Fassung.",
       "sidebarHeading": "Bausteine",
       "new": "Neuer Baustein",
       "systemBadge": "System",

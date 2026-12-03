@@ -120,7 +120,7 @@ export const FeaturesTab: React.FC = () => {
             title={t('settings.features.galleries.title', 'Galleries')}
             description={t(
               'settings.features.galleries.description',
-              'The core PicPeak surface. Always available.',
+              'The core Epix surface. Always available.',
             )}
             status="stable"
             statusLabel={statusLabel('stable')}
@@ -130,7 +130,7 @@ export const FeaturesTab: React.FC = () => {
             disabled
             lockedReason={t(
               'settings.features.galleries.locked',
-              "Galleries are the foundation of PicPeak and can't be turned off.",
+              "Galleries are the foundation of Epix and can't be turned off.",
             )}
           />
 

@@ -342,7 +342,7 @@ export const EventInformationCard: React.FC<EventInformationCardProps> = ({
               }}
               className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-accent-dark"
             >
-              <option value="managed">{t('events.sourceModeManaged', 'Managed (upload to PicPeak)')}</option>
+              <option value="managed">{t('events.sourceModeManaged', 'Managed (upload to Epix)')}</option>
               <option value="reference">{t('events.sourceModeReference', 'Reference external folder')}</option>
             </select>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
@@ -852,7 +852,7 @@ export const EventInformationCard: React.FC<EventInformationCardProps> = ({
           <div>
             <dt className="text-sm font-medium text-neutral-500 dark:text-neutral-400">{t('events.sourceMode', 'Source Mode')}</dt>
             <dd className="mt-1 text-sm text-neutral-900 dark:text-neutral-100">
-              {event.source_mode === 'reference' ? t('events.sourceModeReference', 'Reference external folder') : t('events.sourceModeManaged', 'Managed (upload to PicPeak)')}
+              {event.source_mode === 'reference' ? t('events.sourceModeReference', 'Reference external folder') : t('events.sourceModeManaged', 'Managed (upload to Epix)')}
               {event.source_mode === 'reference' && event.external_path ? (
                 <span className="text-neutral-500 dark:text-neutral-400 ml-2">/external-media/{event.external_path}</span>
               ) : null}

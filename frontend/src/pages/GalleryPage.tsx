@@ -498,7 +498,7 @@ export const GalleryPage: React.FC = () => {
                   buildResourceUrl(settingsData.branding_logo_url) :
                   '/picpeak-logo-transparent.png'
                 }
-                alt={settingsData?.branding_company_name || 'PicPeak'}
+                alt={settingsData?.branding_company_name || 'Epix'}
                 className="h-12 sm:h-16 lg:h-20 w-auto object-contain mx-auto mb-3 sm:mb-4"
               />
             )}

@@ -34,7 +34,7 @@ export const CustomerLoginPage: React.FC = () => {
   // plate (see render), so the light (dark-ink) logo always reads there;
   // only the frameless logo sits on the themed (possibly dark) page bg.
   const { isDark } = usePublicDarkMode();
-  const companyName = settingsData?.branding_company_name?.trim() || 'PicPeak';
+  const companyName = settingsData?.branding_company_name?.trim() || 'Epix';
   const lightLogo = settingsData?.branding_logo_url?.trim();
   const darkLogo = settingsData?.branding_logo_url_dark?.trim();
   const loginFrameEnabled = settingsData?.branding_login_logo_frame_enabled !== false;

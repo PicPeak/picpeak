@@ -152,7 +152,7 @@
     "processingFailed_other": "{{count}} foto's konden niet worden verwerkt",
     "processing": "Foto's verwerken…",
     "processingProgress": "{{complete}} van {{total}} klaar",
-    "processingHint": "De bestanden zijn geüpload. PicPeak genereert nu miniaturen en leest metadata. U kunt deze pagina verlaten — het werk gaat op de achtergrond verder.",
+    "processingHint": "De bestanden zijn geüpload. Epix genereert nu miniaturen en leest metadata. U kunt deze pagina verlaten — het werk gaat op de achtergrond verder.",
     "transferring": "Overdragen",
     "uploadingChunks_one": "{{count}} deel wordt geüpload",
     "uploadingChunks_other": "{{count}} delen worden geüpload",
@@ -425,7 +425,7 @@
     "categories": "Categorieen",
     "eventInformation": "Evenementinformatie",
     "sourceMode": "Bronmodus",
-    "sourceModeManaged": "Beheerd (uploaden naar PicPeak)",
+    "sourceModeManaged": "Beheerd (uploaden naar Epix)",
     "sourceModeReference": "Verwijzen naar externe map",
     "sourceModeHelp": "Gebruik de beheerde modus voor directe uploads of verwijs naar een gekoppelde /external-media map bij gebruik van lokale opslag.",
     "externalFolder": "Externe map",
@@ -848,7 +848,7 @@
     },
     "updateNotifications": {
       "title": "Updatemeldingen",
-      "description": "Ontvang e-mailmeldingen wanneer nieuwe versies van PicPeak beschikbaar zijn.",
+      "description": "Ontvang e-mailmeldingen wanneer nieuwe versies van Epix beschikbaar zijn.",
       "enableEmails": "E-mailmeldingen inschakelen",
       "enableEmailsDesc": "Stuur e-mail naar beheerders wanneer een nieuwe versie beschikbaar is",
       "recipients": "E-mailontvangers",
@@ -1134,8 +1134,8 @@
       },
       "galleries": {
         "title": "Galerijen",
-        "description": "Het kernoppervlak van PicPeak. Altijd beschikbaar.",
-        "locked": "Galerijen zijn de basis van PicPeak en kunnen niet worden uitgeschakeld."
+        "description": "Het kernoppervlak van Epix. Altijd beschikbaar.",
+        "locked": "Galerijen zijn de basis van Epix en kunnen niet worden uitgeschakeld."
       },
       "reminderEmails": {
         "title": "Herinneringsmails",
@@ -1390,8 +1390,8 @@
     "pdfFontSavedToast": "PDF-lettertype opgeslagen.",
     "heroPlaceholderText": "De hero-foto van uw evenement verschijnt hier",
     "whiteLabel": "White Label",
-    "hidePoweredBy": "\"Powered by PicPeak\"-vermelding verbergen",
-    "hidePoweredByHelp": "Verwijder de PicPeak-vermelding uit galerij-voetteksten voor een volledig white-label ervaring",
+    "hidePoweredBy": "\"Powered by Epix\"-vermelding verbergen",
+    "hidePoweredByHelp": "Verwijder de Epix-vermelding uit galerij-voetteksten voor een volledig white-label ervaring",
     "logoCustomization": "Logo-aanpassing",
     "changeLogo": "Logo wijzigen",
     "logoSizeSmall": "Klein (32px)",
@@ -1543,7 +1543,7 @@
       "upToDate": "U bent up-to-date",
       "updateNow": "Nu bijwerken",
       "updateDialog": {
-        "title": "PicPeak bijwerken",
+        "title": "Epix bijwerken",
         "detectedEnv": "Gedetecteerde omgeving",
         "beforeUpdating": "Voor het bijwerken:",
         "updateCommands": "Updateopdrachten:",

@@ -141,7 +141,7 @@ export const UpdateNotificationSettings: React.FC = () => {
       </h2>
 
       <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-4">
-        {t('settings.updateNotifications.description', 'Receive email notifications when new versions of PicPeak are available.')}
+        {t('settings.updateNotifications.description', 'Receive email notifications when new versions of Epix are available.')}
       </p>
 
       <div className="space-y-4">

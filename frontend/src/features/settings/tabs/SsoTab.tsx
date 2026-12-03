@@ -303,7 +303,7 @@ export const SsoTab: React.FC = () => {
             </h2>
           </div>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            {t('settings.sso.roleMapping.intro', 'Assign PicPeak roles from a role or group claim in the ID token. Roles are re-evaluated on every SSO login — the IdP becomes the source of truth.')}
+            {t('settings.sso.roleMapping.intro', 'Assign Epix roles from a role or group claim in the ID token. Roles are re-evaluated on every SSO login — the IdP becomes the source of truth.')}
           </p>
 
           <label className="flex items-start gap-3 pt-1 cursor-pointer">
@@ -339,7 +339,7 @@ export const SsoTab: React.FC = () => {
 
               <div className="space-y-2">
                 <p className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
-                  {t('settings.sso.roleMapping.mappings', 'Mappings (IdP value → PicPeak role)')}
+                  {t('settings.sso.roleMapping.mappings', 'Mappings (IdP value → Epix role)')}
                 </p>
                 {mappingRows.length === 0 && (
                   <p className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -452,7 +452,7 @@ export const SsoTab: React.FC = () => {
                 {t('settings.sso.policy.logoutFromIdp', 'Also sign out of the identity provider')}
               </span>
               <span className="block text-xs text-neutral-500 dark:text-neutral-400">
-                {t('settings.sso.policy.logoutFromIdpHint', 'Logging out of PicPeak also ends the IdP session (RP-initiated logout). Only applies to sessions that signed in via SSO; without this, logging out of PicPeak leaves the IdP session alive and the next SSO click signs straight back in.')}
+                {t('settings.sso.policy.logoutFromIdpHint', 'Logging out of Epix also ends the IdP session (RP-initiated logout). Only applies to sessions that signed in via SSO; without this, logging out of Epix leaves the IdP session alive and the next SSO click signs straight back in.')}
               </span>
             </span>
           </label>

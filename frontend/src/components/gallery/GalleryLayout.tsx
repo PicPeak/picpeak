@@ -362,7 +362,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                         buildResourceUrl(brandLogoUrl) :
                         '/picpeak-logo-transparent.png'
                       }
-                      alt={brandingSettings?.company_name || 'PicPeak'}
+                      alt={brandingSettings?.company_name || 'Epix'}
                       className={`gallery-logo ${headerLogoSize.className} w-auto object-contain`}
                       style={headerLogoSize.style}
                     />
@@ -376,7 +376,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 {!shouldShowLogo('header') && shouldShowCompanyName() && brandingSettings?.company_name && (
                   <div className={`flex-shrink-0 ${brandingSettings?.logo_position === 'center' ? 'flex-1' : ''} ${getLogoPositionClass()}`}>
                     <span className="text-lg font-semibold text-theme">
-                      {brandingSettings.company_name || 'PicPeak'}
+                      {brandingSettings.company_name || 'Epix'}
                     </span>
                   </div>
                 )}
@@ -654,7 +654,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                       buildResourceUrl(brandLogoUrl) :
                       '/picpeak-logo-transparent.png'
                     }
-                    alt={brandingSettings?.company_name || 'PicPeak'}
+                    alt={brandingSettings?.company_name || 'Epix'}
                     className={`${heroLogoDimensions.className} w-auto object-contain mx-auto`}
                     style={{
                       ...(heroLogoDimensions.style || {}),
@@ -673,7 +673,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
               )}
               {!shouldShowLogo('hero') && shouldShowCompanyName() && brandingSettings?.company_name && (
                 <div className="mb-6 text-2xl sm:text-3xl font-bold text-white" style={{ textShadow: '0 2px 4px rgba(0, 0, 0, 0.3)' }}>
-                  {brandingSettings.company_name || 'PicPeak'}
+                  {brandingSettings.company_name || 'Epix'}
                 </div>
               )}
               

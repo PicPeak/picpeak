@@ -47,7 +47,7 @@ export const AdminLoginPage: React.FC = () => {
   const { data: settingsData } = usePublicSettings();
   const { isDark } = useAdminDarkMode();
 
-  const companyName = settingsData?.branding_company_name?.trim() || 'PicPeak';
+  const companyName = settingsData?.branding_company_name?.trim() || 'Epix';
   // Theme-aware logo: the login page honours the admin dark-mode preference
   // (and any branding_force_color_mode). NOTE the frame nuance — a framed
   // logo sits on a fixed cream plate (see render), so the light (dark-ink)

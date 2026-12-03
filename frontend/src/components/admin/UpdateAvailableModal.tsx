@@ -2,12 +2,11 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { X, ExternalLink, Copy, CheckCircle, ChevronDown, ChevronRight, ArrowUpCircle } from 'lucide-react';
+import { X, Copy, CheckCircle, ChevronDown, ChevronRight, ArrowUpCircle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { api } from '../../config/api';
 import { Button, Card } from '../common';
 import { MarkdownContent } from '../common/MarkdownContent';
-import { githubReleaseUrl } from '../../utils/githubReleaseUrl';
 
 /**
  * Update-available modal (#567).
@@ -259,16 +258,6 @@ export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
                             </span>
                           )}
                         </div>
-                        <a
-                          href={release.htmlUrl || githubReleaseUrl(release.version)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-xs text-blue-600 hover:underline flex items-center gap-1"
-                        >
-                          {t('admin.updates.viewOnGitHub', 'View on GitHub')}
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
                       </button>
                       {isOpen && release.body && (
                         <div className="px-4 pb-4 pt-1 border-t border-neutral-100 dark:border-neutral-800">

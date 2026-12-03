@@ -81,7 +81,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
   // (dark when branding_force_color_mode is dark / OS dark), so pick the
   // dark logo variant accordingly. No frame here — logo sits on the page bg.
   const { isDark } = usePublicDarkMode();
-  const companyName = settingsData?.branding_company_name?.trim() || 'PicPeak';
+  const companyName = settingsData?.branding_company_name?.trim() || 'Epix';
   const lightLogo = settingsData?.branding_logo_url?.trim();
   const darkLogo = settingsData?.branding_logo_url_dark?.trim();
   const logoUrl = isDark ? (darkLogo || lightLogo) : (lightLogo || darkLogo);

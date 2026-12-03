@@ -154,7 +154,7 @@
     "processingFailed_other": "{{count}} fotos falharam ao processar",
     "processing": "A processar fotos…",
     "processingProgress": "{{complete}} de {{total}} concluídos",
-    "processingHint": "Os ficheiros foram enviados. O PicPeak está a gerar miniaturas e a ler metadados. Pode sair desta página — o trabalho continua em segundo plano.",
+    "processingHint": "Os ficheiros foram enviados. O Epix está a gerar miniaturas e a ler metadados. Pode sair desta página — o trabalho continua em segundo plano.",
     "transferring": "A transferir",
     "uploadingChunks_many": "{{count}} fragmentos a enviar",
     "uploadingChunks_one": "{{count}} fragmento a enviar",
@@ -433,7 +433,7 @@
     "categories": "Categorias",
     "eventInformation": "Informações do Evento",
     "sourceMode": "Modo de Origem",
-    "sourceModeManaged": "Gerenciado (upload para o PicPeak)",
+    "sourceModeManaged": "Gerenciado (upload para o Epix)",
     "sourceModeReference": "Referenciar pasta externa",
     "sourceModeHelp": "Use o modo gerenciado para uploads diretos ou aponte para uma pasta /external-media montada ao usar armazenamento local.",
     "externalFolder": "Pasta Externa",
@@ -864,7 +864,7 @@
     },
     "updateNotifications": {
       "title": "Notificações de Atualização",
-      "description": "Receba e-mails quando novas versões do PicPeak estiverem disponíveis.",
+      "description": "Receba e-mails quando novas versões do Epix estiverem disponíveis.",
       "enableEmails": "Ativar notificações por e-mail",
       "enableEmailsDesc": "Enviar e-mail para admins sobre novas versões",
       "recipients": "Destinatários",
@@ -1151,8 +1151,8 @@
       },
       "galleries": {
         "title": "Galerias",
-        "description": "A interface principal do PicPeak. Sempre disponível.",
-        "locked": "Galerias são a base do PicPeak e não podem ser desativadas."
+        "description": "A interface principal do Epix. Sempre disponível.",
+        "locked": "Galerias são a base do Epix e não podem ser desativadas."
       },
       "reminderEmails": {
         "title": "E-mails de Lembrete",
@@ -1407,8 +1407,8 @@
     "pdfFontSavedToast": "Fonte do PDF salva.",
     "heroPlaceholderText": "A foto de destaque do seu evento aparecerá aqui",
     "whiteLabel": "White Label",
-    "hidePoweredBy": "Ocultar selo \"Powered by PicPeak\"",
-    "hidePoweredByHelp": "Remove a atribuição do PicPeak do rodapé da galeria",
+    "hidePoweredBy": "Ocultar selo \"Powered by Epix\"",
+    "hidePoweredByHelp": "Remove a atribuição do Epix do rodapé da galeria",
     "logoCustomization": "Customização da Logo",
     "changeLogo": "Alterar Logo",
     "logoSizeSmall": "Pequena (32px)",
@@ -1560,7 +1560,7 @@
       "upToDate": "Sistema atualizado",
       "updateNow": "Atualizar Agora",
       "updateDialog": {
-        "title": "Atualizar PicPeak",
+        "title": "Atualizar Epix",
         "detectedEnv": "Ambiente Detectado",
         "beforeUpdating": "Antes de atualizar:",
         "updateCommands": "Comandos de Atualização:",

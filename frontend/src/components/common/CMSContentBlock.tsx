@@ -46,7 +46,7 @@ export const CMSContentBlock: React.FC<CMSContentBlockProps> = ({ slug, fallback
   });
 
   useEffect(() => {
-    if (page?.title) document.title = `${page.title} - ${settings?.branding_company_name || 'PicPeak'}`;
+    if (page?.title) document.title = `${page.title} - ${settings?.branding_company_name || 'Epix'}`;
   }, [page?.title, settings?.branding_company_name]);
 
   if (isLoading) {
@@ -69,7 +69,7 @@ export const CMSContentBlock: React.FC<CMSContentBlockProps> = ({ slug, fallback
   const logoSrc = rawLogo.startsWith('http') || rawLogo.startsWith('/picpeak-')
     ? rawLogo
     : buildResourceUrl(rawLogo);
-  const companyName = settings?.branding_company_name || 'PicPeak';
+  const companyName = settings?.branding_company_name || 'Epix';
 
   return (
     <div className="min-h-screen flex flex-col" style={{ backgroundColor: 'var(--color-background, #fafafa)' }}>

@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Info, ArrowUpCircle } from 'lucide-react';
 import { api } from '../../config/api';
-import { githubReleaseUrl as releaseUrl } from '../../utils/githubReleaseUrl';
 import {
   setDismissedVersion,
   shouldShowUpdateChip,
@@ -96,29 +95,11 @@ export const VersionInfo: React.FC = () => {
         </div>
         <div className="mt-1 space-y-0.5 text-xs text-neutral-500">
           <div>
-            Frontend:{' '}
-            <a
-              href={releaseUrl(FRONTEND_VERSION)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-neutral-500 hover:text-neutral-700 hover:underline"
-              title={t('admin.viewReleaseNotes', 'View release notes on GitHub')}
-            >
-              v{FRONTEND_VERSION}
-            </a>
+            Frontend: v{FRONTEND_VERSION}
           </div>
           {versionInfo && (
             <div>
-              Backend:{' '}
-              <a
-                href={releaseUrl(versionInfo.backend)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-neutral-500 hover:text-neutral-700 hover:underline"
-                title={t('admin.viewReleaseNotes', 'View release notes on GitHub')}
-              >
-                v{versionInfo.backend}
-              </a>
+              Backend: v{versionInfo.backend}
             </div>
           )}
         </div>

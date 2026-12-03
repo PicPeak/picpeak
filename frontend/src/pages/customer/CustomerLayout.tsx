@@ -65,7 +65,7 @@ export const CustomerLayout: React.FC = () => {
   const { data: settingsData } = usePublicSettings();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const companyName = settingsData?.branding_company_name?.trim() || 'PicPeak';
+  const companyName = settingsData?.branding_company_name?.trim() || 'Epix';
   // Theme-aware logo: the customer surface follows branding_force_color_mode.
   // Only 'dark' and 'light' are persisted; null/absent means "follow the OS
   // preference" — same resolution order as usePublicDarkMode. Symmetric
