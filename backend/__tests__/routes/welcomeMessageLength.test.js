@@ -84,6 +84,10 @@ describe('counted in characters as a person sees them (code points)', () => {
     const item = (text) => ({ entity_type: 'event', entity_id: id, field: 'welcome_message', language: 'de', text });
     expect(() => validateItem(item(at), 0)).not.toThrow();
     expect(() => validateItem(item(over), 0)).toThrow(/at most 10000/);
+    // What is accepted is stored as it was sent, not cut in UTF-16 units.
+    expect(validateItem(item(at), 0).text).toBe(at);
+    const mixed = `${'a'.repeat(9999)}😀`;
+    expect(validateItem(item(mixed), 0).text).toBe(mixed);
   });
 });
 

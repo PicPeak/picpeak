@@ -65,7 +65,11 @@ function cleanTranslation(entityType, field, value) {
     // eslint-disable-next-line no-control-regex
     : text.replace(/[\u0000-\u001f\u007f]+/g, ' ');
   text = text.trim();
-  return text === '' ? null : text.slice(0, max);
+  if (text === '') return null;
+  // The welcome message is counted in code points (issue 2701): cut it the
+  // same way, so accepted text is stored whole and never split inside a pair.
+  if (entityType === 'event' && field === 'welcome_message') return Array.from(text).slice(0, max).join('');
+  return text.slice(0, max);
 }
 
 /**
