@@ -81,6 +81,7 @@ const { isStorageNotFoundError } = require('../../services/storage/storageErrors
 const { requireCapability } = require('../../middleware/requireCapability');
 const { resolvePhotoStorageKey, resolvePhotoFilePath, isManagedOriginalKey } = require('../../services/photoResolver');
 const { pickRawDownloadName, zipEntryDateFor } = require('../../services/downloadFilenameService');
+const { getInstanceTimeZone } = require('../../utils/galleryExpiry');
 const { buildContentDisposition, sanitizeForZipEntry } = require('../../utils/filenameSanitizer');
 const { resolvePhotoContentType } = require('../../utils/photoContentType');
 const { pipeStreamToResponse } = require('../../utils/streamResponse');
@@ -1763,6 +1764,8 @@ router.get(
         MISSING_MANIFEST_NAME
       ]);
       const manifestName = entryNames.pop();
+      // The studio's zone for a video's instant (issue 2705), read once.
+      const timeZone = await getInstanceTimeZone();
 
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', buildContentDisposition(archiveName));
@@ -1839,7 +1842,7 @@ router.get(
           // Tracked like a storage read, so destroyAll() reclaims it on an
           // abort instead of leaving archiver holding the buffer. The pacer
           // above, not the guard, is what keeps renders behind the client.
-          pacer.append(guard.track(Readable.from([rendered])), { name: entryNames[i], date: await zipEntryDateFor(photos[i]) });
+          pacer.append(guard.track(Readable.from([rendered])), { name: entryNames[i], date: await zipEntryDateFor(photos[i], timeZone) });
           appended += 1;
           continue;
         }
@@ -1849,7 +1852,7 @@ router.get(
           missingIds.push(photos[i].id);
           continue;
         }
-        pacer.append(guard.track(source.stream), { name: entryNames[i], date: await zipEntryDateFor(photos[i]) });
+        pacer.append(guard.track(source.stream), { name: entryNames[i], date: await zipEntryDateFor(photos[i], timeZone) });
         appended += 1;
       }
       if (cancelled) return;

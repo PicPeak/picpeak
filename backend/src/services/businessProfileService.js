@@ -18,6 +18,7 @@ const logger = require('../utils/logger');
 const { AppError } = require('../utils/errors');
 const { formatBoolean } = require('../utils/dbCompat');
 const { normaliseSchedule } = require('../utils/businessHours');
+const { getInstanceTimeZone } = require('../utils/galleryExpiry');
 const { cityLine, printsCountryLine, isUnitedStates, isUnitedKingdom } = require('../utils/postalAddress');
 const { isValidUkVatNumber } = require('../utils/ukVatNumber');
 const { auditedDelete, auditedInsert, auditedUpdate } = require('./accountingHistory');
@@ -343,6 +344,9 @@ async function updateProfile(payload, adminId) {
       throw new AppError('This is not a valid UK VAT registration number (GB or XI and 9 digits).', 400, 'INVALID_UK_VAT_NUMBER');
     }
   }
+  // A video without a recorded clock shows its instant in this zone in a
+  // download ZIP (issue 2705), so a new zone re-dates prebuilt archives.
+  const zoneBefore = updates.timezone !== undefined ? await getInstanceTimeZone() : null;
   updates.updated_at = new Date();
 
   await withRetry(async () => {
@@ -350,6 +354,14 @@ async function updateProfile(payload, adminId) {
       actor: adminId, source: 'business_profile.update',
     });
   });
+
+  if (zoneBefore !== null && await getInstanceTimeZone() !== zoneBefore) {
+    try {
+      await require('./downloadZipService').invalidateZonedVideoArchives();
+    } catch (error) {
+      logger.warn('Could not drop the download archives the new time zone re-dates', { error: error.message });
+    }
+  }
 
   // The email footer signature is built from these same columns, so any
   // profile write invalidates it — not just the two signature fields.

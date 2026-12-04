@@ -201,6 +201,41 @@ describe('external re-scan of a video changed in place (issue 2114)', () => {
     for (const key of keys.ladder) expect(exists(key)).toBe(false);
   });
 
+  it('takes the recording time of the new version, not the one read from the old (issue 2705)', async () => {
+    const eventId = await seedEvent();
+    const { video } = await importWithRenditions(eventId);
+    // The capture backfill had read the old version's clock.
+    await db('photos').where({ id: video.id })
+      .update({ captured_at: '2025-01-01T10:00:00.000Z', captured_at_wall: '2025-01-01T04:00:00-06:00' });
+
+    await editVideo();
+    extractVideoMetadata.mockResolvedValue({
+      duration: 25, width: 1920, height: 1080, capturedAt: '2026-06-14T20:00:00.000Z', capturedWall: '2026-06-14T14:00:00-06:00',
+    });
+    expect((await runImport(eventId)).body.refreshed).toBe(1);
+    let after = await db('photos').where({ id: video.id }).first();
+    expect(new Date(after.captured_at).toISOString()).toBe('2026-06-14T20:00:00.000Z');
+    expect(after.captured_at_wall).toBe('2026-06-14T14:00:00-06:00');
+
+    // A version without a date: read, none.
+    await writeVideo('shoot/clip.mp4', 'third version, no tags at all in it');
+    extractVideoMetadata.mockResolvedValue({ duration: 5, width: 1920, height: 1080, capturedAt: null, capturedWall: null });
+    expect((await runImport(eventId)).body.refreshed).toBe(1);
+    after = await db('photos').where({ id: video.id }).first();
+    expect(after.captured_at).toBeNull();
+    expect(after.captured_at_wall).toBe('');
+
+    // One ffprobe cannot read: both cleared, so the capture backfill reads it.
+    await db('photos').where({ id: video.id })
+      .update({ captured_at: '2025-01-01T10:00:00.000Z', captured_at_wall: '2025-01-01T04:00:00-06:00' });
+    await writeVideo('shoot/clip.mp4', 'fourth version that ffprobe will not read');
+    extractVideoMetadata.mockRejectedValue(new Error('moov atom not found'));
+    expect((await runImport(eventId)).body.refreshed).toBe(1);
+    after = await db('photos').where({ id: video.id }).first();
+    expect(after.captured_at).toBeNull();
+    expect(after.captured_at_wall).toBeNull();
+  });
+
   it('does not queue a web copy while the setting is off', async () => {
     const eventId = await seedEvent();
     const { video } = await importWithRenditions(eventId);
