@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const logger = require('../utils/logger');
 const { getStorage } = require('./storage');
 const attemptContext = require('./mediaAttemptContext');
-const { displayDimensions, videoCaptureDate } = require('../utils/videoProbe');
+const { displayDimensions, videoCapture } = require('../utils/videoProbe');
 
 // Use system ffmpeg/ffprobe (apk-installed in the Docker image, brew/apt on
 // dev hosts). The npm `@ffmpeg-installer/ffmpeg` binary is glibc-built and
@@ -30,6 +30,7 @@ async function extractVideoMetadata(videoPath) {
     const videoStream = metadata.streams.find(s => s.codec_type === 'video');
     const audioStream = metadata.streams.find(s => s.codec_type === 'audio');
 
+    const capture = videoCapture(metadata);
     const result = {
       // null (not 0) when ffprobe genuinely has no duration — a real
       // 0-second clip and "unknown" must stay distinguishable, since
@@ -44,7 +45,10 @@ async function extractVideoMetadata(videoPath) {
       bitrate: metadata.format.bit_rate || null,
       format: metadata.format.format_name || null,
       // An ISO string, never a Date: written straight into photos.captured_at.
-      capturedAt: videoCaptureDate(metadata)?.toISOString() || null
+      capturedAt: capture.capturedAt?.toISOString() || null,
+      // The recording's own clock with its offset, for captured_at_wall
+      // (issue 2705); null when the tag carries none.
+      capturedWall: capture.wall,
     };
 
     return result;

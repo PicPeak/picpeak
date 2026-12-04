@@ -282,6 +282,8 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
         photoData.height = videoMetadata.height;
         // From the container's tags (issue 2263); already an ISO string.
         if (videoMetadata.capturedAt) photoData.captured_at = videoMetadata.capturedAt;
+        // The recording's own clock (issue 2705); '' = read, none.
+        photoData.captured_at_wall = videoMetadata.capturedWall || '';
       }
 
       // Add image dimensions if available
@@ -748,6 +750,9 @@ async function processPhoto(photoId) {
         // The EXIF read above skips videos; theirs is in the container's
         // tags (issue 2263), already an ISO string.
         if (!photo.captured_at && m.capturedAt) updateData.captured_at = m.capturedAt;
+        // The recording's own clock (issue 2705), as the EXIF read gives a
+        // photo its camera clock; '' = read, none.
+        if (photo.captured_at_wall == null) updateData.captured_at_wall = m.capturedWall || '';
       }
     } else {
       // RAW/DNG can't be sharp-decoded directly — extract the embedded JPEG
