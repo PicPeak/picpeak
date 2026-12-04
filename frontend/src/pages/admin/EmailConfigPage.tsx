@@ -202,6 +202,18 @@ const TEMPLATE_DISPLAY_NAMES: Record<string, string> = {
   event_reminder_other: 'Event Reminder (Other)',
 };
 
+/**
+ * The templates to list: not those of a feature this build does not offer
+ * (the website builder's mails on a stable build). A feature that is only
+ * switched off keeps its templates, chip-tagged below.
+ */
+export function availableTemplates<T extends { feature_flag?: string | null }>(
+  templates: T[],
+  isAvailable: (key: FeatureKey) => boolean,
+): T[] {
+  return templates.filter((template) => !template.feature_flag || isAvailable(template.feature_flag as FeatureKey));
+}
+
 /** ?template=<key> opens the Templates tab on that template (a link from elsewhere). */
 export function initialEmailView(params: URLSearchParams): { tab: 'smtp' | 'templates'; templateKey: string } {
   const key = params.get('template') || '';
@@ -241,7 +253,7 @@ export const EmailConfigPage: React.FC = () => {
   const [emailBodyTextColor, setEmailBodyTextColor] = useState('#333333');
   const [emailMutedTextColor, setEmailMutedTextColor] = useState('#666666');
   const [emailButtonTextColor, setEmailButtonTextColor] = useState('#ffffff');
-  const { flags: featureFlags } = useFeatureFlags();
+  const { flags: featureFlags, isAvailable } = useFeatureFlags();
 
   // SMTP Configuration state
   const [smtpConfig, setSmtpConfig] = useState<EmailConfig>({
@@ -993,7 +1005,7 @@ export const EmailConfigPage: React.FC = () => {
               // 1. Bucket templates by top-level category (forward-compat:
               //    unknown categories fall into 'core').
               const byCategory: Record<string, EmailTemplate[]> = {};
-              for (const template of templates) {
+              for (const template of availableTemplates(templates, isAvailable)) {
                 const cat = CATEGORY_ORDER.includes(template.category || 'core')
                   ? (template.category || 'core')
                   : 'core';

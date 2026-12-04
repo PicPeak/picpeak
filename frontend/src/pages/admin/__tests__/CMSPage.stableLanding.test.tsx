@@ -1,0 +1,105 @@
+/**
+ * A build without the website builder (stable) keeps the single-page landing
+ * page editor in Settings › CMS: HTML, CSS, the on/off switch, the default
+ * template and its reset, saved through the general settings as before the
+ * builder. The CMS pages are edited below it as usual.
+ */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, expect, it, vi } from 'vitest';
+
+vi.mock('react-i18next', async () => {
+  const actual = await vi.importActual<typeof import('react-i18next')>('react-i18next');
+  return {
+    ...actual,
+    useTranslation: () => ({ t: (k: string, fb?: unknown) => (typeof fb === 'string' ? fb : (fb as { defaultValue?: string })?.defaultValue ?? k), i18n: { language: 'en' } }),
+  };
+});
+vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock('../../../hooks/useLocalizedDate', () => ({
+  useLocalizedDate: () => ({ format: String, formatDateTime: String, formatTime: String }),
+}));
+vi.mock('../../../components/admin/CMSEditor', () => ({ CMSEditor: () => <div>editor</div> }));
+vi.mock('../../../services/cms.service', async (original) => ({
+  ...(await original<typeof import('../../../services/cms.service')>()),
+  cmsService: { getPages: () => Promise.resolve([{ id: 1, slug: 'impressum', title_en: 'Impressum', title_de: 'Impressum', content_en: '', content_de: '', logo_url: null, use_external_url: false, external_url: null, updated_at: '' }]), updatePage: vi.fn(), uploadPageLogo: vi.fn(), clearPageLogo: vi.fn() },
+}));
+const builderAvailable = vi.fn(() => false);
+vi.mock('../../../contexts/FeatureFlagsContext', () => ({
+  useFeatureEnabled: () => false,
+  useFeatureFlags: () => ({ isAvailable: (key: string) => (key === 'websiteBuilder' ? builderAvailable() : true) }),
+}));
+vi.mock('../../../hooks/usePermission', () => ({ usePermission: () => true }));
+const getVisibility = vi.fn(() => Promise.resolve({ enabled: true }));
+vi.mock('../../../services/website.service', () => ({
+  websiteService: { getVisibility: () => getVisibility(), setVisibility: vi.fn() },
+}));
+const updatePublicSite = vi.fn((_s: { enabled: boolean; html: string; css: string }) => Promise.resolve());
+const resetPublicSite = vi.fn(() => Promise.resolve({ html: '<h1>Default</h1>', css: '', baseCss: '.base{}' }));
+vi.mock('../../../services/settings.service', async (original) => ({
+  ...(await original<typeof import('../../../services/settings.service')>()),
+  settingsService: {
+    getAllSettings: () => Promise.resolve({
+      general_public_site_enabled: true,
+      general_public_site_html: '<h1>Stored landing</h1>',
+      general_public_site_custom_css: '.stored{}',
+    }),
+    getPublicSiteDefaults: () => Promise.resolve({ html: '<h1>Default</h1>', css: '', baseCss: '.base{}' }),
+    updatePublicSite: (s: { enabled: boolean; html: string; css: string }) => updatePublicSite(s),
+    resetPublicSite: () => resetPublicSite(),
+  },
+}));
+
+import { CMSPage } from '../CMSPage';
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><CMSPage /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => { vi.clearAllMocks(); builderAvailable.mockReturnValue(false); });
+
+const htmlField = () => screen.getByPlaceholderText('settings.publicSite.htmlPlaceholder') as HTMLTextAreaElement;
+
+it('on a build without the builder, edits the landing page here and saves it through the general settings', async () => {
+  renderPage();
+  expect(await screen.findByText('settings.publicSite.title')).toBeInTheDocument();
+  await waitFor(() => expect(htmlField().value).toBe('<h1>Stored landing</h1>'));
+  fireEvent.change(htmlField(), { target: { value: '<h1>Edited</h1>' } });
+  fireEvent.click(screen.getByRole('button', { name: 'settings.publicSite.save' }));
+  await waitFor(() => expect(updatePublicSite).toHaveBeenCalledWith({ enabled: true, html: '<h1>Edited</h1>', css: '.stored{}' }));
+  // The CMS pages are still edited below it, and nothing points at a builder this build does not have.
+  expect(screen.getAllByText('editor').length).toBeGreaterThan(0);
+  expect(screen.queryByText(/edited under Website now/)).toBeNull();
+  expect(screen.queryByText(/still shown at the site root/)).toBeNull();
+  expect(getVisibility).not.toHaveBeenCalled();
+});
+
+it('switches the landing page off and on again', async () => {
+  renderPage();
+  await waitFor(() => expect(htmlField().value).toBe('<h1>Stored landing</h1>'));
+  const toggle = screen.getByRole('checkbox', { name: /settings.publicSite.enabled/ });
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('button', { name: 'settings.publicSite.save' }));
+  await waitFor(() => expect(updatePublicSite).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false })));
+});
+
+it('resets the template to the default', async () => {
+  renderPage();
+  await waitFor(() => expect(htmlField().value).toBe('<h1>Stored landing</h1>'));
+  fireEvent.click(screen.getByRole('button', { name: 'settings.publicSite.resetCta' }));
+  await waitFor(() => expect(resetPublicSite).toHaveBeenCalled());
+  await waitFor(() => expect(htmlField().value).toBe('<h1>Default</h1>'));
+});
+
+it('on a build with the builder, has no landing page editor', async () => {
+  builderAvailable.mockReturnValue(true);
+  renderPage();
+  await screen.findAllByText('editor');
+  expect(screen.queryByText('settings.publicSite.title')).toBeNull();
+});

@@ -29,7 +29,8 @@ const SLUGS = ['impressum', 'datenschutz', 'agb', 'not-found', 'gallery-not-foun
 const page = (slug: string) => ({ id: slug.length, slug, title_en: `Title ${slug}`, title_de: slug, content_en: '', content_de: '', logo_url: null, use_external_url: false, external_url: null, updated_at: '' });
 const PAGES = SLUGS.map(page);
 const flagOn = vi.fn(() => false);
-vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => flagOn() }));
+// A beta build: the website builder is offered.
+vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => flagOn(), useFeatureFlags: () => ({ isAvailable: () => true }) }));
 const granted = vi.fn((_permission: string) => true);
 vi.mock('../../../hooks/usePermission', () => ({ usePermission: (permission: string) => granted(permission) }));
 const siteLive = vi.fn(() => Promise.resolve({ enabled: false }));
