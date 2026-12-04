@@ -24,7 +24,9 @@ async function getCurrentVersion() {
 }
 
 /**
- * Determine current release channel from version or environment
+ * The update feed to follow: PICPEAK_RELEASE_CHANNEL, else the version's
+ * channel. Not the gate for beta-only features: that is
+ * utils/releaseChannel.getBuildChannel, from the version alone.
  */
 function getCurrentChannel(version) {
   // Check environment variable first
@@ -33,11 +35,9 @@ function getCurrentChannel(version) {
     return envChannel;
   }
 
-  // Infer from version string
-  if (version && version.includes('-beta')) {
-    return 'beta';
-  }
-  return 'stable';
+  // Infer from version string, by the rule the beta-only feature gate uses
+  // (which never reads the env above).
+  return require('../utils/releaseChannel').channelFromVersion(version);
 }
 
 /**

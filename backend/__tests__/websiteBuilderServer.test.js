@@ -355,3 +355,67 @@ describe('website page views sent to the configured analytics, when chosen', () 
     }
   });
 });
+
+describe('on a stable build (the website builder is beta-only)', () => {
+  // A stable install upgrading with a landing page in use: migration 381
+  // switches the flag on and imports the page as a draft. Stable must still
+  // serve `/` exactly as with the builder off, even once something is
+  // published from an earlier beta run.
+  const { setBuildChannelOverride } = require('../src/utils/releaseChannel');
+  const clearCaches = () => {
+    require('../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+    require('../src/services/website/cache').clearWebsiteCache();
+    require('../src/services/publicSiteService').clearPublicSiteCache();
+  };
+  const robots = async () => (await request(app).get('/robots.txt')).text;
+
+  beforeAll(async () => {
+    await setSetting('general_public_site_enabled', true);
+    await setSetting('general_public_site_html', '<h1>Legacy landing</h1>');
+    // As migration 379 left the flag: off, untouched since it was seeded.
+    const seededAt = new Date('2026-12-01T00:00:00.000Z').toISOString();
+    await setSetting('website_builder_flag_seeded_at', seededAt);
+    await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: null, updated_at: seededAt });
+    await db('website_documents').del();
+    await db('app_settings').where({ setting_key: 'website_legacy_landing_migrated' }).del();
+    await require('../migrations/core/381_website_legacy_landing').up(db);
+    const flag = await db('feature_flags').where({ key: 'websiteBuilder' }).first();
+    expect([true, 1, '1']).toContain(flag.value);
+    expect(await db('website_documents').where({ state: 'draft' }).first()).toBeTruthy();
+  });
+
+  afterEach(() => { setBuildChannelOverride('beta'); clearCaches(); });
+
+  test('after migration 381, / is still the legacy landing page and slugs reach the SPA', async () => {
+    setBuildChannelOverride('stable');
+    clearCaches();
+    const root = await request(app).get('/');
+    expect(root.status).toBe(200);
+    expect(root.text).toContain('Legacy landing');
+    expect((await request(app).get('/about')).text).toContain('<div id="root">SPA</div>');
+  });
+
+  test('a published website stays dark: /, sitemap, robots.txt and /site-media answer as with the flag off', async () => {
+    await publish({ pages: [{ id: 'home', slug: 'home', title: 'Home', isHome: true, blocks: [{ type: 'hero', heading: 'Builder home' }] }, { id: 'about', slug: 'about', title: 'About', blocks: [] }] });
+    await setFeatureFlags(db, { websiteBuilder: false });
+    clearCaches();
+    const offRobots = await robots();
+
+    await setFeatureFlags(db, { websiteBuilder: true });
+    setBuildChannelOverride('stable');
+    clearCaches();
+    const root = await request(app).get('/');
+    expect(root.text).toContain('Legacy landing');
+    expect(root.text).not.toContain('Builder home');
+    expect((await request(app).get('/about')).text).toContain('<div id="root">SPA</div>');
+    expect((await request(app).get('/sitemap.xml')).text).toContain('<div id="root">SPA</div>');
+    expect(await robots()).toBe(offRobots);
+    expect((await request(app).get('/site-media/p1.00000000000000000000000000000000/640')).status).toBe(404);
+  });
+
+  test('on beta the same install serves the published website', async () => {
+    await setFeatureFlags(db, { websiteBuilder: true });
+    clearCaches();
+    expect((await request(app).get('/')).text).toContain('Builder home');
+  });
+});
