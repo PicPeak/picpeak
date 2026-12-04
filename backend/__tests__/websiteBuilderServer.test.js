@@ -496,6 +496,61 @@ describe('the single-page landing page editor on a stable build', () => {
     expect(await db('activity_logs').where({ activity_type: 'public_site_reset_to_default' }).first()).toBeTruthy();
   });
 
+  test('PUT /general answers with what it stored, sanitised', async () => {
+    const res = await writeGeneral({ general_public_site_html: '  <h1>Stored</h1>  ', general_public_site_custom_css: '@import url(x.css); .a{color:red}' });
+    expect(res.status).toBe(200);
+    expect(res.body.publicSite).toEqual({
+      enabled: true,
+      html: '<h1>Stored</h1>',
+      css: await stored('general_public_site_custom_css'),
+    });
+    expect(res.body.publicSite.css).not.toContain('@import');
+  });
+
+  describe('the draft migration 381 imported, then the page is edited on stable', () => {
+    const website = (headers = admin) => request(app).get('/api/admin/website').set(headers);
+    const customHtml = (body) => body.document.pages[0].blocks.find((b) => b.type === 'customHtml');
+    beforeEach(async () => {
+      await db('website_documents').del();
+      await db('app_settings').where({ setting_key: 'website_legacy_landing_migrated' }).del();
+      await db('feature_flags').where({ key: 'websiteBuilder' }).del();
+      await setSetting('general_public_site_html', '<h1>Imported by 381</h1>');
+      await setSetting('general_public_site_custom_css', '.imported{}');
+      await require('../migrations/core/381_website_legacy_landing').up(db);
+      clearCaches();
+    });
+
+    test('the builder opened later on beta shows the page as edited on stable', async () => {
+      expect((await writeGeneral({ general_public_site_html: '<h1>Edited on stable</h1>', general_public_site_custom_css: '.edited{}' })).status).toBe(200);
+      setBuildChannelOverride('beta');
+      clearCaches();
+      const opened = await website();
+      expect(opened.status).toBe(200);
+      expect(customHtml(opened.body).html).toContain('Edited on stable');
+      expect(opened.body.document.customCss).toContain('.edited{}');
+      // Opening again changes nothing more.
+      const again = await website();
+      expect(again.body.draft.revision).toBe(opened.body.draft.revision);
+    });
+
+    test('a draft edited in the builder is never overwritten', async () => {
+      setBuildChannelOverride('beta');
+      clearCaches();
+      const opened = await website();
+      const document = opened.body.document;
+      customHtml({ document }).html = '<h1>Edited in the builder</h1>';
+      const saved = await request(app).put('/api/admin/website/draft').set(admin).send({ document, revision: opened.body.draft.revision });
+      expect(saved.status).toBe(200);
+      setBuildChannelOverride('stable');
+      clearCaches();
+      expect((await writeGeneral({ general_public_site_html: '<h1>Edited on stable later</h1>' })).status).toBe(200);
+      setBuildChannelOverride('beta');
+      clearCaches();
+      const reopened = await website();
+      expect(customHtml(reopened.body).html).toContain('Edited in the builder');
+    });
+  });
+
   test('only PUT /general writes it: the other generic writers ignore the keys', async () => {
     // A role holding settings.security alone (and the super admin on the
     // other writers) cannot change or publish the landing page.

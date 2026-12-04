@@ -12,6 +12,10 @@
  *     until someone publishes from the builder.
  *   - `website_legacy_landing_migrated` marks such an install, so its admins
  *     are told where the page went (until they publish or dismiss it).
+ *   - `website_draft_legacy_import` holds the SHA-256 of the imported draft:
+ *     when the builder first opens, a draft still untouched is refreshed
+ *     from the landing page, which a build without the builder (stable)
+ *     edits meanwhile.
  *   - `admin_notice_dismissals`: per-admin dismissal of such notices.
  *   - backup path `fonts`: fonts uploaded in the branding settings.
  *   - `website_page_views`: the website's page views, counted server-side per
@@ -69,6 +73,7 @@ function legacyImport({ enabled, html, css }) {
 }
 
 const MARKER = 'website_legacy_landing_migrated';
+const IMPORT_MARKER = 'website_draft_legacy_import';
 
 // Settings are stored JSON-encoded; an older row may hold the bare string.
 function settingValue(row) {
@@ -131,14 +136,21 @@ exports.up = async function up(knex) {
     await knex('app_settings').insert({ setting_key: MARKER, setting_value: JSON.stringify(true), setting_type: 'general', updated_at: now });
   }
   if (legacy.document && !(await knex('website_documents').where({ state: 'draft' }).first())) {
+    const document = JSON.stringify(legacy.document);
     await knex('website_documents').insert({
-      state: 'draft', document: JSON.stringify(legacy.document), revision: 1, updated_by: null, updated_at: now,
+      state: 'draft', document, revision: 1, updated_by: null, updated_at: now,
     });
+    // Marks the draft as this import: when the builder first opens, a draft
+    // still untouched is refreshed from the landing page, which a build
+    // without the builder (stable) edits meanwhile. The SHA-256 of the text.
+    const hash = crypto.createHash('sha256').update(document).digest('hex');
+    await knex('app_settings').where({ setting_key: IMPORT_MARKER }).del();
+    await knex('app_settings').insert({ setting_key: IMPORT_MARKER, setting_value: JSON.stringify(hash), setting_type: 'general', updated_at: now });
   }
 };
 
 exports.down = async function down(knex) {
   await knex.schema.dropTableIfExists('admin_notice_dismissals');
   await knex.schema.dropTableIfExists('website_page_views');
-  if (await knex.schema.hasTable('app_settings')) await knex('app_settings').where({ setting_key: MARKER }).del();
+  if (await knex.schema.hasTable('app_settings')) await knex('app_settings').whereIn('setting_key', [MARKER, IMPORT_MARKER]).del();
 };

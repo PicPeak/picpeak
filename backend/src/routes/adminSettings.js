@@ -519,7 +519,7 @@ async function writeGenericSettings(req, res, { type, message, errorMessage, pre
       metadata: JSON.stringify({ settings_count: Object.keys(settings).length })
     });
 
-    res.json({ message });
+    res.json({ message, ...(ctx.response || {}) });
   } catch (error) {
     errorResponse(res, error, 500, errorMessage);
   }
@@ -2029,6 +2029,17 @@ async function afterGeneralSettings(settings, ctx) {
 
   if (ctx.publicSiteKeysTouched) {
     clearPublicSiteCache();
+    // What is stored now (the CSS sanitised, the HTML trimmed): the editor
+    // shows that as saved, not what it sent.
+    const stored = rowsToSettingsObject(await db('app_settings')
+      .whereIn('setting_key', ['general_public_site_enabled', 'general_public_site_html', 'general_public_site_custom_css']));
+    ctx.response = {
+      publicSite: {
+        enabled: Boolean(stored.general_public_site_enabled),
+        html: stored.general_public_site_html || '',
+        css: stored.general_public_site_custom_css || '',
+      },
+    };
   }
   if (ctx.uploadLimitTouched) {
     clearMaxFilesPerUploadCache();
