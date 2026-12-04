@@ -153,7 +153,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
 }) => {
   const { t } = useTranslation();
   const headerDownloadLabel = headerDownloadCount > 0
-    ? t('gallery.downloadSelected', 'Download Selected ({{count}})', { count: headerDownloadCount })
+    ? t('gallery.downloadSelected', { count: headerDownloadCount })
     : t('gallery.download', 'Download');
   const backToAccount = showBackToAccount ? (
     <BackToAccountLink className="gallery-back-to-account inline-flex items-center gap-1.5 flex-shrink-0 text-sm text-muted-theme hover:text-theme transition-colors" />

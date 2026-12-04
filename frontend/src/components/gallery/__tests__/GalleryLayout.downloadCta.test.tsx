@@ -26,12 +26,11 @@ vi.mock('react-i18next', async () => {
     ...actual,
     useTranslation: () => ({
       t: (key: string, second?: any, third?: any) => {
-        if (typeof second === 'string') {
-          if (third && typeof third.count !== 'undefined') {
-            return second.replace('{{count}}', String(third.count));
-          }
-          return second;
+        const opts = typeof second === 'object' && second !== null ? second : third;
+        if (key === 'gallery.downloadSelected' && opts && typeof opts.count === 'number') {
+          return opts.count === 1 ? 'Download 1 photo' : `Download ${opts.count} photos`;
         }
+        if (typeof second === 'string') return second;
         return key;
       },
       i18n: { language: 'en' },
@@ -87,12 +86,17 @@ describe('GalleryLayout header download CTA', () => {
     'shows selected count on the download CTA with headerStyle "%s" when photos are selected',
     (headerStyle) => {
       const { unmount } = renderLayout(headerStyle, 7);
-      const buttons = screen.getAllByRole('button', { name: 'Download Selected (7)' });
+      const buttons = screen.getAllByRole('button', { name: 'Download 7 photos' });
       expect(buttons.length).toBeGreaterThan(0);
       expect(buttons[0]).toHaveTextContent('7');
       unmount();
     }
   );
+
+  it('uses singular pluralization when 1 photo is selected', () => {
+    renderLayout('standard', 1);
+    expect(screen.getByRole('button', { name: 'Download 1 photo' })).toBeInTheDocument();
+  });
 
   it('omits the CTA when the gallery does not allow downloads', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
