@@ -93,6 +93,8 @@ it('switches the landing page off and on again', async () => {
 it('resets the template to the default', async () => {
   renderPage();
   await waitFor(() => expect(htmlField().value).toBe('<h1>Stored landing</h1>'));
+  // Rendered without the app's dialog provider, the confirm falls back to the browser's.
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
   fireEvent.click(screen.getByRole('button', { name: 'settings.publicSite.resetCta' }));
   await waitFor(() => expect(resetPublicSite).toHaveBeenCalled());
   await waitFor(() => expect(htmlField().value).toBe('<h1>Default</h1>'));

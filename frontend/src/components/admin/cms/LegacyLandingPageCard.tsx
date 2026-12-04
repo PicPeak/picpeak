@@ -5,7 +5,7 @@ import { Globe, ShieldCheck, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import DOMPurify from 'dompurify';
 
-import { Button, Card, Loading } from '../../common';
+import { Button, Card, ErrorState, Loading, useConfirm } from '../../common';
 import { settingsService, type PublicSiteBranding } from '../../../services/settings.service';
 import { useUnsavedChanges } from '../../../contexts/UnsavedChangesContext';
 import { applyBrandTokens } from './publicSiteTokens';
@@ -37,7 +37,10 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
   const [publicSiteBaseCss, setPublicSiteBaseCss] = useState('');
   const [publicSiteBranding, setPublicSiteBranding] = useState<PublicSiteBranding | undefined>(undefined);
 
-  const { data: adminSettings, isLoading: isLoadingAdminSettings } = useQuery({
+  const confirm = useConfirm();
+  const {
+    data: adminSettings, isLoading: isLoadingAdminSettings, isError: settingsFailed, refetch: refetchSettings, isFetching: settingsFetching,
+  } = useQuery({
     queryKey: ['admin-settings'],
     queryFn: () => settingsService.getAllSettings(),
   });
@@ -53,11 +56,10 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
       if (sent.enabled && !trimmedHtml) {
         throw new Error('PUBLIC_SITE_HTML_REQUIRED');
       }
-      // What the server keeps of it (the HTML trimmed; the CSS sanitised,
-      // which the refetch below brings in, as the field is untouched then).
-      const stored = { enabled: sent.enabled, html: trimmedHtml, css: sent.css };
-      await settingsService.updatePublicSite(stored);
-      return stored;
+      const answer = await settingsService.updatePublicSite({ enabled: sent.enabled, html: trimmedHtml, css: sent.css });
+      // What the server stored (the CSS sanitised, the HTML trimmed), which
+      // the form shows as saved; what was sent if the answer lacks it.
+      return answer?.publicSite ?? { enabled: sent.enabled, html: trimmedHtml, css: sent.css };
     },
     onSuccess: async (stored, sent) => {
       // Reconciled from the save itself: a save the server stores unchanged
@@ -118,6 +120,18 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
   // No autosave: every edit is saved or discarded on purpose. The CMS page
   // editor below has the page's save bar, so this card saves on its own.
   const publicSiteDirty = dirtyFields(form).length > 0;
+  // The template replaces the stored, possibly live page at once, and
+  // Discard cannot bring it back: ask first.
+  const confirmReset = async () => {
+    const atStart = form.draft;
+    const ok = await confirm({
+      title: t('settings.publicSite.resetConfirmTitle'),
+      message: t('settings.publicSite.resetConfirmMessage'),
+      confirmLabel: t('settings.publicSite.resetConfirm'),
+      variant: 'danger',
+    });
+    if (ok) publicSiteResetMutation.mutate(atStart);
+  };
   const discardPublicSite = () => setForm(discardDraft);
   useUnsavedChanges(canEdit && publicSiteDirty, discardPublicSite);
 
@@ -236,7 +250,16 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
           </label>
         </div>
 
-        {publicSiteLoading ? (
+        {settingsFailed && !adminSettings ? (
+          // Never an empty form: edits to it could not be saved over a page
+          // that could not be read (UX.md § 4).
+          <ErrorState
+            size="inline"
+            title={t('settings.publicSite.loadError')}
+            onRetry={() => { void refetchSettings(); }}
+            retrying={settingsFetching}
+          />
+        ) : publicSiteLoading ? (
           <div className="flex items-center justify-center min-h-[240px]">
             <Loading size="lg" text={t('settings.publicSite.loading')} />
           </div>
@@ -281,7 +304,7 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
                 <div className="flex flex-wrap gap-3">
                   <Button
                     variant="secondary"
-                    onClick={() => publicSiteResetMutation.mutate(form.draft)}
+                    onClick={() => { void confirmReset(); }}
                     disabled={publicSiteResetMutation.isPending}
                     isLoading={publicSiteResetMutation.isPending}
                   >

@@ -229,16 +229,18 @@ export const settingsService = {
     return response.data;
   },
 
+  /** Answers with the landing page as stored (CSS sanitised, HTML trimmed). */
   async updatePublicSite(settings: {
     enabled: boolean;
     html: string;
     css: string;
-  }): Promise<void> {
-    await api.put('/admin/settings/general', {
+  }): Promise<{ publicSite?: { enabled: boolean; html: string; css: string } }> {
+    const response = await api.put('/admin/settings/general', {
       general_public_site_enabled: settings.enabled,
       general_public_site_html: settings.html,
       general_public_site_custom_css: settings.css,
     });
+    return response.data;
   },
 
   // Upload logo. Pass variant='dark' to store the dark-mode logo

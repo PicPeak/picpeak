@@ -3108,7 +3108,11 @@
       "sanitizationNotice": "Scripts, embedded frames, and unsafe attributes are removed before publishing. Only safe HTML, links, and images are allowed.",
       "htmlRequired": "Provide HTML content before enabling the public site.",
       "save": "Save landing page",
-      "readOnly": "You can view the landing page here. Changing it needs the permission to edit settings."
+      "readOnly": "You can view the landing page here. Changing it needs the permission to edit settings.",
+      "resetConfirmTitle": "Reset the landing page?",
+      "resetConfirmMessage": "The default template replaces the landing page HTML and CSS right away, also on the live site if it is switched on. Your current page cannot be restored.",
+      "resetConfirm": "Reset to default",
+      "loadError": "Could not load the landing page settings."
     },
     "storage": {
       "totalUsed": "Total Used",

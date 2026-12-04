@@ -17,9 +17,14 @@ vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn() } }
 
 const server = { enabled: true, html: '<h1>One</h1>', css: '.one{}' };
 let releaseSave: () => void = () => {};
-const updatePublicSite = vi.fn((s: { enabled: boolean; html: string; css: string }) => new Promise<void>((resolve) => {
-  releaseSave = () => { Object.assign(server, s); resolve(); };
+const sanitise = (css: string) => css.replace(/@import[^;]+;?\s*/gi, '');
+const updatePublicSite = vi.fn((s: { enabled: boolean; html: string; css: string }) => new Promise<{ message: string; publicSite: typeof s }>((resolve) => {
+  releaseSave = () => {
+    Object.assign(server, { ...s, css: sanitise(s.css) });
+    resolve({ message: 'ok', publicSite: { ...server } });
+  };
 }));
+let settingsFail = false;
 let releaseReset: () => void = () => {};
 const resetPublicSite = vi.fn(() => new Promise<{ html: string; css: string; baseCss: string }>((resolve) => {
   releaseReset = () => { Object.assign(server, { html: '<h1>Default</h1>', css: '' }); resolve({ html: '<h1>Default</h1>', css: '', baseCss: '' }); };
@@ -31,15 +36,21 @@ const branding = {
 };
 vi.mock('../../../../services/settings.service', () => ({
   settingsService: {
-    getAllSettings: () => Promise.resolve({
+    getAllSettings: () => (settingsFail ? Promise.reject(new Error('offline')) : Promise.resolve({
       general_public_site_enabled: server.enabled,
       general_public_site_html: server.html,
       general_public_site_custom_css: server.css,
-    }),
+    })),
     getPublicSiteDefaults: () => Promise.resolve({ html: '', css: '', baseCss: '', branding }),
     updatePublicSite: (s: { enabled: boolean; html: string; css: string }) => updatePublicSite(s),
     resetPublicSite: () => resetPublicSite(),
   },
+}));
+
+const confirmAnswer = vi.fn((_options: { variant?: string; message: string }) => Promise.resolve(true));
+vi.mock('../../../common', async (original) => ({
+  ...(await original<typeof import('../../../common')>()),
+  useConfirm: () => (options: { variant?: string; message: string }) => confirmAnswer(options),
 }));
 
 import { LegacyLandingPageCard } from '../LegacyLandingPageCard';
@@ -54,7 +65,12 @@ const html = () => screen.getByPlaceholderText('settings.publicSite.htmlPlacehol
 const css = () => screen.getByPlaceholderText('settings.publicSite.cssPlaceholder') as HTMLTextAreaElement;
 const save = () => screen.getByRole('button', { name: 'settings.publicSite.save' });
 
-beforeEach(() => { Object.assign(server, { enabled: true, html: '<h1>One</h1>', css: '.one{}' }); updatePublicSite.mockClear(); });
+beforeEach(() => {
+  Object.assign(server, { enabled: true, html: '<h1>One</h1>', css: '.one{}' });
+  updatePublicSite.mockClear(); resetPublicSite.mockClear(); confirmAnswer.mockClear();
+  confirmAnswer.mockImplementation(() => Promise.resolve(true));
+  settingsFail = false;
+});
 
 describe('saving', () => {
   it('keeps what was typed while the save was on its way', async () => {
@@ -87,6 +103,17 @@ describe('saving', () => {
 });
 
 describe('reset to default', () => {
+  it('asks first, as a destructive action, and does nothing when declined', async () => {
+    confirmAnswer.mockImplementation(() => Promise.resolve(false));
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    fireEvent.click(screen.getByRole('button', { name: 'settings.publicSite.resetCta' }));
+    await waitFor(() => expect(confirmAnswer).toHaveBeenCalledWith(expect.objectContaining({ variant: 'danger' })));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(resetPublicSite).not.toHaveBeenCalled();
+    expect(html().value).toBe('<h1>One</h1>');
+  });
+
   it('keeps what was typed while the reset was on its way', async () => {
     renderCard();
     await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
@@ -98,6 +125,32 @@ describe('reset to default', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(html().value).toBe('<h1>Typed during reset</h1>');
     expect(save()).toBeEnabled();
+  });
+});
+
+describe('a save the server sanitises', () => {
+  it('shows the stored CSS as saved, not what was sent', async () => {
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    fireEvent.change(css(), { target: { value: '@import url(x.css); .one{}' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(updatePublicSite).toHaveBeenCalled());
+    await act(async () => { releaseSave(); });
+    await waitFor(() => expect(css().value).toBe('.one{}'));
+    expect(save()).toBeDisabled();
+  });
+});
+
+describe('when the settings cannot be read', () => {
+  it('shows an error with retry instead of an empty form, and loads on retry', async () => {
+    settingsFail = true;
+    renderCard();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('settings.publicSite.htmlPlaceholder')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'settings.publicSite.save' })).toBeNull();
+    settingsFail = false;
+    fireEvent.click(screen.getByRole('button', { name: /common.retry|Retry/ }));
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
   });
 });
 
