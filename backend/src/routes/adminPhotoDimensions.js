@@ -9,6 +9,7 @@ const applicationWork = require('../services/activeApplicationWork');
 
 const { resolvePhotoFilePath } = require('../services/photoResolver');
 const maintenanceJobs = require('../services/maintenanceJobState');
+const { photoWallClock } = require('../utils/dateNormalize');
 
 // Run state for every sweep lives in the database, not in this process
 // (#1181): the status poll answers from whichever replica it reaches, so a
@@ -21,6 +22,19 @@ const maintenanceJobs = require('../services/maintenanceJobState');
 const { JOB_DIMENSION_REPAIR, JOB_CAPTURE_DATE_BACKFILL, JOB_ORIENTATION_BACKFILL, JOB_CREDIT_BACKFILL, JOB_THUMB_HASH_BACKFILL } = maintenanceJobs;
 
 const { startLeaseKeeper } = maintenanceJobs;
+
+// The prebuilt Download All archive dates its entries by capture time (issue
+// 2617), so a pass that wrote capture dates leaves it stale in those galleries.
+async function invalidateDownloadArchives(eventIds) {
+  const downloadZipService = require('../services/downloadZipService');
+  for (const eventId of eventIds) {
+    try {
+      await downloadZipService.invalidateIfBuilt(eventId);
+    } catch (err) {
+      logger.warn(`Download zip invalidation failed for event ${eventId}: ${err.message}`);
+    }
+  }
+}
 
 // Query modifiers (`.modify(...)`) shared by the jobs below.
 
@@ -37,6 +51,14 @@ function whereNotVideo(q) {
     .where(function () {
       this.whereNull('photos.mime_type').orWhere('photos.mime_type', 'not like', 'video/%');
     });
+}
+
+// A video, by any of the same three markers.
+function whereVideo(q) {
+  q.where(function () {
+    this.where('photos.media_type', 'video').orWhere('photos.type', 'video')
+      .orWhere('photos.mime_type', 'like', 'video/%');
+  });
 }
 
 // The photo's event is not archived (needs the `events` join). Archiving
@@ -293,17 +315,25 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
         // a photo is read for them once and never again.
         // And every photo whose camera clock was never read (issue 2305):
         // '' marks a file read without one, so it is not read again.
-        .where(function () {
-          this.whereNull('photos.captured_at').orWhereNull('photos.exif_json')
-            .orWhereNull('photos.captured_at_wall');
-        })
         // Three markers, because no single one is reliable. fileWatcher's
         // auto-import sets type='video' and a video/* mime but never
         // media_type (fileWatcher.js:128-130), so those rows keep the 'image'
         // default from migration 048 and a media_type-only filter queues them
         // forever: extractCaptureDate returns null for a video, captured_at
         // stays null, and every run picks it up again.
-        .modify(whereNotVideo)
+        // A video is read for its recording clock instead (issue 2705), and
+        // only while that was never read: '' marks one read without it, and
+        // its date comes with the same read.
+        .where(function () {
+          this.where(function () {
+            this.modify(whereNotVideo).where(function () {
+              this.whereNull('photos.captured_at').orWhereNull('photos.exif_json')
+                .orWhereNull('photos.captured_at_wall');
+            });
+          }).orWhere(function () {
+            this.modify(whereVideo).whereNull('photos.captured_at_wall');
+          });
+        })
         // Archiving deletes the originals from storage but keeps the photos
         // rows (archiveService.js:166,199). Those files are inside the zip and
         // nothing here can read them, so including them would fail every row
@@ -313,6 +343,9 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
           'photos.id', 'photos.path', 'photos.filename',
           'photos.source_origin', 'photos.external_relpath', 'photos.event_id',
           'photos.captured_at', 'photos.exif_json', 'photos.captured_at_wall',
+          'photos.media_type', 'photos.type', 'photos.mime_type',
+          // An imported file's version, which every write is fenced on.
+          'photos.size_bytes', 'photos.source_mtime_ms',
           'events.source_mode', 'events.external_path', 'events.slug'
         );
     } catch (err) {
@@ -337,6 +370,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
       const { extractCapture, withLocalCopy } = require('../services/imageProcessor');
       const { extractPhotoExif } = require('../services/photoExif');
       const { resolvePhotoStorageKey } = require('../services/photoResolver');
+      const { extractVideoMetadata } = require('../services/videoProcessor');
       let exifCount = 0;
       let wallCount = 0;
       let successCount = 0;
@@ -344,6 +378,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
       let errorCount = 0;
       let skippedCount = 0;
       let lostClaim = false;
+      const datedEvents = new Set();
 
       // Same reasoning as the dimension repair: detached from the request, so
       // an unexpected throw must not leave the claim held.
@@ -355,6 +390,14 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
           try {
             const event = { source_mode: photo.source_mode, external_path: photo.external_path, slug: photo.slug };
             const isExternal = photo.source_origin === 'external' || photo.source_origin === 'reference';
+            // Every write below is fenced on the file that was read: id, path
+            // and name, and for an imported file its size and mtime, since a
+            // rescan that replaces it in place keeps the path and name and
+            // its own read decides then.
+            const fence = {
+              id: photo.id, path: photo.path, filename: photo.filename,
+              ...(isExternal ? { size_bytes: photo.size_bytes, source_mtime_ms: photo.source_mtime_ms } : {}),
+            };
 
             // Two source shapes, same split the thumbnail regenerator uses
             // (imageProcessor.js:391-420). External rows live on a local mount
@@ -366,10 +409,24 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // when the row already has its value.
             const needsDate = !photo.captured_at;
             const needsWall = photo.captured_at_wall == null;
-            const readFile = async (localPath) => ({
-              capture: needsDate || needsWall ? await extractCapture(localPath) : null,
-              exif: photo.exif_json ? null : await extractPhotoExif(localPath),
-            });
+            // '{}' is a final "no camera details", except where the date is
+            // missing too: both sit in the EXIF segment, and a reader that
+            // did not reach it (issue 2617) left exactly this pair behind.
+            // A file this run finds a date in has its details read again.
+            const emptyExif = photo.exif_json === '{}';
+            const isVideo = photo.media_type === 'video' || photo.type === 'video'
+              || String(photo.mime_type || '').startsWith('video/');
+            const readFile = async (localPath) => {
+              if (isVideo) {
+                // ffprobe throws on a file it cannot read: a failure, as for
+                // a photo, and the row stays for the next run.
+                const probed = await extractVideoMetadata(localPath);
+                return { capture: { capturedAt: probed.capturedAt ? new Date(probed.capturedAt) : null, wall: probed.capturedWall }, exif: null };
+              }
+              const capture = needsDate || needsWall ? await extractCapture(localPath) : null;
+              const rereadExif = emptyExif && needsDate && Boolean(capture && capture.capturedAt);
+              return { capture, exif: !photo.exif_json || rereadExif ? await extractPhotoExif(localPath) : null };
+            };
             let capture;
             let exif;
             if (isExternal) {
@@ -412,13 +469,35 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
               }));
             }
 
+            // A video's clock, and its date where it had none, in one write,
+            // fenced like the photo's below. Its archive goes whenever a date or a clock is
+            // stored: whether a clock moves the entry depends on the studio
+            // zone, which can change while this runs.
+            if (isVideo) {
+              const values = { captured_at_wall: capture.wall || '' };
+              const row = db('photos').where(fence).whereNull('captured_at_wall');
+              if (needsDate && capture.capturedAt) {
+                values.captured_at = capture.capturedAt.toISOString();
+                row.whereNull('captured_at');
+              }
+              if (!await row.update(values)) {
+                skippedCount++;
+                continue;
+              }
+              if (values.captured_at) successCount++;
+              else if (needsDate) missingCount++;
+              else wallCount++;
+              if (values.captured_at || values.captured_at_wall) datedEvents.add(photo.event_id);
+              continue;
+            }
+
             // Same fence as the date below, and whereNull for the same
             // reason. A null read (the file could not be read) writes nothing
-            // and stays for the next run.
-            if (exif) {
-              exifCount += await db('photos')
-                .where({ id: photo.id, path: photo.path, filename: photo.filename })
-                .whereNull('exif_json')
+            // and stays for the next run. Details read again replace '{}'
+            // only, and only when the file has some after all.
+            if (exif && (!emptyExif || Object.keys(exif).length)) {
+              const row = db('photos').where(fence);
+              exifCount += await (emptyExif ? row.where('exif_json', '{}') : row.whereNull('exif_json'))
                 .update({ exif_json: JSON.stringify(exif) });
             }
 
@@ -426,11 +505,19 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // 2305), same fence; '' when the file carries none. A null
             // capture (the file could not be read) writes nothing. A photo
             // still without a date gets it with the date below.
+            // Its archive goes only when the clock moves an entry date: the
+            // entry showed captured_at in the server's zone (photoWallClock),
+            // which '' and a clock reading the same leave as it was.
             if (!needsDate && needsWall && capture) {
-              wallCount += await db('photos')
-                .where({ id: photo.id, path: photo.path, filename: photo.filename })
+              const walled = await db('photos')
+                .where(fence)
                 .whereNull('captured_at_wall')
                 .update({ captured_at_wall: capture.wall || '' });
+              wallCount += walled;
+              const shown = photoWallClock({ captured_at: photo.captured_at });
+              if (walled && photoWallClock({ captured_at_wall: capture.wall, captured_at: photo.captured_at }) !== shown) {
+                datedEvents.add(photo.event_id);
+              }
             }
 
             // The counters below are about capture dates; a photo that was
@@ -462,7 +549,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // land on it. Matching the identity that was actually read means the
             // update affects no rows and the row is simply skipped.
             const updated = await db('photos')
-              .where({ id: photo.id, path: photo.path, filename: photo.filename })
+              .where(fence)
               .whereNull('captured_at')
               .update({ captured_at: captured.toISOString(), captured_at_wall: capture.wall || '' });
             // Counted, not dropped: without this a candidate that was read but
@@ -474,7 +561,12 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // Neither is an error and neither needs a retry: captured_at is
             // still NULL for the fenced case, so the status endpoint keeps
             // reporting it as backlog and the next run picks it up.
-            if (updated) successCount++; else skippedCount++;
+            if (updated) {
+              successCount++;
+              datedEvents.add(photo.event_id);
+            } else {
+              skippedCount++;
+            }
 
             if (successCount % 50 === 0 && successCount > 0) {
               logger.info(`Capture date backfill progress: ${successCount} updated...`);
@@ -502,6 +594,8 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
           .catch(() => {});
       } finally {
         lease.stop();
+        // However the run ended: the dates it wrote are in the database.
+        await invalidateDownloadArchives(datedEvents);
       }
     });
   } catch (error) {
@@ -536,6 +630,16 @@ router.get('/repair-capture-dates/status', adminAuth, requirePermission('system.
       .count({ pending: db.raw('CASE WHEN photos.captured_at IS NULL OR photos.exif_json IS NULL OR photos.captured_at_wall IS NULL THEN 1 END') })
       .first();
 
+    // Videos whose recording clock was never read (issue 2705). Not in the
+    // totals above: those count photo capture dates.
+    const videos = await db('photos')
+      .join('events', 'photos.event_id', 'events.id')
+      .modify(whereVideo)
+      .modify(whereEventNotArchived)
+      .whereNull('photos.captured_at_wall')
+      .count('photos.id as pending')
+      .first();
+
     const total = Number(counts.total);
     const withCaptureDate = Number(counts.dated);
     // Read from the shared row, so this answers the same on every replica.
@@ -547,7 +651,7 @@ router.get('/repair-capture-dates/status', adminAuth, requirePermission('system.
       withoutCaptureDate: total - withCaptureDate,
       // What a run would read: no capture date, or camera details never read
       // (issue 1733, D1).
-      pending: Number(counts.pending),
+      pending: Number(counts.pending) + Number(videos.pending),
       isRunning: state.isRunning,
       lastResult: state.lastResult
     });
@@ -669,6 +773,7 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
       let lostClaim = false;
       let videoDated = 0;
       let videoPosters = 0;
+      const datedEvents = new Set();
 
       // A video stored before issue 2263 was fixed: dimensions as coded, not
       // as displayed (a portrait phone clip reads as landscape), no capture
@@ -701,7 +806,10 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
         if (Object.keys(values).length) {
           // Dated only while still undated, as in the capture-date backfill.
           if (values.captured_at && await db('photos').where(fence).whereNull('captured_at')
-            .update({ captured_at: values.captured_at })) videoDated++;
+            .update({ captured_at: values.captured_at })) {
+            videoDated++;
+            datedEvents.add(photo.event_id);
+          }
           delete values.captured_at;
           if (Object.keys(values).length && await db('photos').where(fence).update(values)) corrected++;
         }
@@ -966,6 +1074,8 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
           .catch(() => {});
       } finally {
         lease.stop();
+        // However the run ended: the dates it wrote are in the database.
+        await invalidateDownloadArchives(datedEvents);
       }
     });
   } catch (error) {

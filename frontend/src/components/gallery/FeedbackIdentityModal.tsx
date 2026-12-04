@@ -48,7 +48,9 @@ export const FeedbackIdentityModal: React.FC<FeedbackIdentityModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    // The masonry layout renders this inside a photo tile: a click in the
+    // prompt must not reach the tile and open the lightbox under it.
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={(e) => e.stopPropagation()}>
       <div className="fixed inset-0 bg-black/50" onClick={onClose} />
       <div
         ref={panelRef}

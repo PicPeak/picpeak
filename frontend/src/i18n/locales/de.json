@@ -945,7 +945,8 @@
     "chooseDate": "Datum wählen",
     "name": "Name",
     "description": "Beschreibung",
-    "refresh": "Aktualisieren"
+    "refresh": "Aktualisieren",
+    "skipToContent": "Zum Hauptinhalt springen"
   },
   "upload": {
     "duplicates": {
@@ -2165,7 +2166,8 @@
     "deleteAction": "Archiv löschen",
     "loadFailed": "Die Archive konnten nicht geladen werden",
     "noArchivesMatchHint": "Nichts passt zu dieser Suche oder diesem Filter.",
-    "noArchivesHint": "Archivieren Sie eine Galerie über ihr Menü in der Galerieliste; sie erscheint dann hier."
+    "noArchivesHint": "Archivieren Sie eine Galerie über ihr Menü in der Galerieliste; sie erscheint dann hier.",
+    "party": "Party"
   },
   "auth": {
     "password": "Passwort",
@@ -2584,7 +2586,11 @@
       "comment": "Kommentieren",
       "like": "Gefällt mir",
       "unlike": "Gefällt mir zurücknehmen",
-      "selectPhoto": "{{name}} auswählen"
+      "selectPhoto": "{{name}} auswählen",
+      "liked": "Mit „Gefällt mir“ markiert",
+      "collage": "Collage",
+      "openPhoto": "{{name}} ansehen",
+      "openVideo": "Video {{name}} ansehen"
     },
     "neutralLabel": {
       "numbered": "Foto {{position}} von {{total}}",
@@ -2676,6 +2682,33 @@
     },
     "language": {
       "switch": "Sprache"
+    },
+    "scrollToGallery": "Zur Galerie scrollen",
+    "scrollToTop": "Nach oben scrollen",
+    "heroImage": "Titelbild",
+    "imageLoadError": "{{alt}} konnte nicht geladen werden",
+    "viewer": {
+      "zoomIn": "Vergrößern",
+      "zoomOut": "Verkleinern",
+      "fitToScreen": "An Bildschirm anpassen",
+      "playSlideshow": "Diashow abspielen",
+      "pauseSlideshow": "Diashow anhalten",
+      "previousPhoto": "Vorheriges Foto",
+      "nextPhoto": "Nächstes Foto"
+    },
+    "video": {
+      "play": "Abspielen",
+      "pause": "Anhalten",
+      "mute": "Stummschalten",
+      "unmute": "Ton einschalten",
+      "fullscreen": "Vollbild",
+      "exitFullscreen": "Vollbild beenden"
+    },
+    "eventLogo": "Event-Logo",
+    "folio": {
+      "viewGallery": "Zur Galerie",
+      "navLabel": "Galerie",
+      "backToTop": "Nach oben"
     }
   },
   "categories": {
@@ -3792,7 +3825,13 @@
       "accountCreditName": "Fotografen-Credit",
       "accountCreditNameHelp": "Wird bei Ihren Uploads als Fotograf angegeben, wenn die Datei keinen Fotografennamen in den Metadaten enthält. Leer lassen für keinen Credit.",
       "photoTrashRetention": "Aufbewahrung im Papierkorb (Tage)",
-      "photoTrashRetentionHelp": "So lange bleiben aus einer Galerie gelöschte Fotos in deren Papierkorb und lassen sich wiederherstellen. 0 löscht Fotos sofort. Fotos im Papierkorb belegen weiterhin Speicherplatz."
+      "photoTrashRetentionHelp": "So lange bleiben aus einer Galerie gelöschte Fotos in deren Papierkorb und lassen sich wiederherstellen. 0 löscht Fotos sofort. Fotos im Papierkorb belegen weiterhin Speicherplatz.",
+      "dateFormatOptions": {
+        "european": "TT/MM/JJJJ (europäisch)",
+        "us": "MM/TT/JJJJ (US)",
+        "iso": "JJJJ-MM-TT (ISO)",
+        "german": "TT.MM.JJJJ (deutsch)"
+      }
     },
     "publicSite": {
       "badge": "Öffentliche Landingpage",
@@ -5330,7 +5369,8 @@
       "timeline": "Zeitleiste",
       "mosaic": "Mosaik",
       "gallery-premium": "Premium",
-      "gallery-story": "Story"
+      "gallery-story": "Story",
+      "gallery-folio": "Folio"
     },
     "layoutBetaTag": "Beta",
     "layoutDescriptions": {
@@ -5340,7 +5380,8 @@
       "timeline": "Nach Datum geordnete Fotos",
       "mosaic": "Künstlerisches Layout mit gemischten Größen",
       "gallery-premium": "Elegantes helles Thema mit Hero und Masonry (Beta)",
-      "gallery-story": "Cinematisches dunkles Thema mit Szenenabschnitten (Beta)"
+      "gallery-story": "Cinematisches dunkles Thema mit Szenenabschnitten (Beta)",
+      "gallery-folio": "Ruhige, bildbetonte Kundengalerie mit fotografischem Titelbild (Beta)"
     },
     "headerStyleOptions": {
       "hero": "Hero-Bild",
@@ -5585,6 +5626,40 @@
       "save": "Speichern",
       "colorsTab": "Farben",
       "galleryTab": "Galerie"
+    },
+    "customCssPlaceholder": "/* Eigenes CSS hier einfügen */",
+    "footerTextPlaceholder": "© {{year}} Ihre Firma. Alle Rechte vorbehalten.",
+    "folio": {
+      "cover": "Titelbild",
+      "covers": {
+        "full": "Ganzes Foto",
+        "split": "Geteilt"
+      },
+      "coverHint": "Das Titelbild zeigt das Hero-Foto der Galerie, zugeschnitten um den Fokuspunkt aus den Galerie-Einstellungen.",
+      "palette": "Farbpalette",
+      "palettes": {
+        "paper": "Papier",
+        "white": "Weiß",
+        "charcoal": "Anthrazit"
+      },
+      "type": "Typografie",
+      "types": {
+        "classic": "Klassisch: großer Titel in der Überschriftenschrift",
+        "modern": "Modern: gesperrte Großbuchstaben in der Textschrift"
+      },
+      "typeHint": "Verwendet die Überschriften- und Textschrift aus „Typografie & Stil“.",
+      "spacing": "Abstände",
+      "spacings": {
+        "compact": "Kompakt",
+        "regular": "Normal",
+        "airy": "Luftig"
+      },
+      "columns": {
+        "mobile": "Spalten auf dem Smartphone",
+        "desktop": "Spalten am Desktop"
+      },
+      "studioLabel": "Studio-Name",
+      "studioLabelHint": "Ein kurzer Name oben auf der Seite, etwa der Ihres Studios. Leer lassen, um den Namen der Galerie zu zeigen."
     }
   },
   "admin": {
@@ -6730,7 +6805,8 @@
     "catalogedMedia": "Katalogisierte Medien",
     "storageUnavailable": "nicht verfügbar",
     "storageNoMeasurement": "keine Messung verfügbar",
-    "loadFailed": "Die Analysedaten konnten nicht geladen werden"
+    "loadFailed": "Die Analysedaten konnten nicht geladen werden",
+    "dashboardFrameTitle": "Analytics-Dashboard"
   },
   "email": {
     "title": "E-Mail-Konfiguration",
@@ -6945,7 +7021,15 @@
     "signatureOff": "Fusszeilen-Signatur ist aus — E-Mails zeigen nur Logo und Firmenname.",
     "signatureEdit": "Im Geschäftsprofil bearbeiten",
     "followColors": "Farben folgen",
-    "primaryFollowsColors": "Folgt Branding › Farben"
+    "primaryFollowsColors": "Folgt Branding › Farben",
+    "previewModal": {
+      "title": "E-Mail-Vorschau",
+      "subject": "Betreff:",
+      "htmlView": "HTML-Ansicht",
+      "textView": "Textansicht"
+    },
+    "fromNamePlaceholder": "Foto-Sharing",
+    "subjectPlaceholder": "E-Mail-Betreff"
   },
   "cms": {
     "title": "CMS-Seiten",
@@ -7360,7 +7444,15 @@
       "done": "Fertig",
       "limitReached": "Eine Zeichnung kann höchstens {{max}} Striche enthalten.",
       "overlayLabel": "Zeichnung auf dem Foto"
-    }
+    },
+    "togglePanel": "Feedback ein- oder ausblenden",
+    "panelTitleWithCount_one": "Feedback zum Foto ({{count}} Kommentar)",
+    "panelTitleWithCount_other": "Feedback zum Foto ({{count}} Kommentare)",
+    "moderationError": "Feedback konnte nicht moderiert werden",
+    "deleteError": "Feedback konnte nicht gelöscht werden",
+    "sectionTitle": "Feedback & Kommentare",
+    "favorites": "Favoriten",
+    "avgRatingShort": "Ø Bewertung"
   },
   "filter": {
     "feedbackFilters": "Feedback-Filter",
@@ -7745,7 +7837,8 @@
     "saveFailed": "Vorlage konnte nicht gespeichert werden",
     "sanitizationWarning": "Einige CSS-Muster wurden aus Sicherheitsgründen blockiert",
     "reset": "Vorlage auf Standard zurückgesetzt",
-    "resetFailed": "Vorlage konnte nicht zurückgesetzt werden"
+    "resetFailed": "Vorlage konnte nicht zurückgesetzt werden",
+    "cssPlaceholder": "/* Eigenes CSS hier eingeben */"
   },
   "photoSort": {
     "defaultSort": "Standard-Fotosortierung",
@@ -8024,7 +8117,21 @@
       "hiddenUntilApproved": "Für Gäste und Kunden verborgen, bis es freigegeben ist",
       "skippedOnShow_one": "{{count}} Foto wartet auf Prüfung und bleibt verborgen, bis es freigegeben ist",
       "skippedOnShow_other": "{{count}} Fotos warten auf Prüfung und bleiben verborgen, bis sie freigegeben sind"
-    }
+    },
+    "deleteFailed": "Foto konnte nicht gelöscht werden",
+    "deleteManyFailed": "Fotos konnten nicht gelöscht werden",
+    "downloaded": "Foto heruntergeladen",
+    "downloadFailed": "Foto konnte nicht heruntergeladen werden",
+    "downloadManyFailed": "Fotos konnten nicht heruntergeladen werden",
+    "saveFailed": "Foto konnte nicht gespeichert werden",
+    "categoryUpdated": "Kategorie aktualisiert",
+    "categoryUpdateFailed": "Kategorie konnte nicht aktualisiert werden",
+    "mediaLoadFailed": "Medium konnte nicht geladen werden",
+    "imageLoadFailed": "Bild konnte nicht geladen werden",
+    "noFeedbackYet": "Zu diesem Foto gibt es noch kein Feedback.",
+    "ratingValue": "Bewertung: {{value}}",
+    "commentCount_one": "{{count}} Kommentar",
+    "commentCount_other": "{{count}} Kommentare"
   },
   "customer": {
     "login": {
@@ -10492,7 +10599,9 @@
       "offeredNotInTotal": "Nicht gebucht",
       "book": "Buchen",
       "removeBooking": "Buchung aufheben",
-      "bookedInTotal": "Gebucht"
+      "bookedInTotal": "Gebucht",
+      "moveUp": "Nach oben",
+      "moveDown": "Nach unten"
     },
     "customerPicker": {
       "search": "Kunde nach E-Mail oder Firma suchen…"

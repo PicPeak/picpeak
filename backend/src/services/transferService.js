@@ -33,7 +33,8 @@ const { formatBoolean } = require('../utils/dbCompat');
 const { getAppSetting } = require('../utils/appSettings');
 const { getStorage } = require('./storage');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
-const { getUseOriginalFilenames, getZipEntryNames } = require('./downloadFilenameService');
+const { getUseOriginalFilenames, getZipEntryNames, zipEntryDateFor } = require('./downloadFilenameService');
+const { getInstanceTimeZone } = require('../utils/galleryExpiry');
 const { sanitizeForZipEntry, buildContentDisposition } = require('../utils/filenameSanitizer');
 const {
   setAttachmentHeaders, opaqueStoredName, normalizeMaxFiles, getTransferUploadPolicy, effectiveMaxFiles,
@@ -857,6 +858,8 @@ async function streamTransferArchive(transfer, res) {
   const storage = getStorage();
   const useOriginal = await getUseOriginalFilenames();
   const entryNames = getZipEntryNames(photos, useOriginal);
+  // The studio's zone for a video's instant (issue 2705), read once.
+  const timeZone = await getInstanceTimeZone();
   const multiEvent = new Set(photos.map((p) => p.event_id)).size > 1;
 
   let appended = 0;
@@ -895,9 +898,9 @@ async function streamTransferArchive(transfer, res) {
           stream.destroy();
           break;
         }
-        archive.append(guard.track(stream), { name });
+        archive.append(guard.track(stream), { name, date: await zipEntryDateFor(photo, timeZone) });
       } else {
-        archive.file(resolvePhotoFilePath(event, photo), { name });
+        archive.file(resolvePhotoFilePath(event, photo), { name, date: await zipEntryDateFor(photo, timeZone) });
       }
       appended += 1;
     } catch (err) {
