@@ -41,11 +41,7 @@ const resetPublicSite = vi.fn(() => Promise.resolve({ html: '<h1>Default</h1>', 
 vi.mock('../../../services/settings.service', async (original) => ({
   ...(await original<typeof import('../../../services/settings.service')>()),
   settingsService: {
-    getAllSettings: () => Promise.resolve({
-      general_public_site_enabled: true,
-      general_public_site_html: '<h1>Stored landing</h1>',
-      general_public_site_custom_css: '.stored{}',
-    }),
+    getPublicSite: () => Promise.resolve({ enabled: true, html: '<h1>Stored landing</h1>', css: '.stored{}' }),
     previewPublicSite: () => Promise.resolve('<!DOCTYPE html><html><body>preview</body></html>'),
     updatePublicSite: (s: { enabled?: boolean; html?: string; css?: string }) => updatePublicSite(s),
     resetPublicSite: () => resetPublicSite(),

@@ -224,6 +224,12 @@ export const settingsService = {
     return response.data;
   },
 
+  /** The landing page as stored (a build without the website builder). */
+  async getPublicSite(): Promise<{ enabled: boolean; html: string; css: string }> {
+    const response = await api.get<{ enabled: boolean; html: string; css: string }>('/admin/settings/public-site');
+    return response.data;
+  },
+
   /** Answers with the landing page as stored (CSS sanitised, HTML trimmed). */
   async updatePublicSite(settings: {
     enabled?: boolean;

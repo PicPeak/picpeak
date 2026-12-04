@@ -23,9 +23,10 @@ const updatePublicSite = vi.fn((s: Partial3) => new Promise<{ message: string; p
     resolve({ message: 'ok', publicSite: { ...server } });
   };
 }));
-const previewPublicSite = vi.fn((draft: { html: string; css: string }) => Promise.resolve(
+let previewFail = false;
+const previewPublicSite = vi.fn((draft: { html: string; css: string }) => (previewFail ? Promise.reject(new Error('down')) : Promise.resolve(
   `<!DOCTYPE html><html><body><main>${draft.html}</main><style>${draft.css}</style><footer class="site-footer"><div class="footer-links"><a href="/datenschutz">Privacy Policy</a></div></footer></body></html>`,
-));
+)));
 let settingsFail = false;
 let releaseReset: () => void = () => {};
 const resetPublicSite = vi.fn(() => new Promise<{ html: string; css: string; baseCss: string }>((resolve) => {
@@ -33,11 +34,9 @@ const resetPublicSite = vi.fn(() => new Promise<{ html: string; css: string; bas
 }));
 vi.mock('../../../../services/settings.service', () => ({
   settingsService: {
-    getAllSettings: () => (settingsFail ? Promise.reject(new Error('offline')) : Promise.resolve({
-      general_public_site_enabled: server.enabled,
-      general_public_site_html: server.html,
-      general_public_site_custom_css: server.css,
-    })),
+    // The landing page's own read (GET /admin/settings/public-site), which
+    // a role without settings.view may use too.
+    getPublicSite: () => (settingsFail ? Promise.reject(new Error('offline')) : Promise.resolve({ ...server })),
     updatePublicSite: (s: Partial3) => updatePublicSite(s),
     previewPublicSite: (draft: { html: string; css: string }) => previewPublicSite(draft),
     resetPublicSite: () => resetPublicSite(),
@@ -80,6 +79,7 @@ beforeEach(() => {
   updatePublicSite.mockClear(); resetPublicSite.mockClear(); confirmAnswer.mockClear();
   confirmAnswer.mockImplementation(() => Promise.resolve(true));
   settingsFail = false;
+  previewFail = false;
 });
 
 describe('saving', () => {
@@ -171,7 +171,7 @@ describe('background refetches', () => {
     fireEvent.change(html(), { target: { value: '<h1>Mine</h1>' } });
     // Another admin saves; the maintenance banner's poll refetches the settings.
     Object.assign(server, { html: '<h1>Theirs</h1>', css: '.theirs{}' });
-    await act(async () => { await client.invalidateQueries({ queryKey: ['admin-settings'] }); });
+    await act(async () => { await client.invalidateQueries({ queryKey: ['public-site'] }); });
     await waitFor(() => expect(css().value).toBe('.theirs{}'));
     expect(html().value).toBe('<h1>Mine</h1>');
     expect(save()).toBeEnabled();
@@ -242,6 +242,17 @@ describe('only what changed', () => {
 });
 
 describe('preview', () => {
+  it('says when it could not be rendered and retries, instead of updating forever', async () => {
+    previewFail = true;
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    expect(await screen.findByText('settings.publicSite.previewError')).toBeInTheDocument();
+    expect(screen.queryByText('Updating preview…')).toBeNull();
+    previewFail = false;
+    fireEvent.click(screen.getByRole('button', { name: /common.retry|Retry/ }));
+    await waitFor(() => expect(previewFrame().getAttribute('srcdoc') || '').toContain('<h1>One</h1>'));
+  });
+
   it('is the website preview frame: backend resources from the backend origin, nothing runs', async () => {
     renderCard();
     await waitFor(() => expect(previewFrame()).toBeTruthy());

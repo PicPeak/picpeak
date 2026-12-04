@@ -3144,7 +3144,8 @@
       "resetConfirmTitle": "Reset the landing page?",
       "resetConfirmMessage": "The default template replaces the landing page HTML and CSS right away, also on the live site if it is switched on. Your current page cannot be restored.",
       "resetConfirm": "Reset to default",
-      "loadError": "Could not load the landing page settings."
+      "loadError": "Could not load the landing page settings.",
+      "previewError": "Could not render the preview."
     },
     "storage": {
       "totalUsed": "Total Used",

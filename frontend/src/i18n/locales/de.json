@@ -3877,7 +3877,8 @@
       "resetConfirmTitle": "Landingpage zurücksetzen?",
       "resetConfirmMessage": "Die Standardvorlage ersetzt HTML und CSS der Landingpage sofort, auch auf der öffentlichen Seite, wenn sie aktiv ist. Ihre aktuelle Seite lässt sich nicht wiederherstellen.",
       "resetConfirm": "Auf Standard zurücksetzen",
-      "loadError": "Die Einstellungen der Landingpage konnten nicht geladen werden."
+      "loadError": "Die Einstellungen der Landingpage konnten nicht geladen werden.",
+      "previewError": "Die Vorschau konnte nicht erstellt werden."
     },
     "storage": {
       "totalUsed": "Gesamt verwendet",

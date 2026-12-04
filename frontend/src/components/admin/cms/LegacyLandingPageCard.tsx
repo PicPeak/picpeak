@@ -36,10 +36,12 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
 
   const confirm = useConfirm();
   const {
-    data: adminSettings, isLoading: isLoadingAdminSettings, isError: settingsFailed, refetch: refetchSettings, isFetching: settingsFetching,
+    data: storedPage, isLoading: isLoadingAdminSettings, isError: settingsFailed, refetch: refetchSettings, isFetching: settingsFetching,
   } = useQuery({
-    queryKey: ['admin-settings'],
-    queryFn: () => settingsService.getAllSettings(),
+    // The landing page's own read: also for a role that may change it
+    // (settings.edit) without settings.view.
+    queryKey: ['public-site'],
+    queryFn: () => settingsService.getPublicSite(),
   });
 
   const publicSiteSaveMutation = useMutation({
@@ -62,7 +64,7 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
       // (only whitespace added) brings no new settings object to hydrate from.
       setForm((s) => savedDraft(s, sent, stored));
       toast.success(t('settings.publicSite.saveSuccess'));
-      await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+      await queryClient.invalidateQueries({ queryKey: ['public-site'] });
     },
     onError: (error: Error) => {
       if (error?.message === 'PUBLIC_SITE_HTML_REQUIRED') {
@@ -80,7 +82,7 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
       toast.success(t('settings.publicSite.resetSuccess'));
       // The template is stored now; fields typed into meanwhile keep their edit.
       setForm((s) => resetDraft(s, atStart, { html: data.html || '', css: data.css || '' }));
-      await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+      await queryClient.invalidateQueries({ queryKey: ['public-site'] });
     },
     onError: () => {
       toast.error(t('settings.publicSite.resetError'));
@@ -90,13 +92,9 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
   // Every load of the settings (first, after a save, or a background refetch
   // such as the maintenance banner's poll): changed fields stay as typed.
   useEffect(() => {
-    if (!adminSettings) return;
-    setForm((s) => hydrateDraft(s, {
-      enabled: Boolean(adminSettings.general_public_site_enabled),
-      html: (adminSettings.general_public_site_html as string) || '',
-      css: (adminSettings.general_public_site_custom_css as string) || '',
-    }));
-  }, [adminSettings]);
+    if (!storedPage) return;
+    setForm((s) => hydrateDraft(s, storedPage));
+  }, [storedPage]);
 
   // No autosave: every edit is saved or discarded on purpose. The CMS page
   // editor below has the page's save bar, so this card saves on its own.
@@ -127,7 +125,9 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
     const timer = setTimeout(() => setPreviewDraft({ html: publicSiteHtml, css: publicSiteCss }), 400);
     return () => clearTimeout(timer);
   }, [publicSiteHtml, publicSiteCss]);
-  const { data: publicSitePreview, isFetching: previewFetching } = useQuery({
+  const {
+    data: publicSitePreview, isFetching: previewFetching, isError: previewFailed, refetch: refetchPreview,
+  } = useQuery({
     queryKey: ['public-site-preview', previewDraft.html, previewDraft.css],
     queryFn: () => settingsService.previewPublicSite(previewDraft),
     enabled: !!form.server && publicSiteEnabled,
@@ -175,7 +175,7 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
           </label>
         </div>
 
-        {settingsFailed && !adminSettings ? (
+        {settingsFailed && !storedPage ? (
           // Never an empty form: edits to it could not be saved over a page
           // that could not be read (UX.md § 4).
           <ErrorState
@@ -273,15 +273,26 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
               {publicSiteEnabled ? (
                 // The website builder's preview frame: the backend's resources
                 // from its origin (a <base>), sandboxed with nothing running.
-                <div className="flex h-[480px] flex-col">
-                  <PreviewFrame
-                    html={publicSitePreview ?? null}
-                    device="desktop"
-                    selectedBlockId={null}
-                    onSelectBlock={() => {}}
-                    loading={previewFetching}
-                  />
-                </div>
+                previewFailed && !previewFetching ? (
+                  // A failed render says so (UX.md § 4), never "Updating" forever.
+                  <div className="flex h-[480px] items-center justify-center rounded-xl border border-line bg-inset">
+                    <ErrorState
+                      size="inline"
+                      title={t('settings.publicSite.previewError')}
+                      onRetry={() => { void refetchPreview(); }}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex h-[480px] flex-col">
+                    <PreviewFrame
+                      html={publicSitePreview ?? null}
+                      device="desktop"
+                      selectedBlockId={null}
+                      onSelectBlock={() => {}}
+                      loading={previewFetching}
+                    />
+                  </div>
+                )
               ) : (
                 <div className="rounded-xl border border-dashed border-line-strong bg-subtle p-8 text-center text-sm text-muted">
                   {t('settings.publicSite.previewDisabled')}
