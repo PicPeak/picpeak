@@ -261,6 +261,19 @@ describe('createShortUrl after soft-delete — slug rotation', () => {
     expect(second.id).not.toBe(first.id);
     expect(second.short_slug).toBe('rotate-me');
   });
+
+  it('an auto-generated slug skips a soft-deleted row instead of failing on the UNIQUE index', async () => {
+    // Issue 2708: the admin removed the short URL, then asks for an automatic
+    // one; the first candidate is the event slug the removed row still holds.
+    const event = await seedEvent({ slug: 'rotate-auto', event_date: '2026-06-05' });
+    const first = await service.createShortUrl({ eventId: event.id });
+    expect(first.short_slug).toBe('rotate-auto');
+    await service.softDelete(first.id, adminId);
+    const second = await service.createShortUrl({ eventId: event.id });
+    expect(second.short_slug).toBe('rotate-auto-2026');
+    // The removed link keeps answering 410, it is not taken over silently.
+    expect((await service.findByShortSlug('rotate-auto')).deleted_at).toBeTruthy();
+  });
 });
 
 describe('recordHit', () => {
