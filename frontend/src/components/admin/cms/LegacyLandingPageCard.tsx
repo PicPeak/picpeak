@@ -1,16 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { Globe, ShieldCheck, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import DOMPurify from 'dompurify';
 
 import { Button, Card, ErrorState, Loading, useConfirm } from '../../common';
-import { settingsService, type PublicSiteBranding } from '../../../services/settings.service';
+import { settingsService } from '../../../services/settings.service';
 import { useUnsavedChanges } from '../../../contexts/UnsavedChangesContext';
-import { applyBrandTokens } from './publicSiteTokens';
 import {
-  INITIAL_LANDING, dirtyFields, discardDraft, editDraft, hydrateDraft, resetDraft, savedDraft,
+  INITIAL_LANDING, changedValues, dirtyFields, discardDraft, editDraft, hydrateDraft, resetDraft, savedDraft,
   type LandingState, type LandingValues,
 } from './landingDraft';
 
@@ -34,8 +32,6 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
   const setPublicSiteEnabled = (value: boolean) => setForm((s) => editDraft(s, 'enabled', value));
   const setPublicSiteHtml = (value: string) => setForm((s) => editDraft(s, 'html', value));
   const setPublicSiteCss = (value: string) => setForm((s) => editDraft(s, 'css', value));
-  const [publicSiteBaseCss, setPublicSiteBaseCss] = useState('');
-  const [publicSiteBranding, setPublicSiteBranding] = useState<PublicSiteBranding | undefined>(undefined);
 
   const confirm = useConfirm();
   const {
@@ -45,31 +41,27 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
     queryFn: () => settingsService.getAllSettings(),
   });
 
-  const { data: publicSiteDefaults, isLoading: isLoadingPublicDefaults } = useQuery({
-    queryKey: ['public-site-defaults'],
-    queryFn: () => settingsService.getPublicSiteDefaults(),
-  });
-
   const publicSiteSaveMutation = useMutation({
-    mutationFn: async (sent: LandingValues) => {
-      const trimmedHtml = sent.html.trim();
-      if (sent.enabled && !trimmedHtml) {
+    // `sent`: the draft when Save was clicked (for reconciling); `changes`:
+    // the fields that differ from the stored page, the only ones sent, so a
+    // switch or CSS another admin changed meanwhile is not written back.
+    mutationFn: async ({ sent, changes }: { sent: LandingValues; changes: Partial<LandingValues> }) => {
+      if (sent.enabled && !sent.html.trim()) {
         throw new Error('PUBLIC_SITE_HTML_REQUIRED');
       }
-      const answer = await settingsService.updatePublicSite({ enabled: sent.enabled, html: trimmedHtml, css: sent.css });
+      const request = { ...changes, ...(changes.html !== undefined ? { html: changes.html.trim() } : {}) };
+      const answer = await settingsService.updatePublicSite(request);
       // What the server stored (the CSS sanitised, the HTML trimmed), which
-      // the form shows as saved; what was sent if the answer lacks it.
-      return answer?.publicSite ?? { enabled: sent.enabled, html: trimmedHtml, css: sent.css };
+      // the form shows as saved; the sent values over the known ones if the
+      // answer lacks it.
+      return answer?.publicSite ?? { ...(form.server ?? sent), ...request };
     },
-    onSuccess: async (stored, sent) => {
+    onSuccess: async (stored, { sent }) => {
       // Reconciled from the save itself: a save the server stores unchanged
       // (only whitespace added) brings no new settings object to hydrate from.
       setForm((s) => savedDraft(s, sent, stored));
       toast.success(t('settings.publicSite.saveSuccess'));
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['admin-settings'] }),
-        queryClient.invalidateQueries({ queryKey: ['public-site-defaults'] }),
-      ]);
+      await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
     },
     onError: (error: Error) => {
       if (error?.message === 'PUBLIC_SITE_HTML_REQUIRED') {
@@ -87,24 +79,12 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
       toast.success(t('settings.publicSite.resetSuccess'));
       // The template is stored now; fields typed into meanwhile keep their edit.
       setForm((s) => resetDraft(s, atStart, { html: data.html || '', css: data.css || '' }));
-      setPublicSiteBaseCss(data.baseCss || '');
-      setPublicSiteBranding(data.branding ?? publicSiteDefaults?.branding);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['admin-settings'] }),
-        queryClient.invalidateQueries({ queryKey: ['public-site-defaults'] }),
-      ]);
+      await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
     },
     onError: () => {
       toast.error(t('settings.publicSite.resetError'));
     },
   });
-
-  useEffect(() => {
-    if (publicSiteDefaults) {
-      setPublicSiteBaseCss(publicSiteDefaults.baseCss || '');
-      setPublicSiteBranding(publicSiteDefaults.branding);
-    }
-  }, [publicSiteDefaults]);
 
   // Every load of the settings (first, after a save, or a background refetch
   // such as the maintenance banner's poll): changed fields stay as typed.
@@ -135,82 +115,23 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
   const discardPublicSite = () => setForm(discardDraft);
   useUnsavedChanges(canEdit && publicSiteDirty, discardPublicSite);
 
-  const publicSiteSanitizedHtml = useMemo(() => DOMPurify.sanitize(publicSiteHtml || '', {
-    ALLOWED_TAGS: [
-      'a', 'article', 'aside', 'blockquote', 'br', 'button', 'caption', 'div', 'em',
-      'figure', 'figcaption', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header',
-      'hr', 'img', 'li', 'main', 'nav', 'ol', 'p', 'section', 'span', 'strong', 'sup',
-      'sub', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul'
-    ],
-    ALLOWED_ATTR: ['class', 'id', 'role', 'aria-label', 'aria-hidden', 'href', 'target', 'rel', 'src', 'alt', 'title', 'loading', 'decoding', 'width', 'height'],
-    ALLOW_UNKNOWN_PROTOCOLS: false,
-    ADD_ATTR: ['data-*'],
-  }), [publicSiteHtml]);
+  // The preview is the page as the server renders it (POST
+  // /admin/settings/public-site/preview: the same builder as `/`, its own
+  // header and footer), for the draft a moment after typing stops.
+  const [previewDraft, setPreviewDraft] = useState({ html: publicSiteHtml, css: publicSiteCss });
+  useEffect(() => {
+    const timer = setTimeout(() => setPreviewDraft({ html: publicSiteHtml, css: publicSiteCss }), 400);
+    return () => clearTimeout(timer);
+  }, [publicSiteHtml, publicSiteCss]);
+  const { data: publicSitePreview } = useQuery({
+    queryKey: ['public-site-preview', previewDraft.html, previewDraft.css],
+    queryFn: () => settingsService.previewPublicSite(previewDraft),
+    enabled: !!form.server && publicSiteEnabled,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
 
-  const publicSiteSanitizedCss = useMemo(() => sanitizeCss(publicSiteCss || ''), [publicSiteCss]);
-
-  const publicSitePreview = useMemo(() => {
-    const branding = publicSiteBranding || publicSiteDefaults?.branding;
-    const substitutedHtml = applyBrandTokens(publicSiteSanitizedHtml, branding);
-    const inlineStyles = [
-      branding ? `:root {\n  --brand-primary: ${branding.colors.primary};\n  --brand-accent: ${branding.colors.accent};\n  --brand-background: ${branding.colors.background};\n  --brand-text: ${branding.colors.text};\n  --brand-surface: ${branding.colors.surface || '#ffffff'};\n  --brand-elevated: ${branding.colors.elevated || '#f5f5f5'};\n  --brand-border: ${branding.colors.border || '#e5e5e5'};\n  --brand-muted-text: ${branding.colors.mutedText || '#737373'};\n}` : '',
-      publicSiteBaseCss,
-      publicSiteSanitizedCss ? `/* Custom styles */\n${publicSiteSanitizedCss}` : ''
-    ].filter(Boolean).join('\n\n');
-
-    const logo = branding?.logoUrl ? `<img src="${branding.logoUrl}" alt="${branding.companyName || 'Brand logo'}" class="brand-logo" loading="lazy" decoding="async" />` : '';
-    const tagline = branding?.companyTagline ? `<p class="brand-tagline">${branding.companyTagline}</p>` : '';
-    const support = branding?.supportEmail ? `<a href="mailto:${branding.supportEmail}">${branding.supportEmail}</a>` : '';
-    const footerNote = branding?.footerText ? `<p>${branding.footerText}</p>` : '';
-
-    const displayName = branding?.companyName || 'Celebration Stories';
-
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <style>${inlineStyles}</style>
-</head>
-<body>
-  <div class="site-shell">
-    <header class="site-header">
-      <div class="header-inner">
-        <div class="brand">
-          ${logo}
-          <div class="brand-copy">
-            <p class="brand-label">${displayName}</p>
-            ${tagline}
-          </div>
-        </div>
-        <nav class="site-nav">
-          <a href="#collections">Collections</a>
-          <a href="#features">Features</a>
-          <a href="#stories">Stories</a>
-          <a href="#contact">Contact</a>
-        </nav>
-      </div>
-    </header>
-    <main class="site-main">
-      ${substitutedHtml}
-    </main>
-    <footer class="site-footer" id="contact">
-      <div class="footer-inner">
-        <div>
-          <h2>${displayName}</h2>
-          ${footerNote}
-        </div>
-        <div class="footer-contact">
-          <span>${support}</span>
-        </div>
-      </div>
-    </footer>
-  </div>
-</body>
-</html>`;
-  }, [publicSiteBranding, publicSiteDefaults, publicSiteSanitizedHtml, publicSiteBaseCss, publicSiteSanitizedCss]);
-
-  const publicSiteLoading = isLoadingAdminSettings || isLoadingPublicDefaults;
+  const publicSiteLoading = isLoadingAdminSettings;
 
   return (
     <div className="mb-8">
@@ -320,7 +241,7 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
                     </Button>
                     <Button
                       variant="primary"
-                      onClick={() => publicSiteSaveMutation.mutate(form.draft)}
+                      onClick={() => publicSiteSaveMutation.mutate({ sent: form.draft, changes: changedValues(form) })}
                       disabled={!publicSiteDirty}
                       isLoading={publicSiteSaveMutation.isPending}
                     >
@@ -352,7 +273,7 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
                     sandbox=""
                     referrerPolicy="no-referrer"
                     className="w-full h-[480px] bg-white"
-                    srcDoc={publicSitePreview}
+                    srcDoc={publicSitePreview ?? ''}
                   />
                 </div>
               ) : (
@@ -367,31 +288,3 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
     </div>
   );
 };
-
-function sanitizeCss(css: string): string {
-  if (!css) {
-    return '';
-  }
-
-  let sanitized = css;
-  const disallowedPatterns = [
-    /@import[^;]+;?/gi,
-    /@charset[^;]+;?/gi,
-    /expression\s*\([^)]*\)/gi,
-    /url\s*\(\s*(['"])\s*javascript:[^)]*\)/gi,
-    /url\s*\(\s*(['"])\s*data:text\/javascript[^)]*\)/gi
-  ];
-
-  disallowedPatterns.forEach((pattern) => {
-    sanitized = sanitized.replace(pattern, '');
-  });
-
-  sanitized = sanitized.replace(/[\u0000-\u001F\u007F]/g, '');
-
-  const MAX_LENGTH = 100 * 1024;
-  if (sanitized.length > MAX_LENGTH) {
-    sanitized = sanitized.slice(0, MAX_LENGTH);
-  }
-
-  return sanitized.trim();
-}

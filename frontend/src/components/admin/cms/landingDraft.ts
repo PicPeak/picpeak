@@ -53,6 +53,13 @@ export function dirtyFields(state: LandingState): LandingField[] {
   return server ? FIELDS.filter((field) => state.draft[field] !== server[field]) : [];
 }
 
+/** The changed fields, as a save sends them (only what changed, UX.md § 6). */
+export function changedValues(state: LandingState): Partial<LandingValues> {
+  const out: Partial<LandingValues> = {};
+  for (const field of dirtyFields(state)) (out as Record<LandingField, unknown>)[field] = state.draft[field];
+  return out;
+}
+
 export function discardDraft(state: LandingState): LandingState {
   return state.server ? { ...state, draft: { ...state.server } } : state;
 }

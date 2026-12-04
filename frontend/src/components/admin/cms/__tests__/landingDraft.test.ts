@@ -4,7 +4,7 @@
  * fields follow the server; a save reconciles from what was stored.
  */
 import { describe, expect, it } from 'vitest';
-import { dirtyFields, discardDraft, editDraft, hydrateDraft, INITIAL_LANDING, resetDraft, savedDraft } from '../landingDraft';
+import { changedValues, dirtyFields, discardDraft, editDraft, hydrateDraft, INITIAL_LANDING, resetDraft, savedDraft } from '../landingDraft';
 
 const server = { enabled: true, html: '<h1>One</h1>', css: '.one{}' };
 const loaded = hydrateDraft(INITIAL_LANDING, server);
@@ -45,6 +45,11 @@ describe('landing draft', () => {
     // css was unchanged during the reset: it takes the template; html was typed: it stays.
     expect(reset.draft).toEqual({ enabled: true, html: '<h1>Typed during reset</h1>', css: '' });
     expect(dirtyFields(reset)).toEqual(['html']);
+  });
+
+  it('a save sends only the changed fields', () => {
+    expect(changedValues(loaded)).toEqual({});
+    expect(changedValues(editDraft(loaded, 'html', '<h1>Mine</h1>'))).toEqual({ html: '<h1>Mine</h1>' });
   });
 
   it('discard goes back to the server values', () => {

@@ -219,11 +219,6 @@ export const settingsService = {
   },
 
   // The single-page landing page editor (a build without the website builder).
-  async getPublicSiteDefaults(): Promise<{ html: string; css: string; baseCss: string; branding?: PublicSiteBranding; meta?: { title?: string } }> {
-    const response = await api.get('/admin/settings/public-site/default');
-    return response.data;
-  },
-
   async resetPublicSite(): Promise<{ html: string; css: string; baseCss?: string; branding?: PublicSiteBranding }> {
     const response = await api.post('/admin/settings/public-site/reset');
     return response.data;
@@ -231,16 +226,23 @@ export const settingsService = {
 
   /** Answers with the landing page as stored (CSS sanitised, HTML trimmed). */
   async updatePublicSite(settings: {
-    enabled: boolean;
-    html: string;
-    css: string;
+    enabled?: boolean;
+    html?: string;
+    css?: string;
   }): Promise<{ publicSite?: { enabled: boolean; html: string; css: string } }> {
-    const response = await api.put('/admin/settings/general', {
-      general_public_site_enabled: settings.enabled,
-      general_public_site_html: settings.html,
-      general_public_site_custom_css: settings.css,
-    });
+    // Only the fields given: a save sends what changed.
+    const body: Record<string, unknown> = {};
+    if (settings.enabled !== undefined) body.general_public_site_enabled = settings.enabled;
+    if (settings.html !== undefined) body.general_public_site_html = settings.html;
+    if (settings.css !== undefined) body.general_public_site_custom_css = settings.css;
+    const response = await api.put('/admin/settings/general', body);
     return response.data;
+  },
+
+  /** A draft of the landing page, rendered as `/` would serve it. */
+  async previewPublicSite(draft: { html: string; css: string }): Promise<string> {
+    const response = await api.post<{ html: string }>('/admin/settings/public-site/preview', draft);
+    return response.data.html;
   },
 
   // Upload logo. Pass variant='dark' to store the dark-mode logo

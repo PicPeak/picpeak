@@ -36,7 +36,7 @@ const getVisibility = vi.fn(() => Promise.resolve({ enabled: true }));
 vi.mock('../../../services/website.service', () => ({
   websiteService: { getVisibility: () => getVisibility(), setVisibility: vi.fn() },
 }));
-const updatePublicSite = vi.fn((_s: { enabled: boolean; html: string; css: string }) => Promise.resolve());
+const updatePublicSite = vi.fn((_s: { enabled?: boolean; html?: string; css?: string }) => Promise.resolve());
 const resetPublicSite = vi.fn(() => Promise.resolve({ html: '<h1>Default</h1>', css: '', baseCss: '.base{}' }));
 vi.mock('../../../services/settings.service', async (original) => ({
   ...(await original<typeof import('../../../services/settings.service')>()),
@@ -46,8 +46,8 @@ vi.mock('../../../services/settings.service', async (original) => ({
       general_public_site_html: '<h1>Stored landing</h1>',
       general_public_site_custom_css: '.stored{}',
     }),
-    getPublicSiteDefaults: () => Promise.resolve({ html: '<h1>Default</h1>', css: '', baseCss: '.base{}' }),
-    updatePublicSite: (s: { enabled: boolean; html: string; css: string }) => updatePublicSite(s),
+    previewPublicSite: () => Promise.resolve('<!DOCTYPE html><html><body>preview</body></html>'),
+    updatePublicSite: (s: { enabled?: boolean; html?: string; css?: string }) => updatePublicSite(s),
     resetPublicSite: () => resetPublicSite(),
   },
 }));
@@ -73,7 +73,7 @@ it('on a build without the builder, edits the landing page here and saves it thr
   await waitFor(() => expect(htmlField().value).toBe('<h1>Stored landing</h1>'));
   fireEvent.change(htmlField(), { target: { value: '<h1>Edited</h1>' } });
   fireEvent.click(screen.getByRole('button', { name: 'settings.publicSite.save' }));
-  await waitFor(() => expect(updatePublicSite).toHaveBeenCalledWith({ enabled: true, html: '<h1>Edited</h1>', css: '.stored{}' }));
+  await waitFor(() => expect(updatePublicSite).toHaveBeenCalledWith({ html: '<h1>Edited</h1>' }));
   // The CMS pages are still edited below it, and nothing points at a builder this build does not have.
   expect(screen.getAllByText('editor').length).toBeGreaterThan(0);
   expect(screen.queryByText(/edited under Website now/)).toBeNull();
@@ -87,7 +87,7 @@ it('switches the landing page off and on again', async () => {
   const toggle = screen.getByRole('checkbox', { name: /settings.publicSite.enabled/ });
   fireEvent.click(toggle);
   fireEvent.click(screen.getByRole('button', { name: 'settings.publicSite.save' }));
-  await waitFor(() => expect(updatePublicSite).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false })));
+  await waitFor(() => expect(updatePublicSite).toHaveBeenLastCalledWith({ enabled: false }));
 });
 
 it('resets the template to the default', async () => {

@@ -1,10 +1,8 @@
 /**
  * The single-page landing editor (stable builds): edits typed while a save
- * is on its way survive the refetch after it, and the preview fills the
- * same brand tokens as the published page (publicSiteService.applyBrandTokens).
+ * is on its way survive the refetch after it, a save sends only the changed
+ * fields, and the preview is the page as the server renders it.
  */
-import fs from 'fs';
-import path from 'path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,22 +16,21 @@ vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn() } }
 const server = { enabled: true, html: '<h1>One</h1>', css: '.one{}' };
 let releaseSave: () => void = () => {};
 const sanitise = (css: string) => css.replace(/@import[^;]+;?\s*/gi, '');
-const updatePublicSite = vi.fn((s: { enabled: boolean; html: string; css: string }) => new Promise<{ message: string; publicSite: typeof s }>((resolve) => {
+type Partial3 = { enabled?: boolean; html?: string; css?: string };
+const updatePublicSite = vi.fn((s: Partial3) => new Promise<{ message: string; publicSite: typeof server }>((resolve) => {
   releaseSave = () => {
-    Object.assign(server, { ...s, css: sanitise(s.css) });
+    Object.assign(server, s, s.css !== undefined ? { css: sanitise(s.css) } : {});
     resolve({ message: 'ok', publicSite: { ...server } });
   };
 }));
+const previewPublicSite = vi.fn((draft: { html: string; css: string }) => Promise.resolve(
+  `<!DOCTYPE html><html><body><main>${draft.html}</main><style>${draft.css}</style><footer class="site-footer"><div class="footer-links"><a href="/datenschutz">Privacy Policy</a></div></footer></body></html>`,
+));
 let settingsFail = false;
 let releaseReset: () => void = () => {};
 const resetPublicSite = vi.fn(() => new Promise<{ html: string; css: string; baseCss: string }>((resolve) => {
   releaseReset = () => { Object.assign(server, { html: '<h1>Default</h1>', css: '' }); resolve({ html: '<h1>Default</h1>', css: '', baseCss: '' }); };
 }));
-const branding = {
-  companyName: 'Lumen <Studio>', companyTagline: 'Photos', supportEmail: 'hi@lumen.example',
-  logoUrl: '/uploads/logo.png', footerText: null,
-  colors: { primary: '#112233', accent: '#445566', background: '#ffffff', text: '#000000' },
-};
 vi.mock('../../../../services/settings.service', () => ({
   settingsService: {
     getAllSettings: () => (settingsFail ? Promise.reject(new Error('offline')) : Promise.resolve({
@@ -41,8 +38,8 @@ vi.mock('../../../../services/settings.service', () => ({
       general_public_site_html: server.html,
       general_public_site_custom_css: server.css,
     })),
-    getPublicSiteDefaults: () => Promise.resolve({ html: '', css: '', baseCss: '', branding }),
-    updatePublicSite: (s: { enabled: boolean; html: string; css: string }) => updatePublicSite(s),
+    updatePublicSite: (s: Partial3) => updatePublicSite(s),
+    previewPublicSite: (draft: { html: string; css: string }) => previewPublicSite(draft),
     resetPublicSite: () => resetPublicSite(),
   },
 }));
@@ -54,7 +51,6 @@ vi.mock('../../../common', async (original) => ({
 }));
 
 import { LegacyLandingPageCard } from '../LegacyLandingPageCard';
-import { PUBLIC_SITE_TOKENS } from '../publicSiteTokens';
 
 let client: QueryClient;
 function renderCard(canEdit = true) {
@@ -78,7 +74,7 @@ describe('saving', () => {
     await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
     fireEvent.change(html(), { target: { value: '<h1>Two</h1>' } });
     fireEvent.click(save());
-    await waitFor(() => expect(updatePublicSite).toHaveBeenCalledWith({ enabled: true, html: '<h1>Two</h1>', css: '.one{}' }));
+    await waitFor(() => expect(updatePublicSite).toHaveBeenCalledWith({ html: '<h1>Two</h1>' }));
     // Typed after Save, before the answer.
     fireEvent.change(html(), { target: { value: '<h1>Three</h1>' } });
     await act(async () => { releaseSave(); });
@@ -174,7 +170,7 @@ describe('a save the server stores unchanged', () => {
     await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
     fireEvent.change(html(), { target: { value: '<h1>One</h1>   ' } });
     fireEvent.click(save());
-    await waitFor(() => expect(updatePublicSite).toHaveBeenCalledWith({ enabled: true, html: '<h1>One</h1>', css: '.one{}' }));
+    await waitFor(() => expect(updatePublicSite).toHaveBeenCalledWith({ html: '<h1>One</h1>' }));
     // The server trims: what it stores is what it had.
     await act(async () => { releaseSave(); });
     await waitFor(() => expect(save()).toBeDisabled());
@@ -195,22 +191,32 @@ describe('without settings.edit', () => {
   });
 });
 
-describe('preview', () => {
-  it('fills the logo, colour and text tokens as the published page, escaped', async () => {
-    server.html = '<img src="{{brand_logo_url}}" alt="{{company_name}}"><p style="color:{{brand_primary_hex}}">{{brand_accent_hex}} {{brand_background_hex}} {{brand_text_hex}} {{company_tagline}} {{support_email}}</p>';
+describe('only what changed', () => {
+  it('an HTML edit sends the HTML alone: the switch and the CSS another admin may have changed stay theirs', async () => {
     renderCard();
-    await waitFor(() => expect(html().value).toContain('brand_logo_url'));
-    const doc = (screen.getByTitle('public-site-preview') as HTMLIFrameElement).getAttribute('srcdoc') || '';
-    expect(doc).not.toMatch(/\{\{\s*\w+\s*\}\}/);
-    expect(doc).toContain('src="/uploads/logo.png"');
-    expect(doc).toContain('#445566 #ffffff #000000 Photos hi@lumen.example');
-    expect(doc).toContain('alt="Lumen &lt;Studio&gt;"');
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    fireEvent.change(html(), { target: { value: '<h1>Mine</h1>' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(updatePublicSite).toHaveBeenCalled());
+    expect(updatePublicSite.mock.calls[0][0]).toEqual({ html: '<h1>Mine</h1>' });
+    // Meanwhile another admin took the page offline: the answer says so, and the form follows.
+    server.enabled = false;
+    await act(async () => { releaseSave(); });
+    await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeChecked());
+    expect(save()).toBeDisabled();
   });
+});
 
-  it('knows the same tokens as the public renderer', () => {
-    const source = fs.readFileSync(path.resolve(__dirname, '../../../../../../backend/src/services/publicSiteService.js'), 'utf8');
-    const match = /function applyBrandTokens[\s\S]*?\\\{\\\{\\s\*\(([a-z_|]+)\)/.exec(source);
-    expect(match).not.toBeNull();
-    expect([...PUBLIC_SITE_TOKENS].sort()).toEqual(match![1].split('|').sort());
+describe('preview', () => {
+  it('shows the page as the server renders it, its own footer included', async () => {
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    fireEvent.change(html(), { target: { value: '<h1>Previewed</h1>' } });
+    await waitFor(() => expect(previewPublicSite).toHaveBeenLastCalledWith({ html: '<h1>Previewed</h1>', css: '.one{}' }));
+    await waitFor(() => {
+      const doc = (screen.getByTitle('public-site-preview') as HTMLIFrameElement).getAttribute('srcdoc') || '';
+      expect(doc).toContain('<h1>Previewed</h1>');
+      expect(doc).toContain('class="footer-links"');
+    });
   });
 });
