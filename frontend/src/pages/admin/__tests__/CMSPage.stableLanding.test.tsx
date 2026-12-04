@@ -54,6 +54,14 @@ vi.mock('../../../services/settings.service', async (original) => ({
 
 import { CMSPage } from '../CMSPage';
 
+// jsdom has no layout, so no ResizeObserver; the preview frame keeps scale 1.
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
+
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(

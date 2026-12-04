@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, Card, ErrorState, Loading, useConfirm } from '../../common';
 import { settingsService } from '../../../services/settings.service';
 import { useUnsavedChanges } from '../../../contexts/UnsavedChangesContext';
+import { PreviewFrame } from '../../../features/website/PreviewFrame';
 import {
   INITIAL_LANDING, changedValues, dirtyFields, discardDraft, editDraft, hydrateDraft, resetDraft, savedDraft,
   type LandingState, type LandingValues,
@@ -100,6 +101,9 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
   // No autosave: every edit is saved or discarded on purpose. The CMS page
   // editor below has the page's save bar, so this card saves on its own.
   const publicSiteDirty = dirtyFields(form).length > 0;
+  // One write at a time: a save and a reset finishing out of order would
+  // leave the form showing the one that lost.
+  const writing = publicSiteSaveMutation.isPending || publicSiteResetMutation.isPending;
   // The template replaces the stored, possibly live page at once, and
   // Discard cannot bring it back: ask first.
   const confirmReset = async () => {
@@ -123,7 +127,7 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
     const timer = setTimeout(() => setPreviewDraft({ html: publicSiteHtml, css: publicSiteCss }), 400);
     return () => clearTimeout(timer);
   }, [publicSiteHtml, publicSiteCss]);
-  const { data: publicSitePreview } = useQuery({
+  const { data: publicSitePreview, isFetching: previewFetching } = useQuery({
     queryKey: ['public-site-preview', previewDraft.html, previewDraft.css],
     queryFn: () => settingsService.previewPublicSite(previewDraft),
     enabled: !!form.server && publicSiteEnabled,
@@ -226,7 +230,7 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
                   <Button
                     variant="secondary"
                     onClick={() => { void confirmReset(); }}
-                    disabled={publicSiteResetMutation.isPending}
+                    disabled={writing}
                     isLoading={publicSiteResetMutation.isPending}
                   >
                     {publicSiteResetMutation.isPending ? t('settings.publicSite.resetting') : t('settings.publicSite.resetCta')}
@@ -235,14 +239,14 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
                     <Button
                       variant="secondary"
                       onClick={discardPublicSite}
-                      disabled={!publicSiteDirty || publicSiteSaveMutation.isPending}
+                      disabled={!publicSiteDirty || writing}
                     >
                       {t('common.discard', 'Discard')}
                     </Button>
                     <Button
                       variant="primary"
                       onClick={() => publicSiteSaveMutation.mutate({ sent: form.draft, changes: changedValues(form) })}
-                      disabled={!publicSiteDirty}
+                      disabled={!publicSiteDirty || (writing && !publicSiteSaveMutation.isPending)}
                       isLoading={publicSiteSaveMutation.isPending}
                     >
                       {t('settings.publicSite.save')}
@@ -267,13 +271,15 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
                 <span className="text-xs text-muted">{t('settings.publicSite.previewSandboxed')}</span>
               </div>
               {publicSiteEnabled ? (
-                <div className="rounded-xl border border-line overflow-hidden shadow-sm bg-panel">
-                  <iframe
-                    title="public-site-preview"
-                    sandbox=""
-                    referrerPolicy="no-referrer"
-                    className="w-full h-[480px] bg-white"
-                    srcDoc={publicSitePreview ?? ''}
+                // The website builder's preview frame: the backend's resources
+                // from its origin (a <base>), sandboxed with nothing running.
+                <div className="flex h-[480px] flex-col">
+                  <PreviewFrame
+                    html={publicSitePreview ?? null}
+                    device="desktop"
+                    selectedBlockId={null}
+                    onSelectBlock={() => {}}
+                    loading={previewFetching}
                   />
                 </div>
               ) : (

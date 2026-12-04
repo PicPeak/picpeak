@@ -44,6 +44,12 @@ vi.mock('../../../../services/settings.service', () => ({
   },
 }));
 
+// A split-origin install: the backend's resources live on another origin.
+vi.mock('../../../../utils/url', async (original) => ({
+  ...(await original<typeof import('../../../../utils/url')>()),
+  buildResourceUrl: (p: string) => `https://api.example.test${p}`,
+}));
+
 const confirmAnswer = vi.fn((_options: { variant?: string; message: string }) => Promise.resolve(true));
 vi.mock('../../../common', async (original) => ({
   ...(await original<typeof import('../../../common')>()),
@@ -52,6 +58,13 @@ vi.mock('../../../common', async (original) => ({
 
 import { LegacyLandingPageCard } from '../LegacyLandingPageCard';
 
+// jsdom has no layout, so no ResizeObserver; the preview frame keeps scale 1.
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
 let client: QueryClient;
 function renderCard(canEdit = true) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -59,6 +72,7 @@ function renderCard(canEdit = true) {
 }
 const html = () => screen.getByPlaceholderText('settings.publicSite.htmlPlaceholder') as HTMLTextAreaElement;
 const css = () => screen.getByPlaceholderText('settings.publicSite.cssPlaceholder') as HTMLTextAreaElement;
+const previewFrame = () => screen.getByTestId('website-preview-frame').querySelector('iframe') as HTMLIFrameElement;
 const save = () => screen.getByRole('button', { name: 'settings.publicSite.save' });
 
 beforeEach(() => {
@@ -191,6 +205,26 @@ describe('without settings.edit', () => {
   });
 });
 
+describe('one write at a time', () => {
+  it('Reset waits while a save is on its way, and Save while a reset is', async () => {
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    const reset = () => screen.getByRole('button', { name: 'settings.publicSite.resetCta' });
+    fireEvent.change(html(), { target: { value: '<h1>Two</h1>' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(updatePublicSite).toHaveBeenCalled());
+    expect(reset()).toBeDisabled();
+    await act(async () => { releaseSave(); });
+    await waitFor(() => expect(reset()).toBeEnabled());
+
+    fireEvent.change(css(), { target: { value: '.two{}' } });
+    fireEvent.click(reset());
+    await waitFor(() => expect(resetPublicSite).toHaveBeenCalled());
+    expect(save()).toBeDisabled();
+    await act(async () => { releaseReset(); });
+  });
+});
+
 describe('only what changed', () => {
   it('an HTML edit sends the HTML alone: the switch and the CSS another admin may have changed stay theirs', async () => {
     renderCard();
@@ -208,13 +242,20 @@ describe('only what changed', () => {
 });
 
 describe('preview', () => {
+  it('is the website preview frame: backend resources from the backend origin, nothing runs', async () => {
+    renderCard();
+    await waitFor(() => expect(previewFrame()).toBeTruthy());
+    await waitFor(() => expect(previewFrame().getAttribute('srcdoc') || '').toContain('<base href="https://api.example.test/">'));
+    expect(previewFrame().getAttribute('sandbox')).toBe('allow-same-origin');
+  });
+
   it('shows the page as the server renders it, its own footer included', async () => {
     renderCard();
     await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
     fireEvent.change(html(), { target: { value: '<h1>Previewed</h1>' } });
     await waitFor(() => expect(previewPublicSite).toHaveBeenLastCalledWith({ html: '<h1>Previewed</h1>', css: '.one{}' }));
     await waitFor(() => {
-      const doc = (screen.getByTitle('public-site-preview') as HTMLIFrameElement).getAttribute('srcdoc') || '';
+      const doc = previewFrame().getAttribute('srcdoc') || '';
       expect(doc).toContain('<h1>Previewed</h1>');
       expect(doc).toContain('class="footer-links"');
     });
