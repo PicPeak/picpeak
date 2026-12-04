@@ -181,6 +181,9 @@ async function deleteEventCascade(eventId, adminContext) {
     // SQLite caveat as photo_faces above — delete explicitly so an event's
     // rate-limit tracking rows don't outlive it on the SQLite path.
     await trx('feedback_rate_limits').where('event_id', eventId).del();
+    // Branded short URLs (issue 2708): the same inert-cascade reason. Left in
+    // place they keep the slug taken with no admin screen that lists them.
+    await require('../../services/galleryShortUrlService').releaseForEvent(trx, eventId);
 
     await trx('photos').where('event_id', eventId).del();
     // 5. Finally delete the event row
