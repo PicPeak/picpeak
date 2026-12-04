@@ -5,6 +5,28 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.211.1-beta.0...v3.212.0-beta.0) (2026-12-04)
+
+
+### Features
+
+* **api/v1:** list an event's upload categories via GET /events/:id/categories ([#2716](https://github.com/PicPeak/picpeak/issues/2716)) ([f61c094](https://github.com/PicPeak/picpeak/commit/f61c09417279c19da6bc3f4172d06a34dbf0d3de))
+* **features:** keep the photo editor and website builder beta-only on stable builds ([#2719](https://github.com/PicPeak/picpeak/issues/2719)) ([13c5966](https://github.com/PicPeak/picpeak/commit/13c5966bfca0e1083b6de37e55ae3b4483c54ea0))
+* **gallery:** Gallery Folio, a quiet image-first client layout ([#2695](https://github.com/PicPeak/picpeak/issues/2695)) ([28ce0fa](https://github.com/PicPeak/picpeak/commit/28ce0faf51ed2e3367ac42f0b1a19c5a9174ca93))
+* **gallery:** Markdown subset for the welcome message ([#2704](https://github.com/PicPeak/picpeak/issues/2704)) ([76af8b3](https://github.com/PicPeak/picpeak/commit/76af8b3ea5110e7d6a9a6311dabdcdfa2c8db5ec))
+* **i18n:** complete Brazilian Portuguese and route fixed English strings through t() ([#2694](https://github.com/PicPeak/picpeak/issues/2694)) ([a4b14e9](https://github.com/PicPeak/picpeak/commit/a4b14e9bb6826f0819a708ec68a6310e1862facf))
+* **photo-editor:** non-destructive photo editor with RAW development ([#2697](https://github.com/PicPeak/picpeak/issues/2697)) ([6d454da](https://github.com/PicPeak/picpeak/commit/6d454da9b220423cdecaf62f69a16de020cb360c))
+* **website:** block-based website builder for the public site ([#2696](https://github.com/PicPeak/picpeak/issues/2696)) ([a2406a9](https://github.com/PicPeak/picpeak/commit/a2406a99e2a02cc5c49fb237b5c8a333958f9fa6))
+
+
+### Bug Fixes
+
+* **gallery:** converted galleries' share link stored as a path; gallery logo in the guest header ([#2713](https://github.com/PicPeak/picpeak/issues/2713)) ([6c4923a](https://github.com/PicPeak/picpeak/commit/6c4923ad9664cbdd9994ffa51665e18d4011a5d4))
+* **gallery:** let Escape leave a lightbox field before it closes the lightbox ([#2702](https://github.com/PicPeak/picpeak/issues/2702)) ([73ff294](https://github.com/PicPeak/picpeak/commit/73ff2948b2a7e8812b984e7d43fb4bacd9c64b27))
+* **gallery:** make header download button selection-aware ([#2710](https://github.com/PicPeak/picpeak/issues/2710)) ([37ce47c](https://github.com/PicPeak/picpeak/commit/37ce47ccea23f76b4af4829e1e566f592e2a5ec3))
+* **migrations:** leave download jobs alone where stable's 252 already ran 347 ([#2720](https://github.com/PicPeak/picpeak/issues/2720)) ([84df910](https://github.com/PicPeak/picpeak/commit/84df91058dd6d0906d755b93e8061b6b6b4ac8d1))
+* **short-urls:** release a gallery's short URLs when it is deleted ([#2711](https://github.com/PicPeak/picpeak/issues/2711)) ([13ec705](https://github.com/PicPeak/picpeak/commit/13ec70501ccaf43da4bdbfb227e7adf6c3d283b6))
+
 ## [3.211.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.211.0-beta.0...v3.211.1-beta.0) (2026-11-26)
 
 
