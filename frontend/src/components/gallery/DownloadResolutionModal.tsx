@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDialogLayer } from '../common/dialogLayer';
 import { Download, Check, AlertCircle, X, Loader2 } from 'lucide-react';
 
 import { Button, Card } from '../common';
@@ -119,13 +120,8 @@ export const DownloadResolutionModal: React.FC<DownloadResolutionModalProps> = (
     onClose();
   }, [slug, filename, onClose]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  // On the dialog stack (issue 2700): Escape closes this dialog only.
+  useDialogLayer(true, onClose);
 
   return (
     <div

@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Heart, Bookmark, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useDialogLayer } from '../common/dialogLayer';
 
 /**
  * Per-guest cap modal (#655). Shown when the guest clicks the heart or
@@ -37,15 +38,9 @@ export const FeedbackLimitReachedModal: React.FC<FeedbackLimitReachedModalProps>
     // Focus the OK button so keyboard / screen-reader users can dismiss
     // straight away with Enter or Space.
     okButtonRef.current?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
+  // Over the lightbox, Escape is this notice's (issue 2700).
+  useDialogLayer(open, onClose);
 
   if (!open) return null;
 
