@@ -104,9 +104,11 @@ async function autoGenerateSlug(event) {
   for (const cand of candidates) {
     const validity = validateSlug(cand);
     if (validity) continue; // skip if it'd fail validation (e.g. trailing hyphen)
+    // Soft-deleted rows count as taken: they still hold the UNIQUE index, and
+    // taking one over is the explicit custom-slug "replace" path, not
+    // something an automatic name does (issue 2708).
     const taken = await db('gallery_short_urls')
       .where({ short_slug: cand })
-      .whereNull('deleted_at')
       .first();
     if (!taken) return cand;
   }
@@ -119,7 +121,6 @@ async function autoGenerateSlug(event) {
     if (random.length < 6) continue;
     const taken = await db('gallery_short_urls')
       .where({ short_slug: random })
-      .whereNull('deleted_at')
       .first();
     if (!taken) return random;
   }
