@@ -1,13 +1,16 @@
 /**
  * A gallery made from a quote or a standalone contract gets its share token
- * and link the way every other gallery does (eventCreationService): a 32-hex
- * token and /gallery/<slug>/<token>, or /gallery/<token> with short URLs on.
+ * and link the way every other gallery does: through
+ * shareLinkService.newShareLink, a 32-hex token and /gallery/<slug>/<token>,
+ * or /gallery/<token> with short URLs on.
  *
  * Both conversions used to store a bare 64-hex token as share_link and
  * share_token. The gallery page only took 32 hex for a token, so "View
  * gallery" and a short guest link opened "Gallery not found".
  */
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { bootCrmDb, seedMinimal } = require('./helpers/crmDb');
 
 jest.setTimeout(120000);
@@ -68,6 +71,27 @@ describe('share link of a gallery converted from a quote or a contract', () => {
       ? `/gallery/${ev.share_token}`
       : `/gallery/${ev.slug}/${ev.share_token}`);
   };
+
+  it.each([false, true])('newShareLink mints a 32-hex token and its stored path (short URLs %s)', async (short) => {
+    await setShortUrls(short);
+    const link = await shareLinkService.newShareLink({ slug: 'some-gallery' });
+    expect(link.shareToken).toMatch(/^[0-9a-f]{32}$/);
+    expect(link.shareLinkToStore).toBe(short ? `/gallery/${link.shareToken}` : `/gallery/some-gallery/${link.shareToken}`);
+    expect(link.shareLinkToStore).toBe(link.sharePath);
+  });
+
+  it('every way a gallery is created takes its token and link from newShareLink (issue 2707)', () => {
+    const src = (rel) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', rel), 'utf8');
+    for (const rel of [
+      'services/eventCreationService.js',
+      'routes/adminEvents/crud.js',
+      'services/quoteService.js',
+      'services/contract/conversions.js',
+    ]) {
+      expect({ rel, calls: /newShareLink\(/.test(src(rel)) }).toEqual({ rel, calls: true });
+      expect({ rel, mints: /shareToken = crypto\.randomBytes/.test(src(rel)) }).toEqual({ rel, mints: false });
+    }
+  });
 
   it.each([false, true])('a quote converted to a gallery gets a normal token and link (short URLs %s)', async (short) => {
     await setShortUrls(short);

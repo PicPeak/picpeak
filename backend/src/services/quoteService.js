@@ -29,7 +29,7 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
-const { buildShareLinkVariants } = require('./shareLinkService');
+const { newShareLink } = require('./shareLinkService');
 const { unicodeSearchForms } = require('../utils/sqlSecurity');
 const { issuerIntlLocale } = require('../utils/issuerIntlLocale');
 const { db, withRetry, logActivity } = require('../database/db');
@@ -2630,8 +2630,8 @@ async function convertToEvent(quoteId, adminId, options = {}) {
   // Lazy import to avoid the circular dep.
   const invoiceService = require('./invoiceService');
 
-  // The gallery's slug and share link, built like every other gallery's
-  // (eventCreationService): a 32-hex token and /gallery/<slug>/<token>, or
+  // The gallery's slug and share link, made like every other gallery's
+  // (shareLinkService.newShareLink): a 32-hex token and /gallery/<slug>/<token>, or
   // /gallery/<token> with short URLs on. Before the transaction, because the
   // short-URL setting is read through the global db handle. This used to be
   // a bare 64-hex token, which the gallery page does not take for a token,
@@ -2640,8 +2640,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
   const slug = await require('./slugRedirects').unusedSlug(
     () => `quote-${quote.quote_number.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`,
   );
-  const shareToken = crypto.randomBytes(16).toString('hex');
-  const { shareLinkToStore } = await buildShareLinkVariants({ slug, shareToken });
+  const { shareToken, shareLinkToStore } = await newShareLink({ slug });
   // The gallery stays in the project of the document it came from (the
   // contract's when the contract→event button re-entered here, else the
   // quote's), when the converter owns it. Resolved before the transaction.

@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { buildShareLinkVariants } = require('../shareLinkService');
+const { newShareLink } = require('../shareLinkService');
 const { db, logActivity } = require('../../database/db');
 const logger = require('../../utils/logger');
 const { getAppSetting } = require('../../utils/appSettings');
@@ -220,10 +220,6 @@ async function convertToEvent(contractId, adminId) {
   const today = new Date();
   const oneYearFromNow = new Date(today.getTime());
   oneYearFromNow.setFullYear(today.getFullYear() + 1);
-  // A 32-hex token and a /gallery/... link like every other gallery
-  // (eventCreationService); see quoteService.convertToEvent.
-  const shareToken = crypto.randomBytes(16).toString('hex');
-
   // Event type: the configurable org default, else the resolved catch-all —
   // same chain as quoteService.convertToEvent. Never a hardcoded slug: the
   // admin may have renamed or deleted 'wedding' (#800).
@@ -234,7 +230,9 @@ async function convertToEvent(contractId, adminId) {
   const slug = await require('../slugRedirects').unusedSlug(
     () => `contract-${contract.contract_number.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`,
   );
-  const { shareLinkToStore } = await buildShareLinkVariants({ slug, shareToken });
+  // A 32-hex token and a /gallery/... link like every other gallery
+  // (shareLinkService.newShareLink); see quoteService.convertToEvent.
+  const { shareToken, shareLinkToStore } = await newShareLink({ slug });
   // Not inside a transaction, so the global db reads are fine.
   const eventRow = await require('../quoteService').buildPlaceholderEventRow(db, {
     customer,
