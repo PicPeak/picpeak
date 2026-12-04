@@ -5,6 +5,20 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.137.0](https://github.com/PicPeak/picpeak/compare/v3.136.5...v3.137.0) (2026-12-04)
+
+
+### Features
+
+* **api/v1:** list an event's upload categories via GET /events/:id/categories (stable) ([#2717](https://github.com/PicPeak/picpeak/issues/2717)) ([99a5364](https://github.com/PicPeak/picpeak/commit/99a53643f52ea52177f12d661da6bed77bf02692))
+
+
+### Bug Fixes
+
+* **gallery:** keep lightbox shortcuts out of fields and dialogs on top (stable) ([#2703](https://github.com/PicPeak/picpeak/issues/2703)) ([ec1d148](https://github.com/PicPeak/picpeak/commit/ec1d148159254995f5842f8bbf8858fee6fd831e))
+* **gallery:** quote-converted galleries open from their link; gallery logo shown to guests (stable) ([#2714](https://github.com/PicPeak/picpeak/issues/2714)) ([ce53522](https://github.com/PicPeak/picpeak/commit/ce535226462d4046aed0d28626455b0a0a712ee2))
+* **short-urls:** release a gallery's short URLs when it is deleted (stable) ([#2712](https://github.com/PicPeak/picpeak/issues/2712)) ([14f9c87](https://github.com/PicPeak/picpeak/commit/14f9c87ca926c648e54f2fff877a0d4fd61967f1))
+
 ## [3.136.5](https://github.com/PicPeak/picpeak/compare/v3.136.4...v3.136.5) (2026-11-26)
 
 
