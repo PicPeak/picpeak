@@ -419,3 +419,90 @@ describe('on a stable build (the website builder is beta-only)', () => {
     expect((await request(app).get('/')).text).toContain('Builder home');
   });
 });
+
+describe('the single-page landing page editor on a stable build', () => {
+  // Without the website builder (stable), the landing page is edited and
+  // switched through the general settings and the public-site default/reset
+  // routes, as before the builder (issue 2618 kept for beta only).
+  const { setBuildChannelOverride } = require('../src/utils/releaseChannel');
+  const { decodeSettingValue } = require('./helpers/settingValue');
+  let admin;
+  const clearCaches = () => {
+    require('../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+    require('../src/services/website/cache').clearWebsiteCache();
+    require('../src/services/publicSiteService').clearPublicSiteCache();
+  };
+  const stored = async (key) => {
+    const row = await db('app_settings').where({ setting_key: key }).first();
+    return row ? decodeSettingValue(db, row.setting_value) : undefined;
+  };
+  const writeGeneral = (settings) => request(app).put('/api/admin/settings/general').set(admin).send(settings);
+
+  beforeAll(async () => {
+    // The super admin an earlier block seeded.
+    const { mintAdminToken } = require('./integration/helpers/crmDb');
+    const { id } = await db('admin_users').where({ email: 'tester@example.com' }).first('id');
+    admin = { Authorization: `Bearer ${mintAdminToken(id)}` };
+  });
+  beforeEach(async () => {
+    // Stored on, as migration 381 may have left it: stable ignores it.
+    await setFeatureFlags(db, { websiteBuilder: true });
+    await setSetting('general_public_site_enabled', true);
+    await setSetting('general_public_site_html', '<h1>Legacy landing</h1>');
+    await setSetting('general_public_site_custom_css', '');
+    setBuildChannelOverride('stable');
+    clearCaches();
+  });
+  afterEach(() => { setBuildChannelOverride('beta'); clearCaches(); });
+
+  test('edits the HTML and CSS through the general settings, sanitised, and / serves them', async () => {
+    const res = await writeGeneral({
+      general_public_site_html: '  <h1>Edited on stable</h1>  ',
+      general_public_site_custom_css: '@import url(x.css); .hero{color:teal}',
+    });
+    expect(res.status).toBe(200);
+    expect(await stored('general_public_site_html')).toBe('<h1>Edited on stable</h1>');
+    const css = await stored('general_public_site_custom_css');
+    expect(css).toContain('.hero{color:teal}');
+    expect(css).not.toContain('@import');
+    const root = await request(app).get('/');
+    expect(root.status).toBe(200);
+    expect(root.text).toContain('Edited on stable');
+  });
+
+  test('takes the landing page offline and puts it back online', async () => {
+    expect((await writeGeneral({ general_public_site_enabled: false })).status).toBe(200);
+    expect((await request(app).get('/')).status).toBe(302);
+    expect((await writeGeneral({ general_public_site_enabled: true })).status).toBe(200);
+    const root = await request(app).get('/');
+    expect(root.status).toBe(200);
+    expect(root.text).toContain('Legacy landing');
+  });
+
+  test('refuses to switch it on without HTML', async () => {
+    const res = await writeGeneral({ general_public_site_enabled: true, general_public_site_html: '   ' });
+    expect(res.status).toBe(400);
+    expect(await stored('general_public_site_html')).toBe('<h1>Legacy landing</h1>');
+  });
+
+  test('offers the default template and resets to it, logged', async () => {
+    const defaults = await request(app).get('/api/admin/settings/public-site/default').set(admin);
+    expect(defaults.status).toBe(200);
+    expect(defaults.body.html.length).toBeGreaterThan(0);
+    expect(typeof defaults.body.baseCss).toBe('string');
+    const reset = await request(app).post('/api/admin/settings/public-site/reset').set(admin);
+    expect(reset.status).toBe(200);
+    expect(await stored('general_public_site_html')).toBe(defaults.body.html);
+    expect(await db('activity_logs').where({ activity_type: 'public_site_reset_to_default' }).first()).toBeTruthy();
+  });
+
+  test('on beta the builder owns the landing page: the general settings ignore it, default/reset are gone', async () => {
+    setBuildChannelOverride('beta');
+    clearCaches();
+    expect((await writeGeneral({ general_public_site_html: '<h1>Overwritten</h1>', general_public_site_enabled: false })).status).toBe(200);
+    expect(await stored('general_public_site_html')).toBe('<h1>Legacy landing</h1>');
+    expect(await stored('general_public_site_enabled')).toBe(true);
+    expect((await request(app).get('/api/admin/settings/public-site/default').set(admin)).status).toBe(404);
+    expect((await request(app).post('/api/admin/settings/public-site/reset').set(admin)).status).toBe(404);
+  });
+});

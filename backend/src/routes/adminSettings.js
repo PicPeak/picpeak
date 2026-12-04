@@ -19,7 +19,17 @@ const { normalizeSlideshowFit } = require('../services/eventSettings');
 const { clearMaintenanceCache } = require('../middleware/maintenance');
 const { clearSettingsCache, initializeRateLimiters, RATE_LIMIT_DEFAULTS } = require('../services/rateLimitService');
 const { SETTING_KEY: GALLERY_PASSWORD_SETTING, purgeRecoverablePasswords, purgePlanForSettingWrite } = require('../utils/galleryPasswordVault');
-const { clearPublicSiteCache } = require('../services/publicSiteService');
+const {
+  DEFAULT_PUBLIC_SITE_HTML,
+  DEFAULT_PUBLIC_SITE_CSS,
+} = require('../constants/publicSiteDefaults');
+const {
+  clearPublicSiteCache,
+  getDefaultPublicSitePayload,
+  getRawPublicSiteSettings,
+} = require('../services/publicSiteService');
+const { sanitizeCss } = require('../utils/cssSanitizer');
+const { isFlagAvailable } = require('../utils/releaseChannel');
 const { upsertAppSetting } = require('../utils/appSettings');
 const { clearShareLinkSettingsCache } = require('../services/shareLinkService');
 const { invalidateSiteUrlCache, isEnvPinned, envPinnedBase } = require('../utils/frontendUrl');
@@ -74,6 +84,9 @@ const RESERVED_SETTING_KEYS = [
 // upload route — which reads the key directly — would start accepting every
 // file type. A backend flag gate that another endpoint can write around is not
 // a gate.
+// Whether the landing page is the website builder's (beta) or edited on its
+// own in Settings › CMS (a build that does not offer the builder).
+const landingPageInBuilder = () => isFlagAvailable('websiteBuilder');
 const isReservedSettingKey = (key) => RESERVED_SETTING_KEYS.includes(key)
   || key.startsWith('payments_')
   || key.startsWith('oidc_')
@@ -91,7 +104,9 @@ const isReservedSettingKey = (key) => RESERVED_SETTING_KEYS.includes(key)
   // switch (it checks there is something to show and logs the change); the
   // landing page's HTML and CSS have no editor since the page moved into the
   // builder (they are still read and served until the website replaces them).
-  || key.startsWith('general_public_site_')
+  // A build without the builder (stable, utils/releaseChannel.js) keeps the
+  // single-page editor: there PUT /general writes them, as before the builder.
+  || (key.startsWith('general_public_site_') && landingPageInBuilder())
   || key === 'transfer_max_upload_size_mb'
   // Derived, read-only fields the GET response adds for the General tab
   // (#705). They are computed from the environment, never stored, so a
@@ -1959,6 +1974,39 @@ async function prepareGeneralSettings(settings, ctx) {
     }
     settings.event_default_delivery_days = days;
   }
+
+  // The single-page landing page, on a build without the website builder
+  // (on beta these keys are reserved and never reach this point).
+  ctx.publicSiteKeysTouched = Object.keys(settings).some((key) => key.startsWith('general_public_site_'));
+  if (ctx.publicSiteKeysTouched) {
+    if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_custom_css')) {
+      settings.general_public_site_custom_css = sanitizeCss(settings.general_public_site_custom_css || '');
+    }
+
+    if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_html') && typeof settings.general_public_site_html === 'string') {
+      settings.general_public_site_html = settings.general_public_site_html.trim();
+    }
+
+    if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_enabled')) {
+      settings.general_public_site_enabled = formatBoolean(settings.general_public_site_enabled);
+    }
+
+    const enableToggle = settings.general_public_site_enabled;
+    if (enableToggle === true || enableToggle === 1) {
+      let htmlValue = settings.general_public_site_html;
+
+      if (htmlValue === undefined) {
+        const currentSettings = await getRawPublicSiteSettings();
+        htmlValue = currentSettings.general_public_site_html;
+      }
+
+      if (!htmlValue || !String(htmlValue).trim()) {
+        return {
+          error: 'Public site HTML must be provided before enabling the public landing page.'
+        };
+      }
+    }
+  }
 }
 
 // PUT /general: caches and queues that follow the written values.
@@ -1968,6 +2016,9 @@ async function afterGeneralSettings(settings, ctx) {
     clearMaintenanceCache();
   }
 
+  if (ctx.publicSiteKeysTouched) {
+    clearPublicSiteCache();
+  }
   if (ctx.uploadLimitTouched) {
     clearMaxFilesPerUploadCache();
     clearMaxFileSizeCache();
@@ -2495,6 +2546,75 @@ router.put('/security/rate-limit', adminAuth, requirePermission('settings.securi
     res.json({ message: 'Rate limit settings updated successfully' });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to update rate limit settings');
+  }
+});
+
+// The single-page landing page editor's default template and its reset
+// (Settings › CMS). Only on a build without the website builder: there the
+// builder owns the landing page and these answer 404, as if not mounted.
+const landingPageEditor = (req, res, next) => (landingPageInBuilder()
+  ? res.status(404).json({ error: 'Not found' })
+  : next());
+
+// Get default public site template
+router.get('/public-site/default', adminAuth, requirePermission('settings.view'), landingPageEditor, async (req, res) => {
+  try {
+    const defaults = await getDefaultPublicSitePayload();
+
+    res.json({
+      enabled: false,
+      html: DEFAULT_PUBLIC_SITE_HTML.trim(),
+      css: '',
+      baseCss: DEFAULT_PUBLIC_SITE_CSS.trim(),
+      branding: defaults.branding,
+      meta: {
+        title: defaults.title,
+      }
+    });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load defaults');
+  }
+});
+
+// Reset public site template to defaults
+router.post('/public-site/reset', adminAuth, requirePermission('settings.edit'), landingPageEditor, async (req, res) => {
+  try {
+    const entries = [
+      {
+        key: 'general_public_site_html',
+        value: DEFAULT_PUBLIC_SITE_HTML.trim()
+      },
+      {
+        key: 'general_public_site_custom_css',
+        value: ''
+      }
+    ];
+
+    for (const { key, value } of entries) {
+      await upsertSettingValue(key, value, 'general');
+    }
+
+    clearPublicSiteCache();
+
+    const defaults = await getDefaultPublicSitePayload();
+
+    await logActivity('public_site_reset_to_default',
+      {
+        template_length: DEFAULT_PUBLIC_SITE_HTML.length,
+      },
+      null,
+      { type: 'admin', id: req.admin.id, name: req.admin.username }
+    );
+
+    res.json({
+      message: 'Public site template reset to defaults',
+      html: DEFAULT_PUBLIC_SITE_HTML.trim(),
+      css: '',
+      baseCss: DEFAULT_PUBLIC_SITE_CSS.trim(),
+      branding: defaults.branding
+    });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to reset template');
   }
 });
 

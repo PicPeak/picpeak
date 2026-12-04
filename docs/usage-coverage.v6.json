@@ -1423,7 +1423,9 @@
         "PUT /seo",
         "GET /storage/info",
         "POST /favicon",
-        "PUT /security/rate-limit"
+        "PUT /security/rate-limit",
+        "GET /public-site/default",
+        "POST /public-site/reset"
       ]
     },
     "adminShortUrls.js": {
