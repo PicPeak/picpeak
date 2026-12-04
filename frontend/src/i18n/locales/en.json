@@ -7690,6 +7690,7 @@
     "usageDepsNote": "Invoices automatically enable the Accounting area.",
     "usageSkip": "Continue with galleries only",
     "finish": "Finish setup",
+    "featuresLoadFailed": "Could not load the available features. Try again, or continue with galleries only and choose features later in Settings → Features.",
     "featuresSaveFailed": "Could not save your feature choices — you can set them later in Settings → Features.",
     "restoreStepSubtitle": "Restore from a backup",
     "restoreEntry": "Migrating from another PicPeak?",

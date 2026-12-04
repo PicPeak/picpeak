@@ -7793,6 +7793,7 @@
     "usageDepsNote": "Rechnungen aktivieren automatisch den Buchhaltungsbereich.",
     "usageSkip": "Nur mit Galerien fortfahren",
     "finish": "Einrichtung abschließen",
+    "featuresLoadFailed": "Die verfügbaren Funktionen konnten nicht geladen werden. Versuchen Sie es erneut oder fahren Sie nur mit Galerien fort und wählen Sie Funktionen später unter Einstellungen → Funktionen.",
     "featuresSaveFailed": "Ihre Funktionsauswahl konnte nicht gespeichert werden — Sie können sie später unter Einstellungen → Funktionen festlegen.",
     "restoreStepSubtitle": "Aus einem Backup wiederherstellen",
     "restoreEntry": "Wechsel von einer anderen PicPeak-Instanz?",
