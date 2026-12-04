@@ -20,6 +20,10 @@ let releaseSave: () => void = () => {};
 const updatePublicSite = vi.fn((s: { enabled: boolean; html: string; css: string }) => new Promise<void>((resolve) => {
   releaseSave = () => { Object.assign(server, s); resolve(); };
 }));
+let releaseReset: () => void = () => {};
+const resetPublicSite = vi.fn(() => new Promise<{ html: string; css: string; baseCss: string }>((resolve) => {
+  releaseReset = () => { Object.assign(server, { html: '<h1>Default</h1>', css: '' }); resolve({ html: '<h1>Default</h1>', css: '', baseCss: '' }); };
+}));
 const branding = {
   companyName: 'Lumen <Studio>', companyTagline: 'Photos', supportEmail: 'hi@lumen.example',
   logoUrl: '/uploads/logo.png', footerText: null,
@@ -34,7 +38,7 @@ vi.mock('../../../../services/settings.service', () => ({
     }),
     getPublicSiteDefaults: () => Promise.resolve({ html: '', css: '', baseCss: '', branding }),
     updatePublicSite: (s: { enabled: boolean; html: string; css: string }) => updatePublicSite(s),
-    resetPublicSite: vi.fn(),
+    resetPublicSite: () => resetPublicSite(),
   },
 }));
 
@@ -79,6 +83,21 @@ describe('saving', () => {
     await act(async () => { releaseSave(); });
     await waitFor(() => expect(save()).toBeDisabled());
     expect(css().value).toBe('.two{}');
+  });
+});
+
+describe('reset to default', () => {
+  it('keeps what was typed while the reset was on its way', async () => {
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    fireEvent.click(screen.getByRole('button', { name: 'settings.publicSite.resetCta' }));
+    await waitFor(() => expect(resetPublicSite).toHaveBeenCalled());
+    fireEvent.change(html(), { target: { value: '<h1>Typed during reset</h1>' } });
+    await act(async () => { releaseReset(); });
+    await waitFor(() => expect(css().value).toBe(''));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(html().value).toBe('<h1>Typed during reset</h1>');
+    expect(save()).toBeEnabled();
   });
 });
 

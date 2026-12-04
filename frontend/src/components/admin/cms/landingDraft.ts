@@ -38,6 +38,16 @@ export function savedDraft(state: LandingState, sent: LandingValues, stored: Lan
   return { server: stored, draft };
 }
 
+/**
+ * A reset to the default template went through (it stores HTML and CSS).
+ * Like a save: fields still holding their value from when the reset started
+ * take the template; a field typed into meanwhile keeps the newer edit.
+ */
+export function resetDraft(state: LandingState, atStart: LandingValues, template: { html: string; css: string }): LandingState {
+  const base = state.server ?? atStart;
+  return savedDraft(state, { ...base, html: atStart.html, css: atStart.css }, { ...base, ...template });
+}
+
 export function dirtyFields(state: LandingState): LandingField[] {
   const { server } = state;
   return server ? FIELDS.filter((field) => state.draft[field] !== server[field]) : [];

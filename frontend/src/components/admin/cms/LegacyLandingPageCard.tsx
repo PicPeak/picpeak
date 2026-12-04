@@ -10,7 +10,7 @@ import { settingsService, type PublicSiteBranding } from '../../../services/sett
 import { useUnsavedChanges } from '../../../contexts/UnsavedChangesContext';
 import { applyBrandTokens } from './publicSiteTokens';
 import {
-  INITIAL_LANDING, dirtyFields, discardDraft, editDraft, hydrateDraft, savedDraft,
+  INITIAL_LANDING, dirtyFields, discardDraft, editDraft, hydrateDraft, resetDraft, savedDraft,
   type LandingState, type LandingValues,
 } from './landingDraft';
 
@@ -79,14 +79,12 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
   });
 
   const publicSiteResetMutation = useMutation({
-    mutationFn: () => settingsService.resetPublicSite(),
-    onSuccess: async (data) => {
+    // The draft when the reset started, for reconciling (resetDraft).
+    mutationFn: async (_atStart: LandingValues) => settingsService.resetPublicSite(),
+    onSuccess: async (data, atStart) => {
       toast.success(t('settings.publicSite.resetSuccess'));
-      // The template is stored now: it is the server value and the draft.
-      setForm((s) => {
-        const server = { ...(s.server ?? s.draft), html: data.html || '', css: data.css || '' };
-        return { server, draft: { ...s.draft, html: server.html, css: server.css } };
-      });
+      // The template is stored now; fields typed into meanwhile keep their edit.
+      setForm((s) => resetDraft(s, atStart, { html: data.html || '', css: data.css || '' }));
       setPublicSiteBaseCss(data.baseCss || '');
       setPublicSiteBranding(data.branding ?? publicSiteDefaults?.branding);
       await Promise.all([
@@ -283,7 +281,7 @@ export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ ca
                 <div className="flex flex-wrap gap-3">
                   <Button
                     variant="secondary"
-                    onClick={() => publicSiteResetMutation.mutate()}
+                    onClick={() => publicSiteResetMutation.mutate(form.draft)}
                     disabled={publicSiteResetMutation.isPending}
                     isLoading={publicSiteResetMutation.isPending}
                   >

@@ -4,7 +4,7 @@
  * fields follow the server; a save reconciles from what was stored.
  */
 import { describe, expect, it } from 'vitest';
-import { dirtyFields, discardDraft, editDraft, hydrateDraft, INITIAL_LANDING, savedDraft } from '../landingDraft';
+import { dirtyFields, discardDraft, editDraft, hydrateDraft, INITIAL_LANDING, resetDraft, savedDraft } from '../landingDraft';
 
 const server = { enabled: true, html: '<h1>One</h1>', css: '.one{}' };
 const loaded = hydrateDraft(INITIAL_LANDING, server);
@@ -35,6 +35,16 @@ describe('landing draft', () => {
     const saved = savedDraft(editDraft(loaded, 'html', sent.html), sent, server);
     expect(dirtyFields(saved)).toEqual([]);
     expect(saved.draft).toEqual(server);
+  });
+
+  it('a reset takes the template for the fields unchanged since it started', () => {
+    const atStart = editDraft(loaded, 'css', '.mine{}');
+    const typedDuring = editDraft(atStart, 'html', '<h1>Typed during reset</h1>');
+    const reset = resetDraft(typedDuring, atStart.draft, { html: '<h1>Default</h1>', css: '' });
+    expect(reset.server).toEqual({ enabled: true, html: '<h1>Default</h1>', css: '' });
+    // css was unchanged during the reset: it takes the template; html was typed: it stays.
+    expect(reset.draft).toEqual({ enabled: true, html: '<h1>Typed during reset</h1>', css: '' });
+    expect(dirtyFields(reset)).toEqual(['html']);
   });
 
   it('discard goes back to the server values', () => {
