@@ -28,6 +28,7 @@
 
 const crypto = require('crypto');
 const { newShareLink } = require('./shareLinkService');
+const { slugify } = require('../utils/slug');
 const { getStoragePath } = require('../config/storage');
 const { db, withRetry, logActivity } = require('../database/db');
 const logger = require('../utils/logger');
@@ -1817,6 +1818,23 @@ async function convertToInvoiceOnly(quoteId, adminId, options = {}) {
   return result;
 }
 
+/**
+ * A free slug for a gallery made from a quote or a contract:
+ * `<prefix>-<document number>-<random>`. The number goes through the same
+ * slugify as a gallery name: custom numbering such as Q/{YEAR}/{SEQ:04d}
+ * would otherwise put "/" into the slug and so into /gallery/<slug>/<token>,
+ * which the gallery route does not match (issue 2707). Drawn again while
+ * another gallery holds it, as eventCreationService does for its slugs.
+ */
+async function conversionSlug(prefix, documentNumber) {
+  for (let i = 0; i < 10; i += 1) {
+    const slug = [prefix, slugify(documentNumber), crypto.randomBytes(3).toString('hex')].filter(Boolean).join('-');
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await db('events').where({ slug }).first())) return slug;
+  }
+  throw new Error('No free gallery slug after 10 attempts');
+}
+
 async function convertToEvent(quoteId, adminId, options = {}) {
   const { quote, lineItems } = (await getQuoteById(quoteId)) || {};
   if (!quote) throw new AppError('Quote not found', 404);
@@ -1863,7 +1881,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
   // the short-URL setting is read through the global db handle. This used to
   // be a bare 64-hex token, which the gallery page did not take for a token,
   // so the gallery's link opened "Gallery not found" (issue 2707).
-  const slug = `quote-${quote.quote_number.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`;
+  const slug = await conversionSlug('quote', quote.quote_number);
   const { shareToken, shareLinkToStore } = await newShareLink({ slug });
 
   const result = await db.transaction(async (trx) => {
@@ -2371,6 +2389,7 @@ async function deletePaymentTimingTemplate(id) {
 
 module.exports = {
   // Lifecycle
+  conversionSlug,
   listQuotes,
   getQuoteById,
   createQuote,

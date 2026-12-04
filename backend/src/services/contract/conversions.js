@@ -235,7 +235,7 @@ async function convertToEvent(contractId, adminId) {
   const imageSecurityColumns = resolveImageSecurityColumns({}, await getImageSecurityDefaults());
   // A 32-hex token and a /gallery/... link like every other gallery
   // (shareLinkService.newShareLink); see quoteService.convertToEvent.
-  const slug = `contract-${contract.contract_number.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`;
+  const slug = await require('../quoteService').conversionSlug('contract', contract.contract_number);
   const { shareToken, shareLinkToStore } = await newShareLink({ slug });
   const candidate = {
     slug,

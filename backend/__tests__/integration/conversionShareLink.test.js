@@ -39,10 +39,10 @@ describe('share link of a gallery converted from a quote or a contract', () => {
     shareLinkService.clearShareLinkSettingsCache();
   }
 
-  async function acceptedQuote() {
+  async function acceptedQuote(number) {
     const dealUuid = crypto.randomUUID();
     const [row] = await db('quotes').insert({
-      quote_number: `Q-${dealUuid.slice(0, 8)}`,
+      quote_number: number || `Q-${dealUuid.slice(0, 8)}`,
       customer_account_id: customerId,
       status: 'accepted',
       currency: 'CHF',
@@ -54,10 +54,10 @@ describe('share link of a gallery converted from a quote or a contract', () => {
     return row?.id ?? row;
   }
 
-  async function signedContract() {
+  async function signedContract(number) {
     const [row] = await db('contracts').insert({
       customer_account_id: customerId,
-      contract_number: `C-${crypto.randomBytes(4).toString('hex')}`,
+      contract_number: number || `C-${crypto.randomBytes(4).toString('hex')}`,
       status: 'fully_signed',
       issue_date: '2026-01-01',
       created_at: new Date().toISOString(),
@@ -112,5 +112,44 @@ describe('share link of a gallery converted from a quote or a contract', () => {
     // Upper-cased so it takes the token-shaped fallback, not the exact match.
     const resolved = await shareLinkService.resolveShareIdentifier(legacy.toUpperCase(), { includeDrafts: true });
     expect(resolved?.event?.id).toBe(res.eventId);
+  });
+
+  // Custom document numbering (Settings > Numbering) may hold any character,
+  // e.g. Q/{YEAR}/{SEQ:04d}. The slug is built from it, and a "/" in the slug
+  // splits /gallery/<slug>/<token> into more segments than the route takes.
+  const URL_SAFE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+  it.each(['Q/2026/0001', 'Ä 2026#0001?x=1&y', 'Q\\2026%20.0001'])('a quote numbered %j gets a URL-safe slug and a three-segment link', async (number) => {
+    await setShortUrls(false);
+    const res = await quoteService.convertToEvent(await acceptedQuote(number), adminId, { hold: true, skipInvoices: true });
+    const ev = await db('events').where({ id: res.eventId }).first();
+    expect(ev.slug).toMatch(URL_SAFE_SLUG);
+    expect(ev.slug.startsWith('quote-')).toBe(true);
+    expectNormalLink(ev, false);
+    expect(ev.share_link.split('/').filter(Boolean)).toHaveLength(3);
+  });
+
+  it('a contract numbered C/2026/0001 gets a URL-safe slug and a three-segment link', async () => {
+    await setShortUrls(false);
+    const res = await contractConversions.convertToEvent(await signedContract('C/2026/0001'), adminId);
+    const ev = await db('events').where({ id: res.eventId }).first();
+    expect(ev.slug).toMatch(/^contract-c-2026-0001-[0-9a-f]{6}$/);
+    expectNormalLink(ev, false);
+  });
+
+  it('a taken slug is not reused: the random suffix is drawn again', async () => {
+    await setShortUrls(false);
+    const taken = 'quote-q-2026-0777-aaaaaa';
+    const first = await quoteService.convertToEvent(await acceptedQuote('Q-2026-0777x'), adminId, { hold: true, skipInvoices: true });
+    await db('events').where({ id: first.eventId }).update({ slug: taken });
+    const real = crypto.randomBytes;
+    const suffixes = [Buffer.from('aaaaaa', 'hex'), Buffer.from('bbbbbb', 'hex')];
+    const spy = jest.spyOn(crypto, 'randomBytes').mockImplementation((n, ...rest) => (n === 3 && suffixes.length ? suffixes.shift() : real(n, ...rest)));
+    try {
+      const res = await quoteService.convertToEvent(await acceptedQuote('Q/2026/0777'), adminId, { hold: true, skipInvoices: true });
+      expect((await db('events').where({ id: res.eventId }).first()).slug).toBe('quote-q-2026-0777-bbbbbb');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
