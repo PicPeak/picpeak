@@ -1864,7 +1864,9 @@
       "unlike": "Descurtir",
       "selectPhoto": "Selecionar {{name}}",
       "liked": "Curtida",
-      "collage": "Colagem"
+      "collage": "Colagem",
+      "openPhoto": "Ver {{name}}",
+      "openVideo": "Ver vídeo {{name}}"
     },
     "neutralLabel": {
       "numbered": "Foto {{position}} de {{total}}",
@@ -1989,7 +1991,12 @@
     "photosCount_many": "{{count}} fotos",
     "newPhotos_many": "{{count}} novas fotos",
     "subfolderCount_many": "Pastas: {{count}}",
-    "downloadFolderWithSubfolders_many": "Baixar pasta com subpastas ({{count}})"
+    "downloadFolderWithSubfolders_many": "Baixar pasta com subpastas ({{count}})",
+    "folio": {
+      "viewGallery": "Ver a galeria",
+      "navLabel": "Galeria",
+      "backToTop": "Voltar ao topo"
+    }
   },
   "categories": {
     "title": "Categorias de fotos",
@@ -4742,7 +4749,8 @@
       "timeline": "Linha do tempo",
       "mosaic": "Mosaico",
       "gallery-premium": "Premium",
-      "gallery-story": "Story"
+      "gallery-story": "Story",
+      "gallery-folio": "Folio"
     },
     "layoutBetaTag": "Beta",
     "layoutDescriptions": {
@@ -4752,7 +4760,8 @@
       "timeline": "Fotos organizadas por data",
       "mosaic": "Disposição artística com tamanhos mistos",
       "gallery-premium": "Tema claro elegante com hero e masonry (Beta)",
-      "gallery-story": "Tema escuro cinematográfico com seções de cena (Beta)"
+      "gallery-story": "Tema escuro cinematográfico com seções de cena (Beta)",
+      "gallery-folio": "Galeria discreta para clientes, com foco nas imagens e uma capa fotográfica (Beta)"
     },
     "headerStyleOptions": {
       "hero": "Imagem Hero",
@@ -4999,7 +5008,39 @@
       "galleryTab": "Galeria"
     },
     "customCssPlaceholder": "/* Adicione seu CSS personalizado aqui */",
-    "footerTextPlaceholder": "© {{year}} Sua Empresa. Todos os direitos reservados."
+    "footerTextPlaceholder": "© {{year}} Sua Empresa. Todos os direitos reservados.",
+    "folio": {
+      "cover": "Capa",
+      "covers": {
+        "full": "Foto inteira",
+        "split": "Dividida"
+      },
+      "coverHint": "A capa mostra a foto de destaque da galeria, recortada em torno do ponto focal definido nas configurações da galeria.",
+      "palette": "Paleta",
+      "palettes": {
+        "paper": "Papel",
+        "white": "Branco",
+        "charcoal": "Carvão"
+      },
+      "type": "Tipografia",
+      "types": {
+        "classic": "Clássica: título grande na fonte de títulos",
+        "modern": "Moderna: maiúsculas espaçadas na fonte do texto"
+      },
+      "typeHint": "Usa as fontes de títulos e de texto de Tipografia e Estilo.",
+      "spacing": "Espaçamento",
+      "spacings": {
+        "compact": "Compacto",
+        "regular": "Normal",
+        "airy": "Amplo"
+      },
+      "columns": {
+        "mobile": "Colunas no celular",
+        "desktop": "Colunas no computador"
+      },
+      "studioLabel": "Nome do estúdio",
+      "studioLabelHint": "Um nome curto para o topo da página, como o do seu estúdio. Deixe em branco para mostrar o nome da galeria."
+    }
   },
   "admin": {
     "title": "Painel administrativo",
