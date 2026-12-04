@@ -1409,6 +1409,7 @@
         "GET /sso",
         "PUT /sso",
         "POST /sso/test",
+        "GET /public-site",
         "GET /:type",
         "GET /password/complexity",
         "PUT /branding",

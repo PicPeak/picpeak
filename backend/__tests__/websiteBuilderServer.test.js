@@ -571,6 +571,43 @@ describe('the single-page landing page editor on a stable build', () => {
     });
   });
 
+  test('a role with cms and settings.edit but no settings.view reads, previews, edits and takes it offline', async () => {
+    const { mintAdminToken } = require('./integration/helpers/crmDb');
+    const idOf = (rows) => rows[0]?.id ?? rows[0];
+    if (!(await db('roles').where({ name: 'landing_editor' }).first())) {
+      const roleId = idOf(await db('roles').insert({ name: 'landing_editor', display_name: 'Landing editor' }).returning('id'));
+      const permissions = await db('permissions').whereIn('name', ['cms.view', 'cms.edit', 'settings.edit', 'settings.features']);
+      expect(permissions).toHaveLength(4);
+      await db('role_permissions').insert(permissions.map((p) => ({ role_id: roleId, permission_id: p.id })));
+      await db('admin_users').insert({ username: 'landing-editor', email: 'landing-editor@example.com', password_hash: 'x', role_id: roleId, is_active: true, must_change_password: false, created_at: new Date().toISOString() });
+    }
+    require('../src/middleware/permissions').clearPermissionCache();
+    const editor = { Authorization: `Bearer ${mintAdminToken((await db('admin_users').where({ username: 'landing-editor' }).first('id')).id)}` };
+
+    expect((await request(app).get('/api/admin/settings').set(editor)).status).toBe(403);
+    const read = await request(app).get('/api/admin/settings/public-site').set(editor);
+    expect(read.status).toBe(200);
+    expect(read.body).toEqual({ enabled: true, html: '<h1>Legacy landing</h1>', css: '' });
+    expect((await request(app).post('/api/admin/settings/public-site/preview').set(editor).send({ html: '<h1>P</h1>', css: '' })).status).toBe(200);
+    expect((await request(app).put('/api/admin/settings/general').set(editor).send({ general_public_site_html: '<h1>By the editor</h1>' })).status).toBe(200);
+    expect((await request(app).put('/api/admin/settings/general').set(editor).send({ general_public_site_enabled: false })).status).toBe(200);
+    clearCaches();
+    expect((await request(app).get('/')).status).toBe(302);
+    expect((await request(app).get('/api/admin/settings/public-site').set(editor)).body).toEqual({ enabled: false, html: '<h1>By the editor</h1>', css: '' });
+    // cms.view without a settings permission is not enough.
+    if (!(await db('roles').where({ name: 'cms_viewer' }).first())) {
+      const roleId = idOf(await db('roles').insert({ name: 'cms_viewer', display_name: 'CMS viewer' }).returning('id'));
+      const permission = await db('permissions').where({ name: 'cms.view' }).first();
+      await db('role_permissions').insert({ role_id: roleId, permission_id: permission.id });
+      await db('admin_users').insert({ username: 'cms-viewer', email: 'cms-viewer@example.com', password_hash: 'x', role_id: roleId, is_active: true, must_change_password: false, created_at: new Date().toISOString() });
+    }
+    require('../src/middleware/permissions').clearPermissionCache();
+    const viewer = { Authorization: `Bearer ${mintAdminToken((await db('admin_users').where({ username: 'cms-viewer' }).first('id')).id)}` };
+    expect((await request(app).get('/api/admin/settings/public-site').set(viewer)).status).toBe(403);
+    setBuildChannelOverride('beta');
+    expect((await request(app).get('/api/admin/settings/public-site').set(admin)).status).toBe(404);
+  });
+
   test('only PUT /general writes it: the other generic writers ignore the keys', async () => {
     // A role holding settings.security alone (and the super admin on the
     // other writers) cannot change or publish the landing page.

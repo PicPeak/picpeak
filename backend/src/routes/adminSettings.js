@@ -1345,6 +1345,41 @@ router.post('/sso/test', adminAuth, requirePermission('settings.security'), asyn
 
 router.use('/payments', require('./adminPayments'));
 
+// The landing page as stored: switch, HTML and CSS.
+async function readStoredLandingPage() {
+  const stored = rowsToSettingsObject(await db('app_settings')
+    .whereIn('setting_key', ['general_public_site_enabled', 'general_public_site_html', 'general_public_site_custom_css']));
+  return {
+    enabled: Boolean(stored.general_public_site_enabled),
+    html: stored.general_public_site_html || '',
+    css: stored.general_public_site_custom_css || '',
+  };
+}
+
+// Who may see the landing page in Settings › CMS: cms.view to reach it and
+// a settings permission to read (settings.view) or write it (settings.edit;
+// PUT /general writes it), so an editor without settings.view is not shut
+// out of the page they may change.
+const landingPageReader = [requirePermission('cms.view'), requirePermission(['settings.view', 'settings.edit'])];
+
+// The single-page landing page editor's routes (Settings › CMS: read,
+// preview, default template, reset). Only on a build without the website
+// builder: there the builder owns the landing page and these answer 404, as
+// if not mounted. Registered before GET /:type, which would take
+// /public-site for a settings type.
+const landingPageEditor = (req, res, next) => (landingPageInBuilder()
+  ? res.status(404).json({ error: 'Not found' })
+  : next());
+
+// The landing page as stored, for its editor.
+router.get('/public-site', adminAuth, ...landingPageReader, landingPageEditor, async (req, res) => {
+  try {
+    res.json(await readStoredLandingPage());
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load the landing page');
+  }
+});
+
 // Get settings by type
 router.get('/:type', adminAuth, requirePermission('settings.view'), async (req, res) => {
   try {
@@ -2043,15 +2078,7 @@ async function afterGeneralSettings(settings, ctx) {
     clearPublicSiteCache();
     // What is stored now (the CSS sanitised, the HTML trimmed): the editor
     // shows that as saved, not what it sent.
-    const stored = rowsToSettingsObject(await db('app_settings')
-      .whereIn('setting_key', ['general_public_site_enabled', 'general_public_site_html', 'general_public_site_custom_css']));
-    ctx.response = {
-      publicSite: {
-        enabled: Boolean(stored.general_public_site_enabled),
-        html: stored.general_public_site_html || '',
-        css: stored.general_public_site_custom_css || '',
-      },
-    };
+    ctx.response = { publicSite: await readStoredLandingPage() };
   }
   if (ctx.uploadLimitTouched) {
     clearMaxFilesPerUploadCache();
@@ -2584,13 +2611,6 @@ router.put('/security/rate-limit', adminAuth, requirePermission('settings.securi
   }
 });
 
-// The single-page landing page editor's default template and its reset
-// (Settings › CMS). Only on a build without the website builder: there the
-// builder owns the landing page and these answer 404, as if not mounted.
-const landingPageEditor = (req, res, next) => (landingPageInBuilder()
-  ? res.status(404).json({ error: 'Not found' })
-  : next());
-
 // Get default public site template
 router.get('/public-site/default', adminAuth, requirePermission('settings.view'), landingPageEditor, async (req, res) => {
   try {
@@ -2613,7 +2633,7 @@ router.get('/public-site/default', adminAuth, requirePermission('settings.view')
 
 // Preview a draft of the landing page as `/` renders it (the same document
 // builder, header and footer), without storing anything.
-router.post('/public-site/preview', adminAuth, requirePermission('settings.view'), landingPageEditor, async (req, res) => {
+router.post('/public-site/preview', adminAuth, ...landingPageReader, landingPageEditor, async (req, res) => {
   try {
     const html = typeof req.body?.html === 'string' ? req.body.html : '';
     const css = typeof req.body?.css === 'string' ? req.body.css : '';
