@@ -25,7 +25,15 @@ vi.mock('react-i18next', async () => {
   return {
     ...actual,
     useTranslation: () => ({
-      t: (key: string, second?: any) => (typeof second === 'string' ? second : key),
+      t: (key: string, second?: any, third?: any) => {
+        if (typeof second === 'string') {
+          if (third && typeof third.count !== 'undefined') {
+            return second.replace('{{count}}', String(third.count));
+          }
+          return second;
+        }
+        return key;
+      },
       i18n: { language: 'en' },
     }),
   };
@@ -42,7 +50,7 @@ vi.mock('../../../services/cms.service', () => ({
   cmsService: { getPublicPage: vi.fn().mockRejectedValue(new Error('no cms')) },
 }));
 
-const renderLayout = (headerStyle: HeaderStyleType) => {
+const renderLayout = (headerStyle: HeaderStyleType, headerDownloadCount = 0) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -54,6 +62,7 @@ const renderLayout = (headerStyle: HeaderStyleType) => {
           onDownloadAll={vi.fn()}
           showHeaderDownload
           onHeaderDownload={vi.fn()}
+          headerDownloadCount={headerDownloadCount}
           showLogout
           onLogout={vi.fn()}
         >
@@ -70,6 +79,17 @@ describe('GalleryLayout header download CTA', () => {
     (headerStyle) => {
       const { unmount } = renderLayout(headerStyle);
       expect(screen.getAllByRole('button', { name: 'Download' }).length).toBeGreaterThan(0);
+      unmount();
+    }
+  );
+
+  it.each<HeaderStyleType>(['standard', 'minimal', 'hero', 'none', 'banner'])(
+    'shows selected count on the download CTA with headerStyle "%s" when photos are selected',
+    (headerStyle) => {
+      const { unmount } = renderLayout(headerStyle, 7);
+      const buttons = screen.getAllByRole('button', { name: 'Download Selected (7)' });
+      expect(buttons.length).toBeGreaterThan(0);
+      expect(buttons[0]).toHaveTextContent('7');
       unmount();
     }
   );

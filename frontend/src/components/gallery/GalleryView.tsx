@@ -2555,7 +2555,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         // downloads are allowed, sits right before Logout (#386).
         showDownloadAll={false}
         onDownloadAll={handleDownloadAll}
-        isDownloading={downloadAllMutation.isPending}
+        isDownloading={isSelectionMode && selectedPhotos.size > 0 ? downloadingSelected : downloadAllMutation.isPending}
         menuButton={
           // Menu icon is shown when the event theme uses the sidebar
           // controls style. The button is icon-only — the redundant
@@ -2578,7 +2578,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         // Nothing to download in a loaded, empty gallery (an admin preview of
         // a draft, issue 2088); while it loads the button stays as it was.
         showHeaderDownload={allowDownloads && !(data && (data.photos?.length ?? 0) === 0)}
-        onHeaderDownload={handleDownloadAll}
+        onHeaderDownload={isSelectionMode && selectedPhotos.size > 0 ? handleDownloadSelected : handleDownloadAll}
+        headerDownloadCount={isSelectionMode && selectedPhotos.size > 0 ? selectedPhotos.size : 0}
         headerExtra={(() => {
           const items = [];
           if (!showSidebar && clientAccessControl) items.push(<React.Fragment key="client-access">{clientAccessControl}</React.Fragment>);
