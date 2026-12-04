@@ -105,7 +105,8 @@ const isReservedSettingKey = (key) => RESERVED_SETTING_KEYS.includes(key)
   // landing page's HTML and CSS have no editor since the page moved into the
   // builder (they are still read and served until the website replaces them).
   // A build without the builder (stable, utils/releaseChannel.js) keeps the
-  // single-page editor: there PUT /general writes them, as before the builder.
+  // single-page editor: there the reads return them and PUT /general alone
+  // writes them (writeGenericSettings ownsLandingPage).
   || (key.startsWith('general_public_site_') && landingPageInBuilder())
   || key === 'transfer_max_upload_size_mb'
   // Derived, read-only fields the GET response adds for the General tab
@@ -478,9 +479,19 @@ async function galleryPasswordPurgePlan(settings) {
  *   afterUpsert(settings, ctx) right after the upsert, before the after-purge
  *   after(settings, ctx)       after the after-purge, before the activity row
  */
-async function writeGenericSettings(req, res, { type, message, errorMessage, prepare, afterUpsert, after }) {
+async function writeGenericSettings(req, res, { type, message, errorMessage, prepare, afterUpsert, after, ownsLandingPage = false }) {
   try {
     const settings = stripUploadedLogoUrlKeys(stripReservedSettingKeys({ ...req.body }));
+    // The single-page landing page (on a build without the website builder;
+    // with it, the keys are reserved above) has one writer: PUT /general,
+    // with settings.edit and its checks (prepareGeneralSettings). The other
+    // generic writers drop the keys, so settings.security alone cannot
+    // change or publish it, and nothing writes its CSS unsanitised.
+    if (!ownsLandingPage) {
+      for (const key of Object.keys(settings)) {
+        if (key.startsWith('general_public_site_')) delete settings[key];
+      }
+    }
     if (rejectDedicatedRouteOwnedKeys(settings, res)) return;
     if (await rejectUnauthorizedProtectedKeys(settings, req, res)) return;
 
@@ -2108,6 +2119,7 @@ router.put('/general', adminAuth, requirePermission('settings.edit'), (req, res)
   errorMessage: 'Failed to update general settings',
   prepare: prepareGeneralSettings,
   after: afterGeneralSettings,
+  ownsLandingPage: true,
 }));
 
 // Update security settings

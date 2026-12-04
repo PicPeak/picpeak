@@ -496,6 +496,40 @@ describe('the single-page landing page editor on a stable build', () => {
     expect(await db('activity_logs').where({ activity_type: 'public_site_reset_to_default' }).first()).toBeTruthy();
   });
 
+  test('only PUT /general writes it: the other generic writers ignore the keys', async () => {
+    // A role holding settings.security alone (and the super admin on the
+    // other writers) cannot change or publish the landing page.
+    const { mintAdminToken } = require('./integration/helpers/crmDb');
+    const idOf = (rows) => rows[0]?.id ?? rows[0];
+    let role = await db('roles').where({ name: 'security_only' }).first();
+    if (!role) {
+      const roleId = idOf(await db('roles').insert({ name: 'security_only', display_name: 'Security only' }).returning('id'));
+      const permission = await db('permissions').where({ name: 'settings.security' }).first();
+      expect(permission).toBeTruthy();
+      await db('role_permissions').insert({ role_id: roleId, permission_id: permission.id });
+      await db('admin_users').insert({ username: 'security-only', email: 'security-only@example.com', password_hash: 'x', role_id: roleId, is_active: true, must_change_password: false, created_at: new Date().toISOString() });
+      role = { id: roleId };
+    }
+    require('../src/middleware/permissions').clearPermissionCache();
+    const securityOnly = { Authorization: `Bearer ${mintAdminToken((await db('admin_users').where({ username: 'security-only' }).first('id')).id)}` };
+    const body = { general_public_site_html: '<h1>Hijacked</h1>', general_public_site_custom_css: '@import url(x.css);', general_public_site_enabled: false };
+
+    expect((await request(app).put('/api/admin/settings/general').set(securityOnly).send(body)).status).toBe(403);
+    expect((await request(app).put('/api/admin/settings/security').set(securityOnly).send(body)).status).toBe(200);
+    for (const writer of ['security', 'analytics', 'seo']) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await request(app).put(`/api/admin/settings/${writer}`).set(admin).send(body)).status).toBe(200);
+    }
+    expect(await stored('general_public_site_html')).toBe('<h1>Legacy landing</h1>');
+    expect(await stored('general_public_site_custom_css')).toBe('');
+    expect(await stored('general_public_site_enabled')).toBe(true);
+    clearCaches();
+    expect((await request(app).get('/')).text).toContain('Legacy landing');
+    // The settings reads still return them, for the editor.
+    const read = await request(app).get('/api/admin/settings').set(admin);
+    expect(read.body.general_public_site_html).toBe('<h1>Legacy landing</h1>');
+  });
+
   test('on beta the builder owns the landing page: the general settings ignore it, default/reset are gone', async () => {
     setBuildChannelOverride('beta');
     clearCaches();
