@@ -10,8 +10,13 @@
  * polls several, so a per-request DB read is wasteful. Flags change rarely and
  * only via `PUT /admin/feature-flags`, which calls invalidateFeatureFlagCache()
  * — so a short TTL is belt-and-braces against any other mutation path.
+ *
+ * A beta-only flag (utils/releaseChannel.js) reads off on a stable build,
+ * whatever is stored: every reader goes through isFeatureEnabled, so the
+ * feature behaves exactly as with its flag off.
  */
 const { db } = require('../database/db');
+const { isFlagAvailable } = require('../utils/releaseChannel');
 
 const TTL_MS = 10_000;
 const cache = new Map(); // key -> { enabled, expires }
@@ -21,6 +26,7 @@ function flagEnabledFromRow(row) {
 }
 
 async function isFeatureEnabled(key) {
+  if (!isFlagAvailable(key)) return false;
   const now = Date.now();
   const hit = cache.get(key);
   if (hit && hit.expires > now) return hit.enabled;

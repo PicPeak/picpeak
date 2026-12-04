@@ -75,7 +75,7 @@ export const FeaturesTab: React.FC = () => {
   const isSingleContainer = systemVersion?.single_container === true;
 
   const { t } = useTranslation();
-  const { staged, flags, setFlag, save, reset, isDirty, isSaving } = useFeatureFlags();
+  const { staged, flags, setFlag, save, reset, isDirty, isSaving, isAvailable } = useFeatureFlags();
   const { hasPermission, hasAnyPermission } = usePermissions();
 
   // A "Configure" link is only worth showing if this admin can open what it
@@ -180,7 +180,9 @@ export const FeaturesTab: React.FC = () => {
 
           {/* Photo editor: crop, light and colour corrections in
               the admin photo viewer. Non-destructive; guests see the edit. */}
-          <FeatureCard
+          {/* Beta-only (backend utils/releaseChannel.js): a stable build
+              does not offer it, so there is no card to switch. */}
+          {isAvailable('photoEditor') && <FeatureCard
             icon={SlidersHorizontal}
             title={t('settings.features.photoEditor.title', 'Photo editor')}
             description={t(
@@ -194,11 +196,11 @@ export const FeaturesTab: React.FC = () => {
             configureLabel={configureLabel}
             enabled={staged.photoEditor}
             onToggle={(next) => setFlag('photoEditor', next)}
-          />
+          />}
 
           {/* Website builder (issue 2618): pages built from blocks replace the
               single-page public site at `/` once something is published. */}
-          <FeatureCard
+          {isAvailable('websiteBuilder') && <FeatureCard
             icon={Globe}
             title={t('settings.features.websiteBuilder.title', 'Website builder')}
             description={t(
@@ -209,7 +211,7 @@ export const FeaturesTab: React.FC = () => {
             sidebarLabel={t('navigation.website', 'Website')}
             enabled={staged.websiteBuilder}
             onToggle={(next) => setFlag('websiteBuilder', next)}
-          />
+          />}
 
           <FeatureCard
             icon={Send}

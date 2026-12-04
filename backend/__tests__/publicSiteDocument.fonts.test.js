@@ -13,17 +13,20 @@ const fs = require('fs');
 const path = require('path');
 
 const backendDir = path.resolve(__dirname, '..');
+// The template moved to src/services/publicSiteDocument.js (one builder for
+// `/` and the landing editor's preview); the handler stays in server.js.
+const docSource = fs.readFileSync(path.join(backendDir, 'src/services/publicSiteDocument.js'), 'utf8');
 const source = fs.readFileSync(path.join(backendDir, 'server.js'), 'utf8');
 
-const start = source.indexOf('const PUBLIC_SITE_FONT_FACES');
+const start = docSource.indexOf('const PUBLIC_SITE_FONT_FACES');
+const section = docSource.slice(start, docSource.indexOf('async function readShowAgb'));
 const end = source.indexOf('async function handlePublicSiteRequest');
-const section = source.slice(start, end);
 const handler = source.slice(end, source.indexOf('\n}\n', end));
 
 describe('buildPublicSiteDocument — fonts', () => {
   it('finds the font-face block and the document template', () => {
     expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
+    expect(end).toBeGreaterThan(-1);
     expect(section).toContain('function buildPublicSiteDocument');
   });
 

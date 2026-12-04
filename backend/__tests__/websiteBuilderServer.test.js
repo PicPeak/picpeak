@@ -355,3 +355,321 @@ describe('website page views sent to the configured analytics, when chosen', () 
     }
   });
 });
+
+describe('on a stable build (the website builder is beta-only)', () => {
+  // A stable install upgrading with a landing page in use: migration 381
+  // switches the flag on and imports the page as a draft. Stable must still
+  // serve `/` exactly as with the builder off, even once something is
+  // published from an earlier beta run.
+  const { setBuildChannelOverride } = require('../src/utils/releaseChannel');
+  const clearCaches = () => {
+    require('../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+    require('../src/services/website/cache').clearWebsiteCache();
+    require('../src/services/publicSiteService').clearPublicSiteCache();
+  };
+  const robots = async () => (await request(app).get('/robots.txt')).text;
+
+  beforeAll(async () => {
+    await setSetting('general_public_site_enabled', true);
+    await setSetting('general_public_site_html', '<h1>Legacy landing</h1>');
+    // As migration 379 left the flag: off, untouched since it was seeded.
+    const seededAt = new Date('2026-12-01T00:00:00.000Z').toISOString();
+    await setSetting('website_builder_flag_seeded_at', seededAt);
+    await db('feature_flags').where({ key: 'websiteBuilder' }).update({ value: false, updated_by: null, updated_at: seededAt });
+    await db('website_documents').del();
+    await db('app_settings').where({ setting_key: 'website_legacy_landing_migrated' }).del();
+    await require('../migrations/core/381_website_legacy_landing').up(db);
+    const flag = await db('feature_flags').where({ key: 'websiteBuilder' }).first();
+    expect([true, 1, '1']).toContain(flag.value);
+    expect(await db('website_documents').where({ state: 'draft' }).first()).toBeTruthy();
+  });
+
+  afterEach(() => { setBuildChannelOverride('beta'); clearCaches(); });
+
+  test('after migration 381, / is still the legacy landing page and slugs reach the SPA', async () => {
+    setBuildChannelOverride('stable');
+    clearCaches();
+    const root = await request(app).get('/');
+    expect(root.status).toBe(200);
+    expect(root.text).toContain('Legacy landing');
+    expect((await request(app).get('/about')).text).toContain('<div id="root">SPA</div>');
+  });
+
+  test('a published website stays dark: /, sitemap, robots.txt and /site-media answer as with the flag off', async () => {
+    await publish({ pages: [{ id: 'home', slug: 'home', title: 'Home', isHome: true, blocks: [{ type: 'hero', heading: 'Builder home' }] }, { id: 'about', slug: 'about', title: 'About', blocks: [] }] });
+    await setFeatureFlags(db, { websiteBuilder: false });
+    clearCaches();
+    const offRobots = await robots();
+
+    await setFeatureFlags(db, { websiteBuilder: true });
+    setBuildChannelOverride('stable');
+    clearCaches();
+    const root = await request(app).get('/');
+    expect(root.text).toContain('Legacy landing');
+    expect(root.text).not.toContain('Builder home');
+    expect((await request(app).get('/about')).text).toContain('<div id="root">SPA</div>');
+    expect((await request(app).get('/sitemap.xml')).text).toContain('<div id="root">SPA</div>');
+    expect(await robots()).toBe(offRobots);
+    expect((await request(app).get('/site-media/p1.00000000000000000000000000000000/640')).status).toBe(404);
+  });
+
+  test('on beta the same install serves the published website', async () => {
+    await setFeatureFlags(db, { websiteBuilder: true });
+    clearCaches();
+    expect((await request(app).get('/')).text).toContain('Builder home');
+  });
+});
+
+describe('the single-page landing page editor on a stable build', () => {
+  // Without the website builder (stable), the landing page is edited and
+  // switched through the general settings and the public-site default/reset
+  // routes, as before the builder (issue 2618 kept for beta only).
+  const { setBuildChannelOverride } = require('../src/utils/releaseChannel');
+  const { decodeSettingValue } = require('./helpers/settingValue');
+  let admin;
+  const clearCaches = () => {
+    require('../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+    require('../src/services/website/cache').clearWebsiteCache();
+    require('../src/services/publicSiteService').clearPublicSiteCache();
+  };
+  const stored = async (key) => {
+    const row = await db('app_settings').where({ setting_key: key }).first();
+    return row ? decodeSettingValue(db, row.setting_value) : undefined;
+  };
+  const writeGeneral = (settings) => request(app).put('/api/admin/settings/general').set(admin).send(settings);
+
+  beforeAll(async () => {
+    // The super admin an earlier block seeded.
+    const { mintAdminToken } = require('./integration/helpers/crmDb');
+    const { id } = await db('admin_users').where({ email: 'tester@example.com' }).first('id');
+    admin = { Authorization: `Bearer ${mintAdminToken(id)}` };
+  });
+  beforeEach(async () => {
+    // Stored on, as migration 381 may have left it: stable ignores it.
+    await setFeatureFlags(db, { websiteBuilder: true });
+    await setSetting('general_public_site_enabled', true);
+    await setSetting('general_public_site_html', '<h1>Legacy landing</h1>');
+    await setSetting('general_public_site_custom_css', '');
+    setBuildChannelOverride('stable');
+    clearCaches();
+  });
+  afterEach(() => { setBuildChannelOverride('beta'); clearCaches(); });
+
+  test('edits the HTML and CSS through the general settings, sanitised, and / serves them', async () => {
+    const res = await writeGeneral({
+      general_public_site_html: '  <h1>Edited on stable</h1>  ',
+      general_public_site_custom_css: '@import url(x.css); .hero{color:teal}',
+    });
+    expect(res.status).toBe(200);
+    expect(await stored('general_public_site_html')).toBe('<h1>Edited on stable</h1>');
+    const css = await stored('general_public_site_custom_css');
+    expect(css).toContain('.hero{color:teal}');
+    expect(css).not.toContain('@import');
+    const root = await request(app).get('/');
+    expect(root.status).toBe(200);
+    expect(root.text).toContain('Edited on stable');
+  });
+
+  test('takes the landing page offline and puts it back online', async () => {
+    expect((await writeGeneral({ general_public_site_enabled: false })).status).toBe(200);
+    expect((await request(app).get('/')).status).toBe(302);
+    expect((await writeGeneral({ general_public_site_enabled: true })).status).toBe(200);
+    const root = await request(app).get('/');
+    expect(root.status).toBe(200);
+    expect(root.text).toContain('Legacy landing');
+  });
+
+  test('refuses to switch it on without HTML', async () => {
+    const res = await writeGeneral({ general_public_site_enabled: true, general_public_site_html: '   ' });
+    expect(res.status).toBe(400);
+    expect(await stored('general_public_site_html')).toBe('<h1>Legacy landing</h1>');
+  });
+
+  test('offers the default template and resets to it, logged', async () => {
+    const defaults = await request(app).get('/api/admin/settings/public-site/default').set(admin);
+    expect(defaults.status).toBe(200);
+    expect(defaults.body.html.length).toBeGreaterThan(0);
+    expect(typeof defaults.body.baseCss).toBe('string');
+    const reset = await request(app).post('/api/admin/settings/public-site/reset').set(admin);
+    expect(reset.status).toBe(200);
+    expect(await stored('general_public_site_html')).toBe(defaults.body.html);
+    expect(await db('activity_logs').where({ activity_type: 'public_site_reset_to_default' }).first()).toBeTruthy();
+  });
+
+  test('previews a draft exactly as the public page renders it, without storing it', async () => {
+    const draft = { html: '<h1>Draft only</h1><script>alert(1)</script>', css: '.draft{color:teal}' };
+    const preview = await request(app).post('/api/admin/settings/public-site/preview').set(admin).send(draft);
+    expect(preview.status).toBe(200);
+    const doc = preview.body.html;
+    expect(doc).toContain('Draft only');
+    expect(doc).not.toContain('<script>alert(1)');
+    expect(doc).toContain('.draft{color:teal}');
+    // The public page's own header and footer (legal links), not a copy of them.
+    expect(doc).toContain('class="footer-links"');
+    expect(doc).toContain('href="/datenschutz"');
+    expect(doc).toContain('href="/impressum"');
+    const live = (await request(app).get('/')).text;
+    const footerOf = (html) => html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
+    expect(footerOf(doc)).toBe(footerOf(live));
+    expect(await stored('general_public_site_html')).toBe('<h1>Legacy landing</h1>');
+    setBuildChannelOverride('beta');
+    expect((await request(app).post('/api/admin/settings/public-site/preview').set(admin).send(draft)).status).toBe(404);
+  });
+
+  test('PUT /general answers with what it stored, sanitised', async () => {
+    const res = await writeGeneral({ general_public_site_html: '  <h1>Stored</h1>  ', general_public_site_custom_css: '@import url(x.css); .a{color:red}' });
+    expect(res.status).toBe(200);
+    expect(res.body.publicSite).toEqual({
+      enabled: true,
+      html: '<h1>Stored</h1>',
+      css: await stored('general_public_site_custom_css'),
+    });
+    expect(res.body.publicSite.css).not.toContain('@import');
+  });
+
+  describe('the draft migration 381 imported, then the page is edited on stable', () => {
+    const website = (headers = admin) => request(app).get('/api/admin/website').set(headers);
+    const customHtml = (body) => body.document.pages[0].blocks.find((b) => b.type === 'customHtml');
+    beforeEach(async () => {
+      await db('website_documents').del();
+      await db('app_settings').where({ setting_key: 'website_legacy_landing_migrated' }).del();
+      await db('feature_flags').where({ key: 'websiteBuilder' }).del();
+      await setSetting('general_public_site_html', '<h1>Imported by 381</h1>');
+      await setSetting('general_public_site_custom_css', '.imported{}');
+      await require('../migrations/core/381_website_legacy_landing').up(db);
+      clearCaches();
+    });
+
+    test('the builder opened later on beta shows the page as edited on stable', async () => {
+      expect((await writeGeneral({ general_public_site_html: '<h1>Edited on stable</h1>', general_public_site_custom_css: '.edited{}' })).status).toBe(200);
+      setBuildChannelOverride('beta');
+      clearCaches();
+      const opened = await website();
+      expect(opened.status).toBe(200);
+      expect(customHtml(opened.body).html).toContain('Edited on stable');
+      expect(opened.body.document.customCss).toContain('.edited{}');
+      // Opening again changes nothing more.
+      const again = await website();
+      expect(again.body.draft.revision).toBe(opened.body.draft.revision);
+    });
+
+    test('a landing page no longer in use leaves the untouched import as a fresh first open would start', async () => {
+      // On stable: switched off and reset to the template (no longer in use).
+      expect((await writeGeneral({ general_public_site_enabled: false })).status).toBe(200);
+      expect((await request(app).post('/api/admin/settings/public-site/reset').set(admin)).status).toBe(200);
+      setBuildChannelOverride('beta');
+      clearCaches();
+      const opened = await website();
+      expect(opened.status).toBe(200);
+      expect(opened.body.document.pages.flatMap((p) => p.blocks).some((b) => b.type === 'customHtml')).toBe(false);
+      expect(JSON.stringify(opened.body.document)).not.toContain('Imported by 381');
+      expect(await db('app_settings').where({ setting_key: 'website_draft_legacy_import' }).first()).toBeUndefined();
+    });
+
+    test('a draft edited in the builder is never overwritten', async () => {
+      setBuildChannelOverride('beta');
+      clearCaches();
+      const opened = await website();
+      const document = opened.body.document;
+      customHtml({ document }).html = '<h1>Edited in the builder</h1>';
+      const saved = await request(app).put('/api/admin/website/draft').set(admin).send({ document, revision: opened.body.draft.revision });
+      expect(saved.status).toBe(200);
+      setBuildChannelOverride('stable');
+      clearCaches();
+      expect((await writeGeneral({ general_public_site_html: '<h1>Edited on stable later</h1>' })).status).toBe(200);
+      setBuildChannelOverride('beta');
+      clearCaches();
+      const reopened = await website();
+      expect(customHtml(reopened.body).html).toContain('Edited in the builder');
+    });
+  });
+
+  test('every admin session says which features this build does not offer', async () => {
+    const session = await request(app).get('/api/auth/session').set(admin);
+    expect(session.body.valid).toBe(true);
+    expect(session.body.unavailableFeatures).toEqual(['photoEditor', 'websiteBuilder']);
+    setBuildChannelOverride('beta');
+    expect((await request(app).get('/api/auth/session').set(admin)).body.unavailableFeatures).toEqual([]);
+  });
+
+  test('a role with cms and settings.edit but no settings.view reads, previews, edits and takes it offline', async () => {
+    const { mintAdminToken } = require('./integration/helpers/crmDb');
+    const idOf = (rows) => rows[0]?.id ?? rows[0];
+    if (!(await db('roles').where({ name: 'landing_editor' }).first())) {
+      const roleId = idOf(await db('roles').insert({ name: 'landing_editor', display_name: 'Landing editor' }).returning('id'));
+      const permissions = await db('permissions').whereIn('name', ['cms.view', 'cms.edit', 'settings.edit', 'settings.features']);
+      expect(permissions).toHaveLength(4);
+      await db('role_permissions').insert(permissions.map((p) => ({ role_id: roleId, permission_id: p.id })));
+      await db('admin_users').insert({ username: 'landing-editor', email: 'landing-editor@example.com', password_hash: 'x', role_id: roleId, is_active: true, must_change_password: false, created_at: new Date().toISOString() });
+    }
+    require('../src/middleware/permissions').clearPermissionCache();
+    const editor = { Authorization: `Bearer ${mintAdminToken((await db('admin_users').where({ username: 'landing-editor' }).first('id')).id)}` };
+
+    expect((await request(app).get('/api/admin/settings').set(editor)).status).toBe(403);
+    const read = await request(app).get('/api/admin/settings/public-site').set(editor);
+    expect(read.status).toBe(200);
+    expect(read.body).toEqual({ enabled: true, html: '<h1>Legacy landing</h1>', css: '' });
+    expect((await request(app).post('/api/admin/settings/public-site/preview').set(editor).send({ html: '<h1>P</h1>', css: '' })).status).toBe(200);
+    expect((await request(app).put('/api/admin/settings/general').set(editor).send({ general_public_site_html: '<h1>By the editor</h1>' })).status).toBe(200);
+    expect((await request(app).put('/api/admin/settings/general').set(editor).send({ general_public_site_enabled: false })).status).toBe(200);
+    clearCaches();
+    expect((await request(app).get('/')).status).toBe(302);
+    expect((await request(app).get('/api/admin/settings/public-site').set(editor)).body).toEqual({ enabled: false, html: '<h1>By the editor</h1>', css: '' });
+    // cms.view without a settings permission is not enough.
+    if (!(await db('roles').where({ name: 'cms_viewer' }).first())) {
+      const roleId = idOf(await db('roles').insert({ name: 'cms_viewer', display_name: 'CMS viewer' }).returning('id'));
+      const permission = await db('permissions').where({ name: 'cms.view' }).first();
+      await db('role_permissions').insert({ role_id: roleId, permission_id: permission.id });
+      await db('admin_users').insert({ username: 'cms-viewer', email: 'cms-viewer@example.com', password_hash: 'x', role_id: roleId, is_active: true, must_change_password: false, created_at: new Date().toISOString() });
+    }
+    require('../src/middleware/permissions').clearPermissionCache();
+    const viewer = { Authorization: `Bearer ${mintAdminToken((await db('admin_users').where({ username: 'cms-viewer' }).first('id')).id)}` };
+    expect((await request(app).get('/api/admin/settings/public-site').set(viewer)).status).toBe(403);
+    setBuildChannelOverride('beta');
+    expect((await request(app).get('/api/admin/settings/public-site').set(admin)).status).toBe(404);
+  });
+
+  test('only PUT /general writes it: the other generic writers ignore the keys', async () => {
+    // A role holding settings.security alone (and the super admin on the
+    // other writers) cannot change or publish the landing page.
+    const { mintAdminToken } = require('./integration/helpers/crmDb');
+    const idOf = (rows) => rows[0]?.id ?? rows[0];
+    let role = await db('roles').where({ name: 'security_only' }).first();
+    if (!role) {
+      const roleId = idOf(await db('roles').insert({ name: 'security_only', display_name: 'Security only' }).returning('id'));
+      const permission = await db('permissions').where({ name: 'settings.security' }).first();
+      expect(permission).toBeTruthy();
+      await db('role_permissions').insert({ role_id: roleId, permission_id: permission.id });
+      await db('admin_users').insert({ username: 'security-only', email: 'security-only@example.com', password_hash: 'x', role_id: roleId, is_active: true, must_change_password: false, created_at: new Date().toISOString() });
+      role = { id: roleId };
+    }
+    require('../src/middleware/permissions').clearPermissionCache();
+    const securityOnly = { Authorization: `Bearer ${mintAdminToken((await db('admin_users').where({ username: 'security-only' }).first('id')).id)}` };
+    const body = { general_public_site_html: '<h1>Hijacked</h1>', general_public_site_custom_css: '@import url(x.css);', general_public_site_enabled: false };
+
+    expect((await request(app).put('/api/admin/settings/general').set(securityOnly).send(body)).status).toBe(403);
+    expect((await request(app).put('/api/admin/settings/security').set(securityOnly).send(body)).status).toBe(200);
+    for (const writer of ['security', 'analytics', 'seo']) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await request(app).put(`/api/admin/settings/${writer}`).set(admin).send(body)).status).toBe(200);
+    }
+    expect(await stored('general_public_site_html')).toBe('<h1>Legacy landing</h1>');
+    expect(await stored('general_public_site_custom_css')).toBe('');
+    expect(await stored('general_public_site_enabled')).toBe(true);
+    clearCaches();
+    expect((await request(app).get('/')).text).toContain('Legacy landing');
+    // The settings reads still return them, for the editor.
+    const read = await request(app).get('/api/admin/settings').set(admin);
+    expect(read.body.general_public_site_html).toBe('<h1>Legacy landing</h1>');
+  });
+
+  test('on beta the builder owns the landing page: the general settings ignore it, default/reset are gone', async () => {
+    setBuildChannelOverride('beta');
+    clearCaches();
+    expect((await writeGeneral({ general_public_site_html: '<h1>Overwritten</h1>', general_public_site_enabled: false })).status).toBe(200);
+    expect(await stored('general_public_site_html')).toBe('<h1>Legacy landing</h1>');
+    expect(await stored('general_public_site_enabled')).toBe(true);
+    expect((await request(app).get('/api/admin/settings/public-site/default').set(admin)).status).toBe(404);
+    expect((await request(app).post('/api/admin/settings/public-site/reset').set(admin)).status).toBe(404);
+  });
+});

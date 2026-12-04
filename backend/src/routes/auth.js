@@ -1058,6 +1058,10 @@ router.get('/session', async (req, res) => {
         // state after a redirect-established session (SSO, #798) where no
         // login JSON response ever reached it.
         adminUser,
+        // The features this build does not offer (beta-only on a stable
+        // build, utils/releaseChannel.js). Not a secret, and every admin
+        // page reads it here, whatever the admin's permissions.
+        unavailableFeatures: decoded.type === 'admin' ? require('../utils/releaseChannel').unavailableFlags() : undefined,
         // A session found in a cookie other than the one the page would
         // send (renamed gallery): handed back so the page can replace a
         // stale token it keeps for this slug, which would win as a Bearer.

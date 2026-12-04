@@ -6,11 +6,13 @@ import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
 import { Button, Card, Loading, Notice, useConfirm } from '../../components/common';
-import { useFeatureEnabled } from '../../contexts/FeatureFlagsContext';
+import { useFeatureEnabled, useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import { usePermission } from '../../hooks/usePermission';
 import { websiteService } from '../../services/website.service';
 import { apiErrorText } from '../../utils/apiErrorText';
 import { CmsPageEditor } from '../../components/admin/cms/CmsPageEditor';
+import { LegacyLandingPageCard } from '../../components/admin/cms/LegacyLandingPageCard';
+import { useCanReadLandingPage } from '../../components/admin/cms/landingPagePermissions';
 import { useCmsPageTitle } from '../../components/admin/cms/cmsPageTitle';
 import { cmsService, type CMSPage as CMSPageRow } from '../../services/cms.service';
 import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
@@ -24,10 +26,24 @@ import { settingsTabHref } from '../../features/settings/settingsNav';
  * this tab links each one there. While the builder is off, a landing page
  * the install had before it still shows at the site root, and this tab is
  * where it can be taken offline (the builder has that switch otherwise).
+ *
+ * A build that does not offer the builder (stable, backend
+ * utils/releaseChannel.js) edits and switches the landing page here, as
+ * before the builder (LegacyLandingPageCard), and says nothing about it.
  */
 export const CMSPage: React.FC = () => {
   const { t } = useTranslation();
   const websiteBuilderOn = useFeatureEnabled('websiteBuilder');
+  // With the builder, the landing page is the website's; without it, it is edited here.
+  const { availabilityKnown, isAvailable } = useFeatureFlags();
+  const landingInBuilder = isAvailable('websiteBuilder');
+  // Until the build is known, neither the landing editor nor the builder's
+  // notices: either could be the wrong one.
+  // And only for an admin the server lets read it (LANDING_PAGE_READ):
+  // anyone else on this tab gets the CMS pages without it, not a 403.
+  const canReadLanding = useCanReadLandingPage();
+  const legacyLanding = availabilityKnown && !landingInBuilder && canReadLanding;
+  const builderLanding = availabilityKnown && landingInBuilder;
   const confirm = useConfirm();
   const [selected, setSelected] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -39,7 +55,7 @@ export const CMSPage: React.FC = () => {
   const siteVisible = useQuery({
     queryKey: ['website-visibility'],
     queryFn: websiteService.getVisibility,
-    enabled: !websiteBuilderOn && canSwitchSite,
+    enabled: builderLanding && !websiteBuilderOn && canSwitchSite,
   });
   const takeOffline = useMutation({
     mutationFn: () => websiteService.setVisibility(false),
@@ -107,14 +123,16 @@ export const CMSPage: React.FC = () => {
         </Card>
       )}
 
-      {!websiteBuilderOn && (
+      {legacyLanding && <LegacyLandingPageCard canEdit={canEditSettings} />}
+
+      {builderLanding && !websiteBuilderOn && (
         <Notice tone="info" size="sm" className="mb-4"
           action={<Link to={settingsTabHref('features')} className="text-sm font-medium text-accent hover:underline">{t('cms.openFeatures', 'Open Features')}</Link>}>
           {t('cms.landingMoved', 'The landing page is edited under Website now. To build or change it, switch on “Website builder” in Settings › Features; a landing page you already have stays as it is until then.')}
         </Notice>
       )}
 
-      {!websiteBuilderOn && canSwitchSite && siteVisible.isError && (
+      {builderLanding && !websiteBuilderOn && canSwitchSite && siteVisible.isError && (
         <Notice tone="danger" size="sm" className="mb-4"
           action={(
             <Button size="sm" variant="ghost" isLoading={siteVisible.isFetching} onClick={() => { void siteVisible.refetch(); }}>
@@ -125,7 +143,7 @@ export const CMSPage: React.FC = () => {
         </Notice>
       )}
 
-      {!websiteBuilderOn && canSwitchSite && siteVisible.data?.enabled && (
+      {builderLanding && !websiteBuilderOn && canSwitchSite && siteVisible.data?.enabled && (
         <Notice tone="warning" size="sm" className="mb-4"
           action={(
             <Button size="sm" variant="ghost" isLoading={takeOffline.isPending} onClick={() => { void confirmTakeOffline(); }}>

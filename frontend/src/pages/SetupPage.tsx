@@ -11,6 +11,7 @@ import { useAdminAuth } from '../contexts';
 import { setupService } from '../services/setup.service';
 import { settingsService } from '../services/settings.service';
 import { featureFlagsService, type FeatureFlags, type FeatureKey } from '../services/featureFlags.service';
+import { FEATURE_FLAGS_QUERY_KEY } from '../contexts/FeatureFlagsContext';
 import { productUsageService } from '../services/productUsage.service';
 import { ProductUsageConsentDialog } from '../features/settings/components/ProductUsageConsentDialog';
 import { PicpeakRestoreCard } from '../components/admin/PicpeakBackupCard';
@@ -87,6 +88,23 @@ export const SetupPage: React.FC = () => {
   const [isSavingFeatures, setIsSavingFeatures] = useState(false);
   const [showUsageConsent, setShowUsageConsent] = useState(false);
   const [isEnablingUsageReporting, setIsEnablingUsageReporting] = useState(false);
+  // Features this build does not offer (beta-only on a stable build) are not
+  // offered here either. Read once the admin exists (the endpoint needs them).
+  // Nothing is offered until the answer is in (a stable build never flashes
+  // them), and nothing if it failed: assuming everything is available would
+  // offer a feature the server then refuses, losing the whole selection.
+  const {
+    data: flagsResponse, isSuccess: flagsKnown, isError: flagsFailed, refetch: refetchFlags, isFetching: flagsFetching,
+  } = useQuery({
+    queryKey: FEATURE_FLAGS_QUERY_KEY,
+    queryFn: () => featureFlagsService.get(),
+    enabled: step === 'usage',
+    retry: false,
+  });
+  const unavailableFeatures = flagsResponse?.unavailable ?? [];
+  const usageGroups = !flagsKnown ? [] : USAGE_GROUPS
+    .map((group) => ({ ...group, features: group.features.filter((key) => !unavailableFeatures.includes(key)) }))
+    .filter((group) => group.features.length > 0);
   const { data: usageStatus, isError: usageStatusError } = useQuery({
     queryKey: ['productUsage'],
     queryFn: productUsageService.status,
@@ -265,9 +283,16 @@ export const SetupPage: React.FC = () => {
   const finishSetup = async () => {
     setIsSavingFeatures(true);
     try {
-      const flags: Partial<FeatureFlags> = {};
-      for (const key of ALL_USAGE_FEATURES) flags[key] = selectedFeatures.has(key);
-      await featureFlagsService.update(flags);
+      // Without the availability nothing was offered, so there is nothing to save.
+      if (flagsKnown) {
+        const flags: Partial<FeatureFlags> = {};
+        for (const key of ALL_USAGE_FEATURES) {
+          if (!unavailableFeatures.includes(key)) flags[key] = selectedFeatures.has(key);
+        }
+        // The app's FeatureFlagsProvider reads this cache entry: hand it what
+        // was saved, or it shows the pre-setup flags until they go stale.
+        queryClient.setQueryData(FEATURE_FLAGS_QUERY_KEY, await featureFlagsService.update(flags));
+      }
     } catch {
       toast.warn(t('setup.featuresSaveFailed'));
     } finally {
@@ -515,7 +540,21 @@ export const SetupPage: React.FC = () => {
                 <span className="block text-xs text-muted">{t('setup.restoreEntryHint')}</span>
               </button>
 
-              {USAGE_GROUPS.map((group) => (
+              {flagsFailed && (
+                <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-body">
+                  <span>{t('setup.featuresLoadFailed')}</span>
+                  <button
+                    type="button"
+                    onClick={() => { void refetchFlags(); }}
+                    disabled={flagsFetching}
+                    className="shrink-0 rounded-md border border-line-strong px-2 py-1 font-medium text-heading hover:bg-hover-soft disabled:opacity-50"
+                  >
+                    {t('common.retry')}
+                  </button>
+                </div>
+              )}
+
+              {usageGroups.map((group) => (
                 <div key={group.id}>
                   <h3 className="text-sm font-semibold text-heading mb-2">{t(group.titleKey)}</h3>
                   <div className="space-y-2">

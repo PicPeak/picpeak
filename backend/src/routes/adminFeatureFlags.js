@@ -12,6 +12,12 @@
  *
  * Audit log: every successful PUT writes one activity_logs row with the
  * before/after diff so changes are traceable.
+ *
+ * Beta-only flags (utils/releaseChannel.js BETA_ONLY_FLAGS) on a stable
+ * build: GET reports them off and lists them in `unavailable` (always
+ * present, empty on beta); PUT answers 409 FEATURE_UNAVAILABLE to switching
+ * one on and otherwise leaves their stored rows untouched, so the admin's
+ * choice is still there after an upgrade to a build that offers them.
  */
 
 const express = require('express');
@@ -20,6 +26,7 @@ const { db, logActivity } = require('../database/db');
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
 const { invalidateFeatureFlagCache } = require('../middleware/requireFeatureFlag');
+const { unavailableFlags } = require('../utils/releaseChannel');
 const logger = require('../utils/logger');
 
 // Canonical flag list. Keep in sync with frontend
@@ -265,13 +272,22 @@ function applyDependencyRules(flags) {
   return out;
 }
 
+/** What GET and PUT answer: unavailable flags off, and listed. */
+function withAvailability(flags) {
+  const unavailable = unavailableFlags();
+  const out = { ...flags };
+  for (const key of unavailable) out[key] = false;
+  out.unavailable = unavailable;
+  return out;
+}
+
 router.get('/', adminAuth, requirePermission(['settings.view', 'settings.features']), async (req, res) => {
   try {
     const flags = await readAllFlags();
     // Always run the rules so derived flags (e.g. `clients`) and
     // hard invariants (galleries always on) are consistent even if
     // the DB row is stale or missing.
-    res.json(applyDependencyRules(flags));
+    res.json(withAvailability(applyDependencyRules(flags)));
   } catch (error) {
     logger.error('Failed to read feature flags', { error: error.message });
     res.status(500).json({ error: 'Failed to read feature flags' });
@@ -297,6 +313,19 @@ router.put('/', adminAuth, requirePermission('settings.features'), async (req, r
       cleaned[key] = value;
     }
 
+    // Not offered by this build: refuse switching one on; an `off` (what GET
+    // reported) is ignored, so the stored value stays as it is.
+    const unavailable = unavailableFlags();
+    const refused = unavailable.filter((key) => cleaned[key] === true);
+    if (refused.length) {
+      return res.status(409).json({
+        error: `Not available in this release: ${refused.join(', ')}`,
+        code: 'FEATURE_UNAVAILABLE',
+        flags: refused,
+      });
+    }
+    for (const key of unavailable) delete cleaned[key];
+
     const before = await readAllFlags();
     const merged = applyDependencyRules({ ...before, ...cleaned });
 
@@ -310,7 +339,7 @@ router.put('/', adminAuth, requirePermission('settings.features'), async (req, r
 
     if (Object.keys(changed).length === 0) {
       // No-op write — return current state, skip audit log.
-      return res.json(merged);
+      return res.json(withAvailability(merged));
     }
 
     const adminId = req.admin?.id || null;
@@ -318,6 +347,7 @@ router.put('/', adminAuth, requirePermission('settings.features'), async (req, r
 
     await db.transaction(async (trx) => {
       for (const key of KNOWN_FLAGS) {
+        if (unavailable.includes(key)) continue;
         const value = merged[key];
         const existing = await trx('feature_flags').where({ key }).first();
         if (existing) {
@@ -341,7 +371,7 @@ router.put('/', adminAuth, requirePermission('settings.features'), async (req, r
       { type: 'admin', id: adminId, name: req.admin?.username || null }
     );
 
-    res.json(merged);
+    res.json(withAvailability(merged));
   } catch (error) {
     logger.error('Failed to update feature flags', { error: error.message, stack: error.stack });
     res.status(500).json({ error: 'Failed to update feature flags' });

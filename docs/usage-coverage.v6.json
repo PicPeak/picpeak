@@ -1409,6 +1409,7 @@
         "GET /sso",
         "PUT /sso",
         "POST /sso/test",
+        "GET /public-site",
         "GET /:type",
         "GET /password/complexity",
         "PUT /branding",
@@ -1423,7 +1424,10 @@
         "PUT /seo",
         "GET /storage/info",
         "POST /favicon",
-        "PUT /security/rate-limit"
+        "PUT /security/rate-limit",
+        "GET /public-site/default",
+        "POST /public-site/preview",
+        "POST /public-site/reset"
       ]
     },
     "adminShortUrls.js": {

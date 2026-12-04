@@ -120,14 +120,21 @@ export type FeatureKey =
 
 export type FeatureFlags = Record<FeatureKey, boolean>;
 
+/**
+ * What the server answers: the flags, plus the features this build does not
+ * offer (beta-only features on a stable build). Those read off and must not
+ * be shown or sent back.
+ */
+export type FeatureFlagsResponse = FeatureFlags & { unavailable?: FeatureKey[] };
+
 export const featureFlagsService = {
-  async get(): Promise<FeatureFlags> {
-    const response = await api.get<FeatureFlags>('/admin/feature-flags');
+  async get(): Promise<FeatureFlagsResponse> {
+    const response = await api.get<FeatureFlagsResponse>('/admin/feature-flags');
     return response.data;
   },
 
-  async update(flags: Partial<FeatureFlags>): Promise<FeatureFlags> {
-    const response = await api.put<FeatureFlags>('/admin/feature-flags', flags);
+  async update(flags: Partial<FeatureFlags>): Promise<FeatureFlagsResponse> {
+    const response = await api.put<FeatureFlagsResponse>('/admin/feature-flags', flags);
     return response.data;
   },
 };

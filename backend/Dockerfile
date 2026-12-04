@@ -105,6 +105,16 @@ COPY --from=builder --chown=nodejs:nodejs /app/bin/local-process-lease.node ./bi
 # Ensure all source files are readable and wait script is executable
 RUN chmod -R a+r /app && chmod +x wait-for-db.sh
 
+# The release channel of the branch or tag this image was built from
+# (.github/scripts/build-channel.sh). Beta-only features follow it
+# (src/utils/releaseChannel.js). A file, not an ENV, so a compose file cannot
+# switch it; written after the source copy so a stray file in the build
+# context cannot set it. Empty (a local or smoke build): no file, the
+# version in package.json decides.
+ARG BUILD_CHANNEL
+RUN if [ -n "$BUILD_CHANNEL" ]; then printf '%s\n' "$BUILD_CHANNEL" > /app/BUILD_CHANNEL && chmod a+r /app/BUILD_CHANNEL; \
+    else rm -f /app/BUILD_CHANNEL; fi
+
 # Register picpeak's bundled brand fonts (assets/fonts/<Family>/*.ttf — the
 # same files PDFKit and the web UI use) with fontconfig, so when sharp/librsvg
 # rasterises an SVG logo its <text> renders in the actual brand typeface

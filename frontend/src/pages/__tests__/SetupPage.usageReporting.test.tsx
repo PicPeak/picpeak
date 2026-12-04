@@ -22,6 +22,8 @@ vi.mock('../../services/settings.service', () => ({ settingsService: {
   getSettingsByType: vi.fn().mockResolvedValue({ general_site_url: 'https://picpeak.example.test' }),
 } }));
 vi.mock('../../services/featureFlags.service', () => ({ featureFlagsService: {
+  // A build that offers every feature.
+  get: vi.fn().mockResolvedValue({ unavailable: [] }),
   update: vi.fn().mockResolvedValue({}),
 } }));
 vi.mock('../../services/productUsage.service', () => ({ productUsageService: {

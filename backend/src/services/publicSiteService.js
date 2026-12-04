@@ -263,6 +263,30 @@ function clearPublicSiteCache() {
   require('./website/cache').clearWebsiteCache();
 }
 
+// The landing page editor's default template (Settings › CMS on a build
+// without the website builder, see utils/releaseChannel.js).
+async function getDefaultPublicSitePayload() {
+  const branding = await fetchBrandingContext();
+  return buildCachedPayload({
+    publicSite: {
+      general_public_site_enabled: false,
+      general_public_site_html: DEFAULT_PUBLIC_SITE_HTML,
+      general_public_site_custom_css: ''
+    },
+    branding
+  });
+}
+
+// The landing editor's preview: a draft, rendered like the stored page
+// (sanitised, brand tokens filled), never stored or cached.
+async function getPreviewPublicSitePayload({ html, css }) {
+  const branding = await fetchBrandingContext();
+  return buildCachedPayload({
+    publicSite: { general_public_site_enabled: true, general_public_site_html: html, general_public_site_custom_css: css },
+    branding,
+  });
+}
+
 async function getRawPublicSiteSettings() {
   return fetchPublicSiteSettings();
 }
@@ -292,6 +316,8 @@ function applyBrandTokens(html, branding) {
 module.exports = {
   getPublicSitePayload,
   clearPublicSiteCache,
+  getDefaultPublicSitePayload,
+  getPreviewPublicSitePayload,
   getRawPublicSiteSettings,
   // The website builder (issue 2618) renders its custom-HTML block and its
   // theme from the same sanitiser and branding as the single page.

@@ -18,7 +18,9 @@ const { renderPage } = require('./renderer');
 const { flag } = require('./validators');
 const { clearWebsiteCache } = require('./cache');
 const { parseDocument, readRow, lockDraftRow } = require('./rows');
-const { legacySite, initialDocument, legacyLandingLive, legacyLandingWasShown, importRefusal } = require('./legacyLanding');
+const {
+  legacySite, initialDocument, legacyLandingLive, legacyLandingWasShown, importRefusal, refreshUntouchedImport,
+} = require('./legacyLanding');
 const { buildContext } = require('./context');
 
 async function cmsSlugs() {
@@ -120,6 +122,10 @@ async function editorState(draft, published) {
  * or saves it.
  */
 async function getEditorState(adminId) {
+  // Migration 381's import, untouched, takes the landing page as it is now.
+  if (await userHasAllPermissions(adminId, ['cms.edit'])) {
+    await refreshUntouchedImport((raw) => normalizeDocument(raw).document);
+  }
   let draft = await readRow('draft');
   if (!draft && await userHasAllPermissions(adminId, ['cms.edit'])) draft = await ensureDraft(adminId);
   if (!draft) {

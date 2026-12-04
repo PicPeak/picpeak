@@ -52,3 +52,8 @@ afterAll(async () => {
   const loadedDb = require.cache[require.resolve('./src/database/db')];
   if (typeof loadedDb?.exports.db?.destroy === 'function') await loadedDb.exports.db.destroy();
 });
+
+// Beta-only features (src/utils/releaseChannel.js) follow the version in
+// package.json, which differs between main (beta) and stable. Suites run as
+// the beta channel on both branches; the gate's own tests pin 'stable'.
+require('./src/utils/releaseChannel').setBuildChannelOverride('beta');

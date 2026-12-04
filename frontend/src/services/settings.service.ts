@@ -162,6 +162,26 @@ export interface SystemStatus {
   timestamp: string;
 }
 
+// The single-page landing page (Settings › CMS) on a build without the
+// website builder; with the builder it is the website's.
+export interface PublicSiteBranding {
+  companyName: string | null;
+  companyTagline: string | null;
+  supportEmail: string | null;
+  logoUrl: string | null;
+  footerText: string | null;
+  colors: {
+    primary: string;
+    accent: string;
+    background: string;
+    text: string;
+    surface?: string;
+    elevated?: string;
+    border?: string;
+    mutedText?: string;
+  };
+}
+
 export const settingsService = {
   // Get all settings
   async getAllSettings(): Promise<Record<string, any>> {
@@ -196,6 +216,39 @@ export const settingsService = {
   // Update branding settings
   async updateBranding(settings: BrandingSettings): Promise<void> {
     await api.put('/admin/settings/branding', settings);
+  },
+
+  // The single-page landing page editor (a build without the website builder).
+  async resetPublicSite(): Promise<{ html: string; css: string; baseCss?: string; branding?: PublicSiteBranding }> {
+    const response = await api.post('/admin/settings/public-site/reset');
+    return response.data;
+  },
+
+  /** The landing page as stored (a build without the website builder). */
+  async getPublicSite(): Promise<{ enabled: boolean; html: string; css: string }> {
+    const response = await api.get<{ enabled: boolean; html: string; css: string }>('/admin/settings/public-site');
+    return response.data;
+  },
+
+  /** Answers with the landing page as stored (CSS sanitised, HTML trimmed). */
+  async updatePublicSite(settings: {
+    enabled?: boolean;
+    html?: string;
+    css?: string;
+  }): Promise<{ publicSite?: { enabled: boolean; html: string; css: string } }> {
+    // Only the fields given: a save sends what changed.
+    const body: Record<string, unknown> = {};
+    if (settings.enabled !== undefined) body.general_public_site_enabled = settings.enabled;
+    if (settings.html !== undefined) body.general_public_site_html = settings.html;
+    if (settings.css !== undefined) body.general_public_site_custom_css = settings.css;
+    const response = await api.put('/admin/settings/general', body);
+    return response.data;
+  },
+
+  /** A draft of the landing page, rendered as `/` would serve it. */
+  async previewPublicSite(draft: { html: string; css: string }): Promise<string> {
+    const response = await api.post<{ html: string }>('/admin/settings/public-site/preview', draft);
+    return response.data.html;
   },
 
   // Upload logo. Pass variant='dark' to store the dark-mode logo

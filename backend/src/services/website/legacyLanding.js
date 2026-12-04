@@ -4,6 +4,7 @@
  * and telling the admins of an install that migration 381 moved into the
  * builder where their page went.
  */
+const crypto = require('crypto');
 const { db } = require('../../database/db');
 const { getAppSettings } = require('../../utils/appSettings');
 const { legacyImport, newPageId } = require('./document');
@@ -50,6 +51,47 @@ async function initialDocument() {
   return { document: starterDocument(), imported: false, ...(legacy.refused ? { refused: legacy.refused } : {}) };
 }
 
+// The SHA-256 of the draft as migration 381's landing page import stored
+// it. Until the builder first opens, the draft is that import, untouched,
+// while its text still hashes to this.
+const IMPORT_MARKER = 'website_draft_legacy_import';
+const hashOf = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
+
+// What an import carries over from the landing page: the page and its CSS.
+// The ids differ on every import, so they are not compared.
+function importedContent(document) {
+  const block = document?.pages?.[0]?.blocks?.find((b) => b.type === 'customHtml' && b.legacy === true);
+  return block ? JSON.stringify([block.html, document.customCss || '']) : null;
+}
+
+/**
+ * The builder's first open after migration 381 imported the landing page:
+ * a draft still untouched (nobody saved it, nothing published) is refreshed
+ * to what a first open would start from now: the landing page as it is
+ * (which a build without the builder may have edited), or the starter site
+ * when it is no longer in use. Once, then the marker goes: a draft anyone edited, and
+ * any later open, keep the draft as it is. Returns whether it was refreshed.
+ */
+async function refreshUntouchedImport(normalize) {
+  const marker = (await getAppSettings([IMPORT_MARKER]))[IMPORT_MARKER];
+  if (typeof marker !== 'string' || !marker) return false;
+  let refreshed = false;
+  const draft = await readRow('draft');
+  if (draft && hashOf(draft.document) === marker && !(await readRow('published'))) {
+    // What a first open would start from now: the landing page as it is, or,
+    // when it is no longer in use (switched off at the template), the
+    // starter site; the import's old content must not outlive it.
+    const { document: raw } = await initialDocument();
+    if (importedContent(parseDocument(draft)) !== importedContent(raw)) {
+      refreshed = !!(await db('website_documents')
+        .where({ state: 'draft', revision: draft.revision, document: draft.document })
+        .update({ document: JSON.stringify(normalize(raw)), revision: Number(draft.revision) + 1, updated_at: new Date().toISOString() }));
+    }
+  }
+  await db('app_settings').where({ setting_key: IMPORT_MARKER }).del();
+  return refreshed;
+}
+
 const LEGACY_NOTICE = 'website_legacy_landing';
 
 /** An install migration 381 moved into the builder, whose old page `/` still serves. */
@@ -90,4 +132,5 @@ async function importRefusal({ published }) {
 }
 
 module.exports = {
+  refreshUntouchedImport,
   legacySite, initialDocument, legacyLandingLive, legacyLandingWasShown, legacyLandingNotice, dismissLegacyLandingNotice, importRefusal };
