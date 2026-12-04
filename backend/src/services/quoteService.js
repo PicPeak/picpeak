@@ -29,7 +29,8 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
-const { buildShareLinkVariants } = require('./shareLinkService');
+const { newShareLink } = require('./shareLinkService');
+const { slugify } = require('../utils/slug');
 const { unicodeSearchForms } = require('../utils/sqlSecurity');
 const { issuerIntlLocale } = require('../utils/issuerIntlLocale');
 const { db, withRetry, logActivity } = require('../database/db');
@@ -2571,15 +2572,17 @@ async function buildPlaceholderEventRow(conn, {
     password_hash: crypto.randomBytes(32).toString('hex'),
     share_link: shareLinkToStore,
     share_token: shareToken,
-    expires_at: expiresAt,
+    // ISO strings like eventCreationService: a Date lands on SQLite as
+    // epoch ms, which the gallery page could not read (issue 2707).
+    expires_at: expiresAt ? expiresAt.toISOString() : null,
     is_active: true,
     is_archived: false,
     is_draft: true,
     created_by: adminId,
     quote_id: quoteId,
     project_id: projectId,
-    created_at: new Date(),
-    updated_at: new Date(),
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
     ...resolveImageSecurityColumns({}, await getImageSecurityDefaults(conn)),
   };
   const eventRow = {};
@@ -2603,6 +2606,20 @@ async function existingConversion(eventId) {
  * required by Commit 7. We `require` lazily to dodge the circular
  * dependency between quoteService and invoiceService.
  */
+/**
+ * A free slug for a gallery made from a quote or a contract:
+ * `<prefix>-<document number>-<random>`. The number goes through the same
+ * slugify as a gallery name: custom numbering such as Q/{YEAR}/{SEQ:04d}
+ * would otherwise put "/" into the slug and so into /gallery/<slug>/<token>,
+ * which the gallery route does not match (issue 2707). Not one another
+ * gallery holds or a renamed gallery's old slug leads from.
+ */
+function conversionSlug(prefix, documentNumber) {
+  return require('./slugRedirects').unusedSlug(
+    () => [prefix, slugify(documentNumber), crypto.randomBytes(3).toString('hex')].filter(Boolean).join('-'),
+  );
+}
+
 async function convertToEvent(quoteId, adminId, options = {}) {
   const { quote, lineItems } = (await getQuoteById(quoteId)) || {};
   if (!quote) throw new AppError('Quote not found', 404);
@@ -2630,18 +2647,14 @@ async function convertToEvent(quoteId, adminId, options = {}) {
   // Lazy import to avoid the circular dep.
   const invoiceService = require('./invoiceService');
 
-  // The gallery's slug and share link, built like every other gallery's
-  // (eventCreationService): a 32-hex token and /gallery/<slug>/<token>, or
+  // The gallery's slug and share link, made like every other gallery's
+  // (shareLinkService.newShareLink): a 32-hex token and /gallery/<slug>/<token>, or
   // /gallery/<token> with short URLs on. Before the transaction, because the
   // short-URL setting is read through the global db handle. This used to be
   // a bare 64-hex token, which the gallery page does not take for a token,
   // so "View gallery" and a short guest link opened "Gallery not found".
-  // Not one another gallery holds or a renamed gallery's old slug leads from.
-  const slug = await require('./slugRedirects').unusedSlug(
-    () => `quote-${quote.quote_number.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`,
-  );
-  const shareToken = crypto.randomBytes(16).toString('hex');
-  const { shareLinkToStore } = await buildShareLinkVariants({ slug, shareToken });
+  const slug = await conversionSlug('quote', quote.quote_number);
+  const { shareToken, shareLinkToStore } = await newShareLink({ slug });
   // The gallery stays in the project of the document it came from (the
   // contract's when the contract→event button re-entered here, else the
   // quote's), when the converter owns it. Resolved before the transaction.
@@ -3386,6 +3399,7 @@ async function resolvePaymentTerm(quote) {
 
 module.exports = {
   // Lifecycle
+  conversionSlug,
   listQuotes,
   buildPlaceholderEventRow,
   getQuoteById,

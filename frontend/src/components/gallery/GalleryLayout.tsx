@@ -41,6 +41,9 @@ interface GalleryLayoutProps {
   // brandingSettings.logo_size for the hero logo — so both render paths
   // (this layout and the hero-header) size the logo identically.
   heroLogoSize?: 'small' | 'medium' | 'large' | 'xlarge' | 'custom';
+  // The gallery's own logo (Event › Custom Event Logo). It overrides the
+  // branding logo for this gallery, in both colour modes (issue 2707).
+  eventLogoUrl?: string | null;
   brandingSettings?: {
     company_name?: string;
     company_tagline?: string;
@@ -130,6 +133,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   brandingSettings,
   heroLogoVisible,
   heroLogoSize,
+  eventLogoUrl,
   showLogout = false,
   onLogout,
   showDownloadAll = false,
@@ -151,9 +155,10 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   const { theme } = useTheme();
   // Dark-mode logo variant. Symmetric fallback: a single uploaded logo
   // serves both modes (dark → dark||light, light → light||dark).
-  const brandLogoUrl = theme.colorMode === 'dark'
+  // The gallery's own logo, when it has one, wins over both.
+  const brandLogoUrl = eventLogoUrl || (theme.colorMode === 'dark'
     ? (brandingSettings?.logo_url_dark || brandingSettings?.logo_url)
-    : (brandingSettings?.logo_url || brandingSettings?.logo_url_dark);
+    : (brandingSettings?.logo_url || brandingSettings?.logo_url_dark));
   const guestIdentity = useGuestIdentityOptional();
   const [forgetOpen, setForgetOpen] = React.useState(false);
 
