@@ -111,6 +111,9 @@ export type FeatureKey =
   // Website embed (migration 363, issue 1112) - an <iframe> of a gallery
   // without a password on another site. Every embed link 404s while off.
   | 'embed'
+  // Photo editor (migration 380) - quick non-destructive edits in
+  // the admin photo viewer. Edits already saved keep applying while it is off.
+  | 'photoEditor'
   // Website builder (migration 379, issue 2618) - pages built from blocks at
   // `/`. While off, `/` stays the single-page public site.
   | 'websiteBuilder';

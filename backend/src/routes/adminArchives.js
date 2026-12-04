@@ -67,6 +67,21 @@ const isBareFilename = (name) => typeof name === 'string'
   && name !== '..'
   && !/[\\/]/.test(name);
 
+/**
+ * The edit columns of a restored photo: its validated edit as a revision
+ * still to render, held from guests until it is applied (edit_reveal, as an
+ * editor duplicate is): unedited it would show what the edit changes, or a
+ * second copy of an original. Or no edit.
+ */
+function restoredEditFields(entry, isVideo) {
+  const math = require('../utils/photoEditMath');
+  // Stored as every writer stores an edit: a RAW's change is a develop.
+  const params = isVideo ? null : require('../services/photoEditRows').storedEditParams(entry, math.parseStoredParams(entry?.edit_params));
+  return params
+    ? { edit_params: math.canonicalJson(params), edit_rev: 1, edit_applied_rev: 0, edit_reveal: true }
+    : { edit_params: null, edit_rev: 0, edit_applied_rev: 0, edit_reveal: false };
+}
+
 // Get all archived events
 router.get('/', adminAuth, requirePermission('archives.view'), async (req, res) => {
   try {
@@ -254,6 +269,8 @@ router.get('/:id', adminAuth, requirePermission('archives.view'), requireEventOw
 // Restore archive
 router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), requireEventOwnership, async (req, res) => {
   let lease = null;
+  // Set when the archive's filter LUTs took the studio past its LUT cap (restoreLutRows).
+  let lutCapExceeded = null;
   try {
     let archive = await db('events')
       .where('id', req.params.id)
@@ -302,6 +319,8 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
     // its way back into storage. Never the whole extracted event.
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'picpeak-restore-'));
     let zip = null;
+    // Restored photo edits to render: the pass is woken below.
+    let restoredEdits = false;
     try {
       // node-stream-zip reads by path. Local storage hands over its own file;
       // anything else is fetched to tmp first.
@@ -478,9 +497,30 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           logger.info('No photos manifest in archive (older archive); original_filename falls back to filename');
         }
       }
+      // The filters' LUTs the archived edits name, put back where they were
+      // collected meanwhile (checked by their hash; issue 2619).
+      try {
+        const lutsEntry = await zip.entry('photo_edit_luts.json');
+        if (lutsEntry) {
+          const luts = await require('../services/photoEditFilters').restoreLutRows(JSON.parse((await zip.entryData(lutsEntry)).toString('utf8')));
+          if (luts.written) logger.info(`Restored ${luts.written} filter LUT(s) from the archive`);
+          // Every look comes back, past the studio's LUT cap if need be: said
+          // in the result and the log; new LUTs wait until it is under again.
+          if (luts.over_cap) {
+            lutCapExceeded = luts.over_cap;
+            logger.warn('Archive restore took the filter LUTs past their cap; new LUTs are refused until some are deleted', luts.over_cap);
+          }
+        }
+      } catch (e) {
+        logger.warn('Filter LUTs in the archive unreadable; edits naming them fail to render until they are back', e.message);
+      }
 
       // Get list of extracted files to update database
       const extractedPhotos = [];
+      // A "Save as duplicate" copy's link (issue 2619), by the archive's ids:
+      // the row each archived id became, and the copies to point at theirs.
+      const idByArchivedId = new Map();
+      const duplicateLinks = [];
 
       // Source paths already held by a row of the event: the column is unique
       // per event, and a re-scan may have brought the external original back
@@ -692,7 +732,10 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           .where('event_id', archive.id)
           .where('filename', filename)
           .first();
-        if (existingPhoto) continue;
+        if (existingPhoto) {
+          if (manifestEntry?.id != null) idByArchivedId.set(Number(manifestEntry.id), existingPhoto.id);
+          continue;
+        }
 
         // Resolved HERE, not above: resolveCategoryId find-or-CREATES,
         // and archiveEvent retains photo rows. Resolving before this
@@ -799,12 +842,46 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           // as above. recomputeSelection() below settles the flag against the
           // event's current selection.
           ...restoredSourceFields(manifestEntry, takenRelpaths),
+          // A photo edit, validated like a saved one: a new
+          // revision nothing is applied for yet, so the background pass
+          // renders it. Always written, as above.
+          ...restoredEditFields(manifestEntry, isVideoEntry),
         });
+        duplicateLinks.push({ path: storageKey, archivedId: manifestEntry?.id ?? null, of: manifestEntry?.duplicate_of_photo_id ?? null });
       }
 
       // Insert new photos if any
       if (extractedPhotos.length > 0) {
         await db('photos').insert(extractedPhotos);
+        // Each copy back on the photo it was made from, by its new id; a
+        // copy whose photo did not come back stands alone.
+        if (duplicateLinks.some((link) => link.of != null)) {
+          const idByPath = new Map((await db('photos').where('event_id', archive.id).select('id', 'path'))
+            .map((photo) => [photo.path, photo.id]));
+          for (const link of duplicateLinks) {
+            if (link.archivedId != null && idByPath.has(link.path)) idByArchivedId.set(Number(link.archivedId), idByPath.get(link.path));
+          }
+          // Oldest first, so a copy of a copy reads its original's name
+          // after that one was given its own.
+          const ordered = [...duplicateLinks].sort((a, b) => Number(a.archivedId ?? 0) - Number(b.archivedId ?? 0));
+          for (const link of ordered) {
+            const target = link.of != null ? idByArchivedId.get(Number(link.of)) : undefined;
+            const id = idByPath.get(link.path);
+            // With its original's camera name, as photoEditDuplicate gives
+            // it: a capture-time sort breaks a tie on it (the archive does
+            // not carry source_filename, and the restore sets it from the
+            // copy's own name above).
+            if (target && id && target !== id) {
+              await db('photos').where({ id }).update({
+                duplicate_of_photo_id: target,
+                source_filename: db('photos as original').select('original.source_filename').where('original.id', target),
+              });
+            }
+          }
+        }
+        // Restored edits are rendered by the background pass,
+        // woken once the gallery is active again (it skips archived ones).
+        restoredEdits = extractedPhotos.some((p) => p.edit_params);
         // A guest erased while this restore ran was not in the rows the
         // erasure cleared; now that they are in, clear them (#1561).
         const restoredGuestIds = [...new Set(extractedPhotos
@@ -852,6 +929,7 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
         });
       await recordSupersededArchive(lease, archive.archive_path, trx);
     });
+    if (restoredEdits) require('../services/photoEdits').requestPass();
 
     // Rebuilt rows carry the source path they were archived with, and the
     // selection may have changed since (issue 2356). The gallery is restored
@@ -880,10 +958,10 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       actor_id: req.admin.id,
       actor_name: req.admin.username,
       event_id: archive.id,
-      metadata: JSON.stringify({ event_name: archive.event_name })
+      metadata: JSON.stringify({ event_name: archive.event_name, ...(lutCapExceeded ? { lut_cap_exceeded: lutCapExceeded } : {}) })
     });
 
-    res.json({ message: 'Archive restored successfully' });
+    res.json({ message: 'Archive restored successfully', ...(lutCapExceeded ? { lut_cap_exceeded: lutCapExceeded } : {}) });
   } catch (error) {
     logger.error('Archive restore error:', error);
     res.status(500).json({ error: 'Failed to restore archive' });

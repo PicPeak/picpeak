@@ -34,6 +34,11 @@
  * so a caller that does not pass fullView fails closed.
  * __tests__/utils/photoSelectionReaders.test.js keeps hand-written visibility
  * checks out of the code base.
+ *
+ * A copy made with the photo editor's "Save as duplicate" (issue 2619,
+ * photos.edit_reveal) is nobody's, clients included, until its edit is
+ * applied: unedited it is only a second copy of the original. The list
+ * filter and the single-photo predicate below both hold it back.
  */
 
 /**
@@ -105,15 +110,22 @@ function wherePhotoLive(query, photoIdColumn) {
 
 /**
  * Append the viewer's visibility filter to a knex `photos` query: clients
- * skip only the photos under review, everyone else sees visible photos. NULL
+ * skip only the photos under review, everyone else sees visible photos;
+ * nobody an editor duplicate whose edit is not applied yet. NULL
  * visibility is treated as visible (pre-migration default). The query must
  * reference the table as `photos` (all call sites do).
  */
 function applyPhotoVisibilityFilter(query, viewer) {
   query.whereNull('photos.deleted_at');
+  whereNotHeld(query);
   if (canSeeHiddenPhotos(viewer)) return query.whereNull('photos.moderation_status');
   if (!seesWholeSource(viewer)) whereInSelection(query);
   return whereGuestVisible(query);
+}
+
+/** Leave out editor duplicates whose edit is not applied yet (photos.edit_reveal), for every viewer. */
+function whereNotHeld(query) {
+  return query.where((q) => q.where('photos.edit_reveal', false).orWhereNull('photos.edit_reveal'));
 }
 
 /**
@@ -189,6 +201,9 @@ function isPhotoProcessed(photo) {
 function isPhotoHiddenFromViewer(photo, viewer) {
   if (!photo) return false;
   if (photo.deleted_at != null || photo.moderation_status != null) return true;
+  // An editor duplicate held until its edit is applied; a row read without
+  // the column cannot be judged, so a narrowed select fails closed.
+  if (!Object.prototype.hasOwnProperty.call(photo, 'edit_reveal') || photo.edit_reveal === true || photo.edit_reveal === 1) return true;
   if (!seesWholeSource(viewer)) {
     // A row read without the column cannot be judged; refusing it keeps a
     // narrowed select from showing a photo outside the selection.
@@ -208,6 +223,7 @@ module.exports = {
   viewerOf,
   whereInSelection,
   whereGuestVisible,
+  whereNotHeld,
   applyPhotoVisibilityFilter,
   wherePhotoProcessed,
   wherePhotoProcessedById,

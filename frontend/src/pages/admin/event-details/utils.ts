@@ -28,3 +28,20 @@ export const eventHasGuests = (
   feedbackSettings: { identity_mode?: string } | undefined,
 ): boolean => feedbackSettings?.identity_mode === 'guest'
   || (!!event?.allow_user_uploads && !!event?.guest_name_mode && event.guest_name_mode !== 'off');
+
+/**
+ * How often the event page re-reads its photo list: every 2s while an upload
+ * is still being processed or a saved edit is still being
+ * applied (or the lost render of an applied one made again), so the grid
+ * shows the new thumbnails even after the editor closed, and a failure after
+ * a Retry shows again. An edit whose render failed waits for a retry instead
+ * of being polled.
+ */
+export const photoListPollInterval = (
+  photos: Array<{ processing_status?: string; edit_rev?: number; edit_applied_rev?: number; edit_failed?: boolean; edit_recovering?: boolean }> | undefined,
+): number | false => {
+  if (!Array.isArray(photos)) return false;
+  const inFlight = photos.some((p) => p.processing_status === 'pending' || p.processing_status === 'processing'
+    || (((p.edit_rev ?? 0) > (p.edit_applied_rev ?? 0) || !!p.edit_recovering) && !p.edit_failed));
+  return inFlight ? 2000 : false;
+};

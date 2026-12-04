@@ -1,10 +1,11 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { lockBodyScroll } from '../../utils/scrollLock';
 import { isImeComposing } from '../../utils/imeComposition';
+import { escapeIsBrowsers, fullscreenDialogHost } from '../../utils/fullscreenHost';
 
 interface ModalProps {
   open: boolean;
@@ -43,6 +44,13 @@ const within = (scope: string) => FOCUSABLE.split(', ').map((sel) => `${scope} $
  * the opener afterwards, and the page behind does not scroll. On a phone it
  * is a sheet from the bottom. For a yes/no question use `useConfirm()`.
  */
+/**
+ * Where dialogs are put in the document: the body, unless something that
+ * can go fullscreen (the photo editor) names itself. An element in
+ * fullscreen shows only what is inside it.
+ */
+export const DialogHost = createContext<HTMLElement | null>(null);
+
 // Open dialogs, newest last. Keys go to the top one only: Escape on a confirm
 // opened over a dialog closes the confirm, not both. Overlays that are not a
 // Modal (the confirm dialog) join with pushDialogLayer.
@@ -78,6 +86,14 @@ export const Modal: React.FC<ModalProps> = ({
   const { t } = useTranslation();
   const titleId = useId();
   const descriptionId = useId();
+  const host = useContext(DialogHost);
+  // Where the dialog is put, chosen when it opens and kept until it closes:
+  // a dialog opened inside something that fills the screen stays there when
+  // fullscreen ends (the element is still on the page). Moved, it would be
+  // built anew, and the focus would fall out of it.
+  const container = useRef<HTMLElement | null>(null);
+  if (!open) container.current = null;
+  else if (!container.current) container.current = host ?? fullscreenDialogHost() ?? document.body;
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -101,8 +117,9 @@ export const Modal: React.FC<ModalProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (!layer.isTop()) return;
       if (e.key === 'Escape') {
-        // An Escape that cancels an IME composition belongs to the field.
-        if (isImeComposing(e)) return;
+        // An Escape that cancels an IME composition belongs to the field,
+        // and the one that leaves fullscreen to the browser.
+        if (isImeComposing(e) || escapeIsBrowsers()) return;
         e.stopPropagation();
         onCloseRef.current();
         return;
@@ -172,6 +189,6 @@ export const Modal: React.FC<ModalProps> = ({
         )}
       </div>
     </div>,
-    document.body,
+    container.current ?? document.body,
   );
 };

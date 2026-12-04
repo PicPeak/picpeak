@@ -41,6 +41,7 @@ const { captureDateOrderSql, captureNameTieBreakSql } = require('../utils/captur
 const { toIso, photoWallClock } = require('../utils/dateNormalize');
 const { parseStoredExif } = require('../services/photoExif');
 const { originalNeedsPreview } = require('../utils/rawFormats');
+const photoEdits = require('../services/photoEdits');
 const { processUploadedPhotos } = require('../services/photoProcessor');
 const chunkedUpload = require('../services/chunkedUploadService');
 const { requireCapability } = require('../middleware/requireCapability');
@@ -1860,13 +1861,15 @@ router.get('/:eventId/photos/:photoId/download', adminAuth, requirePermission('p
   try {
     const { eventId, photoId } = req.params;
     
-    const photo = await livePhotos(db)
+    const row = await livePhotos(db)
       .where({ id: photoId, event_id: eventId })
       .first();
     
-    if (!photo) {
+    if (!row) {
       return res.status(404).json({ error: 'Photo not found' });
     }
+    // The original, always, unless the edit is asked for.
+    const photo = req.query.edited === '1' ? await photoEdits.deliveredPhoto(row, { interactive: true, headOnly: req.method === 'HEAD' }) : row;
     
     const { resolvePhotoFilePath, resolvePhotoStorageKey } = require('../services/photoResolver');
     const event = await db('events').where('id', eventId).first();
@@ -1956,6 +1959,18 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
       query = query.where((q) => q.where('photos.selection_hidden', false).orWhereNull('photos.selection_hidden'));
     } else if (req.query.selection === 'out') {
       query = query.where('photos.selection_hidden', true);
+    }
+
+    // The photo editor's view of the list (issue 2619): photos with a saved
+    // edit, without one, or the copies "Save as duplicate" made. Only while
+    // the editor is on, like the fields its badges read.
+    const editorOn = await require('../middleware/requireFeatureFlag').isFeatureEnabled('photoEditor');
+    if (editorOn && req.query.edit === 'edited') {
+      query = query.whereNotNull('photos.edit_params');
+    } else if (editorOn && req.query.edit === 'unedited') {
+      query = query.whereNull('photos.edit_params');
+    } else if (editorOn && req.query.edit === 'duplicates') {
+      query = query.whereNotNull('photos.duplicate_of_photo_id');
     }
 
     // Match the gallery's visibility semantics: legacy NULL rows are visible.
@@ -2136,6 +2151,13 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
       req.admin.id,
       photos.map(p => p.id),
     );
+
+    // What the viewer shows of an edited photo: its applied
+    // revision while a newer save is pending, as guests see it and as the
+    // annotations on it are placed. The row comes with every column, so this
+    // reads nothing more.
+    const shownRows = new Map(await Promise.all(photos.map(async (p) => [p.id, await photoEdits.renditionView(p)])));
+    // What only the photo editor reads goes out only while it is switched on (editorOn, above).
     
     res.json({
       photos: photos.map(photo => ({
@@ -2147,9 +2169,13 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         // this URL is only ever an <img>/<video> src admin-side (downloads use
         // the /download route), and a browser cannot decode the original, so
         // the admin viewer showed nothing but a broken frame for those.
-        url: originalNeedsPreview(photo)
-          ? `/admin/photos/${eventId}/preview/${photo.id}`
-          : `/admin/photos/${eventId}/photo/${photo.id}`,
+        // An edited photo is shown as its edit, a JPEG, under a
+        // URL naming its revision. The preview of a photo that has had an
+        // edit names the applied revision, a reset too: the preview is cut
+        // again when the revision lands, and the URL changes with it.
+        url: originalNeedsPreview(photo) && !photoEdits.isEdited(shownRows.get(photo.id))
+          ? [`/admin/photos/${eventId}/preview/${photo.id}`, photoEdits.editQuery(photo)].filter(Boolean).join('?')
+          : `/admin/photos/${eventId}/photo/${photo.id}${photoEdits.isEdited(shownRows.get(photo.id)) ? `?e=${shownRows.get(photo.id).edit_rev}` : ''}`,
         // Always expose a thumbnail URL; backend will generate on demand if
         // missing. Versioned by adminThumbnailUrl, see there.
         thumbnail_url: adminThumbnailUrl(eventId, photo),
@@ -2193,8 +2219,28 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         // keeps playing (or not) as before.
         web_status: photo.web_status || null,
         web_error: photo.web_error || null,
-        width: photo.width || null,
-        height: photo.height || null,
+        // The edited size for an edited photo, as guests see it.
+        ...photoEdits.deliveredDimensions(photo),
+        // The photo editor: whether the photo has an edit, and
+        // whether its renditions are rebuilt for the latest save.
+        edited: photoEdits.isEdited(photo),
+        edit_rev: Number(photo.edit_rev) || 0,
+        edit_applied_rev: Number(photo.edit_applied_rev) || 0,
+        // Rebuilding them failed for that save (retried later, or on request),
+        // and at which step: 'render', 'renditions', 'develop', 'retouch' or 'error'.
+        edit_failed: photoEdits.hasFailed(photo),
+        edit_error: photoEdits.hasFailed(photo) ? photo.edit_error || 'error' : null,
+        // A lost render of the applied edit being made again (no failure yet):
+        // in progress, though both revisions are the same.
+        edit_recovering: photoEdits.isRecovering(photo),
+        // The editor's own (its grid and badges): a camera RAW by its name,
+        // whether the saved edit develops it from its sensor data, and the
+        // photo a "Save as duplicate" copy was made from.
+        ...(editorOn ? {
+          is_raw: require('../services/rawDevelop').isRawPhoto(photo),
+          edit_developed: photoEdits.paramsOf(photo)?.develop === true,
+          duplicate_of_photo_id: photo.duplicate_of_photo_id || null,
+        } : {}),
         // Blurred tile placeholder (issue 1733): a base64 ThumbHash, or null.
         thumb_hash: photo.thumb_hash || null,
         // Where crops keep the subject (issue 2377), and whether an admin
@@ -2262,13 +2308,24 @@ router.get('/:eventId/photo/:photoId', adminAuth, requirePermission('photos.view
   try {
     const { eventId, photoId } = req.params;
 
-    const photo = await livePhotos(db)
+    const row = await livePhotos(db)
       .where({ id: photoId, event_id: eventId })
       .first();
 
-    if (!photo) {
+    if (!row) {
       return res.status(404).json({ error: 'Photo not found' });
     }
+    // An edited photo shows its edit, as guests see it, unless
+    // the original is asked for: the applied revision while a newer save is
+    // pending, the picture the listing's size and the annotations drawn on
+    // it describe. The Edited download (/download?edited=1) gets the saved one.
+    const shown = req.query.original === '1' ? row : await photoEdits.renditionView(row);
+    const photo = req.query.original === '1' ? row : await photoEdits.deliveredPhoto(shown, { interactive: true, headOnly: req.method === 'HEAD' });
+    // Kept by the browser only under the URL the listing gives for what is
+    // served: the edit's revision for an edited photo, none for the
+    // original. A URL naming another revision is answered, never kept.
+    const cacheable = req.query.original === '1'
+      || String(typeof req.query.e === 'string' ? req.query.e : '') === (photoEdits.isEdited(shown) ? String(shown.edit_rev) : '');
 
     // Photos still in async processing don't have all metadata in the DB
     // yet; serving the original is fine, but downstream consumers (admin
@@ -2289,7 +2346,7 @@ router.get('/:eventId/photo/:photoId', adminAuth, requirePermission('photos.view
     const contentType = resolvePhotoContentType(photo);
     const stageFileHeaders = () => {
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.setHeader('Cache-Control', cacheable ? 'private, max-age=3600' : 'no-store');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     };
 
@@ -2350,8 +2407,9 @@ router.get('/:eventId/thumbnail/:photoId', adminAuth, requirePermission('photos.
       });
     }
 
-    // Ensure thumbnail exists and is valid, regenerate if needed
-    const thumbnailPath = await ensureThumbnail(photo);
+    // Ensure thumbnail exists and is valid, regenerate if needed. A HEAD cuts
+    // from a render that is there, never renders the edit.
+    const thumbnailPath = await ensureThumbnail(await photoEdits.renditionRequestRow(photo, req.method));
 
     if (!thumbnailPath) {
       logger.error(`Failed to generate thumbnail for photo ${photoId}`);
@@ -2421,9 +2479,10 @@ router.get('/:eventId/preview/:photoId', adminAuth, requirePermission('photos.vi
       require('../services/imageProcessor');
     const tierWidth = normalizeTierWidth(req.query.w, PREVIEW_WIDTHS);
 
+    const forRendition = await photoEdits.renditionRequestRow(photo, req.method);
     const previewPath = tierWidth
-      ? (await ensurePreviewImageAtWidth(photo, tierWidth)) || (await ensurePreviewImage(photo))
-      : await ensurePreviewImage(photo);
+      ? (await ensurePreviewImageAtWidth(forRendition, tierWidth)) || (await ensurePreviewImage(forRendition))
+      : await ensurePreviewImage(forRendition);
 
     if (!previewPath) {
       return res.status(404).json({ error: 'Preview generation failed' });
@@ -2434,7 +2493,9 @@ router.get('/:eventId/preview/:photoId', adminAuth, requirePermission('photos.vi
       context: `admin preview for photo ${photoId}`,
       stageHeaders: (stat) => {
         res.setHeader('Content-Type', 'image/jpeg');
-        res.setHeader('Cache-Control', 'private, max-age=3600');
+        // Kept only under the applied edit revision it was cut for (issue
+        // 2619; the listing names it): a reset lands as a new URL.
+        res.setHeader('Cache-Control', photoEdits.editCacheControl(photo, req.query.e, 3600));
         res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
         res.setHeader('Content-Length', stat.size);
       },

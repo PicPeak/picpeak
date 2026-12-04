@@ -3,6 +3,7 @@ import { toast as toastify } from 'react-toastify';
 // uses it: importing the config here would drag the whole i18n bootstrap into
 // every component that touches a download.
 import i18n from 'i18next';
+import { blobText } from './blobText';
 
 // Download limit (issue 1560). The server counts distinct photos: a photo the
 // gallery already downloaded is free again. Everything here is a UX layer on
@@ -87,16 +88,6 @@ export function markGalleryLimited(slug: string, limited: boolean): void {
 
 export const isGalleryLimited = (slug: string): boolean => limitedSlugs.has(slug);
 
-function blobText(blob: Blob): Promise<string> {
-  if (typeof blob.text === 'function') return blob.text();
-  // Older WebKit ships Blob without text().
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsText(blob);
-  });
-}
 
 export async function readErrorBody(data: unknown): Promise<Record<string, unknown> | null> {
   if (!data) return null;

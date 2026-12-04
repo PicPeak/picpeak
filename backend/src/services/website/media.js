@@ -47,7 +47,8 @@ function verifyMedia(kind, id, signature) {
 // The photo columns that change when its picture does: a replacement writes
 // a new path and hash (photoReplacementService), an external source a new
 // size or mtime, the EXIF refresh a new rendition_version.
-const VERSION_FIELDS = ['path', 'content_sha256', 'size_bytes', 'source_mtime_ms', 'rendition_version'];
+// edit_applied_rev: an applied photo edit is another picture (issue 2619).
+const VERSION_FIELDS = ['path', 'content_sha256', 'size_bytes', 'source_mtime_ms', 'rendition_version', 'edit_applied_rev'];
 const PHOTO_VERSION_COLUMNS = VERSION_FIELDS.map((column) => `photos.${column}`);
 
 /**

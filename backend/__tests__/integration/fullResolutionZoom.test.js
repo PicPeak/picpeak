@@ -300,6 +300,21 @@ describe('Full-resolution zoom (issue 1733)', () => {
     await refused(await zoom(raw.event, raw.photoId, raw.token));
   });
 
+  it('zooms into the applied edit of a camera RAW: guests get it as a JPEG (issue 2619)', async () => {
+    const edit = JSON.stringify({ v: 1, exposure: 0.5, develop: true });
+    const raw = await makeEvent({}, {
+      original_filename: 'IMG_0002.CR2', edit_params: edit, edit_rev: 1, edit_applied_params: edit, edit_applied_rev: 1,
+    });
+    expect(await advertised(raw.event, raw.token)).toEqual(expect.stringContaining('zoom=1'));
+    const res = await zoom(raw.event, raw.photoId, raw.token);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^image\/jpeg/);
+    // A saved edit not applied yet: guests still get the camera's file, no zoom.
+    const pending = await makeEvent({}, { original_filename: 'IMG_0003.CR2', edit_params: edit, edit_rev: 1, edit_applied_rev: 0 });
+    expect(await advertised(pending.event, pending.token)).toBeNull();
+    await refused(await zoom(pending.event, pending.photoId, pending.token));
+  });
+
   it.each([
     ['protection level enhanced', { protection_level: 'enhanced' }],
     ['protection level maximum', { protection_level: 'maximum' }],

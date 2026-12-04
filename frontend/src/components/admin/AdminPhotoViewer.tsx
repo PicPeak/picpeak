@@ -1,6 +1,6 @@
 import { usePhotoSelection } from '../../hooks/usePhotoSelection';
-import React, { useEffect, useState } from 'react';
-import { X, ChevronLeft, ChevronRight, Download, Trash2, Tag, Calendar, Camera, HardDrive, Eye, MousePointer, MessageSquare, Star, Heart, CheckCircle, XCircle, AlertCircle, UserRound, Euro, ThumbsUp, ThumbsDown, Pencil, Image as ImageIcon, Crosshair, Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { X, ChevronLeft, ChevronRight, Download, Trash2, Tag, Calendar, Camera, HardDrive, Eye, MousePointer, MessageSquare, Star, Heart, CheckCircle, XCircle, AlertCircle, UserRound, Euro, ThumbsUp, ThumbsDown, Pencil, Image as ImageIcon, Crosshair, Sparkles, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -14,6 +14,7 @@ import { AdminAuthenticatedVideo } from './AdminAuthenticatedVideo';
 import { VideoPosterPicker, formatPosterOffset } from './VideoPosterPicker';
 import { PhotoFocalPointEditor } from './PhotoFocalPointEditor';
 import { ImageAnnotationOverlay } from '../gallery/annotation/ImageAnnotationOverlay';
+import { useDrawingsOnRevision } from '../gallery/annotation/useDrawingsOnRevision';
 import { parseAnnotation } from '../../utils/photoAnnotation';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { COLOR_LABELS, COLOR_LABEL_SWATCHES, type ColorLabel, type KeybindMode } from '../../services/feedback.service';
@@ -27,6 +28,14 @@ import { deleteOneConfirm, deletedMessage } from './photoDeleteCopy';
 import { isImeComposing } from '../../utils/imeComposition';
 import { formatPhotoPrice } from '../../features/photo-sales/photoSales';
 import { usePermission } from '../../hooks/usePermission';
+import { useFeatureEnabled } from '../../contexts/FeatureFlagsContext';
+import { useEditorFits } from '../../features/photo-editor/viewport';
+
+// The photo editor is its own chunk, fetched when it is opened.
+import type { PhotoEditorHandle } from '../../features/photo-editor/PhotoEditor';
+import { useEditorPhotos } from '../../features/photo-editor/useEditorPhotos';
+
+const PhotoEditor = React.lazy(() => import('../../features/photo-editor/PhotoEditor'));
 
 type AdminFeedbackResponse = {
   feedback: PhotoFeedback[];
@@ -53,19 +62,83 @@ interface AdminPhotoViewerProps {
 }
 
 export const AdminPhotoViewer: React.FC<AdminPhotoViewerProps> = (props) => {
-  const selection = usePhotoSelection(props.photos, props.initialIndex);
-  if (!selection.currentPhoto) return null;
-  return <AdminPhotoViewerContent {...props} {...selection} currentPhoto={selection.currentPhoto} />;
+  const { photos, eventId } = props;
+  const selection = usePhotoSelection(photos, props.initialIndex);
+  const { setCurrentIndex } = selection;
+  const queryClient = useQueryClient();
+  // The photo the editor was opened on; null while it is closed. Held here,
+  // above everything that decides whether the editor may be *opened*: an
+  // open editor follows its own photo and may hold unsaved adjustments, so
+  // it stays until it is closed, whatever the list does meanwhile (the
+  // viewer's photo gone, a video in its place, the list empty for a moment)
+  // and whatever the flag or the permission reads on a refetch.
+  const [editorOn, setEditorOn] = useState<number | null>(null);
+  // The photos it works over: the list as it was when it opened, with rows
+  // from the gallery's whole listing, polled, and its duplicates (as for the
+  // Photos tab's Edit photos), so a photo saved out of a filter such as
+  // "Not edited" still shows its render's state in the footer.
+  const [editorSet, setEditorSet] = useState<AdminPhoto[] | null>(null);
+  const editorPhotos = useEditorPhotos(eventId, editorOn !== null ? editorSet : null, photos);
+  const openEditor = (photoId: number) => { setEditorSet(photos); setEditorOn(photoId); };
+  const editor = useRef<PhotoEditorHandle>(null);
+  // The studio's editor settings are settings.edit (the RAW notice's "Don't show again").
+  const canEditSettings = usePermission('settings.edit');
+  // While the editor is open it is the window on top, and closing starts
+  // with it: whatever asks the viewer to close (its X, a key, the last
+  // photo deleted) asks the editor instead, which closes at once when
+  // nothing is unsaved and through its own question otherwise. The viewer
+  // stays; it never takes an unsaved edit with it.
+  const closeViewer = () => {
+    if (editorOn !== null) editor.current?.requestClose();
+    else props.onClose();
+  };
+  return (
+    <>
+      {selection.currentPhoto && (
+        <AdminPhotoViewerContent
+          {...props}
+          {...selection}
+          currentPhoto={selection.currentPhoto}
+          onClose={closeViewer}
+          onOpenEditor={openEditor}
+          editorOpen={editorOn !== null}
+        />
+      )}
+      {editorOn !== null && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-50 bg-black/80" aria-busy="true" />}>
+          <PhotoEditor
+            ref={editor}
+            eventId={eventId}
+            photos={editorPhotos}
+            initialPhotoId={editorOn}
+            onClose={(photoId) => {
+              setEditorOn(null);
+              setEditorSet(null);
+              // The viewer goes on with the photo the editor was closed on.
+              const at = photos.findIndex((p) => p.id === photoId);
+              if (at >= 0) setCurrentIndex(at);
+            }}
+            onChanged={() => { queryClient.invalidateQueries({ queryKey: ['admin-event-photos'] }); }}
+            canEditSettings={canEditSettings}
+          />
+        </React.Suspense>
+      )}
+    </>
+  );
 };
 
 type ViewerContentProps = AdminPhotoViewerProps & {
   currentPhoto: AdminPhoto;
   currentIndex: number;
   setCurrentIndex: React.Dispatch<React.SetStateAction<number>>;
+  /** Opens the photo editor on a photo (the viewer above keeps it). */
+  onOpenEditor: (photoId: number) => void;
+  /** The editor is open, over this content. */
+  editorOpen: boolean;
 };
 
 const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
-  photos, eventId, onClose, onPhotoDeleted, categories, trashRetentionDays, currentPhoto, currentIndex, setCurrentIndex,
+  photos, eventId, onClose, onPhotoDeleted, categories, trashRetentionDays, currentPhoto, currentIndex, setCurrentIndex, onOpenEditor, editorOpen,
   photoPricing,
 }) => {
   // Photo sales: per-photo price override state. Held
@@ -108,6 +181,7 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   const focalModal = useModal();
   // Picking a frame is photos.edit; a reader still sees which frame it is.
   const canEditPhotos = usePermission('photos.edit');
+  const photoEditorEnabled = useFeatureEnabled('photoEditor');
   const queryClient = useQueryClient();
   const { formatDateTime: fmtDateTime } = useLocalizedDate();
   
@@ -122,7 +196,9 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
 
   // Fetch feedback for current photo
   const { data: feedbackData } = useQuery<AdminFeedbackResponse>({
-    queryKey: ['admin-photo-feedback', eventId, currentPhoto?.id],
+    // With the applied edit revision: the drawings are read
+    // again, placed on the new picture, when an edit lands.
+    queryKey: ['admin-photo-feedback', eventId, currentPhoto?.id, currentPhoto?.edit_applied_rev ?? 0],
     queryFn: () => feedbackService.getEventFeedback(eventId.toString(), {
       photoId: currentPhoto?.id.toString(),
       status: 'all' // Get all comments including unapproved
@@ -130,7 +206,16 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
     enabled: !!currentPhoto
   });
 
-  const comments = (feedbackData?.feedback ?? []).filter((item): item is PhotoFeedback => item.feedback_type === 'comment');
+  const listedComments = useMemo(
+    () => (feedbackData?.feedback ?? []).filter((item): item is PhotoFeedback => item.feedback_type === 'comment'),
+    [feedbackData],
+  );
+  // A drawing is laid over the picture of the revision it was placed for
+  // only. The list this viewer shows may be older than the comments: then
+  // it is read again, and the drawing waits for its picture.
+  const comments = useDrawingsOnRevision(listedComments, currentPhoto.edit_applied_rev ?? 0, String(currentPhoto.id), () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-event-photos'] });
+  });
   // Approve / reject (issue 744): who decided which way, and why. Hidden rows
   // are not counted anywhere else either.
   const decisions = (feedbackData?.feedback ?? []).filter((item) => item.feedback_type === 'decision' && !item.is_hidden);
@@ -179,9 +264,11 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
     }
   };
 
-  const handleDownload = async () => {
+  // An edited photo offers the edit as guests get it, and the original.
+  const handleDownload = async (edited = false) => {
     try {
-      await photosService.downloadPhoto(eventId, currentPhoto.id, currentPhoto.filename, Boolean(isVideo));
+      if (edited) await photosService.downloadPhoto(eventId, currentPhoto.id, currentPhoto.filename, Boolean(isVideo), { edited });
+      else await photosService.downloadPhoto(eventId, currentPhoto.id, currentPhoto.filename, Boolean(isVideo));
       toast.success(t('events.downloadStarted', 'Download started'));
     } catch (error) {
       toast.error(t('photos.downloadFailed', 'Failed to download photo'));
@@ -341,16 +428,33 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   // photo?) or another dialog is open on top, its keys belong to that dialog —
   // Escape must not close the viewer, the arrows must not page behind it, and
   // 1-9 must not mark a photo the dialog does not name.
+  // Built anew under an editor that is already open (the list was empty for
+  // a moment): the layer goes beneath what is open, not on top of the editor,
+  // whose Escape and arrows this content would otherwise take.
   const layerRef = React.useRef<ReturnType<typeof pushDialogLayer> | null>(null);
+  const mountedUnderEditor = React.useRef(editorOpen);
   React.useEffect(() => {
-    const layer = pushDialogLayer();
+    const layer = pushDialogLayer({ beneathOpen: mountedUnderEditor.current });
     layerRef.current = layer;
     return () => { layer.release(); layerRef.current = null; };
   }, []);
 
+  // Opening the editor from the key handler, which is bound once per photo.
+  const canOpenEditor = canEditPhotos && photoEditorEnabled && !isVideo;
+  const editorRef = React.useRef<(() => void) | null>(null);
+  // Not on a phone: the editor needs a tablet's or a computer's screen.
+  const editorFits = useEditorFits();
+  editorRef.current = canOpenEditor && editorFits ? () => onOpenEditor(currentPhoto.id) : null;
+
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (layerRef.current && !layerRef.current.isTop()) return;
+      // E opens the editor, as in Lightroom's Develop shortcut row.
+      if (e.key === 'e' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target) && editorRef.current) {
+        e.preventDefault();
+        editorRef.current();
+        return;
+      }
       switch (e.key) {
         case 'Escape':
           // An Escape that cancels an IME composition belongs to the field.
@@ -469,12 +573,23 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
             <Button
               variant="primary"
               size="sm"
-              onClick={handleDownload}
+              onClick={() => void handleDownload(false)}
               leftIcon={<Download className="w-4 h-4" />}
               className="flex-1"
             >
-              Download
+              {currentPhoto.edited ? t('photoEditor.viewer.downloadOriginal', 'Original') : 'Download'}
             </Button>
+            {currentPhoto.edited && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleDownload(true)}
+                leftIcon={<Download className="w-4 h-4" />}
+                className="flex-1"
+              >
+                {t('photoEditor.viewer.downloadEdited', 'Edited')}
+              </Button>
+            )}
             <button
               onClick={handleDelete}
               disabled={isDeleting}
@@ -697,6 +812,24 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
                   onChanged={handlePosterChanged}
                 />
               )}
+            </div>
+          )}
+
+          {/* The photo editor's entry; the editor itself is the viewer's (AdminPhotoViewer). */}
+          {canOpenEditor && (
+            <div className="mb-6">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full"
+                leftIcon={<SlidersHorizontal className="w-4 h-4" />}
+                disabled={!editorFits}
+                onClick={() => onOpenEditor(currentPhoto.id)}
+                title={t('photoEditor.viewer.shortcut', 'Shortcut: E')}
+              >
+                {currentPhoto.edited ? t('photoEditor.viewer.editAgain', 'Edit photo (edited)') : t('photoEditor.viewer.edit', 'Edit photo')}
+              </Button>
+              {!editorFits && <p className="mt-2 text-xs text-neutral-400">{t('photoEditor.viewer.needsLargerScreen', 'The photo editor needs a tablet or computer screen.')}</p>}
             </div>
           )}
 
@@ -1003,6 +1136,10 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
                                   ? t('feedback.annotation.hide', 'Hide drawing')
                                   : t('feedback.annotation.show', 'Show drawing')}
                               </button>
+                            )}
+                            {/* A later crop of the photo removed part of it. */}
+                            {comment.annotation_clipped && (
+                              <p className="text-xs text-neutral-400 mb-3">{t('feedback.annotation.outsideCrop', 'Part of the drawing is outside the current crop.')}</p>
                             )}
                             
                             {/* Moderation Actions */}

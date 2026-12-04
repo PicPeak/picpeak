@@ -331,7 +331,9 @@ const MANIFEST_FILE = 'photos_manifest.json';
 const FEEDBACK_JSON_FILE = 'feedback_data.json';
 const FEEDBACK_CSV_FILE = 'feedback_data.csv';
 const FEEDBACK_SUMMARY_FILE = 'feedback_summary.json';
-const ARCHIVE_METADATA_FILES = [MANIFEST_FILE, FEEDBACK_JSON_FILE, FEEDBACK_CSV_FILE, FEEDBACK_SUMMARY_FILE];
+// The filters' LUTs the archived edits name (issue 2619): unused rows are collected later, the archive keeps its own.
+const LUTS_FILE = 'photo_edit_luts.json';
+const ARCHIVE_METADATA_FILES = [MANIFEST_FILE, FEEDBACK_JSON_FILE, FEEDBACK_CSV_FILE, FEEDBACK_SUMMARY_FILE, LUTS_FILE];
 
 async function buildArchive(event, lease) {
   const storage = getStorage();
@@ -412,6 +414,15 @@ async function buildArchive(event, lease) {
           // every guest sees.
           'photos.external_relpath',
           'photos.selection_hidden',
+          // A photo edit: only its parameters; the edited file
+          // is rendered again from the restored original.
+          'photos.edit_params',
+          // A "Save as duplicate" copy names the photo it was made from by
+          // id; ids do not survive a rebuild of the rows, so the archive's
+          // ids go with it and the restore maps them to the new ones. Not
+          // written back as such.
+          'photos.id',
+          'photos.duplicate_of_photo_id',
         );
       // The folder a photo lives in, as a path ("Saturday/Activity B"):
       // folder ids do not survive a restore into a fresh database, names do.
@@ -538,6 +549,8 @@ async function buildArchive(event, lease) {
       };
       logger.info(`Photos manifest prepared: ${manifest.length} entries`);
     }
+    const lutRows = await require('./photoEditFilters').lutRowsNamedBy(manifestRows.map((row) => row.edit_params));
+    const lutsEntry = lutRows.length ? { name: LUTS_FILE, buffer: Buffer.from(JSON.stringify(lutRows), 'utf8') } : null;
 
     let totalBytes = 0;
     await new Promise((resolve, reject) => {
@@ -573,6 +586,7 @@ async function buildArchive(event, lease) {
         if (photosManifestEntry) {
           archive.append(photosManifestEntry.buffer, { name: photosManifestEntry.name });
         }
+        if (lutsEntry) archive.append(lutsEntry.buffer, { name: lutsEntry.name });
         archive.finalize();
       };
 
@@ -758,6 +772,17 @@ async function buildArchive(event, lease) {
       if (photo.watermark_path) {
         await storage.delete(photo.watermark_path).catch(() => {});
       }
+      // The edit's cache files are derived as well: the edit
+      // stays on the row and is rendered again from the restored original.
+      // Removed for every photo: a RAW develop preview exists as soon as the
+      // editor was opened, without any render saved.
+      if (photo.edit_render_path) {
+        await db('photos').where({ id: photo.id, edit_render_path: photo.edit_render_path }).update({ edit_render_path: null });
+      }
+      if (photo.edit_applied_render_path) {
+        await db('photos').where({ id: photo.id, edit_applied_render_path: photo.edit_applied_render_path }).update({ edit_applied_render_path: null });
+      }
+      await require('./photoEdits').deleteEditedRender(photo);
     }
 
     // Purge face data (#1074). photo_faces cascades off photos, but archiving

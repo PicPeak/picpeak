@@ -125,6 +125,16 @@ describe('zipEntryDate (issue 2617)', () => {
       .toBe(serverWall('2023-03-04T05:06:08.000Z'));
   });
 
+  it('dates an edited imported photo, delivered as its managed render, as the imported file (merge of PR 2697)', async () => {
+    const { DELIVERED_FROM, DELIVERY_KEY } = require('../../src/services/photoResolver');
+    const delivered = {
+      source_origin: 'managed', external_relpath: null, captured_at_wall: null, captured_at: null, uploaded_at: '2023-03-04 05:06:08',
+      [DELIVERY_KEY]: 'edits/edit_p1_r1_s0123456789_0123456789ab.jpg',
+      [DELIVERED_FROM]: { source_origin: 'external', external_relpath: '../outside/x.jpg', source_mtime_ms: Date.parse('2020-02-03T04:05:06.000Z') },
+    };
+    expect((await zipEntryDateFor(delivered)).toISOString()).toBe('2020-02-03T04:05:06.000Z');
+  });
+
   it('leaves the date to archiver when the row has none', () => {
     expect(zipEntryDate({ captured_at_wall: null, captured_at: null, uploaded_at: null })).toBeUndefined();
   });

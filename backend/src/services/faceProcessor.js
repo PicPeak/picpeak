@@ -186,30 +186,49 @@ async function processPhotoFaces(claimed) {
   // A photo whose source really is gone still returns null and lands in the
   // 'failed' branch below, which is the honest outcome — that is a broken
   // photo, not an unsupported one.
-  // Throws when the storage backend cannot be reached while the stored
-  // preview is checked (issue 1785); faceQueue retries that, it is not this
-  // photo's fault.
-  const previewKey = await ensurePreviewImage(photo);
-  if (!previewKey) {
+  //
+  // What is scanned is chosen first. A photo that has had an edit may show
+  // it in its preview, maybe cropped or turned (the applied one, also while
+  // a newer save, a reset included, is pending): its faces are found on the
+  // original, in its pixels, and its preview (cut from the edit's render,
+  // which may fail) is never needed. Any other photo is scanned from its
+  // preview, made here if missing.
+  const photoEdits = require('./photoEdits');
+  const scansOriginal = Number((await photoEdits.withEditColumns(photo)).edit_rev) > 0;
+  const sourceGone = async () => {
     // Before failing the photo, check whether it is the STORAGE that is gone
-    // rather than the file. ensurePreviewImage returns null for both, but only
-    // one of them is the photo's fault — see TransientSourceError.
+    // rather than the file: only one of them is the photo's fault (see
+    // TransientSourceError).
     const unreachable = await externalSourceUnreachable(photo);
     if (unreachable) throw new TransientSourceError(photoId, unreachable, photo.event_id);
-
-    // No preview and no way to make one — the source is missing or corrupt.
-    // That is a property of this photo, so it fails rather than retries.
-    await claimGuard(claimed).update({
-      face_status: 'failed',
-      face_started_at: null,
-      face_attempt_id: null,
-      face_error: 'Could not generate a preview rendition to scan',
-    });
-    return { status: 'failed' };
+  };
+  let buffer;
+  if (scansOriginal) {
+    try {
+      buffer = await photoEdits.originalPreviewJpeg(photo);
+    } catch (err) {
+      await sourceGone();
+      throw err;
+    }
+  } else {
+    // Throws when the storage backend cannot be reached while the stored
+    // preview is checked (issue 1785); faceQueue retries that, it is not this
+    // photo's fault.
+    const previewKey = await ensurePreviewImage(photo);
+    if (!previewKey) {
+      await sourceGone();
+      // No preview and no way to make one — the source is missing or corrupt.
+      // That is a property of this photo, so it fails rather than retries.
+      await claimGuard(claimed).update({
+        face_status: 'failed',
+        face_started_at: null,
+        face_attempt_id: null,
+        face_error: 'Could not generate a preview rendition to scan',
+      });
+      return { status: 'failed' };
+    }
+    buffer = await streamToBuffer(await getStorage().get(previewKey));
   }
-
-  const storage = getStorage();
-  const buffer = await streamToBuffer(await storage.get(previewKey));
 
   // Throws SidecarUnavailableError upward on a down sidecar — deliberately
   // not caught here, so the queue can distinguish "retry" from "failed".

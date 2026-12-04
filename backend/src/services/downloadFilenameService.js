@@ -158,7 +158,11 @@ const isImported = (photo) => photo.source_origin === 'external' || photo.source
  * added. The stored source_mtime_ms when the file cannot be read, then the
  * upload time.
  */
-async function zipEntryDateFor(photo, timeZone) {
+async function zipEntryDateFor(delivered, timeZone) {
+  // An edited photo is delivered as its managed render; its entry is dated
+  // as the photo, by its own source (photoResolver.DELIVERED_FROM).
+  const from = delivered && delivered[require('./photoResolver').DELIVERED_FROM];
+  const photo = from ? { ...delivered, ...from } : delivered;
   if (!isImported(photo) || zipEntryWallClock(photo, timeZone)) return zipEntryDate(photo, timeZone);
   try {
     const { resolveExternalPhotoPath } = require('./externalMediaService');

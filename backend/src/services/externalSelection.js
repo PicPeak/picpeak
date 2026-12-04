@@ -81,13 +81,31 @@ async function recomputeSelection(eventId, conn = db, { selectionPath } = {}) {
       .update({ selection_hidden: formatBoolean(false) });
   }
   const startsWithPrefix = ['substr(external_relpath, 1, ?) = ?', [[...prefix].length, prefix]];
+  // A photo editor copy (issue 2619) has no source path of its own: it is in
+  // or out as its original is, while the original is there.
+  const copyOfPresent = (q) => q.whereNotNull('photos.duplicate_of_photo_id').whereNull('photos.external_relpath')
+    .whereExists(conn('photos as original').select(conn.raw('1')).whereRaw('original.id = photos.duplicate_of_photo_id'));
   let changed = await photos().where('selection_hidden', formatBoolean(true))
     .where((q) => q.whereNull('external_relpath').orWhereRaw(...startsWithPrefix))
+    .whereNot(copyOfPresent)
     .update({ selection_hidden: formatBoolean(false) });
   changed += await photos().where('selection_hidden', formatBoolean(false))
     .whereNotNull('external_relpath')
     .whereNot((q) => q.whereRaw(...startsWithPrefix))
     .update({ selection_hidden: formatBoolean(true) });
+  // Then the copies take their originals' flag, one generation a pass (a
+  // copy of a copy after its own original), until none changes. A copy is
+  // newer than its original, so there is no cycle; the bound is the number
+  // of copies, the longest chain there can be.
+  const copies = Number((await photos().where(copyOfPresent).count({ n: '*' }).first()).n);
+  for (let pass = 0; pass < copies; pass += 1) {
+    const moved = await photos().where(copyOfPresent)
+      .whereExists(conn('photos as original').select(conn.raw('1'))
+        .whereRaw('original.id = photos.duplicate_of_photo_id').whereRaw('original.selection_hidden <> photos.selection_hidden'))
+      .update({ selection_hidden: conn('photos as original').select('original.selection_hidden').whereRaw('original.id = photos.duplicate_of_photo_id') });
+    if (moved === 0) break;
+    changed += moved;
+  }
   return changed;
 }
 

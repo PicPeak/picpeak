@@ -120,6 +120,7 @@ describe('archive restore rebuilds the photo row faithfully', () => {
   const restore = async (eventId) => {
     const res = await request(app).post(`/admin/archives/${eventId}/restore`).send({});
     expect(res.status).toBe(200);
+    return res.body;
   };
 
   const columnByFilename = async (eventId, column) => Object.fromEntries(
@@ -278,6 +279,81 @@ describe('archive restore rebuilds the photo row faithfully', () => {
 
     expect(await columnByFilename(eventId, 'poster_offset_seconds'))
       .toEqual({ 'picked.mov': 4.5, 'still.png': null });
+  });
+
+  it('restores a photo edit, to be rendered again, and refuses an invalid one (issue 2619)', async () => {
+    const archiveRelPath = await writeArchive('edits.zip', {
+      'individual/edited.jpg': BYTES,
+      'individual/plain.jpg': BYTES,
+      'individual/forged.jpg': BYTES,
+      'individual/raw.nef': BYTES,
+      'photos_manifest.json': manifestOf([
+        { filename: 'edited.jpg', type: 'individual', edit_params: JSON.stringify({ v: 1, exposure: 0.5, bw: true }) },
+        { filename: 'plain.jpg', type: 'individual' },
+        { filename: 'forged.jpg', type: 'individual', edit_params: '{"v":1,"exposure":99}' },
+        // A camera RAW's change is a develop from its sensor data, whatever the manifest says.
+        { filename: 'raw.nef', type: 'individual', edit_params: JSON.stringify({ v: 1, exposure: 0.5, develop: false }) },
+      ]),
+    });
+    const eventId = await seedArchivedEvent(archiveRelPath, 'edit-restore-event');
+
+    // The background pass is woken once the gallery is active again: it
+    // skips the photos of an archived gallery, and would otherwise sleep.
+    const photoEdits = require('../../src/services/photoEdits');
+    const wokenWhileArchived = [];
+    const wake = jest.spyOn(photoEdits, 'requestPass').mockImplementation(async () => {
+      wokenWhileArchived.push((await db('events').where({ id: eventId }).first('is_archived')).is_archived);
+    });
+    try {
+      await restore(eventId);
+    } finally {
+      wake.mockRestore();
+    }
+    expect(wokenWhileArchived.map(Boolean)).toEqual([false]);
+
+    const params = await columnByFilename(eventId, 'edit_params');
+    expect(JSON.parse(params['edited.jpg'])).toMatchObject({ exposure: 0.5, bw: true });
+    expect(params['plain.jpg']).toBeNull();
+    expect(params['forged.jpg']).toBeNull();
+    expect(JSON.parse(params['raw.nef'])).toMatchObject({ exposure: 0.5, develop: true });
+    // A new revision with nothing applied: the background pass renders it.
+    expect(await columnByFilename(eventId, 'edit_rev')).toMatchObject({ 'edited.jpg': 1, 'plain.jpg': 0 });
+    expect(await columnByFilename(eventId, 'edit_applied_rev')).toMatchObject({ 'edited.jpg': 0 });
+    // Held from guests until that revision is applied: unedited it would show
+    // the picture the edit changes (a duplicate: a second copy of its original).
+    const held = await columnByFilename(eventId, 'edit_reveal');
+    expect([true, 1]).toContain(held['edited.jpg']);
+    expect([false, 0]).toContain(held['plain.jpg']);
+    expect([false, 0]).toContain(held['forged.jpg']);
+  });
+
+  it('puts back the filter LUTs the archived edits name, checked by their hash (review of PR 2697)', async () => {
+    const { encodeLut } = require('../../src/utils/photoEditLooks');
+    const lut = encodeLut(Array.from({ length: 8 * 3 }, (_, i) => (i % 7) / 7));
+    const forged = { hash: 'f'.repeat(64), size: 2, data: lut.data };
+    const archiveRelPath = await writeArchive('luts.zip', {
+      'individual/filtered.jpg': BYTES,
+      'photos_manifest.json': manifestOf([
+        { filename: 'filtered.jpg', type: 'individual', edit_params: JSON.stringify({ v: 1, filter: { id: 'u5', lut: lut.hash, amount: 70 } }) },
+      ]),
+      'photo_edit_luts.json': Buffer.from(JSON.stringify([{ hash: lut.hash, size: 2, data: lut.data }, forged])),
+    });
+    const eventId = await seedArchivedEvent(archiveRelPath, 'lut-restore-event');
+    // Over the studio's LUT cap: the look still comes back, and the result says so (challenge of round 68).
+    const used = Number((await db('photo_edit_luts').sum({ n: db.raw('length(data)') }).first()).n);
+    process.env.PHOTO_EDIT_LUT_MAX_BYTES = String(used + 1);
+    let result;
+    try {
+      result = await restore(eventId);
+    } finally {
+      delete process.env.PHOTO_EDIT_LUT_MAX_BYTES;
+    }
+    expect(result.lut_cap_exceeded).toEqual({ bytes: used + lut.data.length, cap: used + 1 });
+    expect(await db('photo_edit_luts').where({ hash: lut.hash }).first('size')).toMatchObject({ size: 2 });
+    expect(await db('photo_edit_luts').where({ hash: forged.hash }).first()).toBeUndefined();
+    expect(JSON.parse((await columnByFilename(eventId, 'edit_params'))['filtered.jpg'])).toMatchObject({ filter: { lut: lut.hash } });
+    // Not a photo of its own.
+    expect(Object.keys(await columnByFilename(eventId, 'edit_params'))).toEqual(['filtered.jpg']);
   });
 
   it('restores a watcher-imported video as a video despite its stale media_type', async () => {
@@ -548,6 +624,80 @@ describe('archive restore rebuilds the photo row faithfully', () => {
     for (const [name, bytes] of Object.entries(seeded)) {
       expect(Buffer.compare(await fs.promises.readFile(path.join(dir, name)), bytes)).toBe(0);
     }
+  });
+
+  it('archives the filter LUTs its edits name, so a restore after they were collected has them (review of PR 2697)', async () => {
+    jest.doMock('../../src/services/emailProcessor', () => ({
+      queueEmail: async () => {},
+      getSupportEmail: async () => 'support@example.com',
+    }));
+    const { archiveEvent } = require('../../src/services/archiveService');
+    const filters = require('../../src/services/photoEditFilters');
+    const math = require('../../src/utils/photoEditMath');
+    const slug = 'lut-round-trip';
+    const [row] = await db('events').insert({
+      slug, event_type: 'wedding', event_name: slug, event_date: '2026-06-27', host_email: 'h@example.com',
+      admin_email: null, password_hash: 'x', share_link: `${slug}-share`, expires_at: new Date().toISOString(),
+    }).returning('id');
+    const eventId = typeof row === 'object' ? row.id : row;
+    const dir = path.join(storagePath, 'events/active', slug, 'individual');
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(path.join(dir, 'look.jpg'), BYTES);
+    const hash = await filters.storeLut(2, Array.from({ length: 24 }, (_, i) => (i % 5) / 5));
+    await db('photos').insert({
+      event_id: eventId, filename: 'look.jpg', original_filename: 'look.jpg', path: `events/active/${slug}/individual/look.jpg`,
+      type: 'individual', size_bytes: BYTES.length, edit_params: JSON.stringify({ v: 1, filter: { id: 'u9', lut: hash, amount: 60 } }), edit_rev: 1,
+    });
+    await archiveEvent(await db('events').where('id', eventId).first());
+    // Later the rows go, and with nothing naming it the LUT is collected.
+    await db('photos').where('event_id', eventId).del();
+    await db('photo_edit_luts').where({ hash }).del();
+    await restore(eventId);
+    expect(await db('photo_edit_luts').where({ hash }).first('hash')).toEqual({ hash });
+    expect(await filters.lutForParams(math.parseStoredParams((await db('photos').where('event_id', eventId).first()).edit_params))).toBeTruthy();
+  });
+
+  it('keeps a "Save as duplicate" copy linked to its photo when the rows are rebuilt (issue 2619)', async () => {
+    jest.doMock('../../src/services/emailProcessor', () => ({
+      queueEmail: async () => {},
+      getSupportEmail: async () => 'support@example.com',
+    }));
+    const { archiveEvent } = require('../../src/services/archiveService');
+    const slug = 'duplicate-round-trip';
+    const [row] = await db('events').insert({
+      slug, event_type: 'wedding', event_name: slug, event_date: '2026-06-27', host_email: 'h@example.com',
+      admin_email: null, password_hash: 'x', share_link: `${slug}-share`, expires_at: new Date().toISOString(),
+    }).returning('id');
+    const eventId = typeof row === 'object' ? row.id : row;
+    const dir = path.join(storagePath, 'events/active', slug, 'individual');
+    await fs.promises.mkdir(dir, { recursive: true });
+    const insert = async (name, over = {}) => {
+      await fs.promises.writeFile(path.join(dir, name), BYTES);
+      const [inserted] = await db('photos').insert({
+        event_id: eventId, filename: name, original_filename: name, path: `events/active/${slug}/individual/${name}`,
+        type: 'individual', size_bytes: BYTES.length, ...over,
+      }).returning('id');
+      return typeof inserted === 'object' ? inserted.id : inserted;
+    };
+    const original = await insert('original.jpg');
+    const edit = JSON.stringify({ v: 1, exposure: 0.5 });
+    await insert('original_edit_x1.jpg', { duplicate_of_photo_id: original, edit_params: edit, edit_rev: 1 });
+    // Of a photo not in this gallery: nothing to link to after a restore.
+    await insert('stray_edit_x2.jpg', { duplicate_of_photo_id: 987654, edit_params: edit, edit_rev: 1 });
+
+    await archiveEvent(await db('events').where('id', eventId).first());
+    // The rows are rebuilt from the archive (as on another instance): their ids are new.
+    await db('photos').where('event_id', eventId).del();
+    await db('photos').insert({ event_id: eventId, filename: 'spacer.jpg', path: 'x/spacer.jpg', type: 'individual', size_bytes: 1 });
+    await db('photos').where({ event_id: eventId, filename: 'spacer.jpg' }).del();
+    await restore(eventId);
+
+    const ids = await columnByFilename(eventId, 'id');
+    const links = await columnByFilename(eventId, 'duplicate_of_photo_id');
+    expect(ids['original.jpg']).not.toBe(original);
+    expect(links).toEqual({ 'original.jpg': null, 'original_edit_x1.jpg': ids['original.jpg'], 'stray_edit_x2.jpg': null });
+    // The camera's name of its original again, so a capture-time sort keeps it beside it (merge with PR 2693).
+    expect((await columnByFilename(eventId, 'source_filename'))['original_edit_x1.jpg']).toBe('original.jpg');
   });
 
   it('drops the browser-playable copy on archive and queues it again on restore (issue 1430)', async () => {

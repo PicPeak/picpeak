@@ -21,6 +21,10 @@ const { verifyGalleryAccess, denySlideshowToken } = require('../../middleware/ga
 // so the follow-up request is not decided by a cookie instead.
 const withPreview = (req, url) => {
   const join = (base, param) => `${base}${base.includes('?') ? '&' : '?'}${param}`;
+  // The edit revision the request named goes along: the photo
+  // route keeps its answer only under the URL of the revision it shows, and
+  // an unversioned one would be kept with the picture from before an edit.
+  if (typeof req.query?.e === 'string' && /^\d{1,9}$/.test(req.query.e)) url = join(url, `e=${req.query.e}`);
   if (req.isAdminPreview) return join(url, 'admin_preview=1');
   if (req.embedToken) return join(url, `embed=${req.embedToken}`);
   return url;
@@ -42,11 +46,16 @@ function focalVersionStale(photo, asked) {
   if (isVideo(photo)) return false;
   return `fp=${typeof asked === 'string' ? asked : ''}` !== (focalQuery(photo) || 'fp=');
 }
+const photoEdits = require('../../services/photoEdits');
+// How long a browser keeps a guest image under the URL naming its revision
+// (photoEdits.editCacheControl): thumbnails and the photo, and the previews.
+const IMAGE_CACHE_SECONDS = 1800;
+const PREVIEW_CACHE_SECONDS = 3600;
 const secureImageService = require('../../services/secureImageService');
 const logger = require('../../utils/logger');
 const { pipeStreamToResponse, answerVanished } = require('../../utils/streamResponse');
 
-const { errorResponse } = require('../../utils/routeHelpers');
+const { errorResponse, editPendingResponse } = require('../../utils/routeHelpers');
 const { blockHiddenGallery } = require('../../utils/revealMode');
 const { isPhotoHiddenFromViewer, isPhotoProcessed, livePhotos, viewerOf } = require('../../utils/photoVisibility');
 const {
@@ -190,6 +199,12 @@ async function loadGalleryPhoto(req, res, { columns = [], sourceGrant = false } 
     res.status(403).json({ error: 'Photo not available' });
     return null;
   }
+  // A crop or turn that keeps failing to render: the picture it
+  // was meant to change is not handed out meanwhile, under any URL.
+  if (await photoEdits.withheldFromGuests(photo)) {
+    editPendingResponse(res);
+    return null;
+  }
   return photo;
 }
 
@@ -211,7 +226,7 @@ router.post('/:slug/photo/:photoId/view',
   async (req, res) => {
     try {
       const photo = await loadGalleryPhoto(req, res, {
-        columns: ['id', 'visibility', 'selection_hidden', 'moderation_status', 'category_id', 'processing_status', 'unavailable_reason'],
+        columns: ['id', 'visibility', 'selection_hidden', 'edit_reveal', 'moderation_status', 'category_id', 'processing_status', 'unavailable_reason'],
       });
       if (!photo) return;
       // Admin preview (#981 review) is excluded from per-photo view analytics.
@@ -237,7 +252,7 @@ router.get('/:slug/photo/:photoId',
       const { photoId } = req.params;
 
       // Block guest access to hidden photos
-      const photo = await loadGalleryPhoto(req, res);
+      let photo = await loadGalleryPhoto(req, res);
       if (!photo) return;
 
       // Check if this is a video
@@ -294,6 +309,20 @@ router.get('/:slug/photo/:photoId',
           const query = queryAt === -1 ? '' : req.originalUrl.slice(queryAt);
           return res.redirect(`/api/gallery/${req.params.slug}/preview/${photoId}${query}`);
         }
+      }
+
+      // An edited photo is its edited render from here on: the
+      // bytes, the type, the stored watermark copy of its revision. Of the
+      // applied revision, the one the listing describes (its size, the e= of
+      // this URL) and drawings are made on; only a download delivers the
+      // edit saved last.
+      // Kept by the browser only under the URL naming the revision shown, and
+      // not while a newer one is still being applied (editVersionStale).
+      let imageCache = `private, max-age=${IMAGE_CACHE_SECONDS}`;
+      if (!video) {
+        const editRow = await photoEdits.withEditColumns(photo);
+        imageCache = photoEdits.editCacheControl(editRow, req.query.e, IMAGE_CACHE_SECONDS);
+        photo = await photoEdits.deliveredPhoto(await photoEdits.renditionView(editRow), { interactive: true, headOnly: req.method === 'HEAD' });
       }
 
       // Resolve where to read the photo bytes from. For external/reference
@@ -534,7 +563,7 @@ router.get('/:slug/photo/:photoId',
         res.set({
           'Content-Type': view.contentType,
           'Content-Length': view.buffer.length,
-          'Cache-Control': 'private, max-age=1800',
+          'Cache-Control': imageCache,
           'ETag': etag,
           'X-Protection-Level': 'basic'
         });
@@ -555,7 +584,7 @@ router.get('/:slug/photo/:photoId',
                   'Content-Type': await sniffStoredImageType(storage, photo.watermark_path)
                     || resolvePhotoContentType(photo),
                   'Content-Length': wmStat.size,
-                  'Cache-Control': 'private, max-age=1800',
+                  'Cache-Control': imageCache,
                   'ETag': etag,
                   'X-Protection-Level': 'basic'
                 });
@@ -575,7 +604,7 @@ router.get('/:slug/photo/:photoId',
                 // applyWatermark encoded: JPEG for a HEIC/GIF/TIFF (issue 2178).
                 res.set({
                   'Content-Type': await sniffImageFileType(watermarkFilePath) || resolvePhotoContentType(photo),
-                  'Cache-Control': 'private, max-age=1800',
+                  'Cache-Control': imageCache,
                   'ETag': etag,
                   'X-Protection-Level': 'basic'
                 });
@@ -605,7 +634,7 @@ router.get('/:slug/photo/:photoId',
 
         res.set({
           'Content-Type': sniffImageType(watermarkedBuffer) || resolvePhotoContentType(photo),
-          'Cache-Control': 'private, max-age=1800',
+          'Cache-Control': imageCache,
           'ETag': etag,
           'X-Protection-Level': 'basic'
         });
@@ -613,7 +642,7 @@ router.get('/:slug/photo/:photoId',
         res.send(watermarkedBuffer);
       } else {
         res.set({
-          'Cache-Control': 'private, max-age=1800',
+          'Cache-Control': imageCache,
           'ETag': etag,
           'X-Protection-Level': 'basic'
         });
@@ -809,16 +838,18 @@ router.get('/:slug/thumbnail/:photoId',
         }
         thumbnailPath = photo.thumbnail_path;
       } else {
+        // A HEAD cuts from a render that is there, never renders the edit.
+        const forRendition = await photoEdits.renditionRequestRow(photo, req.method);
         thumbnailPath = thumbTier
-          ? (await ensureThumbnailAtWidth(photo, thumbTier)) || (await ensureThumbnail(photo))
-          : await ensureThumbnail(photo);
+          ? (await ensureThumbnailAtWidth(forRendition, thumbTier)) || (await ensureThumbnail(forRendition))
+          : await ensureThumbnail(forRendition);
         // A stored pointer outside the rendition namespace (a legacy
         // `./thumbnails/...` or backslash shape) is rebuilt rather than served
         // or left to 404 forever; the rebuild writes a canonical key. Checked
         // against a concurrent settings change (issue 2140); the row keeps its
         // pointer so a dropped render does not hand that pointer back.
         if (thumbnailPath && !isPresentationRenditionKey(thumbnailPath, 'thumbnail')) {
-          thumbnailPath = await ensureThumbnail(photo, { force: true, checkSettings: true });
+          thumbnailPath = await ensureThumbnail(forRendition, { force: true, checkSettings: true });
         }
       }
 
@@ -881,8 +912,10 @@ router.get('/:slug/thumbnail/:photoId',
         // naming another pick than the row's (an older photo list) gets the
         // current poster uncached, or that URL would show the wrong frame
         // once the pick came back to it.
+        // An edit the same: `e` names the revision, and while its
+        // renditions are still rebuilt the old crop is not cached under it.
         'Cache-Control': posterVersionStale(photo, req.query.poster) || focalVersionStale(photo, req.query.fp)
-          ? 'no-store' : 'private, max-age=1800', // Reduced cache time
+          ? 'no-store' : photoEdits.editCacheControl(photo, req.query.e, IMAGE_CACHE_SECONDS),
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
         'X-Protected-Thumbnail': 'true',
@@ -947,7 +980,7 @@ router.get('/:slug/hero/:photoId',
 
       // Ensure hero image exists, is valid and was cut at the event's focal
       // point (issue 1737); regenerate if needed.
-      const heroPath = await ensureHeroImage(photo, { anchor: req.event.hero_image_anchor });
+      const heroPath = await ensureHeroImage(await photoEdits.renditionRequestRow(photo, req.method), { anchor: req.event.hero_image_anchor });
 
       if (!isPresentationRenditionKey(heroPath, 'hero')) {
         // If hero generation fails, hand over to the photo route, which
@@ -984,7 +1017,9 @@ router.get('/:slug/hero/:photoId',
 
       res.set({
         'Content-Type': 'image/jpeg',
-        'Cache-Control': 'private, max-age=3600', // Cache for 1 hour
+        // Not under a URL naming another edit revision, or while
+        // this one's renditions are rebuilt.
+        'Cache-Control': photoEdits.editCacheControl(photo, req.query.e, PREVIEW_CACHE_SECONDS),
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
         'X-Hero-Image': 'true',
@@ -1103,12 +1138,14 @@ router.get('/:slug/preview/:photoId',
       // original so the lightbox always renders. It throws when the storage
       // backend cannot be reached while checking the stored rendition; the
       // catch below answers that with a 503.
+      // A HEAD cuts from a render that is there, never renders the edit.
+      const forRendition = await photoEdits.renditionRequestRow(photo, req.method);
       let previewPath = tierWidth
-        ? (await ensurePreviewImageAtWidth(photo, tierWidth)) || (await ensurePreviewImage(photo))
-        : await ensurePreviewImage(photo);
+        ? (await ensurePreviewImageAtWidth(forRendition, tierWidth)) || (await ensurePreviewImage(forRendition))
+        : await ensurePreviewImage(forRendition);
       // Same self-heal as the thumbnail route for a legacy pointer shape.
       if (previewPath && !isPresentationRenditionKey(previewPath, 'preview')) {
-        previewPath = await ensurePreviewImage({ ...photo, preview_path: null }, { force: true });
+        previewPath = await ensurePreviewImage({ ...forRendition, preview_path: null }, { force: true });
       }
       if (!isPresentationRenditionKey(previewPath, 'preview')) {
         logger.warn(`No usable preview for photo ${photoId}, redirecting to the photo route where the viewer may have it`);
@@ -1150,8 +1187,9 @@ router.get('/:slug/preview/:photoId',
         'Content-Type': previewPath.endsWith('.webp') ? 'image/webp' : 'image/jpeg',
         // Cache aggressively — preview only changes on photo
         // re-upload (which generates a new preview key) or settings
-        // regenerate (which writes a new mtime + ETag).
-        'Cache-Control': 'private, max-age=3600',
+        // regenerate (which writes a new mtime + ETag). An edit
+        // is a new `e` in the URL; not cached while its renditions are rebuilt.
+        'Cache-Control': photoEdits.editCacheControl(photo, req.query.e, PREVIEW_CACHE_SECONDS),
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
         'X-Preview-Image': 'true',

@@ -27,14 +27,14 @@ vi.mock('react-i18next', () => ({
 }));
 
 const FLAG_NAMES = ['printSales', 'albumProducts', 'userManagement', 'slideshow', 'transfers',
-  'quotes', 'bills', 'contracts', 'documents', 'accounting', 'whatsapp', 'projects'];
+  'quotes', 'bills', 'contracts', 'documents', 'accounting', 'whatsapp', 'projects', 'photoEditor'];
 
 // The navigation as the spreads wrote it: group order, item order, and the
 // condition each gated item was listed under.
 const expected = (f: Record<string, boolean>, isSuperAdmin: boolean): string[][] => [
   [...(f.printSales ? ['printSales'] : []), ...(f.albumProducts ? ['albumProducts'] : []), 'features', 'general', 'events', 'eventTypes'],
   [...(f.userManagement ? ['users'] : [])],
-  ['branding', 'watermark', 'categories', 'thumbnails', 'downloads', 'styling', 'cms', ...(f.slideshow ? ['slideshow'] : [])],
+  ['branding', 'watermark', 'categories', 'thumbnails', ...(f.photoEditor ? ['editor'] : []), 'downloads', 'styling', 'cms', ...(f.slideshow ? ['slideshow'] : [])],
   ['email', 'moderation', ...(f.transfers ? ['transfers'] : [])],
   ['security', 'sso', 'imageSecurity', 'seo'],
   [...(isSuperAdmin ? ['payments'] : []), 'apiTokens', 'webhooks'],

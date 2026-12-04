@@ -31,6 +31,8 @@ const { parseByteRange } = require('../utils/byteRange');
 const websiteService = require('../services/website/service');
 const imageResourcePolicy = require('../services/imageResourcePolicy');
 const { capPreviewRendition, watermarkPreviewRendition } = require('../services/galleryViewRendition');
+const photoEdits = require('../services/photoEdits');
+const { editPendingResponse } = require('../utils/routeHelpers');
 
 const router = express.Router();
 
@@ -45,7 +47,10 @@ function notFound(res) {
 // A photo's rendition as { key, view }, or { redirect } when a public URL
 // names an older version of the picture or of its watermark (or none): the
 // current URL then serves the current one. An editor URL has no version.
-async function photoRendition(id, width, version, editor) {
+// An edited photo leaves as the gallery shows it (issue 2619): its applied
+// edit, the version naming that revision, and { withheld } while a crop or
+// turn saved since keeps failing to render; a HEAD never renders the edit.
+async function photoRendition(id, width, version, editor, method) {
   const eligible = await media.loadEligiblePhotos([id]);
   if (!eligible.has(id)) return null;
   const { view } = eligible.get(id);
@@ -58,9 +63,10 @@ async function photoRendition(id, width, version, editor) {
     photo = await media.guestPhotoQuery().where('photos.id', id).first('photos.*');
     if (!photo) return null;
   }
+  if (await photoEdits.withheldFromGuests(photo)) return { withheld: true };
   const current = media.photoVersion({ ...photo, view });
   if (!editor && version !== current) return { redirect: `${media.mediaBase({ source: 'photo', id }, current)}/${width}` };
-  const key = await ensurePreviewImageAtWidth(photo, width);
+  const key = await ensurePreviewImageAtWidth(await photoEdits.renditionRequestRow(photo, method), width);
   return isPresentationRenditionKey(key, 'preview') ? { key, view } : null;
 }
 
@@ -101,8 +107,10 @@ router.get('/:token/:size', async (req, res) => {
       if (ref.kind === 'p' && !(await websiteService.publishedPhotoIds()).has(ref.id)) return notFound(res);
     }
 
-    const found = ref.kind === 'p' ? await photoRendition(ref.id, width, ref.version, ref.editor) : await assetRendition(ref.id, isVideo ? 'video' : String(width));
+    const found = ref.kind === 'p' ? await photoRendition(ref.id, width, ref.version, ref.editor, req.method) : await assetRendition(ref.id, isVideo ? 'video' : String(width));
     if (!found) return notFound(res);
+    // Not handed out meanwhile, under any URL; it comes back once it renders.
+    if (found.withheld) return editPendingResponse(res);
     if (found.redirect) {
       // Not cached: the next replacement moves the target again.
       res.set('Cache-Control', 'no-cache');

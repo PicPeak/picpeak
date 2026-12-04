@@ -573,6 +573,51 @@ describe('gallery photos on the website', () => {
     expect((await request(app).get(`${media.mediaBase({ source: 'photo', id: openPhoto })}/video`)).status).toBe(404);
   });
 
+  test('an edited photo leaves as guests see it: its applied edit under a new URL, withheld while a crop keeps failing (merge with PR 2697)', async () => {
+    const photoEdits = require('../../src/services/photoEdits');
+    const math = require('../../src/utils/photoEditMath');
+    const urlOf = (html) => html.match(new RegExp(`/site-media/p${openPhoto}-[0-9a-f]{10}\\.[0-9a-f]{32}/640`))[0];
+    const before = urlOf((await service.resolvePublicPage('')).html);
+    const edit = (input) => {
+      const { params, error } = math.validateEditParams(input);
+      if (error) throw new Error(error);
+      return params;
+    };
+    try {
+      // Black and white, saved and applied by the pass.
+      await photoEdits.saveEdits([{ photo: await db('photos').where({ id: openPhoto }).first(), params: edit({ bw: true }) }]);
+      await photoEdits.runPass({ active: () => true, sleep: async () => {} });
+      expect(await db('photos').where({ id: openPhoto }).first('edit_applied_rev')).toEqual({ edit_applied_rev: 1 });
+      cache.clearWebsiteCache();
+      const after = urlOf((await service.resolvePublicPage('')).html);
+      // A new URL: a copy cached under the old one does not outlive the edit.
+      expect(after).not.toBe(before);
+      expect((await request(app).get(before)).status).toBe(302);
+      const served = await request(app).get(after);
+      expect(served.status).toBe(200);
+      const { channels } = await sharp(served.body).stats();
+      expect(Math.abs(channels[0].mean - channels[2].mean)).toBeLessThan(3);
+      // A crop saved after it that keeps failing to render: withheld, as in the gallery.
+      await db('photos').where({ id: openPhoto }).update({
+        edit_params: math.canonicalJson(edit({ bw: true, crop: { x: 0, y: 0, w: 0.5, h: 0.5 } })), edit_rev: 2, edit_failed_rev: 2, edit_error: 'render',
+      });
+      const withheld = await request(app).get(after);
+      expect(withheld.status).toBe(503);
+      expect(withheld.headers['cache-control']).toBe('no-store');
+      // A HEAD never starts a render.
+      const render = jest.spyOn(require('../../src/services/photoEditRender'), 'renderEditedJpeg');
+      await db('photos').where({ id: openPhoto }).update({ edit_failed_rev: null, edit_error: null, preview_path: null });
+      await request(app).head(after);
+      expect(render).not.toHaveBeenCalled();
+      render.mockRestore();
+    } finally {
+      await photoEdits.saveEdits([{ photo: await db('photos').where({ id: openPhoto }).first(), params: null }]);
+      await photoEdits.runPass({ active: () => true, sleep: async () => {} });
+      await db('photos').where({ id: openPhoto }).update({ edit_failed_rev: null, edit_error: null });
+      cache.clearWebsiteCache();
+    }
+  });
+
   test('a replaced photo gets a new URL, and the old one leads to it', async () => {
     const before = (await service.resolvePublicPage('')).html;
     const oldUrl = before.match(new RegExp(`/site-media/p${openPhoto}-[0-9a-f]{10}\\.[0-9a-f]{32}/1280`))[0];

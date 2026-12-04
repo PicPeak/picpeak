@@ -29,6 +29,7 @@ import {
   Gift,
   ShieldCheck,
   Code,
+  SlidersHorizontal,
   Globe,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -175,6 +176,24 @@ export const FeaturesTab: React.FC = () => {
             sidebarHiddenLabel={sidebarHiddenLabel}
             enabled={staged.embed}
             onToggle={(next) => setFlag('embed', next)}
+          />
+
+          {/* Photo editor: crop, light and colour corrections in
+              the admin photo viewer. Non-destructive; guests see the edit. */}
+          <FeatureCard
+            icon={SlidersHorizontal}
+            title={t('settings.features.photoEditor.title', 'Photo editor')}
+            description={t(
+              'settings.features.photoEditor.description',
+              'Quick, non-destructive corrections in the photo viewer: crop, straighten, exposure, white balance and colour, filters, with presets and copying settings to other photos. Guests see and download the edited photo; the original stays untouched and can still be downloaded by admins. Turning this off hides the editor and its settings everywhere; saved edits stay applied and guests keep seeing them.',
+            )}
+            feature="photoEditor"
+            sidebarHidden
+            sidebarHiddenLabel={sidebarHiddenLabel}
+            configureHref={settingsTabLink('photoEditor', 'editor')}
+            configureLabel={configureLabel}
+            enabled={staged.photoEditor}
+            onToggle={(next) => setFlag('photoEditor', next)}
           />
 
           {/* Website builder (issue 2618): pages built from blocks replace the

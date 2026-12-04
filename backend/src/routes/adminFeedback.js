@@ -17,6 +17,7 @@ const {
 } = require('../utils/feedbackValidation');
 const { requireEventOwnership, canAccessEvent } = require('../middleware/ownership');
 const { withParsedAnnotation } = require('../utils/photoAnnotation');
+const photoEdits = require('../services/photoEdits');
 const { adminThumbnailUrl, ADMIN_THUMBNAIL_COLUMNS } = require('../utils/adminThumbnailUrl');
 
 // Get event feedback settings
@@ -94,6 +95,9 @@ router.get('/events/:eventId/feedback',
     try {
       const { eventId } = req.params;
       const { type, status, photoId, page = 1, limit = 50 } = req.query;
+      // The photo editor asks for drawings in the original photo's frame: it
+      // places them on the edit being worked on, not on the applied one.
+      const original = req.query.annotations === 'original';
       
       // The type / status / photo filters, the same on the list and its count.
       const applyFilters = (q) => {
@@ -121,6 +125,9 @@ router.get('/events/:eventId/feedback',
           'photo_feedback.*',
           'photos.filename',
           'photos.path',
+          // What a drawing is moved onto: the original's size and
+          // the applied edit.
+          'photos.width as photo_width', 'photos.height as photo_height', 'photos.edit_applied_params as photo_edit_applied_params',
           ...ADMIN_THUMBNAIL_COLUMNS
         )
         .modify(applyFilters);
@@ -146,9 +153,16 @@ router.get('/events/:eventId/feedback',
         // hand out the parsed structure only.
         // thumbnail_url is versioned like the photo grid's (issue 2276); the
         // columns that version it stay out of the payload.
-        feedback: feedback.map(({ processing_error, poster_offset_seconds, focal_x, focal_y, ...row }) => ({
-          ...withParsedAnnotation(row),
-          thumbnail_url: adminThumbnailUrl(eventId, { id: row.photo_id, processing_error, poster_offset_seconds, focal_x, focal_y }),
+        // edit_applied_rev stays in: the annotation preview names it.
+        feedback: feedback.map(({ processing_error, poster_offset_seconds, focal_x, focal_y, edit_applied_rev, photo_width, photo_height, photo_edit_applied_params, ...row }) => ({
+          ...withParsedAnnotation(row, {
+            width: photo_width, height: photo_height,
+            appliedParams: photoEdits.appliedParamsOf({ edit_applied_params: photo_edit_applied_params }),
+            // The same row's: the drawing is placed for the revision the preview URL names.
+            appliedRev: edit_applied_rev,
+          }, { original }),
+          thumbnail_url: adminThumbnailUrl(eventId, { id: row.photo_id, processing_error, poster_offset_seconds, focal_x, focal_y, edit_applied_rev }),
+          edit_applied_rev: Number(edit_applied_rev) || 0,
         })),
         pagination: {
           page: parseInt(page),

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Download, FileText, FileSpreadsheet, Archive, FileJson, ChevronDown, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useMutation } from '@tanstack/react-query';
@@ -55,6 +55,7 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
   disabled = false
 }) => {
   const { t } = useTranslation();
+  const hintId = useId();
   const menuModal = useModal();
   useEscapeClose(menuModal.isOpen, menuModal.close);
   const [preview, setPreview] = useState<{
@@ -165,14 +166,12 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
         type="button"
         onClick={menuModal.toggle}
         disabled={isDisabled || isWorking}
-        className={`
-          inline-flex items-center gap-2 px-4 py-2 rounded-lg border font-medium text-sm
-          transition-colors
-          ${isDisabled
-            ? 'bg-subtle text-faint border-line cursor-not-allowed'
-            : 'bg-panel text-body border-line-strong hover:bg-hover'
-          }
-        `}
+        aria-describedby={!hasSelection && !hasFilters ? hintId : undefined}
+        title={!hasSelection && !hasFilters ? t('export.hint', 'Select photos or apply filters to export') : undefined}
+        // The toolbar's small buttons, so the row it sits in has one height.
+        className={`btn btn-sm gap-2 border ${isDisabled
+          ? 'bg-subtle text-faint border-line cursor-not-allowed'
+          : 'bg-panel text-body border-line-strong hover:bg-hover'}`}
       >
         {isWorking ? (
           <Loader2 className="w-4 h-4 animate-spin" />
@@ -248,10 +247,11 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
         </>
       )}
 
+      {/* Said by the button (its description and tooltip), not as a line under it that would make the toolbar uneven. */}
       {!hasSelection && !hasFilters && (
-        <p className="mt-1 text-xs text-muted">
+        <span id={hintId} className="sr-only">
           {t('export.hint', 'Select photos or apply filters to export')}
-        </p>
+        </span>
       )}
 
       {preview && (

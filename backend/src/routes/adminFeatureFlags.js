@@ -141,6 +141,9 @@ const KNOWN_FLAGS = [
   // without a password on another site. Strictly opt-in: while off, every
   // embed link answers 404 and no page is frameable.
   'embed',
+  // Photo editor (migration 380). Hides the editor and refuses
+  // its API while off; edits already saved keep applying to what guests see.
+  'photoEditor',
   // Website builder (migration 379, issue 2618). While off, `/` stays the
   // single-page public site and every builder route answers 403/404.
   'websiteBuilder',
@@ -184,6 +187,7 @@ const DEFAULT_FLAGS = {
   customerGifts: false,
   backupRestoreTest: false,
   embed: false,
+  photoEditor: false,
   websiteBuilder: false,
 };
 

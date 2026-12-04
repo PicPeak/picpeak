@@ -102,6 +102,22 @@ export interface AdminPhoto {
   // Where crops keep the subject (issue 2377), 0..1 fractions of the photo;
   // null: the centre. 'auto' was detected, 'manual' set by an admin.
   focal_point?: { x: number; y: number } | null;
+  // The photo editor: whether the photo has an edit, the
+  // revision saved and the one whose renditions are in place.
+  edited?: boolean;
+  edit_rev?: number;
+  edit_applied_rev?: number;
+  /** Applying the latest save failed; tried again later or on a retry. */
+  edit_failed?: boolean;
+  /** A lost render of the applied edit being made again, no failure recorded: in progress though both revisions are the same. */
+  edit_recovering?: boolean;
+  /** A camera RAW (by its name), and whether the saved edit develops it from its sensor data. */
+  is_raw?: boolean;
+  edit_developed?: boolean;
+  /** A copy made with "Save as duplicate": the photo it was made from. */
+  duplicate_of_photo_id?: number | null;
+  /** At which step applying the edit failed: rendering it, rebuilding its previews, or a RAW develop without LibRaw on the server. */
+  edit_error?: 'render' | 'renditions' | 'develop' | 'retouch' | 'error' | null;
   focal_source?: 'auto' | 'manual' | null;
 }
 
@@ -253,6 +269,8 @@ export interface PhotoFilters {
   unavailable?: boolean;
   /** In the curated selection, or only in the full view (issue 2356). */
   selection?: 'in' | 'out';
+  /** The photo editor's views (issue 2619): with a saved edit, without one, its duplicates. Only while it is on. */
+  edit?: 'edited' | 'unedited' | 'duplicates';
   logic?: 'AND' | 'OR';
 }
 
@@ -350,6 +368,7 @@ class PhotosService {
       if (filters.moderation) params.append('moderation', filters.moderation);
       if (filters.unavailable) params.append('unavailable', 'true');
       if (filters.selection) params.append('selection', filters.selection);
+      if (filters.edit) params.append('edit', filters.edit);
       if (filters.logic) params.append('logic', filters.logic);
     }
     
@@ -514,8 +533,9 @@ class PhotosService {
   // (issue 2304): an expired session (401, the interceptor's login redirect),
   // a missing permission or a deleted file rejects here, and the caller shows
   // its error toast instead of "Download started".
-  async downloadPhoto(eventId: number, photoId: number, filename: string, isVideo = false): Promise<void> {
-    const path = `/admin/events/${eventId}/photos/${photoId}/download`;
+  // `edited`: the photo as guests receive it; without it the original.
+  async downloadPhoto(eventId: number, photoId: number, filename: string, isVideo = false, { edited = false } = {}): Promise<void> {
+    const path = `/admin/events/${eventId}/photos/${photoId}/download${edited ? '?edited=1' : ''}`;
     if (isVideo) {
       await api.head(path);
       const link = document.createElement('a');

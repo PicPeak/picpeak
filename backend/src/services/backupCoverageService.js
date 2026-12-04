@@ -70,11 +70,18 @@ const STORAGE_ROOT = () => getStoragePath();
  * `hls`        — adaptive streaming ladders (issue 1733). Transcoded from
  *                the originals, as large again as the videos, and rebuilt
  *                by the queue when a restore leaves a row without one.
+ *
+ * `edits`      — the photo editor's full-size renders and RAW develop
+ *                previews (issue 2619). Caches of what the database holds
+ *                (the edit parameters, the filters' LUTs): a restore
+ *                without them renders them again, and guests are never
+ *                served the original meanwhile (photoEditRender.js).
  */
 const EXPECTED_NON_BACKUP_DIRS = new Set([
   'backups',
   'tmp',
   'hls',
+  'edits',
 ]);
 
 /**

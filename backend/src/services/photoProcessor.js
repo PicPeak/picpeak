@@ -367,6 +367,10 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
         });
       }
 
+      // A RAW is developed with the default look when the studio turned that
+      // on, as processPhoto does for the rows it finishes.
+      await require('./photoEdits').afterUpload(photoId);
+
       uploadedPhotos.push({
         id: photoId,
         filename: newFilename,
@@ -854,6 +858,11 @@ async function processPhoto(photoId) {
   } catch (err) {
     logger.warn(`processPhoto: zip invalidate failed for ${photoId}`, { error: err.message });
   }
+
+  // An edit the photo already has (a "save as duplicate" copy) is applied
+  // now that it is processed, and a RAW upload is developed with the
+  // default look when the studio turned that on; both in the background.
+  await require('./photoEdits').afterUpload(photoId);
 
   // A transfer created while all its photos were processing held its "ready"
   // mail back (issue 2061); this photo may be the first it can hand out. Not

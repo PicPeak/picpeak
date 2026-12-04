@@ -90,6 +90,8 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   // Website embed (migration 363, issue 1112) - opt-in; the backend 404s
   // every embed link while it is off.
   embed: false,
+  // Photo editor (migration 380). Off by default.
+  photoEditor: false,
   // Website builder (migration 379, issue 2618) - opt-in.
   websiteBuilder: false,
 };

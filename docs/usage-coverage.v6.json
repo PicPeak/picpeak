@@ -94,6 +94,10 @@
       ],
       "reason": "Configuration boolean only; no actual download/selection behavior or resolution values."
     },
+    "editor": {
+      "signals": [],
+      "reason": "Excluded: the photo editor's studio settings (issue 2619), its keys, presets and filters are configuration and are not reported; no names, keys, LUTs or counts."
+    },
     "email": {
       "signals": [
         "smtp",
@@ -1155,6 +1159,50 @@
         "POST /repair-content-hashes/pause",
         "GET /repair-content-hashes/status",
         "GET /refresh-renditions/status"
+      ]
+    },
+    "adminPhotoEditor.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Excluded: the photo editor (issue 2619) is not reported as its own capability; no edit settings, counts or photo identifiers.",
+      "route_signatures": [
+        "POST /:eventId/photos/edit/retry",
+        "POST /:eventId/photos/edit/batch",
+        "POST /:eventId/photos/edit/develop",
+        "GET /:eventId/photos/:photoId/edit",
+        "GET /:eventId/photos/:photoId/edit/base",
+        "GET /:eventId/photos/:photoId/edit/develop",
+        "PUT /:eventId/photos/:photoId/edit",
+        "POST /:eventId/photos/:photoId/edit/duplicate"
+      ]
+    },
+    "adminPhotoEditPresets.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Excluded: photo editor presets (issue 2619) are studio configuration, not reported; no preset names, settings or counts.",
+      "route_signatures": [
+        "GET /settings",
+        "PUT /settings",
+        "GET /",
+        "POST /",
+        "PUT /:id",
+        "DELETE /:id"
+      ]
+    },
+    "adminPhotoEditFilters.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Excluded: photo editor filters (issue 2619) are studio configuration, not reported; no filter names, LUTs or counts.",
+      "route_signatures": [
+        "GET /",
+        "GET /luts/:hash",
+        "POST /",
+        "POST /import",
+        "GET /:id/cube",
+        "GET /:id/usage",
+        "PUT /:id",
+        "PUT /:id/lut",
+        "DELETE /:id"
       ]
     },
     "adminPhotoExport.js": {
@@ -2504,6 +2552,10 @@
     "embed": {
       "signals": [],
       "reason": "Excluded: the website embed is not reported as its own capability; no flag value, embedding websites or view counts."
+    },
+    "photoEditor": {
+      "signals": [],
+      "reason": "Excluded: the photo editor is not reported as its own capability; no flag value, edit settings or counts."
     },
     "websiteBuilder": {
       "signals": [],

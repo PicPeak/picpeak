@@ -13,6 +13,7 @@ import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { getHiddenPhotoColumns, getPhotoViewMode, setHiddenPhotoColumns, setPhotoViewMode, type PhotoListColumn, type PhotoViewMode } from '../../utils/photoViewPrefs';
 import { defaultCategoryLabel, isVideoItem, mediaSplitLabel, selectLabel, splitMediaCount } from '../../utils/mediaCounts';
 import { Badge, Button, ColumnMenuHeader, useConfirm } from '../common';
+import { EditStatusIcons, editStatuses } from '../../features/photo-editor/PhotoThumb';
 import type { ColumnMenuOption } from '../common';
 import { PermissionGate } from './PermissionGate';
 import { PhotoColumnChooser } from './PhotoColumnChooser';
@@ -54,6 +55,8 @@ interface AdminPhotoGridProps {
   canModerate?: boolean;
   /** Days a deleted photo stays in the trash (issue 1733); 0 or unknown: deleting is final. */
   trashRetentionDays?: number;
+  /** Where each photo's edit stands, as small icons (the photo editor is on; issue 2619). */
+  showEditMarks?: boolean;
 }
 
 // The moderation route takes this many photo ids per request (issue 743).
@@ -72,7 +75,8 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
   sortOrder,
   onSortChange,
   canModerate = false,
-  trashRetentionDays
+  trashRetentionDays,
+  showEditMarks = false,
 }) => {
   const { t } = useTranslation();
   const confirm = useConfirm();
@@ -879,12 +883,16 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
               </div>
             </div>
 
-            {/* Category Badge - move to top-left and prevent overlap with select checkbox */}
-            {defaultCategoryLabel(t, photo) && (
-              <div className={`absolute left-2 ${isHidden || isMissing ? 'top-9' : 'top-2'} pointer-events-none`}>
-                <span className="px-2 py-1 text-xs font-medium bg-white/90 text-body rounded max-w-[70%] whitespace-nowrap overflow-hidden text-ellipsis">
-                  {defaultCategoryLabel(t, photo)}
-                </span>
+            {/* Category Badge - move to top-left and prevent overlap with select checkbox.
+                The photo editor's marks (issue 2619) follow it on its row, where they are read with it. */}
+            {(defaultCategoryLabel(t, photo) || (showEditMarks && editStatuses(photo).length > 0)) && (
+              <div className={`absolute left-2 ${isHidden || isMissing ? 'top-9' : 'top-2'} z-10 flex max-w-[calc(100%-3rem)] items-center gap-1 pointer-events-none`}>
+                {defaultCategoryLabel(t, photo) && (
+                  <span className="min-w-0 px-2 py-1 text-xs font-medium bg-white/90 text-body rounded whitespace-nowrap overflow-hidden text-ellipsis">
+                    {defaultCategoryLabel(t, photo)}
+                  </span>
+                )}
+                {showEditMarks && <EditStatusIcons photo={photo} className="shrink-0 pointer-events-auto" />}
               </div>
             )}
 
@@ -1162,6 +1170,7 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
                           {photo.moderation_status && (
                             <span className="flex-shrink-0">{reviewBadge(photo, 'soft')}</span>
                           )}
+                          {showEditMarks && <EditStatusIcons photo={photo} className="flex-shrink-0" />}
                           {isMissing && (
                             <span className="flex-shrink-0" data-testid={`admin-photo-missing-badge-${photo.id}`}>
                               <Badge

@@ -29,6 +29,9 @@ const { Transform } = require('stream');
 const archiver = require('archiver');
 const { db } = require('../database/db');
 const { getStorage } = require('./storage');
+const photoEdits = require('./photoEdits');
+// Photo ids one query takes (a WHERE IN list).
+const ID_CHUNK = 500;
 const { createArchiveStreamGuard } = require('../utils/archiveStreamGuard');
 const { getUseOriginalFilenames, getZipEntryNames, zipEntryDateFor } = require('./downloadFilenameService');
 const { getInstanceTimeZone } = require('../utils/galleryExpiry');
@@ -121,7 +124,7 @@ class DownloadJobService {
    * id. Hashing the resolved id set also stops a stale archive being reused
    * after photos are added, removed or hidden.
    */
-  dedupKey(eventId, resolution, resolvedPhotoIds, watermark, visibilityScope, priced = false, { version = 1, previewOnly = false } = {}) {
+  dedupKey(eventId, resolution, resolvedPhotoIds, watermark, visibilityScope, priced = false, { version = 1, previewOnly = false, edits = 0 } = {}) {
     const ids = [...resolvedPhotoIds].map(Number).sort((a, b) => a - b).join(',');
     // The full watermark SETTINGS, not just the on/off flag: an admin who
     // edits the watermark text or logo while it stays enabled would otherwise
@@ -134,10 +137,55 @@ class DownloadJobService {
     // stay byte-identical to upstream.
     const mode = version >= 2 ? `|v${version}|${previewOnly ? 'preview' : 'download'}` : '';
     const sales = priced ? '|priced' : '';
+    // Photo edits: an archive holds the edits of its time. Absent
+    // while nothing in it was ever edited, so those keys stay as they were.
+    const edited = edits && String(edits) !== '0' ? `|e${edits}` : '';
     return crypto.createHash('sha256')
-      .update(`${eventId}|${resolution}|${visibilityScope}|${ids}|${wm}${sales}${mode}`)
+      .update(`${eventId}|${resolution}|${visibilityScope}|${ids}|${wm}${sales}${mode}${edited}`)
       .digest('hex')
       .slice(0, 64);
+  }
+
+  /**
+   * The edit revisions of these photos added up, part of a
+   * job's identity. A full-size job packages the saved edit's render, so it
+   * sums the saved revisions (edit_rev): a job built before a save is not
+   * reused after it, even while that edit's render keeps failing. A
+   * preview-only or priced job packages previews, which show the applied
+   * revision (`applied`). A revision only ever grows, so either sum changes
+   * with every edit that matters to the archive.
+   */
+  async editStamp(photoIds, { applied = false } = {}) {
+    let sum = 0;
+    const withheld = [];
+    const ids = [...photoIds].map(Number);
+    const column = applied ? 'edit_applied_rev' : 'edit_rev';
+    for (let i = 0; i < ids.length; i += ID_CHUNK) {
+      const part = ids.slice(i, i + ID_CHUNK);
+      const row = await db('photos').whereIn('id', part).sum({ total: column }).first();
+      sum += Number(row?.total) || 0;
+      // Photos whose saved edit failed to render: a full-size job skips
+      // them, a preview job those of them a failed crop or turn withholds
+      // (photoEdits.withheldFromGuests). Part of the identity too, so a job
+      // made without them is not reused once they render, nor one made with
+      // their old pictures once they fail.
+      withheld.push(...(await this.failedEditIds(part, { withheldOnly: applied })));
+    }
+    return withheld.length ? `${sum}w${withheld.sort((a, b) => a - b).join(',')}` : sum;
+  }
+
+  /**
+   * The photos of `ids` whose saved edit failed to render; `withheldOnly`:
+   * those of them withheld from guests while that failed edit is a crop or
+   * turn.
+   */
+  async failedEditIds(ids, { withheldOnly = false } = {}) {
+    const failed = await db('photos').whereIn('id', ids).whereRaw('edit_failed_rev = edit_rev')
+      // An edit is only ever saved for a photo, never a video.
+      .select('id', 'edit_params', 'edit_rev', 'edit_applied_rev', 'edit_applied_params', 'edit_failed_rev');
+    const out = [];
+    for (const row of failed) if (!withheldOnly || await photoEdits.withheldFromGuests(row)) out.push(Number(row.id));
+    return out;
   }
 
   /**
@@ -180,14 +228,41 @@ class DownloadJobService {
         this.where('expires_at', '>', new Date().toISOString()).orWhereIn('status', ['pending', 'building']);
       })
       .orderBy('id', 'desc');
-    return rows.find((r) => {
-      if (r.status !== 'ready') return this.liveBuilds.has(r.id);
-      if ((r.policy_version || 1) < 2) return true;
-      if (r.policy_version === 2) return false;
+    for (const r of rows) {
+      if (r.status !== 'ready') {
+        if (this.liveBuilds.has(r.id)) return r;
+        continue;
+      }
+      if ((r.policy_version || 1) < 2) return r;
+      if (r.policy_version === 2) continue;
       let ids;
-      try { ids = JSON.parse(r.delivered_photo_ids); } catch (_) { return false; }
-      return !!readEntryManifest(r, ids, Number(r.size_bytes));
-    }) || null;
+      try { ids = JSON.parse(r.delivered_photo_ids); } catch (_) { continue; }
+      if (!readEntryManifest(r, ids, Number(r.size_bytes))) continue;
+      if (await this.leftOutEditedPhoto(r, ids, query)) continue;
+      return r;
+    }
+    return null;
+  }
+
+  /**
+   * Whether a ready job left out a photo it was asked for that has an edit:
+   * that photo's render failed while the job was built. Its identity names
+   * the saved revision, which a render made later (by the pass, or the next
+   * request) does not change, so the job would be handed out without the
+   * photo until it expires. Not reused, then; one that fails again is in
+   * the identity once the pass records its failure (editStamp).
+   */
+  async leftOutEditedPhoto(job, delivered, query = db) {
+    let asked;
+    try { asked = JSON.parse(job.photo_ids || '[]'); } catch (_) { return true; }
+    const held = new Set((delivered || []).map(Number));
+    const missing = (Array.isArray(asked) ? asked : []).map(Number).filter((id) => !held.has(id));
+    for (let i = 0; i < missing.length; i += ID_CHUNK) {
+      // One whose failure is recorded is in the identity already: not this case.
+      if (await query('photos').whereIn('id', missing.slice(i, i + ID_CHUNK)).whereNotNull('edit_params')
+        .where((q) => q.whereNull('edit_failed_rev').orWhereRaw('edit_failed_rev <> edit_rev')).first('id')) return true;
+    }
+    return false;
   }
 
   /**
@@ -211,7 +286,8 @@ class DownloadJobService {
     const identityWatermark = isGalleryPriced(event)
       ? { download: watermark, sales: await resolveForcedWatermarkSettingsForPhoto(event) } : watermark;
     // v3 retires archives whose v2 boundaries came from archive.pointer().
-    const dedupKey = this.dedupKey(event.id, resolution, resolvedIds, identityWatermark, scope, isGalleryPriced(event), { version: 3, previewOnly });
+    const dedupKey = this.dedupKey(event.id, resolution, resolvedIds, identityWatermark, scope, isGalleryPriced(event),
+      { version: 3, previewOnly, edits: await this.editStamp(resolvedIds, { applied: previewOnly || isGalleryPriced(event) }) });
 
     const existing = await this.findReusable(event.id, dedupKey);
     if (existing) return existing;
@@ -390,6 +466,14 @@ class DownloadJobService {
     const visible = await this.photoQuery(job.event_id, ids, accessLevel, await blockedFoldersOf(job.event_id))
       .select('photos.id', 'photos.media_type', 'photos.mime_type');
     if (visible.length !== ids.length) return false;
+    // …and none of the photos it holds withheld for a crop or turn that
+    // failed to render since: it would have its picture from
+    // before. The ones it skipped for that are not in it.
+    let packagedIds = ids;
+    try { packagedIds = JSON.parse(job.delivered_photo_ids || 'null') || ids; } catch (_) { return false; }
+    for (let i = 0; i < packagedIds.length; i += ID_CHUNK) {
+      if ((await this.failedEditIds(packagedIds.slice(i, i + ID_CHUNK), { withheldOnly: true })).length) return false;
+    }
 
     // …and the archive must still match the CURRENT rendition policy. Turning
     // a watermark on, editing it, or revoking a resolution after the job went
@@ -401,7 +485,7 @@ class DownloadJobService {
       ? { download: watermark, sales: await resolveForcedWatermarkSettingsForPhoto(event) } : watermark;
     const expected = this.dedupKey(
       job.event_id, job.resolution, ids, identityWatermark, visibilityScope(accessLevel), isGalleryPriced(event),
-      { version: job.policy_version || 1, previewOnly: !!job.preview_only }
+      { version: job.policy_version || 1, previewOnly: !!job.preview_only, edits: await this.editStamp(ids, { applied: !!job.preview_only || isGalleryPriced(event) }) }
     );
     return expected === job.dedup_key ? visible : null;
   }
@@ -461,13 +545,15 @@ class DownloadJobService {
       if (!started) return;
       progress = createBuildProgress(this.stallTimeoutMs);
       const folders = await progress.wait(blockedFoldersOf(event.id));
-      const photos = await progress.wait(this.photoQuery(event.id, photoIds, accessLevel, folders)
+      const rows = await progress.wait(this.photoQuery(event.id, photoIds, accessLevel, folders)
         .select('photos.*').orderBy('photos.uploaded_at', 'desc'));
-      if (!photos.length) throw new Error('No photos available for this selection');
+      if (!rows.length) throw new Error('No photos available for this selection');
 
       const box = parseResolution(resolution);
       const storage = getStorage();
-      const entryNames = getZipEntryNames(photos, await progress.wait(getUseOriginalFilenames()));
+      // Named as delivered up front; an edited photo's render
+      // runs with its entry below, so each one counts as progress.
+      const entryNames = getZipEntryNames(rows.map(photoEdits.namedAsDelivered), await progress.wait(getUseOriginalFilenames()));
       // The studio's zone for a video's instant (issue 2705), read once.
       const timeZone = await progress.wait(getInstanceTimeZone());
       tmpDir = await progress.wait(fsp.mkdtemp(path.join(os.tmpdir(), 'picpeak-dljob-')));
@@ -524,9 +610,11 @@ class DownloadJobService {
         archive.on('data', () => progress.touch());
         archive.pipe(output);
         (async () => {
-          for (let i = 0; i < photos.length; i += 1) {
+          for (let i = 0; i < rows.length; i += 1) {
             progress.signal.throwIfAborted();
-            const photo = photos[i];
+            // The row as listed: a preview shows its applied revision; a
+            // full-size entry is the edit's render, drawn below when missing.
+            let photo = rows[i];
             const name = entryNames[i] || `photo-${photo.id}.jpg`;
             let source;
             let entryName = name;
@@ -540,6 +628,9 @@ class DownloadJobService {
                 source = preview.buffer;
                 entryName = previewDownloadName(name, preview.extension);
               } else {
+                // One whose edit cannot be rendered throws and is skipped below, never packed as its original.
+                photo = await progress.wait(photoEdits.deliveredPhoto(photo));
+                progress.touch();
                 source = await progress.wait(renderPhotoForDownload(event, photo, box, settings));
                 if (source) entryName = renderedDownloadType(source, photo, name).name;
                 else {

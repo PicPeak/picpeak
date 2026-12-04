@@ -17,6 +17,7 @@ export { TransfersTab } from './tabs/TransfersTab';
 export { StylingTab } from './tabs/StylingTab';
 export { SEOTab } from './tabs/SEOTab';
 export { ThumbnailsTab } from './tabs/ThumbnailsTab';
+export { EditorTab } from './tabs/EditorTab';
 export { DownloadsTab } from './tabs/DownloadsTab';
 export { ApiTokensTab } from './tabs/ApiTokensTab';
 export { WebhooksTab } from './tabs/WebhooksTab';

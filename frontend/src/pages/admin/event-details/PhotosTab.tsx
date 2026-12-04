@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ClipboardCheck, Copy, Folders, FolderTree, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, ClipboardCheck, Copy, Folders, FolderTree, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
 import type { Event } from '../../../types';
 import { Badge, Button, Card, Loading } from '../../../components/common';
 import { AdminPhotoGrid, AdminPhotoViewer, PhotoFilters, PhotoUploadModal, PhotoFilterPanel, PhotoExportMenu, EventCategoryManager, PhotoTrashModal, photoTrashQueryKey, PhotoDuplicatesModal, photoDuplicatesQueryKey } from '../../../components/admin';
@@ -12,6 +12,12 @@ import { FolderBrowser, FolderRequestsPanel } from '../../../components/admin/fo
 import { folderQueryKey, foldersService } from '../../../services/folders.service';
 import { toBoolean } from '../../../utils/parsers';
 import { ExternalSourceBar } from './ExternalSourceBar';
+import { PhotoFilterArea } from './PhotoFilterArea';
+import { useEditorPhotos } from '../../../features/photo-editor/useEditorPhotos';
+import { useFeatureEnabled } from '../../../contexts/FeatureFlagsContext';
+import { useEditorFits } from '../../../features/photo-editor/viewport';
+
+const PhotoEditor = React.lazy(() => import('../../../features/photo-editor/PhotoEditor'));
 
 interface PhotosTabProps {
   event: Event;
@@ -123,6 +129,24 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
   // the button shows how many photos wait there. Same permission as its route.
   const { hasPermission, isSuperAdmin } = usePermissions();
   const canDelete = isSuperAdmin || hasPermission('photos.delete');
+  // The photo editor (issue 2619): its filter and marks while it is on, and
+  // its start in the grid for an admin who may edit photos.
+  const photoEditorOn = useFeatureEnabled('photoEditor');
+  const canEditPhotos = photoEditorOn && (isSuperAdmin || hasPermission('photos.edit'));
+  const editorFits = useEditorFits();
+  // The editor started here keeps the photos it was opened with: a save can
+  // take the open photo out of a filtered list (Not edited), and the list
+  // may come back empty; the editor stays, with its own close and unsaved
+  // handling, over those photos as the list has them now, or as they were.
+  const [editorSet, setEditorSet] = useState<{ photos: AdminPhoto[]; initialPhotoId: number; selection: number[] } | null>(null);
+  // Its rows, its duplicates and its polling: useEditorPhotos, as for the viewer's editor.
+  const editorPhotos = useEditorPhotos(eventId, editorSet ? editorSet.photos : null, photos);
+  const editablePhotos = photos.filter((photo) => photo.media_type !== 'video' && !String(photo.mime_type || '').startsWith('video/'));
+  // A value left from before the editor was switched off would filter with no control to undo it.
+  useEffect(() => {
+    if (!photoEditorOn && photoFilters.edit) setPhotoFilters((prev) => ({ ...prev, edit: undefined }));
+  }, [photoEditorOn, photoFilters.edit, setPhotoFilters]);
+  const canEditSettings = isSuperAdmin || hasPermission('settings.edit');
   const [showTrash, setShowTrash] = useState(false);
   const { data: trash } = useQuery({
     queryKey: photoTrashQueryKey(eventId),
@@ -260,7 +284,8 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
         </Card>
       )}
 
-      {/* Photo Filters */}
+      {/* The filters, as one box that folds away (round 5b). */}
+      <PhotoFilterArea photoFilters={photoFilters} feedbackFilters={feedbackFilters} categories={filterCategories}>
       <PhotoFilters
         categories={filterCategories}
         selectedCategory={photoFilters.category_id}
@@ -293,6 +318,8 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
         creditNoneValue={CREDIT_FILTER_NONE}
         selectedCredit={photoFilters.credit}
         onCreditChange={(credit) => setPhotoFilters(prev => ({ ...prev, credit }))}
+        editFilter={photoFilters.edit ?? 'all'}
+        onEditFilterChange={photoEditorOn ? (next) => setPhotoFilters(prev => ({ ...prev, edit: next === 'all' ? undefined : next })) : undefined}
       />
 
       {/* Feedback Filter Panel for Export */}
@@ -303,10 +330,11 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
         isLoading={photosLoading}
         hasVideos={hasVideos}
       />
+      </PhotoFilterArea>
 
-      {/* Actions Bar */}
-      <div className="mb-4 flex flex-wrap justify-between items-center gap-4">
-        <div className="flex flex-wrap items-center gap-3">
+      {/* Actions Bar: one toolbar row, every button of one height, wrapping as a whole on a narrow screen. */}
+      <div role="toolbar" aria-label={t('photoEditor.page.toolbar', 'Photo actions')} className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-2">
           <PermissionGate permission="photos.upload">
             <Button
               variant="primary"
@@ -337,7 +365,23 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
             </Button>
           )}
         </div>
-        <div className="flex flex-wrap items-start gap-3">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {canEditPhotos && (
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<SlidersHorizontal className="w-4 h-4" />}
+              onClick={() => setEditorSet({
+                photos,
+                initialPhotoId: (editablePhotos.find((photo) => selectedPhotoIds.includes(photo.id)) ?? editablePhotos[0]).id,
+                selection: selectedPhotoIds,
+              })}
+              disabled={!editorFits || editablePhotos.length === 0}
+              title={editorFits ? t('photoEditor.page.editHelp', 'Open the editor with the photos listed here, the ones chosen already chosen') : t('photoEditor.viewer.needsLargerScreen', 'The photo editor needs a tablet or computer screen.')}
+            >
+              {t('photoEditor.page.edit', 'Edit photos')}
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -436,7 +480,24 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
           onSortChange={(sort, order) => setPhotoFilters(prev => ({ ...prev, sort, order }))}
           canModerate={canModerate}
           trashRetentionDays={trash?.retention_days}
+          showEditMarks={photoEditorOn}
         />
+      )}
+
+      {/* The editor started from the page: its grid over the photos listed (the filters as set), the chosen ones chosen. */}
+      {editorSet && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-50 bg-black/80" aria-busy="true" />}>
+          <PhotoEditor
+            eventId={eventId}
+            photos={editorPhotos}
+            initialPhotoId={editorSet.initialPhotoId}
+            initialView="grid"
+            initialSelection={editorSet.selection}
+            onClose={() => setEditorSet(null)}
+            onChanged={() => { queryClient.invalidateQueries({ queryKey: ['admin-event-photos'] }); }}
+            canEditSettings={canEditSettings}
+          />
+        </React.Suspense>
       )}
 
       {/* Photo Viewer */}

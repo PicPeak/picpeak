@@ -104,8 +104,10 @@ async function galleryFullResolutionDenial(event, accessLevel) {
 /** The whole rule for one photo: the download policy for it, then the above. */
 async function fullResolutionDenial(req, photo) {
   const video = photo.media_type === 'video' || String(photo.mime_type || '').startsWith('video/');
-  // An original no browser renders (camera RAW, HEIC) has nothing to zoom into.
-  if (video || originalNeedsPreview(photo)) return FULL_RESOLUTION_REFUSED;
+  // An original no browser renders (camera RAW, HEIC) has nothing to zoom
+  // into, unless guests get its applied edit, a JPEG.
+  if (video) return FULL_RESOLUTION_REFUSED;
+  if (originalNeedsPreview(photo) && !(await require('./photoEdits').appliedEditDelivered(photo))) return FULL_RESOLUTION_REFUSED;
   return (await originalAssetDenial(req, photo))
     || galleryFullResolutionDenial(req.event, req.accessLevel);
 }
