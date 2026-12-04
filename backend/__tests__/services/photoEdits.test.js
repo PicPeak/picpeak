@@ -375,6 +375,9 @@ describe('save, background apply, reset', () => {
     expect(delivered).toMatchObject({ mime_type: 'image/jpeg', filename: 'card.jpg', original_filename: 'IMG_0001.jpg', width: 600, height: 400 });
     expect(resolvePhotoStorageKey(event, delivered)).toBe((await row()).edit_render_path);
     expect(resolvePhotoStorageKey(event, await row())).toBe('events/active/edit-card/card.jpg');
+    // What the copy no longer says of the photo's own source, for a ZIP entry's date (merge with PR 2693).
+    const stored = await row();
+    expect(delivered.edit_delivered_from).toEqual({ source_origin: stored.source_origin, external_relpath: stored.external_relpath, source_mtime_ms: stored.source_mtime_ms });
     expect(() => resolvePhotoStorageKey(event, { ...delivered, edit_delivery_key: 'events/active/edit-card/card.jpg' })).toThrow(/Invalid edited render key/);
     expect(() => resolvePhotoStorageKey(event, { ...delivered, id: delivered.id + 1 })).toThrow(/Invalid edited render key/);
   });

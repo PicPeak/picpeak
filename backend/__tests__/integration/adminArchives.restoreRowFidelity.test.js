@@ -696,6 +696,8 @@ describe('archive restore rebuilds the photo row faithfully', () => {
     const links = await columnByFilename(eventId, 'duplicate_of_photo_id');
     expect(ids['original.jpg']).not.toBe(original);
     expect(links).toEqual({ 'original.jpg': null, 'original_edit_x1.jpg': ids['original.jpg'], 'stray_edit_x2.jpg': null });
+    // The camera's name of its original again, so a capture-time sort keeps it beside it (merge with PR 2693).
+    expect((await columnByFilename(eventId, 'source_filename'))['original_edit_x1.jpg']).toBe('original.jpg');
   });
 
   it('drops the browser-playable copy on archive and queues it again on restore (issue 1430)', async () => {

@@ -7,7 +7,7 @@
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 // DELIVERY_KEY marks a delivered copy of a row (deliveredPhoto).
-const { DELIVERY_KEY } = require('./photoResolver');
+const { DELIVERY_KEY, DELIVERED_FROM } = require('./photoResolver');
 const { ensureEditedSource } = require('./photoEditRender');
 const { isVideoRow, withEditColumns, paramsOf } = require('./photoEditRows');
 
@@ -32,6 +32,7 @@ async function deliveredPhoto(photo, options = {}) {
   return {
     ...row,
     [DELIVERY_KEY]: key,
+    [DELIVERED_FROM]: { source_origin: row.source_origin, external_relpath: row.external_relpath, source_mtime_ms: row.source_mtime_ms },
     edit_rev: current?.edit_rev ?? row.edit_rev,
     filename: asJpegName(row.filename),
     original_filename: asJpegName(row.original_filename),

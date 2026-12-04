@@ -163,9 +163,13 @@ describe('save as duplicate', () => {
         const at = ids.indexOf(photoId);
         expect([ids[at + 1], ids[at - 1]]).toContain(copyId);
         // After it in ascending order, before it in descending order.
-        expect(ids.indexOf(copyId) - at).toBe(order === 'asc' ? 1 : -1);
+        expect([sort, order, ids.indexOf(copyId) - at]).toEqual([sort, order, order === 'asc' ? 1 : -1]);
       }
     }
+    // A capture-time tie is broken on the camera's name (captureNameTieBreakSql, PR 2693): the copy has its original's.
+    const original = await db('photos').where({ id: photoId }).first('source_filename', 'original_filename', 'filename');
+    expect((await db('photos').where({ id: copyId }).first('source_filename')).source_filename)
+      .toBe(original.source_filename || original.original_filename || original.filename);
   });
 
   it('numbers the next copy; a copy of a hidden photo stays hidden', async () => {

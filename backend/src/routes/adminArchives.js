@@ -861,10 +861,22 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           for (const link of duplicateLinks) {
             if (link.archivedId != null && idByPath.has(link.path)) idByArchivedId.set(Number(link.archivedId), idByPath.get(link.path));
           }
-          for (const link of duplicateLinks) {
+          // Oldest first, so a copy of a copy reads its original's name
+          // after that one was given its own.
+          const ordered = [...duplicateLinks].sort((a, b) => Number(a.archivedId ?? 0) - Number(b.archivedId ?? 0));
+          for (const link of ordered) {
             const target = link.of != null ? idByArchivedId.get(Number(link.of)) : undefined;
             const id = idByPath.get(link.path);
-            if (target && id && target !== id) await db('photos').where({ id }).update({ duplicate_of_photo_id: target });
+            // With its original's camera name, as photoEditDuplicate gives
+            // it: a capture-time sort breaks a tie on it (the archive does
+            // not carry source_filename, and the restore sets it from the
+            // copy's own name above).
+            if (target && id && target !== id) {
+              await db('photos').where({ id }).update({
+                duplicate_of_photo_id: target,
+                source_filename: db('photos as original').select('original.source_filename').where('original.id', target),
+              });
+            }
           }
         }
         // Restored edits are rendered by the background pass,

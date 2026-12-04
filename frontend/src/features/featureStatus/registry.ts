@@ -39,6 +39,7 @@ export const FEATURE_STATUS: Record<FeatureKey | PortalFeatureKey, FeatureStatus
   backupRestoreTest: { maturity: 'beta' },
   embed: { maturity: 'beta' },
   photoEditor: { maturity: 'beta' },
+  websiteBuilder: { maturity: 'beta' },
   // Automation
   workflows: { maturity: 'beta' },
   // CRM

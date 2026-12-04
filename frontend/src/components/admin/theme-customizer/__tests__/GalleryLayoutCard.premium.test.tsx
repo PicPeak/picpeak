@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 
 import { GalleryLayoutCard } from '../GalleryLayoutCard';
 import { HeaderStyleCard } from '../HeaderStyleCard';
@@ -90,6 +90,15 @@ describe('HeaderStyleCard — hero photo fit', () => {
   it('shows a stored whole-photo choice under a hero header', () => {
     renderHeader({ galleryLayout: 'grid', headerStyle: 'hero', heroFit: 'contain' });
     expect(screen.getByLabelText('Hero photo')).toHaveValue('contain');
+  });
+
+  it('is not offered under a hero header for a layout that draws its own page and reads no fit', () => {
+    // The gallery header steps aside for Folio and Story; neither reads heroFit.
+    for (const galleryLayout of ['gallery-folio', 'gallery-story']) {
+      cleanup();
+      renderHeader({ galleryLayout, headerStyle: 'hero' });
+      expect(screen.queryByLabelText('Hero photo')).toBeNull();
+    }
   });
 
   it('is not offered without a hero', () => {

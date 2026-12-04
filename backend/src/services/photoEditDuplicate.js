@@ -178,6 +178,12 @@ async function duplicatePhoto(photo, asked, { adminId }) {
       event_id: photo.event_id,
       filename,
       original_filename: originalFilename,
+      // The camera's name of the picture: the copy is one of the same shot,
+      // so a capture-time sort breaking a same-second tie on it
+      // (captureDateSql.captureNameTieBreakSql) and the id keep the copy
+      // right next to its original, and a Lightroom match by camera name
+      // finds the master.
+      source_filename: photo.source_filename || photo.original_filename || photo.filename || null,
       path: path.posix.join(event.slug, filename),
       source_origin: 'managed',
       thumbnail_path: null,

@@ -92,6 +92,8 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   embed: false,
   // Photo editor (migration 380). Off by default.
   photoEditor: false,
+  // Website builder (migration 379, issue 2618) - opt-in.
+  websiteBuilder: false,
 };
 
 export const FEATURE_FLAGS_QUERY_KEY = ['feature-flags'] as const;

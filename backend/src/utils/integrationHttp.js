@@ -29,10 +29,10 @@ function assertAddress(address, allowPrivate) {
  * Validate literals immediately; validate DNS inside the socket lookup itself,
  * passing only vetted answers to the connector (no second DNS lookup).
  * openid-client calls this as its `http_options(url, options)` hook, so the
- * public signature takes the URL only; `alwaysAllowPrivate` (the tracker proxy
- * outside production) admits private/loopback/ULA answers for this one
- * destination without an INTEGRATION_PRIVATE_ORIGINS entry — metadata,
- * link-local and the other special ranges stay refused regardless.
+ * public signature takes the URL only; `alwaysAllowPrivate` (integrationRelay's
+ * allowPrivate) admits private/loopback/ULA answers for this one destination
+ * without an INTEGRATION_PRIVATE_ORIGINS entry — metadata, link-local and the
+ * other special ranges stay refused regardless.
  */
 function integrationRequestOptions(value) {
   return buildRequestOptions(value, false);

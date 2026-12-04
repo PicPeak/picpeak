@@ -56,9 +56,11 @@ const {
   pickRawDownloadName,
   getZipEntryNames,
   zipEntryPath,
+  zipEntryDateFor,
 } = require('../../services/downloadFilenameService');
 const { buildContentDisposition, uniquifyZipNames } = require('../../utils/filenameSanitizer');
 const { getStorage } = require('../../services/storage');
+const { parseByteRange } = require('../../utils/byteRange');
 const { createArchiveStreamGuard, streamingArchiveAdmission, paceArchive } = require('../../utils/archiveStreamGuard');
 const {
   downloadLimitOf, currentDownloadLimit, grantDownloads, checkDownloads, downloadLimitError,
@@ -120,31 +122,6 @@ function releaseUnshipped(res, eventId, quota) {
   };
 }
 
-function parseByteRange(header, size) {
-  if (!header || typeof header !== 'string' || !size) return null;
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!match) return null;
-
-  const [, rawStart, rawEnd] = match;
-  if (rawStart === '' && rawEnd === '') return null;
-
-  let start;
-  let end;
-  if (rawStart === '') {
-    // Suffix form: the last N bytes.
-    const suffix = parseInt(rawEnd, 10);
-    if (!suffix) return null;
-    start = Math.max(0, size - suffix);
-    end = size - 1;
-  } else {
-    start = parseInt(rawStart, 10);
-    end = rawEnd === '' ? size - 1 : parseInt(rawEnd, 10);
-  }
-
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-  if (start > end || start >= size) return null;
-  return { start, end: Math.min(end, size - 1) };
-}
 // The guest a download is logged under (issue 2503): set by guestDownloadGate
 // only while the gallery asks for the guest's identity before downloading.
 // Spread into each access_logs row, so with the setting off the row is
@@ -938,7 +915,7 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
         if (previewOnly) {
           const preview = await renderPreviewForDownload(photo, effectiveSettings);
           if (!preview) throw new Error('No preview-size copy of this photo');
-          pacer.append(preview.buffer, { name: bulkName(previewDownloadName(archiveName, preview.extension)), photoId: photo.id });
+          pacer.append(preview.buffer, { name: bulkName(previewDownloadName(archiveName, preview.extension)), photoId: photo.id, date: await zipEntryDateFor(photo) });
           appendedIds.push(photo.id);
           continue;
         }
@@ -956,6 +933,7 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
           pacer.append(paidPreview.buffer, {
             name: bulkName(previewDownloadName(archiveName, paidPreview.extension)),
             photoId: photo.id,
+            date: await zipEntryDateFor(photo),
           });
           appendedIds.push(photo.id);
           releaseAll.appended(photo.id);
@@ -992,16 +970,16 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
         // photoId rides along to archiver's 'entry' event (releaseUnshipped).
         if (rendered) {
           // A capped HEIC/AVIF/RAW comes back as JPEG: name it so.
-          pacer.append(rendered, { name: bulkName(renderedDownloadType(rendered, photo, archiveName).name), photoId: photo.id });
+          pacer.append(rendered, { name: bulkName(renderedDownloadType(rendered, photo, archiveName).name), photoId: photo.id, date: await zipEntryDateFor(photo) });
         } else if (storageKey) {
           if (!await guard.acquire()) break;
           const stream = await storage.get(storageKey);
-          pacer.append(guard.track(stream), { name: bulkName(archiveName), photoId: photo.id });
+          pacer.append(guard.track(stream), { name: bulkName(archiveName), photoId: photo.id, date: await zipEntryDateFor(photo) });
         } else {
           // append, not file(): file() stats in parallel and can reorder
           // entries, and the limit's settlement relies on append order.
           if (!await guard.acquire()) break;
-          pacer.append(guard.track(fs.createReadStream(resolvePhotoFilePath(req.event, photo))), { name: bulkName(archiveName), photoId: photo.id });
+          pacer.append(guard.track(fs.createReadStream(resolvePhotoFilePath(req.event, photo))), { name: bulkName(archiveName), photoId: photo.id, date: await zipEntryDateFor(photo) });
         }
         appendedIds.push(photo.id);
         releaseAll.appended(photo.id);
@@ -1180,7 +1158,7 @@ router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken,
         if (selectedPreviewOnly) {
           const preview = await renderPreviewForDownload(photo, effectiveSettings);
           if (!preview) throw new Error('No preview-size copy of this photo');
-          pacer.append(preview.buffer, { name: selectedName(previewDownloadName(name, preview.extension)), photoId: photo.id });
+          pacer.append(preview.buffer, { name: selectedName(previewDownloadName(name, preview.extension)), photoId: photo.id, date: await zipEntryDateFor(photo) });
           appendedIds.push(photo.id);
           continue;
         }
@@ -1197,6 +1175,7 @@ router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken,
           pacer.append(paidPreview.buffer, {
             name: selectedName(previewDownloadName(name, paidPreview.extension)),
             photoId: photo.id,
+            date: await zipEntryDateFor(photo),
           });
           appendedIds.push(photo.id);
           releaseSelected.appended(photo.id);
@@ -1226,15 +1205,15 @@ router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken,
         // storage rather than buffering the whole photo.
         const rendered = await renderPhotoForDownload(req.event, photo, selectedBox, selectedPhotoSettings);
         if (rendered) {
-          pacer.append(rendered, { name: selectedName(renderedDownloadType(rendered, photo, name).name), photoId: photo.id });
+          pacer.append(rendered, { name: selectedName(renderedDownloadType(rendered, photo, name).name), photoId: photo.id, date: await zipEntryDateFor(photo) });
         } else if (storageKey) {
           if (!await selectedGuard.acquire()) break;
           const stream = await selectedStorage.get(storageKey);
-          pacer.append(selectedGuard.track(stream), { name: selectedName(name), photoId: photo.id });
+          pacer.append(selectedGuard.track(stream), { name: selectedName(name), photoId: photo.id, date: await zipEntryDateFor(photo) });
         } else {
           // append, not file(): see download-all.
           if (!await selectedGuard.acquire()) break;
-          pacer.append(selectedGuard.track(fs.createReadStream(resolvePhotoFilePath(req.event, photo))), { name: selectedName(name), photoId: photo.id });
+          pacer.append(selectedGuard.track(fs.createReadStream(resolvePhotoFilePath(req.event, photo))), { name: selectedName(name), photoId: photo.id, date: await zipEntryDateFor(photo) });
         }
         appendedIds.push(photo.id);
         releaseSelected.appended(photo.id);

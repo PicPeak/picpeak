@@ -34,7 +34,7 @@ const { getAppSetting } = require('../utils/appSettings');
 const { getStorage } = require('./storage');
 const photoEdits = require('./photoEdits');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
-const { getUseOriginalFilenames, getZipEntryNames } = require('./downloadFilenameService');
+const { getUseOriginalFilenames, getZipEntryNames, zipEntryDateFor } = require('./downloadFilenameService');
 const { sanitizeForZipEntry, buildContentDisposition } = require('../utils/filenameSanitizer');
 const {
   setAttachmentHeaders, opaqueStoredName, normalizeMaxFiles, getTransferUploadPolicy, effectiveMaxFiles,
@@ -901,9 +901,9 @@ async function streamTransferArchive(transfer, res) {
           stream.destroy();
           break;
         }
-        archive.append(guard.track(stream), { name });
+        archive.append(guard.track(stream), { name, date: await zipEntryDateFor(photo) });
       } else {
-        archive.file(resolvePhotoFilePath(event, photo), { name });
+        archive.file(resolvePhotoFilePath(event, photo), { name, date: await zipEntryDateFor(photo) });
       }
       appended += 1;
     } catch (err) {

@@ -5,7 +5,7 @@ import type { FeedbackFilterType } from '../GalleryFilter';
 import { photosInView } from '../folders';
 import { guestEditQuery } from '../imageTiers';
 import { creditKeyOf } from '../../../utils/photoCredits';
-import { photoMatchesFilenameSearch, photoNameCompare } from '../../../utils/photoFilename';
+import { photoDisplayFilename, photoMatchesFilenameSearch, photoNameCompare } from '../../../utils/photoFilename';
 export type GallerySort = 'date' | 'name' | 'size' | 'rating' | 'capture_date';
 export interface GalleryFilterOptions {
   sourcePhotos?: Photo[]; categories?: PhotoCategory[]; folderId: number | string | null;
@@ -180,7 +180,18 @@ export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAl
         case 'capture_date': {
           const captureDateA = a.captured_at || a.uploaded_at;
           const captureDateB = b.captured_at || b.uploaded_at;
-          return flip * (new Date(captureDateB).getTime() - new Date(captureDateA).getTime());
+          // A burst shares one EXIF second: the camera's file name, then id,
+          // break the tie by the server's rule (issue 2617), which is
+          // captureNameTieBreakSql in backend/src/utils/captureDateSql.js:
+          // the camera name kept across a replace (source_filename), else the
+          // display name, compared bytewise. `<` compares UTF-16 code
+          // units, the same order except between a character outside the
+          // Basic Multilingual Plane and one from U+E000 up.
+          const nameA = a.source_filename || photoDisplayFilename(a);
+          const nameB = b.source_filename || photoDisplayFilename(b);
+          return flip * (new Date(captureDateB).getTime() - new Date(captureDateA).getTime()
+            || (nameB < nameA ? -1 : nameB > nameA ? 1 : 0)
+            || b.id - a.id);
         }
         case 'date':
         default:

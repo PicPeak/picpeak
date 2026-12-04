@@ -8,6 +8,10 @@ const { getStoragePath } = require('../config/storage');
 // column, so a row read from the database cannot carry it. Checked against
 // the render key shape, the only files it may name.
 const DELIVERY_KEY = 'edit_delivery_key';
+// Also set on that copy, never a column: what the copy no longer says of the
+// photo's own source (it names the managed render), for what is about the
+// photo rather than the file delivered, such as a ZIP entry's date.
+const DELIVERED_FROM = 'edit_delivered_from';
 const RENDER_KEY = /^edits\/edit_p(\d+)_r\d+_s[0-9a-f]{10}_[0-9a-f]{12}\.jpg$/;
 function deliveredKey(photo) {
   const key = photo[DELIVERY_KEY];
@@ -113,6 +117,7 @@ function resolvePhotoFilePath(event, photo) {
 
 module.exports = {
   DELIVERY_KEY,
+  DELIVERED_FROM,
   RENDER_KEY,
   deliveredKey,
   isManagedOriginalKey,

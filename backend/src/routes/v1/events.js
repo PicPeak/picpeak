@@ -81,7 +81,7 @@ const { isStorageNotFoundError } = require('../../services/storage/storageErrors
 const { requireCapability } = require('../../middleware/requireCapability');
 const { resolvePhotoStorageKey, resolvePhotoFilePath, isManagedOriginalKey, deliveredKey } = require('../../services/photoResolver');
 const photoEdits = require('../../services/photoEdits');
-const { pickRawDownloadName } = require('../../services/downloadFilenameService');
+const { pickRawDownloadName, zipEntryDateFor } = require('../../services/downloadFilenameService');
 const { buildContentDisposition, sanitizeForZipEntry } = require('../../utils/filenameSanitizer');
 const { resolvePhotoContentType } = require('../../utils/photoContentType');
 const { pipeStreamToResponse } = require('../../utils/streamResponse');
@@ -1869,7 +1869,7 @@ router.get(
           // Tracked like a storage read, so destroyAll() reclaims it on an
           // abort instead of leaving archiver holding the buffer. The pacer
           // above, not the guard, is what keeps renders behind the client.
-          pacer.append(guard.track(Readable.from([rendered])), { name: entryNames[i] });
+          pacer.append(guard.track(Readable.from([rendered])), { name: entryNames[i], date: await zipEntryDateFor(photos[i]) });
           appended += 1;
           continue;
         }
@@ -1879,7 +1879,7 @@ router.get(
           missingIds.push(photo.id);
           continue;
         }
-        pacer.append(guard.track(source.stream), { name: entryNames[i] });
+        pacer.append(guard.track(source.stream), { name: entryNames[i], date: await zipEntryDateFor(photos[i]) });
         appended += 1;
       }
       if (cancelled) return;

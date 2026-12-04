@@ -18,7 +18,7 @@ const SRC = path.join(__dirname, '../../src');
 
 // file: [bare references, why they see trashed rows too]
 const ALL_ROWS = {
-  'routes/adminArchives.js': [6, 'restoring an archive matches files to rows and inserts them, and reads the source paths every row holds (unique per event, trashed rows included), then the ids of the rows it inserted by their path, to put a "Save as duplicate" copy back on its photo, by id (issue 2619); deleting one removes every thumbnail (the rows go through deleteEventRows in adminEvents/helpers.js)'],
+  'routes/adminArchives.js': [7, 'restoring an archive matches files to rows and inserts them, and reads the source paths every row holds (unique per event, trashed rows included), then the ids of the rows it inserted by their path, to put a "Save as duplicate" copy back on its photo, by id, with that photo\'s camera name (issue 2619); deleting one removes every thumbnail (the rows go through deleteEventRows in adminEvents/helpers.js)'],
   'routes/adminCategories.js': [4, 'folder/category restructuring keeps trashed photos consistent for a restore'],
   'routes/adminDashboard.js': [1, 'storage: trashed photos still take space'],
   'routes/adminEvents/crud.js': [1, 'storage: the gallery size counts trashed photos'],

@@ -113,7 +113,10 @@ export type FeatureKey =
   | 'embed'
   // Photo editor (migration 380) - quick non-destructive edits in
   // the admin photo viewer. Edits already saved keep applying while it is off.
-  | 'photoEditor';
+  | 'photoEditor'
+  // Website builder (migration 379, issue 2618) - pages built from blocks at
+  // `/`. While off, `/` stays the single-page public site.
+  | 'websiteBuilder';
 
 export type FeatureFlags = Record<FeatureKey, boolean>;
 

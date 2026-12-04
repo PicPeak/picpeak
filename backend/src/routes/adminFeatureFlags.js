@@ -144,6 +144,9 @@ const KNOWN_FLAGS = [
   // Photo editor (migration 380). Hides the editor and refuses
   // its API while off; edits already saved keep applying to what guests see.
   'photoEditor',
+  // Website builder (migration 379, issue 2618). While off, `/` stays the
+  // single-page public site and every builder route answers 403/404.
+  'websiteBuilder',
 ];
 
 // Spec defaults for any flag that has no row in feature_flags.
@@ -185,6 +188,7 @@ const DEFAULT_FLAGS = {
   backupRestoreTest: false,
   embed: false,
   photoEditor: false,
+  websiteBuilder: false,
 };
 
 async function readAllFlags() {
