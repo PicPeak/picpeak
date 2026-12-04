@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.1](https://github.com/PicPeak/picpeak/compare/v3.212.0...v3.212.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** tar 8 and fast-xml-parser 5.12.1 for the image scan; node-gyp 12 (stable) ([#2724](https://github.com/PicPeak/picpeak/issues/2724)) ([5eca035](https://github.com/PicPeak/picpeak/commit/5eca03571afb13e063bc318373670804cfd1e101))
+
 ## [3.212.0](https://github.com/PicPeak/picpeak/compare/v3.137.0...v3.212.0) (2026-12-04)
 
 
