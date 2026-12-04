@@ -100,6 +100,18 @@ const isReservedSettingKey = (key) => RESERVED_SETTING_KEYS.includes(key)
   // Friendly Captcha API key (issue 2618).
   || key.startsWith('website_captcha_')
   || key.startsWith('website_contact_')
+  // The website builder's own markers (issue 2618): 379's seed time (tells
+  // an untouched flag from an admin's choice), 381's "landing page moved"
+  // marker and the hash of the draft it imported (an untouched import is
+  // refreshed on the builder's first open; a forged one would replace an
+  // edited draft). Written by migrations and the builder only.
+  || key === 'website_builder_flag_seeded_at'
+  || key === 'website_legacy_landing_migrated'
+  || key === 'website_draft_legacy_import'
+  // The photo editor's studio settings and RAW auto-develop switch: PUT
+  // /admin/photo-edit-presets/settings, behind the photoEditor flag, is the
+  // only writer and validates them (issue 2619).
+  || key.startsWith('photo_editor_')
   // The public site: PUT /admin/website/visibility is the only writer of the
   // switch (it checks there is something to show and logs the change); the
   // landing page's HTML and CSS have no editor since the page moved into the
