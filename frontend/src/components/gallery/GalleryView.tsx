@@ -1983,6 +1983,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           info_markdown: (data?.event as { info_markdown?: string | null })?.info_markdown,
         }}
         brandingSettings={brandingSettings}
+        eventLogoUrl={data?.event?.hero_logo_url}
         headerExtra={clientAccessControl}
       >
         {clientAccessDialog}
@@ -2544,6 +2545,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           info_markdown: (data?.event as { info_markdown?: string | null })?.info_markdown,
         }}
         brandingSettings={brandingSettings}
+        eventLogoUrl={data?.event?.hero_logo_url}
         heroLogoVisible={data?.event?.hero_logo_visible !== false}
         heroLogoSize={data?.event?.hero_logo_size || undefined}
         headerStyle={data?.event?.header_style || theme.headerStyle}
