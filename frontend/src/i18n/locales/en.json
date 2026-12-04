@@ -3107,7 +3107,8 @@
       "previewDisabled": "Enable the public site to see the live preview.",
       "sanitizationNotice": "Scripts, embedded frames, and unsafe attributes are removed before publishing. Only safe HTML, links, and images are allowed.",
       "htmlRequired": "Provide HTML content before enabling the public site.",
-      "save": "Save landing page"
+      "save": "Save landing page",
+      "readOnly": "You can view the landing page here. Changing it needs the permission to edit settings."
     },
     "storage": {
       "totalUsed": "Total Used",

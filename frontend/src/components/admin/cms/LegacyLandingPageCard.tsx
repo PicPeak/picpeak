@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { Globe, ShieldCheck, Sparkles } from 'lucide-react';
@@ -9,6 +9,10 @@ import { Button, Card, Loading } from '../../common';
 import { settingsService, type PublicSiteBranding } from '../../../services/settings.service';
 import { useUnsavedChanges } from '../../../contexts/UnsavedChangesContext';
 import { applyBrandTokens } from './publicSiteTokens';
+import {
+  INITIAL_LANDING, dirtyFields, discardDraft, editDraft, hydrateDraft, savedDraft,
+  type LandingState, type LandingValues,
+} from './landingDraft';
 
 /**
  * The single-page landing page shown at the site root: its HTML, CSS and
@@ -17,18 +21,21 @@ import { applyBrandTokens } from './publicSiteTokens';
  * website builder (stable, backend utils/releaseChannel.js); with the
  * builder, the landing page is the website's.
  */
-export const LegacyLandingPageCard: React.FC = () => {
+interface LegacyLandingPageCardProps {
+  /** settings.edit: without it the page is shown, not changed (the server refuses). */
+  canEdit: boolean;
+}
+
+export const LegacyLandingPageCard: React.FC<LegacyLandingPageCardProps> = ({ canEdit }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [publicSiteEnabled, setPublicSiteEnabled] = useState(false);
-  const [publicSiteHtml, setPublicSiteHtml] = useState('');
-  const [publicSiteCss, setPublicSiteCss] = useState('');
+  const [form, setForm] = useState<LandingState>(INITIAL_LANDING);
+  const { enabled: publicSiteEnabled, html: publicSiteHtml, css: publicSiteCss } = form.draft;
+  const setPublicSiteEnabled = (value: boolean) => setForm((s) => editDraft(s, 'enabled', value));
+  const setPublicSiteHtml = (value: string) => setForm((s) => editDraft(s, 'html', value));
+  const setPublicSiteCss = (value: string) => setForm((s) => editDraft(s, 'css', value));
   const [publicSiteBaseCss, setPublicSiteBaseCss] = useState('');
   const [publicSiteBranding, setPublicSiteBranding] = useState<PublicSiteBranding | undefined>(undefined);
-  const [loadedPublicSite, setLoadedPublicSite] = useState<{ enabled: boolean; html: string; css: string } | null>(null);
-  // What the last save sent: the refetch after it only takes over the fields
-  // that still hold it, so an edit typed while the save was on its way stays.
-  const submitted = useRef<{ enabled: boolean; html: string; css: string } | null>(null);
 
   const { data: adminSettings, isLoading: isLoadingAdminSettings } = useQuery({
     queryKey: ['admin-settings'],
@@ -41,20 +48,21 @@ export const LegacyLandingPageCard: React.FC = () => {
   });
 
   const publicSiteSaveMutation = useMutation({
-    mutationFn: async () => {
-      const trimmedHtml = publicSiteHtml.trim();
-      if (publicSiteEnabled && !trimmedHtml) {
+    mutationFn: async (sent: LandingValues) => {
+      const trimmedHtml = sent.html.trim();
+      if (sent.enabled && !trimmedHtml) {
         throw new Error('PUBLIC_SITE_HTML_REQUIRED');
       }
-
-      submitted.current = { enabled: publicSiteEnabled, html: publicSiteHtml, css: publicSiteCss };
-      await settingsService.updatePublicSite({
-        enabled: publicSiteEnabled,
-        html: trimmedHtml || '',
-        css: publicSiteCss,
-      });
+      // What the server keeps of it (the HTML trimmed; the CSS sanitised,
+      // which the refetch below brings in, as the field is untouched then).
+      const stored = { enabled: sent.enabled, html: trimmedHtml, css: sent.css };
+      await settingsService.updatePublicSite(stored);
+      return stored;
     },
-    onSuccess: async () => {
+    onSuccess: async (stored, sent) => {
+      // Reconciled from the save itself: a save the server stores unchanged
+      // (only whitespace added) brings no new settings object to hydrate from.
+      setForm((s) => savedDraft(s, sent, stored));
       toast.success(t('settings.publicSite.saveSuccess'));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin-settings'] }),
@@ -62,7 +70,6 @@ export const LegacyLandingPageCard: React.FC = () => {
       ]);
     },
     onError: (error: Error) => {
-      submitted.current = null;
       if (error?.message === 'PUBLIC_SITE_HTML_REQUIRED') {
         toast.error(t('settings.publicSite.htmlRequired'));
         return;
@@ -75,8 +82,11 @@ export const LegacyLandingPageCard: React.FC = () => {
     mutationFn: () => settingsService.resetPublicSite(),
     onSuccess: async (data) => {
       toast.success(t('settings.publicSite.resetSuccess'));
-      setPublicSiteHtml(data.html || '');
-      setPublicSiteCss(data.css || '');
+      // The template is stored now: it is the server value and the draft.
+      setForm((s) => {
+        const server = { ...(s.server ?? s.draft), html: data.html || '', css: data.css || '' };
+        return { server, draft: { ...s.draft, html: server.html, css: server.css } };
+      });
       setPublicSiteBaseCss(data.baseCss || '');
       setPublicSiteBranding(data.branding ?? publicSiteDefaults?.branding);
       await Promise.all([
@@ -96,39 +106,22 @@ export const LegacyLandingPageCard: React.FC = () => {
     }
   }, [publicSiteDefaults]);
 
+  // Every load of the settings (first, after a save, or a background refetch
+  // such as the maintenance banner's poll): changed fields stay as typed.
   useEffect(() => {
-    if (!adminSettings) {
-      return;
-    }
-
-    const next = {
+    if (!adminSettings) return;
+    setForm((s) => hydrateDraft(s, {
       enabled: Boolean(adminSettings.general_public_site_enabled),
       html: (adminSettings.general_public_site_html as string) || '',
       css: (adminSettings.general_public_site_custom_css as string) || '',
-    };
-    const sent = submitted.current;
-    submitted.current = null;
-    // A field changed since it was sent keeps the newer edit (and stays unsaved).
-    setPublicSiteEnabled((prev) => (sent && prev !== sent.enabled ? prev : next.enabled));
-    setPublicSiteHtml((prev) => (sent && prev !== sent.html ? prev : next.html));
-    setPublicSiteCss((prev) => (sent && prev !== sent.css ? prev : next.css));
-    setLoadedPublicSite(next);
+    }));
   }, [adminSettings]);
 
   // No autosave: every edit is saved or discarded on purpose. The CMS page
   // editor below has the page's save bar, so this card saves on its own.
-  const publicSiteDirty = !!loadedPublicSite && (
-    publicSiteEnabled !== loadedPublicSite.enabled
-    || publicSiteHtml !== loadedPublicSite.html
-    || publicSiteCss !== loadedPublicSite.css
-  );
-  const discardPublicSite = () => {
-    if (!loadedPublicSite) return;
-    setPublicSiteEnabled(loadedPublicSite.enabled);
-    setPublicSiteHtml(loadedPublicSite.html);
-    setPublicSiteCss(loadedPublicSite.css);
-  };
-  useUnsavedChanges(publicSiteDirty, discardPublicSite);
+  const publicSiteDirty = dirtyFields(form).length > 0;
+  const discardPublicSite = () => setForm(discardDraft);
+  useUnsavedChanges(canEdit && publicSiteDirty, discardPublicSite);
 
   const publicSiteSanitizedHtml = useMemo(() => DOMPurify.sanitize(publicSiteHtml || '', {
     ALLOWED_TAGS: [
@@ -219,12 +212,13 @@ export const LegacyLandingPageCard: React.FC = () => {
             <h2 className="text-2xl font-semibold text-heading">{t('settings.publicSite.title')}</h2>
             <p className="text-soft mt-1 max-w-2xl">{t('settings.publicSite.subtitle')}</p>
           </div>
-          <label className="flex items-center gap-2 cursor-pointer select-none">
+          <label className={`flex items-center gap-2 select-none ${canEdit ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}>
             <input
               type="checkbox"
               className="sr-only"
               checked={publicSiteEnabled}
-              onChange={() => setPublicSiteEnabled((prev) => !prev)}
+              disabled={!canEdit}
+              onChange={() => setPublicSiteEnabled(!publicSiteEnabled)}
             />
             <span
               aria-hidden="true"
@@ -260,7 +254,7 @@ export const LegacyLandingPageCard: React.FC = () => {
                   className="w-full h-64 font-mono text-sm rounded-lg border border-line-strong bg-panel text-heading focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent-dark disabled:bg-inset disabled:text-muted"
                   value={publicSiteHtml}
                   onChange={(event) => setPublicSiteHtml(event.target.value)}
-                  disabled={!publicSiteEnabled}
+                  disabled={!canEdit || !publicSiteEnabled}
                   placeholder={t('settings.publicSite.htmlPlaceholder') || ''}
                 />
                 <p className="text-xs text-muted mt-1">
@@ -277,7 +271,7 @@ export const LegacyLandingPageCard: React.FC = () => {
                   className="w-full h-48 font-mono text-sm rounded-lg border border-line-strong bg-panel text-heading focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent-dark disabled:bg-inset disabled:text-muted"
                   value={publicSiteCss}
                   onChange={(event) => setPublicSiteCss(event.target.value)}
-                  disabled={!publicSiteEnabled}
+                  disabled={!canEdit || !publicSiteEnabled}
                   placeholder={t('settings.publicSite.cssPlaceholder') || ''}
                 />
                 <p className="text-xs text-muted mt-1">
@@ -285,33 +279,37 @@ export const LegacyLandingPageCard: React.FC = () => {
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-3">
-                <Button
-                  variant="secondary"
-                  onClick={() => publicSiteResetMutation.mutate()}
-                  disabled={publicSiteResetMutation.isPending}
-                  isLoading={publicSiteResetMutation.isPending}
-                >
-                  {publicSiteResetMutation.isPending ? t('settings.publicSite.resetting') : t('settings.publicSite.resetCta')}
-                </Button>
-                <div className="ml-auto flex gap-2">
+              {canEdit ? (
+                <div className="flex flex-wrap gap-3">
                   <Button
                     variant="secondary"
-                    onClick={discardPublicSite}
-                    disabled={!publicSiteDirty || publicSiteSaveMutation.isPending}
+                    onClick={() => publicSiteResetMutation.mutate()}
+                    disabled={publicSiteResetMutation.isPending}
+                    isLoading={publicSiteResetMutation.isPending}
                   >
-                    {t('common.discard', 'Discard')}
+                    {publicSiteResetMutation.isPending ? t('settings.publicSite.resetting') : t('settings.publicSite.resetCta')}
                   </Button>
-                  <Button
-                    variant="primary"
-                    onClick={() => publicSiteSaveMutation.mutate()}
-                    disabled={!publicSiteDirty}
-                    isLoading={publicSiteSaveMutation.isPending}
-                  >
-                    {t('settings.publicSite.save')}
-                  </Button>
+                  <div className="ml-auto flex gap-2">
+                    <Button
+                      variant="secondary"
+                      onClick={discardPublicSite}
+                      disabled={!publicSiteDirty || publicSiteSaveMutation.isPending}
+                    >
+                      {t('common.discard', 'Discard')}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      onClick={() => publicSiteSaveMutation.mutate(form.draft)}
+                      disabled={!publicSiteDirty}
+                      isLoading={publicSiteSaveMutation.isPending}
+                    >
+                      {t('settings.publicSite.save')}
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <p className="text-sm text-muted">{t('settings.publicSite.readOnly')}</p>
+              )}
 
               <div className="rounded-lg bg-subtle border border-line p-3 text-xs text-soft leading-relaxed">
                 <p className="font-semibold mb-1">{t('settings.publicSite.sanitizationNotice')}</p>

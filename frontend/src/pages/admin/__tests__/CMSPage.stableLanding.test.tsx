@@ -30,7 +30,8 @@ vi.mock('../../../contexts/FeatureFlagsContext', () => ({
   useFeatureEnabled: () => false,
   useFeatureFlags: () => ({ isAvailable: (key: string) => (key === 'websiteBuilder' ? builderAvailable() : true) }),
 }));
-vi.mock('../../../hooks/usePermission', () => ({ usePermission: () => true }));
+const granted = vi.fn((_permission: string) => true);
+vi.mock('../../../hooks/usePermission', () => ({ usePermission: (permission: string) => granted(permission) }));
 const getVisibility = vi.fn(() => Promise.resolve({ enabled: true }));
 vi.mock('../../../services/website.service', () => ({
   websiteService: { getVisibility: () => getVisibility(), setVisibility: vi.fn() },
@@ -62,7 +63,7 @@ function renderPage() {
   );
 }
 
-beforeEach(() => { vi.clearAllMocks(); builderAvailable.mockReturnValue(false); });
+beforeEach(() => { vi.clearAllMocks(); builderAvailable.mockReturnValue(false); granted.mockImplementation(() => true); });
 
 const htmlField = () => screen.getByPlaceholderText('settings.publicSite.htmlPlaceholder') as HTMLTextAreaElement;
 
@@ -102,4 +103,13 @@ it('on a build with the builder, has no landing page editor', async () => {
   renderPage();
   await screen.findAllByText('editor');
   expect(screen.queryByText('settings.publicSite.title')).toBeNull();
+});
+
+it('the admin role without settings.edit sees the landing page read-only', async () => {
+  granted.mockImplementation((permission: string) => permission !== 'settings.edit');
+  renderPage();
+  await waitFor(() => expect(htmlField().value).toBe('<h1>Stored landing</h1>'));
+  expect(htmlField()).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'settings.publicSite.save' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'settings.publicSite.resetCta' })).toBeNull();
 });

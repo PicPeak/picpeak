@@ -41,9 +41,10 @@ vi.mock('../../../../services/settings.service', () => ({
 import { LegacyLandingPageCard } from '../LegacyLandingPageCard';
 import { PUBLIC_SITE_TOKENS } from '../publicSiteTokens';
 
-function renderCard() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><LegacyLandingPageCard /></QueryClientProvider>);
+let client: QueryClient;
+function renderCard(canEdit = true) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><LegacyLandingPageCard canEdit={canEdit} /></QueryClientProvider>);
 }
 const html = () => screen.getByPlaceholderText('settings.publicSite.htmlPlaceholder') as HTMLTextAreaElement;
 const css = () => screen.getByPlaceholderText('settings.publicSite.cssPlaceholder') as HTMLTextAreaElement;
@@ -78,6 +79,47 @@ describe('saving', () => {
     await act(async () => { releaseSave(); });
     await waitFor(() => expect(save()).toBeDisabled());
     expect(css().value).toBe('.two{}');
+  });
+});
+
+describe('background refetches', () => {
+  it('keep a changed field and update untouched ones', async () => {
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    fireEvent.change(html(), { target: { value: '<h1>Mine</h1>' } });
+    // Another admin saves; the maintenance banner's poll refetches the settings.
+    Object.assign(server, { html: '<h1>Theirs</h1>', css: '.theirs{}' });
+    await act(async () => { await client.invalidateQueries({ queryKey: ['admin-settings'] }); });
+    await waitFor(() => expect(css().value).toBe('.theirs{}'));
+    expect(html().value).toBe('<h1>Mine</h1>');
+    expect(save()).toBeEnabled();
+  });
+});
+
+describe('a save the server stores unchanged', () => {
+  it('reads clean although the settings come back the same', async () => {
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    fireEvent.change(html(), { target: { value: '<h1>One</h1>   ' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(updatePublicSite).toHaveBeenCalledWith({ enabled: true, html: '<h1>One</h1>', css: '.one{}' }));
+    // The server trims: what it stores is what it had.
+    await act(async () => { releaseSave(); });
+    await waitFor(() => expect(save()).toBeDisabled());
+    expect(html().value).toBe('<h1>One</h1>');
+  });
+});
+
+describe('without settings.edit', () => {
+  it('shows the landing page read-only, with no save, reset or switch to use', async () => {
+    renderCard(false);
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    expect(html()).toBeDisabled();
+    expect(css()).toBeDisabled();
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'settings.publicSite.save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'settings.publicSite.resetCta' })).toBeNull();
+    expect(screen.getByText('settings.publicSite.readOnly')).toBeInTheDocument();
   });
 });
 

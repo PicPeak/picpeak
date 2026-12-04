@@ -114,7 +114,7 @@ export const CMSPage: React.FC = () => {
         </Card>
       )}
 
-      {!landingInBuilder && <LegacyLandingPageCard />}
+      {!landingInBuilder && <LegacyLandingPageCard canEdit={canEditSettings} />}
 
       {landingInBuilder && !websiteBuilderOn && (
         <Notice tone="info" size="sm" className="mb-4"

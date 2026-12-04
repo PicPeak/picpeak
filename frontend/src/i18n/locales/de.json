@@ -3840,7 +3840,8 @@
       "previewDisabled": "Aktivieren Sie die öffentliche Seite, um die Live-Vorschau zu sehen.",
       "sanitizationNotice": "Skripte, iframes und unsichere Attribute werden vor der Veröffentlichung entfernt. Erlaubt sind sichere HTML-Elemente, Links und Bilder.",
       "htmlRequired": "Legen Sie HTML-Inhalt fest, bevor die öffentliche Seite aktiviert wird.",
-      "save": "Landingpage speichern"
+      "save": "Landingpage speichern",
+      "readOnly": "Sie können die Landingpage hier ansehen. Zum Ändern brauchen Sie die Berechtigung, Einstellungen zu bearbeiten."
     },
     "storage": {
       "totalUsed": "Gesamt verwendet",
