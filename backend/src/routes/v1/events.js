@@ -36,6 +36,8 @@ const { generateThumbnail, withProcessableImage } = require('../../services/imag
 const logger = require('../../utils/logger');
 
 const { formatBoolean } = require('../../utils/dbCompat');
+const { parseBooleanInput } = require('../../utils/parsers');
+const { getEventCategoriesOrdered, categoryInEventScope } = require('../../utils/categoryOrder');
 
 const { isValidEventType } = require('../../services/eventTypeService');
 const { replacePhoto } = require('../../services/photoReplacementService');
@@ -348,6 +350,78 @@ router.get('/events/:id', apiTokenAuth, requireApiScope('read'), requirePermissi
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+// GET /events/:id/categories — read (the ids POST /events/:id/photos takes)
+// ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /events/{id}/categories:
+ *   get:
+ *     tags: [Events]
+ *     summary: List the categories a photo upload to this event can use
+ *     description: |
+ *       The event's own categories and the global categories, in the
+ *       gallery's order. These are exactly the ids `category_id` on
+ *       POST /events/{id}/photos accepts for this event; any other id is
+ *       refused there with 400. `name` is the category's name. The response
+ *       has the same shape as on the beta line: this release line has no
+ *       nested folders or translated gallery texts, so `parent_id` is always
+ *       null and `name_translations` always empty.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     responses:
+ *       200:
+ *         description: Categories usable for uploads to this event
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 categories:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id: { type: integer }
+ *                       name: { type: string }
+ *                       slug: { type: string }
+ *                       is_folder: { type: boolean }
+ *                       parent_id: { type: integer, nullable: true }
+ *                       scope: { type: string, enum: [event, global] }
+ *                       name_translations:
+ *                         type: object
+ *                         additionalProperties: { type: string }
+ *       403: { description: Token lacks scope or permission, or the event is not the token owner's }
+ *       404: { description: Event not found }
+ */
+router.get('/events/:id/categories', apiTokenAuth, requireApiScope('read'), requirePermission('events.view'), requireEventOwnership, async (req, res) => {
+  try {
+    const event = await db('events').where({ id: req.params.id }).first('id');
+    if (!event) return res.status(404).json({ error: 'Event not found' });
+    const rows = await getEventCategoriesOrdered(event.id, {
+      select: ['c.id', 'c.name', 'c.slug', 'c.is_folder', 'c.is_global'],
+    });
+    const categories = Array.from(rows, (row) => ({
+      id: Number(row.id),
+      name: row.name,
+      slug: row.slug,
+      is_folder: parseBooleanInput(row.is_folder, false),
+      parent_id: null,
+      scope: parseBooleanInput(row.is_global, false) ? 'global' : 'event',
+      name_translations: {},
+    }));
+    res.json({ categories });
+  } catch (error) {
+    logger.error('v1 GET /events/:id/categories failed', { error: error.message });
+    res.status(500).json({ error: 'Failed to list categories' });
+  }
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 // POST /events/:id/photos — upload one photo
 // ──────────────────────────────────────────────────────────────────────────
 
@@ -391,7 +465,8 @@ router.get('/events/:id', apiTokenAuth, requireApiScope('read'), requirePermissi
  *                 description: |
  *                   Optional. If provided, the photo is filed under the
  *                   given photo_categories.id (must belong to the event
- *                   or be a global category). If omitted, the photo
+ *                   or be a global category; GET /events/{id}/categories
+ *                   lists exactly these). If omitted, the photo
  *                   lands uncategorized.
  *     responses:
  *       201:
@@ -512,11 +587,10 @@ async function handleV1PhotoUpload(req, res) {
       // token inherits its owning admin's powers (no per-event scoping
       // in apiTokenAuth), so accepting any category_id would silently
       // mis-file uploads under a category belonging to a different event.
+      // Same scope as GET /events/:id/categories lists.
       const category = await db('photo_categories')
         .where({ id: parsedCategoryId })
-        .andWhere(function () {
-          this.where({ event_id: event.id }).orWhere('is_global', true);
-        })
+        .andWhere(categoryInEventScope(event.id))
         .first();
       if (!category) {
         // The staged file is on disk by now and the temp sweeper ignores v1_*

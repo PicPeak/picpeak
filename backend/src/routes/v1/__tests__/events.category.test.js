@@ -17,6 +17,7 @@
  */
 
 const request = require('supertest');
+const { formatBoolean } = require('../../../utils/dbCompat');
 const express = require('express');
 
 const buildChain = ({ firstResult, insertResult } = {}) => ({
@@ -198,14 +199,15 @@ describe('v1 POST /events/:id/photos — category scoping', () => {
     expect(typeof scopingCb).toBe('function');
 
     // Invoke the callback against a knex-shaped builder spy and verify
-    // the OR-clause it builds: event_id = 42 OR is_global = true.
+    // the OR-clause it builds: event_id = 42 OR is_global = true. It is the
+    // shared categoryInEventScope, which GET /events/:id/categories lists by.
     const builderSpy = {
       where: jest.fn().mockReturnThis(),
       orWhere: jest.fn().mockReturnThis(),
     };
     scopingCb.call(builderSpy);
-    expect(builderSpy.where).toHaveBeenCalledWith({ event_id: 42 });
-    expect(builderSpy.orWhere).toHaveBeenCalledWith('is_global', true);
+    expect(builderSpy.where).toHaveBeenCalledWith('event_id', 42);
+    expect(builderSpy.orWhere).toHaveBeenCalledWith('is_global', formatBoolean(true));
   });
 
   it('returns 400 with out-of-scope error when no category row matches', async () => {
