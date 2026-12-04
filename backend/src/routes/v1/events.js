@@ -395,7 +395,7 @@ router.get('/events/:id', apiTokenAuth, requireApiScope('read'), requirePermissi
  *                       name_translations:
  *                         type: object
  *                         additionalProperties: { type: string }
- *       403: { description: Token lacks scope or permission, or the event is not the token owner's }
+ *       403: { description: "Token lacks scope or permission, or the event is not the token owner's" }
  *       404: { description: Event not found }
  */
 router.get('/events/:id/categories', apiTokenAuth, requireApiScope('read'), requirePermission('events.view'), requireEventOwnership, async (req, res) => {
@@ -484,7 +484,7 @@ router.get('/events/:id/categories', apiTokenAuth, requireApiScope('read'), requ
  *                 category_id: { type: integer, nullable: true }
  *                 media_type: { type: string, enum: [image, video] }
  *       400: { description: "No file, an invalid or disabled type, a file over its cap, or a replacement by another media type" }
- *       404: { description: Event not found, or replaces_photo_id not in this event }
+ *       404: { description: "Event not found, or replaces_photo_id not in this event" }
  */
 router.post(
   '/events/:id/photos',
