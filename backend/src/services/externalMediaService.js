@@ -49,12 +49,6 @@ function getExternalMediaRoot() {
   return cachedRoot;
 }
 
-function isUnderRoot(p) {
-  const root = path.resolve(getExternalMediaRoot());
-  const resolved = path.resolve(p);
-  return resolved === root || resolved.startsWith(root + path.sep);
-}
-
 async function list(relativePath = '', actor = null) {
   const access = require('./externalMediaAccess');
   const admin = await access.principal(actor?.id, 'photos.view');
@@ -73,6 +67,8 @@ async function list(relativePath = '', actor = null) {
   await assertRealpathUnder(root, targetDir);
 
   const entries = [];
+  // Required here, not at the top: see externalMediaTypes.
+  const extensions = await require('./externalMediaTypes').importableExtensions();
   // Errors propagate to the caller to handle (e.g. invalid path).
   const dirents = await fs.readdir(targetDir, { withFileTypes: true });
   for (const d of dirents) {
@@ -88,7 +84,7 @@ async function list(relativePath = '', actor = null) {
       entries.push({ name: d.name, type: 'dir' });
     } else if (d.isFile()) {
       const ext = path.extname(d.name).toLowerCase();
-      if (['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
+      if (extensions.includes(ext)) {
         entries.push({ name: d.name, type: 'file', size: stat.size, mtime: stat.mtime });
       }
     }
@@ -144,7 +140,6 @@ function resolveExternalPhotoPath(photo) {
 
 module.exports = {
   getExternalMediaRoot,
-  isUnderRoot,
   list,
   resolveExternalPath,
   resolveExternalPhotoPath,

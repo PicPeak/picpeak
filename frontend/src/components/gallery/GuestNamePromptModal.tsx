@@ -1,14 +1,14 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useDialogLayer } from '../common/dialogLayer';
 import { Button, Input } from '../common';
 import { useGuestIdentity } from '../../contexts/GuestIdentityContext';
+import { useGalleryDialog } from './hooks/useGalleryDialog';
 
 interface GuestNamePromptModalProps {
   requireEmail?: boolean;
-  allowCancel?: boolean;
-  onCancel?: () => void;
+  /** The photographer's note on why the name is asked (issue 2503). Plain text. */
+  privacyText?: string | null;
 }
 
 /**
@@ -21,16 +21,16 @@ interface GuestNamePromptModalProps {
  */
 export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
   requireEmail = false,
-  allowCancel = true,
-  onCancel,
+  privacyText = null,
 }) => {
   const { t } = useTranslation();
-  const { promptOpen, closePrompt, register, openRecovery } = useGuestIdentity();
+  const { promptOpen, promptReason, closePrompt, register, switchToRecovery } = useGuestIdentity();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const handleClose = () => {
     setName('');
@@ -38,16 +38,11 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
     setErrors({});
     setSubmitError(null);
     closePrompt();
-    onCancel?.();
   };
 
-  // On the dialog stack (issue 2700): while the prompt is open over the
-  // lightbox, the lightbox leaves every key alone. Escape closes the prompt
-  // when it may be cancelled, and is swallowed otherwise.
-  useDialogLayer(promptOpen, allowCancel ? handleClose : null);
+  useGalleryDialog({ open: promptOpen, onClose: handleClose, panelRef });
 
   if (!promptOpen) return null;
-
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,31 +74,49 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black bg-opacity-50" onClick={allowCancel ? handleClose : undefined} />
-      <div className="relative bg-surface rounded-lg shadow-xl max-w-md w-full p-6">
-        {allowCancel && (
-          <button
-            type="button"
-            onClick={handleClose}
-            className="absolute top-4 right-4 p-1 hover:bg-black/10 rounded-lg transition-colors"
-          >
-            <X className="w-5 h-5 text-muted-theme" />
-          </button>
-        )}
+    // Above the download dialog (z-[10000]): a download can ask for the name
+    // while it is open (issue 2503).
+    <div className="fixed inset-0 z-[10001] flex items-center justify-center p-4">
+      <div className="fixed inset-0 bg-black/50" onClick={handleClose} />
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="guest-prompt-title"
+        className="relative bg-surface border border-border-token text-theme rounded-lg shadow-xl max-w-md w-full p-6"
+      >
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label={t('common.close', 'Close')}
+          className="absolute top-4 right-4 p-1 hover-surface rounded-lg transition-colors"
+        >
+          <X className="w-5 h-5 text-muted-theme" />
+        </button>
 
-        <h2 className="text-lg font-semibold text-theme mb-2">
+        <h2 id="guest-prompt-title" className="text-lg font-semibold text-theme mb-2">
           {t('gallery.guestPrompt.title', "Welcome — what's your name?")}
         </h2>
         <p className="text-sm text-muted-theme mb-4">
-          {t(
-            'gallery.guestPrompt.description',
-            'Your picks will be saved under this name so the photographer knows which photos you love.'
-          )}
+          {promptReason === 'download'
+            ? t(
+              'gallery.guestPrompt.downloadDescription',
+              'Please tell the photographer who you are before downloading. Your downloads are saved under this name.'
+            )
+            : t(
+              'gallery.guestPrompt.description',
+              'Your picks will be saved under this name so the photographer knows which photos you love.'
+            )}
         </p>
+        {privacyText && (
+          <p data-testid="guest-prompt-privacy" className="text-xs text-muted-theme mb-4 whitespace-pre-line">
+            {privacyText}
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
+            themed
             label={t('gallery.guestPrompt.nameLabel', 'Your name')}
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -114,6 +127,7 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
             maxLength={100}
           />
           <Input
+            themed
             type="email"
             label={
               requireEmail
@@ -128,7 +142,7 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
           />
 
           {submitError && (
-            <div className="text-sm text-red-600 bg-red-50 dark:bg-red-900/20 rounded px-3 py-2">
+            <div role="alert" className="text-sm status-chip hue-danger rounded px-3 py-2">
               {submitError}
             </div>
           )}
@@ -139,11 +153,9 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
                 ? t('common.submitting', 'Submitting...')
                 : t('gallery.guestPrompt.submit', 'Continue')}
             </Button>
-            {allowCancel && (
-              <Button type="button" variant="ghost" onClick={handleClose} disabled={submitting}>
-                {t('common.cancel', 'Cancel')}
-              </Button>
-            )}
+            <Button type="button" variant="ghost" onClick={handleClose} disabled={submitting}>
+              {t('common.cancel', 'Cancel')}
+            </Button>
           </div>
 
           {/* A returning guest who fills the form in again becomes a second
@@ -164,10 +176,7 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
               this block would render dark grey on a dark surface. The rest of
               the modal uses text-theme / text-muted-theme for exactly this
               reason. */}
-          <div
-            className="pt-3 mt-1 border-t text-center"
-            style={{ borderColor: 'var(--color-surface-border, #e5e5e5)' }}
-          >
+          <div className="pt-3 mt-1 border-t border-border-token text-center">
             <p className="text-sm text-muted-theme">
               {t(
                 'gallery.guestPrompt.returningHint',
@@ -176,10 +185,7 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => {
-                closePrompt();
-                openRecovery();
-              }}
+              onClick={switchToRecovery}
               className="mt-1 text-sm font-medium text-accent hover:underline"
             >
               {t('gallery.guestPrompt.recoverPicks', 'Get them back')}

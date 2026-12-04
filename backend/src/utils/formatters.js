@@ -35,18 +35,23 @@ function nl2br(text) {
 }
 
 /**
- * Format welcome message for email templates. Escapes the input first so
- * HTML metacharacters in admin-supplied text never reach the recipient's
- * mail client unescaped, then converts newlines to <br /> for rendering.
+ * Format welcome message for email templates (issue 2701): the same
+ * Markdown subset the gallery renders (utils/welcomeMarkdown), with every
+ * character of the admin's text escaped. A message that is one paragraph
+ * comes back as its bare <br />-joined lines, as it always did: the
+ * templates wrap it in <p><em>…</em></p> themselves.
  * @param {string} message - The welcome message
- * @returns {string} - Escaped HTML with <br /> line breaks
+ * @returns {string} - HTML
  */
 function formatWelcomeMessage(message) {
   if (!message || message.trim() === '') {
     return '';
   }
 
-  return nl2br(escapeHtml(message));
+  const { renderWelcomeMarkdown } = require('./welcomeMarkdown');
+  const html = renderWelcomeMarkdown(message);
+  const single = /^<p>((?:(?!<\/?p>).)*)<\/p>$/s.exec(html);
+  return single ? single[1] : html;
 }
 
 module.exports = {

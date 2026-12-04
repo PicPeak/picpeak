@@ -4,14 +4,18 @@
  * Endpoint mounted at /api/admin/contracts. Surface:
  *   GET    /                            list (filter + sort + paginate)
  *   POST   /                            create (status=draft, seeded with all active system blocks)
+ *   POST   /import                      attach a historical contract PDF (no email, no clauses)
  *   GET    /:id                         detail (contract + included blocks)
  *   PUT    /:id                         update (block toggles + scalars; draft only)
+ *   GET    /:id/send-preview            what a send would freeze and deliver, and its problems (read-only)
  *   POST   /:id/send                    render PDF + mint token + queue email
  *   POST   /:id/cancel                  cancel (draft|sent)
  *   POST   /:id/countersign             admin in-browser counter-signature
  *   POST   /:id/upload-signed-pdf       attach wet-signed PDF (multer single)
+ *   GET    /:id/paper-signature-coverage  signers a paper copy must cover
  *   GET    /:id/pdf                     download / preview the system PDF
  *   GET    /:id/signed-pdf              download the wet-signed PDF (when present)
+ *   GET    /:id/certificate             download the signing certificate
  *   GET    /:id/preview                 render fresh PDF for preview (no DB write)
  *   GET    /blocks                      list block library
  *   POST   /blocks                      create admin-authored block
@@ -29,16 +33,23 @@ const crypto = require('crypto');
 const path = require('path');
 const multer = require('multer');
 const { assertContractPdfPath } = require('../utils/safePath');
+const { pipeStreamToResponse } = require('../utils/streamResponse');
 const { resolveStoredPath, toStoredPath } = require('../utils/storedPath');
 const { body, header, param, query } = require('express-validator');
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
 const { handleAsync, validateRequest, successResponse } = require('../utils/routeHelpers');
 const { validateFileType, validateFileContent } = require('../utils/fileSecurityUtils');
+const { buildContentDisposition } = require('../utils/filenameSanitizer');
+const { toDateOnly } = require('../utils/dateOnly');
 const contractService = require('../services/contractService');
 const accountingHistory = require('../services/accountingHistory');
 const contractBlocksService = require('../services/contractBlocksService');
+const contractContent = require('../services/contract/content');
+const contractAttachments = require('../services/contract/attachments');
+const { IMPORT_STATUSES } = require('../services/contract/imports');
 const { db } = require('../database/db');
+const { clientIpForAudit } = require('../utils/clientIp');
 
 const router = express.Router();
 
@@ -61,7 +72,7 @@ router.use(requireContractsFlag);
 router.use('/:id', require('../database/crmAccess').requireCrmDocument('contracts'));
 
 // ----- multer upload (wet-signed PDF) --------------------------------
-const getStoragePath = () => process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
+const { getStoragePath } = require('../config/storage');
 
 const signedPdfStorage = multer.diskStorage({
   destination: async (req, file, cb) => {
@@ -94,11 +105,55 @@ const signedPdfUpload = multer({
   },
 });
 
+// Historical contract imports (POST /import). Stored under
+// business-docs/contract/imports/<year>/ — inside the contract roots that
+// assertContractPdfPath serves from, apart from the renderer's own output.
+const importedContractStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    const dir = path.join(getStoragePath(), 'business-docs', 'contract', 'imports', String(new Date().getFullYear()));
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  // Never the client's file name: it is not ours to trust, and two imports
+  // in one millisecond must not share a file.
+  filename: (_req, _file, cb) => {
+    cb(null, `imported-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.pdf`);
+  },
+});
+
+// Dates on POST /import, after isISO8601({ strict: true }) (which rejects
+// 2023-02-30). A calendar date (YYYY-MM-DD, optionally with a time): ISO
+// 8601 also allows ordinal and week dates (2023-123, 2023-W05), which Date
+// cannot read, and the service would then throw a RangeError. Not before
+// 2000; signing dates (`past`) not in the future, with a day of slack for
+// time zones. Event and expiry dates may be ahead.
+function isImportDate({ past }) {
+  return (value) => {
+    const d = new Date(value);
+    if (!/^\d{4}-\d{2}-\d{2}([T ]|$)/.test(String(value)) || Number.isNaN(d.getTime())) {
+      throw new Error('Must be a calendar date (YYYY-MM-DD)');
+    }
+    if (d < new Date('2000-01-01T00:00:00Z')) throw new Error('Must not be before 2000-01-01');
+    if (past && d > new Date(Date.now() + 24 * 60 * 60 * 1000)) throw new Error('Must not be in the future');
+    return true;
+  };
+}
+
+const importedContractUpload = multer({
+  storage: importedContractStorage,
+  // CVE-2026-82333: single unnamed `pdf` field only.
+  limits: { fileSize: 10 * 1024 * 1024, fieldArrayIndexLimit: 0 },
+  fileFilter: (req, file, cb) => {
+    if (validateFileType(file.originalname, file.mimetype, ['application/pdf'])) return cb(null, true);
+    return cb(new Error('Only PDF files are allowed'));
+  },
+});
+
 // ---------------------------------------------------------------------
 // Transforms (snake_case DB → camelCase API)
 // ---------------------------------------------------------------------
 
-function transformContract(c, inclusions) {
+function transformContract(c, inclusions, textSections, attachmentRows) {
   if (!c) return null;
   return {
     id: c.id,
@@ -113,22 +168,26 @@ function transformContract(c, inclusions) {
       lastName: c.customer_last_name,
       companyName: c.customer_company_name,
       preferredLanguage: c.customer_preferred_language,
+      // No administrative emails (migration 300): the send action becomes
+      // Issue — the document is issued (in the portal when the customer has access), no mail goes out.
+      noAdminEmails: c.customer_no_admin_emails === true || c.customer_no_admin_emails === 1,
     },
     status: c.status,
-    // Migration 140 — cross-document lineage UUID. See adminQuotes
+    // Cross-document lineage UUID. See adminQuotes
     // transform for the same note; lets the lineage card fetch every
     // related doc in one query.
     dealUuid: c.deal_uuid || null,
     language: c.language,
-    issueDate: c.issue_date,
-    validUntil: c.valid_until,
+    // `date` columns: a bare day on both engines (see utils/dateOnly).
+    issueDate: toDateOnly(c.issue_date),
+    validUntil: toDateOnly(c.valid_until),
     title: c.title,
-    // Event snapshot fields (migration 130 in-place edit). Null when
+    // Event snapshot fields. Null when
     // the standalone contract didn't set them OR when the column
     // hasn't migrated yet on this install — the API surface stays
     // stable either way.
     eventName: c.event_name || null,
-    eventDate: c.event_date || null,
+    eventDate: toDateOnly(c.event_date),
     eventTimeStart: c.event_time_start || null,
     eventTimeEnd: c.event_time_end || null,
     introText: c.intro_text,
@@ -141,7 +200,7 @@ function transformContract(c, inclusions) {
     // with since we issued it.
     pdfSha256: c.pdf_sha256 || null,
     signedPdfSha256: c.signed_pdf_sha256 || null,
-    // Migration 136 — surface the post-sign re-stamp failure marker so
+    // Surface the post-sign re-stamp failure marker so
     // the admin detail page can render a recovery banner. Null when
     // the most recent stamp succeeded (or the migration hasn't run on
     // this install — the front-end branches on truthiness).
@@ -157,7 +216,7 @@ function transformContract(c, inclusions) {
     signedAdminIp: c.signed_admin_ip,
     signedAdminSignaturePath: c.signed_admin_signature_path,
     createdByAdminId: c.created_by_admin_id,
-    // Lineage back-pointers (migration 130). Surfaced so the
+    // Lineage back-pointers. Surfaced so the
     // ContractDetailPage can render "Linked quote" + "Linked
     // invoices" panels alongside the existing block list. The
     // values are nullable when the back-pointers haven't been
@@ -165,6 +224,28 @@ function transformContract(c, inclusions) {
     // service writes them through hasColumn guards).
     sourceQuoteId: c.source_quote_id || null,
     convertedEventId: c.converted_event_id || null,
+    // Contract templates (#1445).
+    templateId: c.template_id || null,
+    templateVersionId: c.template_version_id || null,
+    templateName: c.template_name || null,
+    templateVersion: c.template_version_number == null ? null : Number(c.template_version_number),
+    lockVersion: c.lock_version == null ? 1 : Number(c.lock_version),
+    renderedContentSha256: c.rendered_content_sha256 || null,
+    // Migration 327 — set on contracts imported from a PDF (POST /import).
+    importedAt: c.imported_at || null,
+    isImported: !!c.imported_at,
+    // Collect-then-freeze (#1446): when the customer's details came in.
+    dataCollectedAt: c.data_collected_at || null,
+    textSections: Array.isArray(textSections)
+      ? textSections.map((s) => ({
+        id: s.id,
+        section: s.section,
+        position: s.position,
+        heading: s.heading || null,
+        body: contractContent.parseLocaleMap(s.body),
+      }))
+      : undefined,
+    attachments: Array.isArray(attachmentRows) ? attachmentRows.map(contractAttachments.inclusionToApi) : undefined,
     createdAt: c.created_at,
     updatedAt: c.updated_at,
     inclusions: Array.isArray(inclusions)
@@ -180,10 +261,17 @@ function transformContract(c, inclusions) {
           description: inc.block_description,
           bodyText: inc.block_body_text,
           bodyTextDe: inc.block_body_text_de,
+          bodyTextRu: inc.block_body_text_ru ?? null,
+          bodyTextPt: inc.block_body_text_pt ?? null,
+          bodyTextNl: inc.block_body_text_nl ?? null,
+          bodyTextFr: inc.block_body_text_fr ?? null,
           isSystem: inc.block_is_system === true || inc.block_is_system === 1 || inc.block_is_system === '1',
         },
         bodyTextSnapshot: inc.body_text_snapshot,
         bodyTextDeSnapshot: inc.body_text_de_snapshot,
+        // #1445: every frozen language, and the per-contract override.
+        snapshot: contractContent.inclusionSnapshot(inc),
+        bodyOverride: contractContent.parseLocaleMap(inc.body_override),
       }))
       : undefined,
   };
@@ -199,7 +287,7 @@ function transformBlock(b) {
     description: b.description,
     bodyText: b.body_text,
     bodyTextDe: b.body_text_de,
-    // Migration 131 — additional language bodies. Fall back to null
+    // Additional language bodies. Fall back to null
     // on schema-drift (column missing on a not-yet-migrated install)
     // so the field always exists on the JSON shape.
     bodyTextRu: b.body_text_ru ?? null,
@@ -222,12 +310,19 @@ function transformBlock(b) {
 router.get(
   '/blocks',
   requirePermission('contracts.view'),
-  [query('section').optional().isString(), query('includeInactive').optional().isBoolean()],
+  [
+    query('section').optional().isString(),
+    query('includeInactive').optional().isBoolean(),
+    query('forNewContract').optional().isBoolean(),
+    query('customerAccountId').optional().isInt({ min: 1 }).toInt(),
+  ],
   handleAsync(async (req, res) => {
     validateRequest(req);
     const blocks = await contractBlocksService.listBlocks({
       section: req.query.section,
       includeInactive: req.query.includeInactive === 'true' || req.query.includeInactive === true,
+      forNewContract: req.query.forNewContract === 'true' || req.query.forNewContract === true,
+      customerAccountId: req.query.customerAccountId || null,
     });
     return successResponse(res, { blocks: blocks.map(transformBlock) });
   }),
@@ -305,6 +400,9 @@ router.get(
     query('sort').optional().isIn(['newest', 'oldest', 'issue_asc', 'issue_desc', 'customer_asc', 'customer_desc']),
     query('page').optional().isInt({ min: 1 }),
     query('pageSize').optional().isInt({ min: 1, max: 200 }),
+    // The project page's add window: whether attaching each contract takes
+    // anything out of another project (projectService.attachMovesFor).
+    query('attachTo').optional({ values: 'falsy' }).isInt({ min: 1 }),
   ],
   handleAsync(async (req, res) => {
     validateRequest(req);
@@ -322,8 +420,18 @@ router.get(
       page,
       pageSize,
     });
+    // How far the customer signers have got, for the derived "partly signed
+    // (1 of 2)" label (#1446) — derived here, never stored as a status.
+    const progress = await require('../services/contract/signers')
+      .customerSignerProgress(result.rows.map((row) => row.id));
+    const moves = await require('../services/projectService')
+      .attachMovesFor(req.admin, result.rows, req.query.attachTo ? parseInt(req.query.attachTo, 10) : null);
     return successResponse(res, {
-      contracts: result.rows.map((row) => transformContract(row)),
+      contracts: result.rows.map((row, i) => ({
+        ...transformContract(row),
+        signerProgress: progress.get(Number(row.id)) || null,
+        ...(moves ? { attachMoves: moves[i] } : {}),
+      })),
       total: result.total,
       page: result.page,
       pageSize: result.pageSize,
@@ -350,6 +458,15 @@ router.post(
     body('blocks.*.blockId').optional().isInt({ min: 1 }),
     body('blocks.*.included').optional().isBoolean(),
     body('blocks.*.position').optional().isInt({ min: 0 }),
+    // Contract templates (#1445): the version to start from, per-clause
+    // overrides and free-text sections.
+    body('templateVersionId').optional({ nullable: true }).isInt({ min: 1 }),
+    body('blocks.*.body').optional({ nullable: true }).isObject(),
+    body('textSections').optional().isArray({ max: 100 }),
+    body('textSections.*.section').optional().isString().isLength({ max: 32 }),
+    body('textSections.*.position').optional().isInt({ min: 0 }),
+    body('textSections.*.heading').optional({ nullable: true }).isString().isLength({ max: 255 }),
+    body('textSections.*.body').optional({ nullable: true }).isObject(),
     // The editor sends one key per save and reuses it on retry (issue 1447).
     header('Idempotency-Key').optional()
       .matches(/^[A-Za-z0-9_-]{8,128}$/)
@@ -373,7 +490,7 @@ router.post(
     const data = await contractService.getContractById(id);
     return successResponse(
       res,
-      { contract: transformContract(data.contract, data.inclusions), ...(replayed && { replayed: true }) },
+      { contract: transformContract(data.contract, data.inclusions, data.textSections, data.attachments), ...(replayed && { replayed: true }) },
       replayed ? 200 : 201,
     );
   }),
@@ -387,7 +504,114 @@ router.get(
     validateRequest(req);
     const data = await contractService.getContractById(parseInt(req.params.id, 10));
     if (!data) return res.status(404).json({ error: 'Contract not found' });
-    return successResponse(res, { contract: transformContract(data.contract, data.inclusions) });
+    const contract = transformContract(data.contract, data.inclusions, data.textSections, data.attachments);
+    // Whether {{customer_address}} would print empty — the Send path then
+    // offers to ask the customer for their details first (#1446).
+    if (data.contract.status === 'draft') {
+      const customer = await db('customer_accounts').where({ id: data.contract.customer_account_id })
+        .first('address_line1', 'address_line2', 'postal_code', 'city');
+      contract.customerAddressMissing = require('../services/contract/dataCollection').addressMissing(customer);
+    }
+    return successResponse(res, { contract });
+  }),
+);
+
+// The PDFs generated for this contract (#1445): unsigned, signed, audit
+// certificate — kind, sha256, size, pages, template version. No paths.
+router.get(
+  '/:id/documents',
+  requirePermission('contracts.view'),
+  [param('id').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const id = parseInt(req.params.id, 10);
+    const exists = await db('contracts').where({ id }).first('id');
+    if (!exists) return res.status(404).json({ error: 'Contract not found' });
+    const documents = await require('../services/documentArtifactService').listForDocument('contract', id);
+    return successResponse(res, { documents });
+  }),
+);
+
+// POST /import — attach a historical contract PDF to a customer's account,
+// for studios moving from another tool. The row is written finished, in
+// one insert: the uploaded PDF as the contract (and as the signed copy when
+// signed), its SHA-256, the historical dates. No clauses are seeded, no
+// signing link is minted and no email is queued — the regular path
+// (create → send → upload signed PDF) emails the customer twice about a
+// contract they signed long ago. Mirrors POST /api/admin/invoices/import.
+//
+// Form fields (multipart/form-data):
+//   pdf                 file (required, application/pdf, max 10MB)
+//   customerAccountId   int (required)
+//   status              'fully_signed' | 'cancelled'
+//   issueDate           calendar date (required; also the sent date)
+//   title, language, eventName, eventDate, validUntil      (optional)
+//   signedByCustomerAt  calendar date (optional, defaults to issueDate)
+//   signedByAdminAt     calendar date (optional, defaults to signedByCustomerAt)
+//   signedCustomerName, signedAdminName                    (optional)
+// Header Idempotency-Key (optional): a retried submit with the same key
+// returns the contract the first one created (200, replayed) and drops
+// the second upload.
+router.post(
+  '/import',
+  requirePermission('contracts.manage'),
+  importedContractUpload.single('pdf'),
+  [
+    body('customerAccountId').isInt({ min: 1 }),
+    body('status').isIn(IMPORT_STATUSES),
+    body('issueDate').isISO8601({ strict: true }).bail().custom(isImportDate({ past: true })),
+    body('title').optional({ values: 'falsy' }).isString().isLength({ max: 255 }),
+    body('language').optional({ values: 'falsy' }).isString().isLength({ max: 8 }),
+    body('eventName').optional({ values: 'falsy' }).isString().isLength({ max: 255 }),
+    body('eventDate').optional({ values: 'falsy' }).isISO8601({ strict: true }).bail().custom(isImportDate({ past: false })),
+    body('validUntil').optional({ values: 'falsy' }).isISO8601({ strict: true }).bail().custom(isImportDate({ past: false })),
+    body('signedByCustomerAt').optional({ values: 'falsy' }).isISO8601({ strict: true }).bail().custom(isImportDate({ past: true })),
+    body('signedByAdminAt').optional({ values: 'falsy' }).isISO8601({ strict: true }).bail().custom(isImportDate({ past: true })),
+    body('signedCustomerName').optional({ values: 'falsy' }).isString().isLength({ max: 255 }),
+    body('signedAdminName').optional({ values: 'falsy' }).isString().isLength({ max: 255 }),
+    header('Idempotency-Key').optional()
+      .matches(/^[A-Za-z0-9_-]{8,128}$/)
+      .withMessage('Idempotency-Key must be 8-128 letters, digits, "-" or "_"'),
+  ],
+  handleAsync(async (req, res) => {
+    // Multer has written the file. Anything that refuses the import must
+    // not leave it behind; once the row is committed it is the contract.
+    let contractId = null;
+    let replayed = false;
+    try {
+      validateRequest(req);
+      if (!req.file) {
+        return res.status(400).json({ error: 'PDF file is required', code: 'NO_FILE' });
+      }
+      if (!(await validateFileContent(req.file.path, 'application/pdf'))) {
+        await fs.promises.unlink(req.file.path).catch(() => {});
+        return res.status(400).json({ error: 'The uploaded file is not a PDF.', code: 'INVALID_PDF' });
+      }
+      // The file is about to be recorded as the contract's PDF; it has to be
+      // one the PDF routes will serve.
+      assertContractPdfPath(req.file.path);
+      ({ id: contractId, replayed } = await contractService.importContract({
+        ...req.body,
+        customerAccountId: parseInt(req.body.customerAccountId, 10),
+      }, req.file.path, req.admin?.id, { idempotencyKey: req.get('Idempotency-Key') || null }));
+    } catch (err) {
+      if (req.file && req.file.path && !contractId) await fs.promises.unlink(req.file.path).catch(() => {});
+      throw err;
+    }
+    // A replay answers with the first import; this request's copy of the
+    // file belongs to no contract.
+    if (replayed) await fs.promises.unlink(req.file.path).catch(() => {});
+    require('../utils/logger').info('contract_import', {
+      outcome: replayed ? 'replayed' : 'created',
+      contractId, status: req.body.status, adminId: req.admin?.id, requestId: req.id,
+    });
+    const data = await contractService.getContractById(contractId);
+    return successResponse(
+      res,
+      { contract: transformContract(data.contract, data.inclusions, data.textSections, data.attachments), ...(replayed && { replayed: true }) },
+      replayed ? 200 : 201,
+      'Contract imported',
+    );
   }),
 );
 
@@ -410,22 +634,54 @@ router.put(
     body('blocks.*.blockId').optional().isInt({ min: 1 }),
     body('blocks.*.included').optional().isBoolean(),
     body('blocks.*.position').optional().isInt({ min: 0 }),
+    body('blocks.*.body').optional({ nullable: true }).isObject(),
+    body('textSections').optional().isArray({ max: 100 }),
+    body('textSections.*.section').optional().isString().isLength({ max: 32 }),
+    body('textSections.*.position').optional().isInt({ min: 0 }),
+    body('textSections.*.heading').optional({ nullable: true }).isString().isLength({ max: 255 }),
+    body('textSections.*.body').optional({ nullable: true }).isObject(),
+    // Optimistic lock (#1445): the lockVersion the editor loaded.
+    body('lockVersion').optional().isInt({ min: 1 }),
+    body('attachments').optional().isArray({ max: 20 }),
+    body('attachments.*.attachmentId').optional().isInt({ min: 1 }),
+    body('attachments.*.delivery').optional().isIn(['merged', 'separate']),
   ],
   handleAsync(async (req, res) => {
     validateRequest(req);
     await contractService.updateContract(parseInt(req.params.id, 10), req.body, req.admin?.id);
     const data = await contractService.getContractById(parseInt(req.params.id, 10));
-    return successResponse(res, { contract: transformContract(data.contract, data.inclusions) });
+    return successResponse(res, { contract: transformContract(data.contract, data.inclusions, data.textSections, data.attachments) });
+  }),
+);
+
+// The pre-send review (#1445): read-only, nothing is written or logged.
+router.get(
+  '/:id/send-preview',
+  requirePermission('contracts.manage'),
+  [param('id').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const { buildSendPreview } = require('../services/contract/sendPreview');
+    return successResponse(res, await buildSendPreview(parseInt(req.params.id, 10)));
   }),
 );
 
 router.post(
   '/:id/send',
   requirePermission('contracts.manage'),
-  [param('id').isInt({ min: 1 })],
+  // collectData (#1446): ask the customer to complete their details first;
+  // the contract is frozen and sent once they have.
+  [
+    param('id').isInt({ min: 1 }),
+    body('reviewToken').optional({ nullable: true }).isString().isLength({ min: 64, max: 64 }),
+    body('collectData').optional().isBoolean(),
+  ],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    const result = await contractService.sendContract(parseInt(req.params.id, 10), req.admin?.id);
+    const result = await contractService.sendContract(parseInt(req.params.id, 10), req.admin?.id, {
+      reviewToken: req.body && req.body.reviewToken ? req.body.reviewToken : null,
+      collectData: req.body && req.body.collectData === true,
+    });
     return successResponse(res, result);
   }),
 );
@@ -519,6 +775,79 @@ router.post(
   }),
 );
 
+// Signers and the signing log (#1446). Reading needs contracts.view;
+// changing the signers, sending a link again and opening the encrypted
+// evidence need contracts.manage. Signers only change on drafts.
+router.get(
+  '/:id/signers',
+  requirePermission('contracts.view'),
+  [param('id').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const signingV2 = require('../services/contract/signingV2');
+    return successResponse(res, await signingV2.adminOverview(parseInt(req.params.id, 10)));
+  }),
+);
+
+router.put(
+  '/:id/signers',
+  requirePermission('contracts.manage'),
+  [
+    param('id').isInt({ min: 1 }),
+    body('order').optional().isIn(['parallel', 'sequential']),
+    body('signers').isArray({ min: 1, max: 5 }),
+    body('signers.*.name').isString().trim().isLength({ min: 1, max: 255 }),
+    body('signers.*.email').isString().trim().isEmail().isLength({ max: 255 }),
+  ],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const id = parseInt(req.params.id, 10);
+    await require('../services/contract/signers').setSigners(id, { signers: req.body.signers, order: req.body.order });
+    return successResponse(res, await require('../services/contract/signingV2').adminOverview(id));
+  }),
+);
+
+router.post(
+  '/:id/signers/:signerId/resend',
+  requirePermission('contracts.manage'),
+  [param('id').isInt({ min: 1 }), param('signerId').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const signingV2 = require('../services/contract/signingV2');
+    return successResponse(res, await signingV2.resendInvitation(
+      parseInt(req.params.id, 10), parseInt(req.params.signerId, 10), req.admin?.id,
+    ));
+  }),
+);
+
+// A reminder for one signer (#1446): a new link in the reminder mail — the
+// same function the hourly reminder ladder uses.
+router.post(
+  '/:id/signers/:signerId/remind',
+  requirePermission('contracts.manage'),
+  [param('id').isInt({ min: 1 }), param('signerId').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const signingV2 = require('../services/contract/signingV2');
+    return successResponse(res, await signingV2.sendReminder(
+      parseInt(req.params.id, 10), parseInt(req.params.signerId, 10), { adminId: req.admin?.id },
+    ));
+  }),
+);
+
+// The encrypted evidence (IP address, user agent, a decline reason),
+// decrypted for a dispute. Every opening is written to the activity log.
+router.get(
+  '/:id/signing-evidence',
+  requirePermission('contracts.manage'),
+  [param('id').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const signingV2 = require('../services/contract/signingV2');
+    return successResponse(res, { evidence: await signingV2.revealEvidence(parseInt(req.params.id, 10), req.admin?.id) });
+  }),
+);
+
 router.post(
   '/:id/countersign',
   requirePermission('contracts.manage'),
@@ -526,21 +855,44 @@ router.post(
     param('id').isInt({ min: 1 }),
     body('name').isString().isLength({ min: 1, max: 255 }),
     body('signatureDataUrl').optional({ nullable: true }).isString(),
+    body('mode').optional().isIn(['drawn', 'typed']),
   ],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    // Only the address Express resolved through `trust proxy`
-    // (utils/clientIp.js). The raw X-Forwarded-For fallback let any caller
-    // write an arbitrary address into the countersignature evidence.
-    const ip = require('../utils/clientIp').clientIpForAudit(req);
+    // req.ip only (utils/clientIp): X-Forwarded-For can be set by anyone.
+    const ip = clientIpForAudit(req);
     const result = await contractService.recordAdminCountersignature(
       parseInt(req.params.id, 10),
-      { name: req.body.name, ip, signatureDataUrl: req.body.signatureDataUrl },
+      {
+        name: req.body.name, ip, userAgent: req.get('user-agent') || null,
+        signatureDataUrl: req.body.signatureDataUrl, mode: req.body.mode,
+      },
       req.admin?.id,
     );
     return successResponse(res, result);
   }),
 );
+
+/**
+ * A wet-signed PDF the admin holds on paper. It completes the contract for
+ * everyone, so on a signatures-v2 contract the admin states which customer
+ * signers the copy carries (#1446) — `coversSignerIds`, a JSON array or a
+ * comma-separated list, since this is a multipart body. The service refuses
+ * the upload unless it accounts for every signer who has not signed or
+ * declined, and records the answer in the event log. Once any signer has
+ * signed in the browser the upload is refused outright
+ * (ELECTRONIC_SIGNATURE_PRESENT).
+ */
+function parseCoversSignerIds(raw) {
+  if (raw === undefined || raw === null || raw === '') return [];
+  const list = Array.isArray(raw)
+    ? raw
+    : String(raw).trim().startsWith('[')
+      ? (() => { try { return JSON.parse(raw); } catch (_) { return []; } })()
+      : String(raw).split(',');
+  return (Array.isArray(list) ? list : []).map((value) => Number(String(value).trim()))
+    .filter((value) => Number.isInteger(value) && value > 0);
+}
 
 router.post(
   '/:id/upload-signed-pdf',
@@ -567,6 +919,7 @@ router.post(
         req.file.path,
         'admin',
         req.admin.id,
+        { coversSignerIds: parseCoversSignerIds(req.body && req.body.coversSignerIds) },
       );
       return successResponse(res, result);
     } catch (err) {
@@ -595,6 +948,28 @@ router.post(
   }),
 );
 
+// Which customer signers an uploaded paper copy would have to cover: the
+// list the upload dialog ticks off (#1446). `electronicSignaturePresent`
+// says the upload would be refused because someone already signed in the
+// browser.
+router.get(
+  '/:id/paper-signature-coverage',
+  requirePermission('contracts.manage'),
+  [param('id').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const signingV2 = require('../services/contract/signingV2');
+    const signers = require('../services/contract/signers');
+    const contractId = parseInt(req.params.id, 10);
+    const rows = await signingV2.awaitingCustomerSigners(contractId);
+    return successResponse(res, {
+      signers: rows.map(signers.signerToApi).map((s) => ({ id: s.id, position: s.position, name: s.name, status: s.status })),
+      // A signature given in the browser rules the paper copy out entirely.
+      electronicSignaturePresent: await signingV2.electronicSignaturePresent(contractId),
+    });
+  }),
+);
+
 router.get(
   '/:id/pdf',
   requirePermission('contracts.view'),
@@ -620,7 +995,9 @@ router.get(
       'Content-Disposition',
       `inline; filename="${data.contract.contract_number}.pdf"`,
     );
-    fs.createReadStream(safePath).pipe(res);
+    // existsSync above does not close the window: the read stream opens
+    // lazily, and a file removed in between errors outside handleAsync.
+    pipeStreamToResponse(fs.createReadStream(safePath), res, { context: `contract ${data.contract.id} PDF` });
   }),
 );
 
@@ -644,7 +1021,25 @@ router.get(
       'Content-Disposition',
       `inline; filename="${data.contract.contract_number}-signed.pdf"`,
     );
-    fs.createReadStream(safePath).pipe(res);
+    pipeStreamToResponse(fs.createReadStream(safePath), res, { context: `contract ${data.contract.id} signed PDF` });
+  }),
+);
+
+// The signing certificate — the evidence record issued when the contract was
+// completed (#1446). Until this route existed it only ever left the server as
+// an email attachment.
+router.get(
+  '/:id/certificate',
+  requirePermission('contracts.view'),
+  [param('id').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const { readCertificate } = require('../services/contract/signatureAssets');
+    const { fileName, buffer } = await readCertificate(parseInt(req.params.id, 10));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', buildContentDisposition(fileName, 'attachment'));
+    return res.send(buffer);
   }),
 );
 
@@ -675,18 +1070,34 @@ router.get(
 );
 
 // Integrity check — re-hashes pdf_path + signed_pdf_path on disk and
-// compares to the stored pdf_sha256 / signed_pdf_sha256 (migration
-// 131). Lets the admin confirm a contract PDF on disk still matches
-// what was issued, catching backup-corruption / manual-edit cases
-// without needing to drop to a shell.
+// compares to the stored pdf_sha256 / signed_pdf_sha256. Lets the admin
+// confirm a contract PDF on disk still matches what was issued, catching
+// backup-corruption / manual-edit cases without needing to drop to a shell.
+// The itemised integrity report (#1446): every artefact re-hashed against
+// what was recorded, the event chain, the manifest. `?format=pdf` renders it
+// as a one-page report. Each run is logged with its overall result.
 router.get(
   '/:id/verify-integrity',
   requirePermission('contracts.view'),
-  [param('id').isInt({ min: 1 })],
+  [param('id').isInt({ min: 1 }), query('format').optional().isIn(['json', 'pdf'])],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    const result = await contractService.verifyIntegrity(parseInt(req.params.id, 10));
-    return successResponse(res, result);
+    const report = await require('../services/contract/integrity')
+      .integrityReport(parseInt(req.params.id, 10), { adminId: req.admin?.id });
+    if (req.query.format !== 'pdf') return successResponse(res, report);
+    const contract = await db('contracts').where({ id: report.contractId }).first('language');
+    const profile = (await db('business_profile').where({ id: 1 }).first()) || {};
+    const theme = await require('../services/pdfThemeService').resolveTheme('contract');
+    const buffer = await require('../services/pdf/integrityReport').renderIntegrityReport({
+      report,
+      locale: (contract && contract.language) || 'de',
+      theme,
+      issuer: { pdfFontFamily: profile.pdf_font_family || null, companyName: profile.company_name || null },
+    });
+    res.set('Content-Type', 'application/pdf');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Content-Disposition', buildContentDisposition(`${report.contractNumber}-integrity.pdf`, 'attachment'));
+    return res.send(buffer);
   }),
 );
 

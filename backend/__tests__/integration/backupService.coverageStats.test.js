@@ -98,7 +98,7 @@ describe('backupService — backup coverage statistics', () => {
       destination_path: fakeDump,
     });
 
-    // Gallery A: two photos on disk, one row whose file is gone, one file without a row.
+    // Gallery A: two photos on disk, one row whose file is gone, one trashed.
     const active = await event('wedding');
     mkFile('events/active/wedding/a.jpg');
     mkFile('events/active/wedding/b.jpg');
@@ -107,6 +107,8 @@ describe('backupService — backup coverage statistics', () => {
       { event_id: active, filename: 'a.jpg', path: 'wedding/a.jpg', type: 'individual' },
       { event_id: active, filename: 'b.jpg', path: 'wedding/b.jpg', type: 'individual' },
       { event_id: active, filename: 'missing.jpg', path: 'wedding/missing.jpg', type: 'individual' },
+      { event_id: active, filename: 'trashed.jpg', path: 'wedding/trashed.jpg', type: 'individual',
+        deleted_at: new Date().toISOString() },
     ]);
     // Archived gallery: its photos live in the zip, not as originals.
     const archived = await event('old', { is_archived: 1, archive_path: 'events/archived/old.zip' });

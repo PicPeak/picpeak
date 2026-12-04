@@ -123,8 +123,13 @@ services:
     container_name: picpeak-backend
     env_file: .env
     environment:
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-}
+      - PAYMENTS_ENCRYPTION_KEY=${PAYMENTS_ENCRYPTION_KEY:-}
+      - SNIPCART_API_KEY=${SNIPCART_API_KEY:-}
+      - SNIPCART_SECRET_API_KEY=${SNIPCART_SECRET_API_KEY:-}
+      - SNIPCART_WEBHOOK_SECRET=${SNIPCART_WEBHOOK_SECRET:-}
       - NODE_ENV=production
-      - BACKUP_MANIFEST_KEY_FILE=${BACKUP_MANIFEST_KEY_FILE:-/run/secrets/backup_manifest_key}
       # Trust exactly the immediately connected frontend nginx hop. The
       # backend port is host-loopback-only, preventing remote bypasses.
       # A reverse proxy on the host in front of the frontend makes it 2.
@@ -132,14 +137,20 @@ services:
       - COOKIE_SECURE=${COOKIE_SECURE:-auto}
       - ENABLE_HSTS=${ENABLE_HSTS:-false}
       - DB_HOST=${DB_HOST:-postgres}
-      - REDIS_HOST=redis
       - STORAGE_PATH=/app/storage
       - PUBLIC_UPLOAD_LIMITS_JSON=${PUBLIC_UPLOAD_LIMITS_JSON:-}
       - ADMIN_UPLOAD_LIMITS_JSON=${ADMIN_UPLOAD_LIMITS_JSON:-}
-      - PHOTOS_DIR=/app/storage/events
+      # Built-in backups land under /backup (migrations 029 + 030 seed
+      # /backup/picpeak and /backup/database). The entrypoint creates the
+      # subfolders and hands the mount to UID 1001 only when BACKUP_DIR names
+      # it; without the mount below the backend ran as UID 1001 against a
+      # root-owned / and every local backup failed with EACCES (issue 1365).
+      - BACKUP_DIR=/backup
+      - BACKUP_MANIFEST_KEY_FILE=${BACKUP_MANIFEST_KEY_FILE:-/run/secrets/backup_manifest_key}
       - PICPEAK_RELEASE_CHANNEL=${PICPEAK_CHANNEL:-stable}
       # Watch-folder auto-import: max photos processed in parallel (default 2).
       - FILE_WATCHER_CONCURRENCY=${FILE_WATCHER_CONCURRENCY:-2}
+      - PREVIEW_REGEN_CONCURRENCY=${PREVIEW_REGEN_CONCURRENCY:-1}
       # External-media folder watcher (issue 1187); all optional, see .env.example.
       - EXTERNAL_MEDIA_WATCH=${EXTERNAL_MEDIA_WATCH:-true}
       - EXTERNAL_MEDIA_WATCH_POLLING=${EXTERNAL_MEDIA_WATCH_POLLING:-false}
@@ -154,6 +165,17 @@ services:
       - FACE_ML_URL=${FACE_ML_URL:-http://picpeak-ml:8000}
       - FACE_ML_TOKEN=${FACE_ML_TOKEN:-}
       - FACE_PROCESSOR_CONCURRENCY=${FACE_PROCESSOR_CONCURRENCY:-}
+      # CLAMAV_HOST / _PORT / _TIMEOUT_MS / _MAX_BYTES (#1444, malware scanner
+      # for customer documents) reach the backend through env_file too. With
+      # the opt-in `clamav` service below, set CLAMAV_HOST=clamav in .env.
+      # PICPEAK_EVIDENCE_KEY (#1446) reaches the backend through env_file
+      # above. It encrypts contract signers' names, email addresses and IP
+      # addresses at rest. Unset, a key is generated into
+      # storage/business-docs/keys/evidence.key — that is inside the backup
+      # path, but it is then the only copy of it, so back it up with the
+      # database. See docs/ENVIRONMENT_VARIABLES.md. While rotating it,
+      # PICPEAK_EVIDENCE_KEYS_OLD (same env_file) keeps the earlier keys
+      # readable until scripts/rotate-evidence-key.js reports none left.
     volumes:
       # Defaulted so a .env that simply does not set these still works. Without
       # them compose aborts with "invalid spec: :/app/storage: empty section
@@ -169,7 +191,18 @@ services:
       - ${APP_STORAGE:-./storage}:/app/storage
       - ${LOGS:-./logs}:/app/logs
       - ${APP_DATA:-./data}:/app/data
+      # Where local backups are written (see BACKUP_DIR above). The host
+      # directory is created by Docker on first start and chowned to 1001 by
+      # the entrypoint; keep it outside APP_STORAGE, or the backup would
+      # include itself.
+      - ${APP_BACKUP:-./backup}:/backup
       - picpeak-secrets:/run/secrets:ro
+      # In-app updates (docs/self-update.md): the backend writes its request
+      # here and only reads the updater's status, hence the separate read-only
+      # mount. Both directories are created on first start even when the
+      # feature stays off (PICPEAK_SELF_UPDATE unset); nothing reads them then.
+      - ${APP_UPDATE:-./update}/request:/app/update/request
+      - ${APP_UPDATE:-./update}/status:/app/update/status:ro
     ports:
       - "${PICPEAK_BACKEND_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-3001}:3000"
     networks:
@@ -220,6 +253,9 @@ services:
       # anonymously — it must match the backend's FACE_ML_TOKEN.
       - FACE_ML_TOKEN=${FACE_ML_TOKEN:-}
       - FACE_ORT_THREADS=${FACE_ORT_THREADS:-1}
+      # Scene tagging (issue 1733); only read once /tags is used.
+      - TAG_SCORE_THRESHOLD=${TAG_SCORE_THRESHOLD:-0.01}
+      - TAG_TOP_K=${TAG_TOP_K:-5}
       - TZ=${TZ:-UTC}
     # No volumes and no published ports: stateless, and reachable only from
     # the backend on picpeak-network.
@@ -232,6 +268,20 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+
+  # Optional malware scanner for customer documents (#1444). Gated behind the
+  # `clamav` profile: `docker compose --profile clamav up -d`, then set
+  # CLAMAV_HOST=clamav in .env. Needs about 1 GB of RAM; no published port.
+  clamav:
+    image: clamav/clamav:stable
+    container_name: picpeak-clamav
+    profiles:
+      - clamav
+    volumes:
+      - clamav-db:/var/lib/clamav
+    networks:
+      - picpeak-network
+    restart: unless-stopped
 
   frontend:
     # Use pre-built image from GitHub Container Registry
@@ -262,6 +312,31 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # Optional in-app updater, container packaging (docs/self-update.md). Off by
+  # default: enable with COMPOSE_PROFILES=updater and PICPEAK_PROJECT_DIR in
+  # .env. Prefer the host agent (`picpeak-setup.sh --enable-self-update`) where
+  # you have a shell — this container holds the Docker socket, which is root on
+  # the host.
+  #
+  # It has no port and no network: the backend reaches it only through the
+  # request/status files in ./update. The project directory is mounted
+  # read-only at the IDENTICAL host path, because compose resolves the relative
+  # bind mounts above against it; the updater refuses to run otherwise. The
+  # placeholder default only keeps interpolation from failing on installs that
+  # never enable the profile.
+  updater:
+    image: ghcr.io/picpeak/picpeak/updater:${PICPEAK_UPDATER_TAG:-1}
+    container_name: picpeak-updater
+    profiles: [updater]
+    network_mode: none
+    environment:
+      - PICPEAK_PROJECT_DIR=${PICPEAK_PROJECT_DIR:-/picpeak-project-dir-not-set}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${PICPEAK_PROJECT_DIR:-/picpeak-project-dir-not-set}:${PICPEAK_PROJECT_DIR:-/picpeak-project-dir-not-set}:ro
+      - ${APP_UPDATE:-./update}:/update
+    restart: unless-stopped
 
   # Optional: Nginx reverse proxy for production with SSL
   # Uncomment and configure if you want built-in HTTPS support
@@ -298,6 +373,9 @@ volumes:
   picpeak-db-secret:
     driver: local
   picpeak-redis-secret:
+    driver: local
+  # ClamAV signature database (opt-in `clamav` profile); re-downloadable.
+  clamav-db:
     driver: local
 
 networks:

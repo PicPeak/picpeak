@@ -1,8 +1,8 @@
 /**
  * Rule-based auto-categorisation from face counts (#1074 phase 3).
  *
- * Once faces are detected, `photos.face_count` and the landmark yaw are free
- * inputs for the sorting @bluecow94 asked for in discussion #1069. This is a
+ * Once faces are detected, `photos.face_count` is a free
+ * input for the sorting @bluecow94 asked for in discussion #1069. This is a
  * small rule list, not a classifier — the point is that it is predictable and
  * explainable, which a photographer can work with.
  *
@@ -62,10 +62,10 @@ const RULES = [
  * duplication. An existing GLOBAL category with the same slug is reused when
  * present, so an operator who already has "Portraits" keeps one.
  */
-async function resolveCategory(eventId, rule, cache, trx = db) {
+async function resolveCategory(eventId, rule, cache) {
   if (cache.has(rule.slug)) return cache.get(rule.slug);
 
-  let category = await trx('photo_categories')
+  let category = await db('photo_categories')
     .where('slug', rule.slug)
     .where(function () {
       this.where('event_id', eventId).orWhere('is_global', true);
@@ -73,7 +73,7 @@ async function resolveCategory(eventId, rule, cache, trx = db) {
     .first();
 
   if (!category) {
-    const [inserted] = await trx('photo_categories').insert({
+    const [inserted] = await db('photo_categories').insert({
       name: rule.name,
       slug: rule.slug,
       is_global: false,
@@ -142,8 +142,16 @@ async function categorizeEvent(eventId) {
     // Guard the UPDATE on category_id still being NULL. Between the SELECT
     // above and here a photographer may have set one by hand, and their
     // choice wins — rule 1 is not a best-effort.
+    //
+    // And on the scan result the rule was matched against (issue 2108): a
+    // purge or a re-queue since the SELECT took the photo out of 'done', and
+    // a re-scan that has finished since may have found other faces.
     const updated = await db('photos')
-      .where({ id: photo.id })
+      .where({ id: photo.id, face_status: 'done' })
+      .modify((q) => {
+        if (photo.face_count == null) q.whereNull('face_count');
+        else q.where('face_count', photo.face_count);
+      })
       .whereNull('category_id')
       .update({ category_id: category.id, auto_categorized: true });
 
@@ -175,4 +183,4 @@ async function undoEvent(eventId) {
   return { cleared };
 }
 
-module.exports = { RULES, categorizeEvent, undoEvent };
+module.exports = { categorizeEvent, undoEvent };

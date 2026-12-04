@@ -25,6 +25,9 @@ const addAnnotation = (doc, action) => {
 };
 
 const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const zlib = require('zlib');
 const MB = 1024 * 1024;
 
@@ -331,6 +334,21 @@ describe('pdfValidation without a worker', () => {
     expect(err.statusCode).toBe(422);
     expect(err.code).toBe('DOCUMENT_CHECK_UNAVAILABLE');
     expect(inspect).not.toHaveBeenCalled();
+  });
+
+  it('reaches a customer upload as DOCUMENT_CHECK_UNAVAILABLE, not as active content', async () => {
+    const file = path.join(os.tmpdir(), `pdf-no-worker-${process.pid}.pdf`);
+    fs.writeFileSync(file, await makePdf());
+    jest.resetModules();
+    jest.doMock('worker_threads', () => ({ Worker: function NoWorker() { throw new Error('no workers here'); } }));
+    const { _internal: { assertPdf } } = require('../../src/services/customerDocumentsService');
+    try {
+      const err = await assertPdf(file).catch((e) => e);
+      expect(err.statusCode).toBe(422);
+      expect(err.code).toBe('DOCUMENT_CHECK_UNAVAILABLE');
+    } finally {
+      fs.unlinkSync(file);
+    }
   });
 });
 

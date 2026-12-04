@@ -178,6 +178,23 @@ describe.each(layouts)('%s layout like state (issue 2561)', (_name, Layout) => {
     expect(heart()).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('lets a confirming payload through after a like a finished selection refused', async () => {
+    vi.mocked(feedbackService.submitFeedback)
+      .mockRejectedValueOnce({ response: { status: 409, data: { code: 'SELECTION_LOCKED' } } })
+      .mockResolvedValue({ success: true } as never);
+    const update = mount(Layout as never, photoWith(false));
+    fireEvent.click(heart());
+    await waitFor(() => expect(heart()).toHaveAttribute('aria-pressed', 'false'));
+    // The selection is reopened and the guest likes the photo again.
+    fireEvent.click(heart());
+    await waitFor(() => expect(heart()).toHaveAttribute('aria-pressed', 'true'));
+    await act(async () => {});
+    update(photoWith(true));
+    // Taken back in the lightbox: the tile follows.
+    update(photoWith(false));
+    expect(heart()).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('lets a refresh that confirmed the like mid-submit release it once the submit settles', async () => {
     let finish: (value: unknown) => void = () => {};
     vi.mocked(feedbackService.submitFeedback).mockImplementation(() => new Promise((resolve) => { finish = resolve; }) as never);
@@ -233,19 +250,5 @@ describe('Grid layout like through the name-and-email form (issue 2561)', () => 
     expect(heart()).toHaveAttribute('aria-pressed', 'true');
     update(photoWith(true));
     expect(heart()).toHaveAttribute('aria-pressed', 'true');
-  });
-  it('shows the server state again when the submit fails', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.mocked(feedbackService.submitFeedback).mockRejectedValue(new Error('network'));
-    const update = mount(GridGalleryLayout as never, photoWith(false), {
-      feedbackOptions: { allowLikes: true, requireNameEmail: true },
-    });
-    fireEvent.click(heart());
-    fireEvent.change(screen.getByPlaceholderText('Enter your name'), { target: { value: 'Ann' } });
-    fireEvent.change(screen.getByPlaceholderText('Enter your email'), { target: { value: 'ann@example.com' } });
-    fireEvent.submit(screen.getByPlaceholderText('Enter your name').closest('form') as HTMLFormElement);
-    await waitFor(() => expect(heart()).toHaveAttribute('aria-pressed', 'false'));
-    update(photoWith(false));
-    expect(heart()).toHaveAttribute('aria-pressed', 'false');
   });
 });

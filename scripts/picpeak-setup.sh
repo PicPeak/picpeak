@@ -33,6 +33,8 @@ readonly DEFAULT_PORT=3001
 readonly NATIVE_APP_DIR="/opt/picpeak"
 readonly NATIVE_APP_USER="picpeak"
 readonly DOCKER_APP_DIR="$HOME/picpeak"
+readonly UPDATER_LIB_DIR="/usr/local/lib/picpeak"
+readonly UPDATER_UNIT_DIR="/etc/systemd/system"
 
 # Color codes for output
 readonly RED='\033[0;31m'
@@ -75,6 +77,8 @@ UNATTENDED=false
 UPDATE_MODE=false
 UNINSTALL_MODE=false
 FORCE_ADMIN_PASSWORD_RESET=false
+ENABLE_SELF_UPDATE=false   # install the in-app updater host agent (Docker only)
+DISABLE_SELF_UPDATE=false  # remove the host agent and turn the flag off
 
 ################################################################################
 # Helper Functions
@@ -165,6 +169,7 @@ review_and_confirm() {
     echo "  Install method : ${INSTALL_METHOD}"
     echo "  Directory      : $([[ "$INSTALL_METHOD" == "docker" ]] && docker_default_dir || echo "$NATIVE_APP_DIR")"
     [[ "$INSTALL_METHOD" == "docker" ]] && echo "  Release channel: ${PICPEAK_CHANNEL}"
+    [[ "$INSTALL_METHOD" == "docker" ]] && echo "  In-app updates : $([[ "$ENABLE_SELF_UPDATE" == "true" ]] && echo "enabled (host agent)" || echo "off")"
     echo "  Domain         : ${DOMAIN_NAME:-（none — local IP over HTTP）}"
     echo "  HTTPS          : ${HTTPS_MODE}"
     echo "  Admin email    : ${ADMIN_EMAIL}"
@@ -210,6 +215,17 @@ run_wizard() {
         PICPEAK_CHANNEL="${ch:-$PICPEAK_CHANNEL}"
     fi
 
+    # 3b) In-app updates (Docker only): installs a small systemd agent that runs
+    # `docker compose pull && up -d` when an admin presses "Update now".
+    if [[ "$INSTALL_METHOD" == "docker" && "$ENABLE_SELF_UPDATE" != "true" ]]; then
+        echo
+        echo "In-app updates let an admin update PicPeak from the browser, without a terminal."
+        echo "This installs a small systemd agent on this server (see docs/self-update.md)."
+        if confirm "Enable in-app updates?" "n"; then
+            ENABLE_SELF_UPDATE=true
+        fi
+    fi
+
     # 4) Domain
     if [[ -z "$DOMAIN_NAME" ]]; then
         echo
@@ -248,6 +264,9 @@ validate_unattended() {
 
     if [[ "$ENABLE_SSL" == "true" && -z "$DOMAIN_NAME" ]]; then
         die "--enable-ssl requires --domain in unattended mode."
+    fi
+    if [[ "$ENABLE_SELF_UPDATE" == "true" && "$INSTALL_METHOD" != "docker" ]]; then
+        die "--enable-self-update is only available for Docker installs."
     fi
     # Resolve HTTPS mode for unattended runs.
     if [[ -n "$DOMAIN_NAME" ]]; then
@@ -699,6 +718,12 @@ setup_docker_installation() {
         app_dir="/home/$SUDO_USER/picpeak"
     fi
     
+    # A re-run of the installer must not silently drop an agent that is already
+    # installed: the .env below is rewritten wholesale.
+    if update_agent_installed; then
+        ENABLE_SELF_UPDATE=true
+    fi
+
     log_step "Preparing application directory at $app_dir"
     local app_parent_dir
     app_parent_dir=$(dirname "$app_dir")
@@ -852,6 +877,7 @@ COMPOSE_FILE=docker-compose.production.yml
 # Release channel: stable | beta
 PICPEAK_CHANNEL=$PICPEAK_CHANNEL
 NODE_ENV=production
+$(if [[ "$ENABLE_SELF_UPDATE" == "true" ]]; then printf '\n# In-app updates via the host agent (docs/self-update.md)\nPICPEAK_SELF_UPDATE=true\n'; fi)
 
 # Machine secrets. Written explicitly only when this file already pinned them or
 # there is no picpeak-secrets volume to own them; otherwise left commented so the
@@ -878,6 +904,7 @@ TRUST_PROXY=$trust_proxy
 APP_STORAGE=./storage
 APP_DATA=./data
 LOGS=./logs
+APP_BACKUP=./backup
 
 # Admin — the account is created in the browser via a one-time /setup token.
 ADMIN_EMAIL=$ADMIN_EMAIL
@@ -949,6 +976,10 @@ EOF
       sleep 2
     done
 
+    if [[ "$ENABLE_SELF_UPDATE" == "true" ]]; then
+        install_update_agent "$app_dir"
+    fi
+
     # Admin access. Two paths:
     #   - Seeded (ADMIN_PASSWORD set, or --force-admin-password-reset): the
     #     migration/reset script writes ADMIN_CREDENTIALS.txt — copy it to the host.
@@ -968,6 +999,100 @@ EOF
     fi
 
     log_success "Docker installation completed!"
+}
+
+################################################################################
+# In-app updater (host agent)
+################################################################################
+
+# The host packaging of updater/picpeak-updater.sh: a systemd path unit that
+# runs one update whenever the backend files a request. Nothing in a container
+# holds the Docker socket. See docs/self-update.md.
+
+update_agent_installed() {
+    [[ -f "$UPDATER_UNIT_DIR/picpeak-updater.path" ]]
+}
+
+# Sets KEY=VALUE in an env file, replacing an existing line or appending one.
+set_env_value() {
+    local file="$1" key="$2" value="$3"
+    if grep -q "^${key}=" "$file" 2>/dev/null; then
+        sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+    else
+        printf '\n%s=%s\n' "$key" "$value" >> "$file"
+    fi
+}
+
+# Installs or refreshes the agent from the checkout in $1. Re-running it is how
+# the agent itself gets updated (`--update` does that): it never fetches code to
+# run as root on its own.
+install_update_agent() {
+    local app_dir="$1"
+    local update_dir="$app_dir/update"
+
+    # systemctl also exists on WSL and in containers where systemd is not PID 1;
+    # daemon-reload would then fail after the stack is already up.
+    if [[ ! -d /run/systemd/system ]]; then
+        log_warn "systemd is not running here, so the in-app updater was not installed. Use the container variant instead (docs/self-update.md)."
+        return 0
+    fi
+    if [[ ! -f "$app_dir/updater/picpeak-updater.sh" ]]; then
+        log_warn "$app_dir/updater/picpeak-updater.sh is missing, so the in-app updater was not installed."
+        return 0
+    fi
+
+    # The unit files quote these paths; a quote or backslash in them would need
+    # systemd's own escaping on top, and a newline breaks the sed that renders
+    # them. Not worth it for a path nobody chooses.
+    if [[ "$app_dir" == *[\"\\]* || "$app_dir" == *$'\n'* ]]; then
+        log_warn "The install path $app_dir contains a quote, backslash or newline, so the in-app updater was not installed."
+        return 0
+    fi
+
+    log_step "Installing the in-app updater (host agent)..."
+
+    # request/ belongs to the backend (UID 1001), which files requests there.
+    # status/ belongs to the agent alone; the backend only reads it.
+    mkdir -p "$update_dir/request" "$update_dir/status"
+    chown 1001:1001 "$update_dir/request"
+    chmod 0750 "$update_dir/request"
+    chown root:root "$update_dir/status"
+    chmod 0755 "$update_dir/status"
+
+    install -d -m 0755 "$UPDATER_LIB_DIR"
+    install -m 0755 "$app_dir/updater/picpeak-updater.sh" "$UPDATER_LIB_DIR/picpeak-updater.sh"
+
+    local unit project_value update_value
+    project_value=$(systemd_sed_value "$app_dir")
+    update_value=$(systemd_sed_value "$update_dir")
+    for unit in picpeak-updater.path picpeak-updater.service; do
+        sed -e "s#@PROJECT_DIR@#${project_value}#g" -e "s#@UPDATE_DIR@#${update_value}#g" \
+            "$app_dir/updater/systemd/${unit}.in" > "$UPDATER_UNIT_DIR/$unit"
+    done
+    systemctl daemon-reload
+
+    PICPEAK_PROJECT_DIR="$app_dir" PICPEAK_UPDATE_DIR="$update_dir" \
+        "$UPDATER_LIB_DIR/picpeak-updater.sh" init \
+        || log_warn "The updater could not write its initial status."
+
+    systemctl enable --now picpeak-updater.path
+    log_success "In-app updater installed ($("$UPDATER_LIB_DIR/picpeak-updater.sh" version))."
+}
+
+# A path made safe for a systemd unit (`%` starts a specifier) and then for the
+# replacement side of the `s#…#…#` above (`\`, `&` and the `#` delimiter).
+systemd_sed_value() {
+    local v="${1//%/%%}"
+    printf '%s' "$v" | sed -e 's/[\\&#]/\\&/g'
+}
+
+remove_update_agent() {
+    update_agent_installed || return 0
+    log_step "Removing the in-app updater..."
+    systemctl disable --now picpeak-updater.path 2>/dev/null || true
+    rm -f "$UPDATER_UNIT_DIR/picpeak-updater.path" "$UPDATER_UNIT_DIR/picpeak-updater.service"
+    rm -rf "$UPDATER_LIB_DIR"
+    systemctl daemon-reload
 }
 
 ################################################################################
@@ -1164,12 +1289,10 @@ DATABASE_PATH=$NATIVE_APP_DIR/app/backend/data/photo_sharing.db
 STORAGE_PATH=$NATIVE_APP_DIR/storage
 
 # Email
-SMTP_ENABLED=${SMTP_HOST:+true}
 SMTP_HOST=$SMTP_HOST
 SMTP_PORT=$SMTP_PORT
 SMTP_USER=$SMTP_USER
 SMTP_PASS=$SMTP_PASS
-SMTP_FROM=${SMTP_USER:-noreply@localhost}
 
 # URLs
 FRONTEND_URL=${DOMAIN_NAME:+https://$DOMAIN_NAME}
@@ -1179,12 +1302,6 @@ ADMIN_URL=${DOMAIN_NAME:+https://$DOMAIN_NAME}
 # the origin to loopback and fail closed on cookies and transport policy.
 COOKIE_SECURE=$cookie_secure
 ENABLE_HSTS=$enable_hsts
-
-# Features
-ENABLE_FILE_WATCHER=true
-ENABLE_EXPIRATION_CHECKER=true
-ENABLE_EMAIL_SERVICE=true
-DEFAULT_EXPIRY_DAYS=30
 
 # Logging
 LOG_DIR=$NATIVE_APP_DIR/logs
@@ -1474,6 +1591,9 @@ print_success_message() {
         echo "Stop:         cd $app_dir && docker compose down"
         echo "Start:        cd $app_dir && docker compose up -d"
         echo "Update:       cd $app_dir && git pull && docker compose pull && docker compose up -d"
+        if [[ "$ENABLE_SELF_UPDATE" == "true" ]]; then
+            echo "Updater log:  sudo journalctl -u picpeak-updater"
+        fi
     else
         echo
         echo "🔧 Service Commands:"
@@ -1516,6 +1636,10 @@ update_installation() {
         docker_detected=true
     fi
 
+    if [[ "$native_detected" == true && "$ENABLE_SELF_UPDATE" == "true" ]]; then
+        die "--enable-self-update is only available for Docker installs."
+    fi
+
     if [[ "$native_detected" == true ]]; then
         INSTALL_METHOD="native"
         update_native_installation
@@ -1544,6 +1668,13 @@ update_docker_installation() {
     # Pull latest code (new compose file / defaults) and refresh the images.
     git pull
 
+    # Before `up`, so the backend starts with the flag set.
+    if [[ "$DISABLE_SELF_UPDATE" == "true" ]]; then
+        set_env_value .env PICPEAK_SELF_UPDATE false
+    elif [[ "$ENABLE_SELF_UPDATE" == "true" ]]; then
+        set_env_value .env PICPEAK_SELF_UPDATE true
+    fi
+
     # Production compose uses prebuilt GHCR images, so pull rather than build.
     # COMPOSE_FILE in .env points every command at docker-compose.production.yml.
     docker compose down
@@ -1570,6 +1701,16 @@ update_docker_installation() {
       fi
       sleep 2
     done
+
+    # Installs the agent fresh, or refreshes an installed one from the code just
+    # pulled. This is the only way the host agent itself gets updated, which is
+    # also why turning it off means removing it: a disabled unit would come back
+    # on the next --update.
+    if [[ "$DISABLE_SELF_UPDATE" == "true" ]]; then
+        remove_update_agent
+    elif [[ "$ENABLE_SELF_UPDATE" == "true" ]] || update_agent_installed; then
+        install_update_agent "$app_dir"
+    fi
 
     log_success "Docker installation updated successfully!"
 }
@@ -1674,6 +1815,8 @@ uninstall_docker() {
     
     log_step "Removing Docker installation..."
     
+    remove_update_agent
+
     cd "$app_dir"
     docker compose down -v
     
@@ -1789,6 +1932,14 @@ parse_arguments() {
                 UPDATE_MODE=true
                 shift
                 ;;
+            --enable-self-update)
+                ENABLE_SELF_UPDATE=true
+                shift
+                ;;
+            --disable-self-update)
+                DISABLE_SELF_UPDATE=true
+                shift
+                ;;
             --uninstall)
                 UNINSTALL_MODE=true
                 shift
@@ -1845,6 +1996,11 @@ Options:
                       cookies; use only as a temporary trusted-LAN override.
   --port PORT         Custom user-facing port
   --update            Update existing installation
+  --enable-self-update  Docker only: install the in-app updater host agent, so
+                      admins can update from the browser (docs/self-update.md).
+                      Works on a new install and together with --update.
+  --disable-self-update  With --update: remove the host agent and set
+                      PICPEAK_SELF_UPDATE=false.
   --uninstall         Remove PicPeak installation
   --help              Show this help message
 
@@ -1875,6 +2031,13 @@ main() {
     
     # Parse command line arguments
     parse_arguments "$@"
+
+    if [[ "$ENABLE_SELF_UPDATE" == "true" && "$DISABLE_SELF_UPDATE" == "true" ]]; then
+        die "--enable-self-update and --disable-self-update cannot be combined."
+    fi
+    if [[ "$DISABLE_SELF_UPDATE" == "true" && "$UPDATE_MODE" != "true" ]]; then
+        die "--disable-self-update only works together with --update."
+    fi
     
     # Handle special modes
     if [[ "$UPDATE_MODE" == "true" ]]; then

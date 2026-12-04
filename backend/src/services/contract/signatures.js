@@ -1,8 +1,6 @@
-// Extracted verbatim from contractService.js — see ../contractService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const fs = require('fs');
 const { db, logActivity } = require('../../database/db');
+const { readDocumentDateFormat } = require('../../utils/documentDateFormat');
 const logger = require('../../utils/logger');
 const { getAppSetting } = require('../../utils/appSettings');
 const { AppError } = require('../../utils/errors');
@@ -12,8 +10,8 @@ const pdfStampService = require('../pdfStampService');
 const emailProcessor = require('../emailProcessor');
 const { ensureContractEmailTemplatesSeeded } = require('../contractEmailTemplates');
 const { getFrontendBaseUrl } = require('../../utils/frontendUrl');
-const { adminActor, customerPublicActor, emitContractEvent, maybeStoreIp } = require('./helpers');
-const { buildSignatureStamps, persistAuditCertificate, persistContractPdf, persistSignatureImage, sha256OfFile } = require('./signatureAssets');
+const { adminActor, assertNotImported, customerPublicActor, emitContractEvent, maybeStoreIp } = require('./helpers');
+const { buildSignatureStamps, signatureCaptionLabels, persistAuditCertificate, persistContractPdf, persistSignatureImage, sha256OfFile } = require('./signatureAssets');
 const { getContractById } = require('./crud');
 const { auditedUpdate } = require('../accountingHistory');
 const { resolveStoredPath, toStoredPath } = require('../../utils/storedPath');
@@ -46,6 +44,14 @@ async function revokeUnusedActionTokens(conn, contractId, nowIso) {
     .update({ used_at: nowIso, used_action: 'revoked_admin_final' });
 }
 
+/** The admin id behind an `actor` argument, which callers pass as an id or an object. */
+function adminIdOf(actor) {
+  if (typeof actor === 'number') return Number.isFinite(actor) ? actor : null;
+  const id = actor && actor.id;
+  return Number.isFinite(Number(id)) ? Number(id) : null;
+}
+
+
 /**
  * Record a customer's in-browser signature (canvas + typed name +
  * "I accept" checkbox). Validates the token, persists the signature
@@ -63,6 +69,58 @@ function whereSignedPdfInputsUnchanged(query, row) {
     query = row[column] ? query.where(column, row[column]) : query.whereNull(column);
   }
   return query;
+}
+
+/**
+ * Record that the signed PDF could not be rendered or recorded, so the admin
+ * detail page shows a recovery banner. The message is stored as given. A
+ * failed marker write is logged and swallowed, so the signing step itself
+ * still succeeds; `logSuffix` says which step in that log line.
+ */
+async function markSignedPdfRenderFailed(contractId, message, history, logSuffix) {
+  try {
+    if (await hasColumnCached('contracts', 'signed_pdf_render_failed_at')) {
+      await auditedUpdate(db, 'contracts', { id: contractId }, {
+        signed_pdf_render_failed_at: new Date(),
+        signed_pdf_render_error: message,
+        updated_at: new Date(),
+      }, history);
+    }
+  } catch (markErr) {
+    logger.error(`Failed to record signed_pdf_render_failed marker${logSuffix}`, {
+      contractId, message: markErr.message,
+    });
+  }
+}
+
+/**
+ * The "fully signed" email to both parties, each rendered with their own
+ * greeting. The business copy goes to the business profile's email (the
+ * inbox the contract was sent from), else the counter-signing admin's
+ * account email, and never twice to the same inbox. The caller picks the
+ * attachments.
+ */
+async function queueFullySignedEmails(contract, customer, profile, adminRow, attachments) {
+  if (customer?.email) {
+    await emailProcessor.queueEmail(null, customer.email, 'contract_fully_signed', {
+      contract_number: contract.contract_number,
+      customer_name: customer.display_name
+        || [customer.first_name, customer.last_name].filter(Boolean).join(' ')
+        || customer.email.split('@')[0]
+        || '',
+      title: contract.title || '',
+      attachments,
+    }, { customerAccountId: customer.id });
+  }
+  const adminEmail = profile.email || adminRow?.email;
+  if (adminEmail && adminEmail !== customer?.email) {
+    await emailProcessor.queueEmail(null, adminEmail, 'contract_fully_signed', {
+      contract_number: contract.contract_number,
+      customer_name: profile.company_name || adminRow?.first_name || 'Team',
+      title: contract.title || '',
+      attachments,
+    });
+  }
 }
 
 /**
@@ -99,7 +157,10 @@ async function recordCustomerSignature({ token, name, ip, signatureDataUrl, acce
   // A token without an expiry is refused, not treated as permanent: the
   // column is NOT NULL and the route guard already refuses one, so this only
   // matters for a caller that reaches the service another way.
-  if (!tokenRow.expires_at || new Date(tokenRow.expires_at).getTime() < Date.now()) {
+  // An expiry this process can't read counts as expired: `NaN < now` is false,
+  // so an unreadable value used to make the link valid forever.
+  const linkExpires = require('../../utils/queueTimestamps').toMillis(tokenRow.expires_at);
+  if (linkExpires == null || linkExpires < Date.now()) {
     throw new AppError('This signing link has expired', 410);
   }
   if (tokenRow.used_at) {
@@ -188,8 +249,8 @@ async function recordCustomerSignature({ token, name, ip, signatureDataUrl, acce
       caption: {
         name: String(name).trim(),
         signedAt: now,
-        nameLabel: refreshed.contract.language === 'de' ? 'Name' : 'Name',
-        dateLabel: refreshed.contract.language === 'de' ? 'Datum' : 'Date',
+        ...signatureCaptionLabels(refreshed.contract.language),
+        dateFormat: await readDocumentDateFormat(),
       },
     });
     const { storedPath: signedPath, sha256: signedSha256 } = await persistContractPdf(
@@ -201,7 +262,7 @@ async function recordCustomerSignature({ token, name, ip, signatureDataUrl, acce
       updated_at: new Date(),
     };
     if (hasSignedPdfSha) updates.signed_pdf_sha256 = signedSha256;
-    // Migration 136 — clear any pre-existing render-failed marker; the
+    // Clear any pre-existing render-failed marker; the
     // most recent stamp attempt just succeeded.
     if (await hasColumnCached('contracts', 'signed_pdf_render_failed_at')) {
       updates.signed_pdf_render_failed_at = null;
@@ -230,33 +291,22 @@ async function recordCustomerSignature({ token, name, ip, signatureDataUrl, acce
       message: err.message,
       stack: err.stack,
     });
-    // Migration 136 — surface the failure on the contract row so the
+    // Surface the failure on the contract row so the
     // admin detail page can render a recovery banner instead of the
     // admin only discovering this through monitoring. err.message is
     // truncated to 2 KB; the full stack stays in server logs.
-    try {
-      if (await hasColumnCached('contracts', 'signed_pdf_render_failed_at')) {
-        await auditedUpdate(db, 'contracts', { id: contract.id }, {
-          signed_pdf_render_failed_at: new Date(),
-          signed_pdf_render_error: String(err.message || 'Unknown error').slice(0, 2048),
-          updated_at: new Date(),
-        }, history);
-      }
-    } catch (markErr) {
-      // Marker write itself failed — log + swallow so the customer
-      // sign response still succeeds. The orphan stays orphan but
-      // we've at least surfaced both errors.
-      logger.error('Failed to record signed_pdf_render_failed marker', {
-        contractId: contract.id, message: markErr.message,
-      });
-    }
+    await markSignedPdfRenderFailed(contract.id, String(err.message || 'Unknown error').slice(0, 2048), history, '');
   }
 
-  // Notify admin.
+  // Notify admin, at the business address (Settings → business profile).
+  // This was queued without a recipient, which the email queue refuses, so
+  // the notice never went out.
   const customer = await db('customer_accounts').where({ id: contract.customer_account_id }).first();
   const frontendUrl = (await getFrontendBaseUrl()) || 'http://localhost:3000';
+  const businessProfile = await db('business_profile').where({ id: 1 }).first();
   try {
-    await emailProcessor.queueEmail(null, null, 'contract_signed_admin_notification', {
+    if (!businessProfile || !businessProfile.email) throw new Error('No business email address is set');
+    await emailProcessor.queueEmail(null, businessProfile.email, 'contract_signed_admin_notification', {
       contract_number: contract.contract_number,
       customer_email: customer?.email || '',
       signed_customer_name: String(name).trim(),
@@ -282,7 +332,7 @@ async function recordCustomerSignature({ token, name, ip, signatureDataUrl, acce
  * `signed_by_admin` if the customer hasn't signed yet — edge case
  * where admin signs first, e.g. issuer-side framework agreement).
  */
-async function recordAdminCountersignature(contractId, { name, ip, signatureDataUrl }, adminId) {
+async function recordAdminCountersignature(contractId, { name, ip, userAgent, signatureDataUrl, mode }, adminId) {
   // Self-heal: ensure the contract_fully_signed template exists
   // before we counter-sign. The dual-party send fires from this
   // function on the fully_signed transition; without the template
@@ -294,6 +344,14 @@ async function recordAdminCountersignature(contractId, { name, ip, signatureData
   }
   const contract = await db('contracts').where({ id: contractId }).first();
   if (!contract) throw new AppError('Contract not found', 404);
+  assertNotImported(contract);
+  // Signatures v2 (#1446): only after every customer signer, into the
+  // issuer's slot, and completion issues the signing certificate.
+  if (Number(contract.signing_version) === 2) {
+    return require('./signingV2').countersign(contractId, {
+      name, signatureDataUrl, mode: mode || (signatureDataUrl ? 'drawn' : 'typed'),
+    }, { ip, userAgent, adminId });
+  }
   if (!['signed_by_customer', 'sent'].includes(contract.status)) {
     throw new AppError(`Cannot counter-sign a contract with status '${contract.status}'`, 409);
   }
@@ -366,7 +424,7 @@ async function recordAdminCountersignature(contractId, { name, ip, signatureData
     // that fails: a counter-signed PDF missing a signature must fail the
     // render and leave the recovery marker, not be recorded as done.
     let stampedBuffer = fs.readFileSync(unsignedPdf);
-    for (const stamp of buildSignatureStamps(refreshed.contract)) {
+    for (const stamp of buildSignatureStamps(refreshed.contract, { dateFormat: await readDocumentDateFormat() })) {
       stampedBuffer = await pdfStampService.stampSignature({ pdfBuffer: stampedBuffer, ...stamp });
     }
     const suffix = newStatus === 'fully_signed' ? 'fully-signed' : 'signed-by-admin';
@@ -408,21 +466,9 @@ async function recordAdminCountersignature(contractId, { name, ip, signatureData
       message: err.message,
       stack: err.stack,
     });
-    // Migration 136 — mirror the customer-sign branch: persist a
+    // Mirror the customer-sign branch: persist a
     // recovery marker so the admin detail page can surface a banner.
-    try {
-      if (await hasColumnCached('contracts', 'signed_pdf_render_failed_at')) {
-        await auditedUpdate(db, 'contracts', { id: contract.id }, {
-          signed_pdf_render_failed_at: new Date(),
-          signed_pdf_render_error: String(err.message || 'Unknown error').slice(0, 2048),
-          updated_at: new Date(),
-        }, history);
-      }
-    } catch (markErr) {
-      logger.error('Failed to record signed_pdf_render_failed marker (admin sign)', {
-        contractId: contract.id, message: markErr.message,
-      });
-    }
+    await markSignedPdfRenderFailed(contract.id, String(err.message || 'Unknown error').slice(0, 2048), history, ' (admin sign)');
   }
 
   // When the admin's signature is what FINALISED the contract (i.e.
@@ -450,19 +496,9 @@ async function recordAdminCountersignature(contractId, { name, ip, signatureData
       && (currentIsWetUpload || current.signed_pdf_path !== refreshed.contract.signed_pdf_path)) {
       fullySignedAttachment = current.signed_pdf_path;
     } else {
-      try {
-        if (await hasColumnCached('contracts', 'signed_pdf_render_failed_at')) {
-          await auditedUpdate(db, 'contracts', { id: contract.id }, {
-            signed_pdf_render_failed_at: new Date(),
-            signed_pdf_render_error: 'The counter-signed PDF was replaced by a concurrent change before it was recorded, so the fully-signed emails were not sent. Re-send the signed PDF once that change has finished.',
-            updated_at: new Date(),
-          }, history);
-        }
-      } catch (markErr) {
-        logger.error('Failed to record signed_pdf_render_failed marker (admin sign superseded)', {
-          contractId: contract.id, message: markErr.message,
-        });
-      }
+      await markSignedPdfRenderFailed(contract.id,
+        'The counter-signed PDF was replaced by a concurrent change before it was recorded, so the fully-signed emails were not sent. Re-send the signed PDF once that change has finished.',
+        history, ' (admin sign superseded)');
     }
   }
   if (newStatus === 'fully_signed' && !fullySignedAttachment) {
@@ -476,10 +512,6 @@ async function recordAdminCountersignature(contractId, { name, ip, signatureData
       const customer = await db('customer_accounts').where({ id: contract.customer_account_id }).first();
       const profile = (await businessProfileService.getProfile()).profile || {};
       const adminRow = await db('admin_users').where({ id: adminId }).first();
-      const customerName = customer?.display_name
-        || [customer?.first_name, customer?.last_name].filter(Boolean).join(' ')
-        || customer?.email?.split('@')[0]
-        || '';
       // Generate the audit certificate as a SIBLING document (separate
       // PDF) and attach it alongside the stamped contract. Audit cert
       // captures timestamps, IPs, names, and SHA-256 hashes — the legal
@@ -503,30 +535,8 @@ async function recordAdminCountersignature(contractId, { name, ip, signatureData
           contentType: 'application/pdf',
         });
       }
-      const attachmentsArg = attachments.length > 0 ? attachments : undefined;
-
-      // 1. Customer copy
-      if (customer?.email) {
-        await emailProcessor.queueEmail(null, customer.email, 'contract_fully_signed', {
-          contract_number: refreshed.contract.contract_number,
-          customer_name: customerName,
-          title: refreshed.contract.title || '',
-          attachments: attachmentsArg,
-        });
-      }
-      // 2. Admin copy. Prefer business_profile.email (the inbox the
-      // contract was sent FROM); fall back to the counter-signing
-      // admin's account email so the audit trail still reaches a
-      // human even on installs where business_profile.email is blank.
-      const adminEmail = profile.email || adminRow?.email;
-      if (adminEmail && adminEmail !== customer?.email) {
-        await emailProcessor.queueEmail(null, adminEmail, 'contract_fully_signed', {
-          contract_number: refreshed.contract.contract_number,
-          customer_name: profile.company_name || adminRow?.first_name || 'Team',
-          title: refreshed.contract.title || '',
-          attachments: attachmentsArg,
-        });
-      }
+      await queueFullySignedEmails(refreshed.contract, customer, profile, adminRow,
+        attachments.length > 0 ? attachments : undefined);
     } catch (err) {
       logger.error('Failed to send contract_fully_signed emails', {
         contractId: contract.id,
@@ -559,6 +569,14 @@ async function recordAdminCountersignature(contractId, { name, ip, signatureData
  * an admin upload is recorded as an unnamed admin and a customer upload as
  * the public link.
  *
+ * `options.coversSignerIds` is the admin's explicit statement of which
+ * customer signers the paper copy carries (#1446). On a signatures-v2
+ * contract it has to account for every signer who hasn't signed or declined,
+ * because this upload completes the contract for all of them; the customer's
+ * own upload path refuses a multi-signer contract outright instead. Once any
+ * signer has signed in the browser the admin's upload is refused too
+ * (ELECTRONIC_SIGNATURE_PRESENT): it would discard that signature.
+ *
  * `options.actionToken` is the emailed link `{ id, ip }` a customer upload
  * arrived through. It is spent in the same transaction that moves the
  * contract, as a compare-and-set on an unused row: two requests holding the
@@ -580,7 +598,13 @@ async function attachSignedPdfUpload(contractId, filePath, uploaderRole, actor =
     removeUpload(filePath);
     throw new AppError('Contract not found', 404);
   }
-  if (['cancelled', 'draft'].includes(contract.status)) {
+  if (contract.imported_at) {
+    removeUpload(filePath);
+    assertNotImported(contract);
+  }
+  // Expired is final (#1446), and a contract still collecting details was
+  // never frozen: there is nothing a paper copy could be the signed form of.
+  if (['cancelled', 'draft', 'expired', 'awaiting_data'].includes(contract.status)) {
     removeUpload(filePath);
     throw new AppError(`Cannot attach a signed PDF to a contract in status '${contract.status}'`, 409);
   }
@@ -589,13 +613,25 @@ async function attachSignedPdfUpload(contractId, filePath, uploaderRole, actor =
     throw new AppError('This contract is already fully signed.', 409, 'CONTRACT_ALREADY_SIGNED');
   }
 
+  // Refused before anything is written, and the upload goes with it rather
+  // than sitting on disk unreferenced.
+  let coversSignerIds = null;
+  if (uploaderRole === 'admin' && Number(contract.signing_version) === 2) {
+    try {
+      coversSignerIds = await require('./signingV2').assertPaperCoversSigners(contractId, options.coversSignerIds);
+    } catch (err) {
+      removeUpload(filePath);
+      throw err;
+    }
+  }
+
   const now = new Date();
   const updates = {
     signed_pdf_path: toStoredPath(filePath),
     status: 'fully_signed',
     updated_at: now,
   };
-  // Migration 135 — durable wet-upload discriminator. Persists the
+  // Durable wet-upload discriminator. Persists the
   // "this row holds an authoritative wet upload, do not auto-overwrite"
   // signal as a column rather than inferring from the file path. See
   // the migration body for the full rationale.
@@ -640,6 +676,16 @@ async function attachSignedPdfUpload(contractId, filePath, uploaderRole, actor =
     removeUpload(filePath);
     throw err;
   }
+  // Signatures v2 (#1446): the upload goes into the event log, and every
+  // signer's link stops working.
+  if (Number(contract.signing_version) === 2) {
+    await require('./signingV2').recordWetUpload(contractId, {
+      by: uploaderRole,
+      sha256: updates.signed_pdf_sha256 || sha256OfFile(filePath),
+      coversSignerIds,
+      uploadedByAdminId: uploaderRole === 'admin' ? adminIdOf(actor) : null,
+    });
+  }
 
   // attachSignedPdfUpload always transitions to fully_signed (see
   // updates.status above), so the dual-party send fires here too —
@@ -649,10 +695,6 @@ async function attachSignedPdfUpload(contractId, filePath, uploaderRole, actor =
     const refreshedContract = await db('contracts').where({ id: contractId }).first();
     const customer = await db('customer_accounts').where({ id: refreshedContract.customer_account_id }).first();
     const profile = (await businessProfileService.getProfile()).profile || {};
-    const customerName = customer?.display_name
-      || [customer?.first_name, customer?.last_name].filter(Boolean).join(' ')
-      || customer?.email?.split('@')[0]
-      || '';
     const attachments = [{
       filename: `${refreshedContract.contract_number}-signed.pdf`,
       contentPath: filePath,
@@ -669,22 +711,9 @@ async function attachSignedPdfUpload(contractId, filePath, uploaderRole, actor =
         contentType: 'application/pdf',
       });
     }
-    if (customer?.email) {
-      await emailProcessor.queueEmail(null, customer.email, 'contract_fully_signed', {
-        contract_number: refreshedContract.contract_number,
-        customer_name: customerName,
-        title: refreshedContract.title || '',
-        attachments,
-      });
-    }
-    if (profile.email && profile.email !== customer?.email) {
-      await emailProcessor.queueEmail(null, profile.email, 'contract_fully_signed', {
-        contract_number: refreshedContract.contract_number,
-        customer_name: profile.company_name || 'Team',
-        title: refreshedContract.title || '',
-        attachments,
-      });
-    }
+    // No counter-signing admin here: the business copy goes to the
+    // business profile's address only.
+    await queueFullySignedEmails(refreshedContract, customer, profile, null, attachments);
   } catch (err) {
     logger.warn('Failed to send contract_fully_signed emails after PDF upload', {
       contractId, error: err.message,
@@ -692,8 +721,10 @@ async function attachSignedPdfUpload(contractId, filePath, uploaderRole, actor =
   }
 
   try {
+    const uploaderAdminId = uploaderRole === 'admin' ? adminIdOf(actor) : null;
     await logActivity('contract_signed_pdf_uploaded', { contractId, uploaderRole }, null,
-      uploaderRole === 'admin' ? { type: 'admin', name: 'Admin (PDF upload)' } : customerPublicActor());
+      uploaderRole !== 'admin' ? customerPublicActor()
+        : uploaderAdminId ? await adminActor(uploaderAdminId) : { type: 'admin', name: 'Admin (PDF upload)' });
   } catch (_) { /* logging is best-effort */ }
 
   await emitContractEvent(contract, 'signed');
@@ -715,7 +746,9 @@ async function attachSignedPdfUpload(contractId, filePath, uploaderRole, actor =
  * is preserved: when signed_pdf_path already points at an uploaded
  * file (not a re-render path) we DO NOT overwrite — the uploaded PDF
  * is the authoritative copy. We still resend the email with that
- * uploaded PDF as the attachment.
+ * uploaded PDF as the attachment. A signatures-v2 contract is never
+ * re-stamped either: its stored signed PDF already carries every
+ * signature, and the legacy stamp columns are empty.
  */
 async function rerenderAndResend(contractId, adminId) {
   // Self-heal contract email templates. This is the most likely
@@ -731,6 +764,7 @@ async function rerenderAndResend(contractId, adminId) {
 
   const contract = await db('contracts').where({ id: contractId }).first();
   if (!contract) throw new AppError('Contract not found', 404);
+  assertNotImported(contract);
   if (contract.status !== 'fully_signed') {
     throw new AppError(
       `Re-send is only available on fully-signed contracts (status: ${contract.status})`,
@@ -738,8 +772,22 @@ async function rerenderAndResend(contractId, adminId) {
     );
   }
 
+  // Signatures v2 stamps every slot from the signing record when the last
+  // signer completes, so there is nothing to re-stamp: the stored signed PDF
+  // is the authoritative document. The re-stamp branch below builds its
+  // stamps from `signed_customer_signature_path`, which v2 never writes, so
+  // it would replace the record with the unsigned PDF carrying the issuer
+  // image alone — and mail that to both parties. Re-send the stored file.
+  const isV2Contract = Number(contract.signing_version) === 2;
+  if (isV2Contract && !contractFile(contract.signed_pdf_path)) {
+    throw new AppError(
+      'The signed PDF for this contract is missing on disk, so there is nothing to re-send. Restore it from a backup before trying again.',
+      409, 'SIGNED_PDF_MISSING',
+    );
+  }
+
   let attachmentPath = contract.signed_pdf_path || null;
-  // Migration 135 — `signed_pdf_is_wet_upload` is the durable
+  // `signed_pdf_is_wet_upload` is the durable
   // authoritative-source discriminator. It's set TRUE only by
   // attachSignedPdfUpload, so any non-wet path here is a system
   // stamp safe to replace. We still null-check the path so missing
@@ -751,7 +799,7 @@ async function rerenderAndResend(contractId, adminId) {
     // preserve the historical substring rule so we don't accidentally
     // overwrite uploads on an un-migrated DB.
     : !!(attachmentPath && attachmentPath.includes('uploads/contracts/signed'));
-  if (!attachmentPath || !isWetSignedUpload) {
+  if (!isV2Contract && (!attachmentPath || !isWetSignedUpload)) {
     // Stamp signatures onto the immutable unsigned pdf_path using
     // pdf-lib (NOT a full re-render). This preserves the exact bytes
     // the customer originally agreed to and side-steps the silent re-
@@ -765,7 +813,7 @@ async function rerenderAndResend(contractId, adminId) {
       );
     }
     const originalBuffer = fs.readFileSync(unsignedPdf);
-    const stamps = buildSignatureStamps(refreshed.contract);
+    const stamps = buildSignatureStamps(refreshed.contract, { dateFormat: await readDocumentDateFormat() });
     const { buffer: stampedBuffer, sha256: signedSha256, failed: failedStamps } =
       await pdfStampService.stampSignatures(originalBuffer, stamps);
     // A PDF missing a signature must not be recorded, or mailed to both
@@ -784,7 +832,7 @@ async function rerenderAndResend(contractId, adminId) {
       updated_at: new Date(),
     };
     if (hasSignedPdfSha) updates.signed_pdf_sha256 = signedSha256;
-    // Migration 136 — this branch is a recovery path; clear any
+    // This branch is a recovery path; clear any
     // existing failed-render marker.
     if (await hasColumnCached('contracts', 'signed_pdf_render_failed_at')) {
       updates.signed_pdf_render_failed_at = null;
@@ -810,14 +858,28 @@ async function rerenderAndResend(contractId, adminId) {
   const customer = await db('customer_accounts').where({ id: refetched.customer_account_id }).first();
   const profile = (await businessProfileService.getProfile()).profile || {};
   const adminRow = await db('admin_users').where({ id: adminId }).first();
-  const customerName = customer?.display_name
-    || [customer?.first_name, customer?.last_name].filter(Boolean).join(' ')
-    || customer?.email?.split('@')[0]
-    || '';
   // Sibling audit certificate (timestamps + IPs + hashes). Best-effort:
   // missing certificate doesn't block the email — the stamped contract
   // alone is the primary attachment.
-  const auditCertPath = await persistAuditCertificate(refetched);
+  //
+  // For a v2 contract this is also the re-issue path: when the certificate
+  // failed right after sealing, `issueCertificate` builds it from the event
+  // chain now, so re-sending repairs the record instead of mailing a signed
+  // contract with no certificate.
+  const signingV2 = require('./signingV2');
+  let auditCertPath;
+  if (isV2Contract) {
+    const existing = await db('generated_documents')
+      .where({ doc_type: 'contract', doc_id: contract.id, kind: 'audit' }).orderBy('id', 'desc').first();
+    let existingPath = null;
+    try { existingPath = existing ? contractFile(existing.path) : null; } catch (_) { existingPath = null; }
+    auditCertPath = existingPath && fs.existsSync(existingPath)
+      ? existingPath
+      : await signingV2.issueCertificate(contract.id, refetched.signed_pdf_sha256);
+    if (auditCertPath) await signingV2.clearFollowUpFailure(contract.id);
+  } else {
+    auditCertPath = await persistAuditCertificate(refetched);
+  }
 
   // A value that can't be placed goes through as recorded: the email
   // processor refuses it and fails the send, where a null contentPath would
@@ -835,23 +897,7 @@ async function rerenderAndResend(contractId, adminId) {
     });
   }
 
-  if (customer?.email) {
-    await emailProcessor.queueEmail(null, customer.email, 'contract_fully_signed', {
-      contract_number: refetched.contract_number,
-      customer_name: customerName,
-      title: refetched.title || '',
-      attachments,
-    });
-  }
-  const adminEmail = profile.email || adminRow?.email;
-  if (adminEmail && adminEmail !== customer?.email) {
-    await emailProcessor.queueEmail(null, adminEmail, 'contract_fully_signed', {
-      contract_number: refetched.contract_number,
-      customer_name: profile.company_name || adminRow?.first_name || 'Team',
-      title: refetched.title || '',
-      attachments,
-    });
-  }
+  await queueFullySignedEmails(refetched, customer, profile, adminRow, attachments);
 
   try {
     await logActivity('contract_resent_signed', { contractId }, null, await adminActor(adminId));
@@ -880,6 +926,12 @@ async function rerenderAndResend(contractId, adminId) {
 async function restampSignatures(contractId, { customerSignatureDataUrl, adminSignatureDataUrl }, adminId) {
   const contract = await db('contracts').where({ id: contractId }).first();
   if (!contract) throw new AppError('Contract not found', 404);
+  assertNotImported(contract);
+  // Signatures v2 stamp each slot from the document's record; re-stamping is
+  // only for contracts signed before (#1446, decision #21).
+  if (Number(contract.signing_version) === 2) {
+    throw new AppError('Re-stamping is only available for contracts signed before signatures v2.', 409, 'WRONG_STATUS');
+  }
   if (!['signed_by_customer', 'signed_by_admin', 'fully_signed'].includes(contract.status)) {
     throw new AppError(
       `Cannot re-stamp signatures on a contract in status '${contract.status}'.`,
@@ -891,11 +943,26 @@ async function restampSignatures(contractId, { customerSignatureDataUrl, adminSi
   }
 
   const updates = { updated_at: new Date() };
+  let savedCustomerImage = null;
   if (customerSignatureDataUrl) {
-    updates.signed_customer_signature_path = toStoredPath(await persistSignatureImage(contract, 'customer', customerSignatureDataUrl));
+    savedCustomerImage = await persistSignatureImage(contract, 'customer', customerSignatureDataUrl);
+    updates.signed_customer_signature_path = toStoredPath(savedCustomerImage);
   }
   if (adminSignatureDataUrl) {
-    updates.signed_admin_signature_path = toStoredPath(await persistSignatureImage(contract, 'admin', adminSignatureDataUrl));
+    try {
+      updates.signed_admin_signature_path = toStoredPath(await persistSignatureImage(contract, 'admin', adminSignatureDataUrl));
+    } catch (err) {
+      // The admin image was refused: the customer image saved a moment ago
+      // belongs to a run that records nothing, so it goes too.
+      if (savedCustomerImage) {
+        try {
+          if (fs.existsSync(savedCustomerImage)) fs.unlinkSync(savedCustomerImage);
+        } catch (cleanupErr) {
+          logger.warn('Orphan re-stamp signature cleanup failed', { path: savedCustomerImage, message: cleanupErr.message });
+        }
+      }
+      throw err;
+    }
   }
   // Compare-and-set on the status, the PDF and the images this run read.
   // Two admins re-stamping at once, or a countersignature landing in
@@ -942,7 +1009,7 @@ async function restampSignatures(contractId, { customerSignatureDataUrl, adminSi
     );
   }
   const originalBuffer = fs.readFileSync(unsignedPdf);
-  const stamps = buildSignatureStamps(refreshed.contract);
+  const stamps = buildSignatureStamps(refreshed.contract, { dateFormat: await readDocumentDateFormat() });
   const { buffer: stampedBuffer, sha256: signedSha256, failed: failedStamps } =
     await pdfStampService.stampSignatures(originalBuffer, stamps);
   // A PDF missing a signature is not recorded. A countersignature takes a
@@ -952,17 +1019,7 @@ async function restampSignatures(contractId, { customerSignatureDataUrl, adminSi
   // entry so the admin sees it and re-stamps with a usable image.
   if (failedStamps && failedStamps.length) {
     const message = `The ${failedStamps.join(' and ')} signature could not be stamped onto the PDF.`;
-    try {
-      if (await hasColumnCached('contracts', 'signed_pdf_render_failed_at')) {
-        await auditedUpdate(db, 'contracts', { id: contract.id }, {
-          signed_pdf_render_failed_at: new Date(),
-          signed_pdf_render_error: message,
-          updated_at: new Date(),
-        }, history);
-      }
-    } catch (markErr) {
-      logger.error('Failed to record signed_pdf_render_failed marker (re-stamp)', { contractId: contract.id, message: markErr.message });
-    }
+    await markSignedPdfRenderFailed(contract.id, message, history, ' (re-stamp)');
     try {
       await logActivity('contract_signatures_restamped', {
         contractId,
@@ -975,7 +1032,7 @@ async function restampSignatures(contractId, { customerSignatureDataUrl, adminSi
   const { storedPath: signedPath } = await persistContractPdf(refreshed.contract, stampedBuffer,
     contract.status === 'fully_signed' ? 'fully-signed' : 'partially-signed');
 
-  // Migration 135 — read the discriminator column. Fall back to the
+  // Read the discriminator column. Fall back to the
   // historical substring rule only when the column is absent (un-
   // migrated install) so we never accidentally overwrite a wet upload.
   const hasWetFlagColumn = await hasColumnCached('contracts', 'signed_pdf_is_wet_upload');
@@ -991,7 +1048,7 @@ async function restampSignatures(contractId, { customerSignatureDataUrl, adminSi
       updated_at: new Date(),
     };
     if (hasSignedPdfSha) updates.signed_pdf_sha256 = signedSha256;
-    // Migration 136 — restamp is a recovery path; clear the marker. Not on a
+    // Restamp is a recovery path; clear the marker. Not on a
     // fully-signed contract: there the marker can also stand for
     // fully-signed emails never sent, which only "Re-send signed PDF" sends,
     // and that clears it.
@@ -1053,6 +1110,8 @@ async function restampSignatures(contractId, { customerSignatureDataUrl, adminSi
  * page's AuditTrailCard.
  */
 async function getAuditTrail(contractId) {
+  // Logs have JSON metadata rather than a CRM FK; authorize their parent
+  // explicitly before reading evidence, including direct service callers.
   await require('../../database/crmAccess').assertCrmParent('contracts', contractId);
   if (!(await db.schema.hasTable('activity_logs'))) return [];
   // Push the metadata.contractId filter into SQL instead of fetching
@@ -1088,59 +1147,9 @@ async function getAuditTrail(contractId) {
       try { meta = JSON.parse(meta); } catch { meta = {}; }
     }
     return { ...r, metadata: meta || {} };
-  }).filter(r => Number(r.metadata.contractId) === Number(contractId));
+  }).filter((row) => Number(row.metadata.contractId) === id);
 }
 
-/**
- * Re-hash the two on-disk PDFs and compare against the stored hashes
- * (pdf_sha256 / signed_pdf_sha256 from migration 131). Lets the admin
- * confirm that backups, manual moves, or storage corruption haven't
- * silently altered the issued document.
- *
- * Each leg of the response carries:
- *   - `path`: the stored path string (so the UI can show what was
- *     checked even when it's missing)
- *   - `present`: file exists on disk
- *   - `expected`: the SHA-256 column value (null if never persisted)
- *   - `actual`: the freshly-computed hash, or null when file missing
- *   - `match`: true iff both hashes exist AND they're equal
- *
- * The customer already has both expected hashes via the audit
- * certificate the signing flow ships as a second email attachment, so
- * they can verify independently with `shasum -a 256`. This endpoint
- * is the admin-side equivalent — single click instead of dropping to
- * a shell.
- */
-async function verifyIntegrity(id) {
-  const contract = await db('contracts')
-    .where({ id })
-    .select('id', 'pdf_path', 'pdf_sha256', 'signed_pdf_path', 'signed_pdf_sha256')
-    .first();
-  if (!contract) throw new AppError('Contract not found', 404);
-
-  // The stored path may be storage-relative or recorded under another storage
-  // root (a restore); it is placed on this install's root with symlinks
-  // followed, and one that can't be placed inside the contract folders counts
-  // as missing rather than being hashed.
-  const checkLeg = (filePath, expected) => {
-    let file = null;
-    try { file = contractFile(filePath); } catch (_) { file = null; }
-    const actual = file ? sha256OfFile(file) : null;
-    const present = !!actual;
-    return {
-      path: filePath || null,
-      present,
-      expected: expected || null,
-      actual,
-      match: !!(expected && actual && expected === actual),
-    };
-  };
-
-  return {
-    unsigned: checkLeg(contract.pdf_path, contract.pdf_sha256),
-    signed: checkLeg(contract.signed_pdf_path, contract.signed_pdf_sha256),
-  };
-}
 module.exports = {
   recordCustomerSignature,
   recordAdminCountersignature,
@@ -1148,5 +1157,4 @@ module.exports = {
   rerenderAndResend,
   restampSignatures,
   getAuditTrail,
-  verifyIntegrity,
 };

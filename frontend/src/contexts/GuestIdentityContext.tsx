@@ -7,6 +7,8 @@ import {
   getGuestIdentity,
   storeGuestIdentity,
 } from '../utils/guestIdentityStorage';
+import { isGalleryMountHeld, setDownloadIdentityGate } from '../utils/downloadIdentity';
+import { safeGetItem, safeRemoveItem, safeSetItem } from '../utils/safeStorage';
 
 type IdentityMode = 'simple' | 'guest';
 
@@ -16,6 +18,11 @@ interface GuestIdentityContextValue {
   identityMode: IdentityMode;
   isRequired: boolean;            // true when mode='guest' AND no identity yet
   promptOpen: boolean;
+  /**
+   * Why the prompt is open: 'download' when a download asked for the guest's
+   * name (issue 2503), so the prompt can say so. null otherwise.
+   */
+  promptReason: 'download' | null;
   recoveryOpen: boolean;
   /**
    * Why recovery opened on its own: 'spent-invite' when the visitor came
@@ -23,10 +30,23 @@ interface GuestIdentityContextValue {
    * identity for its guest (issue 2209). null when the visitor opened it.
    */
   recoveryReason: 'spent-invite' | null;
+  /**
+   * An invite link is being redeemed in guest mode: its outcome may still
+   * open recovery, so overlays that open on their own (the first-visit
+   * walkthrough, issue 2551) wait for it.
+   */
+  invitePending: boolean;
   openPrompt: () => void;
   closePrompt: () => void;
   openRecovery: () => void;
   closeRecovery: () => void;
+  /**
+   * Move between the name prompt and recovery without cancelling a caller
+   * waiting on ensureIdentity() (issue 2503: a download asking for the
+   * guest's name resumes once recovery succeeds).
+   */
+  switchToRecovery: () => void;
+  switchToPrompt: () => void;
   register: (name: string, email?: string) => Promise<GuestIdentity>;
   recoverRequest: (email: string) => Promise<void>;
   recoverVerify: (email: string, code: string) => Promise<GuestIdentity>;
@@ -46,27 +66,72 @@ interface GuestIdentityContextValue {
    * prompt and waits until the user registers (or cancels, in which case it
    * throws a "user_cancelled" error).
    */
-  ensureIdentity: () => Promise<GuestIdentity>;
+  ensureIdentity: (reason?: 'download') => Promise<GuestIdentity>;
 }
 
 const GuestIdentityContext = createContext<GuestIdentityContextValue | null>(null);
 
+// Verdicts the redeem route gives on the token itself (backend
+// galleryGuests.js statusMap plus its 400 for a missing token).
+const TERMINAL_INVITE_STATUSES = new Set([400, 404, 409, 410]);
+
+// An invite that left the URL but is not yet redeemed or refused. Session
+// scoped: it is this tab's attempt, and it must survive a reload on any
+// history entry, which the URL alone cannot do once a photo entry is pushed.
+const pendingInviteKey = (slug: string) => `picpeak:pending-invite:${slug}`;
+function readPendingInvite(slug: string): string | null {
+  return safeGetItem('session', pendingInviteKey(slug));
+}
+// Private mode or blocked storage drops the write: the URL copy was already
+// consumed; nothing to keep.
+function writePendingInvite(slug: string, token: string | null): void {
+  if (token === null) safeRemoveItem('session', pendingInviteKey(slug));
+  else safeSetItem('session', pendingInviteKey(slug), token);
+}
+
 interface GuestIdentityProviderProps {
   slug: string;
   identityMode: IdentityMode;
+  /**
+   * The gallery asks for the guest's name before any download (issue 2503).
+   * Only takes effect in guest identity mode.
+   */
+  requireForDownload?: boolean;
+  /**
+   * A customer (portal, or client link / PIN): never asked before a download,
+   * as the server never asks them.
+   */
+  downloadExempt?: boolean;
   children: React.ReactNode;
 }
 
 export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
   slug,
   identityMode,
+  requireForDownload = false,
+  downloadExempt = false,
   children,
 }) => {
   const queryClient = useQueryClient();
   const [identity, setIdentity] = useState<GuestIdentity | null>(() => getGuestIdentity(slug));
   const [promptOpen, setPromptOpen] = useState(false);
+  const [promptReason, setPromptReason] = useState<'download' | null>(null);
+  // The identity as of now, for the download gate below: dropping a stale
+  // identity and asking again happen in one task, before a re-render.
+  const identityRef = useRef(identity);
+  identityRef.current = identity;
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [recoveryReason, setRecoveryReason] = useState<'spent-invite' | null>(null);
+  // True from mount while an invite from the URL or the pending slot is
+  // still to be redeemed (issue 2551), so the very first render already
+  // says so; cleared once redemption settles or there is nothing to redeem.
+  const [inviteRedeeming, setInviteRedeeming] = useState<boolean>(() => {
+    try {
+      return !!new URLSearchParams(window.location.search).get('invite') || !!readPendingInvite(slug);
+    } catch {
+      return false;
+    }
+  });
 
   // Pending promise resolvers for ensureIdentity() calls waiting on prompt.
   const pendingResolvers = useRef<Array<(identity: GuestIdentity) => void>>([]);
@@ -140,6 +205,20 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
   // previous guest's hearts on screen. Bumping this generation re-keys the
   // subtree so every such consumer is rebuilt.
   const [identityGeneration, setIdentityGeneration] = useState(0);
+  // Set by the download gate's forget() (issue 2503): a stale identity the
+  // server refused is dropped in the middle of a download, which then asks
+  // again and retries. Re-keying there would unmount the download's dialog
+  // and discard the retried job, so the re-key waits until a guest is
+  // identified again and no download holds the gallery (holdGalleryMount).
+  const remountPendingRef = useRef(false);
+  // Waits while the prompt is still asking (a caller is parked on it); once
+  // the visitor answered or cancelled, the rebuild goes ahead, with or without
+  // a new identity: the previous guest's feedback must not stay on screen.
+  const remountIfPending = useCallback(() => {
+    if (!remountPendingRef.current || pendingResolvers.current.length > 0 || isGalleryMountHeld(slug)) return;
+    remountPendingRef.current = false;
+    setIdentityGeneration((g) => g + 1);
+  }, [slug]);
   useEffect(() => {
     const currentId = identity?.id ?? null;
     const previousId = previousIdentityId.current;
@@ -147,16 +226,26 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
     previousIdentityId.current = currentId;
 
     queryClient.invalidateQueries({ queryKey: ['my-feedback', slug] });
+    // A finished selection is per guest too (issue 1733).
+    queryClient.invalidateQueries({ queryKey: ['gallery-selection', slug] });
     queryClient.invalidateQueries({ queryKey: ['gallery-photos', slug] });
     // Every mounted photo, regardless of id.
     queryClient.invalidateQueries({ queryKey: ['photo-feedback', slug] });
+    // The guest's own favourite lists (issue 2303). Reset, not invalidate:
+    // their owner sits above this provider and keeps its active list across
+    // the remount, so the previous guest's lists must not linger meanwhile.
+    queryClient.resetQueries({ queryKey: ['favorite-lists', slug] });
 
     // Only on a SWITCH away from an established identity — signing in for the
     // first time (null -> A) must not remount, or registering from the prompt
     // would tear down the gallery under the very click that triggered it and
     // drop the pending action.
+    if (remountPendingRef.current) {
+      remountIfPending();
+      return;
+    }
     if (previousId !== null) setIdentityGeneration((g) => g + 1);
-  }, [identity, slug, queryClient]);
+  }, [identity, slug, queryClient, remountIfPending]);
 
   // When an invite token is present on the URL (?invite=xxx), redeem it once
   // on mount. The server returns a guest token we can persist.
@@ -176,23 +265,52 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
   // identity and be filed under the wrong guest, permanently. ensureIdentity()
   // waits on this instead.
   const invitePromiseRef = useRef<Promise<void> | null>(null);
+  // The invite leaves the address bar on mount, whatever the identity mode.
+  // The provider can mount in `simple` mode and switch to `guest` once the
+  // feedback settings land; tiles are clickable in between, and any history
+  // entry the lightbox pushes (`?photo=`) is built from the current URL — it
+  // would carry the token, and cleaning up later reaches only the top entry.
+  // The rest of the query and the current history state are kept. The token
+  // waits in sessionStorage, keyed by slug, until redemption succeeds or is
+  // refused, so a reload on whichever entry redeems it again after a network
+  // error or 5xx. The ref covers a browser that blocks sessionStorage.
+  const parkedInviteRef = useRef<{ slug: string; token: string } | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('invite');
+    if (!token) return;
+    parkedInviteRef.current = { slug, token };
+    writePendingInvite(slug, token);
+    params.delete('invite');
+    const search = params.toString();
+    window.history.replaceState(
+      window.history.state ?? {},
+      '',
+      window.location.pathname + (search ? `?${search}` : '') + window.location.hash,
+    );
+  }, [slug]);
+
   useEffect(() => {
     if (identityMode !== 'guest') return;
-    const params = new URLSearchParams(window.location.search);
-    const inviteToken = params.get('invite');
-    if (!inviteToken || redeemedInviteRef.current === inviteToken) return;
+    const parked = parkedInviteRef.current;
+    const inviteToken = (parked && parked.slug === slug ? parked.token : null) || readPendingInvite(slug);
+    if (!inviteToken || redeemedInviteRef.current === inviteToken) {
+      if (!invitePromiseRef.current) setInviteRedeeming(false);
+      return;
+    }
     redeemedInviteRef.current = inviteToken;
+    setInviteRedeeming(true);
+    const settleInvite = () => {
+      parkedInviteRef.current = null;
+      writePendingInvite(slug, null);
+    };
 
     invitePromiseRef.current = (async () => {
       try {
         const response = await guestsService.redeemInvite(slug, inviteToken);
+        settleInvite();
         storeGuestIdentity(slug, response.guest, response.token);
         setIdentity(response.guest);
-        // Strip invite param from URL to prevent re-redemption on reload.
-        params.delete('invite');
-        const newSearch = params.toString();
-        const newUrl = window.location.pathname + (newSearch ? `?${newSearch}` : '') + window.location.hash;
-        window.history.replaceState({}, '', newUrl);
       } catch (error) {
         // A spent (409) or revoked (410) invite is the normal way a guest comes
         // back through their own emailed link, and the identity this device
@@ -225,16 +343,29 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
             setRecoveryOpen(true);
           }
         }
+        // The redeem route's own verdicts on the token (galleryGuests.js:
+        // 400 missing, 404 unknown or guest gone, 409 used, 410 revoked) are
+        // final: the pending slot is cleared. Anything else — network,
+        // timeout, 408/429, 5xx — may well succeed next time, so the token
+        // stays pending and the ref no longer counts it as redeemed.
+        if (TERMINAL_INVITE_STATUSES.has(status?.status ?? 0)) {
+          settleInvite();
+        } else {
+          redeemedInviteRef.current = null;
+        }
         // Otherwise fail silently; the visitor falls back to the normal prompt.
-        // eslint-disable-next-line no-console
         console.warn('Failed to redeem invite token', error);
       } finally {
         invitePromiseRef.current = null;
+        setInviteRedeeming(false);
       }
     })();
   }, [slug, identityMode]);
 
-  const openPrompt = useCallback(() => setPromptOpen(true), []);
+  const openPrompt = useCallback(() => {
+    setPromptReason(null);
+    setPromptOpen(true);
+  }, []);
   const closePrompt = useCallback(() => {
     setPromptOpen(false);
     // Reject any pending ensureIdentity() promises.
@@ -250,11 +381,31 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
   const closeRecovery = useCallback(() => {
     setRecoveryOpen(false);
     setRecoveryReason(null);
+    // A caller that came here from the name prompt is still waiting: closing
+    // recovery without signing in cancels it, as closing the prompt would.
+    pendingRejecters.current.forEach((r) => r(new Error('user_cancelled')));
+    pendingResolvers.current = [];
+    pendingRejecters.current = [];
+  }, []);
+  const switchToRecovery = useCallback(() => {
+    setPromptOpen(false);
+    setRecoveryReason(null);
+    setRecoveryOpen(true);
+  }, []);
+  const switchToPrompt = useCallback(() => {
+    setRecoveryOpen(false);
+    setRecoveryReason(null);
+    setPromptOpen(true);
   }, []);
 
   const register = useCallback(
     async (name: string, email?: string): Promise<GuestIdentity> => {
       const response = await guestsService.registerGuest(slug, { name, email });
+      // The visitor now has an identity of their own: a still-pending invite
+      // from an earlier failed redemption must not be retried on a reload
+      // and replace it (or, answered 409, clear it).
+      parkedInviteRef.current = null;
+      writePendingInvite(slug, null);
       storeGuestIdentity(slug, response.guest, response.token);
       setIdentity(response.guest);
       setPromptOpen(false);
@@ -276,7 +427,10 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
 
   const recoverVerify = useCallback(
     async (email: string, code: string): Promise<GuestIdentity> => {
+      // Same as register: the recovered identity wins over a pending invite.
       const response = await guestsService.verifyRecoveryCode(slug, email, code);
+      parkedInviteRef.current = null;
+      writePendingInvite(slug, null);
       storeGuestIdentity(slug, response.guest, response.token);
       setIdentity(response.guest);
       setPromptOpen(false);
@@ -306,7 +460,7 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
     setIdentity(null);
   }, [slug]);
 
-  const ensureIdentity = useCallback(async (): Promise<GuestIdentity> => {
+  const ensureIdentity = useCallback(async (reason?: 'download'): Promise<GuestIdentity> => {
     if (identityMode !== 'guest') {
       // In simple mode, there is no per-person identity. Return a synthetic
       // "null" identity that callers will ignore.
@@ -329,16 +483,42 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
       if (redeemed) return redeemed;
     }
 
-    if (identity) return identity;
+    if (identityRef.current) return identityRef.current;
 
     return new Promise((resolve, reject) => {
       pendingResolvers.current.push(resolve);
       pendingRejecters.current.push(reject);
+      setPromptReason(reason ?? null);
       setPromptOpen(true);
     });
-  }, [identityMode, identity, slug]);
+  }, [identityMode, slug]);
+
+  // Downloads ask through utils/downloadIdentity (issue 2503): the download
+  // transports sit outside this provider. Registered in guest identity mode
+  // only, and not for the admin preview or a customer, whom the server never
+  // asks.
+  useEffect(() => {
+    if (identityMode !== 'guest' || downloadExempt) return undefined;
+    const adminPreview = typeof window !== 'undefined'
+      && new URLSearchParams(window.location.search).get('admin_preview') === '1';
+    if (adminPreview) return undefined;
+    setDownloadIdentityGate(slug, {
+      required: requireForDownload,
+      ensure: async () => { await ensureIdentity('download'); },
+      forget: () => {
+        clearGuestIdentity(slug);
+        if (identityRef.current) remountPendingRef.current = true;
+        identityRef.current = null;
+        setIdentity(null);
+      },
+      idle: remountIfPending,
+    });
+    return () => setDownloadIdentityGate(slug, null);
+  }, [slug, identityMode, requireForDownload, downloadExempt, ensureIdentity, remountIfPending]);
 
   const isRequired = identityMode === 'guest' && !identity;
+  // Only guest mode redeems invites; in simple mode the token just waits.
+  const invitePending = identityMode === 'guest' && inviteRedeeming;
 
   const value = useMemo<GuestIdentityContextValue>(
     () => ({
@@ -347,12 +527,16 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
       identityMode,
       isRequired,
       promptOpen,
+      promptReason,
       recoveryOpen,
       recoveryReason,
+      invitePending,
       openPrompt,
       closePrompt,
       openRecovery,
       closeRecovery,
+      switchToRecovery,
+      switchToPrompt,
       register,
       recoverRequest,
       recoverVerify,
@@ -366,12 +550,16 @@ export const GuestIdentityProvider: React.FC<GuestIdentityProviderProps> = ({
       identityMode,
       isRequired,
       promptOpen,
+      promptReason,
       recoveryOpen,
       recoveryReason,
+      invitePending,
       openPrompt,
       closePrompt,
       openRecovery,
       closeRecovery,
+      switchToRecovery,
+      switchToPrompt,
       register,
       recoverRequest,
       recoverVerify,

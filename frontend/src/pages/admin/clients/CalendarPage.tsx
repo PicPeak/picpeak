@@ -63,16 +63,19 @@ import { customerAdminService } from '../../../services/customerAdmin.service';
 import { getCalendarView, setCalendarView, type CalendarView } from '../../../utils/calendarPrefs';
 import { HourEntryDragCreateModal } from './HourEntryDragCreateModal';
 import { HourEntryInlinePopover } from './HourEntryInlinePopover';
+import { Calendar as CalendarIcon } from 'lucide-react';
+import { SectionPageHeader } from '../../../components/admin/SectionPageHeader';
 
 // Color tokens. Hex literals (rather than tailwind utility classes)
 // because FullCalendar applies these as inline `background-color` /
 // `border-color` styles on the rendered event chips — tailwind classes
 // wouldn't take effect.
-const COLOR_EVENT = '#3B82F6';      // blue-500
-const COLOR_HOURS = '#10B981';      // emerald-500
-const COLOR_HOURS_LOCKED = '#9CA3AF'; // gray-400 (greyed)
-const COLOR_QUOTE_BORDER = '#F59E0B'; // amber-500
-const COLOR_CONTRACT_BORDER = '#A855F7'; // purple-500
+// Data colours (tokens.css › Data colours); FullCalendar takes them as inline styles.
+const COLOR_EVENT = 'var(--chart-1)';
+const COLOR_HOURS = 'var(--chart-2)';
+const COLOR_HOURS_LOCKED = 'var(--ui-text-faint)'; // greyed
+const COLOR_QUOTE_BORDER = 'var(--chart-3)';
+const COLOR_CONTRACT_BORDER = 'var(--chart-4)';
 
 /**
  * Column-header text for the calendar's day headers.
@@ -466,39 +469,37 @@ export const CalendarPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
-            {t('calendar.pageTitle', 'Calendar')}
-          </h1>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
-            {t('calendar.subtitle',
-              'Events, logged hours, and pending quotes/contracts in one view.')}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant={view === 'dayGridMonth' ? 'primary' : 'outline'}
-            size="sm"
-            onClick={() => setView('dayGridMonth')}
-          >
-            {t('calendar.viewMonth', 'Month')}
-          </Button>
-          <Button
-            variant={view === 'timeGridWeek' ? 'primary' : 'outline'}
-            size="sm"
-            onClick={() => setView('timeGridWeek')}
-          >
-            {t('calendar.viewWeek', 'Week')}
-          </Button>
-        </div>
-      </div>
+      <SectionPageHeader
+        feature="calendar"
+        icon={CalendarIcon}
+        title={t('calendar.pageTitle', 'Calendar')}
+        description={t('calendar.subtitle', 'Events, logged hours, and pending quotes/contracts in one view.')}
+        className=""
+        actions={(
+          <>
+            <Button
+              variant={view === 'dayGridMonth' ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => setView('dayGridMonth')}
+            >
+              {t('calendar.viewMonth', 'Month')}
+            </Button>
+            <Button
+              variant={view === 'timeGridWeek' ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => setView('timeGridWeek')}
+            >
+              {t('calendar.viewWeek', 'Week')}
+            </Button>
+          </>
+        )}
+      />
 
       <Legend />
 
       <Card padding="md">
         {itemsLoading && !itemsResp && (
-          <div className="mb-3 flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
+          <div className="mb-3 flex items-center gap-2 text-sm text-muted">
             <Loading />
             <span>{t('calendar.loading', 'Loading items…')}</span>
           </div>
@@ -578,8 +579,8 @@ export const CalendarPage: React.FC = () => {
                 : created.description || 'Hours',
               start: `${created.entryDate}T${created.startTime}`,
               end: `${created.entryDate}T${created.endTime}`,
-              backgroundColor: '#10B981',
-              borderColor: '#10B981',
+              backgroundColor: COLOR_HOURS,
+              borderColor: COLOR_HOURS,
               editable: true,
               durationEditable: true,
               startEditable: true,
@@ -629,8 +630,7 @@ export const CalendarPage: React.FC = () => {
         /* Admin-toggle-aware chrome vars — gallery theme writes inline
            --color-* on :root which would otherwise override .dark; scope
            local vars so the calendar follows the admin light/dark toggle. */
-        .fc { --cal-border: #e5e5e5; --cal-muted: #737373; --cal-text: #171717; }
-        .dark .fc { --cal-border: #262626; --cal-muted: #a3a3a3; --cal-text: #f5f5f5; }
+        .fc { --cal-border: var(--ui-line); --cal-muted: var(--ui-text-muted); --cal-text: var(--ui-text-heading); }
         .cal-dashed {
           border-style: dashed !important;
           background-color: transparent !important;
@@ -720,7 +720,7 @@ const Legend: React.FC = () => {
   const { t } = useTranslation();
   return (
     <Card padding="sm">
-      <div className="flex flex-wrap gap-4 text-xs text-neutral-500 dark:text-neutral-400">
+      <div className="flex flex-wrap gap-4 text-xs text-muted">
         <LegendSwatch color={COLOR_EVENT} label={t('calendar.legend.events', 'Events')} />
         <LegendSwatch color={COLOR_HOURS} label={t('calendar.legend.hours', 'Hours')} />
         <LegendSwatch

@@ -76,7 +76,9 @@ const MOVE_TABLES = [
     // moderator-hidden row coexist with the guest's visible replacement and
     // excludes hidden rows from the counts. Without it the visible row is
     // dropped as redundant against the hidden one.
-    keys: ['feedback_type', 'is_hidden'],
+    // favorite_list_id too (issue 2303): a photo saved in two of one guest's
+    // lists is two favourites, not a duplicate of one.
+    keys: ['feedback_type', 'is_hidden', 'favorite_list_id'],
     // A comment is distinct content, never a per-guest toggle: two comments
     // from one guest are two comments, so they always move.
     alwaysMove: (row) => row.feedback_type === 'comment',
@@ -90,6 +92,9 @@ const MOVE_TABLES = [
     mergeFields: ['rating', 'color_label'],
   },
   { table: 'transfer_files', keys: ['transfer_id'] },
+  // A photo the client already downloaded under a limit (issue 1560) stays
+  // downloaded; a survivor that already carries a grant keeps just the one.
+  { table: 'event_download_grants', keys: ['event_id'] },
 ];
 
 const equivalenceKey = (spec, row) => [
@@ -241,7 +246,30 @@ async function deleteDuplicatePhotos(knex, doomedToSurvivor) {
     }
   }
 
+  // Adaptive streaming ladders (issue 1733) live under hls/<photoId>/, so the
+  // duplicate's would be unreachable once its row is gone. The column is
+  // younger than migration 186, so the migration itself never gets here; a
+  // restore or a relpath fold at runtime does. Storage only, best effort:
+  // a ladder is rebuilt from the original, and a rolled-back caller is left
+  // with a row whose missing ladder the playlist route re-queues.
+  const laddered = [];
+  if (await knex.schema.hasColumn('photos', 'hls_status')) {
+    for (const ids of chunked(doomed)) {
+      laddered.push(...await knex('photos').whereIn('id', ids).whereNotNull('hls_status').select('id', 'hls_status', 'hls_path'));
+    }
+  }
+
   for (const ids of chunked(doomed)) await knex('photos').whereIn('id', ids).del();
+  // Scene tags (issue 1733): the survivor was tagged from the same picture.
+  // After the rows, the order a tagging worker locks in.
+  if (await knex.schema.hasTable('photo_tags')) {
+    for (const ids of chunked(doomed)) await knex('photo_tags').whereIn('photo_id', ids).del();
+  }
+
+  if (laddered.length) {
+    const { deleteLadder } = require('./videoHlsService');
+    for (const photo of laddered) await deleteLadder(photo);
+  }
 
   // The pre-built "download everything" zip still contains the rows just
   // removed. Every ordinary photo-deletion path calls
@@ -326,8 +354,14 @@ async function dedupeExternalPhotos(knex) {
 /** Is the index actually there? Asked of the catalog, not inferred. */
 async function externalRelpathIndexExists(knex) {
   const isPg = knex.client && knex.client.config && knex.client.config.client === 'pg';
+  // Scoped to the current schema: pg_indexes lists every schema, so a
+  // same-named index elsewhere would answer for this one, and reading a
+  // schema being dropped at that moment fails the query outright.
   const row = isPg
-    ? await knex('pg_indexes').where('indexname', INDEX_NAME).first()
+    ? await knex('pg_indexes')
+      .where('indexname', INDEX_NAME)
+      .whereRaw('schemaname = current_schema()')
+      .first()
     : await knex('sqlite_master').where({ type: 'index', name: INDEX_NAME }).first();
   return !!row;
 }
@@ -337,7 +371,7 @@ async function externalRelpathIndexExists(knex) {
  *
  * Deliberately carries no `code`. run-migrations-safe.js treats 23505, 42P07,
  * 42701 and 42710 as "schema already exists" and marks the migration applied
- * (run-migrations-safe.js:138) — and a CREATE UNIQUE INDEX that finds
+ * (`schemaExistsErrors` in run-migrations-safe.js) — and a CREATE UNIQUE INDEX that finds
  * duplicate rows raises exactly 23505 on Postgres. Letting the driver's error
  * through would therefore record 186 as done on an install that never got the
  * index, with nothing to trigger a retry: the precise outcome the throw
@@ -382,7 +416,6 @@ module.exports = {
   dedupeExternalPhotos,
   externalRelpathIndexExists,
   deleteDuplicatePhotos,
-  planDedupe,
   createExternalRelpathIndex,
   dropExternalRelpathIndex,
   INDEX_NAME,

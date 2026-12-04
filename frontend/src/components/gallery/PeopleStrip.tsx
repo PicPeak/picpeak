@@ -43,9 +43,12 @@ const PersonAvatar: React.FC<PersonAvatarProps> = ({
 }) => {
   const { t } = useTranslation();
 
+  // Measured against the size the box came with, the listing's otherwise.
+  const boxWidth = person.cover?.photo_width || photo?.width;
+  const boxHeight = person.cover?.photo_height || photo?.height;
   const cropStyle = useMemo(
-    () => faceCropStyle(person.cover, photo?.width, photo?.height, size),
-    [person.cover, photo?.width, photo?.height, size],
+    () => faceCropStyle(person.cover, boxWidth, boxHeight, size),
+    [person.cover, boxWidth, boxHeight, size],
   );
 
   const label = person.label
@@ -70,8 +73,8 @@ const PersonAvatar: React.FC<PersonAvatarProps> = ({
         className={[
           'relative block rounded-full overflow-hidden transition-all',
           selected
-            ? 'ring-[3px] ring-offset-2 ring-primary-600'
-            : 'ring-1 ring-[color:var(--color-surface-border)] group-hover:ring-[color:var(--color-muted-text)] group-focus-visible:ring-primary-500',
+            ? 'ring-[3px] ring-offset-2 ring-accent'
+            : 'ring-1 ring-[color:var(--color-surface-border)] group-hover:ring-[color:var(--color-muted-text)] group-focus-visible:ring-accent',
         ].join(' ')}
         style={{
           width: `${size}px`,
@@ -133,13 +136,14 @@ interface PeopleStripProps {
   /** Persisted per-slug so a guest who dismisses it stays dismissed. */
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
-  /** Avatars shown inline; the rest live behind "Show all". */
-  maxInline?: number;
 }
+
+/** Avatars shown inline; the rest live behind "Show all". */
+const MAX_INLINE = 12;
 
 export const PeopleStrip: React.FC<PeopleStripProps> = ({
   people, photos, slug, selectedPersonIds, onToggle, onShowAll,
-  scan, collapsed, onCollapsedChange, maxInline = 12,
+  scan, collapsed, onCollapsedChange,
 }) => {
   const { t } = useTranslation();
   const [avatarSize] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 56 : 64));
@@ -166,7 +170,7 @@ export const PeopleStrip: React.FC<PeopleStripProps> = ({
         <button
           type="button"
           onClick={() => onCollapsedChange(false)}
-          className="text-primary-600 hover:text-primary-700 font-medium"
+          className="text-accent font-medium"
         >
           {t('gallery.people.show', { defaultValue: 'Show' })}
         </button>
@@ -174,7 +178,7 @@ export const PeopleStrip: React.FC<PeopleStripProps> = ({
     );
   }
 
-  const inline = people.slice(0, maxInline);
+  const inline = people.slice(0, MAX_INLINE);
   const hasMore = people.length > inline.length;
 
   return (
@@ -189,7 +193,7 @@ export const PeopleStrip: React.FC<PeopleStripProps> = ({
             <button
               type="button"
               onClick={onShowAll}
-              className="flex items-center gap-0.5 text-sm text-primary-600 hover:text-primary-700"
+              className="flex items-center gap-0.5 text-sm text-accent"
             >
               {t('gallery.people.showAll', {
                 count: people.length,
@@ -233,7 +237,7 @@ export const PeopleStrip: React.FC<PeopleStripProps> = ({
             style={{ backgroundColor: 'var(--color-surface-border)' }}
           >
             <div
-              className="h-full bg-primary-500 transition-all duration-500"
+              className="h-full bg-accent-strong transition-all duration-500"
               style={{ width: `${scan.total ? Math.round((scan.scanned / scan.total) * 100) : 0}%` }}
             />
           </div>

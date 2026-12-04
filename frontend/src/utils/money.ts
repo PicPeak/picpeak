@@ -118,3 +118,11 @@ export function formatMoneyMinor(
   const safe = toFiniteAmount(minor);
   return buildFormatter(currency, opts).format(safe / 100);
 }
+
+/**
+ * A MAJOR-unit amount from an editor field (12.5) as integer MINOR units
+ * (1250). Anything that is not a number counts as 0.
+ */
+export function toMinor(amount: number): number {
+  return Math.round((Number(amount) || 0) * 100);
+}

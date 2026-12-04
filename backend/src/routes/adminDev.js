@@ -129,10 +129,11 @@ router.get(
 );
 
 const { getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
+const { languageIntlLocale } = require('../utils/issuerIntlLocale');
 const DEV_TEST_DIR = () => path.join(getStoragePath(), 'business-docs', 'dev-test');
 
 function fakeMoney(major, currency, locale = 'de') {
-  return new Intl.NumberFormat(locale === 'de' ? 'de-CH' : 'en-GB', {
+  return new Intl.NumberFormat(languageIntlLocale(locale), {
     style: 'currency', currency: (currency || 'CHF').toUpperCase(),
   }).format(major);
 }
@@ -204,7 +205,6 @@ async function buildSyntheticParties() {
     footerLine: profile.footer_line,
     vatId: profile.vat_id,
     logoPath: null, // skip logo file lookup for the synthetic render
-    pdfFontTtfPath: profile.pdf_font_ttf_path,
     pdfFontFamily: profile.pdf_font_family || null,
     countryName: profile.country_name || null,
     showLogo: false,

@@ -3,7 +3,7 @@
  * reports a failing statement, carries on and exits 0, so a partial load
  * counted as a successful restore. The restore and its rollback now load in
  * one transaction with ON_ERROR_STOP, after commenting out the header
- * settings the server does not have.
+ * settings the server does not have (as the restore test does).
  *
  * psql itself is stubbed: every call is recorded, the load (`-f`) succeeds or
  * fails as each test says. The database underneath is the SQLite test

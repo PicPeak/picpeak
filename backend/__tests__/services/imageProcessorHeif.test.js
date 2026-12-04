@@ -144,20 +144,40 @@ describe('HEVC HEIC decoding', () => {
     expect(await heifStandIn('/gallery/a.jpg')).toBeNull();
   });
 
+  // A selfie (issue 2355) is decoded through here: a scratch copy that cannot
+  // be removed must show up in the log, not stay on disk unnoticed.
+  it('logs a scratch directory it cannot remove', async () => {
+    const logger = require('../../src/utils/logger');
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+    const standIn = await heifStandIn(await fs.readFile(FIXTURE));
+    const scratch = path.dirname(standIn.path);
+    const rm = jest.spyOn(fs, 'rm').mockRejectedValue(Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' }));
+    try {
+      await standIn.cleanup();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(scratch));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('EBUSY'));
+    } finally {
+      rm.mockRestore();
+      // Both directories: the decoded image's and the buffer's source copy.
+      await standIn.cleanup();
+    }
+    await expect(fs.stat(scratch)).rejects.toThrow();
+  });
+
   it('marks the decoded photo, and refuses rather than ships an undecodable one', async () => {
-    const settings = { enabled: true, type: 'text', companyName: 'proof', opacity: 50, position: 'center', size: 20 };
+    const settings = { enabled: true, type: 'text', text: 'proof', opacity: 50, position: 'center', size: 20 };
     const marked = await watermarkService.applyWatermark(FIXTURE, settings);
     expect((await sharp(marked).metadata()).format).toBe('jpeg');
 
     await expect(watermarkService.applyWatermark(ROTATED, settings, { keepMetadata: true }))
       .resolves.toBeInstanceOf(Buffer);
     run.mockRejectedValue(new Error('ffmpeg failed'));
-    await expect(watermarkService.applyWatermark(ROTATED, { ...settings, companyName: 'new' })).rejects.toThrow('ffmpeg failed');
+    await expect(watermarkService.applyWatermark(ROTATED, { ...settings, text: 'new' })).rejects.toThrow('ffmpeg failed');
     await expect(watermarkService.applyWatermark(await fs.readFile(FIXTURE), settings)).rejects.toThrow('ffmpeg failed');
   });
 
   it('keeps the metadata on a watermarked download, and not on a gallery rendition', async () => {
-    const settings = { enabled: true, type: 'text', companyName: 'keep', opacity: 50, position: 'center', size: 20 };
+    const settings = { enabled: true, type: 'text', text: 'keep', opacity: 50, position: 'center', size: 20 };
     const download = await watermarkService.applyWatermark(ROTATED, settings, { keepMetadata: true });
     expect(await exifr.parse(download, { reviveValues: false })).toMatchObject({ DateTimeOriginal: '2026:05:04 11:22:33' });
 
@@ -166,7 +186,7 @@ describe('HEVC HEIC decoding', () => {
   });
 
   it('caches a watermark under the photo, and never a buffer', async () => {
-    const settings = { enabled: true, type: 'text', companyName: 'cache', opacity: 50, position: 'center', size: 20 };
+    const settings = { enabled: true, type: 'text', text: 'cache', opacity: 50, position: 'center', size: 20 };
     await watermarkService.applyWatermark(FIXTURE, settings);
     await watermarkService.applyWatermark(FIXTURE, settings);
     expect(run).toHaveBeenCalledTimes(1);

@@ -15,6 +15,7 @@ const { adminAuth } = require('../middleware/auth');
 const { getAuthCookieDomain } = require('../utils/tokenUtils');
 const { requirePermission, userHasAnyPermission, isSuperAdminUser } = require('../middleware/permissions');
 const { ForbiddenError } = require('../utils/errors');
+const { normalizeSlideshowFit } = require('../services/eventSettings');
 const { clearMaintenanceCache } = require('../middleware/maintenance');
 const { clearSettingsCache, initializeRateLimiters, RATE_LIMIT_DEFAULTS } = require('../services/rateLimitService');
 const { SETTING_KEY: GALLERY_PASSWORD_SETTING, purgeRecoverablePasswords, purgePlanForSettingWrite } = require('../utils/galleryPasswordVault');
@@ -28,6 +29,7 @@ const {
   getRawPublicSiteSettings,
 } = require('../services/publicSiteService');
 const { sanitizeCss } = require('../utils/cssSanitizer');
+const { isFlagAvailable } = require('../utils/releaseChannel');
 const { upsertAppSetting } = require('../utils/appSettings');
 const { clearShareLinkSettingsCache } = require('../services/shareLinkService');
 const { invalidateSiteUrlCache, isEnvPinned, envPinnedBase } = require('../utils/frontendUrl');
@@ -40,11 +42,15 @@ const router = express.Router();
 // What a stored secret looks like on GET; a save that carries it back means
 // "unchanged", never "set the secret to this".
 const SECRET_MASK = '••••••••';
-const { clearMaxFilesPerUploadCache, MAX_ALLOWED_FILES_PER_UPLOAD, clearMaxFileSizeCache, clearMaxVideoSizeCache, MAX_ALLOWED_FILE_SIZE_MB } = require('../services/uploadSettings');
+const { normaliseDownloadLimit } = require('../services/downloadQuota');
+const { GUEST_NAME_MODES } = require('../services/photoCredit');
+const { LIGHTBOX_MAX_ZOOM_KEY, MIN_LIGHTBOX_ZOOM_PERCENT, MAX_LIGHTBOX_ZOOM_PERCENT, parseLightboxMaxZoomPercent } = require('../utils/lightboxZoom');
+const { clearMaxFilesPerUploadCache, MAX_ALLOWED_FILES_PER_UPLOAD, clearMaxFileSizeCache, clearMaxVideoSizeCache, MAX_ALLOWED_FILE_SIZE_MB, clearAllowedTypesCache } = require('../services/uploadSettings');
 const watermarkService = require('../services/watermarkService');
 const watermarkGeneratorService = require('../services/watermarkGeneratorService');
 
-const getStoragePath = () => process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
+const { getStoragePath } = require('../config/storage');
+const { normalizeStatusColors, STATUS_KEYS } = require('../utils/statusColors');
 
 // Reserved first-run bootstrap keys — never writable through the generic
 // settings upserts in this file: setup_wizard_completed is a one-way marker
@@ -70,9 +76,51 @@ const RESERVED_SETTING_KEYS = [
 // built AT the standard resolution, so changing it has to invalidate those
 // zips and re-validate the value against the preset list. A generic upsert
 // would do neither, leaving galleries handing out archives at the old size.
+// Every transfer_upload_* / transfer_max_upload_* key is reserved (#1544) for
+// the same reason: PUT /transfers is gated on the `transfers` feature flag and
+// refuses an empty allowlist, and it is the ONLY writer that does. Left
+// unreserved, a settings.edit holder could set transfer_upload_accept_all
+// through the generic /general writer with the feature flag off, and the public
+// upload route — which reads the key directly — would start accepting every
+// file type. A backend flag gate that another endpoint can write around is not
+// a gate.
+// Whether the landing page is the website builder's (beta) or edited on its
+// own in Settings › CMS (a build that does not offer the builder).
+const landingPageInBuilder = () => isFlagAvailable('websiteBuilder');
 const isReservedSettingKey = (key) => RESERVED_SETTING_KEYS.includes(key)
+  || key.startsWith('payments_')
   || key.startsWith('oidc_')
   || key.startsWith('download_')
+  || key.startsWith('transfer_upload_')
+  // PUT /admin/system-health/status/settings is the only writer: it needs
+  // system.manage, validates the values and writes the audit entry.
+  || key.startsWith('degradation_')
+  // The website's spam check and contact notifications: PUT
+  // /admin/website/contact-settings checks the keys exist and encrypts the
+  // Friendly Captcha API key (issue 2618).
+  || key.startsWith('website_captcha_')
+  || key.startsWith('website_contact_')
+  // The website builder's own markers (issue 2618): 379's seed time (tells
+  // an untouched flag from an admin's choice), 381's "landing page moved"
+  // marker and the hash of the draft it imported (an untouched import is
+  // refreshed on the builder's first open; a forged one would replace an
+  // edited draft). Written by migrations and the builder only.
+  || key === 'website_builder_flag_seeded_at'
+  || key === 'website_legacy_landing_migrated'
+  || key === 'website_draft_legacy_import'
+  // The photo editor's studio settings and RAW auto-develop switch: PUT
+  // /admin/photo-edit-presets/settings, behind the photoEditor flag, is the
+  // only writer and validates them (issue 2619).
+  || key.startsWith('photo_editor_')
+  // The public site: PUT /admin/website/visibility is the only writer of the
+  // switch (it checks there is something to show and logs the change); the
+  // landing page's HTML and CSS have no editor since the page moved into the
+  // builder (they are still read and served until the website replaces them).
+  // A build without the builder (stable, utils/releaseChannel.js) keeps the
+  // single-page editor: there the reads return them and PUT /general alone
+  // writes them (writeGenericSettings ownsLandingPage).
+  || (key.startsWith('general_public_site_') && landingPageInBuilder())
+  || key === 'transfer_max_upload_size_mb'
   // Derived, read-only fields the GET response adds for the General tab
   // (#705). They are computed from the environment, never stored, so a
   // round-trip of the GET payload must not create phantom setting rows.
@@ -83,6 +131,16 @@ const stripReservedSettingKeys = (settings) => {
   for (const key of Object.keys(settings)) {
     if (isReservedSettingKey(key)) delete settings[key];
   }
+  return settings;
+};
+// The branding logo URLs name a file the logo upload wrote, and the PDF logo
+// resolver reads branding_logo_url (utils/resolveLogoFile). Only the logo
+// upload routes and PUT /branding write them (PUT /branding checks logo_url);
+// the generic writers drop them. Writers only — the generic reads still
+// return these rows.
+const UPLOADED_LOGO_URL_KEYS = ['branding_logo_url', 'branding_logo_url_dark', 'branding_watermark_logo_url'];
+const stripUploadedLogoUrlKeys = (settings) => {
+  for (const key of UPLOADED_LOGO_URL_KEYS) delete settings[key];
   return settings;
 };
 // Keys owned by a dedicated, separately permission-checked writer. Those
@@ -96,8 +154,9 @@ const stripReservedSettingKeys = (settings) => {
 //                                 (settings.security; range-validated — a
 //                                 settings.edit holder could otherwise switch
 //                                 the limiter off through /general)
-//   max_image_requests_*          PUT /admin/image-security/settings
-//                                 (image_security.manage)
+//   max_image_requests_*          retired (issue 2152): nothing reads them
+//                                 any more, and they stay refused here so a
+//                                 generic write cannot bring them back
 //   ledger_*                      PATCH /admin/ledger/mappings/settings
 //                                 (accounting.manage)
 //   restore_*                     PUT /admin/restore/settings (backup.restore;
@@ -140,10 +199,101 @@ const TRACKER_CODE_KEYS = new Set([
   'analytics_umami_url',
   'analytics_rybbit_url',
   'analytics_custom_head_html',
+  // Decides whether visitors who sent Do Not Track are counted (issue 1921):
+  // the same kind of decision as where the events go.
+  'analytics_honor_do_not_track',
+  // Whether the website's page views also go to the tracker (issue 2618).
+  'analytics_website_forward',
 ]);
 const parseStoredSetting = (row) => {
   if (!row) return undefined;
   try { return JSON.parse(row.setting_value); } catch (_) { return row.setting_value; }
+};
+// app_settings rows as the { key: value } object the generic reads return.
+const rowsToSettingsObject = (rows) => {
+  const settingsObject = {};
+  rows.forEach(setting => {
+    // Check for null/undefined explicitly to handle boolean false and 0 values
+    // PostgreSQL json column returns parsed values (false as boolean, not string)
+    if (setting.setting_value !== null && setting.setting_value !== undefined) {
+      // If the value is already parsed (from json column), use it directly
+      if (typeof setting.setting_value !== 'string') {
+        settingsObject[setting.setting_key] = setting.setting_value;
+      } else {
+        try {
+          // Try to parse as JSON first
+          settingsObject[setting.setting_key] = JSON.parse(setting.setting_value);
+        } catch (e) {
+          // If it's not valid JSON, use the raw value
+          settingsObject[setting.setting_key] = setting.setting_value;
+        }
+      }
+    } else {
+      settingsObject[setting.setting_key] = null;
+    }
+  });
+  return settingsObject;
+};
+// Secrets the generic reads mask when set:
+//   security_recaptcha_secret_key
+//   backup_s3_secret_key, backup_rsync_ssh_key — the S3 secret key and the
+//     rsync SSH PRIVATE KEY were returned in plaintext to any settings.view
+//     holder; the dedicated /admin/backup/config endpoints handle the edit
+//     round-trip.
+//   analytics_umami_api_key (#661 Bug C) — read-write secret that
+//     authenticates outbound calls to the operator's Umami instance for the
+//     device breakdown.
+//   analytics_rybbit_api_key (#663 Phase 1) — same pattern.
+const MASKED_SECRET_KEYS = [
+  'security_recaptcha_secret_key',
+  'backup_s3_secret_key',
+  'backup_rsync_ssh_key',
+  'analytics_umami_api_key',
+  'analytics_rybbit_api_key',
+  'website_captcha_friendly_api_key',
+];
+const maskSecrets = (settingsObject) => {
+  for (const key of MASKED_SECRET_KEYS) {
+    if (settingsObject[key]) settingsObject[key] = SECRET_MASK;
+  }
+  return settingsObject;
+};
+// The upsert of the routes in this file: on conflict only the value and
+// updated_at change, the stored setting_type stays (upsertAppSetting would
+// overwrite it).
+const upsertSettingValue = (key, value, type) => db('app_settings')
+  .insert({
+    setting_key: key,
+    setting_value: JSON.stringify(value),
+    setting_type: type,
+    updated_at: new Date()
+  })
+  .onConflict('setting_key')
+  .merge({
+    setting_value: JSON.stringify(value),
+    updated_at: new Date()
+  });
+// The boolean spellings the General tab's switches accept. Narrower than
+// parseBooleanInput on purpose: anything else stores false.
+const isTrueInput = (raw) => raw === true || raw === 'true' || raw === 1 || raw === '1';
+// The three upload limits share one range check: an integer from 1 to the
+// cap, a fractional value floored first. Normalises settings[key] in place;
+// returns the 400 message when the value is out of range.
+const UPLOAD_LIMIT_KEYS = [
+  ['general_max_files_per_upload', MAX_ALLOWED_FILES_PER_UPLOAD],
+  ['general_max_file_size_mb', MAX_ALLOWED_FILE_SIZE_MB],
+  ['general_max_video_size_mb', MAX_ALLOWED_FILE_SIZE_MB],
+];
+const normaliseUploadLimit = (settings, key, max) => {
+  const rawValue = Number(settings[key]);
+  const normalizedValue = Number.isFinite(rawValue) ? Math.floor(rawValue) : NaN;
+
+  if (!Number.isInteger(normalizedValue) || normalizedValue < 1 || normalizedValue > max) {
+    return `${key} must be an integer between 1 and ${max}`;
+  }
+
+  settings[key] = normalizedValue;
+  return null;
 };
 // What a protected key reads as when it has no row yet, so a save that sends
 // the effective value back unchanged is not treated as a change. The provider
@@ -154,6 +304,8 @@ const effectiveMissingSetting = async (key) => {
     return umami === true || umami === 'true' ? 'umami' : 'none';
   }
   if (key === 'analytics_umami_enabled') return false;
+  if (key === 'analytics_honor_do_not_track') return true;
+  if (key === 'analytics_website_forward') return false;
   return null;
 };
 // A rule names either the owning `perm`, or `superAdmin: true` when the key is
@@ -219,6 +371,16 @@ const rejectUnauthorizedProtectedKeys = async (settings, req, res) => {
       code: 'CUSTOM_ANALYTICS_DISABLED',
     });
     return true;
+  }
+  // Also shared by every generic writer, so the stored value has one shape
+  // whichever endpoint wrote it: a strict boolean (issue 1921). The client
+  // reads it through the public settings and the relay reads it directly;
+  // a string would let the two disagree about who is counted.
+  for (const key of ['analytics_honor_do_not_track', 'analytics_website_forward']) {
+    if (Object.hasOwn(settings, key) && typeof settings[key] !== 'boolean') {
+      res.status(400).json({ error: `${key} must be true or false`, code: 'BAD_BOOLEAN' });
+      return true;
+    }
   }
   return false;
 };
@@ -299,11 +461,6 @@ const faviconUpload = multer({
   }
 });
 
-// Get all settings, or a subset when ?keys=k1,k2,… is supplied.
-// Many caller pages only need a handful of keys (e.g. ReminderTemplates
-// reads 2 of the ~100 rows). The keys filter is allowlist-bounded by
-// what's stored, so passing unknown keys just returns them as `null`
-// — no enumeration risk beyond what GET / returned already.
 /**
  * Recoverable gallery passwords (#1271): every transition of the setting
  * starts from a clean vault. Off is a promise that nothing reversible is
@@ -319,6 +476,72 @@ async function galleryPasswordPurgePlan(settings) {
   return purgePlanForSettingWrite(settings[GALLERY_PASSWORD_SETTING]);
 }
 
+/**
+ * The shared body of the generic writers PUT /general, /security, /analytics
+ * and /seo: strip reserved and uploaded-logo-url keys, refuse route-owned
+ * keys (400) and protected keys the caller may not change (403), run the
+ * route's own checks, then purge plan, upsert, purge, the route's follow-ups
+ * and the activity row. The activity row is a direct insert on purpose: a
+ * failure answers 500, where logActivity would swallow it.
+ *
+ *   prepare(settings, ctx)     checks and normalises (and may write, as
+ *                              /analytics does); returns the 400 body
+ *                              when a value is invalid. Runs before the
+ *                              purge plan, so it sees the stored values.
+ *   afterUpsert(settings, ctx) right after the upsert, before the after-purge
+ *   after(settings, ctx)       after the after-purge, before the activity row
+ */
+async function writeGenericSettings(req, res, { type, message, errorMessage, prepare, afterUpsert, after, ownsLandingPage = false }) {
+  try {
+    const settings = stripUploadedLogoUrlKeys(stripReservedSettingKeys({ ...req.body }));
+    // The single-page landing page (on a build without the website builder;
+    // with it, the keys are reserved above) has one writer: PUT /general,
+    // with settings.edit and its checks (prepareGeneralSettings). The other
+    // generic writers drop the keys, so settings.security alone cannot
+    // change or publish it, and nothing writes its CSS unsanitised.
+    if (!ownsLandingPage) {
+      for (const key of Object.keys(settings)) {
+        if (key.startsWith('general_public_site_')) delete settings[key];
+      }
+    }
+    if (rejectDedicatedRouteOwnedKeys(settings, res)) return;
+    if (await rejectUnauthorizedProtectedKeys(settings, req, res)) return;
+
+    const ctx = {};
+    const invalid = prepare ? await prepare(settings, ctx) : null;
+    if (invalid) return res.status(400).json(invalid);
+
+    // Update or insert each setting
+    const galleryPasswordPurge = await galleryPasswordPurgePlan(settings);
+    if (galleryPasswordPurge.before) await purgeRecoverablePasswords();
+    for (const [key, value] of Object.entries(settings)) {
+      await upsertSettingValue(key, value, type);
+    }
+
+    if (afterUpsert) afterUpsert(settings, ctx);
+    if (galleryPasswordPurge.after) await purgeRecoverablePasswords();
+    if (after) await after(settings, ctx);
+
+    // Log activity
+    await db('activity_logs').insert({
+      activity_type: `${type}_settings_updated`,
+      actor_type: 'admin',
+      actor_id: req.admin.id,
+      actor_name: req.admin.username,
+      metadata: JSON.stringify({ settings_count: Object.keys(settings).length })
+    });
+
+    res.json({ message, ...(ctx.response || {}) });
+  } catch (error) {
+    errorResponse(res, error, 500, errorMessage);
+  }
+}
+
+// Get all settings, or a subset when ?keys=k1,k2,… is supplied.
+// Many caller pages only need a handful of keys (e.g. ReminderTemplates
+// reads 2 of the ~100 rows). The keys filter is allowlist-bounded by
+// what's stored, so passing unknown keys just returns them as `null`
+// — no enumeration risk beyond what GET / returned already.
 router.get('/', adminAuth, requirePermission('settings.view'), async (req, res) => {
   try {
     const keysParam = typeof req.query.keys === 'string' ? req.query.keys : null;
@@ -332,28 +555,7 @@ router.get('/', adminAuth, requirePermission('settings.view'), async (req, res) 
     }
     const settings = await query;
 
-    // Convert to object format
-    const settingsObject = {};
-    settings.forEach(setting => {
-      // Check for null/undefined explicitly to handle boolean false and 0 values
-      // PostgreSQL json column returns parsed values (false as boolean, not string)
-      if (setting.setting_value !== null && setting.setting_value !== undefined) {
-        // If the value is already parsed (from json column), use it directly
-        if (typeof setting.setting_value !== 'string') {
-          settingsObject[setting.setting_key] = setting.setting_value;
-        } else {
-          try {
-            // Try to parse as JSON first
-            settingsObject[setting.setting_key] = JSON.parse(setting.setting_value);
-          } catch (e) {
-            // If it's not valid JSON, use the raw value
-            settingsObject[setting.setting_key] = setting.setting_value;
-          }
-        }
-      } else {
-        settingsObject[setting.setting_key] = null;
-      }
-    });
+    const settingsObject = rowsToSettingsObject(settings);
 
     // Reserved bootstrap/credential keys are NEVER readable through the
     // generic settings reads — oidc_client_secret (#798) is stored encrypted
@@ -370,29 +572,7 @@ router.get('/', adminAuth, requirePermission('settings.view'), async (req, res) 
     }
 
     // Mask sensitive secrets before sending to client
-    if (settingsObject.security_recaptcha_secret_key) {
-      settingsObject.security_recaptcha_secret_key = '••••••••';
-    }
-    // Backup credentials — the S3 secret key and the rsync SSH PRIVATE KEY
-    // were returned in plaintext to any settings.view holder. Same masking
-    // pattern as the recaptcha/umami/rybbit keys; the dedicated
-    // /admin/backup/config endpoints handle the edit round-trip.
-    if (settingsObject.backup_s3_secret_key) {
-      settingsObject.backup_s3_secret_key = '••••••••';
-    }
-    if (settingsObject.backup_rsync_ssh_key) {
-      settingsObject.backup_rsync_ssh_key = '••••••••';
-    }
-    // Umami v2 API key (#661 Bug C) — read-write secret that authenticates
-    // outbound calls to the operator's Umami instance for the device
-    // breakdown. Masked on GET, same pattern as the recaptcha secret.
-    if (settingsObject.analytics_umami_api_key) {
-      settingsObject.analytics_umami_api_key = '••••••••';
-    }
-    // Rybbit API key (#663 Phase 1) — same pattern.
-    if (settingsObject.analytics_rybbit_api_key) {
-      settingsObject.analytics_rybbit_api_key = '••••••••';
-    }
+    maskSecrets(settingsObject);
 
     // The general API rate limiter falls back to code defaults when a key has
     // no row, which is every fresh install. Surface those so the Security tab
@@ -408,6 +588,59 @@ router.get('/', adminAuth, requirePermission('settings.view'), async (req, res) 
     res.json(settingsObject);
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to fetch settings');
+  }
+});
+
+// Fonts (issue 2618): the families the galleries and the website offer,
+// and uploads of new ones (WOFF2, WOFF or TTF, known by their first bytes).
+// No bracket-indexed field names (fieldArrayIndexLimit, as adminCMS): a huge
+// index would have the field parser walk a sparse array synchronously.
+const fontUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 3, fieldArrayIndexLimit: 0 },
+}).single('file');
+router.get('/fonts', adminAuth, requirePermission('settings.view'), async (req, res) => {
+  try {
+    res.json({ fonts: await require('../services/fontsService').listFonts() });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to list fonts');
+  }
+});
+
+router.post('/fonts', adminAuth, requirePermission('settings.edit'), (req, res, next) => fontUpload(req, res, (err) => {
+  if (!err) return next();
+  if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'A font file can be at most 2 MB', code: 'FONT_TOO_LARGE' });
+  return res.status(400).json({ error: 'Invalid upload', code: 'FONT_TYPE' });
+}), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Choose a font file', code: 'FONT_TYPE' });
+    const saved = await require('../services/fontsService').saveUploadedFont({
+      family: req.body.family, weight: Number(req.body.weight), generic: req.body.generic, buffer: req.file.buffer,
+    });
+    clearPublicSiteCache();
+    // The website's pages name the font files with their version: render anew.
+    require('../services/website/cache').clearWebsiteCache();
+    await logActivity('font_uploaded', { family: saved.family, weight: saved.weight, format: saved.format }, null,
+      { type: 'admin', id: req.admin.id, name: req.admin.username });
+    res.status(201).json(saved);
+  } catch (error) {
+    if (error.statusCode === 400) return res.status(400).json({ error: error.message, code: error.code });
+    errorResponse(res, error, 500, 'Failed to upload the font');
+  }
+});
+
+router.delete('/fonts/:family', adminAuth, requirePermission('settings.edit'), async (req, res) => {
+  try {
+    if (!(await require('../services/fontsService').deleteUploadedFamily(req.params.family))) {
+      return res.status(404).json({ error: 'No uploaded font of that name', code: 'FONT_NOT_FOUND' });
+    }
+    clearPublicSiteCache();
+    require('../services/website/cache').clearWebsiteCache();
+    await logActivity('font_deleted', { family: req.params.family }, null,
+      { type: 'admin', id: req.admin.id, name: req.admin.username });
+    res.status(204).end();
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to remove the font');
   }
 });
 
@@ -431,22 +664,7 @@ router.get('/customer-surface', adminAuth, requirePermission('settings.view'), a
       .where('setting_type', 'customer_surface')
       .select('setting_key', 'setting_value');
 
-    const settings = {};
-    for (const r of rows) {
-      let value = r.setting_value;
-      if (value === null || value === undefined) {
-        settings[r.setting_key] = null;
-        continue;
-      }
-      if (typeof value !== 'string') {
-        settings[r.setting_key] = value;
-      } else {
-        try { settings[r.setting_key] = JSON.parse(value); }
-        catch { settings[r.setting_key] = value; }
-      }
-    }
-
-    res.json(settings);
+    res.json(rowsToSettingsObject(rows));
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to fetch customer surface settings');
   }
@@ -578,7 +796,7 @@ router.put('/slideshow', adminAuth, requirePermission('settings.edit'), async (r
     const has = (k) => Object.prototype.hasOwnProperty.call(req.body, k);
 
     if (has('slideshow_fit')) {
-      push('slideshow_fit', req.body.slideshow_fit === 'contain' ? 'contain' : 'cover');
+      push('slideshow_fit', normalizeSlideshowFit(req.body.slideshow_fit));
     }
     // Picpeak-wide display preset (default style new events inherit).
     if (has('slideshow_interval_ms')) {
@@ -648,6 +866,113 @@ router.put('/slideshow', adminAuth, requirePermission('settings.edit'), async (r
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+// PicTransfer upload policy (#1544). Its own endpoints rather than a field on
+// the general settings page because this list is NOT `general_allowed_file_types`
+// — that one governs gallery photos, which the media pipeline decodes, and
+// widening it to carry a client's .psd would widen what sharp is handed.
+//
+// Behind the `transfers` feature flag on the BACKEND, not only in the sidebar:
+// a disabled feature must not be configurable by a direct API hit.
+// ──────────────────────────────────────────────────────────────────────────
+
+const { requireFeatureFlag: requireFlag } = require('../middleware/requireFeatureFlag');
+
+router.get('/transfers',
+  adminAuth,
+  requirePermission('settings.view'),
+  requireFlag('transfers'),
+  async (req, res) => {
+    try {
+      const { getTransferUploadPolicy } = require('../services/transferUploadPolicy');
+      const policy = await getTransferUploadPolicy();
+      res.json({
+        accept_all: policy.acceptAll,
+        allowed_types: policy.allowedTypes,
+        max_size_mb: policy.maxSizeMb,
+        max_files: policy.maxFiles,
+      });
+    } catch (error) {
+      errorResponse(res, error, 500, 'Failed to load transfer settings');
+    }
+  });
+
+router.put('/transfers',
+  adminAuth,
+  requirePermission('settings.edit'),
+  requireFlag('transfers'),
+  async (req, res) => {
+    try {
+      const { normalizeAllowedTypes, normalizeMaxFiles, MAX_FILES_CEILING } = require('../services/transferUploadPolicy');
+      const has = (k) => Object.prototype.hasOwnProperty.call(req.body, k);
+
+      // Validate EVERY field before writing any of them. Interleaving the two
+      // meant `{ allowed_types, max_size_mb: 0 }` saved the list and then
+      // answered 400 — the caller is told the save failed while half of it
+      // landed, and a retry with the size fixed is now a different change.
+      const writes = [];
+
+      if (has('allowed_types')) {
+        // normalizeAllowedTypes drops anything that isn't a well-formed
+        // `type/subtype`, so a typo cannot land in the setting and silently
+        // match nothing. An empty result would make the policy fall back to
+        // the legacy key, which is not what "I cleared the list" means, so
+        // refuse it and say why.
+        const cleaned = normalizeAllowedTypes(req.body.allowed_types);
+        if (!cleaned.length) {
+          return res.status(400).json({
+            error: 'Add at least one file type, or turn on "Accept all file types".',
+            code: 'EMPTY_ALLOWLIST',
+          });
+        }
+        writes.push(['transfer_upload_allowed_types', JSON.stringify(cleaned), 'general']);
+      }
+
+      if (has('accept_all')) {
+        const acceptAll = req.body.accept_all === true || req.body.accept_all === 'true';
+        writes.push(['transfer_upload_accept_all', JSON.stringify(acceptAll), 'boolean']);
+      }
+
+      if (has('max_size_mb')) {
+        const mb = Math.round(Number(req.body.max_size_mb));
+        if (!Number.isFinite(mb) || mb < 1 || mb > 100000) {
+          return res.status(400).json({ error: 'Maximum file size must be between 1 and 100000 MB', code: 'BAD_SIZE' });
+        }
+        writes.push(['transfer_max_upload_size_mb', JSON.stringify(mb), 'number']);
+      }
+
+      // The default number of files per upload round (issue 1914); a file
+      // request can carry its own value.
+      if (has('max_files')) {
+        const files = normalizeMaxFiles(req.body.max_files);
+        if (!files) {
+          return res.status(400).json({
+            error: `Maximum files per upload must be a whole number between 1 and ${MAX_FILES_CEILING}`,
+            code: 'BAD_FILE_COUNT',
+          });
+        }
+        writes.push(['transfer_upload_max_files', JSON.stringify(files), 'number']);
+      }
+
+      const updated = [];
+      for (const [key, value, type] of writes) {
+        await upsertAppSetting(key, value, type);
+        updated.push(key);
+      }
+
+      await logActivity(
+        'settings_updated',
+        { category: 'transfers', changes: updated },
+        null,
+        { type: 'admin', id: req.admin.id, name: req.admin.username },
+      );
+
+      return res.json({ message: 'Transfer settings updated', updated });
+    } catch (error) {
+      return errorResponse(res, error, 500, 'Failed to save transfer settings');
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────
 // Download resolutions (#858). The standard resolution is what every ordinary
 // download hands out; the picker is an opt-in modal letting guests choose a
 // different size. Dedicated endpoints because a change here has to invalidate
@@ -666,7 +991,7 @@ router.get('/downloads', adminAuth, requirePermission('settings.view'), async (r
 router.put('/downloads', adminAuth, requirePermission('settings.edit'), async (req, res) => {
   try {
     const {
-      invalidateDownloadGlobals, getDownloadGlobals, ORIGINAL,
+      invalidateDownloadGlobals, getDownloadGlobals, ORIGINAL, JOB_RETENTION_HOURS, parseJobRetentionHours,
     } = require('../utils/downloadResolutions');
     const has = (k) => Object.prototype.hasOwnProperty.call(req.body, k);
     const updates = [];
@@ -723,6 +1048,17 @@ router.put('/downloads', adminAuth, requirePermission('settings.edit'), async (r
     if (has('download_allow_original')) {
       push('download_allow_original', !!req.body.download_allow_original);
     }
+    // How long a prepared archive is kept (issue 1733). Refused rather than
+    // clamped: a typo must not quietly become a week of archives on disk.
+    if (has('download_job_retention_hours')) {
+      const hours = parseJobRetentionHours(req.body.download_job_retention_hours);
+      if (hours === null) {
+        return res.status(400).json({
+          error: `download_job_retention_hours must be a whole number between ${JOB_RETENTION_HOURS.min} and ${JOB_RETENTION_HOURS.max}`,
+        });
+      }
+      push('download_job_retention_hours', hours);
+    }
 
     for (const u of updates) {
       await upsertAppSetting(u.setting_key, u.setting_value, u.setting_type);
@@ -767,7 +1103,6 @@ router.put('/downloads', adminAuth, requirePermission('settings.edit'), async (r
   }
 });
 
-// Get settings by type
 // ──────────────────────────────────────────────────────────────────────────
 // OIDC SSO settings (#798). Dedicated endpoints — NOT the generic upsert —
 // because the client secret must be encrypted at rest and never echoed back.
@@ -1008,6 +1343,44 @@ router.post('/sso/test', adminAuth, requirePermission('settings.security'), asyn
   }
 });
 
+router.use('/payments', require('./adminPayments'));
+
+// The landing page as stored: switch, HTML and CSS.
+async function readStoredLandingPage() {
+  const stored = rowsToSettingsObject(await db('app_settings')
+    .whereIn('setting_key', ['general_public_site_enabled', 'general_public_site_html', 'general_public_site_custom_css']));
+  return {
+    enabled: Boolean(stored.general_public_site_enabled),
+    html: stored.general_public_site_html || '',
+    css: stored.general_public_site_custom_css || '',
+  };
+}
+
+// Who may see the landing page in Settings › CMS: cms.view to reach it and
+// a settings permission to read (settings.view) or write it (settings.edit;
+// PUT /general writes it), so an editor without settings.view is not shut
+// out of the page they may change.
+const landingPageReader = [requirePermission('cms.view'), requirePermission(['settings.view', 'settings.edit'])];
+
+// The single-page landing page editor's routes (Settings › CMS: read,
+// preview, default template, reset). Only on a build without the website
+// builder: there the builder owns the landing page and these answer 404, as
+// if not mounted. Registered before GET /:type, which would take
+// /public-site for a settings type.
+const landingPageEditor = (req, res, next) => (landingPageInBuilder()
+  ? res.status(404).json({ error: 'Not found' })
+  : next());
+
+// The landing page as stored, for its editor.
+router.get('/public-site', adminAuth, ...landingPageReader, landingPageEditor, async (req, res) => {
+  try {
+    res.json(await readStoredLandingPage());
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load the landing page');
+  }
+});
+
+// Get settings by type
 router.get('/:type', adminAuth, requirePermission('settings.view'), async (req, res) => {
   try {
     const { type } = req.params;
@@ -1015,28 +1388,7 @@ router.get('/:type', adminAuth, requirePermission('settings.view'), async (req, 
       .where('setting_type', type)
       .select('*');
 
-    // Convert to object format
-    const settingsObject = {};
-    settings.forEach(setting => {
-      // Check for null/undefined explicitly to handle boolean false and 0 values
-      // PostgreSQL json column returns parsed values (false as boolean, not string)
-      if (setting.setting_value !== null && setting.setting_value !== undefined) {
-        // If the value is already parsed (from json column), use it directly
-        if (typeof setting.setting_value !== 'string') {
-          settingsObject[setting.setting_key] = setting.setting_value;
-        } else {
-          try {
-            // Try to parse as JSON first
-            settingsObject[setting.setting_key] = JSON.parse(setting.setting_value);
-          } catch (e) {
-            // If it's not valid JSON, use the raw value
-            settingsObject[setting.setting_key] = setting.setting_value;
-          }
-        }
-      } else {
-        settingsObject[setting.setting_key] = null;
-      }
-    });
+    const settingsObject = rowsToSettingsObject(settings);
 
     // Reserved bootstrap/credential keys are NEVER readable through the
     // generic settings reads — oidc_client_secret (#798) is stored encrypted
@@ -1054,29 +1406,7 @@ router.get('/:type', adminAuth, requirePermission('settings.view'), async (req, 
     }
 
     // Mask sensitive secrets before sending to client
-    if (settingsObject.security_recaptcha_secret_key) {
-      settingsObject.security_recaptcha_secret_key = '••••••••';
-    }
-    // Backup credentials — the S3 secret key and the rsync SSH PRIVATE KEY
-    // were returned in plaintext to any settings.view holder. Same masking
-    // pattern as the recaptcha/umami/rybbit keys; the dedicated
-    // /admin/backup/config endpoints handle the edit round-trip.
-    if (settingsObject.backup_s3_secret_key) {
-      settingsObject.backup_s3_secret_key = '••••••••';
-    }
-    if (settingsObject.backup_rsync_ssh_key) {
-      settingsObject.backup_rsync_ssh_key = '••••••••';
-    }
-    // Umami v2 API key (#661 Bug C) — read-write secret that authenticates
-    // outbound calls to the operator's Umami instance for the device
-    // breakdown. Masked on GET, same pattern as the recaptcha secret.
-    if (settingsObject.analytics_umami_api_key) {
-      settingsObject.analytics_umami_api_key = '••••••••';
-    }
-    // Rybbit API key (#663 Phase 1) — same pattern.
-    if (settingsObject.analytics_rybbit_api_key) {
-      settingsObject.analytics_rybbit_api_key = '••••••••';
-    }
+    maskSecrets(settingsObject);
 
     res.json(settingsObject);
   } catch (error) {
@@ -1127,6 +1457,9 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
       logo_display_mode,
       hide_powered_by,
       force_color_mode,
+      // Status colours (Branding › Colours): one hue per meaning, applied
+      // admin-wide and on public pages. Partial object; missing = default.
+      status_colors,
       // Login-page-only branding (#354 follow-up). Both toggles apply
       // exclusively to /admin/login and /customer/login — the gallery
       // and admin chrome use their own logo_size / logo_max_height.
@@ -1152,6 +1485,15 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
       info_markdown
     } = req.body;
 
+    // Status colours: refuse a malformed set rather than store a cleaned one,
+    // which would wipe the saved hues and still report success.
+    if (status_colors !== undefined) {
+      const bad = !status_colors || typeof status_colors !== 'object' || Array.isArray(status_colors)
+        || Object.entries(status_colors).some(([key, value]) => !STATUS_KEYS.includes(key)
+          || (value != null && value !== '' && !normalizeStatusColors({ [key]: value })[key]));
+      if (bad) return res.status(400).json({ error: 'Status colours must be #rrggbb values for success, warning, danger, info or storno' });
+    }
+
     // Normalize force_color_mode: only 'dark' | 'light' | null are valid.
     const normalizedForceColorMode = force_color_mode === 'dark'
       ? 'dark'
@@ -1175,6 +1517,18 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
     const normalizedPromoAlignment = allowedPromoAlignments.includes(promo_alignment)
       ? promo_alignment
       : 'center';
+
+    // logo_url names the uploaded logo (POST /logo writes it as
+    // /uploads/logos/<file>); the PDF logo resolver reads it. Anything else is
+    // refused unless it is the value already stored, so a save of the form
+    // as loaded still goes through.
+    if (logo_url !== undefined && logo_url !== null && logo_url !== ''
+        && !uploadedAssetPath(String(logo_url), 'logos', getStoragePath())) {
+      const stored = parseStoredSetting(await db('app_settings').where('setting_key', 'branding_logo_url').first());
+      if (logo_url !== stored) {
+        return res.status(400).json({ error: 'logo_url must be a logo uploaded through the logo upload' });
+      }
+    }
 
     // Normalize login_logo_size to the same token set as logo_size.
     // Anything else falls back to 'medium' on the next render.
@@ -1203,6 +1557,7 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
       logo_display_mode,
       hide_powered_by,
       force_color_mode: normalizedForceColorMode,
+      ...(status_colors !== undefined && { status_colors: normalizeStatusColors(status_colors) }),
       // Login-only knobs (only persist when the request actually
       // included the key, so a partial PUT from another tab doesn't
       // accidentally clear them).
@@ -1233,14 +1588,7 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
         .first();
       
       if (currentFaviconSetting && currentFaviconSetting.setting_value) {
-        let currentFaviconUrl;
-        try {
-          // Try to parse as JSON first
-          currentFaviconUrl = JSON.parse(currentFaviconSetting.setting_value);
-        } catch (e) {
-          // If it's not valid JSON, use the raw value
-          currentFaviconUrl = currentFaviconSetting.setting_value;
-        }
+        const currentFaviconUrl = parseStoredSetting(currentFaviconSetting);
         
         // Containment: the stored URL is admin-writable, so only the leaf
         // name is used and it is joined onto the fixed favicon directory. A
@@ -1267,14 +1615,7 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
         .first();
       
       if (currentLogoSetting && currentLogoSetting.setting_value) {
-        let currentLogoUrl;
-        try {
-          // Try to parse as JSON first
-          currentLogoUrl = JSON.parse(currentLogoSetting.setting_value);
-        } catch (e) {
-          // If it's not valid JSON, use the raw value
-          currentLogoUrl = currentLogoSetting.setting_value;
-        }
+        const currentLogoUrl = parseStoredSetting(currentLogoSetting);
         
         // Same containment as the favicon branch above.
         const logoPath = uploadedAssetPath(currentLogoUrl, 'logos', getStoragePath());
@@ -1291,18 +1632,7 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
 
     // Update or insert each setting
     for (const [key, value] of Object.entries(brandingSettings)) {
-      await db('app_settings')
-        .insert({
-          setting_key: `branding_${key}`,
-          setting_value: JSON.stringify(value),
-          setting_type: 'branding',
-          updated_at: new Date()
-        })
-        .onConflict('setting_key')
-        .merge({
-          setting_value: JSON.stringify(value),
-          updated_at: new Date()
-        });
+      await upsertSettingValue(`branding_${key}`, value, 'branding');
     }
 
     // Log activity
@@ -1392,32 +1722,10 @@ router.post('/logo', adminAuth, requirePermission('settings.edit'), upload.singl
     const logoPath = req.file.path;
     const publicPath = `/uploads/logos/${req.file.filename}`;
 
-    await db('app_settings')
-      .insert({
-        setting_key: pathKey,
-        setting_value: JSON.stringify(logoPath),
-        setting_type: 'branding',
-        updated_at: new Date()
-      })
-      .onConflict('setting_key')
-      .merge({
-        setting_value: JSON.stringify(logoPath),
-        updated_at: new Date()
-      });
+    await upsertSettingValue(pathKey, logoPath, 'branding');
 
     // Save public URL
-    await db('app_settings')
-      .insert({
-        setting_key: urlKey,
-        setting_value: JSON.stringify(publicPath),
-        setting_type: 'branding',
-        updated_at: new Date()
-      })
-      .onConflict('setting_key')
-      .merge({
-        setting_value: JSON.stringify(publicPath),
-        updated_at: new Date()
-      });
+    await upsertSettingValue(urlKey, publicPath, 'branding');
 
     capabilityEvidence(res, 'branding_editing');
     res.json({ 
@@ -1473,14 +1781,7 @@ router.post('/branding/watermark-logo', adminAuth, requirePermission('settings.e
       .first();
 
     if (oldWatermarkLogoSetting && oldWatermarkLogoSetting.setting_value) {
-      let oldPath;
-      try {
-        // Try to parse as JSON first (for JSON-stringified paths)
-        oldPath = JSON.parse(oldWatermarkLogoSetting.setting_value);
-      } catch (e) {
-        // If it's not valid JSON, use the raw value
-        oldPath = oldWatermarkLogoSetting.setting_value;
-      }
+      const oldPath = parseStoredSetting(oldWatermarkLogoSetting);
 
       if (oldPath && typeof oldPath === 'string') {
         try {
@@ -1495,32 +1796,10 @@ router.post('/branding/watermark-logo', adminAuth, requirePermission('settings.e
     const logoPath = req.file.path;
     const publicPath = `/uploads/logos/${req.file.filename}`;
 
-    await db('app_settings')
-      .insert({
-        setting_key: 'branding_watermark_logo_path',
-        setting_value: JSON.stringify(logoPath),
-        setting_type: 'branding',
-        updated_at: new Date()
-      })
-      .onConflict('setting_key')
-      .merge({
-        setting_value: JSON.stringify(logoPath),
-        updated_at: new Date()
-      });
+    await upsertSettingValue('branding_watermark_logo_path', logoPath, 'branding');
 
     // Save public URL
-    await db('app_settings')
-      .insert({
-        setting_key: 'branding_watermark_logo_url',
-        setting_value: JSON.stringify(publicPath),
-        setting_type: 'branding',
-        updated_at: new Date()
-      })
-      .onConflict('setting_key')
-      .merge({
-        setting_value: JSON.stringify(publicPath),
-        updated_at: new Date()
-      });
+    await upsertSettingValue('branding_watermark_logo_url', publicPath, 'branding');
 
     // Trigger watermark regeneration since the logo changed
     watermarkService.clearCache();
@@ -1550,6 +1829,35 @@ router.post('/branding/watermark-logo', adminAuth, requirePermission('settings.e
   }
 });
 
+// Photo sales: remove the watermark logo from the new
+// Settings → Watermark tab (same permission model as the upload route).
+router.delete('/branding/watermark-logo', adminAuth, requirePermission('settings.edit'), async (req, res) => {
+  try {
+    const setting = await db('app_settings')
+      .where('setting_key', 'branding_watermark_logo_path')
+      .first();
+
+    if (setting && setting.setting_value) {
+      const oldPath = parseStoredSetting(setting);
+      if (oldPath && typeof oldPath === 'string') {
+        try { await fs.unlink(oldPath); } catch (error) {
+          logger.warn('Failed to delete old watermark logo file:', error);
+        }
+      }
+    }
+
+    await db('app_settings')
+      .whereIn('setting_key', ['branding_watermark_logo_path', 'branding_watermark_logo_url'])
+      .del();
+
+    watermarkService.clearCache();
+    capabilityEvidence(res, 'branding_editing');
+    res.json({ message: 'Watermark logo removed' });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to remove watermark logo');
+  }
+});
+
 // Update theme settings
 router.put('/theme', adminAuth, requirePermission('settings.edit'), async (req, res) => {
   try {
@@ -1557,18 +1865,7 @@ router.put('/theme', adminAuth, requirePermission('settings.edit'), async (req, 
     const themeChanged = await settingsChanged(db, { theme_config: themeSettings }, ['theme_config']);
 
     // Save theme settings
-    await db('app_settings')
-      .insert({
-        setting_key: 'theme_config',
-        setting_value: JSON.stringify(themeSettings),
-        setting_type: 'theme',
-        updated_at: new Date()
-      })
-      .onConflict('setting_key')
-      .merge({
-        setting_value: JSON.stringify(themeSettings),
-        updated_at: new Date()
-      });
+    await upsertSettingValue('theme_config', themeSettings, 'theme');
 
     // Log activity
     await db('activity_logs').insert({
@@ -1588,211 +1885,301 @@ router.put('/theme', adminAuth, requirePermission('settings.edit'), async (req, 
   }
 });
 
-// Update general settings
-router.put('/general', adminAuth, requirePermission('settings.edit'), async (req, res) => {
-  try {
-    const settings = stripReservedSettingKeys({ ...req.body });
-    if (rejectDedicatedRouteOwnedKeys(settings, res)) return;
-    let uploadLimitTouched = false;
+// PUT /general. Checks and normalises the General tab's values before the
+// write; returns the 400 body when one is invalid.
+async function prepareGeneralSettings(settings, ctx) {
+  ctx.uploadLimitTouched = false;
 
-    // Migration 174: drop any protected key (site URL / security / accounting)
-    // the caller isn't permitted to write, so the settings.edit bucket can't be
-    // used to repoint the install via this generic writer. See
-    // rejectUnauthorizedProtectedKeys (403s when a protected key is denied).
-    if (await rejectUnauthorizedProtectedKeys(settings, req, res)) return;
-
-    // The public origin is no longer just an email link: it feeds the CORS
-    // allowlist (server.js) and the Access-Control-Allow-Origin header
-    // (secureImageMiddleware) since #705. A schemeless value like
-    // "gallery.example.com" therefore produces both links that don't resolve
-    // AND an allowlist entry no browser origin can ever match, so validate it
-    // server-side rather than trusting the input type (#1104). require_tld is
-    // off on purpose: LAN and NAS installs legitimately run on http://nas:3000
-    // or a bare IP. Same validator as oidc_issuer_url above.
-    if (Object.prototype.hasOwnProperty.call(settings, 'general_site_url')) {
-      const siteUrl = typeof settings.general_site_url === 'string'
-        ? settings.general_site_url.trim().replace(/\/+$/, '')
-        : '';
-      // allow_underscores for the same reason require_tld is off: this has to
-      // accept the addresses LAN and NAS installs actually run on. Browsers
-      // resolve http://my_nas.local happily and the client-side check accepts
-      // it, so rejecting it here only produced a mismatch between the two
-      // validators — and the wizard has no way to show a 400 it did not
-      // predict (#1104 review round 2).
-      const looksValid = validator.isURL(siteUrl, {
-        protocols: ['http', 'https'],
-        require_protocol: true,
-        require_tld: false,
-        allow_underscores: true,
-      });
-      if (siteUrl && !looksValid) {
-        return res.status(400).json({
-          error: 'general_site_url must be an absolute http(s) URL, for example https://gallery.example.com'
-        });
-      }
-      settings.general_site_url = siteUrl;
-    }
-
-    const publicSiteKeysTouched = Object.keys(settings).some((key) => key.startsWith('general_public_site_'));
-
-    if (Object.prototype.hasOwnProperty.call(settings, 'general_max_files_per_upload')) {
-      uploadLimitTouched = true;
-      const rawValue = Number(settings.general_max_files_per_upload);
-      const normalizedValue = Number.isFinite(rawValue) ? Math.floor(rawValue) : NaN;
-
-      if (!Number.isInteger(normalizedValue) || normalizedValue < 1 || normalizedValue > MAX_ALLOWED_FILES_PER_UPLOAD) {
-        return res.status(400).json({
-          error: `general_max_files_per_upload must be an integer between 1 and ${MAX_ALLOWED_FILES_PER_UPLOAD}`
-        });
-      }
-
-      settings.general_max_files_per_upload = normalizedValue;
-    }
-
-    // Per-file size limit (MB). Validate/clamp on save, mirroring the count
-    // above, so an out-of-range value can't be persisted — otherwise the public
-    // endpoint would advertise the raw value while getMaxFileSizeMb() normalizes
-    // it, and the guest UI would reject files the backend actually accepts.
-    if (Object.prototype.hasOwnProperty.call(settings, 'general_max_file_size_mb')) {
-      uploadLimitTouched = true;
-      const rawValue = Number(settings.general_max_file_size_mb);
-      const normalizedValue = Number.isFinite(rawValue) ? Math.floor(rawValue) : NaN;
-
-      if (!Number.isInteger(normalizedValue) || normalizedValue < 1 || normalizedValue > MAX_ALLOWED_FILE_SIZE_MB) {
-        return res.status(400).json({
-          error: `general_max_file_size_mb must be an integer between 1 and ${MAX_ALLOWED_FILE_SIZE_MB}`
-        });
-      }
-
-      settings.general_max_file_size_mb = normalizedValue;
-    }
-
-    // Per-file size limit for videos (MB). Same bounds and same reasoning as
-    // the photo cap above — videos just get their own value so a 50MB photo
-    // limit doesn't also block every clip.
-    if (Object.prototype.hasOwnProperty.call(settings, 'general_max_video_size_mb')) {
-      uploadLimitTouched = true;
-      const rawValue = Number(settings.general_max_video_size_mb);
-      const normalizedValue = Number.isFinite(rawValue) ? Math.floor(rawValue) : NaN;
-
-      if (!Number.isInteger(normalizedValue) || normalizedValue < 1 || normalizedValue > MAX_ALLOWED_FILE_SIZE_MB) {
-        return res.status(400).json({
-          error: `general_max_video_size_mb must be an integer between 1 and ${MAX_ALLOWED_FILE_SIZE_MB}`
-        });
-      }
-
-      settings.general_max_video_size_mb = normalizedValue;
-    }
-
-    if (publicSiteKeysTouched) {
-      if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_custom_css')) {
-        settings.general_public_site_custom_css = sanitizeCss(settings.general_public_site_custom_css || '');
-      }
-
-      if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_html') && typeof settings.general_public_site_html === 'string') {
-        settings.general_public_site_html = settings.general_public_site_html.trim();
-      }
-
-      if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_enabled')) {
-        settings.general_public_site_enabled = formatBoolean(settings.general_public_site_enabled);
-      }
-
-      const enableToggle = settings.general_public_site_enabled;
-      if (enableToggle === true) {
-        let htmlValue = settings.general_public_site_html;
-
-        if (htmlValue === undefined) {
-          const currentSettings = await getRawPublicSiteSettings();
-          htmlValue = currentSettings.general_public_site_html;
-        }
-
-        if (!htmlValue || !String(htmlValue).trim()) {
-          return res.status(400).json({
-            error: 'Public site HTML must be provided before enabling the public landing page.'
-          });
-        }
-      }
-    }
-
-    // Update or insert each setting
-    const galleryPasswordPurge = await galleryPasswordPurgePlan(settings);
-    if (galleryPasswordPurge.before) await purgeRecoverablePasswords();
-    for (const [key, value] of Object.entries(settings)) {
-      await db('app_settings')
-        .insert({
-          setting_key: key,
-          setting_value: JSON.stringify(value),
-          setting_type: 'general',
-          updated_at: new Date()
-        })
-        .onConflict('setting_key')
-        .merge({
-          setting_value: JSON.stringify(value),
-          updated_at: new Date()
-        });
-    }
-    
-    if (galleryPasswordPurge.after) await purgeRecoverablePasswords();
-
-    // Clear maintenance mode cache if it was updated
-    if ('general_maintenance_mode' in settings) {
-      clearMaintenanceCache();
-    }
-
-    if (publicSiteKeysTouched) {
-      clearPublicSiteCache();
-    }
-    if (uploadLimitTouched) {
-      clearMaxFilesPerUploadCache();
-      clearMaxFileSizeCache();
-      clearMaxVideoSizeCache();
-    }
-    if (Object.prototype.hasOwnProperty.call(settings, 'general_short_gallery_urls')) {
-      clearShareLinkSettingsCache();
-    }
-    // The public origin is cached (it now sits in per-request CORS paths and
-    // in a synchronous accessor); drop it immediately on write so a corrected
-    // site URL takes effect without waiting out the TTL.
-    if (Object.prototype.hasOwnProperty.call(settings, 'general_site_url')) {
-      invalidateSiteUrlCache();
-    }
-    // Toggling the original-filenames setting (#493) requires busting the
-    // per-event pre-generated zips so the next download-all rebuilds with the
-    // new entry names. Single-photo downloads pick up the change as soon as
-    // the in-memory cache TTL in downloadFilenameService expires (cleared
-    // here for immediacy).
-    if (Object.prototype.hasOwnProperty.call(settings, 'general_use_original_filenames_for_downloads')) {
-      try {
-        require('../services/downloadFilenameService').clearCache();
-        require('../services/downloadZipService').invalidateAll();
-      } catch (e) {
-        logger.warn('Failed to invalidate download caches after filename setting change:', e.message);
-      }
-    }
-
-    // Log activity
-    await db('activity_logs').insert({
-      activity_type: 'general_settings_updated',
-      actor_type: 'admin',
-      actor_id: req.admin.id,
-      actor_name: req.admin.username,
-      metadata: JSON.stringify({ settings_count: Object.keys(settings).length })
+  // The public origin is no longer just an email link: it feeds the CORS
+  // allowlist (server.js) since #705. A schemeless value like
+  // "gallery.example.com" therefore produces both links that don't resolve
+  // AND an allowlist entry no browser origin can ever match, so validate it
+  // server-side rather than trusting the input type (#1104). require_tld is
+  // off on purpose: LAN and NAS installs legitimately run on http://nas:3000
+  // or a bare IP. Same validator as oidc_issuer_url above.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_site_url')) {
+    const siteUrl = typeof settings.general_site_url === 'string'
+      ? settings.general_site_url.trim().replace(/\/+$/, '')
+      : '';
+    // allow_underscores for the same reason require_tld is off: this has to
+    // accept the addresses LAN and NAS installs actually run on. Browsers
+    // resolve http://my_nas.local happily and the client-side check accepts
+    // it, so rejecting it here only produced a mismatch between the two
+    // validators — and the wizard has no way to show a 400 it did not
+    // predict (#1104 review round 2).
+    const looksValid = validator.isURL(siteUrl, {
+      protocols: ['http', 'https'],
+      require_protocol: true,
+      require_tld: false,
+      allow_underscores: true,
     });
-
-    res.json({ message: 'General settings updated successfully' });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to update general settings');
+    if (siteUrl && !looksValid) {
+      return {
+        error: 'general_site_url must be an absolute http(s) URL, for example https://gallery.example.com'
+      };
+    }
+    settings.general_site_url = siteUrl;
   }
-});
+
+  // Customer documents (#1444): checked and normalised before storing.
+  const documentSettingsError = require('../utils/customerDocumentSettings')
+    .normaliseCustomerDocumentSettings(settings);
+  if (documentSettingsError) return { error: documentSettingsError };
+
+  // Per-file size limits (MB) are validated on save like the count, so an
+  // out-of-range value can't be persisted — otherwise the public endpoint
+  // would advertise the raw value while getMaxFileSizeMb() normalizes it,
+  // and the guest UI would reject files the backend actually accepts.
+  // Videos get their own value with the same bounds, so a 50MB photo limit
+  // doesn't also block every clip.
+  for (const [key, max] of UPLOAD_LIMIT_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(settings, key)) {
+      ctx.uploadLimitTouched = true;
+      const error = normaliseUploadLimit(settings, key, max);
+      if (error) return { error };
+    }
+  }
+
+  // Photo trash retention in days (issue 1733); 0 deletes photos at once.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_photo_trash_retention_days')) {
+    const { MAX_RETENTION_DAYS } = require('../services/photoTrash');
+    const days = Number(settings.general_photo_trash_retention_days);
+    if (!Number.isInteger(days) || days < 0 || days > MAX_RETENTION_DAYS) {
+      return {
+        error: `general_photo_trash_retention_days must be an integer between 0 and ${MAX_RETENTION_DAYS}`
+      };
+    }
+    settings.general_photo_trash_retention_days = days;
+  }
+
+  // Browser-playable video copies (issue 1430, item 8): a plain boolean.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_video_web_rendition')) {
+    settings.general_video_web_rendition = isTrueInput(settings.general_video_web_rendition);
+  }
+  // Adaptive video streaming (issue 1733): a plain boolean too.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_video_adaptive_streaming')) {
+    settings.general_video_adaptive_streaming = isTrueInput(settings.general_video_adaptive_streaming);
+  }
+  // Metadata-free copies of played videos (issue 2102): a boolean as well.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_video_strip_metadata')) {
+    settings.general_video_strip_metadata = isTrueInput(settings.general_video_strip_metadata);
+  }
+
+  // Default download limit for new events (issue 1560). Empty, 0 or null
+  // clears it (unlimited); anything else must be a positive integer.
+  if (Object.prototype.hasOwnProperty.call(settings, 'event_default_download_limit')) {
+    const raw = settings.event_default_download_limit;
+    if (raw === null || raw === '' || raw === 0 || raw === '0') {
+      settings.event_default_download_limit = null;
+    } else {
+      const normalized = normaliseDownloadLimit(raw);
+      if (normalized === null) {
+        return {
+          error: 'event_default_download_limit must be a positive integer, or empty for unlimited'
+        };
+      }
+      settings.event_default_download_limit = normalized;
+    }
+  }
+
+  // Uploader-name defaults for new events (#1561).
+  if (Object.prototype.hasOwnProperty.call(settings, 'event_default_guest_name_mode')
+    && !GUEST_NAME_MODES.includes(settings.event_default_guest_name_mode)) {
+    return {
+      error: `event_default_guest_name_mode must be one of: ${GUEST_NAME_MODES.join(', ')}`
+    };
+  }
+  if (Object.prototype.hasOwnProperty.call(settings, 'event_default_show_credits_to_guests')) {
+    settings.event_default_show_credits_to_guests = isTrueInput(settings.event_default_show_credits_to_guests);
+  }
+  // First-visit walkthrough default for new galleries (issue 2551).
+  if (Object.prototype.hasOwnProperty.call(settings, 'event_default_walkthrough_enabled')) {
+    settings.event_default_walkthrough_enabled = isTrueInput(settings.event_default_walkthrough_enabled);
+  }
+
+  // Folders (issue 1786) and two-stage delivery (issue 1562).
+  for (const key of ['event_default_folder_structure', 'first_look_keyword_detection']) {
+    if (Object.prototype.hasOwnProperty.call(settings, key)) {
+      settings[key] = isTrueInput(settings[key]);
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(settings, 'first_look_folder_keywords')) {
+    const raw = settings.first_look_folder_keywords;
+    const list = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+      .map((k) => String(k).replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    // Refused, not trimmed: a keyword dropped silently is a folder that
+    // quietly stops starting a first look.
+    if (list.length > 20 || list.some((k) => k.length > 60 || k.replace(/[^\p{L}\p{N}]/gu, '').length < 3)) {
+      return { error: 'first_look_folder_keywords: at most 20 keywords, each with at least 3 letters or digits and at most 60 characters' };
+    }
+    settings.first_look_folder_keywords = [...new Set(list)];
+  }
+  // Maximum lightbox zoom (issue 2281), in percent of the original's pixels.
+  if (Object.prototype.hasOwnProperty.call(settings, LIGHTBOX_MAX_ZOOM_KEY)) {
+    const percent = parseLightboxMaxZoomPercent(settings[LIGHTBOX_MAX_ZOOM_KEY]);
+    if (percent === null) {
+      return {
+        error: `${LIGHTBOX_MAX_ZOOM_KEY} must be an integer between ${MIN_LIGHTBOX_ZOOM_PERCENT} and ${MAX_LIGHTBOX_ZOOM_PERCENT}`
+      };
+    }
+    settings[LIGHTBOX_MAX_ZOOM_KEY] = percent;
+  }
+  if (Object.prototype.hasOwnProperty.call(settings, 'event_default_delivery_days')) {
+    const days = Number(settings.event_default_delivery_days);
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      return { error: 'event_default_delivery_days must be an integer between 1 and 365' };
+    }
+    settings.event_default_delivery_days = days;
+  }
+
+  // The single-page landing page, on a build without the website builder
+  // (on beta these keys are reserved and never reach this point).
+  ctx.publicSiteKeysTouched = Object.keys(settings).some((key) => key.startsWith('general_public_site_'));
+  if (ctx.publicSiteKeysTouched) {
+    if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_custom_css')) {
+      settings.general_public_site_custom_css = sanitizeCss(settings.general_public_site_custom_css || '');
+    }
+
+    if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_html') && typeof settings.general_public_site_html === 'string') {
+      settings.general_public_site_html = settings.general_public_site_html.trim();
+    }
+
+    if (Object.prototype.hasOwnProperty.call(settings, 'general_public_site_enabled')) {
+      settings.general_public_site_enabled = formatBoolean(settings.general_public_site_enabled);
+    }
+
+    const enableToggle = settings.general_public_site_enabled;
+    if (enableToggle === true || enableToggle === 1) {
+      let htmlValue = settings.general_public_site_html;
+
+      if (htmlValue === undefined) {
+        const currentSettings = await getRawPublicSiteSettings();
+        htmlValue = currentSettings.general_public_site_html;
+      }
+
+      if (!htmlValue || !String(htmlValue).trim()) {
+        return {
+          error: 'Public site HTML must be provided before enabling the public landing page.'
+        };
+      }
+    }
+  }
+}
+
+// PUT /general: caches and queues that follow the written values.
+async function afterGeneralSettings(settings, ctx) {
+  // Clear maintenance mode cache if it was updated
+  if ('general_maintenance_mode' in settings) {
+    clearMaintenanceCache();
+  }
+
+  if (ctx.publicSiteKeysTouched) {
+    clearPublicSiteCache();
+    // What is stored now (the CSS sanitised, the HTML trimmed): the editor
+    // shows that as saved, not what it sent.
+    ctx.response = { publicSite: await readStoredLandingPage() };
+  }
+  if (ctx.uploadLimitTouched) {
+    clearMaxFilesPerUploadCache();
+    clearMaxFileSizeCache();
+    clearMaxVideoSizeCache();
+  }
+  // The allowed-types list is cached for a minute like the caps above, but
+  // nothing was dropping it. An admin who added a format to accept a batch
+  // of files got a full minute of "Invalid file type. Check allowed file
+  // types in system settings." on the setting they had just changed.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_allowed_file_types')) {
+    clearAllowedTypesCache();
+  }
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_short_gallery_urls')) {
+    clearShareLinkSettingsCache();
+  }
+  // Switching the video copies on queues the back catalogue: every video
+  // never looked at, deferred while they were off, or whose last attempt
+  // failed. The queue probes each one and skips what already plays. Off leaves the rows as they are; the
+  // workers idle until it is on again.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_video_web_rendition')) {
+    const videoRendition = require('../services/videoRenditionService');
+    videoRendition.clearCache();
+    if (settings.general_video_web_rendition) {
+      try {
+        const queued = await videoRendition.backfillPending();
+        if (queued > 0) logger.info(`videoRendition: queued ${queued} existing video(s) after the setting was enabled`);
+      } catch (e) {
+        logger.warn('videoRendition: failed to queue existing videos:', e.message);
+      }
+    }
+  }
+  // Switching metadata stripping on queues the videos skipped because they
+  // played as they were, and those never looked at, for their remux, with
+  // or without the transcodes. Off keeps the remuxes already written: they
+  // go on playing, and only videos decided from now on are skipped again.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_video_strip_metadata')) {
+    const videoRendition = require('../services/videoRenditionService');
+    videoRendition.clearCache();
+    if (settings.general_video_strip_metadata) {
+      try {
+        const queued = await videoRendition.queueForMetadataStrip();
+        if (queued > 0) logger.info(`videoRendition: queued ${queued} existing video(s) for a metadata-free copy`);
+      } catch (e) {
+        logger.warn('videoRendition: failed to queue videos for a metadata-free copy:', e.message);
+      }
+    }
+  }
+  // Adaptive streaming: the queue marks the videos nobody has looked at by
+  // itself; switching it on also gives the failed ones another try.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_video_adaptive_streaming')) {
+    const videoHls = require('../services/videoHlsService');
+    videoHls.clearCache();
+    if (settings.general_video_adaptive_streaming) {
+      await videoHls.queuePending({ retryFailed: true })
+        .catch(e => logger.warn('videoHls: failed to queue existing videos:', e.message));
+    }
+  }
+  // The public origin is cached (it now sits in per-request CORS paths and
+  // in a synchronous accessor); drop it immediately on write so a corrected
+  // site URL takes effect without waiting out the TTL.
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_site_url')) {
+    invalidateSiteUrlCache();
+  }
+  // Toggling the original-filenames setting (#493) requires busting the
+  // per-event pre-generated zips so the next download-all rebuilds with the
+  // new entry names. Single-photo downloads pick up the change as soon as
+  // the in-memory cache TTL in downloadFilenameService expires (cleared
+  // here for immediacy).
+  if (Object.prototype.hasOwnProperty.call(settings, 'general_use_original_filenames_for_downloads')) {
+    try {
+      require('../services/downloadFilenameService').clearCache();
+      require('../services/downloadZipService').invalidateAll();
+    } catch (e) {
+      logger.warn('Failed to invalidate download caches after filename setting change:', e.message);
+    }
+  }
+}
+
+// Update general settings
+// Migration 174: a protected key (site URL / security / accounting) the
+// caller isn't permitted to change is refused (403) by writeGenericSettings,
+// so the settings.edit bucket can't be used to repoint the install via this
+// generic writer. See rejectUnauthorizedProtectedKeys.
+router.put('/general', adminAuth, requirePermission('settings.edit'), (req, res) => writeGenericSettings(req, res, {
+  type: 'general',
+  message: 'General settings updated successfully',
+  errorMessage: 'Failed to update general settings',
+  prepare: prepareGeneralSettings,
+  after: afterGeneralSettings,
+  ownsLandingPage: true,
+}));
 
 // Update security settings
-router.put('/security', adminAuth, requirePermission('settings.security'), async (req, res) => {
-  try {
-    const settings = stripReservedSettingKeys({ ...req.body });
-    if (rejectDedicatedRouteOwnedKeys(settings, res)) return;
-    // A settings.security holder still can't write domain/accounting keys here.
-    if (await rejectUnauthorizedProtectedKeys(settings, req, res)) return;
-
+// A settings.security holder still can't write domain/accounting keys here
+// (rejectUnauthorizedProtectedKeys in writeGenericSettings).
+router.put('/security', adminAuth, requirePermission('settings.security'), (req, res) => writeGenericSettings(req, res, {
+  type: 'security',
+  message: 'Security settings updated successfully',
+  errorMessage: 'Failed to update security settings',
+  prepare: (settings) => {
     // The reCAPTCHA secret goes out masked on GET, and the Security tab sends
     // every security_* key back on save, mask included. Writing the mask
     // would replace the stored secret with eight bullets and every
@@ -1802,58 +2189,24 @@ router.put('/security', adminAuth, requirePermission('settings.security'), async
     if (settings.security_recaptcha_secret_key === SECRET_MASK) {
       delete settings.security_recaptcha_secret_key;
     }
-
-    // Update or insert each setting
-    const galleryPasswordPurge = await galleryPasswordPurgePlan(settings);
-    if (galleryPasswordPurge.before) await purgeRecoverablePasswords();
-    for (const [key, value] of Object.entries(settings)) {
-      await db('app_settings')
-        .insert({
-          setting_key: key,
-          setting_value: JSON.stringify(value),
-          setting_type: 'security',
-          updated_at: new Date()
-        })
-        .onConflict('setting_key')
-        .merge({
-          setting_value: JSON.stringify(value),
-          updated_at: new Date()
-        });
-    }
-
-    resetSecurityConfigCache();
-    if (galleryPasswordPurge.after) await purgeRecoverablePasswords();
-
-    // Log activity
-    await db('activity_logs').insert({
-      activity_type: 'security_settings_updated',
-      actor_type: 'admin',
-      actor_id: req.admin.id,
-      actor_name: req.admin.username,
-      metadata: JSON.stringify({ settings_count: Object.keys(settings).length })
-    });
-
-    res.json({ message: 'Security settings updated successfully' });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to update security settings');
-  }
-});
+  },
+  afterUpsert: () => resetSecurityConfigCache(),
+}));
 
 // Update analytics settings
-router.put('/analytics', adminAuth, requirePermission('settings.edit'), async (req, res) => {
-  try {
-    const settings = stripReservedSettingKeys({ ...req.body });
-    if (rejectDedicatedRouteOwnedKeys(settings, res)) return;
-    if (await rejectUnauthorizedProtectedKeys(settings, req, res)) return;
-
+router.put('/analytics', adminAuth, requirePermission('settings.edit'), (req, res) => writeGenericSettings(req, res, {
+  type: 'analytics',
+  message: 'Analytics settings updated successfully',
+  errorMessage: 'Failed to update analytics settings',
+  prepare: async (settings) => {
     // Validate the provider switch (#663 Phase 1). Reject unknown values
     // so the dashboard route's factory doesn't have to defensively guard.
     if (Object.prototype.hasOwnProperty.call(settings, 'analytics_tracker_provider')) {
       const valid = ['none', 'umami', 'rybbit'];
       if (!valid.includes(settings.analytics_tracker_provider)) {
-        return res.status(400).json({
+        return {
           error: `analytics_tracker_provider must be one of: ${valid.join(', ')}`,
-        });
+        };
       }
     }
 
@@ -1866,112 +2219,49 @@ router.put('/analytics', adminAuth, requirePermission('settings.edit'), async (r
         .where({ setting_key: 'analytics_custom_head_html' })
         .update({ setting_value: JSON.stringify('') });
     }
-
-    // Update or insert each setting
-    const galleryPasswordPurge = await galleryPasswordPurgePlan(settings);
-    if (galleryPasswordPurge.before) await purgeRecoverablePasswords();
-    for (const [key, value] of Object.entries(settings)) {
-      await db('app_settings')
-        .insert({
-          setting_key: key,
-          setting_value: JSON.stringify(value),
-          setting_type: 'analytics',
-          updated_at: new Date()
-        })
-        .onConflict('setting_key')
-        .merge({
-          setting_value: JSON.stringify(value),
-          updated_at: new Date()
-        });
-    }
-
-    if (galleryPasswordPurge.after) await purgeRecoverablePasswords();
-
-    // Log activity
-    await db('activity_logs').insert({
-      activity_type: 'analytics_settings_updated',
-      actor_type: 'admin',
-      actor_id: req.admin.id,
-      actor_name: req.admin.username,
-      metadata: JSON.stringify({ settings_count: Object.keys(settings).length })
-    });
-
-    res.json({ message: 'Analytics settings updated successfully' });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to update analytics settings');
-  }
-});
+  },
+}));
 
 // Update SEO settings
-router.put('/seo', adminAuth, requirePermission('settings.edit'), async (req, res) => {
-  try {
-    const settings = stripReservedSettingKeys({ ...req.body });
-    if (rejectDedicatedRouteOwnedKeys(settings, res)) return;
-    if (await rejectUnauthorizedProtectedKeys(settings, req, res)) return;
-
+router.put('/seo', adminAuth, requirePermission('settings.edit'), (req, res) => writeGenericSettings(req, res, {
+  type: 'seo',
+  message: 'SEO settings updated successfully',
+  errorMessage: 'Failed to update SEO settings',
+  prepare: async (settings, ctx) => {
     // Validate seo_blocked_ai_agents is an array of strings
     if (settings.seo_blocked_ai_agents !== undefined) {
       if (!Array.isArray(settings.seo_blocked_ai_agents) ||
           !settings.seo_blocked_ai_agents.every(a => typeof a === 'string')) {
-        return res.status(400).json({ error: 'seo_blocked_ai_agents must be an array of strings' });
+        return { error: 'seo_blocked_ai_agents must be an array of strings' };
       }
     }
 
     // Validate seo_custom_rules structure
     if (settings.seo_custom_rules !== undefined) {
       if (!Array.isArray(settings.seo_custom_rules)) {
-        return res.status(400).json({ error: 'seo_custom_rules must be an array' });
+        return { error: 'seo_custom_rules must be an array' };
       }
       for (const rule of settings.seo_custom_rules) {
         if (!rule.userAgent || typeof rule.userAgent !== 'string') {
-          return res.status(400).json({ error: 'Each custom rule must have a userAgent string' });
+          return { error: 'Each custom rule must have a userAgent string' };
         }
         if (!Array.isArray(rule.disallow) || !rule.disallow.every(d => typeof d === 'string')) {
-          return res.status(400).json({ error: 'Each custom rule must have a disallow array of strings' });
+          return { error: 'Each custom rule must have a disallow array of strings' };
         }
       }
     }
 
-    const seoChanged = await settingsChanged(db, settings, SEO_USAGE_KEYS);
-    // Update or insert each setting
-    const galleryPasswordPurge = await galleryPasswordPurgePlan(settings);
-    if (galleryPasswordPurge.before) await purgeRecoverablePasswords();
-    for (const [key, value] of Object.entries(settings)) {
-      await db('app_settings')
-        .insert({
-          setting_key: key,
-          setting_value: JSON.stringify(value),
-          setting_type: 'seo',
-          updated_at: new Date()
-        })
-        .onConflict('setting_key')
-        .merge({
-          setting_value: JSON.stringify(value),
-          updated_at: new Date()
-        });
-    }
-
-    if (galleryPasswordPurge.after) await purgeRecoverablePasswords();
-
+    ctx.seoChanged = await settingsChanged(db, settings, SEO_USAGE_KEYS);
+  },
+  after: (settings, ctx) => {
     // Clear robots.txt cache
     const { clearRobotsTxtCache } = require('../services/robotsTxtService');
     clearRobotsTxtCache();
-
-    // Log activity
-    await db('activity_logs').insert({
-      activity_type: 'seo_settings_updated',
-      actor_type: 'admin',
-      actor_id: req.admin.id,
-      actor_name: req.admin.username,
-      metadata: JSON.stringify({ settings_count: Object.keys(settings).length })
-    });
-
-    if (seoChanged) capabilityEvidence(res, 'seo_editing');
-    res.json({ message: 'SEO settings updated successfully' });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to update SEO settings');
-  }
-});
+    // Usage evidence is recorded only for a 2xx answer, so setting it before
+    // the activity row is the same as setting it after.
+    if (ctx.seoChanged) capabilityEvidence(res, 'seo_editing');
+  },
+}));
 
 // Get storage info
 router.get('/storage/info', adminAuth, requirePermission('settings.view'), async (req, res) => {
@@ -1997,16 +2287,19 @@ router.get('/storage/info', adminAuth, requirePermission('settings.view'), async
       .whereNotNull('archive_path')
       .select('archive_path');
 
+    // The zip lives wherever archiveService put it: the storage backend, not
+    // necessarily the local STORAGE_PATH. The backend also refuses a key that
+    // climbs out of its root, which a raw path.join did not.
     let archiveStorage = 0;
+    const { getStorage } = require('../services/storage');
     for (const archive of archives) {
       if (archive.archive_path) {
         try {
-          const storagePath = getStoragePath();
-          const fullArchivePath = path.join(storagePath, archive.archive_path);
-          const stats = await fs.stat(fullArchivePath);
-          archiveStorage += stats.size;
+          const stats = await getStorage().stat(archive.archive_path);
+          if (stats) archiveStorage += stats.size;
+          else logger.error('Archive file not found:', archive.archive_path);
         } catch (error) {
-          logger.error('Archive file not found:', archive.archive_path, error.message);
+          logger.error('Archive file not readable:', archive.archive_path, error.message);
         }
       }
     }
@@ -2118,14 +2411,7 @@ router.get('/storage/info', adminAuth, requirePermission('settings.view'), async
         .select('setting_key', 'setting_value');
 
       storageSettings.forEach((setting) => {
-        let parsedValue = null;
-        if (setting.setting_value) {
-          try {
-            parsedValue = JSON.parse(setting.setting_value);
-          } catch (error) {
-            parsedValue = setting.setting_value;
-          }
-        }
+        const parsedValue = setting.setting_value ? parseStoredSetting(setting) : null;
 
         switch (setting.setting_key) {
         case 'general_storage_soft_limit_bytes':
@@ -2244,18 +2530,7 @@ router.post('/favicon', adminAuth, requirePermission('settings.edit'), faviconUp
     const faviconUrl = `/uploads/favicons/${req.file.filename}`;
     
     // Save to database
-    await db('app_settings')
-      .insert({
-        setting_key: 'branding_favicon_url',
-        setting_value: JSON.stringify(faviconUrl),
-        setting_type: 'branding',
-        updated_at: new Date()
-      })
-      .onConflict('setting_key')
-      .merge({
-        setting_value: JSON.stringify(faviconUrl),
-        updated_at: new Date()
-      });
+    await upsertSettingValue('branding_favicon_url', faviconUrl, 'branding');
 
     // Log activity
     await logActivity('favicon_uploaded', 
@@ -2309,18 +2584,7 @@ router.put('/security/rate-limit', adminAuth, requirePermission('settings.securi
     // plain update matched nothing there — the route answered 200 and
     // changed nothing (#1337).
     for (const { key, value } of settings) {
-      await db('app_settings')
-        .insert({
-          setting_key: key,
-          setting_value: JSON.stringify(value),
-          setting_type: 'security',
-          updated_at: new Date()
-        })
-        .onConflict('setting_key')
-        .merge({
-          setting_value: JSON.stringify(value),
-          updated_at: new Date()
-        });
+      await upsertSettingValue(key, value, 'security');
     }
 
     // Clear the rate limit settings cache to apply changes immediately
@@ -2348,7 +2612,7 @@ router.put('/security/rate-limit', adminAuth, requirePermission('settings.securi
 });
 
 // Get default public site template
-router.get('/public-site/default', adminAuth, requirePermission('settings.view'), async (req, res) => {
+router.get('/public-site/default', adminAuth, requirePermission('settings.view'), landingPageEditor, async (req, res) => {
   try {
     const defaults = await getDefaultPublicSitePayload();
 
@@ -2367,8 +2631,23 @@ router.get('/public-site/default', adminAuth, requirePermission('settings.view')
   }
 });
 
+// Preview a draft of the landing page as `/` renders it (the same document
+// builder, header and footer), without storing anything.
+router.post('/public-site/preview', adminAuth, ...landingPageReader, landingPageEditor, async (req, res) => {
+  try {
+    const html = typeof req.body?.html === 'string' ? req.body.html : '';
+    const css = typeof req.body?.css === 'string' ? req.body.css : '';
+    const { buildPublicSiteDocument, readShowAgb } = require('../services/publicSiteDocument');
+    const payload = await require('../services/publicSiteService').getPreviewPublicSitePayload({ html, css });
+    payload.showAgb = await readShowAgb();
+    res.json({ html: buildPublicSiteDocument(payload) });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to render the preview');
+  }
+});
+
 // Reset public site template to defaults
-router.post('/public-site/reset', adminAuth, requirePermission('settings.edit'), async (req, res) => {
+router.post('/public-site/reset', adminAuth, requirePermission('settings.edit'), landingPageEditor, async (req, res) => {
   try {
     const entries = [
       {
@@ -2382,18 +2661,7 @@ router.post('/public-site/reset', adminAuth, requirePermission('settings.edit'),
     ];
 
     for (const { key, value } of entries) {
-      await db('app_settings')
-        .insert({
-          setting_key: key,
-          setting_value: JSON.stringify(value),
-          setting_type: 'general',
-          updated_at: new Date()
-        })
-        .onConflict('setting_key')
-        .merge({
-          setting_value: JSON.stringify(value),
-          updated_at: new Date()
-        });
+      await upsertSettingValue(key, value, 'general');
     }
 
     clearPublicSiteCache();

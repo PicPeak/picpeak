@@ -10,6 +10,8 @@
   [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-theluap-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/theluap)
 
   [Homepage](https://www.picpeak.app) · [Live Demo](https://demo.picpeak.app) · [Documentation](https://docs.picpeak.app) · [Support ☕](https://buymeacoffee.com/theluap)
+
+  <a href="https://www.picpeak.app/en/#video"><img src="docs/picpeak-intro-poster.jpg" alt="Play the 90-second PicPeak intro video: upload, password and expiry, the client gallery on desktop and phone, favourites and ZIP download, analytics, your own branding" width="720" /></a>
 </div>
 
 ---
@@ -58,11 +60,19 @@ cd picpeak
 # (domain, SMTP, storage paths, …) — nothing is required.
 cp .env.example .env
 
-# Start with Docker Compose
+# Use the prebuilt images for this and every later compose command
+# (logs, pull, down, …) — the installer sets the same line
+echo "COMPOSE_FILE=docker-compose.production.yml" >> .env
+
+# Start
 docker compose up -d
 
 # Access at http://localhost:3000
 ```
+
+`docker-compose.production.yml` pulls PicPeak's prebuilt images from GHCR (Postgres and Redis come from Docker Hub), so nothing is compiled on your machine. The plain `docker-compose.yml` builds from source and is meant for development — see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**Already running the old quick start** (plain `docker compose up -d`, built from source)? Add the same `COMPOSE_FILE` line to `.env` and run `docker compose up -d --remove-orphans`. Both files use the same named volumes and the same `./storage`, `./data`, `./logs` and `./backup` folders, so no data moves; `--remove-orphans` removes the development-only `mailhog` container. The production file takes its image tag from `PICPEAK_CHANNEL`, so you move from whatever was checked out to the `stable` channel unless you set `PICPEAK_CHANNEL=beta`.
 
 On first start, open **http://localhost:3000/admin** and follow the in-browser setup to create your admin account. Full details — the one-time setup token, Docker file permissions, and ARM64 notes — are in **[First-run setup](https://docs.picpeak.app/getting-started/first-login)**.
 
@@ -82,7 +92,7 @@ proxy in front of the frontend, set `TRUST_PROXY=2`, `COOKIE_SECURE=true` and
 and configure the outer proxy to append or overwrite forwarding headers using
 the real client address. The installer selects these settings in proxy mode.
 
-> **Updating / release channels:** set `PICPEAK_CHANNEL` (`stable` default, or `beta`) in `.env`, then `docker compose pull && docker compose up -d`. See [RELEASING.md](RELEASING.md) for the promotion cadence.
+> **Updating / release channels:** set `PICPEAK_CHANNEL` (`stable` default, or `beta`) in `.env`, then `docker compose pull && docker compose up -d` (with `COMPOSE_FILE` set as above; otherwise add `-f docker-compose.production.yml` to every command). To update from the admin UI instead, enable [in-app updates](docs/self-update.md). See [RELEASING.md](RELEASING.md) for the promotion cadence.
 
 > [!NOTE]
 > **Upgrading a Compose install behind another reverse proxy:** Compose now
@@ -109,7 +119,7 @@ For a home server, a NAS, or a single small studio, the all-in-one image runs th
 docker run -d --name picpeak -p 127.0.0.1:3000:3000 \
   -e COOKIE_SECURE=auto \
   -v picpeak:/data \
-  ghcr.io/picpeak/picpeak/aio:main
+  ghcr.io/picpeak/picpeak/aio:stable
 ```
 
 The cookie mode above (also the default) suits this loopback-only HTTP quick
@@ -125,7 +135,7 @@ the backend treats HTTPS requests as plain HTTP.
 
 Then open **http://localhost:3000/admin** and read the setup token with `docker exec picpeak cat /data/db/SETUP_TOKEN`, or open `db/SETUP_TOKEN` on the volume with any file manager if the host has no shell.
 
-`:main` is the active-development tag, and today it is the only one the all-in-one image has — `Dockerfile.aio` landed after the current stable release, so `:stable` and `:latest` first appear for this image once the aio build reaches the `stable` branch. Switch to `:stable` then, or pin a published version tag if you would rather not track `main`.
+The same image is on Docker Hub as `picpeak/aio:stable`. NAS container apps (Synology Container Manager, QNAP Container Station, UGREEN Docker) search Docker Hub by default, so search for `picpeak/aio`, pick the `stable` tag, map port `3000` and mount one volume at `/data`. Use `:beta` to follow the beta channel, or pin a published version tag.
 
 The compose stack above is still the right choice for anything busier — SQLite takes one writer at a time, and Postgres is what scales. You can move to it later without reinstalling: take a `.picpeak` backup and restore it into the full stack. See **[Single-container install](https://docs.picpeak.app/deployment/single-container)** for the volume layout, the external-Postgres variant, TLS, and the limits.
 
@@ -182,6 +192,10 @@ Unlike expensive SaaS solutions, PicPeak gives you:
 
 ## 📖 Documentation
 
+### Photo sales (Stripe and Snipcart, optional)
+
+A gallery can be switched to **priced**: guests see watermarked previews, choose photos in PicPeak and pay through Stripe-hosted Checkout, Snipcart, or whichever of the two the buyer picks when both are enabled. After verified payment, PicPeak emails a personal download link for the clean originals. A one-time gallery promo can provide a configurable credit. Provider fees apply; there is no additional PicPeak cart fee. Super admins configure either provider or both in **Settings → Payments**. Setup, pricing rules and security are in **[docs/PHOTO_SALES.md](docs/PHOTO_SALES.md)**.
+
 ### Standard backup authenticity and recovery
 
 Standard JSON/YAML backups use a v3 canonical HMAC-SHA256 manifest. The signature
@@ -203,8 +217,13 @@ key on a fresh recovery host, not a key supplied by the backup being verified.
 System Health reports key readiness and latest manifest authenticity separately
 from completion. A missing/invalid key or unverified manifest is not healthy.
 An invalid key (wrong encoding, group/world-writable or symlinked key file) does
-not stop the server: it is logged at boot, shown in System Health, and backups
-fail until it is corrected. A latest manifest that only predates authentication
+not stop the server: it is logged at boot, shown in System Health and on the
+Backup page with the reason, and backups fail before copying anything until it
+is corrected. A writable key file owned by the PicPeak process is restricted to
+`0600` automatically. One on a filesystem that does not keep file modes (some
+NAS, VM shared folders or bind mounts report every file as `0777`/`0666`) is
+refused: move it to a filesystem that does and point `BACKUP_MANIFEST_KEY_FILE`
+at it, or set `BACKUP_MANIFEST_KEY` instead. A latest manifest that only predates authentication
 is reported as legacy rather than unhealthy; the next backup signs a new one.
 
 Retain previous v3 keys with `BACKUP_MANIFEST_KEYS_OLD` (comma-separated 64-hex
@@ -265,7 +284,6 @@ Capturing S3-primary backups uses a private temporary tree: provide temporary di
 Before restoring on a fresh host, configure the target `STORAGE_BACKEND` and `STORAGE_S3_*` credentials/bucket/prefix. Recovery uses deployment-relative keys, not the source bucket namespace, and verifies actual target objects rather than unused local copies. Standard recovery's default safety backup preserves prior S3 bytes/metadata and removes newly created keys on rollback. Legacy format-1 portable archives remain readable; transfer attachments always retain download-only delivery headers.
 
 Restoring a `.picpeak` puts the instance into maintenance while the database and files are replaced. It is an optional feature (Linux, the native build and local storage); where the host does not qualify everything else runs normally and only the import is switched off. A restore that fails is rolled back and the instance reopens by itself; after a committed restore, restart the backend once. See [Portable restore](docs/PORTABLE_RESTORE.md) for requirements, limits, recovery and the S3 generation index.
-
 ### Mail network policy
 
 Every SMTP/IMAP connection validates and consumes only its current vetted DNS
@@ -348,7 +366,8 @@ Local/S3 `backup_incremental` settings no longer skip unchanged files. Plan
 capacity for a full copy per retained point and temporary space for one S3
 upload file. After each successful run the newest `backup_retention_count`
 points of the current destination are kept (default 7, `0` keeps all) and
-older ones are removed whole with their history entries. Legacy backup trees
+older ones are removed whole with their history entries; deleting a
+standalone run from the history removes its point too. Legacy backup trees
 are never pruned. An earlier point is not overwritten by a later run, a run
 that fails removes its partial copy, and deleting separately retained
 database dumps does not invalidate a standalone point.
@@ -407,9 +426,10 @@ frame CSP must separately permit an eligible dashboard.
 
 Production collectors must use HTTPS. Migrate HTTP collectors to HTTPS before
 upgrading. Local HTTP testing requires `ANALYTICS_ALLOW_INSECURE_HTTP=true` in a
-non-production backend; it never enables HTTP in production. For an internal
-HTTPS collector, explicitly approve its exact origin with
-`INTEGRATION_PRIVATE_ORIGINS`; each connection is still address-checked.
+non-production backend; it never enables HTTP in production. A collector on a
+private or loopback address (an internal HTTPS collector, or a local test one)
+needs its exact origin approved in `INTEGRATION_PRIVATE_ORIGINS`, in every
+environment; each connection is still address-checked.
 
 ## ☕ Support the Project
 

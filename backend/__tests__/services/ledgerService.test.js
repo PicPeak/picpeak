@@ -46,10 +46,6 @@ const mockDbFn = jest.fn((table) => {
   }
 });
 mockDbFn.raw = (s) => s;
-mockDbFn.schema = {
-  hasTable: jest.fn(async () => true),
-  hasColumn: jest.fn(async () => true),
-};
 
 jest.mock('../../src/database/db', () => ({ db: mockDbFn, withRetry: async (fn) => fn() }));
 
@@ -219,6 +215,27 @@ describe('exportPostings', () => {
     expect(cells[5]).not.toBe('');   // Category (revenue account)
     expect(filename).toMatch(/_banana_ie\.txt$/);
     expect(contentType).toMatch(/text\/plain/);
+  });
+
+  it('banana neutralises a formula hidden behind a leading tab', async () => {
+    // The tab layout turns the tab into a space before the formula check, so
+    // the cell reached it as " =cmd" and went out unprefixed.
+    invoiceRows = [{ ...invoiceRows[0], invoice_number: '\t=cmd|"/C calc"!A1' }];
+    const { content } = await ledgerService.exportPostings({ ...period, format: 'banana' });
+    const docCell = content.split('\r\n')[1].split('\t')[1];
+    expect(docCell).toBe('\' =cmd|"/C calc"!A1');
+  });
+
+  it('sorts Postgres Date objects chronologically, not by weekday name (issue 2335)', async () => {
+    // String(Date) starts with the weekday: a string compare put Fri 16 Oct
+    // before Mon 12 Oct before Thu 15 Oct.
+    invoiceRows = [
+      { id: 1, invoice_number: 'R1', issue_date: new Date(2026, 9, 16), vat_rate: 8.1, net_amount_minor: 100, vat_amount_minor: 8, total_amount_minor: 108, customer_company_name: 'A' },
+      { id: 2, invoice_number: 'R2', issue_date: new Date(2026, 9, 12), vat_rate: 8.1, net_amount_minor: 100, vat_amount_minor: 8, total_amount_minor: 108, customer_company_name: 'A' },
+    ];
+    inboundRows = [{ id: 5, invoice_number: 'L1', invoice_date: new Date(2026, 9, 15), created_at: new Date(2026, 9, 20, 9), supplier_name: 'Lab', tax_treatment: 'domestic', net_amount_minor: 50, vat_amount_minor: 4, total_amount_minor: 54, event_id: null, cat_account_id: null }];
+    const { postings } = await ledgerService.buildPostings({ from: '2026-10-01', to: '2026-10-31', currency: 'CHF' });
+    expect(postings.map((p) => p.docNumber)).toEqual(['R2', 'L1', 'R1']);
   });
 
   it('formats a Postgres Date object as yyyy-mm-dd (not "Thu Jan ...")', async () => {

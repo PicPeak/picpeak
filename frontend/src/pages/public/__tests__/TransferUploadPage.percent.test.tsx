@@ -23,6 +23,7 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 vi.mock('react-toastify', () => ({ toast: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), success: vi.fn() } }));
+vi.mock('../../../hooks/usePublicDarkMode', () => ({ usePublicDarkMode: () => undefined }));
 vi.mock('../../../services/transfers.service', () => ({
   transfersService: { getUploadInfo: vi.fn(), upload: vi.fn(), uploadChunked: vi.fn() },
 }));
@@ -32,9 +33,9 @@ import { TransferUploadPage } from '../TransferUploadPage';
 const MB = 1024 * 1024;
 const info = {
   title: 'Send your photos', message: null, expires_at: '2026-11-01T00:00:00.000Z', max_size_mb: 2048, max_files: 25,
-  max_request_bytes: 2049 * MB, allowed_mime: ['video/mp4', 'image/jpeg'],
+  max_request_bytes: 2049 * MB, accept_all: true, allowed_mime: [], allowed_extensions: [],
 };
-const ok = { uploaded: 1 };
+const ok = { uploaded: 1, files: [], rejected_files: [], failed_files: [] };
 
 function sized(name: string, size: number) {
   const file = new File(['x'], name, { type: 'video/mp4' });

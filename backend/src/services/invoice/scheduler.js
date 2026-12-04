@@ -1,13 +1,13 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const { db, logActivity } = require('../../database/db');
 const logger = require('../../utils/logger');
 const { getAppSetting } = require('../../utils/appSettings');
 const { ensureInt } = require('../../utils/numericHelpers');
+const { toStoredTimestamp } = require('../../utils/dateNormalize');
 const { queuePaymentCheckEmail } = require('./payments');
-const { sendInvoice } = require('./sending');
+const { sendInvoice, releaseHoursForCancelledDraft } = require('./sending');
 const { auditedUpdate } = require('../accountingHistory');
+const { isUkBusiness } = require('../../utils/vatAmount');
+const { hasColumnCached } = require('../../utils/schemaCache');
 
 
 /**
@@ -17,12 +17,32 @@ const { auditedUpdate } = require('../accountingHistory');
 async function runScheduledTasks() {
   const now = new Date();
 
-  // 1. Flush scheduled invoices.
+  // 1. Flush scheduled invoices, the longest-due first.
+  //
+  // A UK business's invoice in another currency that carries VAT can't be
+  // sent until its GBP rate is entered (sendInvoice answers 409
+  // VAT_GBP_RATE_REQUIRED). Those stay out of the batch: picked up and
+  // failing on every tick, enough of them would fill the 20-row batch and
+  // hold back every other scheduled invoice. Once the rate is entered the
+  // invoice qualifies again. sendInvoice keeps the rule itself.
+  const waitsForGbpRate = await isUkBusiness();
   const ready = await db('invoices')
     .where({ status: 'scheduled' })
     .andWhere(function() {
-      this.whereNotNull('scheduled_send_at').andWhere('scheduled_send_at', '<=', now);
+      // Compared as stored (ISO text): a Date would bind as epoch milliseconds
+      // on SQLite and never match a text value.
+      this.whereNotNull('scheduled_send_at').andWhere('scheduled_send_at', '<=', toStoredTimestamp(now));
     })
+    .modify((q) => {
+      if (!waitsForGbpRate) return;
+      q.whereNot(function() {
+        this.whereRaw('UPPER(COALESCE(currency, \'\')) <> ?', ['GBP'])
+          .andWhere('vat_amount_minor', '<>', 0)
+          .andWhere(function() { this.whereNull('vat_gbp_rate').orWhere('vat_gbp_rate', '<=', 0); });
+      });
+    })
+    .orderBy('scheduled_send_at', 'asc')
+    .orderBy('id', 'asc')
     .limit(20);
   for (const inv of ready) {
     try {
@@ -45,8 +65,28 @@ async function runScheduledTasks() {
   //   instead of duplicating logic here.
   const monthlyToday = new Date(now);
   monthlyToday.setHours(0, 0, 0, 0);
+  // Drafts cancelled or paid before closing a draft cleared its marker still
+  // carry it: release them, so lists show them as the closed invoices they
+  // are and the customer's next item opens a fresh draft. Hours on a
+  // cancelled one go back to unbilled, as cancelling a draft now does.
+  const hasHours = await hasColumnCached('customer_hour_entries', 'invoice_id');
+  const cancelledDrafts = await db('invoices')
+    .where({ is_monthly_draft: true, status: 'cancelled' })
+    .pluck('id');
+  for (const draftId of cancelledDrafts) {
+    await db.transaction(async (trx) => {
+      await releaseHoursForCancelledDraft(trx, draftId, 'scheduler', hasHours);
+      await auditedUpdate(trx, 'invoices', { id: draftId, is_monthly_draft: true },
+        { is_monthly_draft: false, updated_at: new Date() },
+        { actor: 'scheduler', source: 'invoice.monthly.releaseClosedDraft' });
+    });
+  }
+  await auditedUpdate(db, 'invoices',
+    (q) => q.where({ is_monthly_draft: true }).whereNot('status', 'scheduled'),
+    { is_monthly_draft: false, updated_at: new Date() },
+    { actor: 'scheduler', source: 'invoice.monthly.releaseClosedDraft' });
   const dueDrafts = await db('invoices')
-    .where({ is_monthly_draft: true })
+    .where({ is_monthly_draft: true, status: 'scheduled' })
     .andWhere('monthly_period_end', '<=', monthlyToday.toISOString().slice(0, 10))
     .limit(50);
   for (const draft of dueDrafts) {
@@ -76,7 +116,7 @@ async function runScheduledTasks() {
         try {
           await logActivity('monthly_bill_skipped_empty',
             { invoiceId: draft.id, customerId: draft.customer_account_id },
-            null, 'scheduler');
+            null, { type: 'system', name: 'scheduler' });
         } catch (_) { /* non-fatal */ }
         continue;
       }
@@ -88,14 +128,14 @@ async function runScheduledTasks() {
       await auditedUpdate(db, 'invoices', { id: draft.id }, {
         is_monthly_draft: false,
         issue_date: issueDate,
-        scheduled_send_at: new Date(),
+        scheduled_send_at: toStoredTimestamp(new Date()),
         updated_at: new Date(),
       }, { actor: 'scheduler', source: 'invoice.monthly.issue' });
       try {
         await logActivity('monthly_bill_issued',
           { invoiceId: draft.id, customerId: draft.customer_account_id,
             periodEnd: draft.monthly_period_end },
-          null, 'scheduler');
+          null, { type: 'system', name: 'scheduler' });
       } catch (_) { /* non-fatal */ }
     } catch (err) {
       logger.error('Monthly bill issuance failed', { invoiceId: draft.id, err: err.message });

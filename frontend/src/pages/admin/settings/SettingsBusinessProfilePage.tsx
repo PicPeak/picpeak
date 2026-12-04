@@ -5,7 +5,7 @@
  * Loads via businessProfileService.get(); each section persists via the
  * matching service method.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Star, Pencil, Save, Clock, Copy, Mail } from 'lucide-react';
@@ -18,8 +18,10 @@ import {
   type QrFormat,
 } from '../../../services/businessProfile.service';
 import { Button, Card, Loading, Input, CountrySelect, TimeField } from '../../../components/common';
+import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { toast } from 'react-toastify';
 import { currencyOptions, normalizeCurrency } from '../../../constants/currencies';
+import { cityLine, isUnitedKingdom, isUnitedStates } from '../../../utils/postalAddress';
 import { useMutationWithToast } from '../../../hooks';
 
 // Full IANA timezone list for the picker. `Intl.supportedValuesOf` is ES2022
@@ -33,6 +35,81 @@ const IANA_TIMEZONES: string[] = (() => {
   }
 })();
 
+const selectClass = 'w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-heading text-sm focus:outline-none focus:ring-2 focus:ring-accent';
+
+/**
+ * What a business in the United Kingdom states on its documents (issue 2439):
+ * a company's or LLP's registered name, number and office, or a sole
+ * trader's or partnership's owners, and the part of the UK whose law governs
+ * its contracts. Shown only for a UK business; the PDF footer prints them.
+ */
+const UkDetailsCard: React.FC<{
+  profile: BusinessProfile;
+  setProfile: (p: BusinessProfile) => void;
+}> = ({ profile, setProfile }) => {
+  const { t } = useTranslation();
+  const company = profile.legalForm === 'ltd' || profile.legalForm === 'llp';
+  const owner = profile.legalForm === 'sole_trader' || profile.legalForm === 'partnership';
+  return (
+    <Card>
+      <h3 className="font-semibold text-heading mb-1">{t('businessProfile.section.uk', 'UK legal details')}</h3>
+      <p className="text-xs text-soft mb-3">
+        {t('businessProfile.uk.hint', 'Printed in the footer of your quotes, invoices and contracts, as UK law requires. The jurisdiction is the law your contracts are governed by.')}
+      </p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div>
+          <label className="block text-sm font-medium text-body mb-1">{t('businessProfile.field.legalForm', 'Legal form')}</label>
+          <select value={profile.legalForm || ''} className={selectClass}
+            onChange={(e) => setProfile({ ...profile, legalForm: e.target.value as BusinessProfile['legalForm'] })}>
+            <option value="">{t('businessProfile.legalForm.unset', 'Not set')}</option>
+            <option value="sole_trader">{t('businessProfile.legalForm.soleTrader', 'Sole trader')}</option>
+            <option value="partnership">{t('businessProfile.legalForm.partnership', 'Partnership')}</option>
+            <option value="ltd">{t('businessProfile.legalForm.ltd', 'Limited company (Ltd)')}</option>
+            <option value="llp">{t('businessProfile.legalForm.llp', 'Limited liability partnership (LLP)')}</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-body mb-1">{t('businessProfile.field.jurisdiction', 'Jurisdiction')}</label>
+          <select value={profile.jurisdiction || ''} className={selectClass}
+            onChange={(e) => setProfile({ ...profile, jurisdiction: e.target.value as BusinessProfile['jurisdiction'] })}>
+            <option value="">{t('businessProfile.jurisdiction.unset', 'Not set (contracts use England and Wales)')}</option>
+            <option value="england_wales">{t('businessProfile.jurisdiction.englandWales', 'England and Wales')}</option>
+            <option value="scotland">{t('businessProfile.jurisdiction.scotland', 'Scotland')}</option>
+            <option value="northern_ireland">{t('businessProfile.jurisdiction.northernIreland', 'Northern Ireland')}</option>
+          </select>
+        </div>
+        {company && (
+          <>
+            <Input label={t('businessProfile.field.registeredName', 'Registered name (if different from the company name)') as string}
+              value={profile.registeredName || ''}
+              onChange={(e) => setProfile({ ...profile, registeredName: e.target.value })} />
+            <Input label={t('businessProfile.field.companyNumber', 'Company number') as string}
+              value={profile.companyNumber || ''} maxLength={20}
+              onChange={(e) => setProfile({ ...profile, companyNumber: e.target.value })} />
+            <div className="md:col-span-2">
+              <Input label={t('businessProfile.field.registeredOffice', 'Registered office (if different from the address above)') as string}
+                value={profile.registeredOffice || ''}
+                onChange={(e) => setProfile({ ...profile, registeredOffice: e.target.value })} />
+            </div>
+          </>
+        )}
+        {owner && (
+          <div className="md:col-span-2">
+            <Input label={(profile.legalForm === 'partnership'
+              ? t('businessProfile.field.partnerNames', 'Partners\' names')
+              : t('businessProfile.field.proprietorName', 'Owner\'s name')) as string}
+              value={profile.proprietorName || ''}
+              onChange={(e) => setProfile({ ...profile, proprietorName: e.target.value })} />
+            <p className="text-xs text-soft mt-1">
+              {t('businessProfile.uk.proprietorHint', 'Needed when you trade under a name other than your own surname(s).')}
+            </p>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+};
+
 export const SettingsBusinessProfilePage: React.FC = () => {
   const { t } = useTranslation();
   const { data, isLoading } = useQuery({
@@ -41,7 +118,29 @@ export const SettingsBusinessProfilePage: React.FC = () => {
   });
 
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
-  useEffect(() => { if (data?.profile) setProfile(data.profile); }, [data]);
+  // What the server last sent, for the save bar's dirty state and Discard.
+  const [loaded, setLoaded] = useState<BusinessProfile | null>(null);
+  // Editable fields only. The server stamps updatedAt on every write, the
+  // PDF logo upload included, and the refetch below keeps the draft's old
+  // stamp while installing the new one in `loaded` — comparing it would
+  // leave an upload with no other edits dirty for good.
+  const editable = (p: BusinessProfile | null) => {
+    if (!p) return null;
+    const { updatedAt: _u, createdAt: _c, ...rest } = p;
+    void _u; void _c;
+    return rest;
+  };
+  const isDirty = profile !== null && JSON.stringify(editable(profile)) !== JSON.stringify(editable(loaded));
+  const dirtyRef = useRef(isDirty);
+  dirtyRef.current = isDirty;
+  useEffect(() => {
+    const next = data?.profile;
+    if (!next) return;
+    setLoaded(next);
+    // A refetch while the draft is dirty (the PDF logo upload invalidates the
+    // query) must not wipe the edits; only the new logo path is taken.
+    setProfile((prev) => (prev && dirtyRef.current ? { ...prev, logoPath: next.logoPath } : next));
+  }, [data]);
 
   const saveProfile = useMutationWithToast({
     // vatLabel + defaultHourlyRateMinor now live on Settings → Accounting, and
@@ -55,8 +154,11 @@ export const SettingsBusinessProfilePage: React.FC = () => {
       return businessProfileService.update(rest);
     },
     successMessage: t('businessProfile.savedToast', 'Business profile saved.'),
-    invalidateKeys: [['business-profile']],
+    // Public settings carry the time zone gallery expiries are shown in.
+    invalidateKeys: [['business-profile'], ['public-settings']],
     errorMessage: 'Save failed',
+    // The draft is now the server state, so the refetch above re-seeds it.
+    onSuccess: () => setLoaded(profile),
   });
 
   if (isLoading || !profile) return <Loading />;
@@ -68,31 +170,29 @@ export const SettingsBusinessProfilePage: React.FC = () => {
           SettingsPage's TABS_WITH_OWN_HEADER, and its label resolves to
           the same string, so repeating it stacked two identical H2s on
           top of each other (QA warning). The subtitle stays. */}
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          {t('businessProfile.subtitle', 'Issuer block shown on every quote and invoice PDF.')}
-        </p>
-        <Button
-          onClick={() => saveProfile.mutate()}
-          disabled={saveProfile.isPending}
-          isLoading={saveProfile.isPending}
-          leftIcon={<Save className="w-4 h-4" />}
-        >
-          {t('common.save', 'Save')}
-        </Button>
-      </div>
+      <p className="text-sm text-soft">
+        {t('businessProfile.subtitle', 'Issuer block shown on every quote and invoice PDF.')}
+      </p>
 
       <Card>
-        <h3 className="font-semibold text-neutral-900 dark:text-neutral-100 mb-3">{t('businessProfile.section.company', 'Company')}</h3>
+        <h3 className="font-semibold text-heading mb-3">{t('businessProfile.section.company', 'Company')}</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <Input label={t('businessProfile.field.companyName', 'Company name') as string} value={profile.companyName}
             onChange={(e) => setProfile({ ...profile, companyName: e.target.value })} />
-          <Input label={t('businessProfile.field.vatId', 'VAT ID (USt-IdNr.)') as string} value={profile.vatId}
+          {/* A US business's numbers are its EIN and its sales tax ID, and
+              its documents label them so (pdf-i18n en-US). */}
+          <Input label={(isUnitedStates(profile.countryCode)
+            ? t('businessProfile.field.vatIdUs', 'EIN')
+            : isUnitedKingdom(profile.countryCode)
+              ? t('businessProfile.field.vatIdGb', 'VAT registration number (GB…)')
+              : t('businessProfile.field.vatId', 'VAT ID (USt-IdNr.)')) as string} value={profile.vatId}
             onChange={(e) => setProfile({ ...profile, vatId: e.target.value })} />
           {/* Migration 139 — Steuernummer. Distinct from VAT-ID. §14
               UStG requires one or both on every invoice; many
               Kleinunternehmer (§19 UStG) only have this. */}
-          <Input label={t('businessProfile.field.taxId', 'Tax number (Steuernummer)') as string}
+          <Input label={(isUnitedStates(profile.countryCode)
+            ? t('businessProfile.field.taxIdUs', 'Sales tax ID')
+            : t('businessProfile.field.taxId', 'Tax number (Steuernummer)')) as string}
             value={profile.taxId}
             onChange={(e) => setProfile({ ...profile, taxId: e.target.value })} />
           <Input label={t('businessProfile.field.addressLine1', 'Address line 1') as string} value={profile.addressLine1}
@@ -116,8 +216,10 @@ export const SettingsBusinessProfilePage: React.FC = () => {
         </div>
       </Card>
 
+      {isUnitedKingdom(profile.countryCode) && <UkDetailsCard profile={profile} setProfile={setProfile} />}
+
       <Card>
-        <h3 className="font-semibold text-neutral-900 dark:text-neutral-100 mb-3">{t('businessProfile.section.contact', 'Contact')}</h3>
+        <h3 className="font-semibold text-heading mb-3">{t('businessProfile.section.contact', 'Contact')}</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <Input label={t('businessProfile.field.phone', 'Phone') as string} value={profile.phone}
             onChange={(e) => setProfile({ ...profile, phone: e.target.value })} />
@@ -131,15 +233,15 @@ export const SettingsBusinessProfilePage: React.FC = () => {
       </Card>
 
       <Card>
-        <h3 className="font-semibold text-neutral-900 dark:text-neutral-100 mb-3">{t('businessProfile.section.defaults', 'Defaults')}</h3>
+        <h3 className="font-semibold text-heading mb-3">{t('businessProfile.section.defaults', 'Defaults')}</h3>
         {/* Pointer so admins who look for the old VAT/hourly-rate fields here
             know where they went. */}
-        <p className="mb-3 rounded-md border border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-900/20 px-3 py-2 text-xs text-blue-800 dark:text-blue-300">
+        <p className="mb-3 rounded-md border border-info-line bg-info-soft px-3 py-2 text-xs text-info-text">
           {t('businessProfile.movedToAccounting', 'The VAT rate, VAT label and default hourly rate now live under Settings → Accounting.')}
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               {t('businessProfile.field.defaultCurrency', 'Default currency')}
             </label>
             {/* Dropdown; the stored value is normalised (e.g. an old free-text
@@ -148,7 +250,7 @@ export const SettingsBusinessProfilePage: React.FC = () => {
             <select
               value={normalizeCurrency(profile.defaultCurrency)}
               onChange={(e) => setProfile({ ...profile, defaultCurrency: e.target.value })}
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-heading text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             >
               {currencyOptions(profile.defaultCurrency).map((c) => (
                 <option key={c} value={c}>{c}</option>
@@ -161,13 +263,13 @@ export const SettingsBusinessProfilePage: React.FC = () => {
               scheduled-email business-hours snapping. Dropdown of the full
               IANA list; blank = fall back to the server/browser tz. */}
           <div>
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               {t('businessProfile.field.timezone', 'Timezone (IANA)')}
             </label>
             <select
               value={profile.timezone || ''}
               onChange={(e) => setProfile({ ...profile, timezone: e.target.value || null })}
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-heading text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             >
               <option value="">
                 {t('businessProfile.field.timezoneSystemDefault', 'System default')} ({Intl.DateTimeFormat().resolvedOptions().timeZone})
@@ -181,9 +283,9 @@ export const SettingsBusinessProfilePage: React.FC = () => {
               Settings → Accounting (so all financial/VAT config lives in one
               place). See the callout above. */}
           <div>
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">{t('businessProfile.field.defaultQrFormat', 'Default invoice QR')}</label>
+            <label className="block text-sm font-medium text-body mb-1">{t('businessProfile.field.defaultQrFormat', 'Default invoice QR')}</label>
             <select value={profile.defaultQrFormat} onChange={(e) => setProfile({ ...profile, defaultQrFormat: e.target.value as QrFormat })}
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 text-sm">
+              className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-heading text-sm">
               <option value="none">{t('businessProfile.qrFormat.none', 'None')}</option>
               <option value="swiss">{t('businessProfile.qrFormat.swiss', 'Swiss QR-bill (CH / LI)')}</option>
               <option value="epc">{t('businessProfile.qrFormat.epc', 'EPC QR (SEPA / EUR)')}</option>
@@ -205,12 +307,12 @@ export const SettingsBusinessProfilePage: React.FC = () => {
             onChange={(e) => setProfile({ ...profile, pdfLogoHeight: Number(e.target.value) })} />
           {/* Folding marks dropdown. */}
           <div>
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               {t('businessProfile.field.pdfFoldingMarks', 'Folding marks on PDF page edge')}
             </label>
             <select value={profile.pdfFoldingMarks || 'none'}
               onChange={(e) => setProfile({ ...profile, pdfFoldingMarks: e.target.value as any })}
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 text-sm">
+              className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-heading text-sm">
               <option value="none">{t('businessProfile.foldingMarks.none', 'None')}</option>
               <option value="half">{t('businessProfile.foldingMarks.half', 'Half (148.5mm) — for C5 envelopes')}</option>
               <option value="third">{t('businessProfile.foldingMarks.third', 'Thirds (105 + 210mm) — for DL / DIN long envelopes')}</option>
@@ -231,7 +333,7 @@ export const SettingsBusinessProfilePage: React.FC = () => {
             when the logo itself already contains the brand name
             (very common with wordmark logos). Lifted out of the input
             grid so the toggle switches don't fight the field sizing. */}
-        <div className="mt-4 pt-4 border-t border-neutral-200 dark:border-neutral-700 space-y-3">
+        <div className="mt-4 pt-4 border-t border-line space-y-3">
           <PdfToggleRow
             label={t('businessProfile.field.pdfShowLogo', 'Show logo in PDF letterhead') as string}
             description={t('businessProfile.field.pdfShowLogoHelp',
@@ -280,10 +382,10 @@ export const SettingsBusinessProfilePage: React.FC = () => {
           open blocks is held until the next opening. */}
       <Card>
         <div className="flex items-center gap-2 mb-1">
-          <Clock className="w-5 h-5 text-neutral-500" />
-          <h3 className="font-semibold text-neutral-900 dark:text-neutral-100">{t('businessProfile.businessHours.title', 'Business hours')}</h3>
+          <Clock className="w-5 h-5 text-muted" />
+          <h3 className="font-semibold text-heading">{t('businessProfile.businessHours.title', 'Business hours')}</h3>
         </div>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-4">
+        <p className="text-sm text-soft mb-4">
           {t('businessProfile.businessHours.subtitle',
             'Set opening hours per weekday — add a second block for a lunch break. Interpreted in the timezone above ({{tz}}).',
             { tz: profile.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone })}
@@ -294,7 +396,7 @@ export const SettingsBusinessProfilePage: React.FC = () => {
           onChange={(next) => setProfile({ ...profile, businessHours: next })}
         />
 
-        <div className="mt-4 pt-4 border-t border-neutral-200 dark:border-neutral-700">
+        <div className="mt-4 pt-4 border-t border-line">
           <PdfToggleRow
             label={t('businessProfile.businessHours.floorToggle', 'Hold scheduled emails until business hours') as string}
             description={t('businessProfile.businessHours.floorToggleHelp',
@@ -312,12 +414,12 @@ export const SettingsBusinessProfilePage: React.FC = () => {
           the legal line below comes from the fields already on this page. */}
       <Card>
         <div className="flex items-center gap-2 mb-1">
-          <Mail className="w-5 h-5 text-neutral-500" />
-          <h3 className="font-semibold text-neutral-900 dark:text-neutral-100">
+          <Mail className="w-5 h-5 text-muted" />
+          <h3 className="font-semibold text-heading">
             {t('businessProfile.emailSignature.title', 'Email signature')}
           </h3>
         </div>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-4">
+        <p className="text-sm text-soft mb-4">
           {t('businessProfile.emailSignature.subtitle',
             'Append your company details to the footer of every email this installation sends. Built from the address and contact fields above — nothing is duplicated.')}
         </p>
@@ -331,7 +433,7 @@ export const SettingsBusinessProfilePage: React.FC = () => {
         />
 
         <div className="mt-4">
-          <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+          <label className="block text-sm font-medium text-body mb-1">
             {t('businessProfile.emailSignature.extra', 'Legal line (optional)')}
           </label>
           <textarea
@@ -341,16 +443,16 @@ export const SettingsBusinessProfilePage: React.FC = () => {
             onChange={(e) => setProfile({ ...profile, emailSignatureExtra: e.target.value })}
             placeholder={t('businessProfile.emailSignature.extraPlaceholder',
               'Handelsregister Vaduz FL-0002.123.456-7') as string}
-            className="w-full rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 px-3 py-2 text-sm text-neutral-900 dark:text-neutral-100"
+            className="w-full rounded-md border border-line-strong bg-panel px-3 py-2 text-sm text-heading"
           />
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+          <p className="mt-1 text-xs text-muted">
             {t('businessProfile.emailSignature.extraHelp',
               'Registration number, disclaimer or any line with no field of its own. Plain text, up to 500 characters.')}
           </p>
         </div>
 
-        <div className="mt-4 pt-4 border-t border-neutral-200 dark:border-neutral-700">
-          <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-2 uppercase tracking-wide">
+        <div className="mt-4 pt-4 border-t border-line">
+          <p className="text-xs font-medium text-muted mb-2 uppercase tracking-wide">
             {t('businessProfile.emailSignature.previewTitle', 'Footer preview')}
           </p>
           <EmailSignaturePreview profile={profile} />
@@ -361,7 +463,7 @@ export const SettingsBusinessProfilePage: React.FC = () => {
           what the operator types — it cannot validate IBAN/BIC, QR-IID
           or scan-compatibility with any specific bank's e-banking app.
           See https://docs.picpeak.app/features/crm/disclaimers. */}
-      <div className="mt-4 p-3 rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-sm text-amber-900 dark:text-amber-200">
+      <div className="mt-4 p-3 rounded-md border border-warning-line bg-warning-soft text-sm text-warning-text">
         <p className="font-medium mb-1">
           {t('businessProfile.qrDisclaimer.title', 'QR-bill / bank data — verify before going live')}
         </p>
@@ -374,6 +476,14 @@ export const SettingsBusinessProfilePage: React.FC = () => {
       </div>
 
       <BankAccountsSection accounts={data?.bankAccounts ?? []} />
+
+      {/* Saves the profile fields above; bank accounts save on their own. */}
+      <SettingsSaveBar
+        isDirty={isDirty}
+        isSaving={saveProfile.isPending}
+        onSave={() => saveProfile.mutate()}
+        onDiscard={() => { if (loaded) setProfile(loaded); }}
+      />
     </div>
   );
 };
@@ -393,9 +503,9 @@ interface PdfToggleRowProps {
 const PdfToggleRow: React.FC<PdfToggleRowProps> = ({ label, description, enabled, onChange }) => (
   <label className="flex items-center justify-between gap-4 cursor-pointer">
     <span className="text-sm">
-      <span className="font-medium text-neutral-900 dark:text-neutral-100">{label}</span>
+      <span className="font-medium text-heading">{label}</span>
       {description && (
-        <span className="block text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{description}</span>
+        <span className="block text-xs text-muted mt-0.5">{description}</span>
       )}
     </span>
     <button
@@ -403,7 +513,7 @@ const PdfToggleRow: React.FC<PdfToggleRowProps> = ({ label, description, enabled
       role="switch"
       aria-checked={enabled}
       onClick={() => onChange(!enabled)}
-      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 shrink-0 ${enabled ? '' : 'bg-neutral-300 dark:bg-neutral-600'}`}
+      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 shrink-0 ${enabled ? '' : 'bg-fill-strong'}`}
       style={enabled ? { backgroundColor: 'var(--color-accent)' } : undefined}
     >
       <span
@@ -426,18 +536,19 @@ const EmailSignaturePreview: React.FC<{ profile: BusinessProfile }> = ({ profile
 
   if (!profile.emailSignatureEnabled) {
     return (
-      <p className="text-sm text-neutral-500 dark:text-neutral-400 italic">
+      <p className="text-sm text-muted italic">
         {t('businessProfile.emailSignature.previewOff', 'Signature is off — emails show the logo and company name only.')}
       </p>
     );
   }
 
   // "LI-9494 Schaan / Liechtenstein" — the same shape the PDF issuer
-  // block uses, assembled identically on the backend.
-  const cc = profile.countryCode ? profile.countryCode.toUpperCase() : '';
-  const pc = profile.postalCode || '';
-  const left = [cc && pc ? `${cc}-${pc}` : (pc || cc), profile.city || ''].filter(Boolean).join(' ');
-  const cityCountry = [left, profile.countryName || ''].filter(Boolean).join(' / ');
+  // block uses, assembled identically on the backend. A US business
+  // writes "Denver, CO 80202" and a UK one "Glasgow G1 1AA", with no country.
+  const usBusiness = isUnitedStates(profile.countryCode);
+  const noCountry = usBusiness || isUnitedKingdom(profile.countryCode);
+  const cityCountry = [cityLine(profile), noCountry ? '' : (profile.countryName || '')]
+    .filter(Boolean).join(' / ');
 
   const addressLines = [profile.addressLine1, profile.addressLine2, cityCountry]
     .map((l) => (l || '').trim())
@@ -445,13 +556,13 @@ const EmailSignaturePreview: React.FC<{ profile: BusinessProfile }> = ({ profile
   const contacts = [profile.phone, profile.mobile, profile.email, profile.website]
     .map((c) => (c || '').trim())
     .filter(Boolean);
-  const vatLabel = i18n.language?.startsWith('de') ? 'USt-IdNr.' : 'VAT ID';
+  const vatLabel = usBusiness ? 'EIN' : (i18n.language?.startsWith('de') ? 'USt-IdNr.' : 'VAT ID');
 
   const isEmpty = !profile.companyName && !addressLines.length && !contacts.length
     && !profile.vatId && !profile.emailSignatureExtra;
   if (isEmpty) {
     return (
-      <p className="text-sm text-amber-700 dark:text-amber-400">
+      <p className="text-sm text-warning-text">
         {t('businessProfile.emailSignature.previewEmpty',
           'Signature is on but every field above is blank — nothing will be added to the footer.')}
       </p>
@@ -459,7 +570,7 @@ const EmailSignaturePreview: React.FC<{ profile: BusinessProfile }> = ({ profile
   }
 
   return (
-    <div data-testid="email-signature-preview" className="rounded-md bg-neutral-50 dark:bg-neutral-800/60 p-3 text-center text-xs text-neutral-600 dark:text-neutral-400 space-y-1">
+    <div data-testid="email-signature-preview" className="rounded-md bg-neutral-50 dark:bg-neutral-800/60 p-3 text-center text-xs text-soft space-y-1">
       {profile.companyName && <p>{profile.companyName}</p>}
       {addressLines.length > 0 && <p>{addressLines.join(' \u00b7 ')}</p>}
       {contacts.length > 0 && <p>{contacts.join(' \u00b7 ')}</p>}
@@ -531,22 +642,22 @@ const BusinessHoursEditor: React.FC<{
         return (
           <div
             key={iso}
-            className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 py-2 border-b border-neutral-100 dark:border-neutral-800 last:border-0"
+            className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 py-2 border-b border-line-faint last:border-0"
           >
-            <div className="w-28 shrink-0 pt-2 text-sm font-medium text-neutral-900 dark:text-neutral-100">
+            <div className="w-28 shrink-0 pt-2 text-sm font-medium text-heading">
               {t(`businessProfile.businessHours.weekday.${iso}`)}
             </div>
 
             <div className="flex-1 space-y-2">
               {!isOpen && (
                 <div className="flex items-center gap-3">
-                  <span className="text-sm text-neutral-500 dark:text-neutral-400">
+                  <span className="text-sm text-muted">
                     {t('businessProfile.businessHours.closed', 'Closed')}
                   </span>
                   <button
                     type="button"
                     onClick={() => addBlock(iso)}
-                    className="inline-flex items-center gap-1 text-sm text-primary-600 hover:text-primary-700"
+                    className="inline-flex items-center gap-1 text-sm text-accent"
                   >
                     <Plus className="w-4 h-4" />
                     {t('businessProfile.businessHours.addHours', 'Add hours')}
@@ -562,7 +673,7 @@ const BusinessHoursEditor: React.FC<{
                     ariaLabel={t('businessProfile.businessHours.startTime', 'Opening time') as string}
                     className="w-32 shrink-0"
                   />
-                  <span className="text-neutral-400">–</span>
+                  <span className="text-faint">–</span>
                   <TimeField
                     value={block.end}
                     onChange={(v) => updateBlock(iso, idx, { end: v })}
@@ -573,7 +684,7 @@ const BusinessHoursEditor: React.FC<{
                     type="button"
                     onClick={() => removeBlock(iso, idx)}
                     aria-label={t('common.remove', 'Remove') as string}
-                    className="p-1.5 text-neutral-400 hover:text-red-600"
+                    className="p-1.5 text-faint hover:text-danger-text"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -582,7 +693,7 @@ const BusinessHoursEditor: React.FC<{
                       type="button"
                       onClick={() => addBlock(iso)}
                       aria-label={t('businessProfile.businessHours.addBlock', 'Add another block') as string}
-                      className="p-1.5 text-primary-600 hover:text-primary-700"
+                      className="p-1.5 text-accent"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
@@ -595,7 +706,7 @@ const BusinessHoursEditor: React.FC<{
               <button
                 type="button"
                 onClick={() => copyToAll(iso)}
-                className="shrink-0 inline-flex items-center gap-1 pt-2 text-xs text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300"
+                className="shrink-0 inline-flex items-center gap-1 pt-2 text-xs text-muted hover:text-body"
               >
                 <Copy className="w-3.5 h-3.5" />
                 {t('businessProfile.businessHours.copyToAll', 'Copy to all days')}
@@ -657,7 +768,7 @@ const PdfLogoUploader: React.FC<PdfLogoUploaderProps> = ({ profile, setProfile }
 
   return (
     <div>
-      <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+      <label className="block text-sm font-medium text-body mb-1">
         {t('businessProfile.field.pdfLogoUpload', 'PDF letterhead logo (PNG, JPEG, or SVG)')}
       </label>
       <div className="flex items-center gap-3 flex-wrap">
@@ -667,18 +778,18 @@ const PdfLogoUploader: React.FC<PdfLogoUploaderProps> = ({ profile, setProfile }
           accept="image/png,image/jpeg,image/svg+xml"
           onChange={onPick}
           disabled={uploading}
-          className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary-600 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white hover:file:bg-primary-700 disabled:opacity-60"
+          className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-accent-strong file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white disabled:opacity-60"
         />
         {profile.logoPath && (
           <>
-            <span className="text-xs text-neutral-500 font-mono break-all">{profile.logoPath}</span>
+            <span className="text-xs text-muted font-mono break-all">{profile.logoPath}</span>
             <Button variant="outline" size="sm" onClick={onClear} disabled={uploading}>
               {t('common.remove', 'Remove')}
             </Button>
           </>
         )}
       </div>
-      <p className="text-xs text-neutral-500 mt-1">
+      <p className="text-xs text-muted mt-1">
         {t('businessProfile.field.pdfLogoUploadHelp',
           'Used on every quote and invoice PDF. SVG is accepted and rasterised to PNG automatically. When empty, the renderer falls back to the global Branding logo.')}
       </p>
@@ -754,7 +865,7 @@ const BankAccountsSection: React.FC<BankAccountsSectionProps> = ({ accounts }) =
 
   // Form body reused for both Add and Edit (single source of layout).
   const renderForm = (mode: 'new' | 'edit', onSubmit: () => void, submitting: boolean) => (
-    <div className="mb-4 p-3 rounded-md border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800">
+    <div className="mb-4 p-3 rounded-md border border-line bg-subtle">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <Input label={t('businessProfile.bank.label', 'Label') as string} value={draft.label}
           onChange={(e) => setDraft({ ...draft, label: e.target.value })} />
@@ -766,7 +877,7 @@ const BankAccountsSection: React.FC<BankAccountsSectionProps> = ({ accounts }) =
           onChange={(e) => setDraft({ ...draft, bic: e.target.value })} />
         <Input label={t('businessProfile.bank.currency', 'Currency') as string} value={draft.currency}
           maxLength={3} onChange={(e) => setDraft({ ...draft, currency: e.target.value.toUpperCase() })} />
-        <label className="flex items-center gap-2 text-sm text-neutral-800 dark:text-neutral-200 pt-6">
+        <label className="flex items-center gap-2 text-sm text-body pt-6">
           <input type="checkbox" checked={draft.isDefault}
             onChange={(e) => setDraft({ ...draft, isDefault: e.target.checked })} />
           {t('businessProfile.bank.isDefault', 'Default for this currency')}
@@ -790,7 +901,7 @@ const BankAccountsSection: React.FC<BankAccountsSectionProps> = ({ accounts }) =
   return (
     <Card>
       <div className="flex items-center justify-between mb-3">
-        <h3 className="font-semibold text-neutral-900 dark:text-neutral-100">{t('businessProfile.section.banks', 'Bank accounts')}</h3>
+        <h3 className="font-semibold text-heading">{t('businessProfile.section.banks', 'Bank accounts')}</h3>
         <Button size="sm" onClick={() => {
           if (openForm === 'new') closeForm();
           else { setDraft(EMPTY_DRAFT); setOpenForm('new'); }
@@ -802,17 +913,17 @@ const BankAccountsSection: React.FC<BankAccountsSectionProps> = ({ accounts }) =
       {openForm === 'new' && renderForm('new', () => create.mutate(), create.isPending)}
 
       {accounts.length === 0 ? (
-        <p className="text-sm text-neutral-500">{t('businessProfile.noBanks', 'No bank accounts configured yet.')}</p>
+        <p className="text-sm text-muted">{t('businessProfile.noBanks', 'No bank accounts configured yet.')}</p>
       ) : (
-        <ul className="divide-y divide-neutral-200 dark:divide-neutral-700">
+        <ul className="divide-y divide-line">
           {accounts.map((b) => (
             <React.Fragment key={b.id}>
               <li className="py-2 flex items-center justify-between">
                 <div>
-                  <div className="font-medium text-sm text-neutral-900 dark:text-neutral-100">{b.label || b.iban}
-                    {b.isDefault && <Star className="inline w-4 h-4 ml-1 text-amber-500" />}
+                  <div className="font-medium text-sm text-heading">{b.label || b.iban}
+                    {b.isDefault && <Star className="inline w-4 h-4 ml-1 text-warning" />}
                   </div>
-                  <div className="text-xs text-neutral-500 font-mono">{b.iban.replace(/(.{4})/g, '$1 ').trim()}{b.currency ? ` · ${b.currency}` : ''}</div>
+                  <div className="text-xs text-muted font-mono">{b.iban.replace(/(.{4})/g, '$1 ').trim()}{b.currency ? ` · ${b.currency}` : ''}</div>
                 </div>
                 <div className="flex gap-2">
                   {!b.isDefault && (
@@ -831,7 +942,7 @@ const BankAccountsSection: React.FC<BankAccountsSectionProps> = ({ accounts }) =
                     if (window.confirm(t('businessProfile.bank.confirmDelete', 'Remove this bank account?'))) remove.mutate(b.id);
                   }}
                     title={t('common.delete', 'Delete') as string}>
-                    <Trash2 className="w-4 h-4 text-red-600" />
+                    <Trash2 className="w-4 h-4 text-danger-text" />
                   </Button>
                 </div>
               </li>

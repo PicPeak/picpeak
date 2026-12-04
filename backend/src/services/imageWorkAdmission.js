@@ -1,6 +1,7 @@
 const fs = require('fs').promises;
 const sharp = require('./isolatedSharp');
 const { estimate, refusal } = require('./imageResourcePolicy');
+const { isRawFilename } = require('../utils/rawFormats');
 
 /**
  * Upload-time look at an image's header, so a file over the server's image
@@ -12,7 +13,7 @@ const { estimate, refusal } = require('./imageResourcePolicy');
 async function inspect(localPath, originalName, signal, prepared) {
   // A RAW file is processed through its embedded preview; that is checked
   // when the preview is extracted, not by an extra exiftool run per upload.
-  if (require('./imageProcessor').isRawFilename(originalName)) return;
+  if (isRawFilename(originalName)) return;
   try {
     const cached = prepared?.get(localPath);
     if (cached) {
@@ -28,9 +29,8 @@ async function inspect(localPath, originalName, signal, prepared) {
 }
 async function prepareBatch(files, signal) {
   if (files.length < 8) return null;
-  const { isRawFilename } = require('./imageProcessor'); // Lazy: imageProcessor loads this module's callers.
   const entries = files.filter(file => !file.mimetype?.startsWith('video/') && !isRawFilename(file.originalname))
-    .map(file => file.path || file.filepath || file.tempFilePath).filter(Boolean);
+    .map(file => file.path).filter(Boolean);
   if (!entries.length) return null;
   try { return new Map((await sharp.metadataBatch(entries, { signal, interactive: true })).map(result => [result.input, result])); }
   catch (error) { return new Map(entries.map(input => [input, { error: { message: error.message, code: error.code || 'IMAGE_WORKER_FAILED' } }])); }

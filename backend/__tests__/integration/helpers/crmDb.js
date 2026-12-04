@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const bcrypt = require('bcrypt');
+const { templateFor } = require('./migrationTemplate');
 
 async function runCoreMigrations(db) {
   await db.schema.createTable('migrations', (t) => {
@@ -41,6 +42,19 @@ async function runCoreMigrations(db) {
       await mod.up(db);
     }
     await db('migrations').insert({ filename: f });
+  }
+}
+
+// True while nothing has opened or written the SQLite file yet, so
+// replacing it with the template cannot pull it out from under a connection.
+async function isUntouched(db, file) {
+  const pool = db.client.pool;
+  if (!pool || pool.numUsed() + pool.numFree() + pool.numPendingCreates() > 0) return false;
+  try {
+    return (await fs.promises.stat(file)).size === 0;
+  } catch (err) {
+    if (err.code === 'ENOENT') return true;
+    throw err;
   }
 }
 
@@ -68,7 +82,17 @@ async function bootCrmDb() {
   // when invoked before any service import.
   const { db } = require('../../../src/database/db');
 
-  await runCoreMigrations(db);
+  // Copy the run's migrated template rather than migrating again (see
+  // migrationTemplate.js). It goes to whichever file db.js opens: usually
+  // the TEST_DATABASE_PATH set above, but a suite that sets its own path and
+  // loads services before booting has db.js bound to that file instead.
+  const template = await templateFor(process.env);
+  const target = db.client.config.connection?.filename;
+  if (template && target && await isUntouched(db, target)) {
+    await fs.promises.copyFile(template, target);
+  } else {
+    await runCoreMigrations(db);
+  }
 
   return {
     db,
@@ -204,6 +228,10 @@ async function createPublicToken(db, tableName, opts = {}) {
  */
 function buildRouteApp(mount, router) {
   const app = express();
+  // Same as the server: the address comes from req.ip through trust proxy,
+  // so a suite can give each case its own client address and stay clear of
+  // the per-IP rate limits the public routes carry.
+  app.set('trust proxy', true);
   app.use(express.json());
   app.use(cookieParser());
   app.use(mount, router);
@@ -223,9 +251,24 @@ function buildRouteApp(mount, router) {
   return app;
 }
 
+/**
+ * Switch Settings → Features rows on or off for a suite, e.g.
+ * `await setFeatureFlags(db, { quotes: true, contracts: true })`. The public
+ * quote/contract routers refuse every request while their flag is off.
+ */
+async function setFeatureFlags(db, flags) {
+  for (const [key, value] of Object.entries(flags)) {
+    const updated = await db('feature_flags').where({ key }).update({ value });
+    if (!updated) await db('feature_flags').insert({ key, value });
+  }
+  require('../../../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+}
+
 module.exports = {
   bootCrmDb,
+  runCoreMigrations,
   seedMinimal,
+  setFeatureFlags,
   assignAdminRole,
   mintAdminToken,
   createPublicToken,

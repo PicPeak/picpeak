@@ -6,6 +6,7 @@ import { galleryService } from '../../../services/gallery.service';
 import type { Photo } from '../../../types';
 
 const { download } = vi.hoisted(() => ({ download: vi.fn() }));
+vi.mock('../../../hooks/usePublicSettings', () => ({ usePublicSettings: () => ({ data: undefined }) }));
 vi.mock('react-i18next', async () => ({
   ...await vi.importActual('react-i18next'),
   useTranslation: () => ({ t: (key: string) => key }),
@@ -22,8 +23,10 @@ vi.mock('../../common', async () => ({
 // Only stub the masonry geometry. Both YARL (including Zoom/Thumbnails) and
 // AuthenticatedImage are real, so opening a tile exercises the integration.
 vi.mock('react-photo-album', () => ({
-  MasonryPhotoAlbum: ({ photos, render: renderer }: any) => <>{photos.map((photo: any) =>
-    <React.Fragment key={photo.key}>{renderer.photo({}, { photo, width: 300, height: 200 })}</React.Fragment>
+  // The real render context carries `index` (the position in `photos`), which
+  // the layout uses as the lightbox index.
+  MasonryPhotoAlbum: ({ photos, render: renderer }: any) => <>{photos.map((photo: any, index: number) =>
+    <React.Fragment key={photo.key}>{renderer.photo({}, { photo, index, width: 300, height: 200 })}</React.Fragment>
   )}</>,
 }));
 
@@ -175,7 +178,7 @@ describe('Premium lightbox canvas rendering (#1325)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }));
     await readyCanvas(dialog, 2);
     expect(within(dialog).getByText('original-2.jpg')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
-    expect(download).toHaveBeenCalledWith({ slug: 'demo', photoId: 2, filename: 'photo-2.jpg' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'gallery.tile.downloadPhoto' }));
+    expect(download).toHaveBeenCalledWith({ slug: 'demo', photoId: 2, filename: 'photo-2.jpg', isVideo: false });
   });
 });

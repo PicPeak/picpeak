@@ -6,8 +6,7 @@
  * one multipart request. Files that fit still go that way; a file larger than
  * one request goes in 10 MB chunks, and a set too large for one request in
  * several. A new send waits for its files before its mail goes out, and a file
- * that does not land is reported, never silently lost (stable: the mail is
- * sent through POST /:id/deliver once everything landed).
+ * that does not land is reported, never silently lost.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -51,7 +50,7 @@ function serve({ failChunk = -1 }: { failChunk?: number } = {}) {
     }
     if (url.endsWith('/complete')) return { data: { transfer } };
     if (url.endsWith('/upload-files')) return { data: { transfer, rejected_files: [] } };
-    if (url.endsWith('/deliver')) return { data: { transfer, sent: 1, already_delivered: false } };
+    if (url.endsWith('/resend')) return { data: { transfer, held: false } };
     throw new Error(`unexpected POST ${url}`);
   });
   vi.mocked(api.get).mockResolvedValue({ data: { transfer } });
@@ -109,36 +108,11 @@ describe('creating a send', () => {
       expect((body as { size: number }).size).toBeLessThanOrEqual(CHUNK);
       expect((config as { headers: Record<string, string> }).headers['Content-Type']).toBe('application/octet-stream');
     }
-    // The mail waits for the file: deliver comes last, with the recipients.
-    expect(urls().at(-1)).toBe('/admin/transfers/7/deliver');
-    expect(post.mock.calls.at(-1)![1]).toEqual({ recipientEmails: ['client@example.com'] });
+    // The mail waits for the file: the server holds it, resend comes last.
+    expect(urls().at(-1)).toBe('/admin/transfers/7/resend');
     expect(result.failed_files).toEqual([]);
     expect(result.delivery_held).toBe(false);
     expect(progress.at(-1)).toBe(100);
-  });
-
-  it('delivers to the list the create kept: valid, trimmed, at most 100', async () => {
-    const many = Array.from({ length: 120 }, (_, i) => `r${i}@example.com`);
-    await transfersService.create({
-      title: 'Wedding', files: [bigFile('film.mp4', 120 * MB)], deliveryMethod: 'email',
-      recipientEmails: [' r0@example.com ', 'not-an-address', ...many],
-    });
-    const body = post.mock.calls.find(([url]) => url === '/admin/transfers/7/deliver')![1] as { recipientEmails: string[] };
-    expect(body.recipientEmails).toHaveLength(100);
-    expect(body.recipientEmails[0]).toBe('r0@example.com');
-    expect(body.recipientEmails).not.toContain('not-an-address');
-  });
-
-  it('reports a delivery that reached only some recipients', async () => {
-    const base = post.getMockImplementation()!;
-    post.mockImplementation(async (url: string, body?: unknown) => (url.endsWith('/deliver')
-      ? { data: { transfer, sent: 1, already_delivered: false, partial: true } }
-      : base(url, body)));
-    const result = await transfersService.create({
-      title: 'Wedding', files: [bigFile('film.mp4', 120 * MB)], deliveryMethod: 'email', recipientEmails: ['a@example.com', 'b@example.com'],
-    });
-    expect(result.delivery_partial).toBe(true);
-    expect(result.delivery_held).toBe(false);
   });
 
   it('reports a chunked file that failed and keeps the mail held', async () => {
@@ -151,7 +125,7 @@ describe('creating a send', () => {
     expect(api.delete).toHaveBeenCalledWith('/admin/transfers/7/chunked-upload/u1', expect.anything());
     expect(result.failed_files).toEqual(['film.mp4']);
     expect(result.delivery_held).toBe(true);
-    expect(urls()).not.toContain('/admin/transfers/7/deliver');
+    expect(urls()).not.toContain('/admin/transfers/7/resend');
   });
 });
 
@@ -174,7 +148,7 @@ describe('adding files to a transfer', () => {
   it('sends a large file in chunks', async () => {
     const result = await transfersService.uploadFiles(7, [bigFile('film.mp4', 150 * MB)]);
     expect(urls()[0]).toBe('/admin/transfers/7/chunked-upload/init');
-    expect(urls()).not.toContain('/admin/transfers/7/deliver');
+    expect(urls()).not.toContain('/admin/transfers/7/resend');
     expect(result.failed_files).toEqual([]);
   });
 
@@ -255,7 +229,7 @@ describe('public file-request upload', () => {
       if (url.endsWith('/init')) {
         return { data: { uploadId: 'p1', chunkSize: CHUNK, expectedChunks: Math.ceil((body as { fileSize: number }).fileSize / CHUNK) } };
       }
-      if (url.endsWith('/complete')) return { data: { uploaded: 1, files: [] } };
+      if (url.endsWith('/complete')) return { data: { uploaded: 1, files: [], rejected_files: [], failed_files: [] } };
       return { data: {} };
     });
     const result = await transfersService.uploadChunked('tok', bigFile('raw.zip', 101 * MB));

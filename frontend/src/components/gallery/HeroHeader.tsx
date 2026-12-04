@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { GallerySecondaryText } from '../../hooks/useGalleryText';
 import { ChevronDown, Calendar, Clock } from 'lucide-react';
 import { parseISO } from 'date-fns';
 import { useTranslation } from 'react-i18next';
@@ -8,8 +9,9 @@ import { AuthenticatedImage } from '../common';
 import { HeroDivider } from './HeroDivider';
 import { buildResourceUrl } from '../../utils/url';
 import type { Photo } from '../../types';
+import { usePhotoLabels } from './PhotoLabels';
+import { heroImageUrl } from './heroImage';
 import type { HeroDividerStyle } from '../../types/theme.types';
-import { parseDateValue } from '../../utils/parseDateValue';
 
 interface HeroHeaderProps {
   photos: Photo[];
@@ -23,9 +25,6 @@ interface HeroHeaderProps {
   heroLogoSize?: 'small' | 'medium' | 'large' | 'xlarge';
   heroLogoPosition?: 'top' | 'center' | 'bottom';
   dividerStyle?: HeroDividerStyle;
-  allowDownloads?: boolean;
-  useEnhancedProtection?: boolean;
-  onScrollToContent?: () => void;
   // Hero image anchor position (#162) – keyword or "X% Y%" focal point
   heroImageAnchor?: string;
 }
@@ -42,11 +41,11 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
   heroLogoSize = 'medium',
   heroLogoPosition = 'top',
   dividerStyle = 'wave',
-  onScrollToContent,
   heroImageAnchor = 'center'
 }) => {
   const { t } = useTranslation();
-  const { format } = useLocalizedDate();
+  const photoLabels = usePhotoLabels();
+  const { format, formatExpiry } = useLocalizedDate();
   const { theme } = useTheme();
   const gallerySettings = theme.gallerySettings || {};
 
@@ -63,6 +62,9 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
   });
   const [hasInitialized, setHasInitialized] = useState(heroPhoto !== null);
   const overlayOpacity = gallerySettings.heroOverlayOpacity || 0.3;
+  // The whole photo instead of the 16:9 crop (issue 2429); the crop position
+  // only places a crop, so it does not apply.
+  const wholeHero = theme.heroFit === 'contain';
 
   // Helper function to get logo size classes
   const getLogoSizeClasses = (size: string): string => {
@@ -80,20 +82,10 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
     }
   };
 
+  // Scroll down by the hero section's height.
   const handleScrollToContent = useCallback(() => {
-    if (onScrollToContent) {
-      onScrollToContent();
-    } else {
-      // Default: scroll to gallery grid section
-      const gridSection = document.getElementById('gallery-grid-section');
-      if (gridSection) {
-        gridSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else {
-        // Fallback: scroll down by hero section height
-        window.scrollBy({ top: window.innerHeight * 0.9, behavior: 'smooth' });
-      }
-    }
-  }, [onScrollToContent]);
+    window.scrollBy({ top: window.innerHeight * 0.9, behavior: 'smooth' });
+  }, []);
 
   // If an override is provided, always use it and skip initialization logic
   useEffect(() => {
@@ -140,13 +132,14 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
   return (
     <div className="relative -mt-6">
       {/* Hero Section */}
-      <div className="relative h-[60vh] sm:h-[70vh] lg:h-[80vh] max-h-[700px] -mx-4 sm:-mx-6 lg:-mx-8 mb-8">
+      {/* A whole photo leaves room beside it; dark, like the overlay. */}
+      <div className={`relative h-[60vh] sm:h-[70vh] lg:h-[80vh] max-h-[700px] -mx-4 sm:-mx-6 lg:-mx-8 mb-8${wholeHero ? ' bg-neutral-900' : ''}`}>
         <AuthenticatedImage
-          src={heroPhoto.hero_url || heroPhoto.url}
+          src={heroImageUrl(heroPhoto, wholeHero)}
           fallbackSrc={heroPhoto.url}
-          alt={heroPhoto.filename}
-          className="w-full h-full object-cover"
-          style={{ objectPosition: heroImageAnchor }}
+          alt={photoLabels.of(heroPhoto, heroPhoto.filename)}
+          className={`w-full h-full ${wholeHero ? 'object-contain' : 'object-cover'}`}
+          style={wholeHero ? undefined : { objectPosition: heroImageAnchor }}
           isGallery={true}
           slug={slug}
           // Ahead of the tiles in the shared fetch queue: this is the
@@ -172,7 +165,7 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
                     buildResourceUrl(eventLogo) :
                     '/picpeak-logo-transparent.png'
                   }
-                  alt="Event logo"
+                  alt={t('gallery.eventLogo', 'Event logo')}
                   className={`${getLogoSizeClasses(heroLogoSize)} mx-auto`}
                   style={{
                     filter: eventLogo
@@ -187,6 +180,7 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
             {eventName && (
               <h1 className="text-3xl sm:text-4xl lg:text-5xl xl:text-6xl font-bold text-white drop-shadow-lg mb-4">
                 {eventName}
+                <GallerySecondaryText kind="title" />
               </h1>
             )}
 
@@ -198,7 +192,7 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
                     buildResourceUrl(eventLogo) :
                     '/picpeak-logo-transparent.png'
                   }
-                  alt="Event logo"
+                  alt={t('gallery.eventLogo', 'Event logo')}
                   className={`${getLogoSizeClasses(heroLogoSize)} mx-auto`}
                   style={{
                     filter: eventLogo
@@ -215,13 +209,13 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
                 {eventDate && (
                   <span className="flex items-center text-lg sm:text-xl">
                     <Calendar className="w-5 h-5 sm:w-6 sm:h-6 mr-2" />
-                    {format(parseISO(eventDate), 'PP')}
+                    {format(parseISO(eventDate))}
                   </span>
                 )}
                 {expiresAt && (
                   <span className="flex items-center text-lg sm:text-xl">
                     <Clock className="w-5 h-5 sm:w-6 sm:h-6 mr-2" />
-                    {t('gallery.expires')} {format(parseDateValue(expiresAt), 'PP')}
+                    {t('gallery.expires')} {formatExpiry(expiresAt)}
                   </span>
                 )}
               </div>
@@ -235,7 +229,7 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
                     buildResourceUrl(eventLogo) :
                     '/picpeak-logo-transparent.png'
                   }
-                  alt="Event logo"
+                  alt={t('gallery.eventLogo', 'Event logo')}
                   className={`${getLogoSizeClasses(heroLogoSize)} mx-auto`}
                   style={{
                     filter: eventLogo
@@ -252,7 +246,7 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
         <button
           onClick={handleScrollToContent}
           className="absolute bottom-8 left-1/2 transform -translate-x-1/2 animate-bounce cursor-pointer hover:scale-110 transition-transform focus:outline-none focus:ring-2 focus:ring-white focus:ring-opacity-50 rounded-full p-2"
-          aria-label="Scroll to gallery"
+          aria-label={t('gallery.scrollToGallery', 'Scroll to gallery')}
         >
           <ChevronDown className="w-8 h-8 text-white drop-shadow-lg" />
         </button>

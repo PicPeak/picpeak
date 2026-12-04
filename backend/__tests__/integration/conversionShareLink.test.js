@@ -5,8 +5,8 @@
  * or /gallery/<token> with short URLs on.
  *
  * Both conversions used to store a bare 64-hex token as share_link and
- * share_token. The gallery page only took 32 hex for a token, so the
- * gallery's regular link opened "Gallery not found" (issue 2707).
+ * share_token. The gallery page only took 32 hex for a token, so "View
+ * gallery" and a short guest link opened "Gallery not found".
  */
 const crypto = require('crypto');
 const fs = require('fs');
@@ -60,7 +60,7 @@ describe('share link of a gallery converted from a quote or a contract', () => {
       contract_number: number || `C-${crypto.randomBytes(4).toString('hex')}`,
       status: 'fully_signed',
       issue_date: '2026-01-01',
-      created_at: new Date().toISOString(),
+      created_at: new Date(),
     }).returning('id');
     return row?.id ?? row;
   }
@@ -80,7 +80,7 @@ describe('share link of a gallery converted from a quote or a contract', () => {
     expect(link.shareLinkToStore).toBe(link.sharePath);
   });
 
-  it('every way a gallery is created takes its token and link from newShareLink', () => {
+  it('every way a gallery is created takes its token and link from newShareLink (issue 2707)', () => {
     const src = (rel) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', rel), 'utf8');
     for (const rel of [
       'services/eventCreationService.js',
@@ -113,7 +113,6 @@ describe('share link of a gallery converted from a quote or a contract', () => {
     const resolved = await shareLinkService.resolveShareIdentifier(legacy.toUpperCase(), { includeDrafts: true });
     expect(resolved?.event?.id).toBe(res.eventId);
   });
-
   // Custom document numbering (Settings > Numbering) may hold any character,
   // e.g. Q/{YEAR}/{SEQ:04d}. The slug is built from it, and a "/" in the slug
   // splits /gallery/<slug>/<token> into more segments than the route takes.

@@ -1,7 +1,10 @@
 import React, { createContext, useContext, useMemo, useState, useCallback, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { featureFlagsService, type FeatureFlags, type FeatureKey } from '../services/featureFlags.service';
+import {
+  featureFlagsService, type FeatureFlags, type FeatureFlagsResponse, type FeatureKey,
+} from '../services/featureFlags.service';
+import { api } from '../config/api';
 
 export type { FeatureKey, FeatureFlags };
 
@@ -10,6 +13,8 @@ export type { FeatureKey, FeatureFlags };
 // server doesn't return (e.g. a brand-new flag added in a release that
 // hasn't run its migration yet on this instance).
 export const DEFAULT_FLAGS: FeatureFlags = {
+  albumProducts: false,
+  printSales: false,
   galleries: true,
   // F.3 — these three are placeholders. The UI cards are locked
   // (lockedReason: NOT_YET_AVAILABLE) because the underlying flows
@@ -72,10 +77,26 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   workflows: false,
   // #1074 — off by default is the whole "zero behaviour change" guarantee.
   faces: false,
+  // Automatic scene tags (issue 1733). Off by default.
+  autoTagging: false,
   // Newsletter campaigns (migration 199, #1264). Off by default — an
   // install that never turns this on never gains a nav entry or a way to
   // mass-mail its customers.
   newsletters: false,
+  // Customer documents (migration 225, #1444). Off by default.
+  documents: false,
+  // Customer gifts (migration 343). Off by default.
+  customerGifts: false,
+  // Backup restore test - verify + restore drill after every backup and
+  // weekly. Off by default.
+  backupRestoreTest: false,
+  // Website embed (migration 363, issue 1112) - opt-in; the backend 404s
+  // every embed link while it is off.
+  embed: false,
+  // Photo editor (migration 380). Off by default.
+  photoEditor: false,
+  // Website builder (migration 379, issue 2618) - opt-in.
+  websiteBuilder: false,
 };
 
 export const FEATURE_FLAGS_QUERY_KEY = ['feature-flags'] as const;
@@ -98,6 +119,14 @@ interface FeatureFlagsContextValue {
   save: () => Promise<void>;
   // Revert staged → server-current.
   reset: () => void;
+  // Features this build does not offer (beta-only on a stable build). They
+  // read off; their cards and settings are not shown.
+  unavailable: FeatureKey[];
+  // Whether the build's features are known yet. Until then (or when both
+  // reads failed) isAvailable answers false: nothing beta-only is offered
+  // on a guess.
+  availabilityKnown: boolean;
+  isAvailable: (key: FeatureKey) => boolean;
 }
 
 const FeatureFlagsContext = createContext<FeatureFlagsContextValue | undefined>(undefined);
@@ -107,6 +136,7 @@ function applyDependencyRules(flags: FeatureFlags): FeatureFlags {
   out.galleries = true;                            // foundation — always on
   if (out.quotes === false) out.bills = false;     // bills depend on quotes
   if (out.calendar === false) out.calendarBooking = false;  // booking depends on calendar
+  if (out.quotes === false) out.calendarBooking = false;    // accepting a request drafts a quote (#2440)
   // Invoices (Bills) force-enable the Accounting master — invoice VAT config +
   // hourly rate live under Settings → Accounting. Before the accounting→children
   // rule so sub-features keep their own state.
@@ -138,20 +168,25 @@ function applyDependencyRules(flags: FeatureFlags): FeatureFlags {
     // #1264 — newsletters is a Clients child; without it here the staged
     // sidebar preview disagrees with the server until Save.
     || out.newsletters
+    || out.customerGifts
   );
   return out;
 }
 
-/**
- * Flags whose customer-side surface only renders when the customer
- * portal is on. The FeaturesTab uses this to disable the toggle on
- * child cards when customerPortal=false (with a "requires Customer
- * portal" tooltip), so the admin doesn't flip something that has no
- * visible effect.
- */
-export const CUSTOMER_PORTAL_DEPENDENT_FLAGS: FeatureKey[] = [
-  'calendar', 'calendarBooking', 'quotes', 'bills', 'messaging',
-];
+const NO_FEATURES: FeatureKey[] = [];
+
+// The flags without the availability list, which is not a flag.
+function flagsOf(response: FeatureFlagsResponse): FeatureFlags {
+  const { unavailable: _unavailable, ...flags } = response;
+  return flags as FeatureFlags;
+}
+
+// What a save sends: the flags this build offers.
+function withoutUnavailable(flags: FeatureFlags, unavailable: FeatureKey[]): Partial<FeatureFlags> {
+  const out: Partial<FeatureFlags> = { ...flags };
+  for (const key of unavailable) delete out[key];
+  return out;
+}
 
 function flagsEqual(a: FeatureFlags, b: FeatureFlags): boolean {
   return (Object.keys(a) as FeatureKey[]).every((k) => a[k] === b[k]);
@@ -163,11 +198,29 @@ interface ProviderProps {
 
 export const FeatureFlagsProvider: React.FC<ProviderProps> = ({ children }) => {
   const queryClient = useQueryClient();
-  const { data: serverFlags, isLoading } = useQuery<FeatureFlags>({
+  const { data: serverResponse, isLoading } = useQuery<FeatureFlagsResponse>({
     queryKey: FEATURE_FLAGS_QUERY_KEY,
     queryFn: () => featureFlagsService.get(),
     staleTime: 60_000,
   });
+  const serverFlags = useMemo(() => (serverResponse ? flagsOf(serverResponse) : undefined), [serverResponse]);
+  // The build's features from the admin session, which every admin can read
+  // (the flags above need settings.view or settings.features).
+  const { data: sessionUnavailable } = useQuery<FeatureKey[] | null>({
+    queryKey: ['admin-build-features'],
+    queryFn: async () => {
+      const { data } = await api.get<{ unavailableFeatures?: FeatureKey[] }>('/auth/session');
+      return Array.isArray(data?.unavailableFeatures) ? data.unavailableFeatures : null;
+    },
+    staleTime: Infinity,
+  });
+  const knownLists = [sessionUnavailable, serverResponse?.unavailable].filter((list): list is FeatureKey[] => Array.isArray(list));
+  const availabilityKnown = knownLists.length > 0;
+  const unavailable = useMemo(
+    () => (knownLists.length ? [...new Set(knownLists.flat())] : NO_FEATURES),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sessionUnavailable, serverResponse?.unavailable],
+  );
 
   // Source-of-truth = server response; fall back to defaults during load.
   const flags = useMemo(() => serverFlags ?? DEFAULT_FLAGS, [serverFlags]);
@@ -224,10 +277,10 @@ export const FeatureFlagsProvider: React.FC<ProviderProps> = ({ children }) => {
   }, [flags]);
 
   const mutation = useMutation({
-    mutationFn: (next: FeatureFlags) => featureFlagsService.update(next),
+    mutationFn: (next: FeatureFlags) => featureFlagsService.update(withoutUnavailable(next, unavailable)),
     onSuccess: (saved) => {
       queryClient.setQueryData(FEATURE_FLAGS_QUERY_KEY, saved);
-      setStaged(saved);
+      setStaged(flagsOf(saved));
       // Also invalidate so any other consumer (e.g. AdminSidebar that
       // reads via the context) re-renders against fresh data.
       queryClient.invalidateQueries({ queryKey: FEATURE_FLAGS_QUERY_KEY });
@@ -239,6 +292,11 @@ export const FeatureFlagsProvider: React.FC<ProviderProps> = ({ children }) => {
     await mutation.mutateAsync(staged);
   }, [isDirty, mutation, staged]);
 
+  const isAvailable = useCallback(
+    (key: FeatureKey) => availabilityKnown && !unavailable.includes(key),
+    [availabilityKnown, unavailable],
+  );
+
   const value = useMemo<FeatureFlagsContextValue>(
     () => ({
       flags,
@@ -249,8 +307,11 @@ export const FeatureFlagsProvider: React.FC<ProviderProps> = ({ children }) => {
       setFlag,
       save,
       reset,
+      unavailable,
+      availabilityKnown,
+      isAvailable,
     }),
-    [flags, staged, isLoading, mutation.isPending, isDirty, setFlag, save, reset],
+    [flags, staged, isLoading, mutation.isPending, isDirty, setFlag, save, reset, unavailable, availabilityKnown, isAvailable],
   );
 
   return <FeatureFlagsContext.Provider value={value}>{children}</FeatureFlagsContext.Provider>;

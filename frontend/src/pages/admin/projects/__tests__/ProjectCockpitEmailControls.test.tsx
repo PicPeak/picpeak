@@ -41,7 +41,6 @@ const OVERVIEW = {
   },
   events: [], quotes: [], contracts: [], invoices: [],
   hours: { entries: [], totalMinutes: 0 },
-  milestones: [],
   valuation: { byCurrency: [] },
   emails: [
     // Event mail the caller owns → the server says actionable.
@@ -104,7 +103,7 @@ const renderPage = async () => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/admin/projects/1']}>
+      <MemoryRouter initialEntries={['/admin/projects/1?tab=activity']}>
         <Routes>
           <Route path="/admin/projects/:id" element={<ProjectCockpitPage />} />
         </Routes>

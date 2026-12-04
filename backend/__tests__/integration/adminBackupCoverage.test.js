@@ -5,7 +5,7 @@
  * "Run Backup Now" will include, skip, or silently miss.
  *
  * Test surface:
- *   1. Empty / fresh install → default seed (7 paths), inline mode,
+ *   1. Empty / fresh install → default seed (8 paths), inline mode,
  *      no DB dump on file yet, no drift
  *   2. Toggle `include_in_default=false` → coverage flips to
  *      'skipped-by-toggle'
@@ -86,7 +86,7 @@ describe('GET /api/admin/system-health/backup-coverage', () => {
     await db('app_settings').where('setting_type', 'backup').del().catch(() => {});
   });
 
-  it('returns the canonical 9 paths + database block on a fresh install', async () => {
+  it('returns the canonical paths + database block on a fresh install', async () => {
     const res = await request(app).get('/api/admin/system-health/backup-coverage');
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('report');
@@ -100,8 +100,13 @@ describe('GET /api/admin/system-health/backup-coverage', () => {
       'heroes',
       'uploads',
       'business-docs',
+      'videos',
       'transfers',
       'watermarks',
+      'album-products',
+      '.print-sales',
+      'website',
+      'fonts',
     ]);
 
     // Default mode is inline — no inline_dump setting present means
@@ -110,7 +115,7 @@ describe('GET /api/admin/system-health/backup-coverage', () => {
     expect(report.database.ok).toBe(true);
 
     expect(report.summary).toMatchObject({
-      configuredCount: 9,
+      configuredCount: 14,
       tableMissingFallbackInUse: false,
     });
   });
@@ -163,6 +168,29 @@ describe('GET /api/admin/system-health/backup-coverage', () => {
 
     rmdir('plugin-store');
     rmdir('shiny-new-feature');
+  });
+
+  it('never flags the adaptive streaming ladders as drift (issue 1733)', async () => {
+    // hls/<photoId>/... is rebuilt from the originals and deliberately not
+    // backed up; the coverage card must not call that a missed directory.
+    mkdir('hls/7');
+
+    const res = await request(app).get('/api/admin/system-health/backup-coverage');
+    expect(res.body.report.drift.unconfiguredOnDisk).not.toContain('hls');
+
+    rmdir('hls');
+  });
+
+  it('never flags the photo editor\'s renders as drift (issue 2619)', async () => {
+    // edits/ holds the full-size renders of edits and the RAW develop
+    // previews, caches rebuilt from the edit parameters the database keeps.
+    mkdir('edits');
+
+    const res = await request(app).get('/api/admin/system-health/backup-coverage');
+    expect(res.body.report.drift.unconfiguredOnDisk).not.toContain('edits');
+    expect(res.body.report.drift.expectedNonBackupDirs).toContain('edits');
+
+    rmdir('edits');
   });
 
   it('never flags backups/ or tmp/ as drift (allow-list)', async () => {

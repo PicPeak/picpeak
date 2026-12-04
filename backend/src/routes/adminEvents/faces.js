@@ -9,10 +9,11 @@
 
 const { body, validationResult } = require('express-validator');
 const { db, logActivity } = require('../../database/db');
+const { joinLivePhotos } = require('../../utils/photoVisibility');
 const { adminAuth } = require('../../middleware/auth');
 const { requirePermission } = require('../../middleware/permissions');
 const { requireFeatureFlag } = require('../../middleware/requireFeatureFlag');
-const { requireEventOwnership } = require('../../middleware/ownership');
+const { requireEventOwnership, scopeEventsQuery } = require('../../middleware/ownership');
 const { errorResponse, safeValidationErrors } = require('../../utils/routeHelpers');
 const { parseBooleanInput } = require('../../utils/parsers');
 const logger = require('../../utils/logger');
@@ -23,7 +24,7 @@ const faceClustering = require('../../services/faceClustering');
 const facePeopleService = require('../../services/facePeopleService');
 const faceClient = require('../../services/faceClient');
 
-const requireFaces = requireFeatureFlag('faces', 'FACES_DISABLED');
+const requireFaces = requireFeatureFlag(faceSettings.FLAG_KEY, 'FACES_DISABLED');
 
 /** Cap on one person's face list. Surfaced so the UI can say when it bites. */
 const PERSON_FACES_LIMIT = 500;
@@ -47,24 +48,24 @@ function buildPersonFacesQuery(dbi, eventId, personId) {
     })
     .orderBy('det_score', 'desc')
     .limit(PERSON_FACES_LIMIT)
-    .join('photos', 'photos.id', 'photo_faces.photo_id')
+    .modify(joinLivePhotos, 'photos.id', 'photo_faces.photo_id')
     .select(
       'photo_faces.id', 'photo_faces.photo_id',
       'photo_faces.bbox_x', 'photo_faces.bbox_y',
       'photo_faces.bbox_w', 'photo_faces.bbox_h',
       'photo_faces.det_score', 'photo_faces.blur',
       // Needed to crop the box — it is in original-image pixels.
-      'photos.width as photo_width', 'photos.height as photo_height'
+      'photos.width as photo_width', 'photos.height as photo_height',
+      // And the edit, whose preview the crop is cut from.
+      'photos.edit_applied_params', 'photos.edit_applied_width', 'photos.edit_applied_height', 'photos.edit_applied_rev'
     );
 }
 
 
 async function loadOwnedEvent(req) {
-  let q = db('events').where('id', req.params.id);
-  if (req.admin.roleName === 'editor') {
-    q = q.where('created_by', req.admin.id);
-  }
-  return q.first();
+  // Ownership: the rule requireEventOwnership already enforced, kept as
+  // defence in depth (issue 1670, §2.4).
+  return scopeEventsQuery(db('events').where('id', req.params.id), req.admin).first();
 }
 
 module.exports = (router) => {
@@ -96,8 +97,10 @@ module.exports = (router) => {
 
         const status = await facePeopleService.getScanStatus(event.id);
         res.json({
-          enabled: event.face_recognition_enabled === true || event.face_recognition_enabled === 1,
+          enabled: faceSettings.isSwitchedOnForEvent(event),
           visible_to_guests: faceSettings.areFacesVisibleToGuests(event),
+          // Guests may search with a selfie (issue 2355); per-event opt-in.
+          selfie_search: event.face_selfie_search_enabled === true || event.face_selfie_search_enabled === 1,
           last_scan_at: event.faces_last_scan_at || null,
           // What the automatic consolidation pass did when this event last
           // drained (#1107). Surfaced because merging biometric clusters
@@ -115,7 +118,7 @@ module.exports = (router) => {
     });
 
   /**
-   * Flip the two per-event toggles.
+   * Flip the per-event toggles.
    *
    * Enabling detection backfills existing photos. Disabling it stops there —
    * it does NOT delete anything, because "stop scanning" and "destroy the
@@ -130,6 +133,7 @@ module.exports = (router) => {
     [
       body('enabled').optional().isBoolean(),
       body('visible_to_guests').optional().isBoolean(),
+      body('selfie_search').optional().isBoolean(),
     ],
     async (req, res) => {
       const errors = validationResult(req);
@@ -140,7 +144,7 @@ module.exports = (router) => {
         if (!event) return res.status(404).json({ error: 'Event not found' });
 
         const update = {};
-        const wasEnabled = event.face_recognition_enabled === true || event.face_recognition_enabled === 1;
+        const wasEnabled = faceSettings.isSwitchedOnForEvent(event);
         let nowEnabled = wasEnabled;
 
         if (req.body.enabled !== undefined) {
@@ -149,6 +153,9 @@ module.exports = (router) => {
         }
         if (req.body.visible_to_guests !== undefined) {
           update.faces_visible_to_guests = parseBooleanInput(req.body.visible_to_guests, true);
+        }
+        if (req.body.selfie_search !== undefined) {
+          update.face_selfie_search_enabled = parseBooleanInput(req.body.selfie_search, false);
         }
         if (!Object.keys(update).length) {
           return res.status(400).json({ error: 'Nothing to update' });
@@ -163,12 +170,8 @@ module.exports = (router) => {
             .update({ faces_last_scan_at: new Date().toISOString() });
         }
 
-        await logActivity('event_faces_updated', {
-          actorType: 'admin',
-          actorId: req.admin.id,
-          eventId: event.id,
-          metadata: { ...update, queued },
-        }).catch(() => {});
+        await logActivity('event_faces_updated', { ...update, queued }, event.id,
+          { type: 'admin', id: req.admin.id, name: req.admin.username }).catch(() => {});
 
         res.json({ success: true, queued });
       } catch (error) {
@@ -383,16 +386,14 @@ module.exports = (router) => {
 
         const faces = await buildPersonFacesQuery(db, event.id, req.params.personId);
 
+        // Boxes in the edited image an edited photo's preview shows (issue
+        // 2619); a face its crop removed is left out, there is nothing to show.
+        const { faceBoxForGuests } = require('../../services/faceFocalPoint');
         res.json({
-          faces: faces.map((f) => ({
-            id: f.id,
-            photo_id: f.photo_id,
-            bbox: [f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h],
-            photo_width: f.photo_width ?? null,
-            photo_height: f.photo_height ?? null,
-            score: f.det_score,
-            blur: f.blur,
-          })),
+          faces: faces.flatMap((f) => {
+            const box = faceBoxForGuests(f);
+            return box ? [{ id: f.id, photo_id: f.photo_id, ...box, score: f.det_score, blur: f.blur }] : [];
+          }),
         });
       } catch (error) {
         errorResponse(res, error, 500, 'Failed to fetch faces');
@@ -415,9 +416,8 @@ module.exports = (router) => {
         await db('events').where({ id: event.id })
           .update({ faces_last_scan_at: new Date().toISOString() });
 
-        await logActivity('event_faces_rescan', {
-          actorType: 'admin', actorId: req.admin.id, eventId: event.id, metadata: { queued },
-        }).catch(() => {});
+        await logActivity('event_faces_rescan', { queued }, event.id,
+          { type: 'admin', id: req.admin.id, name: req.admin.username }).catch(() => {});
 
         res.json({ success: true, queued });
       } catch (error) {
@@ -436,9 +436,8 @@ module.exports = (router) => {
         if (!event) return res.status(404).json({ error: 'Event not found' });
 
         const people = await faceClustering.recluster(event.id);
-        await logActivity('event_faces_recluster', {
-          actorType: 'admin', actorId: req.admin.id, eventId: event.id, metadata: { people },
-        }).catch(() => {});
+        await logActivity('event_faces_recluster', { people }, event.id,
+          { type: 'admin', id: req.admin.id, name: req.admin.username }).catch(() => {});
 
         res.json({ success: true, people });
       } catch (error) {
@@ -447,12 +446,8 @@ module.exports = (router) => {
     });
 
   /**
-   * Read/write the global auto-category setting.
-   *
-   * The migration seeds it false and nothing else ever wrote it, so the whole
-   * rule engine — and its undo endpoint — were unreachable in normal product
-   * flows: every call returned `skipped: disabled`. A feature with no way to
-   * turn it on is not shipped.
+   * Read/write the global auto-category setting. The migration seeds it
+   * false; while it is off every categorize call returns `skipped: disabled`.
    */
   router.get('/faces/auto-categories', adminAuth, requirePermission('settings.view'), requireFaces,
     async (req, res) => {
@@ -490,9 +485,8 @@ module.exports = (router) => {
           });
         }
 
-        await logActivity('face_auto_categories_toggled', {
-          actorType: 'admin', actorId: req.admin.id, metadata: { enabled },
-        }).catch(() => {});
+        await logActivity('face_auto_categories_toggled', { enabled }, null,
+          { type: 'admin', id: req.admin.id, name: req.admin.username }).catch(() => {});
 
         res.json({ success: true, enabled });
       } catch (error) {
@@ -534,9 +528,8 @@ module.exports = (router) => {
         const { undoEvent } = require('../../services/faceAutoCategories');
         const result = await undoEvent(event.id);
 
-        await logActivity('event_faces_categories_undone', {
-          actorType: 'admin', actorId: req.admin.id, eventId: event.id, metadata: result,
-        }).catch(() => {});
+        await logActivity('event_faces_categories_undone', result, event.id,
+          { type: 'admin', id: req.admin.id, name: req.admin.username }).catch(() => {});
 
         res.json({ success: true, ...result });
       } catch (error) {
@@ -556,9 +549,8 @@ module.exports = (router) => {
         const result = await faceProcessor.purgeEvent(event.id);
         await db('events').where({ id: event.id }).update({ faces_last_scan_at: null });
 
-        await logActivity('event_faces_purged', {
-          actorType: 'admin', actorId: req.admin.id, eventId: event.id, metadata: result,
-        }).catch(() => {});
+        await logActivity('event_faces_purged', result, event.id,
+          { type: 'admin', id: req.admin.id, name: req.admin.username }).catch(() => {});
 
         logger.info(`adminEvents: face data purged for event ${event.id} by admin ${req.admin.id}`);
         res.json({ success: true, ...result });

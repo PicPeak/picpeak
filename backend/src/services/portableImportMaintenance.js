@@ -26,13 +26,10 @@ const archive = () => require('./portableImportArchive');
 const journalPaths = () => require('./portableRestorePaths');
 
 async function withMaintenanceDatabaseAuthority(run) {
-  // Authority is established BEFORE considering compatibility with the
-  // separately introduced CRM policy. Missing request/worker authority never
-  // becomes a system actor. An immutable older build simply has no CRM layer.
+  // Authority is established BEFORE entering the trusted CRM context.
+  // Missing request/worker authority never becomes a system actor.
   await worker.assertWorkerAuthority();
-  const policyFile = path.join(__dirname, '../database/crmAccess.js');
-  if (!fs.existsSync(policyFile)) return run();
-  const { withTrustedCrmAccess } = require(policyFile);
+  const { withTrustedCrmAccess } = require('../database/crmAccess');
   if (typeof withTrustedCrmAccess !== 'function') throw new Error('Maintenance CRM capability is unavailable');
   return withTrustedCrmAccess('supervised coordinated maintenance restore', run);
 }
@@ -105,6 +102,9 @@ async function preflightRows(tables, dataDir, crossEngine, manifest) {
     for await (const batch of rowBatches(file, { allowMissing: true })) {
       rows += batch.length;
       if (batch.some(row => Object.keys(row).some(column => !known.has(column)))) throw new Error('Portable table contains an unknown target column');
+      // The load also runs repairDateOnlyColumns on pg `date` columns
+      // (replaceAllTables). It only turns a value into a plain date, which
+      // passes every check below, so preflight does not repeat it.
       let prepared = crossEngine ? helpers().coerceForTargetEngine(batch, types) : batch;
       prepared = helpers().serialiseJsonColumns(prepared, crossEngine ? new Set() : json);
       prepared = helpers().relocateStoredPaths(table, prepared, path.join(path.dirname(dataDir), 'files'));
@@ -117,12 +117,9 @@ async function preflightRows(tables, dataDir, crossEngine, manifest) {
 }
 
 async function resetDerivedQueues(trx) {
-  const optional = path.join(__dirname, 'mediaAttemptService.js');
-  if (fs.existsSync(optional)) {
-    const { resetImportedMediaAttempts } = require(optional);
-    if (typeof resetImportedMediaAttempts !== 'function') throw new Error('Media restore admission reset is unavailable');
-    await resetImportedMediaAttempts(trx);
-  }
+  const { resetImportedMediaAttempts } = require('./mediaAttemptService');
+  if (typeof resetImportedMediaAttempts !== 'function') throw new Error('Media restore admission reset is unavailable');
+  await resetImportedMediaAttempts(trx);
   if (await trx.schema.hasColumn('photos', 'face_status') && await trx.schema.hasColumn('events', 'face_recognition_enabled')) {
     await trx('photos').whereIn('event_id', trx('events').select('id')
       .where('face_recognition_enabled', formatBoolean(true))).update({
@@ -137,6 +134,8 @@ async function requiredRepairs() {
   // the new committed version fenced for retry; it is never reported rolled back.
   const tables = (await require('./picpeakExportService').listDataTables()).filter(table => !RUNTIME_TABLES.has(table));
   await helpers().resyncSequences(tables, { strict: true });
+  require('./contract/defaultTemplate').forgetEnsured();
+  await require('./pdf/uploadedFonts').migrateLegacyFont(logger);
 }
 
 async function importInMaintenanceWorker() {
@@ -222,9 +221,11 @@ async function importInMaintenanceWorker() {
       if (request.operatorId && !currentAdmin) throw new Error('Restore operator is no longer available');
       const role = currentAdmin ? await helpers().captureOperatorRole(currentAdmin.role_id, trx) : null;
       await helpers().replaceAllTables(tables, path.join(staging, 'data'), currentAdmin, role,
-        { executor: trx, crossEngine, allTables });
+        { executor: trx, crossEngine, allTables,
+          archiveLatestMigration: manifest.database ? manifest.database.latest_migration : null });
       await require('./externalRelpathFold').foldExternalRelpaths(trx, message => logger.info('Portable restore external path conversion', { message }));
       await resetDerivedQueues(trx);
+      await require('./archiveRecords').importArchiveRecords(trx, manifest.archive_records);
       await setSessionsValidAfter(cutoff, { executor: trx, refreshCache: false });
       if (generation) await generation.publish(trx);
       if (migrationRows) {

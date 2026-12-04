@@ -1,7 +1,7 @@
 const { db } = require('../database/db');
-const { userHasAllPermissions } = require('../middleware/permissions');
-const { canAccessEvent } = require('../middleware/ownership');
-const { assertGalleryAvailable, requiresGalleryPassword } = require('../utils/galleryLifecycle');
+const { userHasAllPermissions, roleEventScope } = require('../middleware/permissions');
+const { canAccessEvent, loadAssignedEventIds } = require('../middleware/ownership');
+const { assertGalleryAvailable, isGalleryAvailable, requiresGalleryPassword } = require('../utils/galleryLifecycle');
 const { isTokenBeforeCutoff } = require('../utils/sessionCutoff');
 const { AppError } = require('../utils/errors');
 const { assertGalleryCredentialCurrent } = require('../utils/galleryCredentialCutoff');
@@ -12,8 +12,11 @@ const sessions = require('./sessionAccessService');
 // enters a media URL. Only use grants from this service or a verified signature.
 // parentIat/parentJti identify the portal session a gallery token was minted from.
 // showLink names the slideshow link a slideshow session was opened with.
-const CLAIMS = ['type', 'id', 'customerId', 'eventId', 'eventSlug', 'iat', 'exp', 'jti', 'via', 'accessLevel',
-  'parentIat', 'parentJti', 'showLink'];
+// view/fullLink mark a session opened with the full link (issue 2356).
+const { hasRight, rightsOf } = require('./customerContactsService');
+
+const CLAIMS = ['type', 'id', 'customerId', 'contactId', 'eventId', 'eventSlug', 'iat', 'exp', 'jti', 'via', 'accessLevel',
+  'parentIat', 'parentJti', 'showLink', 'clientPinEntry', 'view', 'fullLink'];
 
 class GalleryAccessService {
   grant(event, kind, decoded) {
@@ -27,7 +30,11 @@ class GalleryAccessService {
       || !event || Number(grant.eventId) !== Number(event.id)) {
       throw new AppError('Invalid gallery grant', 403, 'INVALID_GALLERY_GRANT');
     }
-    assertGalleryAvailable(event, { adminPreview: grant.kind === 'admin' });
+    if (grant.kind === 'public' && requiresGalleryPassword(event)
+      && isGalleryAvailable(event, { allowTemporarilyDisabled: true })) {
+      throw new AppError('No token provided', 401, 'NO_TOKEN');
+    }
+    if (grant.kind !== 'gallery') assertGalleryAvailable(event, { adminPreview: grant.kind === 'admin' });
     if (!Number.isFinite(grant.issuedAt) || await isTokenBeforeCutoff({ iat: grant.issuedAt })) {
       throw new AppError('Session invalidated', 401, 'SESSION_INVALIDATED');
     }
@@ -49,7 +56,10 @@ class GalleryAccessService {
       if (account.must_change_password) {
         throw new AppError('Password change required before continuing', 403, 'MUST_CHANGE_PASSWORD');
       }
-      const principal = { id: account.id, roleName: account.role_name };
+      const principal = {
+        id: account.id, roleName: account.role_name, eventScope: await roleEventScope(account.role_name),
+        assignedEventIds: await loadAssignedEventIds(account.id),
+      };
       if (!canAccessEvent(principal, event)
         || !await userHasAllPermissions(account.id, ['events.view', 'photos.view'])) {
         throw new AppError('Access denied', 403, 'FORBIDDEN');
@@ -68,15 +78,25 @@ class GalleryAccessService {
         throw new AppError('Slideshow disabled', 401, 'SLIDESHOW_DISABLED');
       }
       if (session.via === 'customer') {
-        await sessions.customer(session, { derived: true });
+        const account = await sessions.customer(session, { derived: true });
+        if (account.contact && !hasRight(rightsOf(account.contact), 'galleries')) {
+          throw new AppError('Access to this gallery has been revoked', 403, 'CUSTOMER_ASSIGNMENT_REVOKED');
+        }
         const assignment = await db('event_customer_assignments')
           .where({ event_id: event.id, customer_account_id: session.customerId }).first();
         if (!assignment) {
           throw new AppError('Access to this gallery has been revoked', 403, 'CUSTOMER_ASSIGNMENT_REVOKED');
         }
       }
-    } else if (requiresGalleryPassword(event)) {
-      throw new AppError('No token provided', 401, 'NO_TOKEN');
+      // Only a current credentialed session may learn about a pause here.
+      assertGalleryAvailable(event);
+    }
+    // A gallery from a booking waits for full payment (#2440): clients and
+    // guests see a notice, admins preview it. Re-checked here, so a paid deal
+    // opens even if the payment hook missed it.
+    if (grant.kind !== 'admin' && event.payment_lock && !event.payment_unlocked_at
+      && await require('./bookingDeposits').refreshGalleryLock(event)) {
+      throw new AppError('This gallery opens once the invoice is paid', 403, 'GALLERY_AWAITING_PAYMENT');
     }
     return grant;
   }

@@ -1,5 +1,7 @@
 import { api } from '../config/api';
+import { formatBytes } from '../utils/formatBytes';
 import i18n from '../i18n/config';
+import { mediaSplitLabel, splitMediaCount } from '../utils/mediaCounts';
 
 /**
  * Per-flag display labels for activity-log rendering. Values are
@@ -60,7 +62,9 @@ export function formatFeatureFlagsChanged(
 export interface DashboardStats {
   activeEvents: number;
   expiringEvents: number;
+  // Rows of either type; totalVideos is how many of them are videos.
   totalPhotos: number;
+  totalVideos?: number;
   // Real bytes under the storage root — thumbnails, previews, hero
   // renditions, download caches and any managed originals (#1164). Null when
   // the measurement failed, which the UI must show as unavailable rather than
@@ -159,6 +163,8 @@ export type ActivityType =
   | "event_deactivated"
   | "photo_deleted"
   | "photos_bulk_deleted"
+  | "photos_restored"
+  | "photos_trash_purged"
   | "settings_updated"
   | "event_updated"
   | "event_renamed"
@@ -172,6 +178,12 @@ export type ActivityType =
   | "favicon_uploaded"
   | "analytics_settings_updated"
   | "cms_page_updated"
+  // Website builder (issue 2618).
+  | "website_visibility_changed"
+  | "website_contact_settings_updated"
+  | "website_gallery_changed"
+  | "font_uploaded"
+  | "font_deleted"
   | "security_settings_updated"
   | "password_reset"
   | "admin_logout"
@@ -185,6 +197,10 @@ export type ActivityType =
   | "customer_invitation_created"
   | "customer_invitation_accepted"
   | "customer_invitation_cancelled"
+  | "customer_contact_created"
+  | "customer_contact_updated"
+  | "customer_contact_deleted"
+  | "customer_company_switch"
   | "customer_password_reset_requested"
   | "customer_password_reset_applied"
   | "customer_password_change"
@@ -208,6 +224,11 @@ export type ActivityType =
   | "webhook_deleted"
   | "api_token_created"
   | "api_token_revoked"
+  // v1 original downloads (issue 1473).
+  | "api_photo_downloaded"
+  | "api_photos_downloaded"
+  | "api_photos_zip_downloaded"
+  | "gallery_pin_entry_paused"
   | "event_type_created"
   | "event_type_updated"
   | "event_type_deleted"
@@ -219,6 +240,11 @@ export type ActivityType =
   | "bulk_delete_completed"
   | "photo_replaced"
   | "photo_uploaded"
+  // Gallery team and review of its uploads (issue 743).
+  | "event_team_changed"
+  | "photos_review_approved"
+  | "photos_review_rejected"
+  | "guest_uploads_pending_review"
   | "category_hero_updated"
   | "public_site_reset_to_default"
   | "cms_page_logo_uploaded"
@@ -336,6 +362,9 @@ export interface AdminProfile {
   username: string;
   email: string;
   mustChangePassword?: boolean;
+  // The name this account's uploads are credited with when a file carries no
+  // EXIF name (issue 743). Null when unset.
+  creditName?: string | null;
   last_login?: string | null;
   last_login_ip?: string | null;
   created_at?: string;
@@ -464,7 +493,7 @@ export const adminService = {
     const md = activity.metadata || {};
     const messages: Record<string, string> = {
       'event_created': `New event created: ${activity.eventName || 'Unknown'}`,
-      'photos_uploaded': `${md.count || 0} photos uploaded to ${activity.eventName || 'Unknown'}`,
+      'photos_uploaded': `${md.videoCount > 0 ? mediaSplitLabel(i18n.t, splitMediaCount(md.count, md.videoCount)) : `${md.count || 0} photos`} uploaded to ${activity.eventName || 'Unknown'}`,
       'event_archived': `Event archived: ${activity.eventName || 'Unknown'}`,
       'event_published': `Event published: ${activity.eventName || md.event_name || 'Unknown'}`,
       'event_logo_uploaded': `Event logo uploaded for ${activity.eventName || 'Unknown'}`,
@@ -481,6 +510,10 @@ export const adminService = {
       'gallery_password_entry': `Password entered for ${activity.eventName || 'Unknown'}`,
       'expiration_warning_viewed': `Expiration warning viewed for ${activity.eventName || 'Unknown'}`,
       'photo_replaced': `Photo replaced in ${activity.eventName || 'Unknown'}`,
+      'event_team_changed': `Team changed for ${activity.eventName || md.eventName || 'Unknown'}`,
+      'guest_uploads_pending_review': `${md.count || 0} guest uploads waiting for review in ${activity.eventName || md.eventName || 'Unknown'}`,
+      'photos_review_approved': `${md.count || 0} uploads approved in ${activity.eventName || md.eventName || 'Unknown'}`,
+      'photos_review_rejected': `${md.count || 0} uploads rejected in ${activity.eventName || md.eventName || 'Unknown'}`,
       'photo_uploaded': `Photo uploaded to ${activity.eventName || 'Unknown'}`,
       'category_hero_updated': `Category hero photo updated`,
       'public_site_reset_to_default': 'Public site reset to default',
@@ -493,6 +526,10 @@ export const adminService = {
       'customer_password_reset_requested': `Password reset requested for customer ${md.email || ''}`,
       'customer_password_reset_applied': `Customer password reset by admin: ${md.email || ''}`,
       'customer_password_change': `Customer changed their password`,
+      'customer_contact_created': `Customer contact added: ${md.email || ''}`,
+      'customer_contact_updated': `Customer contact updated`,
+      'customer_contact_deleted': `Customer contact removed`,
+      'customer_company_switch': `Customer login switched company`,
       'customer_self_profile_update': `Customer updated their profile`,
       'customer_event_access': `Customer opened ${activity.eventName || md.event_slug || 'a gallery'}`,
       'customer_updated': `Customer account updated: ${md.email || ''}`,
@@ -513,6 +550,10 @@ export const adminService = {
       'webhook_deleted': `Webhook deleted: ${md.name || ''}`,
       'api_token_created': `API token created: ${md.name || ''}`,
       'api_token_revoked': `API token revoked: ${md.name || ''}`,
+      'api_photo_downloaded': `Original downloaded from ${activity.eventName || 'Unknown'} with API token #${md.token_id ?? ''}`,
+      'api_photos_downloaded': `API token "${md.token_name || ''}" downloaded ${md.count || 0} originals from ${activity.eventName || 'Unknown'}`,
+      'gallery_pin_entry_paused': `PIN entry paused after repeated incorrect attempts in ${activity.eventName || 'Unknown'}. Private client links remain available.`,
+      'api_photos_zip_downloaded': `API token "${md.token_name || ''}" downloaded a ZIP of ${md.photo_count || 0} originals from ${activity.eventName || 'Unknown'}`,
       'event_type_created': `Event type created: ${md.name || ''}`,
       'event_type_updated': `Event type updated: ${md.name || ''}`,
       'event_type_deleted': `Event type deleted: ${md.name || ''}`,
@@ -593,14 +634,7 @@ export const adminService = {
     return messages[activity.type] || activity.type;
   },
 
-  // Format bytes to human readable
-  formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  },
+  formatBytes,
 
   // Change password
   async changePassword(data: { currentPassword: string; newPassword: string }): Promise<void> {
@@ -612,7 +646,7 @@ export const adminService = {
     return response.data;
   },
 
-  async updateAdminProfile(data: { username: string; email: string }): Promise<AdminProfile> {
+  async updateAdminProfile(data: { username: string; email: string; credit_name?: string | null }): Promise<AdminProfile> {
     const response = await api.put<{ user: AdminProfile }>('/admin/auth/profile', data);
     return response.data.user;
   }

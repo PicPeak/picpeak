@@ -14,34 +14,45 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import {
-  ArrowLeft, Mail, MapPin, Phone, Building2, Save, Trash2, AlertTriangle,
-  CheckCircle2, X, FileText, Calendar, KeyRound, ToggleLeft, Settings as SettingsIcon, Megaphone,
+  Mail, MapPin, Phone, Building2, Save, Trash2,
+  CheckCircle2, X, FileText, Calendar, KeyRound, ToggleLeft, Settings as SettingsIcon, Megaphone, MailX,
 } from 'lucide-react';
 
-import { Button, Card, CountrySelect, Input, Loading } from '../../components/common';
+import { Badge, Button, Card, CountrySelect, ErrorState, Input, Loading, Switch, useConfirm } from '../../components/common';
+import { FeatureStatusBadge } from '../../features/featureStatus';
 import { SUPPORTED_LANGUAGES } from '../../components/common/LanguageSelector';
 import { DecimalInput } from '../../components/common/DecimalInput';
 import { AssignedEventsDialog } from '../../components/admin/AssignedEventsDialog';
+import { CustomerGroupsCard } from '../../components/admin/CustomerGroupsCard';
+import { CustomerGiftsCard } from '../../components/admin/CustomerGiftsCard';
+import { CustomerContactsCard } from '../../components/admin/CustomerContactsCard';
+import { usePermissions } from '../../contexts/PermissionsContext';
 import {
   customerAdminService,
   type CustomerAccountDetail,
 } from '../../services/customerAdmin.service';
 import { businessProfileService } from '../../services/businessProfile.service';
+import { useUkBusiness } from '../../hooks/useUkBusiness';
 import { CustomerCrmPanels } from '../../components/admin/CustomerCrmPanels';
 import { HoursSection } from '../../components/admin/HoursSection';
-import { formatMoney } from '../../components/admin/LineItemsTable';
+import { CustomerDocumentsCard } from '../../components/admin/CustomerDocumentsCard';
+import { CustomerActivityCard } from '../../components/admin/CustomerActivityCard';
+import { PermissionGate } from '../../components/admin/PermissionGate';
+import { formatMoneyMinor } from '../../utils/money';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { useMutationWithToast, useModal } from '../../hooks';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
+import { CustomerBriefCard } from '../../features/briefs/CustomerBriefCard';
 
 type EditableFields =
   | 'email' | 'salutation' | 'firstName' | 'lastName' | 'displayName'
-  | 'phone' | 'companyName' | 'billingEmail' | 'vatId'
+  | 'phone' | 'companyName' | 'billingEmail' | 'vatId' | 'customerKind'
   | 'addressLine1' | 'addressLine2' | 'postalCode' | 'city' | 'state'
   | 'countryCode' | 'countryName' | 'preferredLanguage' | 'notes'
   | 'featureCalendar' | 'featureQuotes' | 'featureBills' | 'featureHoursLogging' | 'featureContracts'
-  | 'hourlyRateMinor' | 'billingCadence' | 'billingCycleDay' | 'skontoDisabled' | 'rebillAttachProof'
-  | 'marketingOptOut';
+  | 'featureDocuments'
+  | 'hourlyRateMinor' | 'dayRateMinor' | 'billingCadence' | 'billingCycleDay' | 'skontoDisabled' | 'rebillAttachProof'
+  | 'marketingOptOut' | 'noAdminEmails';
 
 // `fmtDate` (from useLocalizedDate, below) is the single canonical date
 // formatter. It honors the admin's `general_date_format` setting AND
@@ -62,8 +73,9 @@ export const CustomerDetailPage: React.FC = () => {
   // per-customer toggle in the features card is hidden and the
   // HoursSection card never renders, regardless of customer state.
   const { flags } = useFeatureFlags();
+  const { hasPermission } = usePermissions();
 
-  const { data: customer, isLoading, error } = useQuery({
+  const { data: customer, isLoading, error, isRefetching, refetch } = useQuery({
     queryKey: ['admin-customer', customerId],
     queryFn: () => customerAdminService.get(customerId),
     enabled: Number.isFinite(customerId) && customerId > 0,
@@ -73,14 +85,14 @@ export const CustomerDetailPage: React.FC = () => {
   // "Pending in this month's bill" list shown between the cadence
   // controls and the Trigger button. null until the first invoice
   // line is appended; refetched on every trigger / invoice mutation.
-  const { format: fmtDate } = useLocalizedDate();
+  const { format: fmtDate, formatExpiry: fmtExpiry } = useLocalizedDate();
   const { data: monthlyDraftRes } = useQuery({
     queryKey: ['admin-customer-monthly-draft', customerId],
     queryFn: () => customerAdminService.getMonthlyDraft(customerId),
     enabled: Number.isFinite(customerId) && customerId > 0
       && (customer?.billingCadence === 'monthly' || customer?.billingCadence === 'manual'),
   });
-  // One open draft per currency and VAT rate (migration 256); an older
+  // One open draft per currency and VAT rate (migration 375); an older
   // backend answers with `draft` only.
   const monthlyDrafts = (monthlyDraftRes?.drafts
     ?? (monthlyDraftRes?.draft ? [monthlyDraftRes.draft] : []))
@@ -100,14 +112,16 @@ export const CustomerDetailPage: React.FC = () => {
   // USD / GBP get a meaningful example instead of one referencing a
   // currency they don't use.
   const profileDefaultCurrency = profileSnapshot?.profile?.defaultCurrency || 'CHF';
+  // UK consumer law and the B2B late-payment notice turn on whether the
+  // customer is a business (issue 2439); other businesses never use it.
+  const ukBusiness = useUkBusiness();
   const LOCALE_LABELS: Record<string, string> = {
     en: 'English', de: 'Deutsch', fr: 'Français',
     nl: 'Nederlands', pt: 'Português', ru: 'Русский',
   };
 
   const [form, setForm] = useState<Partial<Pick<CustomerAccountDetail, EditableFields>>>({});
-  const deactivateModal = useModal();
-  const eraseModal = useModal();
+  const confirm = useConfirm();
   // Drives the "Manage galleries" modal launched from the Assigned
   // events card. We hold open-state here (rather than inside the
   // dialog) so the parent decides when to mount/unmount and the
@@ -129,6 +143,7 @@ export const CustomerDetailPage: React.FC = () => {
         companyName: customer.companyName,
         billingEmail: customer.billingEmail,
         vatId: customer.vatId,
+        customerKind: customer.customerKind ?? null,
         addressLine1: customer.addressLine1,
         addressLine2: customer.addressLine2,
         postalCode: customer.postalCode,
@@ -145,7 +160,9 @@ export const CustomerDetailPage: React.FC = () => {
         // Contracts is opt-OUT (default on) — preserve the tab for customers
         // saved before the per-customer override existed.
         featureContracts: customer.featureContracts ?? true,
+        featureDocuments: customer.featureDocuments ?? true,
         hourlyRateMinor: customer.hourlyRateMinor ?? null,
+        dayRateMinor: customer.dayRateMinor ?? null,
         billingCadence: customer.billingCadence ?? 'per_event',
         billingCycleDay: customer.billingCycleDay ?? 1,
         skontoDisabled: customer.skontoDisabled ?? false,
@@ -154,11 +171,12 @@ export const CustomerDetailPage: React.FC = () => {
         rebillAttachProof: customer.rebillAttachProof ?? null,
         // Newsletter consent (#1264). Opt-OUT, so the default is false.
         marketingOptOut: customer.marketingOptOut ?? false,
+        noAdminEmails: customer.noAdminEmails ?? false,
       } as any);
     }
   }, [customer, form]);
 
-  const toggleFeature = (key: 'featureCalendar' | 'featureQuotes' | 'featureBills' | 'featureHoursLogging' | 'featureContracts') => {
+  const toggleFeature = (key: 'featureCalendar' | 'featureQuotes' | 'featureBills' | 'featureHoursLogging' | 'featureContracts' | 'featureDocuments') => {
     setForm((prev) => ({ ...prev, [key]: !prev[key] }) as any);
   };
 
@@ -288,75 +306,68 @@ export const CustomerDetailPage: React.FC = () => {
   }
   if (error || !customer) {
     return (
-      <div className="container py-6">
-        <div className="text-sm text-red-600 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4" />
-          {t('customers.detail.loadError', 'Could not load customer')}
-        </div>
-      </div>
+      <ErrorState
+        title={t('customers.detail.loadError', 'Could not load customer')}
+        onRetry={() => refetch()}
+        retrying={isRefetching}
+      />
     );
   }
 
   return (
-    <div className="container py-6 space-y-6">
+    <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link
-            to="/admin/clients/accounts"
-            className="p-2 -ml-2 rounded hover:bg-neutral-100 dark:hover:bg-neutral-700"
-            aria-label={t('common.back', 'Back')}
-          >
-            <ArrowLeft className="w-4 h-4 text-neutral-500 dark:text-neutral-400" />
-          </Link>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 truncate">
-              {customer.displayName || customer.email}
-            </h1>
-            <p className="text-sm text-neutral-500 dark:text-neutral-400 truncate">{customer.email}</p>
-          </div>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-heading truncate">
+            {customer.displayName || customer.email}
+          </h1>
+          <p className="text-sm text-muted truncate">{customer.email}</p>
         </div>
         <div className="flex flex-col items-end gap-1">
           {customer.isActive ? (
-            <span className="inline-flex items-center gap-1 text-xs" style={{ color: 'var(--color-accent)' }}>
-              <CheckCircle2 className="w-3.5 h-3.5" />
+            <Badge tone="success" icon={<CheckCircle2 />}>
               {t('customers.status.active', 'Active')}
-            </span>
+            </Badge>
           ) : (
-            <span className="inline-flex items-center gap-1 text-xs text-red-600">
-              <X className="w-3.5 h-3.5" />
+            <Badge tone="danger" icon={<X />}>
               {t('customers.status.inactive', 'Deactivated')}
-            </span>
+            </Badge>
           )}
           {customer.isPassive ? (
-            <span
-              className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300"
+            <Badge
               title={t(
                 'customers.passive.detailHint',
                 'This customer has no portal access (admin-only record). Click "Send portal invitation" below to email them a sign-up link.',
               ) as string}
             >
               {t('customers.passive.badge', 'Passive — admin only')}
-            </span>
+            </Badge>
           ) : (
-            <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+            <span className="text-[11px] text-muted">
               {t('customers.passive.activeLabel', 'Has portal access')}
             </span>
+          )}
+          {/* No administrative emails (migration 300): visible without opening the switch. */}
+          {customer.noAdminEmails && (
+            <Badge tone="warning" icon={<MailX />}>
+              {t('customers.field.noAdminEmails', 'No administrative emails')}
+            </Badge>
           )}
         </div>
       </div>
 
       {/* Account section */}
       <Card padding="lg">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading mb-4 flex items-center gap-2">
           <Mail className="w-5 h-5" /> {t('customers.detail.accountSection', 'Account')}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.email', 'Email')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.email', 'Email')}</label>
             <Input type="email" value={form.email || ''} onChange={setField('email')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.preferredLanguage', 'Preferred language')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.preferredLanguage', 'Preferred language')}</label>
             <select
               value={form.preferredLanguage || profileDefaultLocale}
               onChange={setField('preferredLanguage')}
@@ -369,7 +380,7 @@ export const CustomerDetailPage: React.FC = () => {
                 <option key={lang.code} value={lang.code}>{lang.name}</option>
               ))}
             </select>
-            <p className="text-xs text-neutral-500 mt-1">
+            <p className="text-xs text-muted mt-1">
               {t('customers.detail.preferredLanguageHint',
                 'Drives portal UI, quote/invoice PDFs, and billing emails (reminders/dunning). New customers default to the business-profile language ({{lang}}); override here per customer.',
                 { lang: LOCALE_LABELS[profileDefaultLocale] || profileDefaultLocale.toUpperCase() })}
@@ -380,12 +391,12 @@ export const CustomerDetailPage: React.FC = () => {
 
       {/* Personal section */}
       <Card padding="lg">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4">
+        <h2 className="text-lg font-semibold text-heading mb-4">
           {t('customers.detail.personalSection', 'Personal information')}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.salutation', 'Salutation')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.salutation', 'Salutation')}</label>
             {/* Salutation values are stored verbatim in the DB ("Herr",
                 "Frau", "Mx", "Dr") — those are the canonical token values
                 across locales. Display labels are translated; the value
@@ -405,25 +416,25 @@ export const CustomerDetailPage: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.firstName', 'First name')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.firstName', 'First name')}</label>
             <Input value={form.firstName || ''} onChange={setField('firstName')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.lastName', 'Last name')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.lastName', 'Last name')}</label>
             <Input value={form.lastName || ''} onChange={setField('lastName')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.displayName', 'Display name')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.displayName', 'Display name')}</label>
             <Input value={form.displayName || ''} onChange={setField('displayName')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1 flex items-center gap-1">
+            <label className="block text-sm font-medium text-heading mb-1 flex items-center gap-1">
               <Phone className="w-4 h-4" /> {t('customers.detail.phone', 'Phone')}
             </label>
             <Input value={form.phone || ''} onChange={setField('phone')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1 flex items-center gap-1">
+            <label className="block text-sm font-medium text-heading mb-1 flex items-center gap-1">
               <Building2 className="w-4 h-4" /> {t('customers.detail.company', 'Company')}
             </label>
             <Input value={form.companyName || ''} onChange={setField('companyName')} />
@@ -442,10 +453,10 @@ export const CustomerDetailPage: React.FC = () => {
 
       {/* Notes (admin-only) */}
       <Card padding="lg">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading mb-4 flex items-center gap-2">
           <FileText className="w-5 h-5" /> {t('customers.detail.notesSection', 'Internal notes')}
         </h2>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-3">
+        <p className="text-xs text-muted mb-3">
           {t('customers.detail.notesHint', 'Visible only to admins. Never shown to the customer.')}
         </p>
         <textarea
@@ -456,11 +467,34 @@ export const CustomerDetailPage: React.FC = () => {
         />
       </Card>
 
+      {/* The brief of a job without a project (issue 2678), behind the
+          projects flag like the project cockpit. */}
+      {flags.projects && (
+        <CustomerBriefCard customerId={customer.id} canEdit={hasPermission('customers.edit')} />
+      )}
+
+      {/* Groups (#1443) */}
+      <CustomerGroupsCard
+        customerId={customerId}
+        groups={customer.groups}
+        canManage={hasPermission('customers.groups.manage')}
+      />
+
+      {/* Further logins of this customer (migration 346) */}
+      <CustomerContactsCard
+        customerId={customerId}
+        isPassive={!!customer.isPassive}
+        portalEnabled={!!flags.customerPortal}
+        canCreate={hasPermission('customers.create')}
+        canEdit={hasPermission('customers.edit')}
+        canDelete={hasPermission('customers.delete')}
+      />
+
       {/* Assigned events */}
       <Card padding="lg">
         <div className="flex items-center justify-between gap-4 mb-4 flex-wrap">
-          <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-            <Calendar className="w-5 h-5" /> {t('customers.detail.eventsSection', 'Assigned events')}
+          <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
+            <Calendar className="w-5 h-5" /> {t('customers.detail.eventsSection', 'Assigned galleries')}
           </h2>
           {/* Manage galleries: opens the multi-select dialog that
               replaces the customer's full assignment list. Disabled
@@ -478,19 +512,19 @@ export const CustomerDetailPage: React.FC = () => {
           </Button>
         </div>
         {customer.events.length === 0 ? (
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
-            {t('customers.detail.noEvents', 'Not assigned to any events yet. Use "Manage galleries" to add some.')}
+          <p className="text-sm text-muted">
+            {t('customers.detail.noEvents', 'Not assigned to any galleries yet. Use "Manage galleries" to add some.')}
           </p>
         ) : (
-          <ul className="divide-y divide-neutral-200 dark:divide-neutral-700">
+          <ul className="divide-y divide-line">
             {customer.events.map((ev) => (
               <li key={ev.id} className="py-2 flex items-center justify-between">
-                <Link to={`/admin/events/${ev.id}`} className="text-neutral-900 dark:text-neutral-100 hover:underline">
+                <Link to={`/admin/events/${ev.id}`} className="text-heading hover:underline">
                   {ev.eventName}
                 </Link>
-                <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                <span className="text-xs text-muted">
                   {ev.eventDate ? fmtDate(ev.eventDate) : ''}
-                  {ev.expiresAt ? ` · ${t('customers.detail.expires', 'expires')} ${fmtDate(ev.expiresAt)}` : ''}
+                  {ev.expiresAt ? ` · ${t('customers.detail.expires', 'expires')} ${fmtExpiry(ev.expiresAt)}` : ''}
                 </span>
               </li>
             ))}
@@ -514,36 +548,57 @@ export const CustomerDetailPage: React.FC = () => {
 
       {/* Address + billing */}
       <Card padding="lg">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading mb-4 flex items-center gap-2">
           <MapPin className="w-5 h-5" /> {t('customers.detail.billingSection', 'Address & billing')}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.billingEmail', 'Billing email')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.billingEmail', 'Billing email')}</label>
             <Input type="email" value={form.billingEmail || ''} onChange={setField('billingEmail')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.vatId', 'VAT / tax ID')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.vatId', 'VAT / tax ID')}</label>
             <Input value={form.vatId || ''} onChange={setField('vatId')} />
           </div>
+          {ukBusiness && (
+            <div className="md:col-span-2">
+              <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.customerKind', 'Business or consumer')}</label>
+              <select
+                value={form.customerKind || ''}
+                onChange={(e) => setForm((prev) => ({ ...prev, customerKind: (e.target.value || null) as CustomerAccountDetail['customerKind'] }))}
+                className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-heading text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+              >
+                <option value="">
+                  {(form.companyName || form.vatId)
+                    ? t('customers.detail.customerKindAutoBusiness', 'Automatic (business: has a company name or VAT ID)')
+                    : t('customers.detail.customerKindAutoConsumer', 'Automatic (consumer: no company name or VAT ID)')}
+                </option>
+                <option value="business">{t('customers.detail.customerKindBusiness', 'Business')}</option>
+                <option value="consumer">{t('customers.detail.customerKindConsumer', 'Consumer')}</option>
+              </select>
+              <p className="text-xs text-soft mt-1">
+                {t('customers.detail.customerKindHint', 'A consumer\'s contract gets the 14-day cancellation notice; a business\'s invoices can carry the late-payment notice.')}
+              </p>
+            </div>
+          )}
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.addressLine1', 'Address line 1')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.addressLine1', 'Address line 1')}</label>
             <Input value={form.addressLine1 || ''} onChange={setField('addressLine1')} />
           </div>
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.addressLine2', 'Address line 2')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.addressLine2', 'Address line 2')}</label>
             <Input value={form.addressLine2 || ''} onChange={setField('addressLine2')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.postalCode', 'Postal code')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.postalCode', 'Postal code')}</label>
             <Input value={form.postalCode || ''} onChange={setField('postalCode')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.city', 'City')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.city', 'City')}</label>
             <Input value={form.city || ''} onChange={setField('city')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">{t('customers.detail.state', 'State / region')}</label>
+            <label className="block text-sm font-medium text-heading mb-1">{t('customers.detail.state', 'State / region')}</label>
             <Input value={form.state || ''} onChange={setField('state')} />
           </div>
           <div>
@@ -569,6 +624,30 @@ export const CustomerDetailPage: React.FC = () => {
           doesn't need to import useFeatureFlags directly. */}
       <CustomerCrmPanels customerAccountId={customer.id} />
 
+      {/* Customer documents (#1444). Every endpoint behind the card needs
+          customers.documents.manage, so the whole card is gated on it; the
+          card also keeps its query disabled without it. */}
+      {flags.documents && (
+        <PermissionGate permission="customers.documents.manage">
+          <CustomerDocumentsCard
+            customerId={customer.id}
+            events={(customer.events || []).map((e) => ({ id: e.id, eventName: e.eventName }))}
+          />
+        </PermissionGate>
+      )}
+
+      {/* Gifts (migration 343). Admin-only, gated on its own view permission. */}
+      {flags.customerGifts && (
+        <PermissionGate permission="customers.gifts.view">
+          <CustomerGiftsCard customerId={customer.id} canManage={hasPermission('customers.gifts.manage')} />
+        </PermissionGate>
+      )}
+
+      {/* The customer's timeline (#1444): documents, account, groups. */}
+      <PermissionGate permission="customers.view">
+        <CustomerActivityCard customerId={customer.id} />
+      </PermissionGate>
+
       {/* Per-customer feature flags (#354 follow-up). Sits
           second-to-last by request — admins glance at these least
           often, but they need to live above the destructive
@@ -586,21 +665,21 @@ export const CustomerDetailPage: React.FC = () => {
           customer who unsubscribes by phone can be honoured immediately. */}
       {flags.newsletters && (
       <Card padding="lg">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading mb-4 flex items-center gap-2">
           <Megaphone className="w-5 h-5" />
           {t('customers.detail.marketingSection', 'Newsletter consent')}
         </h2>
         <label className="flex items-start justify-between gap-3 cursor-pointer">
           <span className="text-sm">
-            <span className="font-medium text-neutral-900 dark:text-neutral-100">
+            <span className="font-medium text-heading">
               {t('customers.field.marketingOptOut', 'Unsubscribed from newsletters')}
             </span>
-            <span className="block text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+            <span className="block text-xs text-muted mt-0.5">
               {t('customers.field.marketingOptOutHelp',
                 'When on, this customer is skipped by every newsletter campaign. Emails about their galleries, quotes and invoices are not affected.')}
             </span>
             {form.marketingOptOut && customer?.marketingOptOutAt && (
-              <span className="block text-xs text-neutral-400 dark:text-neutral-500 mt-1">
+              <span className="block text-xs text-faint mt-1">
                 {t('customers.field.marketingOptOutSince', 'Since {{date}}',
                   { date: fmtDate(customer.marketingOptOutAt) })}
               </span>
@@ -618,13 +697,13 @@ export const CustomerDetailPage: React.FC = () => {
       </Card>
       )}
 
-      {(flags.calendar || flags.quotes || flags.bills || flags.hoursLogging || flags.contracts) && (
+      {(flags.calendar || flags.quotes || flags.bills || flags.hoursLogging || flags.contracts || flags.documents) && (
       <Card padding="lg">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-1 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading mb-1 flex items-center gap-2">
           <ToggleLeft className="w-5 h-5" />
           {t('customers.detail.featuresSection', 'Customer features')}
         </h2>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">
+        <p className="text-xs text-muted mb-4">
           {t(
             'customers.detail.featuresHint',
             'Per-customer overrides for the customer-surface tabs. The global toggles in Settings → Features are the master switch — when global is OFF nobody sees the tab, regardless of what you set here. Defaults are ON, so flip a switch OFF to hide a tab for this specific customer.'
@@ -638,63 +717,66 @@ export const CustomerDetailPage: React.FC = () => {
             // globally" signal is conveyed by the row simply not
             // appearing, mirroring the hoursLogging pattern below.
             //
-            // `badge` controls which status pill is shown:
-            //   - 'soon' (amber) for tabs that still don't have a
-            //     customer-facing surface (Calendar booking)
-            //   - 'new' (green) for shipped customer-facing tabs that
-            //     are recent additions to the admin's vocabulary so
-            //     they catch the eye when reviewing per-customer
-            //     overrides. Matches Settings → Features StatusBadge.
+            // `feature` picks the state label from the feature-status
+            // registry, the same one Settings → Features shows. The
+            // portal calendar tab is its own entry: the admin calendar
+            // is built, the customer-facing one is not yet.
             ...(flags.calendar
-              ? [{ key: 'featureCalendar' as const, labelKey: 'customer.nav.calendar', fallback: 'Calendar', badge: 'soon' as const }]
+              ? [{ key: 'featureCalendar' as const, labelKey: 'customer.nav.calendar', fallback: 'Calendar', feature: 'portalCalendar' as const }]
               : []),
             ...(flags.quotes
-              ? [{ key: 'featureQuotes' as const,   labelKey: 'customer.nav.quotes',   fallback: 'Quotes',   badge: 'new'  as const }]
+              ? [{ key: 'featureQuotes' as const,   labelKey: 'customer.nav.quotes',   fallback: 'Quotes',   feature: 'quotes' as const }]
               : []),
             ...(flags.bills
-              ? [{ key: 'featureBills' as const,    labelKey: 'customer.nav.bills',    fallback: 'Bills',    badge: 'new'  as const }]
+              ? [{ key: 'featureBills' as const,    labelKey: 'customer.nav.bills',    fallback: 'Bills',    feature: 'bills' as const }]
               : []),
             ...(flags.hoursLogging
-              ? [{ key: 'featureHoursLogging' as const, labelKey: 'customers.field.featureHoursLogging', fallback: 'Hours logging', badge: 'new' as const }]
+              ? [{ key: 'featureHoursLogging' as const, labelKey: 'customers.field.featureHoursLogging', fallback: 'Hours logging', feature: 'hoursLogging' as const }]
               : []),
             ...(flags.contracts
-              ? [{ key: 'featureContracts' as const, labelKey: 'customer.nav.contracts', fallback: 'Contracts', badge: 'new' as const }]
+              ? [{ key: 'featureContracts' as const, labelKey: 'customer.nav.contracts', fallback: 'Contracts', feature: 'contracts' as const }]
               : []),
-          ] as const).map(({ key, labelKey, fallback, badge }) => {
+            ...(flags.documents
+              ? [{ key: 'featureDocuments' as const, labelKey: 'customer.nav.documents', fallback: 'Documents', feature: 'documents' as const }]
+              : []),
+          ] as const).map(({ key, labelKey, fallback, feature }) => {
             const enabled = !!form[key];
             return (
-              <label key={key} className="flex items-center justify-between gap-3 cursor-pointer">
-                <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-                  {t(labelKey, fallback)}
-                  {/* Status pill — 'soon' = amber, 'new' = green.
-                      Colors match Settings → Features StatusBadge so
-                      the two surfaces feel consistent. */}
-                  {badge === 'soon' ? (
-                    <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                      {t('customer.nav.soon', 'Soon')}
-                    </span>
-                  ) : (
-                    <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded font-semibold bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300">
-                      {t('customer.nav.new', 'New')}
-                    </span>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={enabled}
-                  onClick={() => toggleFeature(key)}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${enabled ? '' : 'bg-neutral-300 dark:bg-neutral-600'}`}
-                  style={enabled ? { backgroundColor: 'var(--color-accent)' } : undefined}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${enabled ? 'translate-x-6' : 'translate-x-1'}`}
-                  />
-                </button>
-              </label>
+              <Switch
+                key={key}
+                checked={enabled}
+                onChange={() => toggleFeature(key)}
+                label={(
+                  <span className="flex items-center gap-2 text-heading">
+                    {t(labelKey, fallback)}
+                    <FeatureStatusBadge feature={feature} />
+                  </span>
+                )}
+              />
             );
           })}
         </div>
+
+        {/* No administrative emails (migration 300). Documents are still
+            issued as usual; only the mail is held back. Customer-document
+            mail counts too, hence flags.documents. */}
+        {(flags.quotes || flags.bills || flags.contracts || flags.documents) && (
+          <div className="mt-4 pt-4 border-t border-line">
+            <Switch
+              checked={!!form.noAdminEmails}
+              onChange={() => setForm((prev) => ({ ...prev, noAdminEmails: !prev.noAdminEmails } as any))}
+              label={(
+                <span className="text-heading">
+                  {t('customers.field.noAdminEmails', 'No administrative emails')}
+                </span>
+              )}
+            />
+            <p className="text-xs text-muted mt-1">
+              {t('customers.field.noAdminEmailsHint',
+                'Quotes, contracts, invoices and reminders are created as usual, but no email about them is sent to this customer. With portal access they see them there; otherwise you hand them over yourself. Held-back emails appear as “Suppressed” in the email log. Gallery emails are not affected. Copies to other recipients of the same document (e.g. an accountant in CC) are held back too. Emails already queued when you turn this on still go out.')}
+            </p>
+          </div>
+        )}
 
         {/* Default hourly rate (migration 129). Only shown when the
             master `hoursLogging` flag is on AND the per-customer
@@ -702,9 +784,10 @@ export const CustomerDetailPage: React.FC = () => {
             customer who isn't using hours logging. The rate is the
             DEFAULT for new entries; admin can still override on a
             per-entry basis from the standalone Hours logging page. */}
-        {flags.hoursLogging && form.featureHoursLogging && (
-          <div className="mt-4 pt-4 border-t border-neutral-200 dark:border-neutral-700">
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">
+        {/* Quotes price per-hour / per-day lines from these rates too (#1451). */}
+        {((flags.hoursLogging && form.featureHoursLogging) || (flags.quotes && form.featureQuotes)) && (
+          <div className="mt-4 pt-4 border-t border-line">
+            <label className="block text-sm font-medium text-heading mb-1">
               {t('customers.field.hourlyRate', 'Default hourly rate')}
             </label>
             <DecimalInput
@@ -719,11 +802,35 @@ export const CustomerDetailPage: React.FC = () => {
               placeholder="150.00"
               className="w-40 input"
             />
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+            <p className="text-xs text-muted mt-1">
               {t('customers.field.hourlyRateHint',
                 'Major units (e.g. 150.00 for {{currency}} 150). Leave blank to require a per-entry override on every block.',
                 { currency: profileDefaultCurrency })}
             </p>
+            {flags.quotes && form.featureQuotes && (
+              <div className="mt-3">
+                <label className="block text-sm font-medium text-heading mb-1">
+                  {t('customers.field.dayRate', 'Default day rate')}
+                </label>
+                <DecimalInput
+                  value={form.dayRateMinor != null ? form.dayRateMinor / 100 : NaN}
+                  fractionDigits={2}
+                  onChange={(n) => {
+                    setForm((prev) => ({
+                      ...prev,
+                      dayRateMinor: Number.isFinite(n) ? Math.max(0, Math.round(n * 100)) : null,
+                    } as any));
+                  }}
+                  placeholder="1200.00"
+                  className="w-40 input"
+                />
+                <p className="text-xs text-muted mt-1">
+                  {t('customers.field.dayRateHint',
+                    'Used by per-day quote lines. Major units ({{currency}}). Leave blank to use the default day rate from Settings → Accounting.',
+                    { currency: profileDefaultCurrency })}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
@@ -739,17 +846,17 @@ export const CustomerDetailPage: React.FC = () => {
           off — admin has nothing to bill, so cadence is moot. */}
       {flags.bills && (
       <Card padding="lg">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-1 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading mb-1 flex items-center gap-2">
           <Calendar className="w-5 h-5" />
           {t('customers.billing.section', 'Billing cadence')}
         </h2>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">
+        <p className="text-xs text-muted mb-4">
           {t('customers.billing.hint',
             'Per-event (default): every invoice is sent on its own schedule. Monthly: all invoices issued in the period accumulate into one bill that fires on the configured day.')}
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">
+            <label className="block text-sm font-medium text-heading mb-1">
               {t('customers.billing.cadence', 'Billing cadence')}
             </label>
             <select
@@ -765,7 +872,7 @@ export const CustomerDetailPage: React.FC = () => {
           </div>
           {(form.billingCadence === 'monthly' || form.billingCadence === 'quarterly') && (
             <div>
-              <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-1">
+              <label className="block text-sm font-medium text-heading mb-1">
                 {t('customers.billing.cycleDay', 'Cycle day')}
               </label>
               <input
@@ -776,7 +883,7 @@ export const CustomerDetailPage: React.FC = () => {
                 onChange={(e) => setForm((prev) => ({ ...prev, billingCycleDay: Number(e.target.value) } as any))}
                 className="input w-full"
               />
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+              <p className="text-xs text-muted mt-1">
                 {t('customers.billing.cycleDayHint',
                   '1..28 = day of month. Use negative -1..-15 for "N days before month end" (so -3 fires on the 28th of a 31-day month).')}
               </p>
@@ -787,16 +894,16 @@ export const CustomerDetailPage: React.FC = () => {
         {/* Per-customer Skonto opt-out (migration 112). For B2B
             customers who negotiated "no early-payment discount" — set
             once instead of ticking the per-invoice toggle every time. */}
-        <label className="mt-4 flex items-start gap-2 text-sm text-neutral-900 dark:text-neutral-100">
+        <label className="mt-4 flex items-start gap-2 text-sm text-heading">
           <input
             type="checkbox"
             checked={!!form.skontoDisabled}
             onChange={(e) => setForm((prev) => ({ ...prev, skontoDisabled: e.target.checked } as any))}
-            className="mt-0.5 rounded border-neutral-300 dark:border-neutral-600"
+            className="mt-0.5 rounded border-line-strong"
           />
           <span>
             {t('customers.billing.skontoDisabled', 'No Skonto for this customer')}
-            <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+            <span className="block text-xs text-muted">
               {t('customers.billing.skontoDisabledHint',
                 'Disables the early-payment discount on all of this customer’s invoices, regardless of template or global defaults.')}
             </span>
@@ -807,7 +914,7 @@ export const CustomerDetailPage: React.FC = () => {
             inherit the tenant default, or force on/off for this client. */}
         {flags.incomingInvoices && (
           <div className="mt-4">
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               {t('customers.billing.rebillAttachProof', 'Attach supplier proof to re-billed invoices')}
             </label>
             <select
@@ -816,13 +923,13 @@ export const CustomerDetailPage: React.FC = () => {
                 const v = e.target.value;
                 setForm((prev) => ({ ...prev, rebillAttachProof: v === 'inherit' ? null : v === 'on' } as any));
               }}
-              className="w-full max-w-xs rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 px-3 py-2 text-sm text-neutral-900 dark:text-neutral-100"
+              className="w-full max-w-xs rounded-md border border-line-strong bg-panel px-3 py-2 text-sm text-heading"
             >
               <option value="inherit">{t('customers.billing.rebillAttachProofInherit', 'Use tenant default')}</option>
               <option value="on">{t('customers.billing.rebillAttachProofOn', 'Always attach')}</option>
               <option value="off">{t('customers.billing.rebillAttachProofOff', 'Never attach')}</option>
             </select>
-            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+            <p className="mt-1 text-xs text-muted">
               {t('customers.billing.rebillAttachProofHint',
                 'Overrides the global default for this customer. The Send dialog still lets you pick individual proofs each time an invoice goes out.')}
             </p>
@@ -830,22 +937,22 @@ export const CustomerDetailPage: React.FC = () => {
         )}
 
         {/* Preview of the open monthly drafts (migration 128; one per
-            currency and VAT rate since 256). Shows
+            currency and VAT rate since 375). Shows
             every line item queued for the customer's current billing
             period so admin sees exactly what "Trigger invoice now"
             would ship. Hidden when no draft exists yet (admin hasn't
             saved anything onto the period). */}
         {(form.billingCadence === 'monthly' || form.billingCadence === 'manual') && monthlyDrafts.map((monthlyDraft) => (
-          <div key={monthlyDraft.id} className="mt-4 pt-4 border-t border-neutral-200 dark:border-neutral-700">
+          <div key={monthlyDraft.id} className="mt-4 pt-4 border-t border-line">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+              <h3 className="text-sm font-semibold text-heading">
                 {form.billingCadence === 'manual'
                   ? t('customers.billing.draftPreview.titleManual',
                       'Pending — ships on manual trigger')
                   : t('customers.billing.draftPreview.title',
                       'Pending in this month\'s bill')}
               </h3>
-              <span className="text-xs text-neutral-500 dark:text-neutral-400">
+              <span className="text-xs text-muted">
                 {monthlyDrafts.length > 1 && (
                   <>
                     {t('customers.billing.draftPreview.key', '{{currency}} · VAT {{rate}} %', {
@@ -866,9 +973,9 @@ export const CustomerDetailPage: React.FC = () => {
                   : monthlyDraft.invoiceNumber}
               </span>
             </div>
-            <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 overflow-hidden">
+            <div className="rounded-lg border border-line overflow-hidden">
               <table className="w-full text-sm">
-                <thead className="bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                <thead className="bg-subtle text-body">
                   <tr>
                     <th className="px-3 py-2 text-left w-12">#</th>
                     <th className="px-3 py-2 text-left">
@@ -887,41 +994,41 @@ export const CustomerDetailPage: React.FC = () => {
                 </thead>
                 <tbody>
                   {monthlyDraft.lineItems.map((li) => (
-                    <tr key={li.id} className="border-t border-neutral-200 dark:border-neutral-700">
-                      <td className="px-3 py-1.5 tabular-nums text-neutral-500 dark:text-neutral-400">{li.position}</td>
+                    <tr key={li.id} className="border-t border-line">
+                      <td className="px-3 py-1.5 tabular-nums text-muted">{li.position}</td>
                       <td className="px-3 py-1.5">
                         {li.parentPosition != null && (
-                          <span className="text-neutral-500 dark:text-neutral-400 mr-1">↳</span>
+                          <span className="text-muted mr-1">↳</span>
                         )}
                         {li.description}
                       </td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{li.quantity}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums">
-                        {formatMoney(li.unitPriceMinor / 100, monthlyDraft.currency)}
+                        {formatMoneyMinor(Number(li.unitPriceMinor), monthlyDraft.currency)}
                       </td>
                       <td className="px-3 py-1.5 text-right tabular-nums">
-                        {formatMoney(li.lineTotalMinor / 100, monthlyDraft.currency)}
+                        {formatMoneyMinor(Number(li.lineTotalMinor), monthlyDraft.currency)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
-                <tfoot className="bg-neutral-50 dark:bg-neutral-800">
+                <tfoot className="bg-subtle">
                   {Number(monthlyDraft.shippingAmountMinor || 0) > 0 && (
-                    <tr className="border-t border-neutral-200 dark:border-neutral-700">
-                      <td colSpan={4} className="px-3 py-1.5 text-right">
+                    <tr className="border-t border-line">
+                      <td colSpan={4} className="px-3 py-1.5 text-right text-body">
                         {t('crm.lineItems.shipping', 'Shipping')}
                       </td>
                       <td className="px-3 py-1.5 text-right tabular-nums">
-                        {formatMoney(Number(monthlyDraft.shippingAmountMinor) / 100, monthlyDraft.currency)}
+                        {formatMoneyMinor(Number(monthlyDraft.shippingAmountMinor), monthlyDraft.currency)}
                       </td>
                     </tr>
                   )}
-                  <tr className="border-t-2 border-neutral-300 dark:border-neutral-600">
+                  <tr className="border-t-2 border-line-strong">
                     <td colSpan={4} className="px-3 py-2 text-right font-medium">
                       {t('crm.lineItems.total', 'Total')}
                     </td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums">
-                      {formatMoney(monthlyDraft.totalAmountMinor / 100, monthlyDraft.currency)}
+                      {formatMoneyMinor(Number(monthlyDraft.totalAmountMinor), monthlyDraft.currency)}
                     </td>
                   </tr>
                 </tfoot>
@@ -937,25 +1044,28 @@ export const CustomerDetailPage: React.FC = () => {
             has no draft to arm; the equivalent action there is "Bill
             these hours" on the standalone Hours-logging page. */}
         {(form.billingCadence === 'monthly' || form.billingCadence === 'manual') && (
-          <div className="mt-4 pt-4 border-t border-neutral-200 dark:border-neutral-700">
+          <div className="mt-4 pt-4 border-t border-line">
             <Button
               variant="outline"
               disabled={triggerMonthlyBillMutation.isPending}
               isLoading={triggerMonthlyBillMutation.isPending}
-              onClick={() => {
+              onClick={async () => {
                 const confirmMsg = form.billingCadence === 'manual'
                   ? t('customers.billing.triggerConfirmManual',
                       'Issue this customer\'s accumulated bill now? The customer receives the email immediately.')
                   : t('customers.billing.triggerConfirm',
                       'Issue this customer\'s monthly bill now? The customer receives the email immediately.');
-                if (window.confirm(confirmMsg as string)) {
-                  triggerMonthlyBillMutation.mutate();
-                }
+                const ok = await confirm({
+                  message: confirmMsg as string,
+                  variant: 'warning',
+                  confirmLabel: t('customers.billing.triggerNow', 'Trigger invoice now'),
+                });
+                if (ok) triggerMonthlyBillMutation.mutate();
               }}
             >
               {t('customers.billing.triggerNow', 'Trigger invoice now')}
             </Button>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-2">
+            <p className="text-xs text-muted mt-2">
               {form.billingCadence === 'manual'
                 ? t('customers.billing.triggerHintManual',
                     'Issues the running draft immediately. Manual-cadence drafts never ship automatically — this is the only way to send them. Refuses when nothing has been queued.')
@@ -991,13 +1101,13 @@ export const CustomerDetailPage: React.FC = () => {
           firing the standard portal-invitation email. We show ONE
           card with the right action based on the customer's state. */}
       <Card padding="lg">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-1 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading mb-1 flex items-center gap-2">
           <KeyRound className="w-5 h-5" />
           {t('customers.detail.passwordSection', 'Account actions')}
         </h2>
         {customer.isPassive ? (
           <>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">
+            <p className="text-xs text-muted mb-4">
               {t(
                 'customers.passive.detailHint',
                 'This customer has no portal access (admin-only record). Click below to email them a portal sign-up link. The customer\'s existing invoices, quotes, and gallery assignments are preserved when they claim the invitation.',
@@ -1013,7 +1123,7 @@ export const CustomerDetailPage: React.FC = () => {
               {t('customers.passive.sendInvite', 'Send portal invitation')}
             </Button>
             {!customer.isActive && (
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-2">
+              <p className="text-xs text-muted mt-2">
                 {t('customers.passive.deactivatedHint',
                   'Reactivate the customer before sending the invitation.')}
               </p>
@@ -1021,7 +1131,7 @@ export const CustomerDetailPage: React.FC = () => {
           </>
         ) : (
           <>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">
+            <p className="text-xs text-muted mb-4">
               {t(
                 'customers.detail.passwordHint',
                 'Sends a 7-day single-use reset link to the customer\'s email. The customer\'s current password keeps working until they click the link and set a new one.'
@@ -1037,7 +1147,7 @@ export const CustomerDetailPage: React.FC = () => {
               {t('customers.detail.passwordReset.button', 'Send password reset email')}
             </Button>
             {!customer.isActive && (
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-2">
+              <p className="text-xs text-muted mt-2">
                 {t('customers.detail.passwordReset.inactive', 'Reactivate the customer before sending a reset.')}
               </p>
             )}
@@ -1052,7 +1162,16 @@ export const CustomerDetailPage: React.FC = () => {
             <Button
               variant="outline"
               leftIcon={<Trash2 className="w-4 h-4" />}
-              onClick={() => deactivateModal.open()}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: t('customers.deactivate.title', 'Deactivate customer?'),
+                  message: t('customers.deactivate.body',
+                    'They will no longer be able to log in. You can re-invite them later.'),
+                  variant: 'warning',
+                  confirmLabel: t('customers.deactivate.button', 'Deactivate'),
+                });
+                if (ok) deactivateMutation.mutate();
+              }}
             >
               {t('customers.deactivate.button', 'Deactivate')}
             </Button>
@@ -1071,13 +1190,21 @@ export const CustomerDetailPage: React.FC = () => {
                   → erase) and removes the chance of misclicking through
                   the deactivate button on a live account. */}
               <Button
-                variant="outline"
-                leftIcon={<Trash2 className="w-4 h-4 text-red-600" />}
-                onClick={() => eraseModal.open()}
+                variant="danger"
+                leftIcon={<Trash2 className="w-4 h-4" />}
+                isLoading={eraseMutation.isPending}
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: t('customers.erase.title', 'Erase customer data?'),
+                    message: t('customers.erase.body',
+                      'Removes the customer\'s name, email, phone, address, company and credentials. The account row stays so historical gallery-access records and audit logs still reference it. This is irreversible — you cannot restore the data afterwards.'),
+                    variant: 'danger',
+                    confirmLabel: t('customers.erase.confirm', 'Erase permanently'),
+                  });
+                  if (ok) eraseMutation.mutate();
+                }}
               >
-                <span className="text-red-600">
-                  {t('customers.erase.button', 'Erase customer data')}
-                </span>
+                {t('customers.erase.button', 'Erase customer data')}
               </Button>
             </>
           )}
@@ -1092,78 +1219,6 @@ export const CustomerDetailPage: React.FC = () => {
         </Button>
       </div>
 
-      {deactivateModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-          <div className="w-full max-w-md rounded-xl shadow-lg bg-white dark:bg-neutral-900">
-            <div className="p-6">
-              <div className="flex items-start gap-3 mb-4">
-                <AlertTriangle className="w-5 h-5 mt-0.5 text-amber-500" />
-                <div>
-                  <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
-                    {t('customers.deactivate.title', 'Deactivate customer?')}
-                  </h2>
-                  <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                    {t('customers.deactivate.body',
-                      'They will no longer be able to log in. You can re-activate or fully erase them later.')}
-                  </p>
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={() => deactivateModal.close()}>
-                  {t('common.cancel', 'Cancel')}
-                </Button>
-                <Button
-                  variant="primary"
-                  isLoading={deactivateMutation.isPending}
-                  onClick={() => { deactivateMutation.mutate(); deactivateModal.close(); }}
-                >
-                  {t('common.confirm', 'Confirm')}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Erase confirm modal — second step after deactivate. Spelled out
-          "irreversible" copy + red Confirm button so the click feels
-          deliberate. The action anonymizes PII in place; assignments
-          and audit-log references are preserved. */}
-      {eraseModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-          <div className="w-full max-w-md rounded-xl shadow-lg bg-white dark:bg-neutral-900">
-            <div className="p-6">
-              <div className="flex items-start gap-3 mb-4">
-                <AlertTriangle className="w-5 h-5 mt-0.5 text-red-600" />
-                <div>
-                  <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
-                    {t('customers.erase.title', 'Erase customer data?')}
-                  </h2>
-                  <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                    {t('customers.erase.body',
-                      'Removes the customer\'s name, email, phone, address, company and credentials. The account row stays so historical event-access records and audit logs still reference it. This is irreversible — you cannot restore the data afterwards.')}
-                  </p>
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={() => eraseModal.close()}>
-                  {t('common.cancel', 'Cancel')}
-                </Button>
-                <button
-                  type="button"
-                  className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 disabled:cursor-not-allowed"
-                  disabled={eraseMutation.isPending}
-                  onClick={() => { eraseMutation.mutate(); eraseModal.close(); }}
-                >
-                  {eraseMutation.isPending
-                    ? t('customers.erase.confirmInFlight', 'Erasing…')
-                    : t('customers.erase.confirm', 'Erase permanently')}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

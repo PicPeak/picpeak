@@ -57,23 +57,28 @@ function mountRoutes(app) {
   app.post('/api/auth/admin/login', (req, res) =>
     (loginSucceeds ? res.json({ user: {} }) : fail(res)));
   app.post('/api/auth/admin/login/mfa', (req, res) => fail(res));
+  app.post('/api/auth/admin/passkey/options', (req, res) => fail(res));
+  app.post('/api/auth/admin/passkey/verify', (req, res) => fail(res));
+  app.post('/api/admin/auth/passkeys/register/options', (req, res) => fail(res));
+  app.post('/api/admin/auth/passkeys/:id/delete', (req, res) => fail(res));
   app.post('/api/auth/gallery/verify', (req, res) => fail(res));
   app.post('/api/auth/gallery/share-login', (req, res) => fail(res));
   app.post('/api/auth/gallery/:slug/client-login', (req, res) => fail(res));
+  app.post('/api/auth/gallery/:slug/client-elevate', (req, res) => fail(res));
   app.post('/api/setup/verify-token', (req, res) => fail(res));
   app.post('/api/setup/admin', (req, res) => fail(res));
   app.post('/api/customer/auth/login', (req, res) => fail(res));
   app.post('/api/customer/auth/password-reset', (req, res) => fail(res));
   // Password changes verify the current password before replacing it.
-  app.post('/api/auth/admin/change-password', (req, res) => fail(res));
+  app.post('/api/admin/auth/change-password', (req, res) => fail(res));
   app.post('/api/admin/auth/mfa/disable', (req, res) => fail(res));
-  app.post('/api/admin/auth/mfa/recovery-codes', (req, res) => fail(res));
   // The real login router is MOUNTED at /api/auth, and Express collapses a
   // repeated slash at that boundary, so /api/auth//admin/login reaches the
   // same handler; a directly registered route would 404 it. Mirror the mount.
   const mountedAuth = express.Router();
   mountedAuth.post('/admin/login', (req, res) => fail(res));
   app.use('/api/auth', mountedAuth);
+  app.post('/api/admin/auth/mfa/recovery-codes', (req, res) => fail(res));
   app.post('/api/customer/profile/password', (req, res) => fail(res));
 
   // Benign endpoints living under the very same prefixes the old registrations
@@ -126,14 +131,19 @@ describe('authRateLimitGate — credential endpoints are limited', () => {
 
   it.each([
     ['/api/auth/admin/login/mfa'],
+    ['/api/auth/admin/passkey/options'],
+    ['/api/auth/admin/passkey/verify'],
+    ['/api/admin/auth/passkeys/register/options'],
+    ['/api/admin/auth/passkeys/7/delete'],
     ['/api/auth/gallery/verify'],
     ['/api/auth/gallery/share-login'],
     ['/api/auth/gallery/some-slug/client-login'],
+    ['/api/auth/gallery/some-slug/client-elevate'],
     ['/api/setup/verify-token'],
     ['/api/setup/admin'],
     ['/api/customer/auth/login'],
     ['/api/customer/auth/password-reset'],
-    ['/api/auth/admin/change-password'],
+    ['/api/admin/auth/change-password'],
     ['/api/admin/auth/mfa/disable'],
     ['/api/admin/auth/mfa/recovery-codes'],
     ['/api/customer/profile/password']

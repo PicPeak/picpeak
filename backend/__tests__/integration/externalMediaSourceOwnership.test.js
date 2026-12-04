@@ -42,17 +42,19 @@ describe('external media source ownership', () => {
     ({ adminId: rootId } = await seedMinimal(db));
     await assignAdminRole(db, rootId);
     const [{ id: roleId }] = await db('roles').insert({ name: 'external_source_test', display_name: 'External source test' }).returning('id');
-    const permissions = await db('permissions').whereIn('name', ['photos.view', 'photos.upload', 'photos.download', 'events.edit', 'events.manage_all']).select('id');
+    const permissions = await db('permissions').whereIn('name', ['photos.view', 'photos.upload', 'photos.download', 'events.edit', 'events.manage_all']).select('id', 'name');
     for (const p of permissions) await db('role_permissions').insert({ role_id: roleId, permission_id: p.id });
-    const addAdmin = async (username) => {
+    const addAdmin = async (username, role_id = roleId) => {
       const [{ id }] = await db('admin_users').insert({
-        username, email: `${username}@fixture.invalid`, password_hash: 'x', role_id: roleId, is_active: formatBoolean(true), must_change_password: formatBoolean(false),
+        username, email: `${username}@fixture.invalid`, password_hash: 'x', role_id, is_active: formatBoolean(true), must_change_password: formatBoolean(false),
       }).returning('id');
       return id;
     };
     aliceId = await addAdmin('acl-alice'); bobId = await addAdmin('acl-bob');
-    // Dana holds no source grant.
-    danaId = await addAdmin('acl-dana');
+    // Dana holds no source grant, and a role without events.manage_all.
+    const [{ id: scopedRoleId }] = await db('roles').insert({ name: 'external_source_scoped', display_name: 'External source scoped' }).returning('id');
+    for (const p of permissions.filter((row) => row.name !== 'events.manage_all')) await db('role_permissions').insert({ role_id: scopedRoleId, permission_id: p.id });
+    danaId = await addAdmin('acl-dana', scopedRoleId);
     rootToken = mintAdminToken(rootId); aliceToken = mintAdminToken(aliceId); bobToken = mintAdminToken(bobId); danaToken = mintAdminToken(danaId);
     app = express(); app.use(express.json());
     app.use('/external', require('../../src/routes/adminExternalMedia'));
@@ -107,15 +109,17 @@ describe('external media source ownership', () => {
   });
 
   test('whoever may manage a gallery may import from the folder it is already bound to, never bind a foreign one', async () => {
+    // Alice's role holds events.manage_all; Dana's does not.
     const bobs = await event(bobId, { source_mode: 'reference', external_path: 'tenants/bob' });
-    expect((await importInto(bobs, 'tenants/bob')).status).toBe(403);
-    await expect(access.authorizeImport(bobs, 'tenants/bob', { actor: { type: 'admin', id: aliceId } })).rejects.toMatchObject({ statusCode: 403 });
-    expect((await importInto(bobs, 'tenants/bob', rootToken)).status).toBe(200);
+    expect((await importInto(bobs, 'tenants/bob')).status).toBe(200);
+    expect((await importInto(bobs, 'tenants/unassigned')).status).toBe(403);
+    expect((await db('events').where({ id: bobs }).first()).external_path).toBe('tenants/bob');
+    expect((await importInto(bobs, 'tenants/bob', danaToken)).status).toBe(403);
+    await expect(access.authorizeImport(bobs, 'tenants/bob', { actor: { type: 'admin', id: danaId } })).rejects.toMatchObject({ statusCode: 403 });
     // An ownerless gallery is everyone's to manage, as on the event routes.
     const ownerless = await event(null, { source_mode: 'reference', external_path: 'tenants/bob' });
     expect((await importInto(ownerless, 'tenants/bob', danaToken)).status).toBe(200);
     expect((await importInto(ownerless, 'tenants/unassigned', danaToken)).status).toBe(403);
-    expect((await db('events').where({ id: ownerless }).first()).external_path).toBe('tenants/bob');
     expect((await importInto(await event(bobId), 'tenants/alice', rootToken)).status).toBe(200);
   });
 
@@ -170,6 +174,9 @@ describe('external media source ownership', () => {
     const ownerless = await event(null, { source_mode: 'reference', external_path: 'tenants/unassigned/batch', external_watch: 1 });
     await expect(importer.importExternalFolder({ eventId: owned, externalPath: 'tenants/unassigned/batch', automatic: true }))
       .resolves.toMatchObject({ imported: 1 });
+    // No actor was given, so the entry must not claim an (anonymous) admin.
+    const logged = await db('activity_logs').where({ activity_type: 'external_import_completed', event_id: owned }).first();
+    expect(logged).toMatchObject({ actor_type: 'system', actor_id: null });
     await watcher.reconcile();
     expect(watcher.watchedEventIds()).toEqual(expect.arrayContaining([owned, ownerless]));
     expect(await db('photos').where({ event_id: ownerless })).toHaveLength(1);
@@ -228,7 +235,7 @@ describe('external media source ownership', () => {
   });
 
   test('guarded migration repeats without granting historical source paths', async () => {
-    const migration = require('../../migrations/core/243_external_media_source_owners');
+    const migration = require('../../migrations/core/274_external_media_source_owners');
     const before = await db('external_media_sources').orderBy('id');
     await migration.up(db); await migration.up(db);
     expect(await db('external_media_sources').orderBy('id')).toEqual(before);
@@ -287,6 +294,21 @@ describe('external media source ownership', () => {
       await db('admin_users').where({ id: aliceId }).update({ is_active: formatBoolean(true) });
       await watcher.stopExternalMediaWatcher();
     }
+  });
+
+  test('one-step creation and no-path rescan cannot acquire a foreign source', async () => {
+    const { createEvent } = require('../../src/services/eventCreationService');
+    const body = {
+      event_type: 'wedding', event_name: 'Source ACL creation', event_date: '2026-10-08',
+      customer_email: 'customer@fixture.invalid', customer_name: 'Owned fixture', admin_email: 'admin@fixture.invalid',
+      require_password: false, expiration_days: 30, source_mode: 'reference',
+    };
+    await expect(createEvent({ ...body, external_path: 'tenants/bob', external_watch: true, import_now: true }, { actor: { id: aliceId } }))
+      .rejects.toMatchObject({ statusCode: 403 });
+    const created = await createEvent({ ...body, external_path: 'tenants/alice' }, { actor: { id: aliceId } });
+    expect((await call('post', `/external/events/${created.id}/import-external`, aliceToken, {})).status).toBe(200);
+    expect((await call('post', `/external/events/${created.id}/import-external`, aliceToken, { external_path: 'tenants/bob' })).status).toBe(403);
+    expect((await db('events').where({ id: created.id }).first()).external_path).toBe('tenants/alice');
   });
 
   test('saving a reference gallery without changing its folder needs no source grant', async () => {

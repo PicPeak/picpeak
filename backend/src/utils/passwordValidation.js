@@ -314,73 +314,6 @@ async function validatePasswordInContext(password, context, userData = {}) {
 }
 
 /**
- * Generate a secure random password
- * @param {Object} options - Generation options
- * @returns {string} - Generated password
- */
-function generateSecurePassword(options = {}) {
-  const config = {
-    length: options.length || 16,
-    includeUppercase: options.includeUppercase !== false,
-    includeLowercase: options.includeLowercase !== false,
-    includeNumbers: options.includeNumbers !== false,
-    includeSpecialChars: options.includeSpecialChars !== false,
-    excludeAmbiguous: options.excludeAmbiguous !== false
-  };
-  
-  let charset = '';
-  
-  if (config.includeLowercase) {
-    charset += config.excludeAmbiguous ? 'abcdefghjkmnpqrstuvwxyz' : 'abcdefghijklmnopqrstuvwxyz';
-  }
-  
-  if (config.includeUppercase) {
-    charset += config.excludeAmbiguous ? 'ABCDEFGHJKLMNPQRSTUVWXYZ' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  }
-  
-  if (config.includeNumbers) {
-    charset += config.excludeAmbiguous ? '23456789' : '0123456789';
-  }
-  
-  if (config.includeSpecialChars) {
-    charset += '!@#$%^&*()_+-=[]{}|;:,.<>?';
-  }
-  
-  if (charset.length === 0) {
-    throw new Error('At least one character type must be included');
-  }
-
-  // A requested length the validator will always reject makes the retry below
-  // unwinnable, so say so instead of spinning. MAX_PASSWORD_LENGTH is the cap
-  // validatePassword() applies; anything above it fails every candidate.
-  if (config.length > MAX_PASSWORD_LENGTH) {
-    throw new Error(`length must be at most ${MAX_PASSWORD_LENGTH}`);
-  }
-
-  const crypto = require('crypto');
-
-  // Bounded retry rather than unbounded recursion. Every candidate failing is
-  // possible for reasons other than bad luck -- a charset that cannot satisfy
-  // the configured policy (numbers excluded while requireNumbers is on, say)
-  // -- and the previous `return generateSecurePassword(options)` turned that
-  // into a stack overflow rather than an error anyone could act on.
-  const MAX_ATTEMPTS = 100;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    let password = '';
-    for (let i = 0; i < config.length; i++) {
-      const randomIndex = crypto.randomInt(charset.length);
-      password += charset[randomIndex];
-    }
-    if (validatePassword(password).valid) return password;
-  }
-
-  throw new Error(
-    'Could not generate a password satisfying the configured policy — '
-    + 'check that the selected character types can meet it',
-  );
-}
-
-/**
  * Get bcrypt rounds configuration
  * @returns {number} - Number of bcrypt rounds to use
  */
@@ -389,27 +322,41 @@ function getBcryptRounds() {
 }
 
 /**
- * Log password validation failures for security monitoring
- * @param {string} context - Context of validation failure
- * @param {Array} errors - Validation errors
- * @param {Object} metadata - Additional metadata
+ * Customer-account password policy (customer portal, invitations, resets):
+ * 8 characters, one uppercase letter, one digit. No special-character
+ * requirement, no breach-list lookup, no dictionary check — those tripped up
+ * real customers picking real passwords (e.g. "PartyTime2026"), and the
+ * account only sees galleries and its own documents, never admin surfaces.
+ *
+ * Returns null on success, or a string error message on failure.
  */
-function logPasswordValidationFailure(context, errors, metadata = {}) {
-  logger.warn('Password validation failed', {
-    context,
-    errorCount: errors.length,
-    errors: errors.slice(0, 3), // Log first 3 errors only
-    ...metadata
+function validateCustomerPassword(password) {
+  if (typeof password !== 'string' || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (!/[A-Z]/.test(password)) return 'Password must contain at least one uppercase letter.';
+  if (!/[0-9]/.test(password)) return 'Password must contain at least one number.';
+  return null;
+}
+
+/** Answer 400 when `password` fails the customer policy; true when it did. */
+function rejectWeakCustomerPassword(res, password) {
+  const policyError = validateCustomerPassword(password);
+  if (!policyError) return false;
+  res.status(400).json({
+    error: 'Password does not meet complexity requirements',
+    details: [policyError],
   });
+  return true;
 }
 
 module.exports = {
   MAX_PASSWORD_LENGTH,
+  validateCustomerPassword,
+  rejectWeakCustomerPassword,
   validatePassword,
   validatePasswordInContext,
-  generateSecurePassword,
   getBcryptRounds,
-  logPasswordValidationFailure,
   getPasswordComplexitySettings,
   getPasswordConfigForComplexity,
   PASSWORD_CONFIG

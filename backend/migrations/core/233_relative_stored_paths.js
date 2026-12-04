@@ -37,10 +37,8 @@
 
 const path = require('path');
 
-// This release has no generated_documents or contract_signers table (main's
-// copy of this migration lists them too); every entry is still guarded by
-// hasTable/hasColumn below.
 const COLUMNS = [
+  ['generated_documents', 'path'],
   ['quotes', 'pdf_path'],
   ['invoices', 'pdf_path'],
   ['invoices', 'imported_pdf_path'],
@@ -48,6 +46,7 @@ const COLUMNS = [
   ['contracts', 'signed_pdf_path'],
   ['contracts', 'signed_customer_signature_path'],
   ['contracts', 'signed_admin_signature_path'],
+  ['contract_signers', 'signature_path'],
   ['inbound_documents', 'file_path'],
   ['expenses', 'receipt_path'],
   ['events', 'hero_logo_path'],

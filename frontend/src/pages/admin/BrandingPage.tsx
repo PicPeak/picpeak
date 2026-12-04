@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Save, Eye, Palette, Upload } from 'lucide-react';
+import { Eye, Palette, Upload } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { Button, Card, Input, ErrorBoundary, Loading, MarkdownContent } from '../../components/common';
+import { Button, Card, Input, ErrorBoundary, Loading, MarkdownContent, Tabs } from '../../components/common';
+import { ThemeColorPreview, type ColorKey } from '../../components/admin/theme-customizer/ThemeColorPreview';
 import { ThemeCustomizerEnhanced, GalleryPreview } from '../../components/admin';
 import { useTheme, type ThemeConfig, GALLERY_THEME_PRESETS } from '../../contexts/ThemeContext';
+import { matchThemePreset } from '../../types/theme.types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { settingsService, type BrandingSettings } from '../../services/settings.service';
 import { businessProfileService } from '../../services/businessProfile.service';
@@ -12,8 +14,48 @@ import { buildResourceUrl } from '../../utils/url';
 import { useFeatureEnabled, useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import { CustomerDashboardBrandingCard } from '../../components/admin/CustomerDashboardBrandingCard';
 import { PdfTypographyCard } from '../../components/admin/PdfTypographyCard';
+import { PdfThemeCard, usePdfThemeDrafts } from '../../components/admin/PdfThemeCard';
+import { PdfFontsCard } from '../../components/admin/PdfFontsCard';
+import { FontsCard } from '../../components/admin/FontsCard';
 import { usePublicSettings } from '../../hooks/usePublicSettings';
 import { useMutationWithToast } from '../../hooks';
+import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
+import { SettingsSaveBar } from '../../components/admin/SettingsSaveBar';
+import { cssTemplatesService } from '../../services/cssTemplates.service';
+
+const INITIAL_BRANDING: BrandingSettings = {
+  company_name: '',
+  company_tagline: '',
+  footer_text: '',
+  support_email: '',
+  watermark_enabled: false,
+  watermark_position: 'bottom-right',
+  watermark_opacity: 50,
+  watermark_size: 15,
+  watermark_logo_url: '',
+  favicon_url: '',
+  logo_url: '',
+  logo_size: 'medium',
+  logo_max_height: 48,
+  logo_position: 'left',
+  logo_display_header: true,
+  logo_display_hero: true,
+  logo_display_mode: 'logo_and_text',
+  hide_powered_by: false,
+  force_color_mode: null,
+  status_colors: {},
+  login_logo_frame_enabled: true,
+  login_logo_size: 'medium',
+  facebook_url: '',
+  instagram_url: '',
+  whatsapp_url: '',
+  twitter_url: '',
+  youtube_url: '',
+  promo_markdown: '',
+  promo_position: 'above_footer',
+  promo_alignment: 'center',
+  info_markdown: '',
+};
 
 export const BrandingPage: React.FC = () => {
   const { t } = useTranslation();
@@ -21,41 +63,20 @@ export const BrandingPage: React.FC = () => {
   // Used to gate the PDF typography card — when no PDF-producing
   // feature is enabled the setting has no surface to apply to.
   const { flags } = useFeatureFlags();
-  const [brandingSettings, setBrandingSettings] = useState<BrandingSettings>({
-    company_name: '',
-    company_tagline: '',
-    footer_text: '',
-    support_email: '',
-    watermark_enabled: false,
-    watermark_position: 'bottom-right',
-    watermark_opacity: 50,
-    watermark_size: 15,
-    watermark_logo_url: '',
-    favicon_url: '',
-    logo_url: '',
-    logo_size: 'medium',
-    logo_max_height: 48,
-    logo_position: 'left',
-    logo_display_header: true,
-    logo_display_hero: true,
-    logo_display_mode: 'logo_and_text',
-    hide_powered_by: false,
-    force_color_mode: null,
-    login_logo_frame_enabled: true,
-    login_logo_size: 'medium',
-    facebook_url: '',
-    instagram_url: '',
-    whatsapp_url: '',
-    twitter_url: '',
-    youtube_url: '',
-    promo_markdown: '',
-    promo_position: 'above_footer',
-    promo_alignment: 'center',
-    info_markdown: '',
-  });
+  const [brandingSettings, setBrandingSettings] = useState<BrandingSettings>(INITIAL_BRANDING);
 
   const [currentTheme, setCurrentTheme] = useState<ThemeConfig>(theme);
+  const { data: cssTemplates = [] } = useQuery({
+    queryKey: ['css-templates-enabled'],
+    queryFn: () => cssTemplatesService.getEnabledTemplates(),
+  });
   const [currentThemeName, setCurrentThemeName] = useState('default');
+  // What the server last sent for everything handleSave writes, so the save
+  // bar can tell dirty from clean and Discard can put the draft back.
+  const [loadedBranding, setLoadedBranding] = useState<BrandingSettings>(INITIAL_BRANDING);
+  const [loadedTheme, setLoadedTheme] = useState<ThemeConfig>(theme);
+  const [loadedThemeName, setLoadedThemeName] = useState('default');
+  const [loadedPdfFontFamily, setLoadedPdfFontFamily] = useState<string | null>(null);
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   // PDF body font selection (migration 121). Lives on this page so the
   // top-level Save button can persist it together with branding +
@@ -63,6 +84,10 @@ export const BrandingPage: React.FC = () => {
   // fall back to Helvetica" — same encoding the column uses.
   const [pdfFontFamily, setPdfFontFamily] = useState<string | null>(null);
   const faviconInputRef = useRef<HTMLInputElement>(null);
+  // The PDF theme (quotes, invoices, contracts) sits under the Colours card
+  // and saves with this page's save bar.
+  const pdfEnabled = !!(flags.quotes || flags.bills || flags.taxReport || flags.contracts);
+  const pdfTheme = usePdfThemeDrafts(pdfEnabled);
 
   // Fetch current settings
   const { data: settings, isLoading } = useQuery({
@@ -115,6 +140,7 @@ export const BrandingPage: React.FC = () => {
       const formatted = settingsService.formatBrandingSettings(settings);
       // Include logo_url from branding settings
       setBrandingSettings(prev => ({ ...prev, ...formatted }));
+      setLoadedBranding(prev => ({ ...prev, ...formatted }));
     }
   }, [settings]);
 
@@ -122,6 +148,7 @@ export const BrandingPage: React.FC = () => {
   useEffect(() => {
     if (businessProfileSnapshot?.profile) {
       setPdfFontFamily(businessProfileSnapshot.profile.pdfFontFamily || null);
+      setLoadedPdfFontFamily(businessProfileSnapshot.profile.pdfFontFamily || null);
     }
   }, [businessProfileSnapshot?.profile?.pdfFontFamily]);
 
@@ -133,26 +160,21 @@ export const BrandingPage: React.FC = () => {
       if (formatted && Object.keys(formatted).length > 0) {
         // Use the theme's logo URL as stored in the theme config
         setCurrentTheme(formatted);
+        setLoadedTheme(formatted);
         setTheme(formatted);
 
         // Only sync logo URL from theme if it exists there (logo is stored in branding settings)
         if (formatted.logoUrl) {
           setBrandingSettings(prev => ({ ...prev, logo_url: formatted.logoUrl }));
+          setLoadedBranding(prev => ({ ...prev, logo_url: formatted.logoUrl }));
         }
 
-        // Try to identify which preset this matches. Compare only on the
-        // fields the preset itself defines so saved themes carrying extras
-        // like a `logoUrl` (preserved through preset changes — see
-        // handlePresetChange) still match the original preset shape.
-        for (const [key, preset] of Object.entries(GALLERY_THEME_PRESETS)) {
-          const keys = Object.keys(preset.config);
-          const matches = keys.every((k) =>
-            JSON.stringify((preset.config as any)[k]) === JSON.stringify((formatted as any)[k])
-          );
-          if (matches) {
-            setCurrentThemeName(key);
-            break;
-          }
+        // Try to identify which preset this matches (a `logoUrl` preserved
+        // through preset changes, see handlePresetChange, still matches).
+        const matchedPreset = matchThemePreset(formatted);
+        if (matchedPreset) {
+          setCurrentThemeName(matchedPreset);
+          setLoadedThemeName(matchedPreset);
         }
       }
     }
@@ -162,19 +184,20 @@ export const BrandingPage: React.FC = () => {
     setBrandingSettings(prev => ({ ...prev, [key]: value }));
   };
 
-  /**
-   * Force color mode is the only branding setting that auto-saves on click —
-   * users expect a toggle that takes effect immediately, not a setting they
-   * have to remember to click "Save" for. We keep all other branding fields
-   * on the bulk-save flow because typing in a text input shouldn't trigger
-   * a network round-trip per keystroke. Auto-save here invalidates the
-   * public-settings query so AdminDarkModeContext reapplies live without
-   * waiting for its 30-second poll.
-   */
+  // Force color mode is a setting like the rest: it goes through the draft
+  // and the save bar (UX.md § 2), and the colour preview shows its effect
+  // before it is saved.
   const handleForceColorModeChange = (value: 'dark' | 'light' | null) => {
-    const next = { ...brandingSettings, force_color_mode: value };
-    setBrandingSettings(next);
-    brandingMutation.mutate(next);
+    handleBrandingChange('force_color_mode', value);
+  };
+
+  // The colour picker being hovered or edited, so the preview can point at
+  // where it lands; focusing one brings the colour preview forward.
+  const [colorFocus, setColorFocus] = useState<ColorKey | null>(null);
+  const [previewTab, setPreviewTab] = useState<'colors' | 'gallery'>('colors');
+  const handleColorFocus = (key: ColorKey | null) => {
+    setColorFocus(key);
+    if (key) setPreviewTab('colors');
   };
 
   const handleThemeChange = (newTheme: ThemeConfig) => {
@@ -185,7 +208,8 @@ export const BrandingPage: React.FC = () => {
     const mergedTheme: ThemeConfig = {
       ...newTheme,
       logoUrl: newTheme.logoUrl ?? currentTheme.logoUrl,
-      customCss: newTheme.customCss ?? currentTheme.customCss
+      customCss: newTheme.customCss ?? currentTheme.customCss,
+      cssTemplateId: newTheme.cssTemplateId !== undefined ? newTheme.cssTemplateId : currentTheme.cssTemplateId,
     };
     setCurrentTheme(mergedTheme);
     if (newTheme.logoUrl !== undefined && newTheme.logoUrl !== currentTheme.logoUrl) {
@@ -207,7 +231,8 @@ export const BrandingPage: React.FC = () => {
       setCurrentTheme(prev => ({
         ...preset.config,
         logoUrl: prev.logoUrl,
-        customCss: prev.customCss
+        customCss: prev.customCss,
+        cssTemplateId: prev.cssTemplateId,
       }));
       if (isPreviewMode) {
         setTheme({
@@ -225,6 +250,10 @@ export const BrandingPage: React.FC = () => {
       try {
         const faviconUrl = await settingsService.uploadFavicon(file);
         setBrandingSettings(prev => ({ ...prev, favicon_url: faviconUrl }));
+        // The upload endpoint stores the URL and deletes the old file, so
+        // the snapshot moves with it: Discard must not put back a URL that
+        // no longer resolves, and a later save must not re-persist it.
+        setLoadedBranding(prev => ({ ...prev, favicon_url: faviconUrl }));
         toast.success(t('toast.uploadSuccess'));
       } catch (error) {
         console.error('Failed to upload favicon:', error);
@@ -238,7 +267,30 @@ export const BrandingPage: React.FC = () => {
     if (file) {
       try {
         const logoUrl = await settingsService.uploadLogo(file);
+        // The upload endpoint stores branding_logo_url and deletes the old
+        // file. The logo also lives in theme_config.logoUrl, which is what
+        // the page reads back on load, so that copy is stored here as well —
+        // on the SAVED theme, not the draft, so other unsaved theme edits are
+        // neither persisted nor lost. Both snapshots then move with the
+        // draft: an upload alone is not a pending change, and Discard cannot
+        // put a deleted file's URL back.
+        // The upload is done whatever happens next, so the branding half
+        // moves first; if storing the theme copy fails, the theme half stays
+        // dirty and Save writes it — the deleted file's URL is never the one
+        // a later Save or reload would pick up.
         setBrandingSettings(prev => ({ ...prev, logo_url: logoUrl }));
+        setLoadedBranding(prev => ({ ...prev, logo_url: logoUrl }));
+        let themeStored = false;
+        if (themeSettings) {
+          try {
+            const storedTheme: ThemeConfig = { ...loadedTheme, logoUrl };
+            await settingsService.updateTheme(storedTheme);
+            themeStored = true;
+          } catch (themeError) {
+            console.error('Failed to store the logo in the theme:', themeError);
+          }
+        }
+        if (themeStored) setLoadedTheme(prev => ({ ...prev, logoUrl }));
         setCurrentTheme(prev => {
           const updated = { ...prev, logoUrl };
           if (isPreviewMode) {
@@ -312,6 +364,8 @@ export const BrandingPage: React.FC = () => {
       try {
         const watermarkLogoUrl = await settingsService.uploadWatermarkLogo(file);
         setBrandingSettings(prev => ({ ...prev, watermark_logo_url: watermarkLogoUrl }));
+        // Stored by the upload endpoint (old file deleted) — see the favicon handler.
+        setLoadedBranding(prev => ({ ...prev, watermark_logo_url: watermarkLogoUrl }));
         toast.success(t('toast.uploadSuccess'));
       } catch (error) {
         console.error('Failed to upload watermark logo:', error);
@@ -320,7 +374,16 @@ export const BrandingPage: React.FC = () => {
     }
   };
 
+  // Covers the whole save: branding, theme, PDF font and every PDF scope.
+  const [isSaving, setIsSaving] = useState(false);
   const handleSave = async () => {
+    if (pdfTheme.invalidScopes.length > 0) {
+      toast.error(t('branding.pdfTheme.invalid', 'The PDF theme for {{scopes}} has a margin or colour that is not valid. Fix it before saving.', {
+        scopes: pdfTheme.invalidScopes.map((scope) => t(`branding.pdfTheme.scope.${scope}`, scope)).join(', '),
+      }));
+      return;
+    }
+    setIsSaving(true);
     try {
       // Sync logo URL from theme to branding settings, but never let an
       // undefined/empty theme.logoUrl wipe a logo that is still configured in
@@ -347,13 +410,48 @@ export const BrandingPage: React.FC = () => {
         queryClient.invalidateQueries({ queryKey: ['business-profile-snapshot'] });
       }
 
+      // PDF theme: each changed document type on its own; the failed ones
+      // stay as drafts and are named.
+      const failedPdfScopes = await pdfTheme.save();
+      if (failedPdfScopes.length > 0) {
+        toast.error(t('branding.pdfTheme.saveFailedScopes', 'Could not save the PDF theme for: {{scopes}}', {
+          scopes: failedPdfScopes
+            .map(({ scope, message }) => `${t(`branding.pdfTheme.scope.${scope}`, scope)}${message ? ` (${message})` : ''}`)
+            .join(', '),
+        }));
+      }
+
       // Apply theme globally
       setTheme(currentTheme);
 
       // Update local state to reflect saved values
       setBrandingSettings(updatedBrandingSettings);
+      setLoadedBranding(updatedBrandingSettings);
+      setLoadedTheme(currentTheme);
+      setLoadedThemeName(currentThemeName);
+      setLoadedPdfFontFamily(pdfFontFamily);
     } catch (error) {
       console.error('Failed to save settings:', error);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Everything handleSave writes. The upload endpoints store their URL on
+  // the spot, so the upload handlers move the snapshot along with the draft
+  // and an upload alone does not read as dirty.
+  const isDirty = pdfTheme.isDirty
+    || JSON.stringify([brandingSettings, currentTheme, currentThemeName, pdfFontFamily])
+      !== JSON.stringify([loadedBranding, loadedTheme, loadedThemeName, loadedPdfFontFamily]);
+
+  const handleDiscard = () => {
+    setBrandingSettings(loadedBranding);
+    setCurrentTheme(loadedTheme);
+    setCurrentThemeName(loadedThemeName);
+    setPdfFontFamily(loadedPdfFontFamily);
+    pdfTheme.discard();
+    if (isPreviewMode) {
+      setTheme(loadedTheme);
     }
   };
 
@@ -383,32 +481,26 @@ export const BrandingPage: React.FC = () => {
     <ErrorBoundary>
       <div>
         {/* Page Header */}
-        <div className="flex justify-between items-center mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{t('branding.title')}</h1>
-            <p className="text-neutral-600 dark:text-neutral-400 mt-1">{t('branding.subtitle')}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              leftIcon={<Eye className="w-4 h-4" />}
-              onClick={handlePreview}
-            >
-              {t('branding.preview')}
-            </Button>
-            <Button
-              variant="primary"
-              leftIcon={<Save className="w-4 h-4" />}
-              onClick={handleSave}
-            >
-              {t('branding.saveChanges')}
-            </Button>
-          </div>
-        </div>
+        <SectionPageHeader
+          icon={Palette}
+          title={t('branding.title')}
+          description={t('branding.subtitle')}
+          actions={(
+            <>
+              <Button
+                variant="outline"
+                leftIcon={<Eye className="w-4 h-4" />}
+                onClick={handlePreview}
+              >
+                {t('branding.preview')}
+              </Button>
+            </>
+          )}
+        />
 
         {/* Company Branding */}
         <Card padding="md" className="mb-6">
-          <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4">{t('branding.companyInfo')}</h2>
+          <h2 className="text-lg font-semibold text-heading mb-4">{t('branding.companyInfo')}</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <Input
               label={t('branding.companyName')}
@@ -433,26 +525,26 @@ export const BrandingPage: React.FC = () => {
               helperText={t('branding.supportEmailHelp')}
             />
             <div>
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+              <label className="block text-sm font-medium text-body mb-2">
                 {t('branding.footerText')}
               </label>
               <textarea
                 value={brandingSettings.footer_text}
                 onChange={(e) => handleBrandingChange('footer_text', e.target.value)}
-                className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500"
+                className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent"
                 rows={2}
-                placeholder={`© ${new Date().getFullYear()} Your Company. All rights reserved.`}
+                placeholder={t('branding.footerTextPlaceholder', { year: new Date().getFullYear(), defaultValue: '© {{year}} Your Company. All rights reserved.' })}
               />
             </div>
           </div>
 
           {/* Social media links (#441) — appear as icons in the gallery
               footer above the legal-links row. Empty = hidden. */}
-          <div className="mt-6 pt-6 border-t border-neutral-200 dark:border-neutral-700">
-            <h3 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 mb-3">
+          <div className="mt-6 pt-6 border-t border-line">
+            <h3 className="text-sm font-semibold text-heading mb-3">
               {t('branding.socialMedia.title', 'Social Media')}
             </h3>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">
+            <p className="text-xs text-muted mb-4">
               {t('branding.socialMedia.help', 'Add URLs to render social-media icons in the gallery footer. Leave a field empty to hide that icon.')}
             </p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -498,23 +590,23 @@ export const BrandingPage: React.FC = () => {
           {/* Promotional banner (#440) — markdown content rendered above
               or below the gallery footer. Per-event override is set on
               the Edit Event form; this is the global default. */}
-          <div className="mt-6 pt-6 border-t border-neutral-200 dark:border-neutral-700">
-            <h3 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 mb-3">
+          <div className="mt-6 pt-6 border-t border-line">
+            <h3 className="text-sm font-semibold text-heading mb-3">
               {t('branding.promo.title', 'Gallery Promotional Banner')}
             </h3>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">
+            <p className="text-xs text-muted mb-4">
               {t('branding.promo.help', 'Markdown shown above or below the gallery footer (e.g. seasonal offer, print discount). Per-event overrides take priority.')}
             </p>
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row gap-3">
                 <div className="flex-1">
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                  <label className="block text-sm font-medium text-body mb-2">
                     {t('branding.promo.position', 'Position')}
                   </label>
                   <select
                     value={brandingSettings.promo_position || 'above_footer'}
                     onChange={(e) => handleBrandingChange('promo_position', e.target.value as 'above_footer' | 'below_footer')}
-                    className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500"
+                    className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent"
                   >
                     <option value="above_footer">{t('branding.promo.aboveFooter', 'Above footer')}</option>
                     <option value="below_footer">{t('branding.promo.belowFooter', 'Below footer')}</option>
@@ -523,13 +615,13 @@ export const BrandingPage: React.FC = () => {
                 {/* Horizontal alignment (#482). Defaults to center
                     so the banner aligns with the gallery footer. */}
                 <div className="flex-1">
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                  <label className="block text-sm font-medium text-body mb-2">
                     {t('branding.promo.alignment', 'Alignment')}
                   </label>
                   <select
                     value={brandingSettings.promo_alignment || 'center'}
                     onChange={(e) => handleBrandingChange('promo_alignment', e.target.value as 'left' | 'center' | 'right')}
-                    className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500"
+                    className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent"
                   >
                     <option value="left">{t('branding.promo.alignLeft', 'Left')}</option>
                     <option value="center">{t('branding.promo.alignCenter', 'Center (default — matches footer)')}</option>
@@ -538,23 +630,23 @@ export const BrandingPage: React.FC = () => {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.promo.content', 'Content (markdown)')}
                 </label>
                 <textarea
                   value={brandingSettings.promo_markdown || ''}
                   onChange={(e) => handleBrandingChange('promo_markdown', e.target.value)}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500 font-mono text-sm"
+                  className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent font-mono text-sm"
                   rows={5}
                   placeholder={t('branding.promo.placeholder', '**Spring offer**: 20% off prints with code SPRING — see the [print shop](https://example.com).')}
                 />
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                <p className="text-xs text-muted mt-1">
                   {t('branding.promo.markdownHelp', 'Bold, italic, links, lists, and headings supported. HTML is stripped.')}
                 </p>
               </div>
               {brandingSettings.promo_markdown && brandingSettings.promo_markdown.trim() && (
-                <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 p-4 bg-neutral-50 dark:bg-neutral-800/40">
-                  <div className="text-xs uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-2">
+                <div className="rounded-lg border border-line p-4 bg-neutral-50 dark:bg-neutral-800/40">
+                  <div className="text-xs uppercase tracking-wider text-muted mb-2">
                     {t('branding.promo.preview', 'Preview')}
                   </div>
                   {/* Preview mirrors the live gallery render — same
@@ -562,7 +654,7 @@ export const BrandingPage: React.FC = () => {
                       will see (#482). */}
                   <MarkdownContent
                     source={brandingSettings.promo_markdown}
-                    className={`text-sm text-neutral-800 dark:text-neutral-200 prose prose-sm dark:prose-invert max-w-none prose-a:text-primary-600 dark:prose-a:text-primary-400 ${
+                    className={`text-sm text-body prose prose-sm dark:prose-invert max-w-none prose-a:text-accent ${
                       brandingSettings.promo_alignment === 'left' ? 'text-left'
                         : brandingSettings.promo_alignment === 'right' ? 'text-right'
                         : 'text-center'
@@ -578,48 +670,48 @@ export const BrandingPage: React.FC = () => {
               banner above, which stays by the footer for marketing copy.
               Per-event override lives on the Edit Event form; this is the
               global default that applies to every gallery. */}
-          <div className="mt-6 pt-6 border-t border-neutral-200 dark:border-neutral-700">
-            <h3 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 mb-3">
+          <div className="mt-6 pt-6 border-t border-line">
+            <h3 className="text-sm font-semibold text-heading mb-3">
               {t('branding.infoBanner.title', 'Gallery Info Banner')}
             </h3>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">
+            <p className="text-xs text-muted mb-4">
               {t('branding.infoBanner.description', 'A short note shown at the top of every gallery, above the photos — useful for usage hints. Leave empty to hide it. Individual events can override or switch it off.')}
             </p>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.infoBanner.content', 'Content (markdown)')}
                 </label>
                 <textarea
                   value={brandingSettings.info_markdown || ''}
                   onChange={(e) => handleBrandingChange('info_markdown', e.target.value)}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500 font-mono text-sm"
+                  className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent font-mono text-sm"
                   rows={3}
                   placeholder={t('branding.infoBanner.placeholder', 'Use the menu button in the top-left corner to filter the photos.')}
                 />
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                <p className="text-xs text-muted mt-1">
                   {t('branding.infoBanner.markdownHelp', 'Bold, italic, links, lists, and headings supported. HTML is stripped.')}
                 </p>
               </div>
               {brandingSettings.info_markdown && brandingSettings.info_markdown.trim() && (
-                <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 p-4 bg-neutral-50 dark:bg-neutral-800/40">
-                  <div className="text-xs uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-2">
+                <div className="rounded-lg border border-line p-4 bg-neutral-50 dark:bg-neutral-800/40">
+                  <div className="text-xs uppercase tracking-wider text-muted mb-2">
                     {t('branding.infoBanner.preview', 'Preview')}
                   </div>
                   {/* Mirrors the live gallery render — centred, same prose
                       classes — so the admin sees what guests will see. */}
                   <MarkdownContent
                     source={brandingSettings.info_markdown}
-                    className="text-sm text-neutral-800 dark:text-neutral-200 prose prose-sm dark:prose-invert max-w-none prose-a:text-primary-600 dark:prose-a:text-primary-400 text-center"
+                    className="text-sm text-body prose prose-sm dark:prose-invert max-w-none prose-a:text-accent text-center"
                   />
                 </div>
               )}
             </div>
           </div>
 
-          <div className="mt-6 pt-6 border-t border-neutral-200 dark:border-neutral-700">
+          <div className="mt-6 pt-6 border-t border-line">
             <div>
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+              <label className="block text-sm font-medium text-body mb-2">
                 {t('branding.favicon')}
               </label>
               <div className="space-y-2">
@@ -627,10 +719,10 @@ export const BrandingPage: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <img 
                       src={brandingSettings.favicon_url.startsWith('http') ? brandingSettings.favicon_url : buildResourceUrl(brandingSettings.favicon_url)} 
-                      alt="Current favicon" 
+                      alt="" 
                       className="w-8 h-8"
                     />
-                    <span className="text-sm text-neutral-600 dark:text-neutral-400">{t('branding.currentFavicon')}</span>
+                    <span className="text-sm text-soft">{t('branding.currentFavicon')}</span>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -656,20 +748,20 @@ export const BrandingPage: React.FC = () => {
                   >
                     {t('branding.uploadFavicon')}
                   </Button>
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1">{t('branding.faviconHelp')}</p>
+                  <p className="text-xs text-soft mt-1">{t('branding.faviconHelp')}</p>
                 </div>
               </div>
             </div>
           </div>
 
           {/* Logo Customization Settings */}
-          <div className="mt-6 pt-6 border-t border-neutral-200 dark:border-neutral-700">
-            <h3 className="text-md font-semibold text-neutral-900 dark:text-neutral-100 mb-4">{t('branding.logoCustomization', 'Logo Customization')}</h3>
+          <div className="mt-6 pt-6 border-t border-line">
+            <h3 className="text-md font-semibold text-heading mb-4">{t('branding.logoCustomization', 'Logo Customization')}</h3>
 
             <div className="space-y-4">
               {/* Logo Upload */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.logo', 'Logo')}
                 </label>
                 <div className="flex items-center gap-4">
@@ -677,13 +769,13 @@ export const BrandingPage: React.FC = () => {
                     <div className="relative">
                       <img 
                         src={brandingSettings.logo_url.startsWith('http') ? brandingSettings.logo_url : buildResourceUrl(brandingSettings.logo_url)} 
-                        alt="Logo"
-                        className="h-16 object-contain bg-neutral-100 dark:bg-neutral-700 rounded p-2"
+                        alt={t('branding.logo', 'Logo')}
+                        className="h-16 object-contain bg-inset rounded p-2"
                       />
                       <button
                         type="button"
                         onClick={handleRemoveLogo}
-                        className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center hover:bg-red-600"
+                        className="absolute -top-2 -right-2 bg-danger text-white rounded-full w-6 h-6 flex items-center justify-center hover:opacity-90"
                       >
                         ×
                       </button>
@@ -707,13 +799,13 @@ export const BrandingPage: React.FC = () => {
                     </Button>
                   </div>
                 </div>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1">
+                <p className="text-xs text-soft mt-1">
                   {t('branding.logoHelp', 'PNG, JPG or SVG format, recommended width: 200px')}
                 </p>
               </div>
               {/* Dark-mode logo */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.logoDark', 'Dark-mode logo')}
                 </label>
                 <div className="flex items-center gap-4">
@@ -721,13 +813,13 @@ export const BrandingPage: React.FC = () => {
                     <div className="relative">
                       <img
                         src={logoDarkUrl.startsWith('http') ? logoDarkUrl : buildResourceUrl(logoDarkUrl)}
-                        alt="Dark logo"
+                        alt={t('branding.logoDark', 'Dark-mode logo')}
                         className="h-16 object-contain bg-neutral-800 rounded p-2"
                       />
                       <button
                         type="button"
                         onClick={handleRemoveDarkLogo}
-                        className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center hover:bg-red-600"
+                        className="absolute -top-2 -right-2 bg-danger text-white rounded-full w-6 h-6 flex items-center justify-center hover:opacity-90"
                       >
                         ×
                       </button>
@@ -751,19 +843,19 @@ export const BrandingPage: React.FC = () => {
                     </Button>
                   </div>
                 </div>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1">
+                <p className="text-xs text-soft mt-1">
                   {t('branding.logoDarkHelp', 'Optional. Shown on dark themes / dark mode; falls back to the main logo when unset.')}
                 </p>
               </div>
               {/* Logo Size */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.logoSize', 'Logo Size')}
                 </label>
                 <select
                   value={brandingSettings.logo_size || 'medium'}
                   onChange={(e) => handleBrandingChange('logo_size', e.target.value)}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500"
+                  className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent"
                 >
                   <option value="small">{t('branding.logoSizeSmall', 'Small (32px)')}</option>
                   <option value="medium">{t('branding.logoSizeMedium', 'Medium (48px)')}</option>
@@ -776,7 +868,7 @@ export const BrandingPage: React.FC = () => {
               {/* Custom Height (only shown when size is custom) */}
               {brandingSettings.logo_size === 'custom' && (
                 <div>
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                  <label className="block text-sm font-medium text-body mb-2">
                     {t('branding.logoMaxHeight', 'Maximum Height (pixels)')}
                   </label>
                   <input
@@ -785,9 +877,9 @@ export const BrandingPage: React.FC = () => {
                     max="200"
                     value={brandingSettings.logo_max_height || 48}
                     onChange={(e) => handleBrandingChange('logo_max_height', parseInt(e.target.value))}
-                    className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500"
+                    className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent"
                   />
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1">
+                  <p className="text-xs text-soft mt-1">
                     {t('branding.logoMaxHeightHelp', 'Set a custom maximum height for the logo (20-200 pixels)')}
                   </p>
                 </div>
@@ -801,7 +893,7 @@ export const BrandingPage: React.FC = () => {
                     the sidebar is collapsed). The gallery falls back
                     to 'left' for its own rendering. */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.logoPosition', 'Logo Position in Header')}
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -813,7 +905,7 @@ export const BrandingPage: React.FC = () => {
                       className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                         brandingSettings.logo_position === position
                           ? 'bg-accent-dark text-white'
-                          : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-600'
+                          : 'bg-inset text-body hover:bg-neutral-200 dark:hover:bg-neutral-600'
                       }`}
                     >
                       {t(`branding.position${position.charAt(0).toUpperCase() + position.slice(1)}`, position.charAt(0).toUpperCase() + position.slice(1))}
@@ -821,7 +913,7 @@ export const BrandingPage: React.FC = () => {
                   ))}
                 </div>
                 {brandingSettings.logo_position === 'sidepanel' && (
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-2">
+                  <p className="text-xs text-soft mt-2">
                     {t('branding.positionSidepanelHelp',
                       'The logo appears in the admin sidebar instead of the header. When the sidebar is collapsed, the favicon is shown.')}
                   </p>
@@ -830,13 +922,13 @@ export const BrandingPage: React.FC = () => {
 
               {/* Display Mode */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.logoDisplayMode', 'Display Mode')}
                 </label>
                 <select
                   value={brandingSettings.logo_display_mode || 'logo_and_text'}
                   onChange={(e) => handleBrandingChange('logo_display_mode', e.target.value)}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500"
+                  className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent"
                 >
                   <option value="logo_only">{t('branding.logoOnly', 'Logo Only')}</option>
                   <option value="text_only">{t('branding.textOnly', 'Company Name Only')}</option>
@@ -851,13 +943,13 @@ export const BrandingPage: React.FC = () => {
                     type="checkbox"
                     checked={brandingSettings.logo_display_header !== false}
                     onChange={(e) => handleBrandingChange('logo_display_header', e.target.checked)}
-                    className="rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-primary-500"
+                    className="rounded border-line-strong text-accent focus:ring-accent"
                   />
                   <div>
-                    <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+                    <span className="text-sm font-medium text-heading">
                       {t('branding.showLogoInHeader', 'Show logo in gallery header')}
                     </span>
-                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                    <p className="text-xs text-soft">
                       {t('branding.showLogoInHeaderHelp', 'Display the logo in the main header bar')}
                     </p>
                   </div>
@@ -868,13 +960,13 @@ export const BrandingPage: React.FC = () => {
                     type="checkbox"
                     checked={brandingSettings.logo_display_hero !== false}
                     onChange={(e) => handleBrandingChange('logo_display_hero', e.target.checked)}
-                    className="rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-primary-500"
+                    className="rounded border-line-strong text-accent focus:ring-accent"
                   />
                   <div>
-                    <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+                    <span className="text-sm font-medium text-heading">
                       {t('branding.showLogoInHero', 'Show logo in hero section')}
                     </span>
-                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                    <p className="text-xs text-soft">
                       {t('branding.showLogoInHeroHelp', 'Display the logo in hero sections (for non-grid layouts)')}
                     </p>
                   </div>
@@ -886,11 +978,11 @@ export const BrandingPage: React.FC = () => {
           {/* Login-page-only logo controls (#354 follow-up). These do
              NOT affect gallery/admin headers — those keep their own
              logo_size knob above. */}
-          <div className="mt-6 pt-6 border-t border-neutral-200 dark:border-neutral-700">
-            <h3 className="text-md font-semibold text-neutral-900 dark:text-neutral-100 mb-1">
+          <div className="mt-6 pt-6 border-t border-line">
+            <h3 className="text-md font-semibold text-heading mb-1">
               {t('branding.loginLogo.title', 'Login pages logo')}
             </h3>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">
+            <p className="text-xs text-muted mb-4">
               {t('branding.loginLogo.subtitle', 'Controls only /admin/login and /customer/login. Gallery and admin chrome use the logo settings above.')}
             </p>
 
@@ -901,13 +993,13 @@ export const BrandingPage: React.FC = () => {
                   type="checkbox"
                   checked={brandingSettings.login_logo_frame_enabled !== false}
                   onChange={(e) => handleBrandingChange('login_logo_frame_enabled', e.target.checked)}
-                  className="mt-0.5 rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-primary-500"
+                  className="mt-0.5 rounded border-line-strong text-accent focus:ring-accent"
                 />
                 <div>
-                  <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+                  <span className="text-sm font-medium text-heading">
                     {t('branding.loginLogo.frame', 'Show tinted frame behind the logo')}
                   </span>
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                  <p className="text-xs text-soft">
                     {t(
                       'branding.loginLogo.frameHelp',
                       'When off, the logo sits directly on the page background. Useful for logos that already include their own backdrop.',
@@ -918,13 +1010,13 @@ export const BrandingPage: React.FC = () => {
 
               {/* Size selector */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.loginLogo.size', 'Logo size on login pages')}
                 </label>
                 <select
                   value={brandingSettings.login_logo_size || 'medium'}
                   onChange={(e) => handleBrandingChange('login_logo_size', e.target.value as 'small' | 'medium' | 'large' | 'xlarge')}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500"
+                  className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent"
                 >
                   <option value="small">{t('branding.loginLogo.sizeSmall', 'Small')}</option>
                   <option value="medium">{t('branding.loginLogo.sizeMedium', 'Medium (default)')}</option>
@@ -936,49 +1028,49 @@ export const BrandingPage: React.FC = () => {
           </div>
 
           {/* White Label Settings */}
-          <div className="mt-6 pt-6 border-t border-neutral-200 dark:border-neutral-700">
-            <h3 className="text-md font-semibold text-neutral-900 dark:text-neutral-100 mb-4">{t('branding.whiteLabel', 'White Label')}</h3>
+          <div className="mt-6 pt-6 border-t border-line">
+            <h3 className="text-md font-semibold text-heading mb-4">{t('branding.whiteLabel', 'White Label')}</h3>
             <label className="flex items-center gap-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={brandingSettings.hide_powered_by === true}
                 onChange={(e) => handleBrandingChange('hide_powered_by', e.target.checked)}
-                className="rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-primary-500"
+                className="rounded border-line-strong text-accent focus:ring-accent"
               />
               <div>
-                <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+                <span className="text-sm font-medium text-heading">
                   {t('branding.hidePoweredBy', 'Hide "Powered by PicPeak" branding')}
                 </span>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                <p className="text-xs text-soft">
                   {t('branding.hidePoweredByHelp', 'Remove the PicPeak attribution from gallery footers for a fully white-labeled experience')}
                 </p>
               </div>
             </label>
           </div>
 
-          <div className="mt-6 pt-6 border-t border-neutral-200 dark:border-neutral-700">
+          <div className="mt-6 pt-6 border-t border-line">
             <label className="flex items-center gap-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={brandingSettings.watermark_enabled}
                 onChange={(e) => handleBrandingChange('watermark_enabled', e.target.checked)}
-                className="rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-primary-500"
+                className="rounded border-line-strong text-accent focus:ring-accent"
               />
               <div>
-                <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">{t('branding.enableWatermarks')}</span>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400">{t('branding.watermarkHelp')}</p>
+                <span className="text-sm font-medium text-heading">{t('branding.enableWatermarks')}</span>
+                <p className="text-xs text-soft">{t('branding.watermarkHelp')}</p>
               </div>
             </label>
           </div>
 
           {/* Watermark Settings */}
           {brandingSettings.watermark_enabled && (
-            <div className="mt-6 space-y-6 border-t border-neutral-200 dark:border-neutral-700 pt-6">
-              <h3 className="text-md font-semibold text-neutral-900 dark:text-neutral-100">{t('branding.watermarkSettings')}</h3>
+            <div className="mt-6 space-y-6 border-t border-line pt-6">
+              <h3 className="text-md font-semibold text-heading">{t('branding.watermarkSettings')}</h3>
 
               {/* Watermark Logo Upload */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.watermarkLogo')}
                 </label>
                 <div className="space-y-2">
@@ -986,10 +1078,10 @@ export const BrandingPage: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <img 
                         src={brandingSettings.watermark_logo_url.startsWith('http') ? brandingSettings.watermark_logo_url : buildResourceUrl(brandingSettings.watermark_logo_url)} 
-                        alt="Current watermark" 
-                        className="h-16 w-auto object-contain bg-neutral-100 dark:bg-neutral-700 p-2 rounded"
+                        alt="" 
+                        className="h-16 w-auto object-contain bg-inset p-2 rounded"
                       />
-                      <span className="text-sm text-neutral-600 dark:text-neutral-400">{t('branding.currentWatermark')}</span>
+                      <span className="text-sm text-soft">{t('branding.currentWatermark')}</span>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -1017,14 +1109,14 @@ export const BrandingPage: React.FC = () => {
                         {t('branding.uploadWatermarkLogo')}
                       </Button>
                     </label>
-                    <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1">{t('branding.watermarkHelp')}</p>
+                    <p className="text-xs text-soft mt-1">{t('branding.watermarkHelp')}</p>
                   </div>
                 </div>
               </div>
 
               {/* Position Selector */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.watermarkPosition')}
                 </label>
                 <div className="grid grid-cols-3 gap-2 max-w-xs">
@@ -1042,7 +1134,7 @@ export const BrandingPage: React.FC = () => {
                       className={`px-3 py-2 text-sm rounded-lg border transition-colors ${
                         brandingSettings.watermark_position === position.value
                           ? 'bg-accent-dark text-white border-accent-dark'
-                          : 'bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border-neutral-300 dark:border-neutral-600 hover:bg-neutral-50 dark:hover:bg-neutral-700'
+                          : 'bg-panel text-body border-line-strong hover:bg-hover'
                       }`}
                     >
                       {position.label}
@@ -1053,7 +1145,7 @@ export const BrandingPage: React.FC = () => {
 
               {/* Opacity Slider */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.watermarkOpacity')}: {brandingSettings.watermark_opacity || 50}%
                 </label>
                 <input
@@ -1068,12 +1160,12 @@ export const BrandingPage: React.FC = () => {
                     WebkitAppearance: 'none',
                     appearance: 'none',
                     height: '8px',
-                    background: '#d4d4d4',
+                    background: 'var(--ui-fill-strong)',
                     borderRadius: '4px',
                     outline: 'none'
                   }}
                 />
-                <div className="flex justify-between text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                <div className="flex justify-between text-xs text-muted mt-1">
                   <span>10%</span>
                   <span>50%</span>
                   <span>100%</span>
@@ -1082,7 +1174,7 @@ export const BrandingPage: React.FC = () => {
 
               {/* Size Slider */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('branding.watermarkSize')}: {brandingSettings.watermark_size || 15}%
                 </label>
                 <input
@@ -1097,12 +1189,12 @@ export const BrandingPage: React.FC = () => {
                     WebkitAppearance: 'none',
                     appearance: 'none',
                     height: '8px',
-                    background: '#d4d4d4',
+                    background: 'var(--ui-fill-strong)',
                     borderRadius: '4px',
                     outline: 'none'
                   }}
                 />
-                <div className="flex justify-between text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                <div className="flex justify-between text-xs text-muted mt-1">
                   <span>5%</span>
                   <span>15%</span>
                   <span>30%</span>
@@ -1122,7 +1214,7 @@ export const BrandingPage: React.FC = () => {
 
         {/* Theme Customization */}
         <div className="mb-6">
-          <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4 flex items-center gap-2">
+          <h2 className="text-lg font-semibold text-heading mb-4 flex items-center gap-2">
             <Palette className="w-5 h-5" />
             {t('branding.galleryTheme')}
           </h2>
@@ -1132,9 +1224,9 @@ export const BrandingPage: React.FC = () => {
                 type="checkbox"
                 checked={isPreviewMode}
                 onChange={(e) => setIsPreviewMode(e.target.checked)}
-                className="rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-primary-500"
+                className="rounded border-line-strong text-accent focus:ring-accent"
               />
-              <span className="text-sm text-neutral-700 dark:text-neutral-300">{t('branding.applyLivePreview')}</span>
+              <span className="text-sm text-body">{t('branding.applyLivePreview')}</span>
             </label>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1152,10 +1244,19 @@ export const BrandingPage: React.FC = () => {
                 onChange={handleThemeChange}
                 presetName={currentThemeName}
                 onPresetChange={handlePresetChange}
-                showGalleryLayouts={true}
-                hideActions={true}
                 forceColorMode={brandingSettings.force_color_mode ?? null}
                 onForceColorModeChange={handleForceColorModeChange}
+                statusColors={brandingSettings.status_colors || {}}
+                onStatusColorsChange={(next) => handleBrandingChange('status_colors', next)}
+                onColorFocus={handleColorFocus}
+                slotAfterColors={pdfEnabled
+                  ? <PdfThemeCard state={pdfTheme} brandAccent={currentTheme.accentDarkColor} />
+                  : null}
+                // The global CSS template: every gallery without custom
+                // styling renders with it (backend services/galleryTheme).
+                cssTemplates={cssTemplates}
+                cssTemplateId={currentTheme.cssTemplateId ?? null}
+                onCssTemplateChange={(cssTemplateId) => handleThemeChange({ ...currentTheme, cssTemplateId })}
                 slotBeforeCustomCss={
                   (flags.quotes || flags.bills || flags.taxReport)
                     ? <PdfTypographyCard value={pdfFontFamily} onChange={setPdfFontFamily} />
@@ -1164,34 +1265,62 @@ export const BrandingPage: React.FC = () => {
               />
             </div>
 
-            {/* Right side - Gallery Preview */}
+            {/* Right side: the preview, next to the pickers. Colours shows
+                only the palette being edited (and where a hovered colour
+                lands); Gallery renders it as a gallery page. */}
             <div className="lg:sticky lg:top-4 lg:h-fit">
               <Card className="p-4">
-                <h3 className="text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-3">
-                  {t('branding.livePreview')}
-                </h3>
-                <GalleryPreview
-                  theme={currentTheme}
-                  branding={{ ...brandingSettings, logo_url_dark: logoDarkUrl }}
-                  className="shadow-lg"
+                <Tabs
+                  aria-label={t('branding.livePreview')}
+                  items={[
+                    { id: 'colors' as const, label: t('branding.colorPreview.colorsTab', 'Colours') },
+                    { id: 'gallery' as const, label: t('branding.colorPreview.galleryTab', 'Gallery') },
+                  ]}
+                  value={previewTab}
+                  onChange={setPreviewTab}
+                  className="mb-4"
                 />
+                {previewTab === 'colors' ? (
+                  <ThemeColorPreview
+                    theme={currentTheme}
+                    statusColors={brandingSettings.status_colors || {}}
+                    forceColorMode={brandingSettings.force_color_mode ?? null}
+                    highlight={colorFocus}
+                  />
+                ) : (
+                  <GalleryPreview
+                    theme={currentTheme}
+                    branding={{ ...brandingSettings, logo_url_dark: logoDarkUrl }}
+                    className="shadow-lg"
+                  />
+                )}
               </Card>
             </div>
           </div>
         </div>
 
+        <FontsCard />
+        {(flags.quotes || flags.bills || flags.taxReport || flags.contracts) && <PdfFontsCard />}
+
         {/* Event-Specific Themes Info */}
-        <Card padding="md" className="bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800">
+        <Card padding="md" className="bg-info-soft border-info-line">
           <div className="flex items-start gap-3">
-            <Palette className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
+            <Palette className="w-5 h-5 text-info-text flex-shrink-0 mt-0.5" />
             <div>
-              <h3 className="text-sm font-medium text-blue-900 dark:text-blue-200">{t('branding.eventSpecificThemes')}</h3>
-              <p className="text-sm text-blue-700 dark:text-blue-300 mt-1">
+              <h3 className="text-sm font-medium text-info-text">{t('branding.eventSpecificThemes')}</h3>
+              <p className="text-sm text-info-text mt-1">
                 {t('branding.eventThemesInfo')}
               </p>
             </div>
           </div>
         </Card>
+
+        <SettingsSaveBar
+          isDirty={isDirty}
+          isSaving={isSaving}
+          onSave={() => { void handleSave(); }}
+          onDiscard={handleDiscard}
+        />
       </div>
     </ErrorBoundary>
   );

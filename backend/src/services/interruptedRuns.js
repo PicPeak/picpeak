@@ -10,8 +10,8 @@
  *     brings that row back.
  *   - A process that dies mid-run (crash, container restart).
  *
- * Nothing else clears such a row, and the admin UI cannot delete it. This
- * marks them failed:
+ * Nothing else clears such a row, and the admin UI refuses to delete a
+ * running one. This marks them failed:
  *
  *   - after a database or full restore, every running row started before the
  *     restore began: it came from the dump, so no run can still update it
@@ -19,9 +19,10 @@
  *   - at boot and hourly, a running row only once it is older than
  *     RUNNING_ROW_WINDOW_MS AND started before this process booted. Backups
  *     have no lease or heartbeat, so a row another replica is still writing
- *     cannot be told apart from a dead one. The cost: after a crash the row
- *     stays 'running' (and the dashboard flags it as possibly crashed) for up
- *     to 13 hours.
+ *     cannot be told apart from a dead one; the same 12-hour window is where
+ *     backupVerificationService.sharedWorkRunning stops counting a row as
+ *     live. The cost: after a crash the row stays 'running' (and the
+ *     dashboard flags it as possibly crashed) for up to 13 hours.
  */
 
 const { db } = require('../database/db');
@@ -30,10 +31,12 @@ const { toTimestamp } = require('../utils/dateNormalize');
 const applicationWork = require('./activeApplicationWork');
 
 const TABLES = ['backup_runs', 'database_backup_runs', 'restore_runs'];
-// Past this a 'running' row no longer counts as a live run: the sweep below
-// ends it.
+// Past this a 'running' row no longer counts as a live run anywhere: the
+// sweep below ends it, and backupVerificationService.sharedWorkRunning stops
+// waiting for it.
 const RUNNING_ROW_WINDOW_MS = 12 * 60 * 60 * 1000;
-// Past this the dashboard flags a 'running' backup row as possibly crashed.
+// Past this the dashboard flags a 'running' backup row as possibly crashed;
+// an admin may delete such a row once it predates this process.
 const ZOMBIE_THRESHOLD_MS = 30 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const BOOTED_AT = Date.now() - Math.round(process.uptime() * 1000);

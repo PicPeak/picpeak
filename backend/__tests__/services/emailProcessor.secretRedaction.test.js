@@ -28,7 +28,7 @@ function stubWebhookTransport(impl) {
 }
 
 describe('email archive redaction', () => {
-  let db; let cleanup; let eventId; let adminId;
+  let db; let cleanup; let eventId;
   const PASSWORD = 'Sunset-42!'; const PIN = '7788';
   const queue = (extra = {}) => db('email_queue').insert({
     event_id: eventId, recipient_email: 'client@example.com', email_type: 'gallery_created',
@@ -44,7 +44,7 @@ describe('email archive redaction', () => {
 
   beforeAll(async () => {
     ({ db, cleanup } = await bootCrmDb());
-    ({ adminId } = await seedMinimal(db));
+    await seedMinimal(db);
     const ins = await db('events').insert({
       slug: 'redaction-wedding', event_type: 'wedding', event_name: 'Redaction Wedding', event_date: '2026-09-07',
       customer_email: 'client@example.com', customer_name: 'Ada', password_hash: 'x', share_link: '/gallery/redaction-wedding/tok',
@@ -183,23 +183,5 @@ describe('email archive redaction', () => {
     } finally { stub.restore(); }
     expect(stub.mails).toHaveLength(1);
     expect(String(stub.mails[0].html)).toContain(PASSWORD);
-  });
-
-  it('creating a published gallery queues its mail with the password sealed', async () => {
-    const { createEvent } = require('../../src/services/eventCreationService');
-    const created = await createEvent({
-      event_type: 'wedding', event_name: 'Sealed Create', event_date: '2026-10-01',
-      password: 'Create-Strong-Password-924!', expiration_days: 30,
-      customer_email: 'create@example.test', admin_email: 'admin@example.test',
-    }, { actor: { id: adminId }, source: 'v1' });
-    const row = await db('email_queue').where({ event_id: created.id, email_type: 'gallery_created' }).first();
-    expect(row).toBeTruthy();
-    expect(await storedText(row.id)).not.toContain('Create-Strong-Password-924!');
-    const stub = stubWebhookTransport(async () => ({ messageId: 'sealed-create' }));
-    try {
-      const { processEmailQueue } = require('../../src/services/emailProcessor');
-      await processEmailQueue({ ignoreSchedule: true, onlyId: row.id });
-    } finally { stub.restore(); }
-    expect(String(stub.mails[0].html)).toContain('Create-Strong-Password-924!');
   });
 });

@@ -5,8 +5,7 @@
 
 const { db } = require('../database/db');
 const { checkForUpdates } = require('./updateCheckService');
-const { sendTemplateEmail, initializeTransporter } = require('./emailProcessor');
-const emailWebhookTransport = require('./emailWebhookTransport');
+const { sendTemplateEmail } = require('./emailProcessor');
 const logger = require('../utils/logger');
 const { getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
 
@@ -126,11 +125,6 @@ async function checkAndNotifyUpdates() {
       return { notified: false, reason: 'no_recipients' };
     }
 
-    // Ensure email transporter is initialized
-    // Skipped under the webhook transport (#1225): there is no SMTP to warm,
-    // and a stale unreachable config would sit on nodemailer's connect timeout.
-    if (!emailWebhookTransport.isEnabled()) await initializeTransporter();
-
     // Send email to each recipient
     const frontendUrl = await getAbsoluteFrontendUrl();
     const releaseNotesUrl = `https://github.com/PicPeak/picpeak/releases/tag/v${newVersion}`;
@@ -202,25 +196,11 @@ async function sendTestUpdateNotification() {
       return { success: false, message: 'No recipients configured' };
     }
 
-    // checkForUpdates is best-effort here — we want the version + channel
-    // for the email body, but a transient failure shouldn't block the test
-    // send. Fall back to env-derived defaults so the email still goes out.
-    let updateInfo;
-    try {
-      updateInfo = await checkForUpdates(true);
-    } catch (error) {
-      logger.warn('checkForUpdates failed during test send, using fallbacks:', error.message);
-      updateInfo = {
-        current: process.env.npm_package_version || 'unknown',
-        channel: process.env.UPDATE_CHANNEL || 'stable'
-      };
-    }
+    // We want the version + channel for the email body. checkForUpdates
+    // never throws: a failed GitHub fetch still returns current + channel.
+    const updateInfo = await checkForUpdates(true);
 
     const channelLabel = updateInfo.channel === 'beta' ? 'Beta' : 'Stable';
-
-    // Skipped under the webhook transport (#1225): there is no SMTP to warm,
-    // and a stale unreachable config would sit on nodemailer's connect timeout.
-    if (!emailWebhookTransport.isEnabled()) await initializeTransporter();
 
     let successCount = 0;
     let errorCount = 0;
@@ -255,5 +235,4 @@ module.exports = {
   checkAndNotifyUpdates,
   sendTestUpdateNotification,
   getUpdateNotificationSettings,
-  getNotificationRecipients
 };

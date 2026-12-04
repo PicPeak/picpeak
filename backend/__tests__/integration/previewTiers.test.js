@@ -315,7 +315,8 @@ describe('preview tiers (#1095)', () => {
         .update({ media_type: 'video', mime_type: 'video/mp4' });
       const video = await db('photos').where({ id: photo.id }).first();
 
-      // Renamed JPEG bytes cannot exercise the genuine video poster path.
+      // Exercise a genuine video: renamed JPEG bytes are now refused before
+      // a native video parser rather than treated as a decoder cache miss.
       await fs.promises.writeFile(path.join(process.env.STORAGE_PATH, 'events/active', video.path),
         require('../fixtures/admissionVideo').admissionVideo());
 

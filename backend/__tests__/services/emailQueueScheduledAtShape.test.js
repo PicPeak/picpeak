@@ -10,7 +10,7 @@
  * out at once.
  *
  * Under Jest a Date binds as the literal "[object Object]" (CLAUDE.md), so
- * only the NULL shape is asserted at the database here; migration 236's test
+ * only the NULL shape is asserted at the database here; migration 256's test
  * exercises the due predicate with numbers.
  */
 const path = require('path');
@@ -27,13 +27,12 @@ const { bootCrmDb, seedMinimal } = require('../integration/helpers/crmDb');
 const SRC = path.join(__dirname, '../../src');
 // Every `db('email_queue').insert({ ... status: 'pending' ... })` in the
 // backend. adminEmail.js inserts an already-sent manual message and is not a
-// queue writer.
+// queue writer. Gallery notices (create, publish, send later) go through
+// galleryNotificationService → queueEmail.
 const PENDING_WRITERS = [
   'services/emailProcessor.js',
-  'services/eventCreationService.js',
   'services/projectService.js',
   'services/newsletterService.js',
-  'routes/adminEvents/crud.js',
 ];
 
 describe('every pending-row writer names scheduled_at', () => {

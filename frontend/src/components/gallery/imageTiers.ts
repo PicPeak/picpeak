@@ -84,6 +84,11 @@ function applyDataSaver(width: number, tiers: readonly number[]): number {
   return i > 0 ? tiers[i - 1] : width;
 }
 
+/** The preview tier this device asks for, after any data saver. */
+function previewTier(photo?: { width?: number | null; height?: number | null }): number {
+  return applyDataSaver(viewportPreviewWidth(photo), PREVIEW_WIDTHS);
+}
+
 /** Append ?w= to a derivative URL, preserving any existing query string. */
 function withWidth(url: string, width: number): string {
   return `${url}${url.includes('?') ? '&' : '?'}w=${width}`;
@@ -99,7 +104,7 @@ export function previewUrlForViewport(
   photo?: { width?: number | null; height?: number | null },
 ): string | null {
   if (!previewUrl) return null;
-  const width = applyDataSaver(viewportPreviewWidth(photo), PREVIEW_WIDTHS);
+  const width = previewTier(photo);
   // The top tier is the default the server already serves; leaving the
   // parameter off keeps those URLs byte-identical to today's, so existing
   // caches and ETags stay valid.
@@ -145,6 +150,26 @@ export function lightboxImageUrl(photo: {
 }
 
 /**
+ * Long edge, in pixels, of the image lightboxImageUrl serves, when it can be
+ * known: the preview tier it asks for (the server renders fit 'inside' and
+ * without enlargement, so never past the source), or the original. The
+ * lightbox shows that image at most at its natural size, so this is how large
+ * the photo will be on a stage wider than it. Null without dimensions for an
+ * original.
+ */
+export function lightboxImageLongEdge(photo: {
+  preview_url?: string | null;
+  slideshow_url?: string | null;
+  width?: number | null;
+  height?: number | null;
+}): number | null {
+  const sourceLongEdge = photo.width && photo.height ? Math.max(photo.width, photo.height) : null;
+  if (!(photo.preview_url || photo.slideshow_url)) return sourceLongEdge;
+  const tier = previewTier(photo);
+  return sourceLongEdge ? Math.min(tier, sourceLongEdge) : tier;
+}
+
+/**
  * An aspect-preserved rendition for a face avatar (#1096).
  *
  * NOT the thumbnail. faceCropStyle positions the crop by scaling the whole
@@ -160,22 +185,52 @@ export function lightboxImageUrl(photo: {
  * for any photo that has a face — faceProcessor calls ensurePreviewImage to
  * get something to scan — so this asks for a rendition that is already there.
  */
+/**
+ * The `e=` part of the URLs the gallery listing gave a photo:
+ * its applied edit revision. A URL the frontend builds itself carries it
+ * too, or a copy the browser cached before the edit landed is reused.
+ * Empty for a photo never edited.
+ */
+export function guestEditQuery(photo: { url?: string | null; thumbnail_url?: string | null }): string {
+  for (const url of [photo.url, photo.thumbnail_url]) {
+    if (!url) continue;
+    const rev = new URLSearchParams(url.split('?')[1] || '').get('e');
+    if (rev) return `e=${encodeURIComponent(rev)}`;
+  }
+  return '';
+}
+
+/** The applied edit revision the photo's listed URLs name; 0 for none. */
+export function guestEditRevision(photo: { url?: string | null; thumbnail_url?: string | null }): number {
+  const query = guestEditQuery(photo);
+  return query ? Number(query.slice(2)) || 0 : 0;
+}
+
 export function facePreviewUrl(
   slug: string | undefined,
   photo: {
     id: number | string;
     preview_url?: string | null;
+    url?: string | null;
+    thumbnail_url?: string | null;
     width?: number | null;
     height?: number | null;
   } | null | undefined,
-  cover?: { bbox: number[] } | null,
+  cover?: { bbox: number[]; edit_applied_rev?: number | null } | null,
 ): string | null {
   if (!photo) return null;
   const width = faceTierWidth(photo, cover);
+  // The revision the cover's box is placed in: the people list
+  // is cached apart from the photos, so the photo's own revision can be newer
+  // than the box. The image is asked for under the box's revision; a newer
+  // photo has the people list refetched (staleFaceCovers).
+  const edit = cover?.edit_applied_rev != null
+    ? (Number(cover.edit_applied_rev) > 0 ? `e=${Number(cover.edit_applied_rev)}` : '')
+    : guestEditQuery(photo);
 
   // preview_url carries the watermark query when the server emitted one, so
   // prefer it; it is only absent when lightbox previews are off.
-  if (photo.preview_url) return withWidth(photo.preview_url, width);
+  if (photo.preview_url) return withWidth(withEditQuery(photo.preview_url, edit), width);
   if (!slug) return null;
 
   // Carry admin_preview through. verifyGalleryAccess only accepts the admin
@@ -187,7 +242,34 @@ export function facePreviewUrl(
     && new URLSearchParams(window.location.search).get('admin_preview') === '1'
     ? '&admin_preview=1'
     : '';
-  return `/api/gallery/${slug}/preview/${photo.id}?w=${width}${adminPreview}`;
+  return `/api/gallery/${slug}/preview/${photo.id}?w=${width}${edit ? `&${edit}` : ''}${adminPreview}`;
+}
+
+/** The URL with its `e=` set to the given one (`e=N`), or removed for ''. */
+function withEditQuery(url: string, edit: string): string {
+  const [base, query = ''] = url.split('?');
+  const params = new URLSearchParams(query);
+  if (edit) params.set('e', edit.slice(2));
+  else params.delete('e');
+  const rest = params.toString();
+  return rest ? `${base}?${rest}` : base;
+}
+
+/**
+ * Whether a person's cover box is older than the photo it is shown on
+ *: the photo's URLs name a newer applied revision than the box
+ * was placed in, so the people list is to be fetched again.
+ */
+export function staleFaceCovers(
+  people: Array<{ cover?: { photo_id: number; edit_applied_rev?: number | null } | null }>,
+  photosById: Map<number, { url?: string | null; thumbnail_url?: string | null }>,
+): boolean {
+  return people.some((person) => {
+    const cover = person.cover;
+    if (!cover || cover.edit_applied_rev == null) return false;
+    const photo = photosById.get(cover.photo_id);
+    return Boolean(photo) && guestEditRevision(photo!) > Number(cover.edit_applied_rev);
+  });
 }
 
 /**
@@ -217,15 +299,37 @@ function faceTierWidth(
   return smallestCovering(Math.round(avatarDevicePx / faceShareOfFrame), PREVIEW_WIDTHS);
 }
 
+/**
+ * The `e=` an admin preview URL carries: the photo's applied
+ * edit revision, as the admin listings give it. The preview route keeps an
+ * answer only under that revision, so a preview cut before an edit landed
+ * is never combined with the edit's face boxes or focal point. Empty for a
+ * photo never edited.
+ */
+export function adminPreviewEditQuery(editAppliedRev?: number | null): string {
+  return editAppliedRev && editAppliedRev > 0 ? `e=${editAppliedRev}` : '';
+}
+
+/**
+ * A photo's default admin preview as the admin's image loader takes it (a
+ * path under the API), under its applied edit revision.
+ */
+export function adminPreviewPath(eventId: number | string, photoId: number | string, editAppliedRev?: number | null): string {
+  const edit = adminPreviewEditQuery(editAppliedRev);
+  return `/admin/photos/${eventId}/preview/${photoId}${edit ? `?${edit}` : ''}`;
+}
+
 /** Admin equivalent — the admin API has its own preview route. */
 export function adminFacePreviewUrl(
   eventId: number | string,
   photoId: number | string,
   photo?: { width?: number | null; height?: number | null },
   cover?: { bbox: number[] } | null,
+  editAppliedRev?: number | null,
 ): string {
   const width = photo ? faceTierWidth(photo, cover) : FACE_CROP_WIDTH;
-  return `/api/admin/photos/${eventId}/preview/${photoId}?w=${width}`;
+  const edit = adminPreviewEditQuery(editAppliedRev);
+  return `/api/admin/photos/${eventId}/preview/${photoId}?w=${width}${edit ? `&${edit}` : ''}`;
 }
 
 /**
@@ -317,7 +421,9 @@ export function adminPhotoPreviewUrl(
   eventId: number | string,
   photoId: number | string,
   width: number = PREVIEW_WIDTHS[PREVIEW_WIDTHS.length - 1],
+  editAppliedRev?: number | null,
 ): string {
-  return `/api/admin/photos/${eventId}/preview/${photoId}?w=${width}`;
+  const edit = adminPreviewEditQuery(editAppliedRev);
+  return `/api/admin/photos/${eventId}/preview/${photoId}?w=${width}${edit ? `&${edit}` : ''}`;
 }
 

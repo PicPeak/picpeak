@@ -1,22 +1,20 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const { db, logActivity } = require('../../database/db');
-const { getStoragePath } = require('../../config/storage');
 const { getAppSetting } = require('../../utils/appSettings');
 const { AppError } = require('../../utils/errors');
-const { formatShortDate } = require('../../utils/dateFormatter');
+const { toDateOnly } = require('../../utils/dateOnly');
 const { resolveBillingRecipients } = require('../_billingRecipients');
+const customerContactsService = require('../customerContactsService');
 const pdfService = require('../pdfService');
 const emailProcessor = require('../emailProcessor');
 const { ensureInt } = require('../../utils/numericHelpers');
-const { hasColumnCached } = require('../../utils/schemaCache');
-const { formatMajor } = require('./helpers');
+const { vatMinorFor, roundsVatDown } = require('../../utils/vatAmount');
+const { formatMajor, parseJsonObject } = require('./helpers');
 const { isFrozenTerm } = require('./paymentTerm');
 const { getInvoiceById } = require('./queries');
 const { buildInvoiceRenderContext } = require('./render');
-const { auditedUpdate } = require('../accountingHistory');
+const { auditedUpdate, normalizeActor } = require('../accountingHistory');
 const { invoicePdfFile } = require('../../utils/storedDocumentPdf');
+const { formatBoolean } = require('../../utils/dbCompat');
 
 
 /**
@@ -28,6 +26,7 @@ async function sendReminder(id, levelOverride, adminId) {
   const data = await getInvoiceById(id);
   if (!data) throw new AppError('Invoice not found', 404);
   const { invoice, lineItems } = data;
+  if (invoice.kind === 'storno') throw new AppError('Cannot remind on a Storno', 409, 'IS_STORNO');
   if (invoice.status !== 'sent' && invoice.status !== 'overdue') {
     throw new AppError(`Cannot remind on status '${invoice.status}'`, 409);
   }
@@ -70,11 +69,13 @@ async function resolvePerReminderFeeMinor(invoice) {
   const net = await resolveLateFeeNetMinor(invoice);
   if (net <= 0) return 0;
   const rate = await resolveLateFeeVatRate();
-  return rate > 0 ? net + Math.round(net * rate / 100) : net;
+  return rate > 0 ? net + vatMinorFor(net, rate, { roundDown: await roundsVatDown() }) : net;
 }
 
 // `actor` names who triggered the reminder in the accounting change history.
 async function applyReminder(invoice, lineItems, level, adminId, actor = adminId) {
+  // A Storno cancels an invoice; it is never dunned.
+  if (invoice.kind === 'storno') throw new AppError('Cannot remind on a Storno', 409, 'IS_STORNO');
   const customer = await db('customer_accounts').where({ id: invoice.customer_account_id }).first();
 
   // Per fee-bearing reminder (levels 2..level): 2nd = 1×, 3rd = 2×, computed
@@ -83,10 +84,17 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
   // immutable invoice; it appears on the separate Mahnung document below.
   let lateFeeGross = invoice.late_fee_amount_minor || 0;
   let lateFeeVat = invoice.late_fee_vat_minor || 0;
-  if (level >= 2) {
+  // A customer who takes no administrative emails (migration 300) never gets
+  // the Mahnung that states the fee, and an uncommunicated fee can't be
+  // charged: the reminder still records its level and `overdue`, the fee
+  // stays as it was. Same predicate as the mail: it goes to the customer's
+  // own (billing or login) address, which the queue holds back for them.
+  const feeCommunicated = !(await require('../_adminEmailOptOut').customerTakesNoAdminEmails(customer));
+  if (level >= 2 && feeCommunicated) {
     const net = await resolveLateFeeNetMinor(invoice);
     const rate = await resolveLateFeeVatRate();
-    const vatPer = rate > 0 ? Math.round(net * rate / 100) : 0;
+    // A UK business rounds VAT down here too (utils/vatAmount).
+    const vatPer = rate > 0 ? vatMinorFor(net, rate, { roundDown: await roundsVatDown() }) : 0;
     lateFeeGross = (level - 1) * (net + vatPer);
     lateFeeVat = (level - 1) * vatPer;
   }
@@ -97,14 +105,16 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
     reminder_level: level,
     last_reminder_sent_at: new Date(),
     late_fee_amount_minor: lateFeeGross,
+    late_fee_vat_minor: lateFeeVat,
     updated_at: new Date(),
   };
-  if (await hasColumnCached('invoices', 'late_fee_vat_minor')) update.late_fee_vat_minor = lateFeeVat;
+  // Before the fee lands: a failed lookup must not charge it with no mail.
+  const contactRecipients = await customerContactsService.mailRecipients(customer?.id, 'bills');
   // Conditional on the row still waiting on the customer: every caller
   // checked that, but from a snapshot. A payment or a Storno landing in
   // between must not be overwritten with `overdue`, a fee and a Mahnung.
   const applied = await auditedUpdate(db, 'invoices',
-    (q) => q.where({ id: invoice.id }).whereIn('status', ['sent', 'overdue']),
+    (q) => q.where({ id: invoice.id }).whereNot('kind', 'storno').whereIn('status', ['sent', 'overdue']),
     update, { actor, source: 'invoice.reminder' });
   if (!applied) {
     throw new AppError('The invoice is no longer awaiting payment; no reminder was sent.', 409, 'INVOICE_NOT_ACTIONABLE');
@@ -143,12 +153,18 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
   ctx.totals.lateFeeAmountMinor = lateFeeGross;
   const buffer = await pdfService.renderInvoiceToBuffer(ctx);
   const fs = require('fs');
-  const path = require('path');
-  const year = new Date(fresh.issue_date).getFullYear();
-  const root = path.join(getStoragePath(), 'business-docs', 'mahnung', String(year));
-  fs.mkdirSync(root, { recursive: true });
-  const mahnungPath = path.join(root, `${fresh.invoice_number}_mahnung_L${level}.pdf`);
-  fs.writeFileSync(mahnungPath, buffer);
+  // Stored under business-docs/mahnung as before, and recorded (#1445).
+  const { path: mahnungPath } = await require('../documentArtifactService').persist({
+    docType: 'invoice',
+    docId: fresh.id,
+    kind: 'reminder',
+    folder: 'mahnung',
+    buffer,
+    fileName: `${fresh.invoice_number}_mahnung_L${level}.pdf`,
+    year: new Date(fresh.issue_date).getFullYear(),
+    theme: ctx.theme,
+    issuer: ctx.issuer,
+  });
 
   // days_overdue floors at 1 (a "0 days overdue" reminder reads as broken).
   const rawDaysOverdue = Math.floor((Date.now() - new Date(invoice.due_date).getTime()) / 86400000);
@@ -165,7 +181,10 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
   }
   attachments.push({ filename: `${fresh.invoice_number}_Mahnung.pdf`, contentPath: mahnungPath, contentType: 'application/pdf' });
 
-  const { to: reminderTo, cc: reminderCc } = resolveBillingRecipients(customer, invoice.cc_pdf_email);
+  const { to: reminderTo, cc: reminderCc } = resolveBillingRecipients(
+    customer, invoice.cc_pdf_email,
+    contactRecipients.map((contact) => contact.email),
+  );
   try {
     await emailProcessor.queueEmail(invoice.event_id || null, reminderTo, templateKey, {
       // Render in the customer/invoice language, not the gallery event's (#760).
@@ -177,12 +196,12 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
       outstanding_amount: formatMajor(outstandingMinor, invoice.currency, locale),
       paid_amount: formatMajor(invoice.paid_amount_minor, invoice.currency, locale),
       late_fee_amount: formatMajor(lateFeeGross, invoice.currency, locale),
-      due_date: formatShortDate(invoice.due_date),
+      due_date: toDateOnly(invoice.due_date),
       days_overdue: daysOverdue,
       cc: reminderCc,
       attachments,
     // Dunning reminders are relationship mail — hold to business hours.
-    }, { respectBusinessHours: true });
+    }, { customerAccountId: customer.id, respectBusinessHours: true });
   } catch (err) {
     // Don't leave the just-rendered Mahnung PDF orphaned on disk if queueing the
     // email failed — it would only be reachable via the next reminder anyway.
@@ -192,7 +211,7 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
 
   try {
     await logActivity('invoice_reminder_sent', { invoiceId: invoice.id, level, lateFeeMinor: lateFeeGross },
-      invoice.event_id || null, `admin:${adminId || 'system'}`);
+      invoice.event_id || null, normalizeActor(actor));
   } catch (_) { /* non-fatal */ }
 
   return { level, lateFeeMinor: lateFeeGross };
@@ -202,14 +221,6 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
 // Payment-check workflow (admin-confirmed reminders)
 // ---------------------------------------------------------------------
 
-/**
- * Resolve the admin email address that should receive the payment-
- * check prompt. Priority:
- *   1. created_by_admin_id's email (the admin who issued the invoice)
- *   2. First admin user with bills.manage permission
- *   3. business_profile.email as a last resort
- * Returns null when nothing usable is found — caller logs + skips.
- */
 /**
  * Resolve the effective Skonto percentage for an invoice at the
  * current moment. An invoice's frozen term (invoice/paymentTerm) is read as
@@ -240,12 +251,7 @@ async function resolveSkontoPercentForInvoice(invoice) {
       .first();
     if (cust && cust.skonto_disabled) return null;
   }
-  const parseSnap = (raw) => {
-    if (!raw) return null;
-    if (typeof raw === 'object') return raw;
-    try { return JSON.parse(raw); } catch { return null; }
-  };
-  const invSnap = parseSnap(invoice.payment_term_snapshot);
+  const invSnap = parseJsonObject(invoice.payment_term_snapshot);
   // A term frozen when the invoice was made (invoice/paymentTerm) is the
   // whole answer: no quote, no default.
   if (isFrozenTerm(invSnap)) {
@@ -256,7 +262,7 @@ async function resolveSkontoPercentForInvoice(invoice) {
   }
   if (invoice.source_quote_id) {
     const q = await db('quotes').where({ id: invoice.source_quote_id }).select('payment_term_snapshot').first();
-    const qSnap = parseSnap(q?.payment_term_snapshot);
+    const qSnap = parseJsonObject(q?.payment_term_snapshot);
     if (qSnap?.skonto_percent != null && Number(qSnap.skonto_percent) > 0) {
       return Number(qSnap.skonto_percent);
     }
@@ -265,15 +271,68 @@ async function resolveSkontoPercentForInvoice(invoice) {
   return Number.isFinite(defaultPct) && defaultPct > 0 ? defaultPct : null;
 }
 
+function loadAdminWithRole(conn = db) {
+  return conn('admin_users')
+    .leftJoin('roles', 'roles.id', 'admin_users.role_id')
+    .select('admin_users.id', 'admin_users.email', 'admin_users.username', 'admin_users.is_active',
+      'roles.name as role_name');
+}
+
+/**
+ * Whether an admin account may record payments on this invoice right now:
+ * active, and either a super admin or the invoice's own creator holding
+ * bills.manage (other admins only reach their own invoices).
+ */
+async function mayRecordPaymentsOn(admin, invoice) {
+  if (!admin) return false;
+  if (!(admin.is_active === true || admin.is_active === 1 || admin.is_active === '1')) return false;
+  if (admin.role_name === 'super_admin') return true;
+  if (Number(admin.id) !== Number(invoice.created_by_admin_id)) return false;
+  return require('../../middleware/permissions').roleHasPermission(admin.role_name, 'bills.manage');
+}
+
+/**
+ * Resolve who receives the payment-check prompt (a link that records a
+ * payment) and the payment notifications for an invoice. Priority:
+ *   1. the admin who issued the invoice, while they may record payments on it
+ *   2. business_profile.email — the business's own inbox, ahead of any
+ *      admin account (the lowest-id Super Admin can be a technical login)
+ *   3. the lowest-id active super admin, when the business has no address
+ * Returns { email, name, adminId } (adminId null for the business address,
+ * whose links name no admin and stay valid — see paymentCheckLinkStillValid),
+ * or null when nothing usable is found — caller logs + skips.
+ */
 async function resolveAdminEmailForInvoice(invoice) {
   if (invoice.created_by_admin_id) {
-    const admin = await db('admin_users').where({ id: invoice.created_by_admin_id }).first();
-    if (admin?.email) return { email: admin.email, name: admin.username || admin.email };
+    const creator = await loadAdminWithRole().where('admin_users.id', invoice.created_by_admin_id).first();
+    if (creator?.email && await mayRecordPaymentsOn(creator, invoice)) {
+      return { email: creator.email, name: creator.username || creator.email, adminId: creator.id };
+    }
   }
-  // Fallback: business_profile.email.
   const profile = await db('business_profile').where({ id: 1 }).first();
-  if (profile?.email) return { email: profile.email, name: profile.company_name || profile.email };
+  if (profile?.email) return { email: profile.email, name: profile.company_name || profile.email, adminId: null };
+  const superAdmin = await loadAdminWithRole()
+    .where('roles.name', 'super_admin')
+    .where('admin_users.is_active', formatBoolean(true))
+    .whereNotNull('admin_users.email')
+    .orderBy('admin_users.id')
+    .first();
+  if (superAdmin?.email) {
+    return { email: superAdmin.email, name: superAdmin.username || superAdmin.email, adminId: superAdmin.id };
+  }
   return null;
+}
+
+/**
+ * Whether an issued payment-check link may still be used: the admin it was
+ * mailed to (migration 360) must still be active and allowed to record
+ * payments on the invoice. A link to the business address, and one issued
+ * before links named their recipient, names no admin.
+ */
+async function paymentCheckLinkStillValid(tokenRow, invoice) {
+  if (tokenRow.recipient_admin_id == null) return true;
+  const recipient = await loadAdminWithRole().where('admin_users.id', tokenRow.recipient_admin_id).first();
+  return mayRecordPaymentsOn(recipient, invoice);
 }
 module.exports = {
   sendReminder,
@@ -283,4 +342,5 @@ module.exports = {
   applyReminder,
   resolveSkontoPercentForInvoice,
   resolveAdminEmailForInvoice,
+  paymentCheckLinkStillValid,
 };

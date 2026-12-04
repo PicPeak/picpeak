@@ -1,33 +1,129 @@
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 
-function canAccessEvent(admin, event) {
-  return Boolean(admin && event && (admin.roleName === 'super_admin'
+/**
+ * The admin's reach beyond its own galleries, from the role's permissions
+ * (adminAuth puts it on req.admin): events.manage_all acts on every gallery,
+ * events.view_all lists and reads every gallery. Galleries only: CRM and
+ * transfer code (projects, customers, documents, transfers) reaches events
+ * through filterOwnedEventIds, which keeps the owner rule unless a gallery
+ * route opts in. `eventScope` is null or
+ * missing before migration 259 has run, or on a principal built without it;
+ * the legacy rule applies then: the built-in `admin` role reads everything.
+ */
+function managesAllEvents(admin) {
+  return admin?.roleName === 'super_admin' || admin?.eventScope?.manageAll === true;
+}
+
+/**
+ * Whether the admin owns the event: its creator, an ownerless (legacy/system)
+ * event, or a role that manages every gallery. Tells the owner from a team
+ * member assigned to the event (migration 269): only the owner changes who is
+ * assigned and publishes the uploads held for review.
+ */
+function ownsEvent(admin, event) {
+  return Boolean(admin && event && (managesAllEvents(admin)
     || event.created_by == null || Number(event.created_by) === Number(admin.id)));
 }
 
 /**
+ * Whether the admin may act on the event's gallery: the owner, or an admin
+ * assigned to it. Assignment reaches the gallery the way the creator does,
+ * with the role's permissions as the limit; CRM and transfer data stay with
+ * the owner (filterOwnedEventIds).
+ */
+function canAccessEvent(admin, event) {
+  return ownsEvent(admin, event)
+    || Boolean(admin && event && Array.isArray(admin.assignedEventIds)
+      && admin.assignedEventIds.includes(Number(event.id)));
+}
+
+/**
+ * The events an admin is assigned to (migration 269), as numbers. adminAuth,
+ * apiTokenAuth and the gallery preview put them on the principal as
+ * `assignedEventIds`, which canAccessEvent reads.
+ *
+ * @returns {Promise<number[]>}
+ */
+async function loadAssignedEventIds(adminId) {
+  const ids = await db('event_admin_assignments').where('admin_user_id', adminId).pluck('event_id');
+  return ids.map(Number);
+}
+
+/**
  * Whether the admin's event lists and details cover every event, owned or not:
- * super_admin, and the built-in `admin` role as the studio-wide overview.
- * Every other role (editor, viewer, team_photographer, custom roles) sees its
- * own events plus ownerless ones, the rule canAccessEvent applies per row.
+ * super_admin, and roles holding events.view_all or events.manage_all (the
+ * built-in `admin` role holds view_all as the studio-wide overview). Every
+ * other role sees its own events plus ownerless ones, the rule canAccessEvent
+ * applies per row.
  */
 function seesAllEvents(admin) {
-  return admin?.roleName === 'super_admin' || admin?.roleName === 'admin';
+  if (managesAllEvents(admin)) return true;
+  if (admin?.eventScope) return admin.eventScope.viewAll === true;
+  return admin?.roleName === 'admin';
+}
+
+/**
+ * Whether CRM documents (an invoice, today) may be linked to this event: the
+ * rule the database layer applies to CRM rows (database/crmAccess.js — an
+ * event anchors a CRM document only for its creator, or for a super admin).
+ * Stricter than ownsEvent on purpose: an ownerless gallery or a role that
+ * manages every gallery would link a document its own creator could then no
+ * longer read.
+ */
+function canLinkCrmToEvent(admin, event) {
+  if (!admin || !event) return false;
+  if (admin.roleName === 'super_admin') return true;
+  return event.created_by != null && Number(event.created_by) === Number(admin.id);
 }
 
 /**
  * Middleware to enforce event ownership for non-super_admin users.
- * Super admins bypass the check. Other admins can only access events they created.
+ * Super admins and roles holding events.manage_all bypass the check. Other
+ * admins can only access events they created or are assigned to, plus
+ * ownerless ones.
  */
 function requireEventOwnership(req, res, next) {
-  if (req.admin.roleName === 'super_admin') {
-    return next();
-  }
+  return checkEvent(req, res, next, canAccessEvent);
+}
 
-  const eventId = req.params.eventId || req.params.id;
-  if (!eventId) {
+/**
+ * requireEventOwnership without the assignment: for what an assignment must
+ * not hand over (issue 743) — deleting or archiving the gallery, and its
+ * stored password, client PIN and password reset.
+ */
+function requireEventOwner(req, res, next) {
+  return checkEvent(req, res, next, ownsEvent);
+}
+
+/**
+ * The id as a number when `raw` is a plain positive integer, else null.
+ * SQLite would match a form such as '1e1' to row 10 while a handler's
+ * parseInt reads 1, so route guards accept only this canonical form.
+ */
+function canonicalId(raw) {
+  const id = Number(raw);
+  return /^\d+$/.test(String(raw)) && Number.isSafeInteger(id) && id >= 1 ? id : null;
+}
+
+function checkEvent(req, res, next, mayAct) {
+  const key = req.params.eventId !== undefined ? 'eventId' : 'id';
+  const raw = req.params[key];
+  if (raw === undefined || raw === '') {
     return res.status(400).json({ error: 'Event ID is required' });
+  }
+  // Only a plain positive integer names an event. SQLite would match a form
+  // such as '1e1' to event 10 while a handler's parseInt reads 1, so the id
+  // goes back into req.params in canonical form: every handler after this
+  // acts on exactly the event checked here.
+  const eventId = canonicalId(raw);
+  if (eventId === null) {
+    return res.status(404).json({ error: 'Event not found' });
+  }
+  req.params[key] = String(eventId);
+
+  if (managesAllEvents(req.admin)) {
+    return next();
   }
 
   db('events')
@@ -37,8 +133,9 @@ function requireEventOwnership(req, res, next) {
       if (!event) {
         return res.status(404).json({ error: 'Event not found' });
       }
-      // Allow access if: event has no owner (legacy/system), or admin owns it
-      if (!canAccessEvent(req.admin, event)) {
+      // Allow access if: event has no owner (legacy/system), admin owns it,
+      // or (requireEventOwnership only) admin is assigned to it
+      if (!mayAct(req.admin, event)) {
         return res.status(403).json({ error: 'Access denied' });
       }
       next();
@@ -55,14 +152,22 @@ function requireEventOwnership(req, res, next) {
  * Apply the ownership predicate to a knex query over `events`, for list
  * endpoints that can't use requireEventOwnership (no :id to check).
  * super_admin is unrestricted; everyone else sees ownerless (legacy/system)
- * events plus their own — the same rule requireEventOwnership enforces
- * per-row.
+ * events, their own and the ones they are assigned to — the same rule
+ * requireEventOwnership enforces per-row. The event id column is the one
+ * beside `column` ('events.created_by' -> 'events.id').
  */
-function scopeEventsQuery(query, admin, column = 'created_by') {
-  if (admin?.roleName === 'super_admin') {
+function scopeEventsQuery(query, admin, column = 'created_by', { assignments = true } = {}) {
+  if (managesAllEvents(admin)) {
     return query;
   }
-  return query.where((q) => q.whereNull(column).orWhere(column, admin.id));
+  const idColumn = column.replace(/created_by$/, 'id');
+  return query.where((q) => {
+    q.whereNull(column).orWhere(column, admin.id);
+    // `assignments: false` is the requireEventOwner rule.
+    if (assignments) {
+      q.orWhereIn(idColumn, db('event_admin_assignments').select('event_id').where('admin_user_id', admin.id));
+    }
+  });
 }
 
 /**
@@ -75,8 +180,10 @@ function scopeEventsListQuery(query, admin, column = 'created_by') {
 
 // Columns of an events row that open the gallery on their own: the share link
 // embeds the share token, the client token unlocks client access, the show
-// token opens the slideshow.
-const EVENT_BEARER_SECRET_COLUMNS = ['share_token', 'share_link', 'client_share_token', 'show_share_token'];
+// token opens the slideshow, the embed token the website embed, the full
+// share token the full view of a curated selection, the event code (issue
+// 2495) leads to the share link.
+const EVENT_BEARER_SECRET_COLUMNS = ['share_token', 'share_link', 'client_share_token', 'show_share_token', 'embed_token', 'full_share_token', 'access_code'];
 
 /**
  * An event payload without its gallery links when the admin cannot act on the
@@ -101,10 +208,16 @@ function withoutForeignEventSecrets(event, admin) {
  * land in `denied` — deliberately indistinguishable, so bulk routes
  * don't become an ownership/existence oracle.
  *
+ * `honourManageAll` lets events.manage_all through as well; only gallery
+ * routes pass it, so the permission never reaches CRM or transfer data
+ * hanging off another owner's event (GHSA-wrg5). An assignment (migration
+ * 269) never counts here: the bulk callers delete and archive, which stay
+ * the owner's.
+ *
  * @returns {Promise<{allowed: Array, denied: Array}>}
  */
-async function filterOwnedEventIds(admin, eventIds) {
-  if (admin.roleName === 'super_admin') {
+async function filterOwnedEventIds(admin, eventIds, { honourManageAll = false } = {}) {
+  if (admin.roleName === 'super_admin' || (honourManageAll && managesAllEvents(admin))) {
     return { allowed: [...eventIds], denied: [] };
   }
   const rows = await db('events')
@@ -144,14 +257,15 @@ async function filterOwnedEventIds(admin, eventIds) {
  *      creatable since createProject stamps created_by) stays super_admin-only.
  *      Failing closed beats failing open; a super_admin can reassign it.
  *
- * Returned as a subquery so callers avoid materialising an id list.
+ * Returned as a subquery so callers avoid materialising an id list. `conn`
+ * lets a caller inside a transaction build it on that transaction.
  */
-function ownedProjectsSubquery(admin) {
+function ownedProjectsSubquery(admin, conn = db) {
   if (admin?.roleName === 'super_admin') return null;
 
-  const linkedEvents = () => db('events').select(db.raw('1')).whereRaw('events.project_id = projects.id');
+  const linkedEvents = () => conn('events').select(conn.raw('1')).whereRaw('events.project_id = projects.id');
 
-  return db('projects').select('projects.id').where((w) => {
+  return conn('projects').select('projects.id').where((w) => {
     w.where('projects.created_by', admin.id)
       .orWhere((noOwner) => {
         noOwner
@@ -160,7 +274,7 @@ function ownedProjectsSubquery(admin) {
           // from everyone but super_admin forever.
           .where((c) => c
             .whereNull('projects.created_by')
-            .orWhereNotIn('projects.created_by', db('admin_users').select('id')))
+            .orWhereNotIn('projects.created_by', conn('admin_users').select('id')))
           .whereExists(linkedEvents())
           .whereNotExists(
             linkedEvents().whereNotNull('events.created_by').whereNot('events.created_by', admin.id),
@@ -180,6 +294,17 @@ async function ownedProjectIds(admin) {
   if (sub === null) return null;
   const rows = await sub;
   return rows.map((r) => Number(r.id));
+}
+
+/**
+ * Whether `admin` may work on project `projectId`: the check
+ * requireProjectOwnership runs, for a project id that arrives in a query or
+ * body rather than in :id.
+ */
+async function ownsProject(admin, projectId) {
+  const sub = ownedProjectsSubquery(admin);
+  if (sub === null) return true;
+  return !!(await sub.clone().where('projects.id', Number(projectId)).first());
 }
 
 /**
@@ -207,15 +332,22 @@ function requireProjectOwnership(req, res, next) {
 }
 
 module.exports = {
+  canonicalId,
   canAccessEvent,
+  ownsEvent,
+  loadAssignedEventIds,
+  managesAllEvents,
   seesAllEvents,
   requireEventOwnership,
+  requireEventOwner,
   filterOwnedEventIds,
+  canLinkCrmToEvent,
   scopeEventsQuery,
   scopeEventsListQuery,
   withoutForeignEventSecrets,
   EVENT_BEARER_SECRET_COLUMNS,
   ownedProjectIds,
   ownedProjectsSubquery,
+  ownsProject,
   requireProjectOwnership,
 };

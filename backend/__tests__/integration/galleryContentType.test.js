@@ -143,10 +143,8 @@ describe('served photo content types (issue 2178)', () => {
   });
 
   test('the on-the-fly watermarked view of a GIF is labelled JPEG', async () => {
-    // The view follows the global watermark only on this line.
-    withGlobal(GLOBAL);
-    jest.spyOn(generator, 'generateForPhoto').mockResolvedValue({ success: false });
-    const { event, token } = await makeEvent();
+    withGlobal({ ...GLOBAL, enabled: false });
+    const { event, token } = await makeEvent({ watermarkDownloads: 1 });
     const photoId = await addPhoto(event, 'view.gif', gif, 'image/gif');
 
     const res = await binary(request(app).get(`/api/gallery/${event.slug}/photo/${photoId}`)

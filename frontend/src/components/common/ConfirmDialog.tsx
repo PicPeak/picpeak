@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { pushDialogLayer } from './dialogLayer';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, AlertTriangle, X } from 'lucide-react';
 import { Button } from './Button';
 import { Card } from './Card';
+import { escapeIsBrowsers, fullscreenDialogHost } from '../../utils/fullscreenHost';
+import { pushDialogLayer } from './Modal';
 
 /**
  * Promise-based confirm dialog (#640 part C, ported from 8digit/picpeak@88bfde1).
@@ -44,6 +46,9 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: ConfirmVariant;
+  /** Withdraws the question: aborting closes the dialog as cancelled, unless
+   *  it was answered or replaced by another question in the meantime. */
+  signal?: AbortSignal;
 }
 
 type Resolver = (value: boolean) => void;
@@ -54,41 +59,28 @@ interface ConfirmContextValue {
 
 const ConfirmContext = createContext<ConfirmContextValue | null>(null);
 
+// Outside the provider — only a component rendered on its own, as in a unit
+// test — the question falls back to the browser's confirm. The app wraps
+// everything in ConfirmDialogProvider, so users always get the dialog.
+const browserConfirm = (options: ConfirmOptions): Promise<boolean> =>
+  Promise.resolve(window.confirm(options.message));
+
 export const useConfirm = (): ((options: ConfirmOptions) => Promise<boolean>) => {
   const ctx = useContext(ConfirmContext);
-  if (!ctx) {
-    throw new Error('useConfirm must be used within a ConfirmDialogProvider');
-  }
-  return ctx.confirm;
-};
-
-/**
- * useConfirm for components that may render outside the provider (a gallery
- * rendered on its own in a test or preview): there it falls back to the
- * browser's confirm.
- */
-export const useConfirmOptional = (): ((options: ConfirmOptions) => Promise<boolean>) => {
-  const ctx = useContext(ConfirmContext);
-  return ctx?.confirm ?? ((options) => Promise.resolve(window.confirm(options.message)));
+  return ctx ? ctx.confirm : browserConfirm;
 };
 
 export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { t } = useTranslation();
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
+  // Asked while something that holds dialogs fills the screen (the photo
+  // editor): the question is put inside it, or nobody would see it. Chosen
+  // with the question and kept until it is answered: moved when fullscreen
+  // ends, the dialog would be built anew and the focus would fall off its
+  // Cancel button, after which Enter confirms.
+  const [fullscreenHost, setFullscreenHost] = useState<HTMLElement | null>(null);
   const resolverRef = useRef<Resolver | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
-
-  const confirm = useCallback((opts: ConfirmOptions): Promise<boolean> => {
-    return new Promise<boolean>((resolve) => {
-      // If a prior confirm is still open (shouldn't happen in practice but
-      // guard anyway), resolve it as cancelled before opening the new one.
-      if (resolverRef.current) {
-        resolverRef.current(false);
-      }
-      resolverRef.current = resolve;
-      setOptions(opts);
-    });
-  }, []);
 
   const settle = useCallback((value: boolean) => {
     if (resolverRef.current) {
@@ -98,30 +90,50 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
     setOptions(null);
   }, []);
 
+  const confirm = useCallback((opts: ConfirmOptions): Promise<boolean> => {
+    return new Promise<boolean>((resolve) => {
+      // If a prior confirm is still open (shouldn't happen in practice but
+      // guard anyway), resolve it as cancelled before opening the new one.
+      if (resolverRef.current) {
+        resolverRef.current(false);
+      }
+      resolverRef.current = resolve;
+      setFullscreenHost(fullscreenDialogHost());
+      setOptions(opts);
+      opts.signal?.addEventListener('abort', () => {
+        if (resolverRef.current === resolve) settle(false);
+      }, { once: true });
+    });
+  }, [settle]);
+
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   useEffect(() => {
     if (!options) return;
     cancelButtonRef.current?.focus();
-    // On the dialog stack (issue 2700), in the capture phase: a confirm over
-    // the gallery lightbox takes Escape and Enter, the lightbox does not.
     const layer = pushDialogLayer();
     const onKeyDown = (e: KeyboardEvent) => {
       if (!layer.isTop()) return;
       if (e.key === 'Escape') {
+        // The Escape that leaves fullscreen is the browser's: it answers nothing.
+        if (escapeIsBrowsers()) return;
         e.preventDefault();
-        e.stopPropagation();
         settle(false);
       } else if (e.key === 'Enter') {
-        // Don't hijack Enter when the focus is in an editable element — covers
-        // the (unusual) case where a confirm is open over an open input.
+        // Enter on a focused button presses that button (Cancel has the focus
+        // when the dialog opens), and never confirms from an editable field.
+        // A destructive confirm only confirms from its own button: Enter
+        // elsewhere does nothing, so a stray keypress can't delete.
         const tag = (document.activeElement as HTMLElement | null)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (optionsRef.current?.variant === 'danger') return;
         e.preventDefault();
         settle(true);
       }
     };
-    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keydown', onKeyDown);
       layer.release();
     };
   }, [options, settle]);
@@ -130,22 +142,12 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
   const Icon = variant === 'danger' ? AlertCircle : variant === 'warning' ? AlertTriangle : null;
   const iconClass =
     variant === 'danger'
-      ? 'text-red-600 dark:text-red-400'
+      ? 'text-danger-text'
       : variant === 'warning'
-        ? 'text-amber-600 dark:text-amber-400'
+        ? 'text-warning-text'
         : '';
 
-  // Danger uses the outline button + an inline red override so the visual
-  // weight matches the action without redefining a Button variant for one case.
-  const confirmButtonVariant: 'primary' | 'outline' = variant === 'danger' ? 'outline' : 'primary';
-  const confirmButtonClass = variant === 'danger'
-    ? 'bg-red-600 hover:bg-red-700 text-white border-red-600'
-    : '';
-
-  return (
-    <ConfirmContext.Provider value={{ confirm }}>
-      {children}
-      {options && (
+  const dialog = options && (
         <div
           className="fixed inset-0 bg-black/50 flex items-center justify-center z-[9999] p-4"
           onClick={() => settle(false)}
@@ -160,17 +162,17 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
               {Icon && <Icon className={`w-6 h-6 flex-shrink-0 mt-0.5 ${iconClass}`} />}
               <div className="flex-1 min-w-0">
                 {options.title && (
-                  <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-1">
+                  <h2 className="text-lg font-semibold text-heading mb-1">
                     {options.title}
                   </h2>
                 )}
-                <p className="text-sm text-neutral-700 dark:text-neutral-300 whitespace-pre-line break-words">
+                <p className="text-sm text-body whitespace-pre-line break-words">
                   {options.message}
                 </p>
               </div>
               <button
                 onClick={() => settle(false)}
-                className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300"
+                className="text-faint hover:text-body"
                 aria-label={t('common.close', 'Close')}
               >
                 <X className="w-5 h-5" />
@@ -186,16 +188,20 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
                 {options.cancelLabel ?? t('common.cancel', 'Cancel')}
               </Button>
               <Button
-                variant={confirmButtonVariant}
+                variant={variant === 'danger' ? 'danger' : 'primary'}
                 onClick={() => settle(true)}
-                className={confirmButtonClass}
               >
                 {options.confirmLabel ?? t('common.confirm', 'Confirm')}
               </Button>
             </div>
           </Card>
         </div>
-      )}
+  );
+
+  return (
+    <ConfirmContext.Provider value={{ confirm }}>
+      {children}
+      {dialog && fullscreenHost?.isConnected ? createPortal(dialog, fullscreenHost) : dialog}
     </ConfirmContext.Provider>
   );
 };

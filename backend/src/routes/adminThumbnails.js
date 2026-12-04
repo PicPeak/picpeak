@@ -1,38 +1,51 @@
 const express = require('express');
+const pLimit = require('p-limit');
 const router = express.Router();
 const { db } = require('../database/db');
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission, userHasAnyPermission } = require('../middleware/permissions');
 const { canAccessEvent } = require('../middleware/ownership');
 const { ensureThumbnail, ensurePreviewImage } = require('../services/imageProcessor');
+const { retryTransient } = require('../services/imageResourcePolicy');
 const { getStorage } = require('../services/storage');
 const logger = require('../utils/logger');
 const applicationWork = require('../services/activeApplicationWork');
+const loadGovernor = require('../services/loadGovernor');
 
-/**
- * Do these two stored paths address the same object?
- *
- * Compared the way the storage backends do, not as raw strings.
- * LocalFsStorage._resolve and S3StorageBackend._key both fold `\` to `/` and
- * strip a leading `./`, so `thumbnails\thumb_x.jpg`, `./thumbnails/thumb_x.jpg`
- * and `thumbnails/thumb_x.jpg` are all one file. A legacy thumbnail_path in
- * any of those shapes would compare unequal to the freshly generated POSIX
- * key — and the "the key moved, delete the old one" branch below would then
- * delete the thumbnail that had just been written, leaving every regenerated
- * photo pointing at nothing.
- */
-function sameStorageKey(a, b) {
-  const canonical = (key) => String(key)
-    .replace(/\\/g, '/')
-    .replace(/^\.?\/+/, '')
-    .replace(/\/+/g, '/');
-  return canonical(a) === canonical(b);
+const { canonicalStorageKey, sameStorageKey } = require('../utils/storageKey');
+
+// Library-wide runs yield to guests on a busy server. Capped below the bulk
+// queues' pauses, and dropped once admission closes: a shutdown or restore drains
+// this work with the load probe stopped, so a held level would never clear.
+const MAX_REGENERATION_PAUSE_MS = 2000;
+function paceRegeneration() {
+  if (applicationWork.isClosed()) return undefined;
+  const pause = Math.min(loadGovernor.bulkDelayMs(), MAX_REGENERATION_PAUSE_MS);
+  return pause ? new Promise((resolve) => setTimeout(resolve, pause)) : undefined;
 }
 
 // One regeneration of each kind at a time. Two overlapping library-wide runs
 // double the load and delete each other's freshly written renditions. Held per
 // process; another replica can still start its own.
 const runningJobs = { thumbnails: false, previews: false };
+
+// Photos one preview regeneration works on at once. 1 (the default) is the old
+// one-by-one loop. Each photo spends most of its time fetching the original
+// from storage and writing the rendition back, so a few in flight keep the CPU
+// busy. Decodes stay in the isolated sharp pool (at most 2 workers), so the cap
+// bounds temp disk and storage connections, not RAM: a queued slot holds a temp
+// copy of the original and a storage request.
+// Several RAW files at once can fill the media staging budget, and the refusal
+// (MEDIA_QUEUE_FULL) asks for 5 s. This loop has no queue to put a photo back in,
+// so it waits here, holding its slot. Only that refusal: a stopped service would
+// hold the shutdown drain for every photo left, and a timeout would run as long
+// again.
+const PREVIEW_RETRY = { pauseMs: 5000, retryIf: (error) => error?.code === 'MEDIA_QUEUE_FULL' };
+
+function previewRegenConcurrency() {
+  const configured = Number.parseInt(process.env.PREVIEW_REGEN_CONCURRENCY || '1', 10);
+  return Number.isFinite(configured) && configured > 0 ? Math.min(configured, 8) : 1;
+}
 
 /**
  * Who may start a regeneration. Scoped to an event it is that event's photo
@@ -140,26 +153,14 @@ router.put('/settings', adminAuth, requirePermission('settings.edit'), async (re
       });
     }
 
+    // Migration 040 seeds the thumbnail_* rows and 104 the lightbox one.
     for (const update of updates) {
-      const updated = await db('app_settings')
+      await db('app_settings')
         .where('setting_key', update.setting_key)
         .update({
           setting_value: update.setting_value,
           updated_at: db.fn.now()
         });
-      // Defensive insert when the row is missing — covers the case
-      // where lightbox_preview_enabled is being saved on an install
-      // that pre-dates migration 104. Existing thumbnail_* keys are
-      // seeded by migration 040 so the update path always wins for
-      // them; this only fires on the new key.
-      if (!updated) {
-        await db('app_settings').insert({
-          setting_key: update.setting_key,
-          setting_value: update.setting_value,
-          setting_type: update.setting_key === 'lightbox_preview_enabled' ? 'thumbnail' : 'thumbnail',
-          updated_at: db.fn.now(),
-        });
-      }
     }
     
     res.json({ 
@@ -192,7 +193,18 @@ router.post('/regenerate', adminAuth, requirePermission('photos.edit'), async (r
     let query = db('photos')
       .select(
         'id', 'event_id', 'path', 'media_type', 'mime_type', 'thumbnail_path',
-        'source_origin', 'external_relpath', 'filename', 'source_filename'
+        // ensureThumbnail keeps a complete video's poster note in step with
+        // the frame it rebuilt (issue 1430); it needs the status to know.
+        'processing_status',
+        // An external row's tier keys carry its size and mtime; selected
+        // here so the helpers need not read them per photo.
+        'source_origin', 'external_relpath', 'filename', 'size_bytes', 'source_mtime_ms', 'source_filename',
+        // A RAW photo's tier keys are scoped by its processing attempt
+        // (imageProcessor's derivativeCacheId): without it the sweep derives
+        // other keys and the old tiers stay served (issue 2113).
+        'processing_attempt_id',
+        // A tier's key names the photo's focal point (issue 2377).
+        'focal_x', 'focal_y', 'focal_source'
       );
     if (eventId) {
       query = query.where('event_id', eventId);
@@ -220,6 +232,7 @@ router.post('/regenerate', adminAuth, requirePermission('photos.edit'), async (r
       let errorCount = 0;
       
       for (const photo of photos) {
+        await paceRegeneration();
         try {
           // A video is REPAIRED, not rebuilt. Its poster frame is rendered at
           // a fixed size by videoProcessor and does not depend on the settings
@@ -248,7 +261,12 @@ router.post('/regenerate', adminAuth, requirePermission('photos.edit'), async (r
           // the canonical rendition leaves phones served the old fit, quality
           // or format indefinitely — which is exactly what this endpoint is
           // invoked to undo after a settings change.
-          await require('../services/imageProcessor').deleteThumbnailTiers(photo);
+          //
+          // `strict`: a tier that could not be deleted keeps being served, so
+          // the photo counts as failed, not regenerated. The rebuild still
+          // runs; only the count changes.
+          const tierError = await require('../services/imageProcessor')
+            .deleteThumbnailTiers(photo, { strict: true }).then(() => null, (err) => err);
 
           // Through ensureThumbnail, not a hand-rolled path (#1129). This
           // route used to resolve the source as `storage/events/active/<path>`
@@ -301,8 +319,13 @@ router.post('/regenerate', adminAuth, requirePermission('photos.edit'), async (r
                 );
               });
             }
-            successCount++;
-            logger.info(`Regenerated thumbnail for photo ${photo.id}`);
+            if (tierError) {
+              logger.error(`Regenerated thumbnail for photo ${photo.id}, but its old tiers remain: ${tierError.message}`);
+              errorCount++;
+            } else {
+              successCount++;
+              logger.info(`Regenerated thumbnail for photo ${photo.id}`);
+            }
           } else {
             errorCount++;
           }
@@ -330,7 +353,12 @@ router.post('/regenerate', adminAuth, requirePermission('photos.edit'), async (r
 router.post('/regenerate-previews', adminAuth, requirePermission('photos.edit'), async (req, res) => {
   let acquired = false;
   try {
+    // onlyMissing: build the previews that do not exist yet and leave every
+    // existing one, and its tiers, alone. A run cut short by a restart, or
+    // repeated after new uploads, then picks up where it stopped instead of
+    // redoing the whole library.
     const { eventId } = req.body;
+    const onlyMissing = req.body.onlyMissing === true;
     if (!(await mayStartRegeneration(req, res, eventId))) return;
     if (runningJobs.previews) {
       return res.status(409).json({ error: 'A preview regeneration is already running.', code: 'REGENERATION_RUNNING' });
@@ -343,30 +371,54 @@ router.post('/regenerate-previews', adminAuth, requirePermission('photos.edit'),
     // external photo looks managed here and generation is skipped.
     let query = db('photos').select(
       'id', 'event_id', 'path', 'media_type', 'mime_type', 'preview_path',
-      'source_origin', 'external_relpath', 'filename'
+      'source_origin', 'external_relpath', 'filename', 'size_bytes', 'source_mtime_ms',
+      // RAW tier keys carry the processing attempt; see /regenerate.
+      'processing_attempt_id'
     );
     if (eventId) query = query.where('event_id', eventId);
     // Skip videos — preview tier is image-only.
     query = query.where(function() {
       this.whereNull('media_type').orWhere('media_type', '!=', 'video');
     });
+    if (onlyMissing) query = query.whereNull('preview_path');
 
     const photos = await query;
     if (photos.length === 0) {
       runningJobs.previews = false;
-      return res.json({ message: 'No image photos to regenerate previews for', count: 0 });
+      return res.json({
+        message: onlyMissing ? 'No image photos are missing a preview' : 'No image photos to regenerate previews for',
+        count: 0,
+      });
     }
 
     res.json({
-      message: `Started regenerating ${photos.length} previews`,
+      message: onlyMissing
+        ? `Started generating ${photos.length} missing previews`
+        : `Started regenerating ${photos.length} previews`,
       count: photos.length,
     });
 
     applicationWork.defer('preview regeneration', async () => {
       let successCount = 0;
       let errorCount = 0;
-      for (const photo of photos) {
+      // Previews this run replaced, removed after the loop (see below).
+      const superseded = [];
+      const limit = pLimit(previewRegenConcurrency());
+      await Promise.all(photos.map((photo) => limit(async () => {
+        await paceRegeneration();
         try {
+          if (onlyMissing) {
+            // No preview to replace, so no tiers to drop and nothing
+            // superseded. Not forced: a lazy generation already running for
+            // this photo renders under the same settings, so joining it is
+            // the same result without doing the work twice.
+            if (await retryTransient(() => ensurePreviewImage(photo), PREVIEW_RETRY)) {
+              successCount++;
+            } else {
+              errorCount++;
+            }
+            return;
+          }
           // Force regeneration regardless of existing preview state by
           // nulling the cached path so ensurePreviewImage doesn't
           // short-circuit on a stale isPreviewValid check.
@@ -375,17 +427,68 @@ router.post('/regenerate-previews', adminAuth, requirePermission('photos.edit'),
           // leaves phones served the stale 640/1280 copy indefinitely — which
           // is precisely the case this endpoint exists for (a replaced
           // reference source, or a corrupted rendition).
-          await require('../services/imageProcessor').deletePreviewTiers(photo);
+          // `strict`: a tier left behind counts the photo as failed (see
+          // /regenerate); the rebuild still runs.
+          const tierError = await require('../services/imageProcessor')
+            .deletePreviewTiers(photo, { strict: true }).then(() => null, (err) => err);
           // `force`: never adopt a lazy generation already in flight (#1020).
-          const newPreviewPath = await ensurePreviewImage({ ...photo, preview_path: null }, { force: true });
+          const newPreviewPath = await retryTransient(
+            () => ensurePreviewImage({ ...photo, preview_path: null }, { force: true }),
+            PREVIEW_RETRY
+          );
           if (newPreviewPath) {
-            successCount++;
+            // The replaced preview, when the key MOVED. A camera-named
+            // (watch-folder) photo's preview is now named per photo, an S3
+            // source renders from a randomly-named temp copy, and an external
+            // row's name carries its source version: in each case the new key
+            // differs and the nulled preview_path hid the old one from every
+            // cleanup.
+            if (photo.preview_path && !sameStorageKey(photo.preview_path, newPreviewPath)) {
+              superseded.push({ id: photo.id, key: photo.preview_path });
+            }
+            if (tierError) {
+              logger.error(`Regenerated preview for photo ${photo.id}, but its old tiers remain: ${tierError.message}`);
+              errorCount++;
+            } else {
+              successCount++;
+            }
           } else {
             errorCount++;
           }
         } catch (error) {
           logger.error(`Error regenerating preview for photo ${photo.id}:`, error);
           errorCount++;
+        }
+      })));
+      // Delete the replaced previews no row points at any more, as the
+      // thumbnail endpoint does. One pass over every row's preview_path after
+      // the loop, not a lookup per photo (on S3 every key moves). A row that
+      // still holds a key keeps it, in whichever spelling it stores it:
+      // another photo (managed names derive from the source basename), or
+      // this one, when an older render on another replica published that key
+      // again. Trashed rows count; they are restorable.
+      if (superseded.length) {
+        try {
+          const referenced = new Set();
+          let lastId = 0;
+          for (;;) {
+            const rows = await db('photos').whereNotNull('preview_path').where('id', '>', lastId)
+              .orderBy('id').limit(1000).select('id', 'preview_path');
+            if (!rows.length) break;
+            for (const row of rows) referenced.add(canonicalStorageKey(row.preview_path));
+            lastId = rows[rows.length - 1].id;
+          }
+          for (const { id, key } of superseded) {
+            if (referenced.has(canonicalStorageKey(key))) continue;
+            // Two photos of this run may have shared it: one delete.
+            referenced.add(canonicalStorageKey(key));
+            await getStorage().delete(key).catch((err) => {
+              // Losing the old object is untidy, not a failed regeneration.
+              logger.warn(`Could not remove superseded preview ${key} for photo ${id}: ${err.message}`);
+            });
+          }
+        } catch (err) {
+          logger.warn(`Could not check which superseded previews are still in use; keeping them: ${err.message}`);
         }
       }
       runningJobs.previews = false;
@@ -395,28 +498,6 @@ router.post('/regenerate-previews', adminAuth, requirePermission('photos.edit'),
     if (acquired) runningJobs.previews = false;
     logger.error('Error starting preview regeneration:', error);
     res.status(500).json({ error: 'Failed to start preview regeneration' });
-  }
-});
-
-// Get regeneration status
-router.get('/regenerate/status', adminAuth, requirePermission('photos.view'), async (req, res) => {
-  try {
-    // Count photos with and without thumbnails
-    const totalPhotos = await db('photos').count('id as count').first();
-    const photosWithThumbnails = await db('photos')
-      .whereNotNull('thumbnail_path')
-      .count('id as count')
-      .first();
-    
-    res.json({
-      total: totalPhotos.count,
-      withThumbnails: photosWithThumbnails.count,
-      withoutThumbnails: totalPhotos.count - photosWithThumbnails.count,
-      percentage: Math.round((photosWithThumbnails.count / totalPhotos.count) * 100)
-    });
-  } catch (error) {
-    logger.error('Error fetching regeneration status:', error);
-    res.status(500).json({ error: 'Failed to fetch regeneration status' });
   }
 });
 

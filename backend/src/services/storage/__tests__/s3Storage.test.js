@@ -208,22 +208,6 @@ describe('S3StorageAdapter', () => {
 
       expect(onProgress).toHaveBeenCalledWith(512, 1024);
     });
-    
-    it('should emit upload events', async () => {
-      const uploadStartSpy = jest.fn();
-      const uploadCompleteSpy = jest.fn();
-      
-      s3Storage.on('uploadStart', uploadStartSpy);
-      s3Storage.on('uploadComplete', uploadCompleteSpy);
-      
-      await s3Storage.upload('/path/to/file.jpg', 'test-key');
-      
-      expect(uploadStartSpy).toHaveBeenCalledWith({ key: 'test-key', size: 1024 });
-      expect(uploadCompleteSpy).toHaveBeenCalledWith({
-        key: 'test-key',
-        location: 'https://test-bucket.s3.amazonaws.com/test-key'
-      });
-    });
   });
   
   describe('exists', () => {
@@ -248,26 +232,6 @@ describe('S3StorageAdapter', () => {
       const result = await s3Storage.exists('test-key');
       
       expect(result).toBe(false);
-    });
-  });
-  
-  describe('generateKey', () => {
-    it('should generate unique key with timestamp and random string', () => {
-      const key = s3Storage.generateKey('photo.jpg');
-      
-      expect(key).toMatch(/^\d+_[a-f0-9]{16}_photo\.jpg$/);
-    });
-    
-    it('should add prefix if provided', () => {
-      const key = s3Storage.generateKey('photo.jpg', 'events/wedding');
-      
-      expect(key).toMatch(/^events\/wedding\/\d+_[a-f0-9]{16}_photo\.jpg$/);
-    });
-    
-    it('should sanitize filename', () => {
-      const key = s3Storage.generateKey('my photo (1).jpg');
-      
-      expect(key).toMatch(/^\d+_[a-f0-9]{16}_my_photo__1_\.jpg$/);
     });
   });
   
@@ -347,37 +311,58 @@ describe('S3StorageAdapter', () => {
     });
   });
   
-  describe('getStats', () => {
-    it('should calculate storage statistics', async () => {
-      mockSend.mockResolvedValueOnce({
-        Contents: [
-          { Key: 'file1.jpg', Size: 1024 },
-          { Key: 'file2.jpg', Size: 2048 }
-        ],
-        NextContinuationToken: 'token123'
-      }).mockResolvedValueOnce({
-        Contents: [
-          { Key: 'file3.jpg', Size: 3072 }
-        ]
-      });
-      
-      const stats = await s3Storage.getStats('events/');
-      
-      expect(stats).toEqual({
-        totalSize: 6144,
-        totalCount: 3,
-        totalSizeFormatted: '6 KB'
-      });
+  it('cancels real upload requests and waits for multipart cleanup before rejecting', async () => {
+    const { PutObjectCommand, AbortMultipartUploadCommand } = require('@aws-sdk/client-s3');
+    const controller = new AbortController(), input = new stream.PassThrough(); input.on('error', () => {});
+    let entered, finish, settled = false;
+    const started = new Promise(resolve => { entered = resolve; });
+    mockSend.mockImplementation((command, options) => {
+      if (command instanceof AbortMultipartUploadCommand) {
+        expect(options.abortSignal).toBeUndefined();
+        return new Promise(resolve => { finish = resolve; });
+      }
+      expect(options.abortSignal).toBe(controller.signal); entered();
+      return new Promise((_resolve, reject) => options.abortSignal.addEventListener('abort', () => reject(options.abortSignal.reason), { once: true }));
     });
+    Upload.mockImplementation(({ client }) => ({ on() {}, done: async () => {
+      try { return await client.send(new PutObjectCommand({})); }
+      catch (error) { await client.send(new AbortMultipartUploadCommand({})); throw error; }
+    } }));
+    const task = s3Storage.uploadStream(input, 'cancelled', { signal: controller.signal }).finally(() => { settled = true; });
+    const failure = expect(task).rejects.toMatchObject({ name: 'AbortError' });
+    await started; controller.abort(); await new Promise(resolve => setImmediate(resolve));
+    expect(settled).toBe(false); expect(input.destroyed).toBe(true);
+    finish({}); await failure;
   });
-  
-  describe('_formatBytes', () => {
-    it('should format bytes correctly', () => {
-      expect(s3Storage._formatBytes(0)).toBe('0 Bytes');
-      expect(s3Storage._formatBytes(1024)).toBe('1 KB');
-      expect(s3Storage._formatBytes(1048576)).toBe('1 MB');
-      expect(s3Storage._formatBytes(1073741824)).toBe('1 GB');
-      expect(s3Storage._formatBytes(1536, 1)).toBe('1.5 KB');
+  it('lets multipart completion settle when cancellation arrives in the final phase', async () => {
+    const { CompleteMultipartUploadCommand } = require('@aws-sdk/client-s3');
+    const controller = new AbortController(), input = new stream.PassThrough(); input.on('error', () => {});
+    let entered, finish, settled = false;
+    const started = new Promise(resolve => { entered = resolve; });
+    mockSend.mockImplementation((command, options) => {
+      expect(command).toBeInstanceOf(CompleteMultipartUploadCommand);
+      expect(options.abortSignal).toBeUndefined(); entered();
+      return new Promise(resolve => { finish = resolve; });
     });
+    Upload.mockImplementation(({ client }) => ({ on() {}, done: () => client.send(new CompleteMultipartUploadCommand({})) }));
+    const task = s3Storage.uploadStream(input, 'finishing', { signal: controller.signal }).finally(() => { settled = true; });
+    const failure = expect(task).rejects.toMatchObject({ name: 'AbortError' });
+    await started; controller.abort(); await new Promise(resolve => setImmediate(resolve));
+    expect(settled).toBe(false); finish({ Location: 'finished' });
+    await failure;
   });
+  it.each(['upload', 'uploadStream'])('never repeats done() on one single-use %s Upload', async method => {
+    const error = Object.assign(new Error('SDK request retries exhausted'), { code: 'ServiceUnavailable' });
+    const done = jest.fn().mockRejectedValueOnce(error).mockRejectedValue(new Error('Upload already used'));
+    Upload.mockImplementation(() => ({ on() {}, done }));
+    const input = stream.Readable.from('file');
+    const read = jest.spyOn(fs, 'createReadStream').mockReturnValue(input);
+    const stat = jest.spyOn(fs.promises, 'stat').mockResolvedValue({ size: 4 });
+    try {
+      await expect(s3Storage[method](method === 'upload' ? '/fixture' : stream.Readable.from('file'), 'key')).rejects.toBe(error);
+      expect(done).toHaveBeenCalledTimes(1);
+      if (method === 'upload') expect(input.destroyed).toBe(true);
+    } finally { read.mockRestore(); stat.mockRestore(); }
+  });
+
 });

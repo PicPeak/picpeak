@@ -1,10 +1,10 @@
-const { isGalleryAvailable } = require('../../utils/galleryLifecycle');
+const { isGalleryAvailable, isTrue, publishedEventFilter } = require('../../utils/galleryLifecycle');
+const { publicThemeFields } = require('../../services/galleryTheme');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { db } = require('../../database/db');
-const { formatBoolean } = require('../../utils/dbCompat');
-const { whereNotVideo } = require('../../utils/photoVisibility');
+const { applyPhotoVisibilityFilter, livePhotos, whereNotVideo, wherePhotoProcessed } = require('../../utils/photoVisibility');
 
 const router = express.Router();
 const { noStoreCache } = require('../../middleware/noStoreCache');
@@ -14,18 +14,17 @@ const { handleAsync } = require('../../utils/routeHelpers');
 const { NotFoundError } = require('../../utils/errors');
 const { setSlideshowAuthCookie } = require('../../utils/tokenUtils');
 const { getSlideshowGlobals } = require('../../utils/slideshowGlobals');
+const { normalizeSlideshowFit } = require('../../services/eventSettings');
 const { isFeatureEnabled } = require('../../middleware/requireFeatureFlag');
 const { slideshowCredentialClaim } = require('../../utils/galleryCredentialCutoff');
 
 function slideshowPhotosQuery(eventId, categoryId = null) {
-  const q = db('photos')
-    .where('photos.event_id', eventId)
-    .where(function() {
-      this.where('photos.processing_status', 'complete').orWhereNull('photos.processing_status');
-    })
-    .where(function() {
-      this.where('photos.visibility', 'visible').orWhereNull('photos.visibility');
-    });
+  // Processed, and not a file gone from the share (migration 312): what any
+  // gallery view shows.
+  const q = wherePhotoProcessed(livePhotos(db)
+    .where('photos.event_id', eventId));
+  // What an ordinary guest sees: the selection only (issue 2356).
+  applyPhotoVisibilityFilter(q, 'guest');
   // No videos, as the list the kiosk renders has none (issue 2285).
   whereNotVideo(q);
   // Category filter (#202) — keep the /session + /state count in sync with the
@@ -48,9 +47,7 @@ async function resolveSlideshow(slug, token) {
     .where({
       slug,
       show_share_token: token,
-      is_active: formatBoolean(true),
-      is_archived: formatBoolean(false),
-      is_draft: formatBoolean(false)
+      ...publishedEventFilter(),
     })
     .first();
   if (!isGalleryAvailable(event)) return null;
@@ -73,7 +70,7 @@ async function slideshowSettings(event, req) {
   // enabled flag, true/false force it on/off.
   const wm = event.show_watermark;
   const inherit = (wm === null || wm === undefined);
-  const enabled = inherit ? g.watermark_enabled : (wm === true || wm === 1 || wm === '1');
+  const enabled = inherit ? g.watermark_enabled : isTrue(wm);
   let watermark = null;
   if (enabled) {
     // Resolve the chosen logo to a URL. Branding assets come from settings;
@@ -104,7 +101,7 @@ async function slideshowSettings(event, req) {
   // slideshow client needs no QR library and no extra authenticated endpoint.
   const qrOverride = event.show_qr;
   const qrInherit = (qrOverride === null || qrOverride === undefined);
-  const qrEnabled = qrInherit ? g.qr_enabled : (qrOverride === true || qrOverride === 1 || qrOverride === '1');
+  const qrEnabled = qrInherit ? g.qr_enabled : isTrue(qrOverride);
   let qr = null;
   if (qrEnabled) {
     const dataUrl = await slideshowQrDataUrl(event, req);
@@ -126,7 +123,8 @@ async function slideshowSettings(event, req) {
     // Play order (#202): 'chronological' | 'random'. The client shuffles when
     // 'random' so live-appended uploads keep working.
     order: event.show_order || 'chronological',
-    fit: g.fit,
+    // Issue 2261: per-event override; NULL (or anything unknown) inherits.
+    fit: normalizeSlideshowFit(event.show_fit, g.fit),
     watermark,
     qr,
   };
@@ -164,9 +162,10 @@ async function slideshowQrDataUrl(event, req) {
     let { shareUrl, sharePath } = await buildShareLinkVariants({ slug: event.slug, shareToken });
     if (!/^https?:\/\//i.test(shareUrl) || QR_LOCAL_BASE_RE.test(shareUrl)) {
       // Prefer the kiosk's own window.location.origin (?origin=, validated):
-      // req.get('host') is NOT the browser origin behind the standard
-      // proxies — frontend/nginx.conf forwards $host (port stripped), so a
-      // compose LAN deployment on :3000 would encode port 80. A LOOPBACK
+      // req.get('host') is not reliably the browser origin: frontend/nginx.conf
+      // forwards $http_host (port kept), but an outer proxy forwarding $host
+      // strips a non-default port, so a deployment on :3000 behind one would
+      // encode port 80. A LOOPBACK
       // kiosk origin is rejected too: it is no more guest-reachable than
       // the loopback base it would replace (codex review of #848).
       const rawOrigin = req?.query?.origin;
@@ -264,7 +263,7 @@ router.get('/:slug/show/:token/session', noStoreCache, handleAsync(async (req, r
     event: {
       event_name: event.event_name,
       event_type: event.event_type,
-      color_theme: event.color_theme
+      color_theme: (await publicThemeFields(event)).color_theme
     },
     settings: await slideshowSettings(event, req),
     photo_count: parseInt(count, 10) || 0,
@@ -291,15 +290,5 @@ router.get('/:slug/show/:token/state', noStoreCache, handleAsync(async (req, res
     expires_at: event.expires_at || null
   });
 }));
-
-// Get all photos.
-//
-// no-store (B6): the payload is private and per-guest — it carries the
-// viewer's own likes/favorites/ratings and, for a client token, photos hidden
-// from plain guests. With no Cache-Control at all a browser applies heuristic
-// freshness and may reuse a body it stored on disk, on a shared device, for a
-// gallery whose password has since been rotated. Express still computes its
-// weak ETag, so a caller that does revalidate (React Query's own in-memory
-// cache is unaffected either way) still gets a correct 304.
 
 module.exports = router;

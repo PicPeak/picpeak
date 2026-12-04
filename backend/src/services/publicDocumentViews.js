@@ -10,7 +10,10 @@
 
 const { db } = require('../database/db');
 const { getAppSetting } = require('../utils/appSettings');
+const { isTruthyFlag, isUnselectedOptional, parsePromotionSnapshot } = require('../utils/lineItemTotals');
 const { toTimestamp } = require('../utils/dateNormalize');
+const { clauseTitle } = require('./contract/renderContext');
+const { toDateOnly } = require('../utils/dateOnly');
 
 // Normalise a Settings → Branding logo value (absolute URL, /-rooted path,
 // or bare `uploads/...` filename) into a URL the public page can load.
@@ -45,7 +48,8 @@ function publicContractView(contract, inclusions, customer, profile, locale, bra
     //    page renders body as plain `whitespace-pre-line` text and
     //    has no inline-bold UI. The PDF path keeps them as bold
     //    runs via pdfService.renderBodyMarkdown.
-    const body = (locale === 'de' ? (bodyDe || bodyEn) : (bodyEn || bodyDe))
+    const text = locale === 'de' ? (bodyDe || bodyEn) : (bodyEn || bodyDe);
+    const body = text
       .replace(/^\s*\*\*[^*\n]+\*\*\s*\n+/, '')
       .replace(/\*\*([^*]+)\*\*/g, '$1');
     if (!blocksBySection[inc.section]) continue;
@@ -53,7 +57,8 @@ function publicContractView(contract, inclusions, customer, profile, locale, bra
       blockId: inc.block_id,
       section: inc.section,
       position: inc.position,
-      name: inc.block_name,
+      // The same heading the PDF prints (renderContext, format 4).
+      name: (isTruthyFlag(inc.block_is_system) && clauseTitle(contract, locale, text)) || inc.block_name,
       body,
     });
   }
@@ -65,8 +70,8 @@ function publicContractView(contract, inclusions, customer, profile, locale, bra
     contractNumber: contract.contract_number,
     status: contract.status,
     language: contract.language,
-    issueDate: contract.issue_date,
-    validUntil: contract.valid_until,
+    issueDate: toDateOnly(contract.issue_date),
+    validUntil: toDateOnly(contract.valid_until),
     title: contract.title,
     introText: contract.intro_text,
     outroText: contract.outro_text,
@@ -114,20 +119,22 @@ function publicContractView(contract, inclusions, customer, profile, locale, bra
   };
 }
 
-function publicQuoteView(quote, lineItems, customer, profile, tosRequired, tosText, tosUrl, brandingLogoUrl, brandingLogoUrlDark) {
+function publicQuoteView(quote, lineItems, customer, profile, tosRequired, tosText, tosUrl, brandingLogoUrl, brandingLogoUrlDark, texts) {
   return {
     quoteNumber: quote.quote_number,
     status: quote.status,
     language: quote.language,
     currency: quote.currency,
-    issueDate: quote.issue_date,
-    validUntil: quote.valid_until,
+    issueDate: toDateOnly(quote.issue_date),
+    validUntil: toDateOnly(quote.valid_until),
     eventName: quote.event_name,
-    eventDate: quote.event_date,
+    eventDate: toDateOnly(quote.event_date),
     eventTimeStart: quote.event_time_start,
     eventTimeEnd: quote.event_time_end,
-    introText: quote.intro_text,
-    outroText: quote.outro_text,
+    // The row keeps the raw text; {{placeholders}} resolve wherever it is
+    // shown, so the customer reads "Hallo Anna", not "Hallo {{customer_name}}".
+    introText: texts ? texts.introText : quote.intro_text,
+    outroText: texts ? texts.outroText : quote.outro_text,
     // Money — public surface.
     netAmountMinor: quote.net_amount_minor,
     vatRate: quote.vat_rate == null ? null : Number(quote.vat_rate),
@@ -142,6 +149,9 @@ function publicQuoteView(quote, lineItems, customer, profile, tosRequired, tosTe
       new Date(quote.response_locked_at).getTime() > Date.now()
     )),
     lineItems: lineItems.map((li) => ({
+      configurationLocked: isTruthyFlag(li.configuration_locked),
+      configurationDefinition: li.configuration_definition ? JSON.parse(li.configuration_definition) : null,
+      configurationSnapshot: li.configuration_snapshot ? JSON.parse(li.configuration_snapshot) : null,
       position: li.position,
       quantity: Number(li.quantity),
       description: li.description,
@@ -155,7 +165,20 @@ function publicQuoteView(quote, lineItems, customer, profile, tosRequired, tosTe
       parentLineItemId: li.parent_line_item_id || null,
       parentPosition: li.parent_position == null ? null : Number(li.parent_position),
       detailsText: li.details_text || null,
+      // Migration 220 — discount lines and units, as on the PDF, plus the
+      // add-ons the customer books (#1451): an unbooked one stays out of the
+      // totals, here as on the server.
+      lineKind: li.line_kind || 'item',
+      unit: li.unit || null,
+      promotionName: li.line_kind === 'discount' ? (parsePromotionSnapshot(li.promotion_snapshot)?.name || null) : null,
+      isOptional: isTruthyFlag(li.is_optional),
+      selected: !isUnselectedOptional(li),
     })),
+    // The customer changes the add-ons by accepting again while the response
+    // window is open; after it closes only the business can (#1451).
+    selectionLocked: Boolean(quote.selection_accepted_at) && !(quote.response_locked_at
+      && new Date(quote.response_locked_at).getTime() > Date.now()),
+    customerMessage: quote.customer_message || null,
     recipient: customer ? {
       displayName: customer.display_name || [customer.first_name, customer.last_name].filter(Boolean).join(' '),
       email: customer.email,
@@ -245,10 +268,13 @@ async function buildQuoteView(quoteId) {
   const tosRequired = await getAppSetting('crm_quotes_tos_required', false);
   const tosText = await getAppSetting('crm_quotes_tos_text', '');
   const tosUrl = await getAppSetting('crm_quotes_tos_url', '');
+  const texts = await require('./quoteTemplateService')
+    .resolveQuoteTexts(data.quote, { customer: customer || null, profile });
   return publicQuoteView(
     data.quote, data.lineItems, customer, profile, tosRequired, tosText, tosUrl,
     await getAppSetting('branding_logo_url', null),
     await getAppSetting('branding_logo_url_dark', null),
+    texts,
   );
 }
 

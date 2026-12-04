@@ -10,13 +10,16 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
-import { MonitorPlay, Save } from 'lucide-react';
-import { Button, Card } from '../common';
+import { MonitorPlay } from 'lucide-react';
+import { Card } from '../common';
+import { SettingsSaveBar } from './SettingsSaveBar';
 import { settingsService } from '../../services/settings.service';
 import {
   SLIDESHOW_WATERMARK_POSITIONS,
   SLIDESHOW_WATERMARK_STYLES,
   SLIDESHOW_FITS,
+  SLIDESHOW_FIT_LABELS,
+  SLIDESHOW_FIT_HINT,
   SLIDESHOW_TRANSITIONS,
   SLIDESHOW_COLORFILTERS,
   type SlideshowGlobalDefaults,
@@ -27,7 +30,8 @@ import { WatermarkSourcePicker } from './WatermarkSourcePicker';
 // defaults so the controls don't flicker on load (backend is the source of
 // truth — these are just the pre-fetch placeholder).
 const DEFAULTS: SlideshowGlobalDefaults = {
-  slideshow_fit: 'cover',
+  // Issue 2261: matches the backend default for an install that never chose.
+  slideshow_fit: 'auto',
   slideshow_interval_ms: 5000,
   slideshow_transition: 'crossfade',
   slideshow_transition_ms: 800,
@@ -45,19 +49,22 @@ const DEFAULTS: SlideshowGlobalDefaults = {
 };
 
 const inputClass =
-  'w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-700 border border-neutral-300 dark:border-neutral-600 text-neutral-900 dark:text-neutral-100 rounded-lg text-sm';
-const labelClass = 'block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1';
+  'w-full px-3 py-2 bg-inset border border-line-strong text-heading rounded-lg text-sm';
+const labelClass = 'block text-sm font-medium text-body mb-1';
 
 export const SlideshowGlobalDefaultsCard: React.FC = () => {
   const { t } = useTranslation();
   const [val, setVal] = useState<SlideshowGlobalDefaults>(DEFAULTS);
+  // What the server last sent, in draft shape — there is no query cache here,
+  // so the card keeps its own snapshot for the save bar's dirty state.
+  const [loaded, setLoaded] = useState<SlideshowGlobalDefaults>(DEFAULTS);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     settingsService.getSettingsByType('slideshow').then((s) => {
       if (cancelled || !s) return;
-      setVal({
+      const next: SlideshowGlobalDefaults = {
         slideshow_fit: s.slideshow_fit ?? DEFAULTS.slideshow_fit,
         slideshow_interval_ms: s.slideshow_interval_ms ?? DEFAULTS.slideshow_interval_ms,
         slideshow_transition: s.slideshow_transition ?? DEFAULTS.slideshow_transition,
@@ -73,7 +80,9 @@ export const SlideshowGlobalDefaultsCard: React.FC = () => {
         slideshow_qr_position: s.slideshow_qr_position ?? DEFAULTS.slideshow_qr_position,
         slideshow_qr_opacity: s.slideshow_qr_opacity ?? DEFAULTS.slideshow_qr_opacity,
         slideshow_qr_size: s.slideshow_qr_size ?? DEFAULTS.slideshow_qr_size,
-      });
+      };
+      setVal(next);
+      setLoaded(next);
     }).catch(() => { /* keep defaults */ });
     return () => { cancelled = true; };
   }, []);
@@ -82,6 +91,7 @@ export const SlideshowGlobalDefaultsCard: React.FC = () => {
     setSaving(true);
     try {
       await settingsService.updateSlideshowDefaults(val);
+      setLoaded(val);
       toast.success(t('slideshow.defaultsSaved', 'Slideshow defaults saved'));
     } catch {
       toast.error(t('common.error', 'Something went wrong'));
@@ -90,14 +100,16 @@ export const SlideshowGlobalDefaultsCard: React.FC = () => {
     }
   };
 
+  const isDirty = JSON.stringify(val) !== JSON.stringify(loaded);
+
   return (
     <Card padding="md" className="mb-6">
-      <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-1 flex items-center gap-2">
+      <h2 className="text-lg font-semibold text-heading mb-1 flex items-center gap-2">
         <MonitorPlay className="w-5 h-5" />
         {t('slideshow.globalTitle', 'Global slideshow settings')}
       </h2>
-      <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">
-        {t('slideshow.globalDescription', 'Defaults for every slideshow. Events can override the watermark on or off.')}
+      <p className="text-xs text-muted mb-4">
+        {t('slideshow.globalDescription', 'Defaults for every slideshow. Events can override the image fit, the watermark and the QR code.')}
       </p>
 
       <div className="space-y-4">
@@ -111,21 +123,21 @@ export const SlideshowGlobalDefaultsCard: React.FC = () => {
           >
             {SLIDESHOW_FITS.map((f) => (
               <option key={f} value={f}>
-                {t(`slideshow.fit.${f}`, f === 'contain' ? 'Black bars (no crop)' : 'Fill screen (crop)')}
+                {t(`slideshow.fit.${f}`, SLIDESHOW_FIT_LABELS[f])}
               </option>
             ))}
           </select>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            {t('slideshow.fitHint', '"Fill" crops to fill the screen; "Black bars" shows the whole photo — better for portrait images.')}
+          <p className="text-xs text-muted mt-1">
+            {t('slideshow.fitHint', SLIDESHOW_FIT_HINT)}
           </p>
         </div>
 
         {/* Default display style new slideshows inherit (override per event) */}
-        <div className="pt-2 border-t border-neutral-200 dark:border-neutral-700">
-          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+        <div className="pt-2 border-t border-line">
+          <p className="text-sm font-medium text-body mb-1">
             {t('slideshow.presetTitle', 'Default style for new slideshows')}
           </p>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-3">
+          <p className="text-xs text-muted mb-3">
             {t('slideshow.presetHint', 'Applied to events created from now on; each event can still override it.')}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -179,19 +191,19 @@ export const SlideshowGlobalDefaultsCard: React.FC = () => {
           </div>
         </div>
 
-        <div className="pt-2 border-t border-neutral-200 dark:border-neutral-700">
+        <div className="pt-2 border-t border-line">
         <label className="flex items-start gap-2">
           <input
             type="checkbox"
-            className="mt-1 w-4 h-4 text-accent border-neutral-300 dark:border-neutral-600 rounded focus:ring-primary-500"
+            className="mt-1 w-4 h-4 text-accent border-line-strong rounded focus:ring-accent"
             checked={val.slideshow_watermark_enabled}
             onChange={(e) => setVal({ ...val, slideshow_watermark_enabled: e.target.checked })}
           />
           <div>
-            <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+            <span className="text-sm font-medium text-body">
               {t('slideshow.watermarkToggle', 'Logo watermark')}
             </span>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+            <p className="text-xs text-muted mt-1">
               {t('slideshow.watermarkDescription', 'Overlay a white, semi-transparent logo in a corner (like a TV station ident).')}
             </p>
           </div>
@@ -265,19 +277,19 @@ export const SlideshowGlobalDefaultsCard: React.FC = () => {
         </div>
 
         {/* Share-link QR overlay (#837) */}
-        <div className="pt-2 border-t border-neutral-200 dark:border-neutral-700">
+        <div className="pt-2 border-t border-line">
         <label className="flex items-start gap-2">
           <input
             type="checkbox"
-            className="mt-1 w-4 h-4 text-accent border-neutral-300 dark:border-neutral-600 rounded focus:ring-primary-500"
+            className="mt-1 w-4 h-4 text-accent border-line-strong rounded focus:ring-accent"
             checked={val.slideshow_qr_enabled}
             onChange={(e) => setVal({ ...val, slideshow_qr_enabled: e.target.checked })}
           />
           <div>
-            <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+            <span className="text-sm font-medium text-body">
               {t('slideshow.qrToggle', 'Gallery QR code')}
             </span>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+            <p className="text-xs text-muted mt-1">
               {t('slideshow.qrDescription', 'Show the gallery link as a QR code so guests can scan it straight off the screen.')}
             </p>
           </div>
@@ -326,11 +338,14 @@ export const SlideshowGlobalDefaultsCard: React.FC = () => {
           </div>
         )}
         </div>
-
-        <Button variant="outline" size="md" leftIcon={<Save className="w-4 h-4" />} onClick={save} isLoading={saving}>
-          {t('common.save', 'Save')}
-        </Button>
       </div>
+
+      <SettingsSaveBar
+        isDirty={isDirty}
+        isSaving={saving}
+        onSave={() => { void save(); }}
+        onDiscard={() => setVal(loaded)}
+      />
     </Card>
   );
 };

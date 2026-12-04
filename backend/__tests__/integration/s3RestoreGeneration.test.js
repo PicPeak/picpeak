@@ -10,7 +10,7 @@ const { S3Client, CreateBucketCommand, DeleteBucketCommand, ListObjectsV2Command
   PutObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
 const S3StorageBackend = require('../../src/services/storage/S3StorageBackend');
 const index = require('../../src/services/storage/generationIndex');
-const migration = require('../../migrations/core/250_storage_s3_generation_index');
+const migration = require('../../migrations/core/283_storage_s3_generation_index');
 const nativeEndpoint = process.env.PICPEAK_GENERATION_S3_TEST_URL;
 const read = async stream => { const chunks = []; for await (const chunk of stream) chunks.push(Buffer.from(chunk)); return Buffer.concat(chunks); };
 const digest = data => crypto.createHash('sha256').update(data).digest('hex');
@@ -362,6 +362,10 @@ it('actual portable export captures published logical bytes/metadata, never inte
   const { setStorageForTesting, resetStorage } = require('../../src/services/storage');
   const { db: exportDb } = require('../../src/database/db');
   await migration.up(exportDb);
+  // The export reads archive records from it (every real install has it).
+  if (!(await exportDb.schema.hasTable('maintenance_jobs'))) {
+    await exportDb.schema.createTable('maintenance_jobs', table => { table.string('job_name').primary(); table.text('last_result'); });
+  }
   await exportDb(index.TABLE).del(); await exportDb(index.TABLE).insert(await db(index.TABLE));
   const { createPicpeak } = require('../../src/services/picpeakExportService');
   const StreamZip = require('node-stream-zip');

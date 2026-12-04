@@ -20,8 +20,8 @@
  * 1. It does not match on a prefix. The old registrations used
  *    app.use('/api/auth', authRateLimiter), and /api/auth is the mount point of
  *    the whole auth router — so the 5-per-window budget would also have covered
- *    GET /api/auth/session and POST /api/auth/password-strength, both of which
- *    the frontend calls far more than five times per window. Activating them as
+ *    GET /api/auth/session, which the frontend calls far more than five times
+ *    per window, and POST /api/auth/password-strength. Activating them as
  *    written would have locked legitimate users out. The table below is exact
  *    method + exact path.
  *
@@ -48,10 +48,15 @@ const CREDENTIAL_ENDPOINTS = [
   // Admin password, and the second factor that completes the same login.
   { method: 'POST', path: /^\/api\/auth\/admin\/login\/?$/i },
   { method: 'POST', path: /^\/api\/auth\/admin\/login\/mfa\/?$/i },
+  // Passkey login (issue 1733): the same login by another credential, as the
+  // primary step or in place of the TOTP code.
+  { method: 'POST', path: /^\/api\/auth\/admin\/passkey\/options\/?$/i },
+  { method: 'POST', path: /^\/api\/auth\/admin\/passkey\/verify\/?$/i },
   // Gallery password, client PIN, share-link token.
   { method: 'POST', path: /^\/api\/auth\/gallery\/verify\/?$/i },
   { method: 'POST', path: /^\/api\/auth\/gallery\/share-login\/?$/i },
   { method: 'POST', path: /^\/api\/auth\/gallery\/[^/]+\/client-login\/?$/i },
+  { method: 'POST', path: /^\/api\/auth\/gallery\/[^/]+\/client-elevate\/?$/i },
   // First-run bootstrap: both of these take the setup token.
   { method: 'POST', path: /^\/api\/setup\/verify-token\/?$/i },
   { method: 'POST', path: /^\/api\/setup\/admin\/?$/i },
@@ -63,7 +68,7 @@ const CREDENTIAL_ENDPOINTS = [
   // drive, and one the general limiter never sees because the session's own
   // JWT skips it as authenticated. Only failed attempts count here, so the
   // one legitimate change a user makes costs nothing.
-  { method: 'POST', path: /^\/api\/auth\/admin\/change-password\/?$/i },
+  { method: 'POST', path: /^\/api\/admin\/auth\/change-password\/?$/i },
   { method: 'POST', path: /^\/api\/customer\/profile\/password\/?$/i },
   // Disabling MFA and regenerating recovery codes verify a current TOTP or
   // recovery code, the same way change-password verifies the current
@@ -72,6 +77,9 @@ const CREDENTIAL_ENDPOINTS = [
   // moment. Without this entry nothing bounded the guessing.
   { method: 'POST', path: /^\/api\/admin\/auth\/mfa\/disable\/?$/i },
   { method: 'POST', path: /^\/api\/admin\/auth\/mfa\/recovery-codes\/?$/i },
+  // Adding and removing a passkey verify the current password the same way.
+  { method: 'POST', path: /^\/api\/admin\/auth\/passkeys\/register\/options\/?$/i },
+  { method: 'POST', path: /^\/api\/admin\/auth\/passkeys\/[^/]+\/delete\/?$/i },
 ];
 
 /**

@@ -33,9 +33,10 @@ vi.mock('react-toastify', () => ({
 vi.mock('../../../../hooks/useLocalizedDate', () => ({
   useLocalizedDate: () => ({ formatDateTime: (v: string) => v, formatDate: (v: string) => v }),
 }));
+vi.mock('../../../../hooks/usePermission', () => ({ usePermission: () => true }));
 vi.mock('../../../../services/transfers.service', () => ({
   transfersService: {
-    list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), uploadFiles: vi.fn(),
+    list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), uploadDefaults: vi.fn(), uploadFiles: vi.fn(),
     adminUploadsDownloadUrl: () => '#', adminUploadDownloadUrl: () => '#', adminDownloadUrl: () => '#',
     adminExtraFileDownloadUrl: () => '#',
   },
@@ -75,6 +76,7 @@ function pendingUpload() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(transfersService.list).mockResolvedValue([]);
+  vi.mocked(transfersService.uploadDefaults).mockResolvedValue({ max_files_per_upload: 100, max_files_ceiling: 1000 });
 });
 
 describe('upload progress', () => {
@@ -83,7 +85,7 @@ describe('upload progress', () => {
     vi.mocked(transfersService.create).mockImplementation(upload.impl as never);
     const user = userEvent.setup();
     const { container } = show();
-    await user.click(await screen.findByRole('button', { name: 'New transfer' }));
+    await user.click((await screen.findAllByRole('button', { name: 'Send files' }))[0]);
     const input = container.ownerDocument.querySelector('input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File(['x'.repeat(10)], 'film.mp4', { type: 'video/mp4' }));
     await user.click(screen.getByRole('button', { name: 'Create transfer' }));

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api } from '../../config/api';
 
 interface AdminAuthenticatedVideoProps extends React.VideoHTMLAttributes<HTMLVideoElement> {
@@ -11,6 +12,7 @@ export const AdminAuthenticatedVideo: React.FC<AdminAuthenticatedVideoProps> = (
   fallback,
   ...props
 }) => {
+  const { t } = useTranslation();
   const [videoSrc, setVideoSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -53,15 +55,15 @@ export const AdminAuthenticatedVideo: React.FC<AdminAuthenticatedVideoProps> = (
   }, [src]);
 
   if (loading) {
-    return <div className="w-full h-full bg-neutral-200 animate-pulse" />;
+    return <div className="w-full h-full bg-fill animate-pulse" />;
   }
 
   if (error || !videoSrc) {
     return fallback ? (
       <>{fallback}</>
     ) : (
-      <div className="w-full h-full bg-neutral-100 flex items-center justify-center text-neutral-400">
-        <span className="text-xs">Failed to load</span>
+      <div className="w-full h-full bg-inset flex items-center justify-center text-faint">
+        <span className="text-xs">{t('common.loadFailed', 'Could not load this')}</span>
       </div>
     );
   }

@@ -7,10 +7,17 @@
  * Server-side dependency rules mirror the frontend:
  *   - quotes=false  forces bills=false
  *   - calendar=false forces calendarBooking=false
+ *   - quotes=false forces calendarBooking=false
  *   - galleries is hard-coded true regardless of input
  *
  * Audit log: every successful PUT writes one activity_logs row with the
  * before/after diff so changes are traceable.
+ *
+ * Beta-only flags (utils/releaseChannel.js BETA_ONLY_FLAGS) on a stable
+ * build: GET reports them off and lists them in `unavailable` (always
+ * present, empty on beta); PUT answers 409 FEATURE_UNAVAILABLE to switching
+ * one on and otherwise leaves their stored rows untouched, so the admin's
+ * choice is still there after an upgrade to a build that offers them.
  */
 
 const express = require('express');
@@ -19,11 +26,14 @@ const { db, logActivity } = require('../database/db');
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
 const { invalidateFeatureFlagCache } = require('../middleware/requireFeatureFlag');
+const { unavailableFlags } = require('../utils/releaseChannel');
 const logger = require('../utils/logger');
 
 // Canonical flag list. Keep in sync with frontend
 // `FeatureKey` union in frontend/src/contexts/FeatureFlagsContext.tsx.
 const KNOWN_FLAGS = [
+  'albumProducts',
+  'printSales',
   'galleries',
   'reminderEmails',
   // Incoming mail (migration 128) — IMAP polling of a dedicated mailbox into
@@ -110,16 +120,46 @@ const KNOWN_FLAGS = [
   // the first of two deliberate actions — detection still has to be enabled
   // per event. Strictly opt-in.
   'faces',
+  // Automatic scene tags (migration 297, issue 1733). Runs in the same
+  // optional picpeak-ml sidecar as `faces`, but is its own switch: a scene
+  // tag is not biometric data, so the face consent does not gate it. While
+  // off, the tag queue idles and no tag_status is ever written. Tagging
+  // still has to be enabled per gallery. Strictly opt-in.
+  'autoTagging',
   // Newsletter campaigns (migration 199, #1264). Child of `clients` — mass
   // marketing mail to customer accounts, with per-customer opt-out and an
   // unsubscribe link on every send. Strictly opt-in: an install that never
   // turns this on never gains a route, a nav entry or a way to mass-mail.
   'newsletters',
+  // Customer documents (migration 225, #1444) — PDF exchange in the customer
+  // portal plus the Documents card on the customer record. Strictly opt-in:
+  // while off, every documents route (portal and admin) answers 403.
+  'documents',
+  // Customer gifts (migration 343). Child of `clients` - milestone gift
+  // suggestions, gift stock and the gift history on the customer record.
+  // Strictly opt-in: while off, every /admin/gifts route answers 403.
+  'customerGifts',
+  // Backup restore tests (migration 357). Every backup is fetched back,
+  // hashed and test-restored into a throwaway database. Strictly opt-in:
+  // while off, nothing is tested and the /admin/backup/verifications routes
+  // answer 403.
+  'backupRestoreTest',
+  // Website embed (migration 363, issue 1112). An <iframe> of a gallery
+  // without a password on another site. Strictly opt-in: while off, every
+  // embed link answers 404 and no page is frameable.
+  'embed',
+  // Photo editor (migration 380). Hides the editor and refuses
+  // its API while off; edits already saved keep applying to what guests see.
+  'photoEditor',
+  // Website builder (migration 379, issue 2618). While off, `/` stays the
+  // single-page public site and every builder route answers 403/404.
+  'websiteBuilder',
 ];
 
-// Spec defaults for any flag missing from the DB (e.g. a row added by a
-// new release that hasn't run its migration yet on this instance).
+// Spec defaults for any flag that has no row in feature_flags.
 const DEFAULT_FLAGS = {
+  albumProducts: false,
+  printSales: false,
   galleries: true,
   incomingMail: false,
   // F.3 — reminderEmails is a placeholder card in the Features tab
@@ -148,7 +188,14 @@ const DEFAULT_FLAGS = {
   workflows: false,
   // #1074 — off by default is the whole "zero behaviour change" guarantee.
   faces: false,
+  autoTagging: false,
   newsletters: false,
+  documents: false,
+  customerGifts: false,
+  backupRestoreTest: false,
+  embed: false,
+  photoEditor: false,
+  websiteBuilder: false,
 };
 
 async function readAllFlags() {
@@ -175,9 +222,13 @@ function applyDependencyRules(flags) {
   // depth, not the enforcement itself.
   const { isSingleContainerImage } = require('../services/faceSettings');
   if (isSingleContainerImage()) out.faces = false;
+  // Same sidecar, same reason (tagSettings.isFeatureEnabled refuses too).
+  if (isSingleContainerImage()) out.autoTagging = false;
   // Sub-features can't outlive their parents.
   if (out.quotes === false) out.bills = false;
   if (out.calendar === false) out.calendarBooking = false;
+  // Accepting a booking request drafts a quote (#2440).
+  if (out.quotes === false) out.calendarBooking = false;
   // Invoices (Bills) force-enable the Accounting master: invoice VAT config
   // (codes + label) and the hourly rate live under Settings → Accounting, so
   // an install with invoices must have Accounting available. Runs BEFORE the
@@ -215,8 +266,18 @@ function applyDependencyRules(flags) {
     || out.calendar
     // Migration 199 (#1264) — newsletter campaigns live under Clients.
     || out.newsletters
+    || out.customerGifts
     // future siblings (out.messaging) go here
   );
+  return out;
+}
+
+/** What GET and PUT answer: unavailable flags off, and listed. */
+function withAvailability(flags) {
+  const unavailable = unavailableFlags();
+  const out = { ...flags };
+  for (const key of unavailable) out[key] = false;
+  out.unavailable = unavailable;
   return out;
 }
 
@@ -226,7 +287,7 @@ router.get('/', adminAuth, requirePermission(['settings.view', 'settings.feature
     // Always run the rules so derived flags (e.g. `clients`) and
     // hard invariants (galleries always on) are consistent even if
     // the DB row is stale or missing.
-    res.json(applyDependencyRules(flags));
+    res.json(withAvailability(applyDependencyRules(flags)));
   } catch (error) {
     logger.error('Failed to read feature flags', { error: error.message });
     res.status(500).json({ error: 'Failed to read feature flags' });
@@ -252,6 +313,19 @@ router.put('/', adminAuth, requirePermission('settings.features'), async (req, r
       cleaned[key] = value;
     }
 
+    // Not offered by this build: refuse switching one on; an `off` (what GET
+    // reported) is ignored, so the stored value stays as it is.
+    const unavailable = unavailableFlags();
+    const refused = unavailable.filter((key) => cleaned[key] === true);
+    if (refused.length) {
+      return res.status(409).json({
+        error: `Not available in this release: ${refused.join(', ')}`,
+        code: 'FEATURE_UNAVAILABLE',
+        flags: refused,
+      });
+    }
+    for (const key of unavailable) delete cleaned[key];
+
     const before = await readAllFlags();
     const merged = applyDependencyRules({ ...before, ...cleaned });
 
@@ -265,7 +339,7 @@ router.put('/', adminAuth, requirePermission('settings.features'), async (req, r
 
     if (Object.keys(changed).length === 0) {
       // No-op write — return current state, skip audit log.
-      return res.json(merged);
+      return res.json(withAvailability(merged));
     }
 
     const adminId = req.admin?.id || null;
@@ -273,6 +347,7 @@ router.put('/', adminAuth, requirePermission('settings.features'), async (req, r
 
     await db.transaction(async (trx) => {
       for (const key of KNOWN_FLAGS) {
+        if (unavailable.includes(key)) continue;
         const value = merged[key];
         const existing = await trx('feature_flags').where({ key }).first();
         if (existing) {
@@ -293,10 +368,10 @@ router.put('/', adminAuth, requirePermission('settings.features'), async (req, r
       'feature_flags_updated',
       { changed, actor: adminUsername },
       null,
-      { type: 'admin' }
+      { type: 'admin', id: adminId, name: req.admin?.username || null }
     );
 
-    res.json(merged);
+    res.json(withAvailability(merged));
   } catch (error) {
     logger.error('Failed to update feature flags', { error: error.message, stack: error.stack });
     res.status(500).json({ error: 'Failed to update feature flags' });

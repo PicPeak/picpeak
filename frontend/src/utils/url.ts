@@ -125,15 +125,6 @@ export const buildResourceUrl = (path: string): string => {
 };
 
 /**
- * Check if we're in production mode (using relative URLs)
- * @returns True if in production mode
- */
-export const isProductionMode = (): boolean => {
-  const apiBase = getApiBaseUrl();
-  return !ABSOLUTE_URL_REGEX.test(apiBase);
-};
-
-/**
  * The address guests and customers reach this install on (issue 2630). The
  * admin panel may be open on a different, internal origin, so a link meant for
  * someone else is anchored on the configured public site URL (FRONTEND_URL or
@@ -191,6 +182,24 @@ export const buildShareLinkUrl = (link: string | null | undefined, publicBase?: 
 
   const path = link.startsWith('/') ? link : `/gallery/${link}`;
   return anchor(path);
+};
+
+/**
+ * The admin's own "View gallery" link (#868): the share link plus the
+ * `admin_preview=1` intent flag, so the gallery lets a logged-in admin in
+ * through the httpOnly admin cookie instead of asking for the guest password.
+ * Never use it for a link that is copied, mailed or shown to a guest.
+ *
+ * @param link - The relative or absolute share link
+ * @returns The share link with `admin_preview=1`, or `'#'` if input is empty
+ */
+export const buildAdminPreviewUrl = (link: string | null | undefined): string => {
+  const url = buildShareLinkUrl(link);
+  if (url === '#') return url;
+  const hashAt = url.indexOf('#');
+  const base = hashAt === -1 ? url : url.slice(0, hashAt);
+  const hash = hashAt === -1 ? '' : url.slice(hashAt);
+  return `${base}${base.includes('?') ? '&' : '?'}admin_preview=1${hash}`;
 };
 
 /**

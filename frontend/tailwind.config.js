@@ -7,12 +7,49 @@ export default {
   ],
   theme: {
     extend: {
+      // `text-accent` reads the accent nudged until it reads as text
+      // (tokens.css › --accent-text); fills and borders keep the raw accent.
+      textColor: {
+        accent: 'var(--accent-text)',
+      },
       colors: {
         // 8-token CI palette aliases — these read CSS variables that are set
         // either by ThemeContext.applyTheme (gallery + branding) or by the
         // :root.dark { } block in index.css (admin dark mode). Use these in
         // place of bg-white / text-neutral-900 / border-neutral-200 so that
         // every component flips with dark/light mode automatically.
+        // UI tokens (src/styles/tokens.css) — the admin palette. Light on :root,
+        // dark under .dark, so these need no dark: variants. STYLING.md has the
+        // table; scripts/codemod-ui-tokens.mjs rewrites raw pairs to them.
+        canvas: 'var(--ui-canvas)',
+        shell: 'var(--ui-shell)',
+        panel: 'var(--ui-panel)',
+        subtle: 'var(--ui-subtle)',
+        inset: 'var(--ui-inset)',
+        fill: { DEFAULT: 'var(--ui-fill)', strong: 'var(--ui-fill-strong)' },
+        hover: { DEFAULT: 'var(--ui-hover)', soft: 'var(--ui-hover-soft)' },
+        heading: 'var(--ui-text-heading)',
+        body: 'var(--ui-text-body)',
+        soft: 'var(--ui-text-soft)',
+        muted: 'var(--ui-text-muted)',
+        faint: 'var(--ui-text-faint)',
+        // Status (tokens.css › Status): bg-success for a dot, text-success-text
+        // on a panel, bg-success-soft + border-success-line for a box. The
+        // Badge and Notice components use these; prefer the components.
+        success: { DEFAULT: 'var(--ui-success)', text: 'var(--ui-success-text)', soft: 'var(--ui-success-soft)', line: 'var(--ui-success-line)' },
+        warning: { DEFAULT: 'var(--ui-warning)', text: 'var(--ui-warning-text)', soft: 'var(--ui-warning-soft)', line: 'var(--ui-warning-line)' },
+        danger: { DEFAULT: 'var(--ui-danger)', text: 'var(--ui-danger-text)', soft: 'var(--ui-danger-soft)', line: 'var(--ui-danger-line)' },
+        info: { DEFAULT: 'var(--ui-info)', text: 'var(--ui-info-text)', soft: 'var(--ui-info-soft)', line: 'var(--ui-info-line)' },
+        storno: { DEFAULT: 'var(--ui-storno)', text: 'var(--ui-storno-text)', soft: 'var(--ui-storno-soft)', line: 'var(--ui-storno-line)' },
+        // Data colours (tokens.css › Data colours): chart-1 … chart-8, in order.
+        chart: { 1: 'var(--chart-1)', 2: 'var(--chart-2)', 3: 'var(--chart-3)', 4: 'var(--chart-4)', 5: 'var(--chart-5)', 6: 'var(--chart-6)', 7: 'var(--chart-7)', 8: 'var(--chart-8)' },
+        // Rating stars (tokens.css › Data colours).
+        rating: 'var(--color-rating)',
+        // Admin accent (tokens.css › Accent).
+        'accent-strong': 'var(--ui-accent-strong)',
+        'accent-fg': 'var(--ui-accent-fg)',
+        line: { DEFAULT: 'var(--ui-line)', strong: 'var(--ui-line-strong)', faint: 'var(--ui-line-faint)' },
+        // Theme tokens — operator-themed surfaces (gallery, portal, public pages).
         background: 'var(--color-background)',
         surface: 'var(--color-surface)',
         elevated: 'var(--color-elevated)',
@@ -21,27 +58,6 @@ export default {
         'text-secondary': 'var(--color-muted-text)',
         accent: 'var(--color-accent)',
         'accent-dark': 'var(--color-accent-dark)',
-        primary: {
-          50: '#f0fdf4',
-          100: '#dcfce7',
-          200: '#bbf7d0',
-          300: '#86efac',
-          400: '#4ade80',
-          500: '#22c55e',
-          600: '#5C8762', // Main brand color from scrappbook.de
-          700: '#4a6f4f',
-          800: '#3f5d42',
-          900: '#365238',
-        },
-        sand: {
-          50: '#fdfcfb',
-          100: '#f7f5f2',
-          200: '#f0ebe5',
-          300: '#e6ddd4',
-          400: '#d4c2b0',
-          500: '#c2a68c',
-          600: '#b18b68',
-        },
         neutral: {
           50: '#fafafa',
           100: '#f5f5f5',
@@ -63,6 +79,8 @@ export default {
         'slide-up': 'slideUp 0.3s ease-out',
         'scale-in': 'scaleIn 0.2s ease-out',
         'shimmer': 'shimmer 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+        'panel-in-right': 'panelInRight 0.2s ease-out',
+        'panel-in-left': 'panelInLeft 0.2s ease-out',
       },
       keyframes: {
         fadeIn: {
@@ -81,19 +99,38 @@ export default {
           '0%': { backgroundPosition: '-200% 0' },
           '100%': { backgroundPosition: '200% 0' },
         },
+        panelInRight: {
+          '0%': { transform: 'translateX(16px)', opacity: '0' },
+          '100%': { transform: 'translateX(0)', opacity: '1' },
+        },
+        panelInLeft: {
+          '0%': { transform: 'translateX(-16px)', opacity: '0' },
+          '100%': { transform: 'translateX(0)', opacity: '1' },
+        },
       },
       spacing: {
         '18': '4.5rem',
         '88': '22rem',
       },
+      // Scale tokens: rounded-* and shadow-* read src/styles/tokens.css, so a
+      // change there moves every corner and shadow at once.
       borderRadius: {
-        'xl': '1rem',
-        '2xl': '1.25rem',
+        'sm': 'var(--radius-sm)',
+        'md': 'var(--radius-md)',
+        'lg': 'var(--radius-lg)',
+        'xl': 'var(--radius-xl)',
+        '2xl': 'var(--radius-2xl)',
+        '3xl': 'var(--radius-3xl)',
       },
       boxShadow: {
-        'soft': '0 2px 8px rgba(0, 0, 0, 0.04)',
-        'medium': '0 4px 16px rgba(0, 0, 0, 0.08)',
-        'large': '0 8px 32px rgba(0, 0, 0, 0.12)',
+        'sm': 'var(--shadow-sm)',
+        'md': 'var(--shadow-md)',
+        'lg': 'var(--shadow-lg)',
+        'xl': 'var(--shadow-xl)',
+        '2xl': 'var(--shadow-2xl)',
+        'soft': 'var(--shadow-soft)',
+        'medium': 'var(--shadow-medium)',
+        'large': 'var(--shadow-large)',
       },
     },
   },

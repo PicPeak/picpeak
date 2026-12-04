@@ -7,17 +7,12 @@
  *    the two while a video type is allowed, the photo limit otherwise
  *  - /api/public/settings exposes the video limit for the dialog
  *  - the guest chunk routes apply the single route's gates (gallery token,
- *    guest uploads on), the per-type limit and the allow-list
- *  - an upload id only works for the gallery session that started it
- *  - a completed chunked upload goes through the same processing path as a
- *    single-request one
+ *    guest uploads on, name rule), the per-type limit and the allow-list
+ *  - an upload id only works for the gallery session and guest that started it
+ *  - a completed chunked upload goes through the same processing and
+ *    moderation path as a single-request one
  *  - the session holds one public admission from init until complete or
  *    abort, charged to the same gallery and guest allowances
- *  - the csrf gate lets a guest chunk through as application/octet-stream
- *
- * Stable twin: stable's guest upload has no guest identity, uploader name or
- * moderation, so the session is bound to the gallery login alone and the
- * guest allowance is the client network's.
  */
 
 const fs = require('fs');
@@ -65,7 +60,7 @@ async function makeEvent(extra = {}) {
     slug, event_type: 'wedding', event_name: `Guest Chunked ${seq}`, event_date: '2026-10-28',
     host_email: 'host@fixture.invalid', admin_email: 'admin@fixture.invalid', password_hash: 'x',
     share_link: `/gallery/${slug}/share`, expires_at: new Date(Date.now() + 3600000).toISOString(),
-    is_active: 1, is_archived: 0, is_draft: 0, allow_user_uploads: 1,
+    is_active: 1, is_archived: 0, is_draft: 0, allow_user_uploads: 1, guest_name_mode: 'optional',
     created_by: adminId, created_at: new Date().toISOString(), ...extra,
   }).returning('id'));
   return { id, slug };
@@ -74,34 +69,43 @@ async function makeEvent(extra = {}) {
 const galleryToken = (event, jti = crypto.randomUUID()) => jwt.sign(
   { eventId: event.id, eventSlug: event.slug, type: 'gallery', jti },
   process.env.JWT_SECRET, { expiresIn: '1h', issuer: 'picpeak-auth' });
-const as = (req, token) => req.set('Authorization', `Bearer ${token}`);
-const single = (event, token, bytes, filename, contentType) => as(request(app)
-  .post(`/api/gallery/${event.id}/upload`), token).attach('photos', bytes, { filename, contentType });
-const init = async (event, token, body) => {
-  const res = await as(request(app).post(`/api/gallery/${event.id}/chunked-upload/init`), token).send(body);
+async function makeGuest(event, name = 'Anna') {
+  const guestId = idOf(await db('gallery_guests').insert({
+    event_id: event.id, name, identifier: `${name}-${crypto.randomUUID()}`, created_at: new Date().toISOString(), is_deleted: false,
+  }).returning('id'));
+  const token = jwt.sign({ type: 'guest', guestId, eventId: event.id }, process.env.JWT_SECRET, { expiresIn: '1h', issuer: 'picpeak-auth' });
+  return { guestId, token };
+}
+const as = (req, token, guest) => {
+  req.set('Authorization', `Bearer ${token}`);
+  if (guest) req.set('x-guest-token', guest);
+  return req;
+};
+const single = (event, token, bytes, filename, contentType, guest) => as(request(app)
+  .post(`/api/gallery/${event.id}/upload`), token, guest).attach('photos', bytes, { filename, contentType });
+const init = async (event, token, body, guest) => {
+  const res = await as(request(app).post(`/api/gallery/${event.id}/chunked-upload/init`), token, guest).send(body);
   if (res.body.uploadId) started.add(res.body.uploadId);
   return res;
 };
-const chunk = (event, token, uploadId, index, bytes) => as(request(app)
-  .post(`/api/gallery/${event.id}/chunked-upload/${uploadId}/chunk/${index}`), token)
+const chunk = (event, token, uploadId, index, bytes, guest) => as(request(app)
+  .post(`/api/gallery/${event.id}/chunked-upload/${uploadId}/chunk/${index}`), token, guest)
   .set('Content-Type', 'application/octet-stream').send(bytes);
-const complete = (event, token, uploadId, body = {}) => as(request(app)
-  .post(`/api/gallery/${event.id}/chunked-upload/${uploadId}/complete`), token).send(body);
-const abort = (event, token, uploadId) => as(request(app)
-  .delete(`/api/gallery/${event.id}/chunked-upload/${uploadId}`), token);
-// A guest without an identity is bucketed by client network.
-const guestScope = event => expect.stringMatching(new RegExp(`^${event.id}:ip:`));
+const complete = (event, token, uploadId, guest, body = {}) => as(request(app)
+  .post(`/api/gallery/${event.id}/chunked-upload/${uploadId}/complete`), token, guest).send(body);
+const abort = (event, token, uploadId, guest) => as(request(app)
+  .delete(`/api/gallery/${event.id}/chunked-upload/${uploadId}`), token, guest);
 
 /** Init, send every chunk, complete. */
-async function chunked(event, token, bytes, filename) {
-  const started = await init(event, token, { filename, fileSize: bytes.length });
+async function chunked(event, token, bytes, filename, guest) {
+  const started = await init(event, token, { filename, fileSize: bytes.length }, guest);
   expect(started.status).toBe(200);
   const { uploadId, chunkSize, expectedChunks } = started.body;
   for (let i = 0; i < expectedChunks; i += 1) {
-    const sent = await chunk(event, token, uploadId, i, bytes.subarray(i * chunkSize, (i + 1) * chunkSize));
+    const sent = await chunk(event, token, uploadId, i, bytes.subarray(i * chunkSize, (i + 1) * chunkSize), guest);
     expect(sent.status).toBe(200);
   }
-  return { uploadId, res: await complete(event, token, uploadId) };
+  return { uploadId, res: await complete(event, token, uploadId, guest) };
 }
 async function waitSettled() {
   for (let n = 0; n < 100; n++) {
@@ -151,7 +155,7 @@ describe('single-request guest upload, per-type limit', () => {
     const video = admissionVideo(2 * MiB);
     const res = await single(event, galleryToken(event), video, 'clip.mp4', 'video/mp4');
     expect(res.status).toBe(202); expect(res.body.count).toBe(1);
-    expect(await db('photos').where({ event_id: event.id }).first()).toMatchObject({ mime_type: 'video/mp4', size_bytes: video.length });
+    expect(await db('photos').where({ event_id: event.id }).first()).toMatchObject({ mime_type: 'video/mp4', size_bytes: video.length, uploaded_by: 'guest' });
   });
 
   test('a photo over Max File Size is refused with the photo limit', async () => {
@@ -204,10 +208,11 @@ describe('chunked guest upload gates', () => {
     expect(await db('public_upload_requests')).toHaveLength(0);
   });
 
-  test('init is refused without a token', async () => {
-    const event = await makeEvent();
+  test('init is refused without a token, and without a name where one is required', async () => {
+    const event = await makeEvent({ guest_name_mode: 'required' });
     expect((await request(app).post(`/api/gallery/${event.id}/chunked-upload/init`).send({ filename: 'clip.mp4', fileSize: 1000 })).status).toBe(401);
-    expect(await db('public_upload_requests')).toHaveLength(0);
+    const res = await init(event, galleryToken(event), { filename: 'clip.mp4', fileSize: 1000 });
+    expect(res.status).toBe(400); expect(res.body.code).toBe('UPLOADER_NAME_REQUIRED');
   });
 
   test('init holds each type to its own limit', async () => {
@@ -272,33 +277,38 @@ describe('chunked guest upload ownership', () => {
     expect((await chunk(event, token, uploadId, 0, jpeg)).status).toBe(200);
   });
 
-  test('another login of the same gallery cannot touch it', async () => {
+  test('another login or another guest of the same gallery cannot touch it', async () => {
     const event = await makeEvent();
     const token = galleryToken(event);
-    const other = galleryToken(event);
-    const { body: { uploadId } } = await init(event, token, { filename: 'shot.jpg', fileSize: jpeg.length });
-    expect((await chunk(event, other, uploadId, 0, jpeg)).status).toBe(404);
-    expect((await abort(event, other, uploadId)).status).toBe(404);
-    expect((await chunk(event, token, uploadId, 0, jpeg)).status).toBe(200);
-    expect((await complete(event, other, uploadId)).status).toBe(404);
-    expect((await complete(event, token, uploadId)).status).toBe(202);
+    const anna = await makeGuest(event, 'Anna');
+    const ben = await makeGuest(event, 'Ben');
+    const { body: { uploadId } } = await init(event, token, { filename: 'shot.jpg', fileSize: jpeg.length }, anna.token);
+    expect((await chunk(event, token, uploadId, 0, jpeg, ben.token)).status).toBe(404);
+    expect((await chunk(event, token, uploadId, 0, jpeg)).status).toBe(404);
+    expect((await chunk(event, galleryToken(event), uploadId, 0, jpeg, anna.token)).status).toBe(404);
+    expect((await abort(event, token, uploadId, ben.token)).status).toBe(404);
+    expect((await chunk(event, token, uploadId, 0, jpeg, anna.token)).status).toBe(200);
+    expect((await complete(event, token, uploadId, ben.token)).status).toBe(404);
+    expect((await complete(event, token, uploadId, anna.token)).status).toBe(202);
   });
 });
 
 describe('chunked guest upload processing and quota', () => {
-  test('a completed upload takes the single-request path: same rows, same answer', async () => {
-    const event = await makeEvent();
+  test('a completed upload takes the single-request path: same rows, held for review the same way', async () => {
+    const event = await makeEvent({ moderate_guest_uploads: 1 });
     const token = galleryToken(event);
-    const one = await single(event, token, jpeg, 'one.jpg', 'image/jpeg');
+    const guest = await makeGuest(event, 'Clara');
+    const one = await single(event, token, jpeg, 'one.jpg', 'image/jpeg', guest.token);
     expect(one.status).toBe(202);
-    const { res } = await chunked(event, token, jpeg, 'two.jpg');
+    const { res } = await chunked(event, token, jpeg, 'two.jpg', guest.token);
     expect(res.status).toBe(202);
-    expect(res.body).toMatchObject({ count: 1, message: one.body.message });
+    expect(res.body).toMatchObject({ count: 1, held_for_review: true, message: one.body.message });
     expect(res.body.upload_id).toEqual(expect.any(String));
-    const columns = ['uploaded_by', 'visibility', 'processing_status', 'type', 'mime_type'];
-    const rows = await db('photos').where({ event_id: event.id }).orderBy('id').select(columns);
+    const columns = ['uploaded_by', 'visibility', 'moderation_status', 'processing_status', 'type', 'mime_type'];
+    const rows = await db('photos').where({ event_id: event.id }).orderBy('id').select([...columns, 'uploader_guest_id']);
     expect(rows).toHaveLength(2);
     expect(rows[1]).toEqual(rows[0]);
+    expect(rows[1]).toMatchObject({ uploaded_by: 'guest', visibility: 'hidden', moderation_status: 'pending' });
   });
 
   test('a video above the chunk size and the photo limit merges and is queued', async () => {
@@ -313,16 +323,17 @@ describe('chunked guest upload processing and quota', () => {
   test('init reserves the declared size against the guest\'s allowance; complete releases it and keeps the charge', async () => {
     const event = await makeEvent();
     const token = galleryToken(event);
-    const started = await init(event, token, { filename: 'shot.jpg', fileSize: jpeg.length });
+    const guest = await makeGuest(event);
+    const started = await init(event, token, { filename: 'shot.jpg', fileSize: jpeg.length }, guest.token);
     expect(await db('public_upload_requests').where({ active: 1 })).toEqual([expect.objectContaining({
-      upload_kind: 'public', event_id: event.id, guest_scope: guestScope(event), bytes: jpeg.length, files: 1,
+      upload_kind: 'public', event_id: event.id, guest_scope: `${event.id}:${guest.guestId}`, bytes: jpeg.length, files: 1,
     })]);
-    expect((await chunk(event, token, started.body.uploadId, 0, jpeg)).status).toBe(200);
-    expect((await complete(event, token, started.body.uploadId)).status).toBe(202);
+    expect((await chunk(event, token, started.body.uploadId, 0, jpeg, guest.token)).status).toBe(200);
+    expect((await complete(event, token, started.body.uploadId, guest.token)).status).toBe(202);
     await waitSettled();
     expect(await db('public_upload_requests').first()).toMatchObject({ active: 0, rate_bytes: jpeg.length });
     expect(await db('public_upload_objects').first()).toMatchObject({
-      upload_kind: 'public', state: 'stored', reference_type: 'photo', bytes: jpeg.length, guest_scope: guestScope(event),
+      upload_kind: 'public', state: 'stored', reference_type: 'photo', bytes: jpeg.length, guest_scope: `${event.id}:${guest.guestId}`,
     });
   });
 
@@ -341,8 +352,9 @@ describe('chunked guest upload processing and quota', () => {
     process.env.PUBLIC_UPLOAD_LIMITS_JSON = JSON.stringify({ guest: { requests: 1 } });
     const event = await makeEvent();
     const token = galleryToken(event);
-    expect((await init(event, token, { filename: 'a.mp4', fileSize: 1000 })).status).toBe(200);
-    const second = await init(event, token, { filename: 'b.mp4', fileSize: 1000 });
+    const guest = await makeGuest(event);
+    expect((await init(event, token, { filename: 'a.mp4', fileSize: 1000 }, guest.token)).status).toBe(200);
+    const second = await init(event, token, { filename: 'b.mp4', fileSize: 1000 }, guest.token);
     expect(second.status).toBe(429); expect(second.body.code).toBe('UPLOAD_CONCURRENCY_LIMIT');
   });
 
@@ -350,11 +362,12 @@ describe('chunked guest upload processing and quota', () => {
     process.env.PUBLIC_UPLOAD_LIMITS_JSON = JSON.stringify({ guest: { hourBytes: 2 * jpeg.length } });
     const event = await makeEvent();
     const token = galleryToken(event);
-    const { body: { uploadId } } = await init(event, token, { filename: 'shot.jpg', fileSize: jpeg.length });
-    expect((await chunk(event, token, uploadId, 0, jpeg)).status).toBe(200);
-    expect((await chunk(event, token, uploadId, 0, jpeg)).status).toBe(200);
+    const guest = await makeGuest(event);
+    const { body: { uploadId } } = await init(event, token, { filename: 'shot.jpg', fileSize: jpeg.length }, guest.token);
+    expect((await chunk(event, token, uploadId, 0, jpeg, guest.token)).status).toBe(200);
+    expect((await chunk(event, token, uploadId, 0, jpeg, guest.token)).status).toBe(200);
     expect(await db('public_upload_requests').where({ active: 1 }).first()).toMatchObject({ rate_bytes: 2 * jpeg.length });
-    const third = await chunk(event, token, uploadId, 0, jpeg);
+    const third = await chunk(event, token, uploadId, 0, jpeg, guest.token);
     expect(third.status).toBe(429); expect(third.body.code).toBe('UPLOAD_BYTE_RATE_LIMIT');
     expect(await db('public_upload_requests').where({ active: 1 }).first()).toMatchObject({ rate_bytes: 2 * jpeg.length });
   });
@@ -370,9 +383,10 @@ describe('chunked guest upload processing and quota', () => {
     });
     const event = await makeEvent();
     const token = galleryToken(event);
-    const { res } = await chunked(event, token, jpeg, 'one.jpg');
+    const guest = await makeGuest(event);
+    const { res } = await chunked(event, token, jpeg, 'one.jpg', guest.token);
     expect(res.status).toBe(202);
-    expect((await init(event, token, { filename: 'two.jpg', fileSize: jpeg.length })).status).toBe(200);
+    expect((await init(event, token, { filename: 'two.jpg', fileSize: jpeg.length }, guest.token)).status).toBe(200);
   });
 
   test('a session older than the rate window that grows moves its charge into the current window', async () => {
@@ -380,7 +394,8 @@ describe('chunked guest upload processing and quota', () => {
     const quota = require('../../src/services/publicUploadQuota');
     const event = await makeEvent();
     const token = galleryToken(event);
-    expect((await init(event, token, { filename: 'old.jpg', fileSize: jpeg.length })).status).toBe(200);
+    const guest = await makeGuest(event);
+    expect((await init(event, token, { filename: 'old.jpg', fileSize: jpeg.length }, guest.token)).status).toBe(200);
     // The same session, begun 61 minutes ago.
     const old = new Date(Date.now() - 61 * 60000).toISOString();
     await db('public_upload_requests').where({ active: 1 }).update({ created_at: old });
@@ -391,7 +406,7 @@ describe('chunked guest upload processing and quota', () => {
     expect(Number(moved.rate_bytes)).toBe(2 * jpeg.length);
     expect(new Date(moved.created_at).getTime()).toBeGreaterThan(Date.now() - 60000);
     // The grown charge fills this hour's rate, so a new session is refused.
-    const next = await init(event, token, { filename: 'new.jpg', fileSize: jpeg.length });
+    const next = await init(event, token, { filename: 'new.jpg', fileSize: jpeg.length }, guest.token);
     expect(next.status).toBe(429); expect(next.body.code).toBe('UPLOAD_BYTE_RATE_LIMIT');
   });
 
@@ -435,23 +450,14 @@ describe('chunked guest upload processing and quota', () => {
   });
 });
 
-// On stable the chunk body type is the csrf gate's, mounted on all of /api
-// (server.js): a guest chunk passes it as application/octet-stream, as the
-// admin's does, and any other body type is refused before the route runs.
-test('the csrf gate passes a guest chunk sent as octet-stream and refuses other body types', async () => {
-  const gated = express();
-  gated.set('trust proxy', true);
-  gated.use(express.json());
-  gated.use(require('cookie-parser')());
-  gated.use('/api', require('../../src/middleware/csrf'));
-  gated.use('/api/gallery', require('../../src/routes/gallery'));
-  const event = await makeEvent();
-  const token = galleryToken(event);
-  const begun = await as(request(gated).post(`/api/gallery/${event.id}/chunked-upload/init`), token)
-    .send({ filename: 'shot.jpg', fileSize: jpeg.length });
-  expect(begun.status).toBe(200);
-  started.add(begun.body.uploadId);
-  const url = `/api/gallery/${event.id}/chunked-upload/${begun.body.uploadId}/chunk/0`;
-  expect((await as(request(gated).post(url), token).set('Content-Type', 'text/plain').send(jpeg.toString('latin1'))).status).toBe(415);
-  expect((await as(request(gated).post(url), token).set('Content-Type', 'application/octet-stream').send(jpeg)).status).toBe(200);
+// The server mounts the chunk body-type guard on the gallery prefix too.
+test('a guest chunk labelled as JSON is refused before a parser reads it', async () => {
+  const { requireOctetStreamChunk, CHUNK_ROUTE_PREFIXES } = require('../../src/middleware/chunkBodyType');
+  expect(CHUNK_ROUTE_PREFIXES).toContain('/api/gallery');
+  const guarded = express();
+  guarded.use(CHUNK_ROUTE_PREFIXES, requireOctetStreamChunk);
+  guarded.use((req, res) => res.status(204).end());
+  const res = await request(guarded).post('/api/gallery/1/chunked-upload/abc/chunk/0').set('Content-Type', 'application/json').send('{}');
+  expect(res.status).toBe(415);
+  expect((await request(guarded).post('/api/gallery/1/upload').set('Content-Type', 'application/json').send('{}')).status).toBe(204);
 });

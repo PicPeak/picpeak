@@ -2,13 +2,11 @@ const express = require('express');
 const { db } = require('../database/db');
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission, requireSuperAdmin, isSuperAdminUser } = require('../middleware/permissions');
-const { triggerManualBackup, getBackupStatus, cleanupOldBackupRuns, getBackupManifest, validateBackupManifest } = require('../services/backupService');
+const { triggerManualBackup, getBackupStatus, getBackupManifest } = require('../services/backupService');
 const logger = require('../utils/logger');
 const { errorResponse, getPagination } = require('../utils/routeHelpers');
-const { formatBytes } = require('../utils/formatBytes');
 const fs = require('fs').promises;
 const path = require('path');
-const crypto = require('crypto');
 const archiver = require('archiver');
 const S3StorageAdapter = require('../services/storage/s3Storage');
 const { getStoragePath } = require('../config/storage');
@@ -19,21 +17,28 @@ const {
 } = require('../utils/backupRestorePoint');
 const {
   APPROVAL_SETTING: S3_APPROVAL_SETTING,
-  backupS3Access,
-  backupS3Ssl,
+  backupS3Settings,
   classifyS3Endpoint,
   endpointOrigin,
   isPrivateEndpointApproved,
   policyApplies: s3PolicyApplies,
+  readBackupBoolean,
 } = require('../utils/s3EndpointPolicy');
 
+const backupVerification = require('../services/backupVerificationService');
+const { requireFeatureFlag } = require('../middleware/requireFeatureFlag');
+
 const router = express.Router();
+const restoreTestGate = requireFeatureFlag(backupVerification.FLAG);
 
 // Where backups are sent, and whether they carry the database, decides who
 // ends up with a full copy of this instance. backup.create is held by the
 // built-in admin role, so changing those settings is limited to super_admin.
 // Schedule, retention and which files to include stay on backup.create.
-const DESTINATION_SETTING_RE = /^backup_(destination_|s3_|rsync_)/;
+// The manifest path and format decide where the manifest file is written,
+// so they count as a destination too.
+const DESTINATION_SETTING_RE = /^backup_(destination_|s3_|rsync_|manifest_path$|manifest_format$)/;
+const MANIFEST_FORMATS = new Set(['json', 'yaml']);
 const DATABASE_SETTING_KEYS = new Set(['backup_include_database', 'backup_database_inline_dump']);
 const SECRET_MASK = '••••••••';
 
@@ -44,19 +49,6 @@ const SECRET_MASK = '••••••••';
 const isSshKeyPath = (value) => typeof value === 'string'
   && value.length <= 1024
   && /^\/[a-zA-Z0-9._/@:-]+$/.test(value);
-
-// Read like backupService.normalizeBoolean, which decides what a backup
-// actually does: booleans as they are, 'true'/'false' strings, and anything
-// else by truthiness.
-function readBackupBoolean(value) {
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'string') {
-    const trimmed = value.trim().toLowerCase();
-    if (trimmed === 'true') return true;
-    if (trimmed === 'false') return false;
-  }
-  return Boolean(value);
-}
 
 function comparableBackupSetting(key, value) {
   if (key === 'backup_include_database') return readBackupBoolean(value);
@@ -74,18 +66,8 @@ async function changedRestrictedBackupSettings(updates) {
     (DESTINATION_SETTING_RE.test(key) || DATABASE_SETTING_KEYS.has(key)) && updates[key] !== SECRET_MASK
   ));
   if (keys.length === 0) return [];
-  const rows = await db('app_settings')
-    .where('setting_type', 'backup')
-    .whereIn('setting_key', keys)
-    .select('setting_key', 'setting_value');
-  const stored = new Map(rows.map((row) => {
-    try {
-      return [row.setting_key, JSON.parse(row.setting_value)];
-    } catch {
-      return [row.setting_key, row.setting_value];
-    }
-  }));
-  return keys.filter((key) => comparableBackupSetting(key, updates[key]) !== comparableBackupSetting(key, stored.get(key)));
+  const stored = await readBackupSettings();
+  return keys.filter((key) => comparableBackupSetting(key, updates[key]) !== comparableBackupSetting(key, stored[key]));
 }
 
 const S3_ERROR_MESSAGES = {
@@ -146,18 +128,7 @@ async function checkS3EndpointUpdate(updates) {
 // Get backup configuration
 router.get('/config', adminAuth, requirePermission('backup.view'), async (req, res) => {
   try {
-    const settings = await db('app_settings')
-      .where('setting_type', 'backup')
-      .select('setting_key', 'setting_value');
-    
-    const config = {};
-    settings.forEach(setting => {
-      try {
-        config[setting.setting_key] = JSON.parse(setting.setting_value);
-      } catch (e) {
-        config[setting.setting_key] = setting.setting_value;
-      }
-    });
+    const config = await readBackupSettings();
 
     // Never return the stored credentials — mask like the email/WhatsApp
     // config endpoints do. The PUT below skips the mask sentinel, so the
@@ -210,6 +181,18 @@ router.put('/config', adminAuth, requirePermission('backup.create'), async (req,
       updates.backup_destination_path = updates.backup_destination_path.trim();
     }
 
+    if (Object.prototype.hasOwnProperty.call(updates || {}, 'backup_rsync_port')) {
+      const port = updates.backup_rsync_port;
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        return res.status(400).json({ error: 'backup_rsync_port must be a whole number from 1 to 65535', code: 'RSYNC_CONFIG_INVALID' });
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(updates || {}, 'backup_manifest_format')
+        && !MANIFEST_FORMATS.has(updates.backup_manifest_format)) {
+      return res.status(400).json({ error: 'backup_manifest_format must be json or yaml' });
+    }
+
     // How many standalone restore points a local or S3 destination keeps;
     // 0 keeps all. A whole number only: the backup prunes by it unattended.
     if (Object.prototype.hasOwnProperty.call(updates || {}, 'backup_retention_count')
@@ -218,11 +201,26 @@ router.put('/config', adminAuth, requirePermission('backup.create'), async (req,
       return res.status(400).json({ error: 'backup_retention_count must be a whole number between 0 and 1000' });
     }
 
-    if (Object.prototype.hasOwnProperty.call(updates || {}, 'backup_rsync_port')) {
-      const port = updates.backup_rsync_port;
-      if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        return res.status(400).json({ error: 'backup_rsync_port must be a whole number from 1 to 65535', code: 'RSYNC_CONFIG_INVALID' });
-      }
+    // Extra restore points kept per calendar month (the first backup of each
+    // of the last N months), on top of backup_retention_count. 0 = none.
+    if (Object.prototype.hasOwnProperty.call(updates || {}, 'backup_retention_monthly_count')
+        && (!Number.isInteger(updates.backup_retention_monthly_count)
+          || updates.backup_retention_monthly_count < 0 || updates.backup_retention_monthly_count > 120)) {
+      return res.status(400).json({ error: 'backup_retention_monthly_count must be a whole number between 0 and 120' });
+    }
+
+    // Restore test settings (backupRestoreTest): validated here because the
+    // schedule and the sampler run unattended on whatever is stored.
+    const has = (key) => Object.prototype.hasOwnProperty.call(updates || {}, key);
+    if (has('backup_verify_enabled') && typeof updates.backup_verify_enabled !== 'boolean') {
+      return res.status(400).json({ error: 'backup_verify_enabled must be true or false' });
+    }
+    if (has('backup_verify_cron') && !backupVerification.isCron(updates.backup_verify_cron)) {
+      return res.status(400).json({ error: 'backup_verify_cron must be a valid 5-field cron expression' });
+    }
+    if (has('backup_verify_sample_percent') && (!Number.isInteger(updates.backup_verify_sample_percent)
+        || updates.backup_verify_sample_percent < 0 || updates.backup_verify_sample_percent > 100)) {
+      return res.status(400).json({ error: 'backup_verify_sample_percent must be a whole number between 0 and 100' });
     }
 
     const restricted = await changedRestrictedBackupSettings(updates);
@@ -306,6 +304,10 @@ router.put('/config', adminAuth, requirePermission('backup.create'), async (req,
       }
     }
     
+    if (has('backup_verify_enabled') || has('backup_verify_cron')) {
+      await backupVerification.startVerificationSchedule();
+    }
+
     res.json({ success: true, message: 'Backup configuration updated' });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to update backup configuration');
@@ -321,6 +323,47 @@ router.get('/status', adminAuth, requirePermission('backup.view'), async (req, r
     res.json(status);
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to get backup status');
+  }
+});
+
+// Restore tests (backupRestoreTest flag): the latest results and the
+// health they add up to.
+router.get('/verifications', adminAuth, restoreTestGate, requirePermission('backup.view'), async (req, res) => {
+  try {
+    const { limit } = getPagination(req, { limit: 20 });
+    res.json(await backupVerification.getSummary({ limit }));
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load backup restore tests');
+  }
+});
+
+// Run a restore test now. Same bar as a restore dry run (backup.restore):
+// it fetches the backup back and loads its dump, if into a throwaway DB.
+router.post('/verifications', adminAuth, restoreTestGate, requirePermission('backup.restore'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const id = (value) => (value === undefined || value === null ? null : value);
+    const backupRunId = id(body.backupRunId);
+    const databaseBackupRunId = id(body.databaseBackupRunId);
+    for (const [key, value] of [['backupRunId', backupRunId], ['databaseBackupRunId', databaseBackupRunId]]) {
+      if (value !== null && (!Number.isInteger(value) || value <= 0)) {
+        return res.status(400).json({ error: `${key} must be a positive whole number` });
+      }
+    }
+    if (backupRunId !== null && databaseBackupRunId !== null) {
+      return res.status(400).json({ error: 'Give either backupRunId or databaseBackupRunId, not both' });
+    }
+    if (body.full !== undefined && typeof body.full !== 'boolean') {
+      return res.status(400).json({ error: 'full must be true or false' });
+    }
+    const verificationId = await backupVerification.startNow({
+      backupRunId, databaseBackupRunId, full: body.full === true, adminId: req.admin && req.admin.id,
+    });
+    res.status(202).json({ id: verificationId });
+  } catch (error) {
+    if (error.code === 'VERIFICATION_BUSY') return res.status(409).json({ error: error.message, code: error.code });
+    if (error.code === 'NO_BACKUP') return res.status(404).json({ error: error.message, code: error.code });
+    errorResponse(res, error, 500, 'Failed to start the backup restore test');
   }
 });
 
@@ -382,52 +425,23 @@ router.get('/picpeak/export', adminAuth, requireSuperAdmin(), async (req, res) =
 // maintenance control boundary. It must not have a second unsupervised
 // importer entrypoint in the ordinary API router.
 
-// Get backup run details
-router.get('/runs/:id', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { id } = req.params;
-    
-    const run = await db('backup_runs')
-      .where('id', id)
-      .first();
-    
-    if (!run) {
-      return res.status(404).json({ error: 'Backup run not found' });
-    }
-    
-    // Parse JSON fields
-    if (run.statistics) {
-      try {
-        run.statistics = JSON.parse(run.statistics);
-      } catch (e) {
-        // Keep as string if parsing fails
-      }
-    }
-    
-    res.json(run);
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to get backup run details');
-  }
-});
-
 // Delete one backup run (issue 1711). The History table's trash action called
-// this route while only GET /runs/:id existed, so every click was a 404.
+// this route before it existed, so every click was a 404.
 //
 // What "the stored artifact" is depends on the destination, and only the
 // metadata recorded on the run at backup time decides where to look, never
 // anything in the request. A standalone run (backup-<uuid>) is a complete
 // copy nothing else depends on, so its whole validated snapshot directory or
 // prefix goes with it. For a legacy run it is the run's own
-// metadata, never its data files: a legacy incremental run only stores files
-// that changed since the previous one (hasFileChanged against the shared
-// backup_file_states table), so a later run's manifest points at files that
-// exist only under an earlier run. Removing those would take the only copy.
+// metadata, never its data files: the old incremental runs stored only the
+// files that changed since the run before, so a later run's manifest
+// references files kept under earlier runs. Removing those would take the
+// only copy.
 //   s3     the manifest objects under <run prefix>/manifests/ and the run's
 //          backup-summary.json, with the prefix derived from the recorded
 //          manifest_path (<base>/<date>/backup-<ts>/manifests/<file>) and
 //          only when it sits under the configured bucket and base prefix.
-//          The data objects under a legacy prefix stay; the retention-based
-//          S3 cleanup route is what purges them.
+//          The data objects under a legacy prefix stay.
 //   local  the manifest file, in the configured manifest directory. The
 //          legacy mirror under backup_destination_path stays.
 //   rsync  the local manifest as above; nothing on the remote mirror.
@@ -531,16 +545,7 @@ async function deleteS3BackupRun(config, manifestPath) {
     throw new ArtifactOutOfScopeError('The recorded manifest location is outside the configured backup prefix');
   }
 
-  const s3Adapter = new S3StorageAdapter({
-    endpoint: config.backup_s3_endpoint,
-    bucket: config.backup_s3_bucket,
-    accessKeyId: config.backup_s3_access_key,
-    secretAccessKey: config.backup_s3_secret_key,
-    region: config.backup_s3_region || 'us-east-1',
-    forcePathStyle: config.backup_s3_force_path_style || false,
-    sslEnabled: backupS3Ssl(config),
-    ...backupS3Access(config)
-  });
+  const s3Adapter = new S3StorageAdapter(backupS3Settings(config, {}, { routeFlags: true }));
 
   // A standalone snapshot goes whole; of a legacy run only the metadata
   // objects (see the comment above the route).
@@ -634,6 +639,7 @@ router.delete('/runs/:id', adminAuth, requirePermission('backup.delete'), async 
     // without its audit row; a failed audit rolls the record back.
     await db.transaction(async (trx) => {
       await trx('backup_manifest').where('backup_run_id', id).del();
+      await require('../services/backupService').deleteVerificationsOf(trx, { backupRunIds: [id] });
       await trx('backup_runs').where('parent_backup_id', id).update({ parent_backup_id: null });
       await trx('backup_runs').where('id', id).del();
       await trx('activity_logs').insert({
@@ -650,53 +656,6 @@ router.delete('/runs/:id', adminAuth, requirePermission('backup.delete'), async 
     res.json({ success: true, id, destination, artifact });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to delete backup run');
-  }
-});
-
-// Get file states (for debugging/monitoring)
-router.get('/files', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { page = 1, limit = 50, search = '' } = req.query;
-    const offset = (page - 1) * limit;
-    
-    let query = db('backup_file_states');
-    
-    if (search) {
-      query = query.where('file_path', 'like', `%${search}%`);
-    }
-    
-    const [files, totalCount] = await Promise.all([
-      query
-        .orderBy('last_backed_up', 'desc')
-        .limit(limit)
-        .offset(offset),
-      db('backup_file_states').count('* as count').first()
-    ]);
-    
-    res.json({
-      files,
-      pagination: {
-        page: parseInt(page),
-        limit: parseInt(limit),
-        total: totalCount.count,
-        pages: Math.ceil(totalCount.count / limit)
-      }
-    });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to get file states');
-  }
-});
-
-// Clean up old backup runs
-router.delete('/cleanup', adminAuth, requirePermission('backup.delete'), async (req, res) => {
-  try {
-    const { days = 30 } = req.body;
-    
-    await cleanupOldBackupRuns(days);
-    
-    res.json({ success: true, message: `Cleaned up backup runs older than ${days} days` });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to cleanup backup runs');
   }
 });
 
@@ -879,325 +838,6 @@ router.post('/test-connection', adminAuth, requireSuperAdmin(), async (req, res)
   }
 });
 
-// Get backup manifest for a specific backup run
-router.get('/manifest/:backupRunId', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { backupRunId } = req.params;
-    const result = await getBackupManifest(backupRunId);
-    
-    res.json({
-      backupRunId,
-      manifest: result.manifest,
-      authenticated: result.authenticated,
-      summary: result.summary
-    });
-  } catch (error) {
-    logger.error('Failed to get backup manifest:', error);
-    res.status(404).json({ error: 'Backup manifest not found' });
-  }
-});
-
-// Validate a backup manifest
-router.post('/manifest/validate', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { manifestPath } = req.body;
-
-    if (!manifestPath) {
-      return res.status(400).json({ error: 'manifestPath is required' });
-    }
-
-    // Prevent path traversal — manifest must be within backup directory
-    const backupBasePath = process.env.BACKUP_PATH || path.join(__dirname, '../../../backups');
-    const { safePathJoin } = require('../utils/fileSecurityUtils');
-    const safePath = safePathJoin(backupBasePath, manifestPath);
-
-    const result = await validateBackupManifest(safePath);
-    
-    res.json({
-      valid: result.valid,
-      error: result.error,
-      manifestPath
-    });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to validate manifest');
-  }
-});
-
-// Download backup manifest
-router.get('/manifest/:backupRunId/download', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { backupRunId } = req.params;
-    const { format = 'json' } = req.query;
-    
-    const result = await getBackupManifest(backupRunId);
-    
-    // Set appropriate headers
-    const filename = `backup-manifest-${backupRunId}.${format}`;
-    res.setHeader('Content-Type', format === 'yaml' ? 'text/yaml' : 'application/json');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    
-    // Send the manifest in requested format
-    if (format === 'yaml') {
-      const yaml = require('js-yaml');
-      res.send(yaml.dump(result.manifest, {
-        indent: 2,
-        lineWidth: -1,
-        noRefs: true,
-        sortKeys: true
-      }));
-    } else {
-      res.json(result.manifest);
-    }
-  } catch (error) {
-    logger.error('Failed to download backup manifest:', error);
-    res.status(404).json({ error: 'Backup manifest not found' });
-  }
-});
-
-// Get manifest for specific backup
-router.get('/manifests/:backupId', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { backupId } = req.params;
-    const result = await getBackupManifest(backupId);
-    
-    res.json({
-      backupId,
-      manifest: result.manifest,
-      authenticated: result.authenticated,
-      summary: result.summary
-    });
-  } catch (error) {
-    logger.error('Failed to get backup manifest:', error);
-    res.status(404).json({ error: 'Backup manifest not found' });
-  }
-});
-
-// Download manifest file
-router.get('/manifests/:backupId/download', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { backupId } = req.params;
-    const { format = 'json' } = req.query;
-    
-    const result = await getBackupManifest(backupId);
-    
-    // Set appropriate headers
-    const filename = `backup-manifest-${backupId}.${format}`;
-    res.setHeader('Content-Type', format === 'yaml' ? 'text/yaml' : 'application/json');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    
-    // Send the manifest in requested format
-    if (format === 'yaml') {
-      const yaml = require('js-yaml');
-      res.send(yaml.dump(result.manifest, {
-        indent: 2,
-        lineWidth: -1,
-        noRefs: true,
-        sortKeys: true
-      }));
-    } else {
-      res.json(result.manifest);
-    }
-  } catch (error) {
-    logger.error('Failed to download backup manifest:', error);
-    res.status(404).json({ error: 'Backup manifest not found' });
-  }
-});
-
-// Validate a manifest
-router.post('/manifests/validate', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { manifestPath, manifestData } = req.body;
-
-    if (!manifestPath && !manifestData) {
-      return res.status(400).json({ error: 'Either manifestPath or manifestData is required' });
-    }
-
-    if (manifestData) {
-      // Validate provided manifest data directly
-      const validationResult = await validateManifestData(manifestData);
-      return res.json(validationResult);
-    }
-
-    // Prevent path traversal — manifest must be within backup directory
-    const backupBasePath = process.env.BACKUP_PATH || path.join(__dirname, '../../../backups');
-    const { safePathJoin } = require('../utils/fileSecurityUtils');
-    const safePath = safePathJoin(backupBasePath, manifestPath);
-
-    // Use existing validation function for path
-    const result = await validateBackupManifest(safePath);
-    
-    res.json({
-      valid: result.valid,
-      error: result.error,
-      manifestPath
-    });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to validate manifest');
-  }
-});
-
-// List S3 buckets. An account-wide ListBuckets with the stored backup
-// credential — provider inventory beyond the configured bucket, so Super
-// Admin only, like /test-connection. The Owner object is not returned.
-router.get('/s3/buckets', adminAuth, requireSuperAdmin(), async (req, res) => {
-  try {
-    const config = await getBackupConfig();
-    
-    if (config.backup_destination_type !== 's3') {
-      return res.status(400).json({ error: 'S3 backup not configured' });
-    }
-    
-    const s3Adapter = new S3StorageAdapter({
-      endpoint: config.backup_s3_endpoint,
-      bucket: config.backup_s3_bucket,
-      accessKeyId: config.backup_s3_access_key,
-      secretAccessKey: config.backup_s3_secret_key,
-      region: config.backup_s3_region || 'us-east-1',
-      forcePathStyle: config.backup_s3_force_path_style || false,
-      sslEnabled: backupS3Ssl(config),
-      ...backupS3Access(config)
-    });
-    
-    // List buckets using the S3 client
-    const { ListBucketsCommand } = require('@aws-sdk/client-s3');
-    const result = await s3Adapter.s3Client.send(new ListBucketsCommand({}));
-    
-    res.json({
-      buckets: result.Buckets || []
-    });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to list S3 buckets');
-  }
-});
-
-// List files in S3 backup location
-router.get('/s3/files', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { prefix = '', maxKeys = 100, continuationToken } = req.query;
-    const config = await getBackupConfig();
-    
-    if (config.backup_destination_type !== 's3') {
-      return res.status(400).json({ error: 'S3 backup not configured' });
-    }
-    
-    const s3Adapter = new S3StorageAdapter({
-      endpoint: config.backup_s3_endpoint,
-      bucket: config.backup_s3_bucket,
-      accessKeyId: config.backup_s3_access_key,
-      secretAccessKey: config.backup_s3_secret_key,
-      region: config.backup_s3_region || 'us-east-1',
-      forcePathStyle: config.backup_s3_force_path_style || false,
-      sslEnabled: backupS3Ssl(config),
-      ...backupS3Access(config)
-    });
-    
-    const result = await s3Adapter.list(prefix, {
-      maxKeys: parseInt(maxKeys),
-      continuationToken
-    });
-    
-    res.json({
-      files: result.objects || [],
-      directories: result.directories || [],
-      isTruncated: result.isTruncated,
-      nextContinuationToken: result.nextContinuationToken,
-      prefix: prefix
-    });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to list S3 files');
-  }
-});
-
-// Clean up old S3 backups
-router.delete('/s3/cleanup', adminAuth, requirePermission('backup.delete'), async (req, res) => {
-  try {
-    const { retentionDays = 30, dryRun = false } = req.body;
-    const config = await getBackupConfig();
-    
-    if (config.backup_destination_type !== 's3') {
-      return res.status(400).json({ error: 'S3 backup not configured' });
-    }
-    
-    const s3Adapter = new S3StorageAdapter({
-      endpoint: config.backup_s3_endpoint,
-      bucket: config.backup_s3_bucket,
-      accessKeyId: config.backup_s3_access_key,
-      secretAccessKey: config.backup_s3_secret_key,
-      region: config.backup_s3_region || 'us-east-1',
-      forcePathStyle: config.backup_s3_force_path_style || false,
-      sslEnabled: backupS3Ssl(config),
-      ...backupS3Access(config)
-    });
-    
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
-    
-    // The adapter returns AWS Contents (Key, LastModified, Size), one page at
-    // a time, under the configured prefix. Objects are grouped by backup run
-    // so a run only ever goes whole, once its newest object has aged out;
-    // the newest run always stays.
-    const listPrefix = path.posix.join(config.backup_s3_prefix ? String(config.backup_s3_prefix) : 'backups', '/');
-    if (listPrefix === '/') {
-      return res.status(400).json({ error: 'S3 backup prefix is not usable for cleanup' });
-    }
-    const groups = new Map();
-    let continuationToken;
-    do {
-      const page = await s3Adapter.list(listPrefix, { maxKeys: 1000, continuationToken });
-      for (const file of page.Contents || []) {
-        if (typeof file.Key !== 'string' || !file.Key.startsWith(listPrefix)) continue;
-        const parts = file.Key.split('/');
-        const runAt = parts.findIndex((part) => /^backup-\d+$/.test(part) || STANDALONE_SNAPSHOT_RE.test(part));
-        const groupKey = runAt >= 0 && runAt < parts.length - 1 ? parts.slice(0, runAt + 1).join('/') : file.Key;
-        // Only a standalone snapshot is safe to remove whole: a legacy
-        // backup-<ts> delta may still be needed by later legacy manifests.
-        const group = groups.get(groupKey) || { run: groupKey !== file.Key,
-          standalone: runAt >= 0 && STANDALONE_SNAPSHOT_RE.test(parts[runAt]), newest: 0, size: 0, keys: [] };
-        group.newest = Math.max(group.newest, new Date(file.LastModified).getTime() || Date.now());
-        group.size += file.Size || 0;
-        group.keys.push(file.Key);
-        groups.set(groupKey, group);
-      }
-      continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
-    } while (continuationToken);
-
-    const newestRun = Math.max(...[...groups.values()].filter((group) => group.standalone).map((group) => group.newest));
-    const filesToDelete = [];
-    let totalSize = 0;
-    for (const group of groups.values()) {
-      if (group.standalone && group.newest < cutoffDate.getTime() && group.newest !== newestRun) {
-        filesToDelete.push(...group.keys);
-        totalSize += group.size;
-      }
-    }
-    
-    if (dryRun) {
-      return res.json({
-        wouldDelete: filesToDelete.length,
-        totalSize: totalSize,
-        files: filesToDelete.slice(0, 100), // Limit preview
-        message: 'Dry run completed - no files were deleted'
-      });
-    }
-    
-    // Delete files in batches
-    const deleteResult = await s3Adapter.deleteMany(filesToDelete);
-    const deletedCount = deleteResult.Deleted ? deleteResult.Deleted.length : 0;
-    
-    // Also clean up database records
-    await cleanupOldBackupRuns(retentionDays);
-    
-    res.json({
-      success: true,
-      deletedCount: deletedCount,
-      totalSize: totalSize,
-      message: `Cleaned up ${deletedCount} S3 backup files older than ${retentionDays} days`
-    });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to cleanup S3 backups');
-  }
-});
-
 // Test S3 upload functionality
 router.post('/s3/test-upload', adminAuth, requirePermission('backup.create'), async (req, res) => {
   try {
@@ -1207,16 +847,7 @@ router.post('/s3/test-upload', adminAuth, requirePermission('backup.create'), as
       return res.status(400).json({ error: 'S3 backup not configured' });
     }
     
-    const s3Adapter = new S3StorageAdapter({
-      endpoint: config.backup_s3_endpoint,
-      bucket: config.backup_s3_bucket,
-      accessKeyId: config.backup_s3_access_key,
-      secretAccessKey: config.backup_s3_secret_key,
-      region: config.backup_s3_region || 'us-east-1',
-      forcePathStyle: config.backup_s3_force_path_style || false,
-      sslEnabled: backupS3Ssl(config),
-      ...backupS3Access(config)
-    });
+    const s3Adapter = new S3StorageAdapter(backupS3Settings(config, {}, { routeFlags: true }));
     
     // Create test content
     const testKey = `test/backup-test-${Date.now()}.txt`;
@@ -1275,6 +906,16 @@ router.get('/download/:backupId', adminAuth, requirePermission('backup.view'), a
     const { manifest } = await getBackupManifest(backupRun.id);
     const destinationType = manifest.metadata?.destination_type || config.backup_destination_type;
 
+    // A restore point that carries the database dump is database contents,
+    // which only a Super Admin may take out (the .picpeak export holds the
+    // same line). backup.view still downloads restore points without one.
+    if (manifest.database?.backup_file && !(await isSuperAdminUser(req.admin && req.admin.id))) {
+      return res.status(403).json({
+        error: 'Only a Super Admin can download a backup that contains the database',
+        code: 'SUPER_ADMIN_REQUIRED',
+      });
+    }
+
     // History belongs to the selected manifest, not the current destination.
     switch (destinationType) {
     case 'local': {
@@ -1316,16 +957,7 @@ router.get('/download/:backupId', adminAuth, requirePermission('backup.view'), a
         source: 's3', manifestPath: backupRun.manifest_path
       }, config);
       const selected = parseS3Location(location);
-      const s3Adapter = new S3StorageAdapter({
-        endpoint: config.backup_s3_endpoint,
-        bucket: selected.bucket,
-        accessKeyId: config.backup_s3_access_key,
-        secretAccessKey: config.backup_s3_secret_key,
-        region: config.backup_s3_region || 'us-east-1',
-        forcePathStyle: config.backup_s3_force_path_style || false,
-        sslEnabled: backupS3Ssl(config),
-        ...backupS3Access(config)
-      });
+      const s3Adapter = new S3StorageAdapter(backupS3Settings(config, { bucket: selected.bucket }, { routeFlags: true }));
         
       // The adapter returns AWS Contents, not an objects property. Follow
       // every page within this exact point; never return a truncated backup.
@@ -1376,271 +1008,34 @@ router.get('/download/:backupId', adminAuth, requirePermission('backup.view'), a
   }
 });
 
-// Get current file checksums
-router.get('/checksums', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { path: targetPath = '', recursive = true } = req.query;
-    const checksums = {};
+// The backup settings as stored: each value JSON-parsed, kept as the raw
+// string when it is not JSON. Throws when the read fails. Deliberately not
+// backupService.getBackupConfig, whose parser also coerces non-JSON values
+// ('TRUE', '.5', whitespace-only); these routes show and compare them as
+// stored.
+async function readBackupSettings() {
+  const settings = await db('app_settings')
+    .where('setting_type', 'backup')
+    .select('setting_key', 'setting_value');
 
-    // Get storage path
-    const storagePath = process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
-    let basePath = storagePath;
-    if (targetPath) {
-      const { safePathJoin } = require('../utils/fileSecurityUtils');
-      basePath = safePathJoin(storagePath, targetPath);
+  const config = {};
+  settings.forEach(setting => {
+    try {
+      config[setting.setting_key] = JSON.parse(setting.setting_value);
+    } catch (e) {
+      config[setting.setting_key] = setting.setting_value;
     }
-    
-    // Calculate checksums for files
-    const calculateDirChecksums = async (dirPath, relative = '') => {
-      try {
-        const entries = await fs.readdir(dirPath, { withFileTypes: true });
-        
-        for (const entry of entries) {
-          const fullPath = path.join(dirPath, entry.name);
-          const relativePath = path.join(relative, entry.name);
-          
-          if (entry.isDirectory() && recursive) {
-            await calculateDirChecksums(fullPath, relativePath);
-          } else if (entry.isFile()) {
-            const hash = crypto.createHash('sha256');
-            const stream = require('fs').createReadStream(fullPath);
-            
-            await new Promise((resolve, reject) => {
-              stream.on('data', data => hash.update(data));
-              stream.on('end', () => {
-                checksums[relativePath] = {
-                  checksum: hash.digest('hex'),
-                  size: entry.size,
-                  modified: entry.mtime
-                };
-                resolve();
-              });
-              stream.on('error', reject);
-            });
-          }
-        }
-      } catch (error) {
-        logger.error(`Failed to calculate checksums for ${dirPath}:`, error);
-      }
-    };
-    
-    await calculateDirChecksums(basePath);
-    
-    // Also get database checksums from backup_file_states
-    const dbChecksums = await db('backup_file_states')
-      .select('file_path', 'checksum', 'size_bytes', 'last_modified');
-    
-    res.json({
-      currentChecksums: checksums,
-      totalFiles: Object.keys(checksums).length,
-      databaseChecksums: dbChecksums.reduce((acc, row) => {
-        acc[row.file_path] = {
-          checksum: row.checksum,
-          size: row.size_bytes,
-          modified: row.last_modified
-        };
-        return acc;
-      }, {}),
-      path: targetPath || '/'
-    });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to get file checksums');
-  }
-});
+  });
+  return config;
+}
 
-// Estimate backup size before running
-router.post('/estimate', adminAuth, requirePermission('backup.view'), async (req, res) => {
-  try {
-    const { includeArchived = true } = req.body;
-    
-    // Get storage path
-    const storagePath = process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
-    let totalSize = 0;
-    let fileCount = 0;
-    const breakdown = {};
-    
-    // Estimate size for each directory
-    const estimateDir = async (dirPath, category) => {
-      let dirSize = 0;
-      let dirCount = 0;
-      
-      try {
-        const entries = await fs.readdir(dirPath, { withFileTypes: true });
-        
-        for (const entry of entries) {
-          const fullPath = path.join(dirPath, entry.name);
-          
-          if (entry.isDirectory()) {
-            const subResult = await estimateDir(fullPath, category);
-            dirSize += subResult.size;
-            dirCount += subResult.count;
-          } else if (entry.isFile()) {
-            const stats = await fs.stat(fullPath);
-            dirSize += stats.size;
-            dirCount++;
-          }
-        }
-      } catch (error) {
-        if (error.code !== 'ENOENT') {
-          logger.error(`Failed to estimate ${dirPath}:`, error);
-        }
-      }
-      
-      return { size: dirSize, count: dirCount };
-    };
-    
-    // Estimate each category
-    const categories = [
-      { path: 'events/active', name: 'Active Events' },
-      { path: 'thumbnails', name: 'Thumbnails' },
-      { path: 'uploads', name: 'Uploads' }
-    ];
-    
-    if (includeArchived) {
-      categories.push({ path: 'events/archived', name: 'Archived Events' });
-    }
-    
-    for (const category of categories) {
-      const result = await estimateDir(path.join(storagePath, category.path), category.name);
-      breakdown[category.name] = {
-        size: result.size,
-        sizeFormatted: formatBytes(result.size),
-        fileCount: result.count
-      };
-      totalSize += result.size;
-      fileCount += result.count;
-    }
-    
-    // Estimate database size
-    const dbPath = process.env.DB_TYPE === 'postgresql' 
-      ? null 
-      : path.join(__dirname, '../../database.sqlite');
-    
-    if (dbPath) {
-      try {
-        const dbStats = await fs.stat(dbPath);
-        breakdown['Database'] = {
-          size: dbStats.size,
-          sizeFormatted: formatBytes(dbStats.size),
-          fileCount: 1
-        };
-        totalSize += dbStats.size;
-        fileCount += 1;
-      } catch (error) {
-        logger.error('Failed to get database size:', error);
-      }
-    }
-    
-    // Estimate compression ratio (typically 20-40% for mixed media)
-    const estimatedCompressedSize = Math.round(totalSize * 0.7);
-    
-    res.json({
-      totalSize: totalSize,
-      totalSizeFormatted: formatBytes(totalSize),
-      estimatedCompressedSize: estimatedCompressedSize,
-      estimatedCompressedSizeFormatted: formatBytes(estimatedCompressedSize),
-      fileCount: fileCount,
-      breakdown: breakdown,
-      includeArchived: includeArchived,
-      estimatedDuration: Math.max(60, Math.round(totalSize / (50 * 1024 * 1024))), // Estimate 50MB/s
-      warnings: totalSize > 10 * 1024 * 1024 * 1024 ? ['Backup size exceeds 10GB, may take significant time'] : []
-    });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to estimate backup size');
-  }
-});
-
-// Helper function to format bytes
-// Helper function to get backup configuration
+// Helper function to get backup configuration ({} when the read fails)
 async function getBackupConfig() {
   try {
-    const settings = await db('app_settings')
-      .where('setting_type', 'backup')
-      .select('setting_key', 'setting_value');
-    
-    const config = {};
-    settings.forEach(setting => {
-      try {
-        config[setting.setting_key] = JSON.parse(setting.setting_value);
-      } catch (e) {
-        config[setting.setting_key] = setting.setting_value;
-      }
-    });
-    
-    return config;
+    return await readBackupSettings();
   } catch (error) {
     logger.error('Failed to get backup configuration:', error);
     return {};
-  }
-}
-
-// Helper function to validate manifest data
-async function validateManifestData(manifestData) {
-  try {
-    // Check required fields
-    const requiredFields = ['version', 'backupId', 'timestamp', 'files'];
-    const missingFields = requiredFields.filter(field => !manifestData[field]);
-    
-    if (missingFields.length > 0) {
-      return {
-        valid: false,
-        error: `Missing required fields: ${missingFields.join(', ')}`,
-        details: { missingFields }
-      };
-    }
-    
-    // Validate version
-    if (manifestData.version !== '1.0') {
-      return {
-        valid: false,
-        error: `Unsupported manifest version: ${manifestData.version}`,
-        details: { version: manifestData.version }
-      };
-    }
-    
-    // Validate files array
-    if (!Array.isArray(manifestData.files)) {
-      return {
-        valid: false,
-        error: 'Files must be an array',
-        details: { filesType: typeof manifestData.files }
-      };
-    }
-    
-    // Validate each file entry
-    const invalidFiles = [];
-    for (let i = 0; i < manifestData.files.length; i++) {
-      const file = manifestData.files[i];
-      if (!file.path || !file.checksum || typeof file.size !== 'number') {
-        invalidFiles.push({ index: i, file });
-      }
-    }
-    
-    if (invalidFiles.length > 0) {
-      return {
-        valid: false,
-        error: `Invalid file entries: ${invalidFiles.length}`,
-        details: { invalidFiles: invalidFiles.slice(0, 10) } // Limit to first 10
-      };
-    }
-    
-    return {
-      valid: true,
-      details: {
-        version: manifestData.version,
-        backupId: manifestData.backupId,
-        timestamp: manifestData.timestamp,
-        fileCount: manifestData.files.length,
-        totalSize: manifestData.files.reduce((sum, f) => sum + (f.size || 0), 0)
-      }
-    };
-  } catch (error) {
-    logger.error('Manifest validation error', { error: error.message });
-    return {
-      valid: false,
-      error: 'Validation error encountered while processing manifest',
-      details: { hint: 'See server logs for diagnostic details.' }
-    };
   }
 }
 

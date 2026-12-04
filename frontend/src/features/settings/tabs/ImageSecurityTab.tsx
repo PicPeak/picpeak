@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Save, Shield, Monitor, Image, RefreshCw, AlertCircle } from 'lucide-react';
-import { Button, Card, Loading } from '../../../components/common';
+import { Shield, Monitor, Image } from 'lucide-react';
+import { Card, ErrorState, Loading, Notice } from '../../../components/common';
+import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
@@ -9,39 +10,25 @@ import { api } from '../../../config/api';
 interface ImageSecuritySettings {
   default_protection_level: 'basic' | 'standard' | 'enhanced' | 'maximum';
   enable_devtools_protection: boolean;
-  max_image_requests_per_minute: number;
-  max_image_requests_per_5_minutes: number;
-  max_image_requests_per_hour: number;
-  suspicious_activity_threshold: number;
   enable_canvas_rendering: boolean;
-  security_monitoring_enabled: boolean;
-  block_suspicious_ips: boolean;
-  log_security_events_to_db: boolean;
-  auto_block_threshold: number;
 }
 
 const defaultSettings: ImageSecuritySettings = {
   default_protection_level: 'standard',
   enable_devtools_protection: true,
-  max_image_requests_per_minute: 30,
-  max_image_requests_per_5_minutes: 100,
-  max_image_requests_per_hour: 500,
-  suspicious_activity_threshold: 10,
   enable_canvas_rendering: false,
-  security_monitoring_enabled: true,
-  block_suspicious_ips: true,
-  log_security_events_to_db: true,
-  auto_block_threshold: 50,
 };
 
 export const ImageSecurityTab: React.FC = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [settings, setSettings] = useState<ImageSecuritySettings>(defaultSettings);
-  const [isDirty, setIsDirty] = useState(false);
+  // What the server last sent, in draft shape — dirty is a comparison against it.
+  const [loaded, setLoaded] = useState<ImageSecuritySettings>(defaultSettings);
+  const isDirty = JSON.stringify(settings) !== JSON.stringify(loaded);
 
   // Fetch current settings
-  const { data: fetchedSettings, isLoading, error } = useQuery({
+  const { data: fetchedSettings, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['image-security-settings'],
     queryFn: async () => {
       const response = await api.get('/admin/image-security/settings');
@@ -52,10 +39,9 @@ export const ImageSecurityTab: React.FC = () => {
   // Update local state when settings are fetched
   useEffect(() => {
     if (fetchedSettings) {
-      setSettings({
-        ...defaultSettings,
-        ...fetchedSettings,
-      });
+      const next = { ...defaultSettings, ...fetchedSettings };
+      setSettings(next);
+      setLoaded(next);
     }
   }, [fetchedSettings]);
 
@@ -65,10 +51,10 @@ export const ImageSecurityTab: React.FC = () => {
       const response = await api.put('/admin/image-security/settings', newSettings);
       return response.data;
     },
-    onSuccess: () => {
+    onSuccess: (_data, saved) => {
       queryClient.invalidateQueries({ queryKey: ['image-security-settings'] });
       toast.success(t('settings.imageSecurity.saveSuccess', 'Image security settings saved'));
-      setIsDirty(false);
+      setLoaded(saved);
     },
     onError: () => {
       toast.error(t('settings.imageSecurity.saveError', 'Failed to save settings'));
@@ -80,7 +66,6 @@ export const ImageSecurityTab: React.FC = () => {
     value: ImageSecuritySettings[K]
   ) => {
     setSettings(prev => ({ ...prev, [key]: value }));
-    setIsDirty(true);
   };
 
   const handleSave = () => {
@@ -88,10 +73,7 @@ export const ImageSecurityTab: React.FC = () => {
   };
 
   const handleReset = () => {
-    if (fetchedSettings) {
-      setSettings({ ...defaultSettings, ...fetchedSettings });
-      setIsDirty(false);
-    }
+    setSettings(loaded);
   };
 
   if (isLoading) {
@@ -102,13 +84,15 @@ export const ImageSecurityTab: React.FC = () => {
     );
   }
 
-  if (error) {
+  if (error && !fetchedSettings) {
     return (
       <Card padding="md">
-        <div className="flex items-center gap-3 text-red-600">
-          <AlertCircle className="w-5 h-5" />
-          <p>{t('settings.imageSecurity.loadError', 'Failed to load image security settings')}</p>
-        </div>
+        <ErrorState
+          size="inline"
+          title={t('settings.imageSecurity.loadError', 'Failed to load image security settings')}
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
       </Card>
     );
   }
@@ -117,23 +101,23 @@ export const ImageSecurityTab: React.FC = () => {
     <div className="space-y-6">
       {/* Default Protection Level */}
       <Card padding="md">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4 flex items-center gap-2">
-          <Shield className="w-5 h-5 text-primary-600" />
+        <h2 className="text-lg font-semibold text-heading mb-4 flex items-center gap-2">
+          <Shield className="w-5 h-5 text-accent" />
           {t('settings.imageSecurity.defaultProtection', 'Default Protection Settings')}
         </h2>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-4">
+        <p className="text-sm text-soft mb-4">
           {t('settings.imageSecurity.defaultProtectionHelp', 'These settings apply to all new events. Individual events can override these defaults.')}
         </p>
 
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               {t('settings.imageSecurity.protectionLevel', 'Default Protection Level')}
             </label>
             <select
               value={settings.default_protection_level}
               onChange={(e) => handleChange('default_protection_level', e.target.value as ImageSecuritySettings['default_protection_level'])}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+              className="w-full px-3 py-2 border border-line-strong rounded-lg bg-panel text-heading focus:ring-2 focus:ring-accent focus:border-accent"
             >
               <option value="basic">{t('events.protectionLevelBasic', 'Basic - Right-click blocking only')}</option>
               <option value="standard">{t('events.protectionLevelStandard', 'Standard - Keyboard shortcuts blocked')}</option>
@@ -148,10 +132,10 @@ export const ImageSecurityTab: React.FC = () => {
                 type="checkbox"
                 checked={settings.enable_devtools_protection}
                 onChange={(e) => handleChange('enable_devtools_protection', e.target.checked)}
-                className="w-4 h-4 text-primary-600 border-neutral-300 rounded focus:ring-primary-500"
+                className="w-4 h-4 text-accent border-line-strong rounded focus:ring-accent"
               />
-              <Monitor className="w-4 h-4 ml-2 mr-1 text-neutral-500" />
-              <span className="text-sm text-neutral-700 dark:text-neutral-300">
+              <Monitor className="w-4 h-4 ml-2 mr-1 text-muted" />
+              <span className="text-sm text-body">
                 {t('settings.imageSecurity.enableDevtools', 'Enable DevTools detection by default')}
               </span>
             </label>
@@ -161,10 +145,10 @@ export const ImageSecurityTab: React.FC = () => {
                 type="checkbox"
                 checked={settings.enable_canvas_rendering}
                 onChange={(e) => handleChange('enable_canvas_rendering', e.target.checked)}
-                className="w-4 h-4 text-primary-600 border-neutral-300 rounded focus:ring-primary-500"
+                className="w-4 h-4 text-accent border-line-strong rounded focus:ring-accent"
               />
-              <Image className="w-4 h-4 ml-2 mr-1 text-neutral-500" />
-              <span className="text-sm text-neutral-700 dark:text-neutral-300">
+              <Image className="w-4 h-4 ml-2 mr-1 text-muted" />
+              <span className="text-sm text-body">
                 {t('settings.imageSecurity.enableCanvas', 'Enable canvas rendering in the lightbox by default (advanced protection)')}
               </span>
             </label>
@@ -172,174 +156,17 @@ export const ImageSecurityTab: React.FC = () => {
         </div>
       </Card>
 
-      {/* Rate Limiting */}
-      <Card padding="md">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4">
-          {t('settings.imageSecurity.rateLimiting', 'Rate Limiting')}
-        </h2>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-4">
-          {t('settings.imageSecurity.rateLimitingHelp', 'Limit how many images can be requested to prevent scraping.')}
-        </p>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-              {t('settings.imageSecurity.requestsPerMinute', 'Requests per minute')}
-            </label>
-            <input
-              type="number"
-              min="1"
-              max="1000"
-              value={settings.max_image_requests_per_minute}
-              onChange={(e) => handleChange('max_image_requests_per_minute', parseInt(e.target.value) || 30)}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-              {t('settings.imageSecurity.requestsPer5Minutes', 'Requests per 5 min')}
-            </label>
-            <input
-              type="number"
-              min="1"
-              max="5000"
-              value={settings.max_image_requests_per_5_minutes}
-              onChange={(e) => handleChange('max_image_requests_per_5_minutes', parseInt(e.target.value) || 100)}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-              {t('settings.imageSecurity.requestsPerHour', 'Requests per hour')}
-            </label>
-            <input
-              type="number"
-              min="1"
-              max="10000"
-              value={settings.max_image_requests_per_hour}
-              onChange={(e) => handleChange('max_image_requests_per_hour', parseInt(e.target.value) || 500)}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-            />
-          </div>
-        </div>
-      </Card>
-
-      {/* Security Monitoring */}
-      <Card padding="md">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4">
-          {t('settings.imageSecurity.securityMonitoring', 'Security Monitoring')}
-        </h2>
-
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                {t('settings.imageSecurity.suspiciousThreshold', 'Suspicious activity threshold')}
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="100"
-                value={settings.suspicious_activity_threshold}
-                onChange={(e) => handleChange('suspicious_activity_threshold', parseInt(e.target.value) || 10)}
-                className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-              />
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">{t('settings.imageSecurity.suspiciousActivityThresholdHelp', 'Violations before flagging as suspicious')}</p>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                {t('settings.imageSecurity.autoBlockThreshold', 'Auto-block threshold')}
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="500"
-                value={settings.auto_block_threshold}
-                onChange={(e) => handleChange('auto_block_threshold', parseInt(e.target.value) || 50)}
-                className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-              />
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">{t('settings.imageSecurity.autoBlockThresholdHelp', 'Violations before auto-blocking IP')}</p>
-            </div>
-          </div>
-
-          <div className="space-y-3 pt-2">
-            <label className="flex items-center">
-              <input
-                type="checkbox"
-                checked={settings.security_monitoring_enabled}
-                onChange={(e) => handleChange('security_monitoring_enabled', e.target.checked)}
-                className="w-4 h-4 text-primary-600 border-neutral-300 rounded focus:ring-primary-500"
-              />
-              <span className="ml-2 text-sm text-neutral-700 dark:text-neutral-300 dark:text-neutral-300">
-                {t('settings.imageSecurity.enableMonitoring', 'Enable security monitoring')}
-              </span>
-            </label>
-
-            <label className="flex items-center">
-              <input
-                type="checkbox"
-                checked={settings.block_suspicious_ips}
-                onChange={(e) => handleChange('block_suspicious_ips', e.target.checked)}
-                className="w-4 h-4 text-primary-600 border-neutral-300 rounded focus:ring-primary-500"
-              />
-              <span className="ml-2 text-sm text-neutral-700 dark:text-neutral-300 dark:text-neutral-300">
-                {t('settings.imageSecurity.blockSuspiciousIps', 'Automatically block suspicious IPs')}
-              </span>
-            </label>
-
-            <label className="flex items-center">
-              <input
-                type="checkbox"
-                checked={settings.log_security_events_to_db}
-                onChange={(e) => handleChange('log_security_events_to_db', e.target.checked)}
-                className="w-4 h-4 text-primary-600 border-neutral-300 rounded focus:ring-primary-500"
-              />
-              <span className="ml-2 text-sm text-neutral-700 dark:text-neutral-300 dark:text-neutral-300">
-                {t('settings.imageSecurity.logEvents', 'Log security events to database')}
-              </span>
-            </label>
-          </div>
-        </div>
-      </Card>
-
       {/* Info Box */}
-      <Card padding="md" className="bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800">
-        <div className="flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-          <div className="text-sm text-blue-800 dark:text-blue-200">
-            <p className="font-medium mb-1">{t('settings.imageSecurity.infoTitle', 'About Image Protection')}</p>
-            <p>
-              {t('settings.imageSecurity.infoText', 'These protection features help prevent casual downloading and copying but cannot block all methods. Determined users may still find ways to capture images. Consider using watermarks and legal agreements for comprehensive protection.')}
-            </p>
-          </div>
-        </div>
-      </Card>
+      <Notice tone="info" title={t('settings.imageSecurity.infoTitle', 'About Image Protection')}>
+        {t('settings.imageSecurity.infoText', 'These protection features help prevent casual downloading and copying but cannot block all methods. Determined users may still find ways to capture images. Consider using watermarks and legal agreements for comprehensive protection.')}
+      </Notice>
 
-      {/* Action Buttons */}
-      <div className="flex gap-3">
-        <Button
-          variant="primary"
-          onClick={handleSave}
-          isLoading={saveMutation.isPending}
-          leftIcon={<Save className="w-5 h-5" />}
-          disabled={!isDirty}
-        >
-          {t('common.saveChanges', 'Save Changes')}
-        </Button>
-
-        {isDirty && (
-          <Button
-            variant="outline"
-            onClick={handleReset}
-            leftIcon={<RefreshCw className="w-5 h-5" />}
-          >
-            {t('common.resetChanges', 'Reset Changes')}
-          </Button>
-        )}
-      </div>
+      <SettingsSaveBar
+        isDirty={isDirty}
+        isSaving={saveMutation.isPending}
+        onSave={handleSave}
+        onDiscard={handleReset}
+      />
     </div>
   );
 };

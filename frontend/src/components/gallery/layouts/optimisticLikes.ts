@@ -1,11 +1,11 @@
 /**
- * Optimistic likes for the layouts that keep their own liked set. The set
- * follows every photo payload, since per-viewer `is_liked` is the server's
- * truth, but a like the viewer just toggled holds the state asked for until
- * a payload agrees: the saved like reaches the photos only through the
- * parent's refresh, and any payload before that one (another photo's
- * refresh, a filter change) still carries the old value. Once saved, the
- * hold lapses after a few seconds even unconfirmed, so a change made
+ * Optimistic likes for the layouts that keep their own liked set (Premium,
+ * Story). The set follows every photo payload, since per-viewer `is_liked`
+ * is the server's truth, but a like the viewer just toggled holds the state
+ * asked for until a payload agrees: the saved like reaches the photos only
+ * through the parent's refresh, and any payload before that one (another
+ * photo's refresh, a filter change) still carries the old value. Once saved,
+ * the hold lapses after a few seconds even unconfirmed, so a change made
  * elsewhere (another tab) is not overridden for good.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -58,12 +58,12 @@ export function likedFromPayload(photos: Photo[], holds: LikeHolds, now = Date.n
 /**
  * The viewer's liked set for a layout whose tiles toggle a like and report it
  * only through the row refresh that follows (issue 2561). Grid, Masonry,
- * Justified, Carousel, Timeline and Mosaic seeded their set from the first
- * payload and then ignored every later one, so a like changed in the
- * lightbox never reached the tile: the heart showed the opposite of what the
- * server held, and the next click on it (a toggle) did the opposite of what
- * the guest meant. Here the set follows each payload, and a toggle holds its
- * state while its submit runs and for the confirmation window after the tile
+ * Carousel, Timeline and Mosaic seeded their set from the first payload and
+ * then ignored every later one, so a like changed in the lightbox never
+ * reached the tile: the heart showed the opposite of what the server held,
+ * and the next click on it (a toggle) did the opposite of what the guest
+ * meant. Here the set follows each payload, and a toggle holds its state
+ * while its submit runs and for the confirmation window after the tile
  * reports it settled: pass the tiles `settled` as their onFeedbackChange.
  */
 export function useViewerLikes(
@@ -129,12 +129,11 @@ export function useViewerLikes(
     }
     onFeedbackChange?.(photoId);
   }, [onFeedbackChange]);
-  // For layouts that submit themselves and learn of a refusal (Premium,
-  // Story): once no submit for the photo is left running, the hold goes and
-  // the heart shows the current payload, the server's truth, rather than
-  // inverting the click (another refresh may have landed meanwhile); the row
-  // is refreshed so that payload is current. While another submit for the
-  // photo still runs, its hold stays.
+  // A submit was refused (a finished selection): it counts as no longer
+  // running, and once none is left for the photo the hold goes and the heart
+  // shows the current payload, the server's truth, rather than toggling back
+  // (a rollback toggle would count as one more submit that never settles).
+  // The row is refreshed so that payload is current.
   const failed = useCallback((photoId: number) => {
     const running = Math.max(0, (runningRef.current.get(photoId) ?? 0) - 1);
     if (running > 0) {

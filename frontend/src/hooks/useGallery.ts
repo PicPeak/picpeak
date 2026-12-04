@@ -1,6 +1,12 @@
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useArchiveDownload } from '../contexts/ArchiveDownloadContext';
+import { useQuery, useMutation, type UseMutationOptions } from '@tanstack/react-query';
 import { galleryService } from '../services';
 import { toast } from 'react-toastify';
+import i18n from 'i18next';
+import { isDownloadLimitError, isGalleryLimited } from '../utils/downloadLimit';
+import { renamedGallerySlug } from './useFollowGalleryRename';
+import { beginPhotoDownload, endPhotoDownload, touchPhotoDownload } from './usePhotoDownloadPending';
 
 export const useGalleryInfo = (slug?: string, token?: string, enabled: boolean = true) => {
   return useQuery({
@@ -11,7 +17,9 @@ export const useGalleryInfo = (slug?: string, token?: string, enabled: boolean =
       }
       return galleryService.getGalleryInfo(slug, token);
     },
-    retry: 1,
+    // A rename answer (301 naming the new slug) is final; retrying it only
+    // delays the move to the new slug.
+    retry: (failureCount, error) => !renamedGallerySlug(error) && failureCount < 1,
     staleTime: 5 * 60 * 1000, // 5 minutes
     enabled: Boolean(slug) && enabled,
   });
@@ -19,14 +27,12 @@ export const useGalleryInfo = (slug?: string, token?: string, enabled: boolean =
 
 export const useGalleryPhotos = (
   slug: string,
-  filter?: 'liked' | 'favorited' | 'commented' | 'rated' | 'all',
-  guestId?: string,
-  enabled: boolean = true
+  enabled: boolean = true,
+  accessScope: string = 'guest'
 ) => {
   return useQuery({
-    queryKey: ['gallery-photos', slug, filter, guestId],
-    // Pass guestId so backend can filter per-guest views when needed
-    queryFn: ({ signal }) => galleryService.getGalleryPhotos(slug, filter, guestId, signal),
+    queryKey: ['gallery-photos', slug, accessScope],
+    queryFn: ({ signal }) => galleryService.getGalleryPhotos(slug, signal),
     enabled,
     retry: 1,
     staleTime: 5 * 60 * 1000, // 5 minutes
@@ -35,34 +41,51 @@ export const useGalleryPhotos = (
   });
 };
 
-export const useGalleryStats = (slug: string, enabled: boolean = true) => {
-  return useQuery({
-    queryKey: ['gallery-stats', slug],
-    queryFn: () => galleryService.getGalleryStats(slug),
-    enabled,
-    retry: 1,
-    staleTime: 60 * 1000, // 1 minute
+// `resolution`: a size picked from the download menu (issue 1733, E2).
+// `isVideo`: lets a video download directly (issue 2263).
+type PhotoDownload = { slug: string; photoId: number; filename: string; resolution?: string; isVideo?: boolean };
+
+// Issue 2043: one download per photo at a time. `mutate` marks the photo
+// busy before the request starts (so a second tap in the same moment is
+// caught too) and answers false, starting nothing, while it already is.
+const useSinglePhotoDownload = (
+  download: (vars: PhotoDownload, onProgress: () => void) => Promise<void>,
+  options: Omit<UseMutationOptions<void, Error, PhotoDownload & { token: number }>, 'mutationFn'>,
+) => {
+  const mutation = useMutation({
+    ...options,
+    mutationFn: ({ token, ...vars }: PhotoDownload & { token: number }) =>
+      download(vars, () => touchPhotoDownload(vars.photoId, token))
+        .finally(() => endPhotoDownload(vars.photoId, token)),
   });
+  const { mutate } = mutation;
+  const startDownload = useCallback((vars: PhotoDownload): boolean => {
+    const token = beginPhotoDownload(vars.photoId);
+    if (token === null) return false;
+    mutate({ ...vars, token });
+    return true;
+  }, [mutate]);
+  return { ...mutation, mutate: startDownload };
 };
 
 export const useDownloadPhoto = () => {
-  return useMutation({
-    mutationFn: ({
-      slug,
-      photoId,
-      filename,
-    }: {
-      slug: string;
-      photoId: number;
-      filename: string;
-    }) => galleryService.downloadPhoto(slug, photoId, filename),
-    onSuccess: () => {
-      toast.success('Photo downloaded successfully');
+  return useSinglePhotoDownload(
+    ({ slug, photoId, filename, resolution, isVideo }, onProgress) => galleryService.downloadPhoto(slug, photoId, filename, onProgress, resolution, isVideo),
+    {
+      onSuccess: (_data, { slug, isVideo }) => {
+        // A video in a gallery without a limit downloads directly (issue
+        // 2263): the call returns before any byte arrives, and the browser's
+        // own download UI reports it.
+        if (isVideo && !isGalleryLimited(slug)) return;
+        toast.success(i18n.t('photos.downloaded', 'Photo downloaded successfully'));
+      },
+      onError: (error) => {
+        // The limit refusal already said why (issue 1560).
+        if (isDownloadLimitError(error)) return;
+        toast.error(i18n.t('photos.downloadFailed', 'Failed to download photo'));
+      },
     },
-    onError: () => {
-      toast.error('Failed to download photo');
-    },
-  });
+  );
 };
 
 // Save-aware download — opens the OS share sheet on mobile (so "Save to
@@ -78,31 +101,28 @@ export const useDownloadPhoto = () => {
 // to keep the two paths symmetrical; the file appearing in Downloads
 // is its own affordance.
 export const useSavePhotoToDevice = () => {
-  return useMutation({
-    mutationFn: ({
-      slug,
-      photoId,
-      filename,
-    }: {
-      slug: string;
-      photoId: number;
-      filename: string;
-    }) => galleryService.savePhotoToDevice(slug, photoId, filename),
-    onError: () => {
-      toast.error('Failed to save photo');
+  return useSinglePhotoDownload(
+    ({ slug, photoId, filename, resolution, isVideo }, onProgress) => galleryService.savePhotoToDevice(slug, photoId, filename, onProgress, resolution, isVideo),
+    {
+      onError: (error) => {
+        if (isDownloadLimitError(error)) return;
+        toast.error(i18n.t('photos.saveFailed', 'Failed to save photo'));
+      },
     },
-  });
+  );
 };
 
 export const useDownloadAllPhotos = () => {
+  const archives = useArchiveDownload();
   return useMutation({
     mutationFn: ({ slug, zipReady }: { slug: string; zipReady?: boolean }) =>
-      galleryService.downloadAllPhotos(slug, zipReady),
-    onSuccess: () => {
-      toast.success('Download started');
+      archives.downloadAllPhotos(slug, zipReady),
+    onSuccess: (handedOff) => {
+      if (handedOff) toast.success(i18n.t('events.downloadStarted', 'Download started'));
     },
-    onError: () => {
-      toast.error('Failed to download photos');
+    onError: (error) => {
+      if (isDownloadLimitError(error)) return;
+      toast.error(i18n.t('photos.downloadManyFailed', 'Failed to download photos'));
     },
   });
 };

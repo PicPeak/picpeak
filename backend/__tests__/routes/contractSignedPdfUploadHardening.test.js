@@ -293,8 +293,7 @@ describe('signed-contract PDF upload hardening', () => {
       expect(signedFiles()).toEqual(before);
     });
 
-    // Stable has no 'expired' or 'awaiting_data' contract status.
-    it.each(['draft', 'cancelled'])('a contract in status %s', async (status) => {
+    it.each(['draft', 'cancelled', 'expired', 'awaiting_data'])('a contract in status %s', async (status) => {
       const id = await insertContract(status);
       const before = signedFiles();
       const res = await adminUpload(id).attach('file', ...asPdf(REAL_PDF));

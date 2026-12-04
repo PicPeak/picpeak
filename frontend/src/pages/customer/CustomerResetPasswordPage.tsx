@@ -11,14 +11,15 @@
  */
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Lock, AlertCircle, CheckCircle } from 'lucide-react';
+import { Lock, CheckCircle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
 
-import { Button, Input, Card, Loading } from '../../components/common';
+import { Button, Input, Card, Loading, Notice } from '../../components/common';
 import { customerService } from '../../services/customer.service';
 import { usePublicSettings } from '../../hooks/usePublicSettings';
 import { usePublicDarkMode } from '../../hooks/usePublicDarkMode';
+import { pickThemedLogo } from '../../utils/themedLogo';
 
 export const CustomerResetPasswordPage: React.FC = () => {
   const { t } = useTranslation();
@@ -41,7 +42,7 @@ export const CustomerResetPasswordPage: React.FC = () => {
   const companyName = settingsData?.branding_company_name?.trim() || 'PicPeak';
   const lightLogo = settingsData?.branding_logo_url?.trim();
   const darkLogo = settingsData?.branding_logo_url_dark?.trim();
-  const logoUrl = isDark ? (darkLogo || lightLogo) : (lightLogo || darkLogo);
+  const logoUrl = pickThemedLogo(isDark, lightLogo, darkLogo);
   const resolvedLogoUrl = logoUrl || '/picpeak-logo-transparent.png';
 
   // Pre-flight token validation. Same pattern as the invite page — if the
@@ -101,10 +102,7 @@ export const CustomerResetPasswordPage: React.FC = () => {
   };
 
   return (
-    <div
-      className="customer-surface min-h-screen flex items-center justify-center px-4 py-8"
-      style={{ backgroundColor: 'var(--color-background, #fafafa)' }}
-    >
+    <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-background">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <img
@@ -121,14 +119,11 @@ export const CustomerResetPasswordPage: React.FC = () => {
           {isLookingUp ? (
             <div className="flex justify-center py-8"><Loading size="lg" /></div>
           ) : lookupError || !reset ? (
-            <div className="flex items-start gap-2 text-sm">
-              <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0 text-red-600" />
-              <p className="text-theme">{lookupError}</p>
-            </div>
+            <Notice tone="danger">{lookupError}</Notice>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="flex items-start gap-2 p-3 rounded-lg" style={{ backgroundColor: 'var(--color-elevated, #f5f5f5)' }}>
-                <CheckCircle className="w-5 h-5 mt-0.5 flex-shrink-0" style={{ color: 'var(--color-accent)' }} />
+              <div className="flex items-start gap-2 p-3 rounded-lg bg-elevated">
+                <CheckCircle className="w-5 h-5 mt-0.5 flex-shrink-0 text-accent" />
                 <div className="text-sm text-theme">
                   {t('customer.resetPassword.forEmail', 'Setting a new password for ')}
                   <span className="font-medium">{reset.email}</span>
@@ -137,10 +132,7 @@ export const CustomerResetPasswordPage: React.FC = () => {
               </div>
 
               {errors.form && (
-                <div role="alert" className="flex items-start gap-2 p-3 rounded-lg border" style={{ borderColor: 'var(--color-surface-border)' }}>
-                  <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-red-600" />
-                  <span className="text-sm text-theme">{errors.form}</span>
-                </div>
+                <Notice tone="danger">{errors.form}</Notice>
               )}
 
               <div>
@@ -148,11 +140,12 @@ export const CustomerResetPasswordPage: React.FC = () => {
                   {t('customer.resetPassword.password', 'New password')}
                 </label>
                 <Input
+                  themed
                   type="password"
                   value={form.password}
                   onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
                   error={errors.password}
-                  leftIcon={<Lock className="w-5 h-5 text-neutral-400" />}
+                  leftIcon={<Lock className="w-5 h-5" />}
                   autoComplete="new-password"
                   autoFocus
                 />
@@ -166,11 +159,12 @@ export const CustomerResetPasswordPage: React.FC = () => {
                   {t('customer.resetPassword.confirm', 'Confirm new password')}
                 </label>
                 <Input
+                  themed
                   type="password"
                   value={form.confirm}
                   onChange={(e) => setForm((p) => ({ ...p, confirm: e.target.value }))}
                   error={errors.confirm}
-                  leftIcon={<Lock className="w-5 h-5 text-neutral-400" />}
+                  leftIcon={<Lock className="w-5 h-5" />}
                   autoComplete="new-password"
                 />
               </div>

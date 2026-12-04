@@ -17,11 +17,12 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Wrench, MailCheck, AlertTriangle, Mail } from 'lucide-react';
-import { Button, Card, Loading } from '../../../components/common';
+import { Wrench, MailCheck, Mail } from 'lucide-react';
+import { Button, Card, Loading, Badge, Notice } from '../../../components/common';
 import { billsService, type InvoiceStatus } from '../../../services/bills.service';
 import { devToolsService, type CrmEmailTemplateKey } from '../../../services/devTools.service';
 import { toast } from 'react-toastify';
+import { SectionPageHeader } from '../../../components/admin/SectionPageHeader';
 
 // Translation keys for each template's display title + description.
 // The lookup table holds (titleKey, titleFallback, descKey, descFallback)
@@ -194,24 +195,17 @@ export const CrmDevelopmentPage: React.FC = () => {
 
   return (
     <div>
-      <div className="mb-6">
-        <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-          <Wrench className="w-5 h-5" />
-          {t('crmDev.title', 'CRM Development')}
-        </h2>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">
-          {t('crmDev.subtitle',
-            'Internal tools for verifying CRM flows. Hidden by default — enabled via Settings → Features → Development.')}
-        </p>
-      </div>
+      <SectionPageHeader
+        feature="crmDevelopment"
+        icon={Wrench}
+        title={t('crmDev.title', 'CRM Development')}
+        description={t('crmDev.subtitle', 'Internal tools for verifying CRM flows. Hidden by default — enabled via Settings → Features → Development.')}
+      />
 
-      <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-700 p-3 mb-5 flex items-start gap-2">
-        <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-300 mt-0.5 shrink-0" />
-        <p className="text-sm text-amber-800 dark:text-amber-200">
-          {t('crmDev.warning',
-            'These tools fire real side effects (emails, status changes). Use against test data.')}
-        </p>
-      </div>
+      <Notice tone="warning" className="mb-5">
+        {t('crmDev.warning',
+          'These tools fire real side effects (emails, status changes). Use against test data.')}
+      </Notice>
 
       {/* Env-gate banner. The /admin/dev routes are hard-gated by
           PICPEAK_ENABLE_DEV_TOOLS=1 (security fix abd50e4) — a
@@ -219,18 +213,10 @@ export const CrmDevelopmentPage: React.FC = () => {
           templates list silently shows up empty and admins assume the
           tools are broken. */}
       {isEnvDisabled(templatesError) && (
-        <div className="rounded-md border border-red-300 bg-red-50 dark:bg-red-900/20 dark:border-red-700 p-3 mb-5 flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-300 mt-0.5 shrink-0" />
-          <div className="text-sm text-red-800 dark:text-red-200">
-            <p className="font-semibold mb-1">
-              {t('crmDev.envDisabled.title', 'Dev tools blocked by env gate')}
-            </p>
-            <p>
-              {t('crmDev.envDisabled.body',
-                'Set PICPEAK_ENABLE_DEV_TOOLS=1 in your backend env file and restart the server. The feature flag alone is not enough — this is a deliberate production-safety guard.')}
-            </p>
-          </div>
-        </div>
+        <Notice tone="danger" className="mb-5" title={t('crmDev.envDisabled.title', 'Dev tools blocked by env gate')}>
+          {t('crmDev.envDisabled.body',
+            'Set PICPEAK_ENABLE_DEV_TOOLS=1 in your backend env file and restart the server. The feature flag alone is not enough — this is a deliberate production-safety guard.')}
+        </Notice>
       )}
 
       {/* Tool: payment-check email against a real invoice. */}
@@ -239,20 +225,20 @@ export const CrmDevelopmentPage: React.FC = () => {
           <MailCheck className="w-4 h-4" />
           {t('crmDev.paymentCheck.title', 'Test payment-check email (real invoice)')}
         </h3>
-        <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-4">
+        <p className="text-sm text-muted mb-4">
           {t('crmDev.paymentCheck.help',
             'Fires the admin payment-check email for a real sent/overdue invoice, bypassing the 24h throttle. The three buttons in the email are real signed tokens — clicking them will affect the invoice status.')}
         </p>
 
         {invoiceListLoading ? <Loading /> : (
           <>
-            <label className="block text-xs uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-1">
+            <label className="block text-xs uppercase tracking-wider text-muted mb-1">
               {t('crmDev.paymentCheck.selectInvoice', 'Sent or overdue invoice')}
             </label>
             <select
               value={selectedInvoiceId || ''}
               onChange={(e) => setSelectedInvoiceId(e.target.value ? Number(e.target.value) : null)}
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm mb-3"
+              className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-sm mb-3"
             >
               <option value="">{t('crmDev.paymentCheck.selectPlaceholder', '— Pick an invoice —')}</option>
               {(invoiceList?.invoices || []).map((inv) => (
@@ -262,7 +248,7 @@ export const CrmDevelopmentPage: React.FC = () => {
               ))}
             </select>
             {invoiceList && invoiceList.invoices.length === 0 && (
-              <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-3">
+              <p className="text-sm text-muted mb-3">
                 {t('crmDev.paymentCheck.noneAvailable',
                   'No sent or overdue invoices in the database.')}
               </p>
@@ -285,7 +271,7 @@ export const CrmDevelopmentPage: React.FC = () => {
           <Mail className="w-4 h-4" />
           {t('crmDev.templates.title', 'Send any CRM email to me (mock data)')}
         </h3>
-        <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-4">
+        <p className="text-sm text-muted mb-4">
           {t('crmDev.templates.help',
             'Queues the chosen template to your own admin email with placeholder values. When the install has a real quote / invoice on file, the appropriate PDF is attached so you can verify the full output.')}
         </p>
@@ -294,17 +280,17 @@ export const CrmDevelopmentPage: React.FC = () => {
           // Env gate banner above already explains the situation —
           // keep this card empty rather than rendering a misleading
           // "0 templates" list.
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
+          <p className="text-sm text-muted">
             {t('crmDev.envDisabled.cardHint',
               'Email templates can\'t be listed until the dev-tools env gate is opened.')}
           </p>
         ) : (templates && templates.length === 0) ? (
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
+          <p className="text-sm text-muted">
             {t('crmDev.templates.empty',
               'No CRM email templates found — run migrations to seed them.')}
           </p>
         ) : (
-          <ul className="divide-y divide-neutral-200 dark:divide-neutral-700">
+          <ul className="divide-y divide-line">
             {(templates || []).map((tpl) => {
               const meta = TEMPLATE_LABEL_KEYS[tpl.key];
               const busy = sendingKey === tpl.key;
@@ -314,16 +300,16 @@ export const CrmDevelopmentPage: React.FC = () => {
                 <li key={tpl.key} className="py-3 flex items-start gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs text-neutral-500">{tpl.key}</span>
+                      <span className="font-mono text-xs text-muted">{tpl.key}</span>
                       {!tpl.present && (
-                        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                        <Badge tone="warning" caps>
                           {t('crmDev.templates.notSeeded', 'Not seeded')}
-                        </span>
+                        </Badge>
                       )}
                     </div>
                     <div className="text-sm font-medium mt-0.5">{title}</div>
                     {description && (
-                      <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{description}</div>
+                      <div className="text-xs text-muted mt-0.5">{description}</div>
                     )}
                   </div>
                   <Button

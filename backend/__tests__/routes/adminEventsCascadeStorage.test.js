@@ -106,6 +106,7 @@ function mockMakeDb() {
         }
         return [];
       },
+      update: async () => 1,
       del: async () => {
         if (name === 'photos') mockPhotoRowsDeleted = true;
         if (name === 'download_jobs') mockJobRowsDeleted = true;
@@ -114,9 +115,9 @@ function mockMakeDb() {
     };
     return chain;
   };
-  // #1132 guards the merge-dismissals delete behind a hasTable check.
-  table.schema = { hasTable: async (t) => t === 'download_jobs' };
   table.transaction = async (cb) => cb(table);
+  // The cascade reads the engine to decide whether to take the event row lock.
+  table.client = { config: { client: 'sqlite3' } };
   return table;
 }
 
@@ -127,6 +128,12 @@ jest.mock('../../src/database/db', () => ({
 
 // This suite checks storage cleanup; reference history is exercised against
 // real databases in accountingHistoryReferences.test.js.
+// The archive claim (issue 2012) is exercised in archiveSingleJob.test.js.
+jest.mock('../../src/services/archiveService', () => ({
+  claimArchive: async () => ({ release: async () => {} }),
+  supersededArchives: async () => [],
+  legacyArchiveKeys: async () => [],
+}));
 jest.mock('../../src/services/accountingHistory', () => ({
   deleteWithAccountingHistory: (conn, table, where) => conn(table).where(where).del(),
 }));
@@ -170,6 +177,25 @@ describe('deleteEventCascade — storage cleanup', () => {
       'watermarked/wm_aaa_photo_one.jpg',
       'archives/other-demo-2026-01-01.zip',
     ]));
+  });
+
+  it('never unlinks a file outside storage for a row whose archive key climbs out', async () => {
+    // A raw path.join(STORAGE_PATH, '../x') reaches the parent directory; the
+    // storage backend is the only thing allowed to remove an archive, and it
+    // refuses such a key.
+    const fs = require('fs');
+    const outside = path.join(process.env.STORAGE_PATH, '..', 'cascade-outside.zip');
+    fs.mkdirSync(path.dirname(outside), { recursive: true });
+    fs.writeFileSync(outside, 'zip');
+    const original = mockEvent.archive_path;
+    mockEvent.archive_path = '../cascade-outside.zip';
+    try {
+      await deleteEventCascade(42, { id: 1, username: 'admin' });
+      expect(fs.existsSync(outside)).toBe(true);
+    } finally {
+      mockEvent.archive_path = original;
+      fs.rmSync(outside, { force: true });
+    }
   });
 
   it('deletes the download caches, which only fs.rm ever covered', async () => {

@@ -5,9 +5,10 @@
  * Pins: a draft saves a new customer and currency, with createQuote's
  * customer checks and the new currency's bank account; a new customer
  * re-runs the project's customer check, leaves the old customer's deal,
- * closes the links the old customer was sent, and is refused on a quote an
- * invoice or contract was made from; a sent quote refuses both, and a quote
- * whose status changed mid-save is refused.
+ * closes the links the old customer was sent, and is refused on a booking
+ * request's quote and on a quote an invoice or contract was made from; a
+ * sent quote refuses both, and a quote whose status changed mid-save is
+ * refused.
  */
 
 const crypto = require('crypto');
@@ -23,7 +24,6 @@ let customerId;
 let quoteService;
 
 const prevCwd = process.cwd();
-const now = () => new Date().toISOString();
 
 beforeAll(async () => {
   ({ db, cleanup, tmpDir } = await bootCrmDb());
@@ -51,7 +51,7 @@ describe('updateQuote customer and currency', () => {
   beforeAll(async () => {
     otherCustomerId = await insertId('customer_accounts', {
       email: 'other@example.com', display_name: 'Other Customer', preferred_language: 'en', is_active: 1,
-      created_at: now(),
+      created_at: new Date(),
     });
     await db('business_bank_accounts').update({ is_default: false });
     chfBankId = await insertId('business_bank_accounts', { label: 'CHF', iban: 'CH9300762011623852957', currency: 'CHF', is_default: true });
@@ -78,11 +78,23 @@ describe('updateQuote customer and currency', () => {
     expect(row.business_bank_account_id).toBe(eurBankId);
   });
 
+  it('resolves a line\'s rate against the new customer', async () => {
+    await db('customer_accounts').where({ id: otherCustomerId }).update({ hourly_rate_minor: 20000 });
+    const quoteId = await draft();
+    await quoteService.updateQuote(quoteId, {
+      customerAccountId: otherCustomerId,
+      lineItems: [{ position: 1, quantity: 1, description: 'Shooting', unit_price_minor: 0, price_mode: 'hour', rate_source: 'auto' }],
+    }, adminId);
+    const { lineItems } = await quoteService.getQuoteById(quoteId);
+    expect(lineItems[0].rate_source).toBe('customer');
+    expect(Number(lineItems[0].unit_price_minor)).toBe(20000);
+  });
+
   it('runs the create-time customer checks on the new customer', async () => {
     const quoteId = await draft();
     const disabledId = await insertId('customer_accounts', {
       email: 'noquotes@example.com', display_name: 'No Quotes', is_active: 1, feature_quotes: false,
-      created_at: now(),
+      created_at: new Date(),
     });
     await expect(quoteService.updateQuote(quoteId, { customerAccountId: disabledId }, adminId))
       .rejects.toMatchObject({ code: 'CUSTOMER_FEATURE_DISABLED' });
@@ -94,7 +106,7 @@ describe('updateQuote customer and currency', () => {
   it('refuses a new customer while the quote stays in the old customer\'s project', async () => {
     const projectId = await insertId('projects', {
       name: 'Hochzeit Muster', customer_account_id: customerId, created_by: adminId,
-      created_at: now(), updated_at: now(),
+      created_at: new Date(), updated_at: new Date(),
     });
     const quoteId = await draft();
     await quoteService.updateQuote(quoteId, { projectId }, adminId);
@@ -143,20 +155,53 @@ describe('updateQuote customer and currency', () => {
     expect(row.currency).toBe('');
   });
 
-  it('moves the quote to a deal of its own when the customer changes', async () => {
-    const quoteId = await draft();
-    const before = await db('quotes').where({ id: quoteId }).first();
+  it('moves a reissued draft to a deal of its own when the customer changes', async () => {
+    const original = await draft();
+    const originalRow = await db('quotes').where({ id: original }).first();
+    await db('quotes').where({ id: original }).update({ status: 'declined' });
+    const reissue = await quoteService.createQuote({
+      customerAccountId: customerId, currency: 'CHF', vatRate: 0,
+      dealUuid: originalRow.deal_uuid, replacesQuoteId: original,
+      lineItems: [{ position: 1, quantity: 1, description: 'Wedding day', unit_price_minor: 100000 }],
+    }, adminId);
 
-    await quoteService.updateQuote(quoteId, { customerAccountId: otherCustomerId }, adminId);
+    await quoteService.updateQuote(reissue, { customerAccountId: otherCustomerId }, adminId);
 
-    const row = await db('quotes').where({ id: quoteId }).first();
+    const row = await db('quotes').where({ id: reissue }).first();
     expect(Number(row.customer_account_id)).toBe(otherCustomerId);
     expect(row.deal_uuid).toEqual(expect.any(String));
-    expect(row.deal_uuid).not.toBe(before.deal_uuid);
+    expect(row.deal_uuid).not.toBe(originalRow.deal_uuid);
+    expect(row.replaces_quote_id).toBeNull();
+    const old = await db('quotes').where({ id: original }).first();
+    expect(old.deal_uuid).toBe(originalRow.deal_uuid);
+    expect(Number(old.customer_account_id)).toBe(customerId);
+    expect((await quoteService.getQuoteById(original)).quote.replaced_by_quote_id).toBeNull();
 
     // A save that keeps the customer keeps the deal.
-    await quoteService.updateQuote(quoteId, { customerAccountId: otherCustomerId, eventName: 'Kept' }, adminId);
-    expect((await db('quotes').where({ id: quoteId }).first()).deal_uuid).toBe(row.deal_uuid);
+    await quoteService.updateQuote(reissue, { customerAccountId: otherCustomerId, eventName: 'Kept' }, adminId);
+    expect((await db('quotes').where({ id: reissue }).first()).deal_uuid).toBe(row.deal_uuid);
+  });
+
+  it('refuses a new customer on a quote a booking request is linked to', async () => {
+    const quoteId = await draft();
+    const before = await db('quotes').where({ id: quoteId }).first();
+    const start = new Date(Date.now() + 7 * 86400000);
+    await db('booking_requests').insert({
+      reference: 'QDRAFT0001', status: 'accepted', service_name: 'Wedding day',
+      starts_at: start.toISOString(), ends_at: new Date(start.getTime() + 3600000).toISOString(),
+      hold_expires_at: start.toISOString(), name: 'Booker', email: 'booker@example.test', currency: 'CHF',
+      customer_account_id: customerId, quote_id: quoteId,
+    });
+
+    await expect(quoteService.updateQuote(quoteId, { customerAccountId: otherCustomerId }, adminId))
+      .rejects.toMatchObject({ statusCode: 409, code: 'QUOTE_BOOKING_LINKED' });
+    const row = await db('quotes').where({ id: quoteId }).first();
+    expect(Number(row.customer_account_id)).toBe(customerId);
+    expect(row.deal_uuid).toBe(before.deal_uuid);
+
+    // Other edits still save.
+    await quoteService.updateQuote(quoteId, { customerAccountId: customerId, eventName: 'Booked' }, adminId);
+    expect((await db('quotes').where({ id: quoteId }).first()).event_name).toBe('Booked');
   });
 
   it('closes the links the old customer was sent when the customer changes', async () => {

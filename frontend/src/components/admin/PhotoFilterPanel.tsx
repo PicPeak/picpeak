@@ -1,15 +1,17 @@
 import React from 'react';
-import { Star, Heart, Bookmark, MessageCircle, Filter, X } from 'lucide-react';
+import { Star, Heart, Bookmark, MessageCircle, Filter, X, ThumbsUp, ThumbsDown, CircleDashed } from 'lucide-react';
 import { COLOR_LABELS, COLOR_LABEL_SWATCHES, type ColorLabel } from '../../services/feedback.service';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../common';
-import { FeedbackFilters, FilterSummary } from '../../services/photos.service';
+import { FeedbackFilters, FilterSummary, type DecisionFilter } from '../../services/photos.service';
 
 interface PhotoFilterPanelProps {
   filters: FeedbackFilters;
   onChange: (filters: FeedbackFilters) => void;
   summary: FilterSummary | null;
   isLoading?: boolean;
+  // The event holds videos: the total is worded for media, not photos.
+  hasVideos?: boolean;
 }
 
 const RATING_OPTIONS = [
@@ -26,7 +28,8 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
   filters,
   onChange,
   summary,
-  isLoading = false
+  isLoading = false,
+  hasVideos = false
 }) => {
   const { t } = useTranslation();
 
@@ -63,6 +66,18 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
     });
   };
 
+  // Approve / reject (issue 744): multi-select like the colours; the chosen
+  // values OR together.
+  const toggleDecision = (decision: DecisionFilter) => {
+    const active = filters.decisions || [];
+    onChange({
+      ...filters,
+      decisions: active.includes(decision)
+        ? active.filter(d => d !== decision)
+        : [...active, decision],
+    });
+  };
+
   const handleLogicChange = (logic: 'AND' | 'OR') => {
     onChange({ ...filters, logic });
   };
@@ -75,6 +90,7 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
       hasComments: false,
       colorLabels: [],
       myColorLabels: [],
+      decisions: [],
       logic: 'AND'
     });
   };
@@ -84,12 +100,13 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
     filters.hasFavorites ||
     filters.hasComments ||
     (filters.colorLabels?.length || 0) > 0 ||
-    (filters.myColorLabels?.length || 0) > 0;
+    (filters.myColorLabels?.length || 0) > 0 ||
+    (filters.decisions?.length || 0) > 0;
 
   return (
-    <div className="bg-white dark:bg-neutral-800 rounded-lg border border-neutral-200 dark:border-neutral-700 p-4 mb-4">
+    <div className="bg-panel rounded-lg border border-line p-4 mb-4">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="font-medium text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+        <h3 className="font-medium text-heading flex items-center gap-2">
           <Filter className="w-4 h-4" />
           {t('filter.feedbackFilters', 'Feedback Filters')}
         </h3>
@@ -108,14 +125,14 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
       <div className="space-y-4">
         {/* Rating Filter */}
         <div>
-          <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+          <label className="block text-sm font-medium text-body mb-2">
             <Star className="w-4 h-4 inline mr-1" />
             {t('filter.rating', 'Rating')}
           </label>
           <select
             value={filters.minRating ?? ''}
             onChange={(e) => handleRatingChange(e.target.value === '' ? null : parseFloat(e.target.value))}
-            className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:ring-2 focus:ring-primary-500 focus:border-accent-dark"
+            className="w-full px-3 py-2 border border-line-strong rounded-lg bg-panel text-heading focus:ring-2 focus:ring-accent focus:border-accent-dark"
             disabled={isLoading}
           >
             {RATING_OPTIONS.map(option => (
@@ -133,14 +150,14 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
               type="checkbox"
               checked={filters.hasLikes || false}
               onChange={() => handleCheckboxChange('hasLikes')}
-              className="rounded border-neutral-300 text-accent focus:ring-primary-500"
+              className="rounded border-line-strong text-accent focus:ring-accent"
               disabled={isLoading}
             />
-            <Heart className="w-4 h-4 text-red-500" />
-            <span className="text-sm text-neutral-700 dark:text-neutral-300">
+            <Heart className="w-4 h-4 text-danger" />
+            <span className="text-sm text-body">
               {t('filter.hasLikes', 'Has likes')}
               {summary && (
-                <span className="text-neutral-500 dark:text-neutral-400 ml-1">({summary.withLikes})</span>
+                <span className="text-muted ml-1">({summary.withLikes})</span>
               )}
             </span>
           </label>
@@ -150,14 +167,14 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
               type="checkbox"
               checked={filters.hasFavorites || false}
               onChange={() => handleCheckboxChange('hasFavorites')}
-              className="rounded border-neutral-300 text-accent focus:ring-primary-500"
+              className="rounded border-line-strong text-accent focus:ring-accent"
               disabled={isLoading}
             />
-            <Bookmark className="w-4 h-4 text-yellow-500" />
-            <span className="text-sm text-neutral-700 dark:text-neutral-300">
+            <Bookmark className="w-4 h-4 text-rating" />
+            <span className="text-sm text-body">
               {t('filter.hasFavorites', 'Has favorites')}
               {summary && (
-                <span className="text-neutral-500 dark:text-neutral-400 ml-1">({summary.withFavorites})</span>
+                <span className="text-muted ml-1">({summary.withFavorites})</span>
               )}
             </span>
           </label>
@@ -167,14 +184,14 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
               type="checkbox"
               checked={filters.hasComments || false}
               onChange={() => handleCheckboxChange('hasComments')}
-              className="rounded border-neutral-300 text-accent focus:ring-primary-500"
+              className="rounded border-line-strong text-accent focus:ring-accent"
               disabled={isLoading}
             />
-            <MessageCircle className="w-4 h-4 text-blue-500" />
-            <span className="text-sm text-neutral-700 dark:text-neutral-300">
+            <MessageCircle className="w-4 h-4 text-info" />
+            <span className="text-sm text-body">
               {t('filter.hasComments', 'Has comments')}
               {summary && (
-                <span className="text-neutral-500 dark:text-neutral-400 ml-1">({summary.withComments})</span>
+                <span className="text-muted ml-1">({summary.withComments})</span>
               )}
             </span>
           </label>
@@ -185,7 +202,7 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
             UI in the many galleries that never turn the feature on. */}
         {(summary?.withColorLabels || 0) > 0 && (
           <div>
-            <span className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+            <span className="block text-sm font-medium text-body mb-2">
               {t('filter.colorLabels', 'Color labels')}
             </span>
             <div className="flex flex-wrap items-center gap-2">
@@ -204,8 +221,8 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
                     aria-label={t('filter.showOnlyColor', 'Show only {{color}}', { color: name })}
                     className={`flex items-center gap-2 px-2.5 py-1 rounded-full border text-sm transition-colors ${
                       isActive
-                        ? 'border-accent-dark bg-accent-dark/10 text-neutral-900 dark:text-neutral-100'
-                        : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-700'
+                        ? 'border-accent-dark bg-accent-dark/10 text-heading'
+                        : 'border-line text-soft hover:bg-hover'
                     }`}
                   >
                     <span
@@ -214,7 +231,44 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
                       aria-hidden="true"
                     />
                     <span>{name}</span>
-                    <span className="text-neutral-500 dark:text-neutral-400">({count})</span>
+                    <span className="text-muted">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Approve / reject (issue 744). Like the colours, only once some
+            guest has decided — dead UI in galleries without the feature. */}
+        {(summary?.withDecisions || 0) > 0 && (
+          <div>
+            <span className="block text-sm font-medium text-body mb-2">
+              {t('filter.decisions', 'Approve / reject')}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {([
+                { value: 'approved', icon: <ThumbsUp className="w-3.5 h-3.5 text-success-text" aria-hidden="true" />, label: t('filter.decisionApproved', 'Approved'), count: summary?.withApproved || 0 },
+                { value: 'rejected', icon: <ThumbsDown className="w-3.5 h-3.5 text-danger-text" aria-hidden="true" />, label: t('filter.decisionRejected', 'Rejected'), count: summary?.withRejected || 0 },
+                { value: 'undecided', icon: <CircleDashed className="w-3.5 h-3.5 text-muted" aria-hidden="true" />, label: t('filter.decisionUndecided', 'Undecided'), count: Math.max(0, (summary?.total || 0) - (summary?.withDecisions || 0)) },
+              ] as Array<{ value: DecisionFilter; icon: React.ReactNode; label: string; count: number }>).map((option) => {
+                const isActive = (filters.decisions || []).includes(option.value);
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => toggleDecision(option.value)}
+                    disabled={isLoading}
+                    aria-pressed={isActive}
+                    className={`flex items-center gap-2 px-2.5 py-1 rounded-full border text-sm transition-colors ${
+                      isActive
+                        ? 'border-accent-dark bg-accent-dark/10 text-heading'
+                        : 'border-line text-soft hover:bg-hover'
+                    }`}
+                  >
+                    {option.icon}
+                    <span>{option.label}</span>
+                    <span className="text-muted">({option.count})</span>
                   </button>
                 );
               })}
@@ -226,7 +280,7 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
             above, labelled so the two are never confused. */}
         {Object.keys(summary?.myColorLabelCounts || {}).length > 0 && (
           <div>
-            <span className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+            <span className="block text-sm font-medium text-body mb-2">
               {t('filter.myColorLabels', 'Your marks')}
             </span>
             <div className="flex flex-wrap items-center gap-2">
@@ -246,8 +300,8 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
                     aria-label={t('filter.showOnlyMyColor', 'Show only my {{color}} marks', { color: name })}
                     className={`flex items-center gap-2 px-2.5 py-1 rounded-full border text-sm transition-colors ${
                       isActive
-                        ? 'border-accent-dark bg-accent-dark/10 text-neutral-900 dark:text-neutral-100'
-                        : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-700'
+                        ? 'border-accent-dark bg-accent-dark/10 text-heading'
+                        : 'border-line text-soft hover:bg-hover'
                     }`}
                   >
                     <span
@@ -256,7 +310,7 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
                       aria-hidden="true"
                     />
                     <span>{name}</span>
-                    <span className="text-neutral-500 dark:text-neutral-400">({count})</span>
+                    <span className="text-muted">({count})</span>
                   </button>
                 );
               })}
@@ -267,15 +321,15 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
         {/* Logic Toggle */}
         {(filters.hasLikes || filters.hasFavorites || filters.hasComments) && (
           <div className="flex items-center gap-2">
-            <span className="text-sm text-neutral-600 dark:text-neutral-400">{t('filter.combineWith', 'Combine with')}:</span>
-            <div className="flex rounded-lg border border-neutral-200 dark:border-neutral-700 overflow-hidden">
+            <span className="text-sm text-soft">{t('filter.combineWith', 'Combine with')}:</span>
+            <div className="flex rounded-lg border border-line overflow-hidden">
               <button
                 type="button"
                 onClick={() => handleLogicChange('AND')}
                 className={`px-3 py-1 text-sm font-medium transition-colors ${
                   filters.logic === 'AND' || !filters.logic
                     ? 'bg-accent-dark text-white'
-                    : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-700'
+                    : 'bg-panel text-soft hover:bg-hover'
                 }`}
                 disabled={isLoading}
               >
@@ -287,7 +341,7 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
                 className={`px-3 py-1 text-sm font-medium transition-colors ${
                   filters.logic === 'OR'
                     ? 'bg-accent-dark text-white'
-                    : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-700'
+                    : 'bg-panel text-soft hover:bg-hover'
                 }`}
                 disabled={isLoading}
               >
@@ -299,8 +353,8 @@ export const PhotoFilterPanel: React.FC<PhotoFilterPanelProps> = ({
 
         {/* Summary */}
         {summary && (
-          <div className="pt-2 border-t border-neutral-100 dark:border-neutral-700 text-sm text-neutral-600 dark:text-neutral-400">
-            {t('filter.showingPhotos', 'Total photos')}: {summary.total}
+          <div className="pt-2 border-t border-line text-sm text-soft">
+            {hasVideos ? t('filter.showingMedia', 'Total media') : t('filter.showingPhotos', 'Total photos')}: {summary.total}
             {summary.withRatings > 0 && (
               <span className="ml-2">
                 | {t('filter.withRatings', 'With ratings')}: {summary.withRatings}

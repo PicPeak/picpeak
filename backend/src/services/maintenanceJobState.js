@@ -41,10 +41,14 @@ const crypto = require('crypto');
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 const { isUniqueViolation } = require('../utils/dbErrors');
+const { toIso } = require('../utils/dateNormalize');
 
 const JOB_DIMENSION_REPAIR = 'photo_dimension_repair';
 const JOB_CAPTURE_DATE_BACKFILL = 'photo_capture_date_backfill';
 const JOB_ORIENTATION_BACKFILL = 'photo_orientation_backfill';
+const JOB_CREDIT_BACKFILL = 'photo_credit_backfill';
+const JOB_THUMB_HASH_BACKFILL = 'photo_thumb_hash_backfill';
+const JOB_CONTENT_HASH_BACKFILL = 'photo_content_hash_backfill';
 
 // How long a run may go without renewing its lease before another replica is
 // allowed to take it over. Generous on purpose: these jobs walk the whole
@@ -171,7 +175,7 @@ async function release(jobName, token, result = null) {
  */
 async function read(jobName, { staleAfterMs = DEFAULT_STALE_MS } = {}) {
   const row = await db('maintenance_jobs').where({ job_name: jobName }).first();
-  if (!row) return { isRunning: false, lastResult: null };
+  if (!row) return { isRunning: false, lastResult: null, finishedAt: null };
 
   const alive = row.heartbeat_at && new Date(row.heartbeat_at).getTime() > Date.now() - staleAfterMs;
 
@@ -185,10 +189,96 @@ async function read(jobName, { staleAfterMs = DEFAULT_STALE_MS } = {}) {
     }
   }
 
-  return { isRunning: Boolean(row.is_running) && Boolean(alive), lastResult };
+  return {
+    isRunning: Boolean(row.is_running) && Boolean(alive),
+    lastResult,
+    finishedAt: row.finished_at ? toIso(row.finished_at) : null,
+  };
+}
+
+/**
+ * Renew the lease on a timer for as long as the run holds it.
+ *
+ * On a timer, not between photos: a single hung read on a stalled NAS mount or
+ * a slow S3 object can outlast the whole stale window inside one iteration, and
+ * a renewal that only fires between photos never gets to run. The lease would
+ * expire while the job was demonstrably alive, another replica would take it
+ * over, and the two would walk the same rows — precisely the case the lease
+ * exists to prevent. The timer also covers the candidate query, which on a
+ * large library is itself slow.
+ *
+ * `lost()` reports whether the claim has since been taken over. The loops check
+ * it between photos and stop: mid-photo interruption is not possible, so the
+ * worst case is one extra row written by the old runner, and its release is
+ * fenced on the token anyway.
+ */
+function startLeaseKeeper(jobName, token) {
+  let lost = false;
+  const timer = setInterval(async () => {
+    try {
+      if (!(await heartbeat(jobName, token))) {
+        lost = true;
+        clearInterval(timer);
+      }
+    } catch (err) {
+      // heartbeat() already swallows query errors and reports the claim as
+      // held; this is belt-and-braces so an unexpected throw cannot kill the
+      // timer callback and silently stop all renewals.
+      logger.warn(`Lease renewal error for ${jobName}: ${err.message}`);
+    }
+  }, HEARTBEAT_INTERVAL_MS);
+  // Do not hold the event loop open on account of a maintenance sweep.
+  if (typeof timer.unref === 'function') timer.unref();
+
+  return {
+    lost: () => lost,
+    stop: () => clearInterval(timer),
+  };
+}
+
+/**
+ * Ask a running job to pause (issue 2194, migration 338). Only a job that
+ * checks pauseRequested() between items honours it; the runner may sit on
+ * another replica, so the request is a flag on the row. Returns false when
+ * the job is not running.
+ */
+async function requestPause(jobName) {
+  const updated = await db('maintenance_jobs')
+    .where({ job_name: jobName, is_running: true })
+    .update({ pause_requested: true });
+  return updated > 0;
+}
+
+/** Whether the run holding `token` has been asked to pause. */
+async function pauseRequested(jobName, token) {
+  const row = await db('maintenance_jobs')
+    .where({ job_name: jobName, claim_token: token })
+    .first('pause_requested');
+  return Boolean(row && row.pause_requested);
+}
+
+/**
+ * Drop a pause request left by a run that is over, called before a fresh
+ * claim: it must not stop the next run at its first item. Only a job that is
+ * idle, or whose runner stopped renewing (a crash; the claim will take it
+ * over), is touched, so a pause asked of a live run, or of the run this start
+ * is about to claim once it holds the job, is never erased.
+ */
+async function clearIdlePause(jobName, { staleAfterMs = DEFAULT_STALE_MS } = {}) {
+  const cutoff = cutoffIso(staleAfterMs);
+  await db('maintenance_jobs')
+    .where({ job_name: jobName })
+    .where(function () {
+      this.where('is_running', false).orWhere('heartbeat_at', '<', cutoff);
+    })
+    .update({ pause_requested: false });
 }
 
 module.exports = {
+  startLeaseKeeper,
+  requestPause,
+  pauseRequested,
+  clearIdlePause,
   ensure,
   claim,
   heartbeat,
@@ -197,6 +287,9 @@ module.exports = {
   JOB_DIMENSION_REPAIR,
   JOB_CAPTURE_DATE_BACKFILL,
   JOB_ORIENTATION_BACKFILL,
+  JOB_CREDIT_BACKFILL,
+  JOB_THUMB_HASH_BACKFILL,
+  JOB_CONTENT_HASH_BACKFILL,
   DEFAULT_STALE_MS,
   HEARTBEAT_INTERVAL_MS,
 };

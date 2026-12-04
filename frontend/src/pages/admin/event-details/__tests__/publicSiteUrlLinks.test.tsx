@@ -25,6 +25,7 @@ vi.mock('../../../../services/publicSettings.service', () => ({
   publicSettingsService: { getPublicSettings: vi.fn(async () => ({ public_site_url: settings.public_site_url })) },
 }));
 vi.mock('../../../../services/events.service', () => ({ eventsService: service }));
+vi.mock('../../../../hooks/useWhatsAppConfigured', () => ({ useWhatsAppConfigured: () => false }));
 vi.mock('../../../../hooks/usePermission', () => ({ usePermission: () => true, useAnyPermission: () => true }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),

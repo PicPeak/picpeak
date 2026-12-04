@@ -1,7 +1,9 @@
-const { isGalleryExpired } = require('../../utils/galleryLifecycle');
+const {
+  isTrue, isFalse, isGalleryExpired, assertGalleryEnabled, requiresGalleryPassword, publishedEventFilter,
+} = require('../../utils/galleryLifecycle');
+const { publicThemeFields } = require('../../services/galleryTheme');
 const express = require('express');
 const { db } = require('../../database/db');
-const { formatBoolean } = require('../../utils/dbCompat');
 const { getAppSetting } = require('../../utils/appSettings');
 const { timingSafeEqualStr } = require('../../utils/timingSafe');
 const router = express.Router();
@@ -14,11 +16,9 @@ const { handleAsync, errorResponse } = require('../../utils/routeHelpers');
 const { isGalleryHidden } = require('../../utils/revealMode');
 const { NotFoundError } = require('../../utils/errors');
 const { toDateOnly } = require('../../utils/dateOnly');
+const { languageSettingsOf, publicTranslationsFor } = require('../../services/contentTranslations');
 async function checkSlugRedirect(slug) {
   try {
-    const hasTable = await db.schema.hasTable('slug_redirects');
-    if (!hasTable) return null;
-
     const redirect = await db('slug_redirects')
       .where({ old_slug: slug })
       .first();
@@ -40,7 +40,7 @@ async function checkSlugRedirect(slug) {
 // however this evolves, and an unverified caller never gets so far as knowing
 // the draft exists.
 async function resolveDraftForAdminPreview(req, identifier) {
-  // decodeAdminPreview requires this flag anyway, so checking it up front costs
+  // verifyAdminPreview requires this flag anyway, so checking it up front costs
   // nothing and keeps an unknown identifier from paying for a second set of
   // lookups on the public 404 path.
   if (req.query?.admin_preview !== '1') return null;
@@ -69,7 +69,7 @@ function throwIfPasswordChangeRequired(req) {
   if (ACCOUNT_REFUSAL_CODES.has(req.adminPreviewDenied?.code)) throw req.adminPreviewDenied;
 }
 
-router.get('/resolve/:identifier', handleAsync(async (req, res) => {
+router.get('/resolve/:identifier', noStoreCache, handleAsync(async (req, res) => {
   const { identifier } = req.params;
   let result = await resolveShareIdentifier(identifier);
 
@@ -91,7 +91,13 @@ router.get('/resolve/:identifier', handleAsync(async (req, res) => {
   }
 
   const { event, matchType, shareToken } = result;
-  const requiresPassword = !(event.require_password === false || event.require_password === 0 || event.require_password === '0');
+  if (isTrue(event.temporarily_disabled)) {
+    req.requestedSlug = event.slug;
+    const adminPreview = await verifyAdminPreview(req);
+    if (!adminPreview) throwIfPasswordChangeRequired(req);
+    assertGalleryEnabled(event, { adminPreview });
+  }
+  const requiresPassword = requiresGalleryPassword(event);
 
   // The share_token is a bearer secret. Only return it (and the share
   // links/URLs that embed it) when the caller already proved they hold it —
@@ -123,8 +129,9 @@ router.get('/:slug/verify-token/:token', noStoreCache, handleAsync(async (req, r
   const { slug, token } = req.params;
 
   const event = await db('events')
-    .where({ slug, is_active: formatBoolean(true), is_archived: formatBoolean(false) })
-    .select('id', 'share_link', 'share_token', 'is_draft')
+    // Drafts too, for a verified admin preview only: checked below.
+    .where({ slug, ...publishedEventFilter({ includeDrafts: true }) })
+    .select('id', 'share_link', 'share_token', 'is_draft', 'is_active', 'is_archived', 'expires_at', 'temporarily_disabled')
     .first();
 
   if (!event) {
@@ -146,11 +153,18 @@ router.get('/:slug/verify-token/:token', noStoreCache, handleAsync(async (req, r
     throw new NotFoundError('Gallery', 'Invalid gallery link');
   }
 
+  if (isTrue(event.temporarily_disabled)) {
+    req.requestedSlug = slug;
+    const adminPreview = await verifyAdminPreview(req);
+    if (!adminPreview) throwIfPasswordChangeRequired(req);
+    assertGalleryEnabled(event, { adminPreview });
+  }
+
   res.json({ valid: true });
 }));
 
 // Get gallery info (with optional token verification)
-router.get('/:slug/info', async (req, res) => {
+router.get('/:slug/info', noStoreCache, async (req, res) => {
   try {
     const { slug } = req.params;
     const { token } = req.query;
@@ -165,10 +179,15 @@ router.get('/:slug/info', async (req, res) => {
         'event_date',
         'expires_at',
         'is_active',
+        'temporarily_disabled',
         'is_archived',
         'share_link',
         'share_token',
         'allow_downloads',
+        'is_priced',
+        'free_photo_count',
+        'photo_price',
+        'purchase_access_days',
         'allow_user_uploads',
         'reveal_mode',
         'reveal_at',
@@ -178,6 +197,8 @@ router.get('/:slug/info', async (req, res) => {
         'watermark_text',
         'require_password',
         'color_theme',
+        'custom_theme_enabled',
+        'css_template_id',
         'enable_devtools_protection',
         'use_canvas_rendering',
         'hero_logo_visible',
@@ -196,7 +217,9 @@ router.get('/:slug/info', async (req, res) => {
         'promo_mode',
         'promo_markdown',
         'info_mode',
-        'info_markdown'
+        'info_markdown',
+        // Multilingual texts (issue 2550, migration 373).
+        'text_language_mode', 'text_primary_language', 'text_secondary_language'
       )
       .first();
 
@@ -231,6 +254,7 @@ router.get('/:slug/info', async (req, res) => {
     if (event.is_draft && !adminPreview) {
       return res.status(404).json({ error: 'Gallery is not yet published' });
     }
+    assertGalleryEnabled(event, { adminPreview });
     
     // If token provided, verify it matches the share link
     if (token) {
@@ -244,40 +268,51 @@ router.get('/:slug/info', async (req, res) => {
     // (#868) — the admin already sees every photo through the admin routes.
     const requiresPassword = adminPreview
       ? false
-      : !(event.require_password === false || event.require_password === 0 || event.require_password === '0');
+      : requiresGalleryPassword(event);
     const globalHeroLogoVisible = await getAppSetting('branding_logo_display_hero', true);
     const globalLogoSize = await getAppSetting('branding_logo_size', 'medium');
 
+    const theme = await publicThemeFields(event);
+    // The title is already public here, so are its translations (issue
+    // 2550); the login page shows it before the visitor is let in. The
+    // welcome message's stay behind the login, as the message does.
+    const textTranslations = await publicTranslationsFor(event);
     res.json({
       event_name: event.event_name,
+      ...languageSettingsOf(event),
+      ...(textTranslations ? { translations: { event_name: textTranslations.event.event_name || {} } } : {}),
       event_type: event.event_type,
       event_date: toDateOnly(event.event_date),
       expires_at: event.expires_at,
       is_active: event.is_active,
       is_expired: !event.is_active || isGalleryExpired(event),
       requires_password: requiresPassword,
-      color_theme: event.color_theme,
-      allow_downloads: !(event.allow_downloads === false || event.allow_downloads === 0 || event.allow_downloads === '0'),
-      allow_user_uploads: event.allow_user_uploads === true || event.allow_user_uploads === 1 || event.allow_user_uploads === '1',
+      color_theme: theme.color_theme,
+      allow_downloads: !isFalse(event.allow_downloads),
+      is_priced: isTrue(event.is_priced),
+      free_photo_count: Number(event.free_photo_count || 0),
+      photo_price: event.photo_price != null ? Number(event.photo_price) : null,
+      purchase_access_days: Number(event.purchase_access_days || 30),
+      allow_user_uploads: isTrue(event.allow_user_uploads),
       // Reveal mode (#838): effective hidden state (computed, time-exact) so
       // the landing page can hint at the reveal before login too.
       hidden_until_reveal: isGalleryHidden(event),
       reveal_at: isGalleryHidden(event) ? (event.reveal_at || null) : null,
-      disable_right_click: event.disable_right_click === true || event.disable_right_click === 1 || event.disable_right_click === '1',
-      watermark_downloads: event.watermark_downloads === true || event.watermark_downloads === 1 || event.watermark_downloads === '1',
+      disable_right_click: isTrue(event.disable_right_click),
+      watermark_downloads: isTrue(event.watermark_downloads),
       watermark_text: event.watermark_text,
-      enable_devtools_protection: event.enable_devtools_protection === true || event.enable_devtools_protection === 1 || event.enable_devtools_protection === '1',
-      use_canvas_rendering: event.use_canvas_rendering === true || event.use_canvas_rendering === 1 || event.use_canvas_rendering === '1',
+      enable_devtools_protection: isTrue(event.enable_devtools_protection),
+      use_canvas_rendering: isTrue(event.use_canvas_rendering),
       hero_logo_visible: resolveHeroLogoVisible(event.hero_logo_visible, globalHeroLogoVisible),
       // #894: only an explicit false hides the logo on the password page;
       // NULL keeps the default (show).
-      login_logo_visible: !(event.login_logo_visible === false || event.login_logo_visible === 0 || event.login_logo_visible === '0'),
+      login_logo_visible: !isFalse(event.login_logo_visible),
       // #756: NULL per-event size inherits the global branding_logo_size.
       hero_logo_size: event.hero_logo_size || globalLogoSize || 'medium',
       hero_logo_position: event.hero_logo_position || 'top',
       hero_logo_url: event.hero_logo_url || null,
-      header_style: event.header_style || 'standard',
-      hero_divider_style: event.hero_divider_style || 'wave',
+      header_style: theme.header_style,
+      hero_divider_style: theme.hero_divider_style,
       hero_image_anchor: event.hero_image_anchor || 'center',
       default_photo_sort: event.default_photo_sort || 'upload_date_desc',
       // Per-event promotional override (#440). Frontend resolves
@@ -290,20 +325,11 @@ router.get('/:slug/info', async (req, res) => {
       info_markdown: event.info_markdown || null
     });
   } catch (error) {
+    if (error.code === 'GALLERY_TEMPORARILY_DISABLED') {
+      return res.status(error.statusCode).json({ error: error.message, code: error.code });
+    }
     errorResponse(res, error, 500, 'Failed to fetch gallery info');
   }
 });
-
-// ---------------------------------------------------------------------------
-// Live Slideshow ("Diashow") — token-only fullscreen kiosk surface
-// (migration 138). The token in the URL IS the secret (no gallery password),
-// so these routes are unauthenticated except for the token match itself. The
-// slideshow shows ALL public/visible, finished photos — exactly the guest
-// set — so once /session mints a short-lived `accessLevel:'slideshow'` JWT,
-// the page reuses the normal /photos + image endpoints unchanged.
-// ---------------------------------------------------------------------------
-
-// Photos a slideshow may display: published, finished, non-hidden. Mirrors the
-// guest filter in GET /:slug/photos so the live count matches the rendered set.
 
 module.exports = router;

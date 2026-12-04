@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extensionsToMimeTypes, extensionsToAcceptString, extensionsToLabel, buildUploadAcceptString, normalizeFileMimeType, isVideoUploadFile } from '../fileTypes';
+import { extensionsToMimeTypes, extensionsToAcceptString, extensionsToLabel, buildUploadAcceptString, normalizeFileMimeType, isAllowedUploadFile, isVideoUploadFile } from '../fileTypes';
 
 describe('fileTypes', () => {
   describe('extensionsToMimeTypes', () => {
@@ -34,48 +34,104 @@ describe('fileTypes', () => {
     it('joins MIME types for the input accept attribute', () => {
       expect(extensionsToAcceptString('jpg,heic')).toBe('image/jpeg,image/heic,.heic');
     });
+
+    it('also lists RAW extensions in dotted form', () => {
+      // A MIME-only accept list greys .arw out in the picker: the OS has no
+      // MIME for it, so there is nothing for the list to match.
+      expect(extensionsToAcceptString('jpg,arw')).toBe('image/jpeg,image/x-sony-arw,.arw');
+    });
+
+    it('leaves an ordinary accept string untouched', () => {
+      // Non-MIME tokens reroute the Android picker, so nothing gets one unless
+      // the format actually needs it.
+      expect(extensionsToAcceptString('jpg,jpeg,png,webp'))
+        .toBe('image/jpeg,image/png,image/webp');
+    });
   });
 
-  describe('badly typed uploads (HEIC/HEIF, issue 2359)', () => {
+  describe('untyped uploads (camera RAW)', () => {
+    const file = (name: string, type = '') => ({ name, type });
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/x-sony-arw'];
+
+    it('names a RAW type from the extension when the browser gives none', () => {
+      expect(normalizeFileMimeType('DSC01234.ARW', '')).toBe('image/x-sony-arw');
+      expect(normalizeFileMimeType('DSC01234.arw', 'application/octet-stream'))
+        .toBe('image/x-sony-arw');
+      // A TIFF container is what a RAW is, so image/tiff is honest and still
+      // tells the vendor formats apart not at all.
+      expect(normalizeFileMimeType('DSC01234.arw', 'image/tiff')).toBe('image/x-sony-arw');
+    });
+
+    it('leaves anything outside the table exactly as the browser typed it', () => {
+      expect(normalizeFileMimeType('payload.exe', 'application/octet-stream'))
+        .toBe('application/octet-stream');
+    });
+
+    it('accepts a RAW file only where the settings allow it', () => {
+      expect(isAllowedUploadFile(file('DSC01234.ARW'), allowed)).toBe(true);
+      expect(isAllowedUploadFile(file('DSC01234.ARW'), ['image/jpeg'])).toBe(false);
+    });
+
+    it('does not loosen anything else', () => {
+      expect(isAllowedUploadFile(file('payload.exe'), allowed)).toBe(false);
+      expect(isAllowedUploadFile(file('holiday.jpg', 'image/jpeg'), allowed)).toBe(true);
+    });
+  });
+
+  // Issue 2404: a dropped .mov arrived without a type and was refused, while
+  // the same file picked by hand said video/quicktime.
+  describe('untyped uploads (any format, issue 2404)', () => {
     it.each([
-      ['IMG_1.HEIC', '', 'image/heic'],
-      ['IMG_1.heic', 'image/heif', 'image/heic'],
-      ['IMG_1.HEIC', 'application/octet-stream', 'image/heic'],
-      ['IMG_1.heif', 'image/heic', 'image/heif'],
-    ])('names %s reported as "%s" from its extension', (name, type, expected) => {
+      ['clip.mov', '', 'video/quicktime'],
+      ['CLIP.MOV', 'application/octet-stream', 'video/quicktime'],
+      ['clip.m4v', '', 'video/mp4'],
+      ['holiday.jpg', '', 'image/jpeg'],
+    ])('names %s reported as "%s" by its extension', (name, type, expected) => {
       expect(normalizeFileMimeType(name, type)).toBe(expected);
     });
 
-    it('leaves a type that names something else', () => {
-      expect(normalizeFileMimeType('page.heic', 'text/html')).toBe('text/html');
+    it('needs the type enabled', () => {
+      expect(isAllowedUploadFile({ name: 'clip.mov', type: '' }, ['image/jpeg', 'video/quicktime'])).toBe(true);
+      expect(isAllowedUploadFile({ name: 'clip.mov', type: '' }, ['image/jpeg'])).toBe(false);
     });
 
-    it('adds the token only when an admin enabled the type', () => {
-      expect(extensionsToAcceptString('jpg,heic,heif')).toBe('image/jpeg,image/heic,image/heif,.heic,.heif');
-      expect(extensionsToAcceptString('jpg,png')).toBe('image/jpeg,image/png');
-    });
-  });
-
-  // Issue 2404: a dropped .mov arrived untyped and was refused, while the
-  // same file picked by hand carried video/quicktime and went through.
-  describe('untyped media files', () => {
-    it('names an untyped file in the table by its extension', () => {
-      expect(normalizeFileMimeType('clip.MOV', '')).toBe('video/quicktime');
-      expect(normalizeFileMimeType('clip.mov', 'application/octet-stream')).toBe('video/quicktime');
-      expect(normalizeFileMimeType('clip.m4v', '')).toBe('video/mp4');
-      expect(normalizeFileMimeType('holiday.jpg', '')).toBe('image/jpeg');
-    });
-
-    it('leaves a named type and anything outside the table alone', () => {
+    it('does not override a type the browser did name', () => {
       expect(normalizeFileMimeType('clip.mov', 'text/html')).toBe('text/html');
-      expect(normalizeFileMimeType('payload.exe', 'application/octet-stream')).toBe('application/octet-stream');
-      expect(normalizeFileMimeType('noextension', '')).toBe('');
     });
 
     it('holds an untyped video to the video limit', () => {
       expect(isVideoUploadFile({ name: 'clip.mov', type: '' })).toBe(true);
       expect(isVideoUploadFile({ name: 'clip.mov', type: 'video/quicktime' })).toBe(true);
       expect(isVideoUploadFile({ name: 'holiday.jpg', type: '' })).toBe(false);
+    });
+  });
+
+  describe('badly typed uploads (HEIC/HEIF, issue 2359)', () => {
+    const both = ['image/heic', 'image/heif'];
+
+    it.each([
+      ['IMG_1.HEIC', ''],
+      ['IMG_1.heic', 'image/heif'],
+      ['IMG_1.HEIC', 'application/octet-stream'],
+      ['IMG_1.heif', 'image/heic'],
+    ])('accepts %s reported as "%s"', (name, type) => {
+      expect(isAllowedUploadFile({ name, type }, both)).toBe(true);
+    });
+
+    it('judges the file by its extension', () => {
+      expect(normalizeFileMimeType('IMG_1.HEIC', '')).toBe('image/heic');
+      expect(normalizeFileMimeType('IMG_1.heic', 'image/heif')).toBe('image/heic');
+      expect(isAllowedUploadFile({ name: 'IMG_1.heif', type: 'image/heif' }, ['image/heic'])).toBe(false);
+    });
+
+    it('still refuses a HEIC that names another type, and any file HEIC is not enabled for', () => {
+      expect(normalizeFileMimeType('page.heic', 'text/html')).toBe('text/html');
+      expect(isAllowedUploadFile({ name: 'IMG_1.HEIC', type: '' }, ['image/jpeg'])).toBe(false);
+    });
+
+    it('adds the token only when an admin enabled the type', () => {
+      expect(extensionsToAcceptString('jpg,heic,heif')).toBe('image/jpeg,image/heic,image/heif,.heic,.heif');
+      expect(extensionsToAcceptString('jpg,png')).toBe('image/jpeg,image/png');
     });
   });
 

@@ -16,7 +16,8 @@ roots instead of giving different accounts a parent and its child. Symlink
 aliases cannot be assigned as source roots.
 
 The folder a gallery already points at keeps working for that gallery without a
-grant: whoever may manage the gallery (its creator, or anyone for an ownerless gallery) can rescan and import from it,
+grant: whoever may manage the gallery (its creator, a role holding `events.manage_all`, an account assigned to
+the gallery, or anyone for an ownerless gallery) can rescan and import from it,
 and its folder watcher keeps running. That covers every gallery bound before an
 upgrade, so existing source paths are not converted into grants and need none.
 It also means revoking or transferring a grant stops browsing and new bindings,

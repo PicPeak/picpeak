@@ -6,6 +6,7 @@ const { liveSqliteArgs } = require('../utils/sqliteCli');
 const zlib = require('zlib');
 const { pipeline } = require('stream/promises');
 const { createReadStream, createWriteStream, realpathSync, constants: fsConstants } = require('fs');
+const { sha256File } = require('../utils/fileChecksum');
 const { db } = require('../database/db');
 const knexConfig = require('../../knexfile');
 const logger = require('../utils/logger');
@@ -63,16 +64,15 @@ function destinationPathProblem(value) {
   return null;
 }
 
-function getStoragePath() {
-  return process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
-}
+const { getStoragePath } = require('../config/storage');
 const { findWriteBlocker } = require('../utils/localBackupDestination');
 
 // The historical default, also what migration 030 seeds into
 // database_backup_destination_path. It only exists when something is mounted
-// there: docker-compose.yml mounts ./backup and the all-in-one image symlinks
-// it to /data/backup, but docker-compose.production.yml mounts nothing, and
-// the non-root backend cannot create /backup under a root-owned /.
+// there: both compose files mount ./backup and the all-in-one image symlinks
+// it to /data/backup, but an install that mounts nothing there (production
+// compose before the mount was added) runs the backend as non-root, which
+// cannot create /backup under a root-owned /.
 const LEGACY_DESTINATION = '/backup/database';
 
 // Writable as it stands, or creatable: the nearest existing ancestor must be
@@ -227,14 +227,7 @@ class DatabaseBackupService {
    * Calculate checksum for a file
    */
   async calculateChecksum(filePath) {
-    const hash = crypto.createHash('sha256');
-    const stream = createReadStream(filePath);
-    
-    return new Promise((resolve, reject) => {
-      stream.on('data', data => hash.update(data));
-      stream.on('end', () => resolve(hash.digest('hex')));
-      stream.on('error', reject);
-    });
+    return sha256File(filePath);
   }
 
   /**
@@ -567,30 +560,19 @@ class DatabaseBackupService {
    * Validate backup integrity
    */
   async validateBackup(backupPath, _originalChecksums) {
-    const tempDbPath = `${backupPath}.validate`;
-    
-    try {
-      if (this.dbType === 'sqlite') {
-        // For SQLite, we can directly check integrity
-        const result = await spawnAsync('sqlite3', [backupPath, 'PRAGMA integrity_check']);
-        if (!result.stdout.includes('ok')) {
-          throw new Error('Backup integrity check failed');
-        }
-      } else {
-        // For PostgreSQL, we'd need to restore to a temp database
-        // This is more complex and might not be feasible in production
-        logger.info('PostgreSQL backup validation would require restore test');
+    if (this.dbType === 'sqlite') {
+      // For SQLite, we can directly check integrity
+      const result = await spawnAsync('sqlite3', [backupPath, 'PRAGMA integrity_check']);
+      if (!result.stdout.includes('ok')) {
+        throw new Error('Backup integrity check failed');
       }
-      
-      return { valid: true };
-    } finally {
-      // Cleanup
-      try {
-        await fs.unlink(tempDbPath);
-      } catch (e) {
-        // Ignore
-      }
+    } else {
+      // For PostgreSQL, we'd need to restore to a temp database
+      // This is more complex and might not be feasible in production
+      logger.info('PostgreSQL backup validation would require restore test');
     }
+
+    return { valid: true };
   }
 
   /**
@@ -611,6 +593,8 @@ class DatabaseBackupService {
     this.isRunning = true;
     const startTime = new Date();
     let backupRun = null;
+    // A restore test running now yields to the backup.
+    require('./backupVerificationService').yieldTo('backup');
     
     try {
       // Get configuration. getBackupConfig() returns the raw
@@ -796,6 +780,13 @@ class DatabaseBackupService {
         });
       
       logger.info(`Database backup completed: ${finalFile} (${(finalStats.size / 1024 / 1024).toFixed(2)} MB) in ${durationSeconds}s`);
+
+      // A database-only backup gets its own restore test once this method
+      // has returned. The dump a file backup makes inline is tested with
+      // that file backup instead.
+      if (!options.inline) {
+        setImmediate(() => require('./backupVerificationService').queueAfterDatabaseBackup(runId));
+      }
       
       // Send success notification if configured
       if (config.database_backup_email_on_success) {
@@ -943,7 +934,9 @@ class DatabaseBackupService {
             await fs.rm(`${backup.file_path}${recoveryFiles.REFERENCES_SUFFIX}`, { force: true });
           }
           
-          // Delete the record
+          // Delete the record, and its restore-test rows (SQLite does not
+          // enforce the cascade).
+          await require('./backupService').deleteVerificationsOf(db, { databaseBackupRunIds: [backup.id] });
           await db('database_backup_runs')
             .where('id', backup.id)
             .delete();
@@ -988,70 +981,6 @@ class DatabaseBackupService {
       logger.error('Failed to get schema version:', error);
       return 'unknown';
     }
-  }
-
-  /**
-   * Check version compatibility for restore
-   */
-  async checkVersionCompatibility(backupInfo) {
-    const currentAppVersion = packageJson.version;
-    const currentNodeVersion = process.version;
-    const currentSchemaVersion = await this.getCurrentSchemaVersion();
-    
-    const compatibility = {
-      compatible: true,
-      warnings: [],
-      errors: []
-    };
-
-    // Check app version
-    if (backupInfo.app_version !== currentAppVersion) {
-      const backupMajor = backupInfo.app_version?.split('.')[0];
-      const currentMajor = currentAppVersion.split('.')[0];
-      
-      if (backupMajor !== currentMajor) {
-        compatibility.errors.push(
-          `Major version mismatch: backup v${backupInfo.app_version}, current v${currentAppVersion}`
-        );
-        compatibility.compatible = false;
-      } else {
-        compatibility.warnings.push(
-          `Minor version difference: backup v${backupInfo.app_version}, current v${currentAppVersion}`
-        );
-      }
-    }
-
-    // Check Node.js version
-    if (backupInfo.node_version !== currentNodeVersion) {
-      const backupNodeMajor = backupInfo.node_version?.split('.')[0];
-      const currentNodeMajor = currentNodeVersion.split('.')[0];
-      
-      if (backupNodeMajor !== currentNodeMajor) {
-        compatibility.warnings.push(
-          `Node.js major version difference: backup ${backupInfo.node_version}, current ${currentNodeVersion}`
-        );
-      }
-    }
-
-    // Check schema version
-    if (backupInfo.db_schema_version && backupInfo.db_schema_version !== currentSchemaVersion) {
-      compatibility.warnings.push(
-        `Database schema difference: backup migration '${backupInfo.db_schema_version}', current '${currentSchemaVersion}'`
-      );
-      compatibility.warnings.push(
-        'You may need to run migrations after restore'
-      );
-    }
-
-    return compatibility;
-  }
-
-  /**
-   * Restore from backup (with version checking)
-   */
-  async restore(backupPath, _options = {}) {
-    // This is a dangerous operation and should be used with extreme caution
-    throw new Error('Restore functionality not implemented for safety. Please use restore service or restore manually.');
   }
 }
 

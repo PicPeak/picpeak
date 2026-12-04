@@ -151,14 +151,15 @@ describe('videos stay playable under enhanced/maximum protection (#1370)', () =>
 
     test('still images take the JWT route too and stream, not a {{token}} template', async () => {
       const photo = await photoPayload(imageId);
-      expect(photo.url).toBe(`/api/gallery/${SLUG}/photo/${imageId}`);
+      // Maximum caps the still image (issue 2152) and versions its URL.
+      expect(photo.url).toBe(`/api/gallery/${SLUG}/photo/${imageId}${level === 'maximum' ? '?cap=1920x1080q60' : ''}`);
       expect(photo.url).not.toContain('{{token}}');
       expect(photo).not.toHaveProperty('requires_token');
 
       const res = await request(app).get(`/api/gallery/${SLUG}/photo/${imageId}`).buffer(true).parse(binary);
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toBe('image/jpeg');
-      expect(res.body.equals(IMAGE_BYTES)).toBe(true);
+      if (level === 'enhanced') expect(res.body.equals(IMAGE_BYTES)).toBe(true);
     });
   });
 
@@ -178,6 +179,22 @@ describe('videos stay playable under enhanced/maximum protection (#1370)', () =>
     test('is still offered the thumbnail route, which regenerates it lazily', async () => {
       const photo = await photoPayload(videoId);
       expect(photo.thumbnail_url).toBe(`/api/gallery/${SLUG}/thumbnail/${videoId}`);
+    });
+
+    test('carries the frame an admin picked, so a new pick is a new URL (issue 2263)', async () => {
+      await db('photos').where({ id: videoId }).update({ poster_offset_seconds: 4.5 });
+      try {
+        const photo = await photoPayload(videoId);
+        expect(photo.thumbnail_url).toBe(`/api/gallery/${SLUG}/thumbnail/${videoId}?poster=4.5`);
+        // The hero of a video is its poster, so its URL names the pick too,
+        // and the hero route redirects to the versioned thumbnail.
+        expect(photo.hero_url).toMatch(new RegExp(`^/api/gallery/${SLUG}/hero/${videoId}\\?(.+&)?poster=4\\.5$`));
+        const hero = await request(app).get(photo.hero_url);
+        expect(hero.status).toBe(302);
+        expect(hero.headers.location).toBe(`/api/gallery/${SLUG}/thumbnail/${videoId}?poster=4.5`);
+      } finally {
+        await db('photos').where({ id: videoId }).update({ poster_offset_seconds: null });
+      }
     });
 
     test('while a still image keeps falling back to its original', async () => {

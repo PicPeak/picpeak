@@ -39,7 +39,11 @@ const MAX_BODY_BYTES = 200 * 1024;
 const MAX_SUBJECT_LENGTH = 255;
 
 const VALID_STATUSES = ['draft', 'queued', 'sending', 'sent', 'cancelled', 'failed'];
-const VALID_RECIPIENT_MODES = ['all_active', 'manual'];
+// `groups` (#1443): the active, consenting customers in the selected customer
+// groups, read when the campaign is queued.
+const VALID_RECIPIENT_MODES = ['all_active', 'manual', 'groups'];
+const VALID_GROUP_MATCHES = ['any', 'all'];
+const MAX_RECIPIENT_GROUPS = 100;
 
 // Rate bounds.
 //
@@ -165,7 +169,7 @@ const STYLE_ATTRIBUTE = /style="([^"]*)"/gi;
 
 function sanitizeStyleAttribute(match, css) {
   const { sanitized } = sanitizeCSS(decodeHtmlEntities(css));
-  return sanitized ? `style="${encodeForAttribute(sanitized)}"` : '';
+  return sanitized ? `style="${escapeAttribute(sanitized)}"` : '';
 }
 
 /**
@@ -210,15 +214,6 @@ function decodeHtmlEntities(value) {
       return { quot: '"', apos: '\'', amp: '&', lt: '<', gt: '>' }[name];
     }
   );
-}
-
-/** Re-encode a sanitized value so it is safe inside a double-quoted attribute. */
-function encodeForAttribute(value) {
-  return String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 /**
@@ -415,10 +410,34 @@ async function resolveRecipients(campaign, conn = db) {
   if (campaign.recipient_mode === 'manual' && ids.length === 0) {
     return { recipients: [], skippedOptOut: 0, skippedNoEmail: 0 };
   }
+  const { groupIds, match } = parseGroupFilter(campaign);
+  if (campaign.recipient_mode === 'groups' && groupIds.length === 0) {
+    return { recipients: [], skippedOptOut: 0, skippedNoEmail: 0 };
+  }
 
+  // Groups: the all_active rule narrowed to the members of the groups, as
+  // they are now. This is what queueCampaign sends to, so membership is
+  // evaluated when the campaign is queued — never taken from the composer.
+  // A group deleted or archived since the draft was saved contributes
+  // nobody. With `all`, such a group can't be matched any more, so the result
+  // is empty and queueing stops at "Campaign has no recipients" — intended:
+  // "in all of these groups" no longer describes anyone once one of them is
+  // retired. The email_campaign_recipients rows written at queue time are
+  // the record of who it went to; a later group change does not touch them.
   const base = () => {
     const q = conn('customer_accounts').where('is_active', formatBoolean(true));
     if (campaign.recipient_mode === 'manual') q.whereIn('id', ids);
+    if (campaign.recipient_mode === 'groups') {
+      const members = conn('customer_group_members')
+        .join('customer_groups', 'customer_groups.id', 'customer_group_members.group_id')
+        .where('customer_groups.is_archived', formatBoolean(false))
+        .whereIn('customer_group_members.group_id', groupIds);
+      if (match === 'all') {
+        members.groupBy('customer_group_members.customer_account_id')
+          .havingRaw('COUNT(DISTINCT customer_group_members.group_id) = ?', [groupIds.length]);
+      }
+      q.whereIn('id', members.select('customer_group_members.customer_account_id'));
+    }
     return q;
   };
 
@@ -472,17 +491,78 @@ function isOptedOut(row) {
 
 function parseRecipientIds(campaign) {
   if (campaign.recipient_mode !== 'manual') return [];
-  const raw = campaign.recipient_filter;
-  if (!raw) return [];
-  let parsed;
+  return cleanIds(parseCustomerIds(campaign.recipient_filter));
+}
+
+/** The customer ids a stored recipient_filter names, as stored (not cleaned). */
+function parseCustomerIds(raw) {
+  const ids = parseFilterObject(raw).customerIds;
+  return Array.isArray(ids) ? ids : [];
+}
+
+function parseFilterObject(raw) {
+  if (!raw) return {};
   try {
-    parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (Array.isArray(parsed)) return { customerIds: parsed };
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch (_) {
-    return [];
+    return {};
   }
-  const ids = Array.isArray(parsed) ? parsed : parsed?.customerIds;
-  if (!Array.isArray(ids)) return [];
-  return [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+}
+
+const cleanIds = (value) => [...new Set((Array.isArray(value) ? value : [])
+  .map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+
+/** The groups rule of a campaign: `{ groupIds, match }`, `any` by default. */
+function parseGroupFilter(campaign) {
+  const filter = parseFilterObject(campaign.recipient_filter);
+  return {
+    groupIds: cleanIds(filter.groupIds),
+    match: filter.match === 'all' ? 'all' : 'any',
+  };
+}
+
+/**
+ * `recipient_filter` holds both the manual selection and the groups rule,
+ * so switching the mode back and forth doesn't lose either. A payload
+ * replaces only the parts it sends.
+ */
+function mergeRecipientFilter(existingRaw, payload) {
+  const filter = parseFilterObject(existingRaw);
+  if (payload.customerIds !== undefined) filter.customerIds = cleanIds(payload.customerIds);
+  if (payload.groupIds !== undefined) {
+    const groupIds = cleanIds(payload.groupIds);
+    if (groupIds.length > MAX_RECIPIENT_GROUPS) {
+      throw new AppError(`A campaign can target at most ${MAX_RECIPIENT_GROUPS} groups`, 400);
+    }
+    filter.groupIds = groupIds;
+  }
+  if (payload.groupMatch !== undefined) {
+    if (!VALID_GROUP_MATCHES.includes(payload.groupMatch)) {
+      throw new AppError('groupMatch must be any or all', 400);
+    }
+    filter.match = payload.groupMatch;
+  }
+  for (const key of ['customerIds', 'groupIds']) {
+    if (Array.isArray(filter[key]) && filter[key].length === 0) delete filter[key];
+  }
+  if (!filter.groupIds) delete filter.match;
+  return Object.keys(filter).length ? JSON.stringify(filter) : null;
+}
+
+/**
+ * A groups campaign needs at least one group, and only groups that exist and
+ * are not archived. Checked when the rule is saved; at send time a group
+ * that has gone since simply contributes nobody.
+ */
+async function assertGroupRule(recipientFilter) {
+  const { groupIds } = parseGroupFilter({ recipient_filter: recipientFilter });
+  if (groupIds.length === 0) throw new AppError('Pick at least one customer group', 400);
+  const groups = await db('customer_groups').whereIn('id', groupIds);
+  if (groups.length !== groupIds.length) throw new AppError('Customer group not found', 404, 'GROUP_NOT_FOUND');
+  const archived = groups.find((g) => g.is_archived === true || g.is_archived === 1 || g.is_archived === '1');
+  if (archived) throw new AppError(`"${archived.name}" is archived and can't be targeted`, 400, 'GROUP_ARCHIVED');
 }
 
 /**
@@ -856,16 +936,11 @@ function sanitiseCampaignPayload(payload = {}) {
   if (payload.recipientMode !== undefined) {
     const mode = String(payload.recipientMode || '');
     if (!VALID_RECIPIENT_MODES.includes(mode)) {
-      throw new AppError('recipientMode must be all_active or manual', 400);
+      throw new AppError('recipientMode must be all_active, manual or groups', 400);
     }
     out.recipient_mode = mode;
   }
-  if (payload.customerIds !== undefined) {
-    const ids = Array.isArray(payload.customerIds)
-      ? [...new Set(payload.customerIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
-      : [];
-    out.recipient_filter = ids.length ? JSON.stringify({ customerIds: ids }) : null;
-  }
+  // recipient_filter is merged with the stored one by the caller.
   if (payload.sendRatePerMinute !== undefined) {
     out.send_rate_per_minute = clampRate(payload.sendRatePerMinute);
   }
@@ -873,10 +948,18 @@ function sanitiseCampaignPayload(payload = {}) {
   return out;
 }
 
+/** Whether a payload touches the recipient rule. */
+const touchesRecipients = (payload) => ['recipientMode', 'customerIds', 'groupIds', 'groupMatch']
+  .some((key) => payload[key] !== undefined);
+
 async function createCampaign(payload, adminId) {
   const data = sanitiseCampaignPayload(payload);
   if (!data.name) throw new AppError('Campaign name is required', 400);
   if (!data.subject) throw new AppError('Subject is required', 400);
+  if (touchesRecipients(payload)) {
+    data.recipient_filter = mergeRecipientFilter(null, payload);
+    if (data.recipient_mode === 'groups') await assertGroupRule(data.recipient_filter);
+  }
 
   const nowIso = new Date().toISOString();
   const inserted = await db('email_campaigns').insert({
@@ -902,6 +985,10 @@ async function updateCampaign(id, payload, adminId) {
     throw new AppError('Only a draft campaign can be edited', 409);
   }
   const data = sanitiseCampaignPayload(payload);
+  if (touchesRecipients(payload)) {
+    data.recipient_filter = mergeRecipientFilter(campaign.recipient_filter, payload);
+    if ((data.recipient_mode || campaign.recipient_mode) === 'groups') await assertGroupRule(data.recipient_filter);
+  }
   if (Object.keys(data).length === 0) return campaign;
 
   data.updated_at = new Date().toISOString();
@@ -940,6 +1027,20 @@ async function deleteCampaign(id, adminId) {
   return { deleted: true };
 }
 
+/** The made-up customer a test send and the preview render the campaign for. */
+function sampleRecipient(email, language) {
+  return {
+    id: null,
+    email,
+    salutation: 'Ms.',
+    first_name: 'Alex',
+    last_name: 'Sample',
+    display_name: 'Alex Sample',
+    company_name: 'Sample & Co',
+    preferred_language: language,
+  };
+}
+
 /**
  * Send one test copy, rendered with sample data, without touching the queue
  * or the recipient table. `test_sent_at` is stamped so the list can show that
@@ -949,16 +1050,7 @@ async function sendTest(campaignId, toEmail, adminId) {
   const campaign = await getCampaign(campaignId);
   const { sendRawEmail } = require('./emailProcessor');
 
-  const sample = {
-    id: null,
-    email: toEmail,
-    salutation: 'Ms.',
-    first_name: 'Alex',
-    last_name: 'Sample',
-    display_name: 'Alex Sample',
-    company_name: 'Sample & Co',
-    preferred_language: campaign.language,
-  };
+  const sample = sampleRecipient(toEmail, campaign.language);
   // No real customer id, so no real unsubscribe token — the test mail gets a
   // dead link rather than one that would opt a stranger out.
   const { subject, html } = await renderForRecipient(campaign, sample, {
@@ -998,13 +1090,17 @@ module.exports = {
   updateCampaign,
   deleteCampaign,
   sendTest,
+  sampleRecipient,
+  parseCustomerIds,
   // Exported for the routes' validators and the tests.
   clampRate,
   MAX_BODY_BYTES,
   MAX_SUBJECT_LENGTH,
   MIN_RATE_PER_MINUTE,
   MAX_RATE_PER_MINUTE,
-  DEFAULT_RATE_PER_MINUTE,
   VALID_STATUSES,
   VALID_RECIPIENT_MODES,
+  VALID_GROUP_MATCHES,
+  MAX_RECIPIENT_GROUPS,
+  parseGroupFilter,
 };

@@ -8,6 +8,7 @@ import { Loading } from './Loading';
 import { PoweredBy } from './PoweredBy';
 import { cmsService } from '../../services/cms.service';
 import { usePublicSettings } from '../../hooks/usePublicSettings';
+import { useShowAgbLink } from '../../hooks/useShowAgbLink';
 import { buildResourceUrl } from '../../utils/url';
 import '../../styles/prose-overrides.css';
 
@@ -32,7 +33,8 @@ const ALLOWED_ATTR = ['href', 'target', 'rel', 'class', 'style', 'src', 'alt', '
  * per-page logo → global branding logo → bundled placeholder.
  */
 export const CMSContentBlock: React.FC<CMSContentBlockProps> = ({ slug, fallback }) => {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const showAgb = useShowAgbLink();
 
   const { data: settings } = usePublicSettings();
 
@@ -63,6 +65,11 @@ export const CMSContentBlock: React.FC<CMSContentBlockProps> = ({ slug, fallback
   if (error || !page) {
     return <>{fallback ?? null}</>;
   }
+
+  const content = DOMPurify.sanitize(page.content, { ALLOWED_TAGS, ALLOWED_ATTR, ALLOW_DATA_ATTR: false, KEEP_CONTENT: true });
+  // The text of these pages starts with its heading (the seeded ones repeat
+  // the page's name there): that heading is the page's, not a second one.
+  const lead = /^\s*<h[1-6](?:\s[^>]*)?>([\s\S]*?)<\/h[1-6]>/.exec(content);
 
   // Logo: per-page override beats global branding logo.
   const rawLogo = page.logo_url || settings?.branding_logo_url || '/picpeak-logo-transparent.png';
@@ -100,23 +107,17 @@ export const CMSContentBlock: React.FC<CMSContentBlockProps> = ({ slug, fallback
              * (and force-dark mode) render correctly without dark: variants
              * fighting the CSS variables.
              */}
-            <h1
-              className="text-2xl sm:text-3xl font-bold mb-6"
-              style={{ color: 'var(--color-text)' }}
-            >
-              {page.title}
-            </h1>
+            {/* One heading: the one the text starts with, else the page's name. */}
+            {lead ? (
+              <h1 className="text-2xl sm:text-3xl font-bold mb-6" style={{ color: 'var(--color-text)' }}
+                dangerouslySetInnerHTML={{ __html: lead[1] }} />
+            ) : (
+              <h1 className="text-2xl sm:text-3xl font-bold mb-6" style={{ color: 'var(--color-text)' }}>{page.title}</h1>
+            )}
             <div
               className="prose prose-neutral dark:prose-invert max-w-none text-theme"
               style={{ color: 'var(--color-text)' }}
-              dangerouslySetInnerHTML={{
-                __html: DOMPurify.sanitize(page.content, {
-                  ALLOWED_TAGS,
-                  ALLOWED_ATTR,
-                  ALLOW_DATA_ATTR: false,
-                  KEEP_CONTENT: true,
-                }),
-              }}
+              dangerouslySetInnerHTML={{ __html: lead ? content.slice(lead[0].length) : content }}
             />
             <div className="mt-8">
               <Link
@@ -124,7 +125,7 @@ export const CMSContentBlock: React.FC<CMSContentBlockProps> = ({ slug, fallback
                 className="text-sm font-medium hover:underline"
                 style={{ color: 'var(--color-accent)' }}
               >
-                {lang === 'de' ? '← Zur Startseite' : '← Back to home'}
+                ← {t('legal.goHome', { lng: lang, defaultValue: 'Go to the homepage' })}
               </Link>
             </div>
           </Card>
@@ -137,11 +138,19 @@ export const CMSContentBlock: React.FC<CMSContentBlockProps> = ({ slug, fallback
       >
         <div className="flex justify-center gap-4">
           <Link to="/impressum" className="hover:underline">
-            {lang === 'de' ? 'Impressum' : 'Legal Notice'}
+            {t('legal.impressum', { lng: lang, defaultValue: 'Legal Notice' })}
           </Link>
           <span style={{ color: 'var(--color-surface-border)' }}>•</span>
+          {showAgb && (
+            <>
+              <Link to="/agb" className="hover:underline">
+                {t('legal.agb', { lng: lang, defaultValue: 'Terms & Conditions' })}
+              </Link>
+              <span style={{ color: 'var(--color-surface-border)' }}>•</span>
+            </>
+          )}
           <Link to="/datenschutz" className="hover:underline">
-            {lang === 'de' ? 'Datenschutz' : 'Privacy Policy'}
+            {t('legal.datenschutz', { lng: lang, defaultValue: 'Privacy Policy' })}
           </Link>
         </div>
         <PoweredBy className="mt-2" />

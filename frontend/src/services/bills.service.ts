@@ -47,6 +47,8 @@ export interface InvoiceSummary {
      *  customer (no portal access). Drives the Passive badge that
      *  appears next to the customer label across editor + lists. */
     isPassive?: boolean;
+    /** No administrative emails (migration 300): send becomes Issue. */
+    noAdminEmails?: boolean;
   };
   sourceQuoteId: number | null;
   /** Migration 130 — set by contractService.convertToInvoiceOnly when
@@ -61,6 +63,10 @@ export interface InvoiceSummary {
    *  "From contract LBM-C-2026-0010" rather than "From contract #10". */
   sourceContractNumber?: string | null;
   eventId: number | null;
+  /** Migration 315: the project it was created in or attached to. */
+  projectId?: number | null;
+  /** With `attachTo`: why it may not join that project (an API code), or null. */
+  attachRefusal?: string | null;
   /** Inline event snapshot (migration 123). Free-text label for the
    *  event the invoice relates to. Persists independently of the
    *  events FK so renames don't retroactively change historical
@@ -182,6 +188,8 @@ export interface InvoiceWithLineItems {
   invoice: InvoiceDetail;
   lineItems: QuoteLineItem[];
   payments: InvoicePayment[];
+  /** Booking deposits booked here whose money was refunded or disputed since (#2440). */
+  depositAlerts?: Array<{ requestId: number; reference: string; depositStatus: 'refunded' | 'disputed' }>;
   /** Migration 140 + commit #4. Always present on create; single
    *  invoice = one-element array, multi-installment spawn = N. */
   invoiceIds?: number[];
@@ -191,6 +199,8 @@ export interface InvoiceCreatePayload {
   customerAccountId: number;
   sourceQuoteId?: number;
   eventId?: number;
+  /** Create only: the project the invoice is made from (migration 315). */
+  projectId?: number;
   language?: string;
   currency?: string;
   issueDate?: string;
@@ -203,8 +213,12 @@ export interface InvoiceCreatePayload {
   vatRate?: number;
   /** Migration 130 — snapshot of the chosen output VAT code (null = custom rate). */
   vatCode?: string | null;
+  /** Migration 352 — GBP per unit of the invoice currency, for a UK invoice in
+   *  another currency (its VAT total is also stated in sterling). */
+  vatGbpRate?: number | null;
   shippingAmountMinor?: number;
-  ccPdfEmail?: string;
+  // null clears the field on save (the editor sends a cleared field as null).
+  ccPdfEmail?: string | null;
   // null = explicitly clear the per-invoice override (back to the
   // business-profile default for the currency). undefined = no
   // change. number = pin this specific bank account.
@@ -224,10 +238,10 @@ export interface InvoiceCreatePayload {
   installments?: import('./quotes.service').PaymentTermInstallment[];
   // Inline event snapshot (migration 123). All optional — standalone
   // invoices may have none of these.
-  eventName?: string;
-  eventDate?: string;
-  eventTimeStart?: string;
-  eventTimeEnd?: string;
+  eventName?: string | null;
+  eventDate?: string | null;
+  eventTimeStart?: string | null;
+  eventTimeEnd?: string | null;
   lineItems: QuoteLineItem[];
 }
 
@@ -250,6 +264,8 @@ export const billsService = {
      *  main list hides by default (migration 128). Only the Bills list
      *  opts in; pickers/sub-lists leave it off. */
     includeDrafts?: boolean;
+    /** Adds `attachRefusal` for this project to each row (the project page's add window). */
+    attachTo?: number;
   } = {}): Promise<InvoiceListResponse> {
     const { data } = await api.get('/admin/invoices', {
       params: {
@@ -280,7 +296,7 @@ export const billsService = {
    * re-bill proof selection from the Send dialog; omit to let the resolved
    * per-customer/global default decide all-or-none.
    */
-  async send(id: number, proofInboundIds?: number[]): Promise<{ sent: true }> {
+  async send(id: number, proofInboundIds?: number[]): Promise<{ sent: boolean; alreadySent: boolean }> {
     const { data } = await api.post(`/admin/invoices/${id}/send`,
       proofInboundIds !== undefined ? { proofInboundIds } : undefined);
     return data.data || data;
@@ -338,7 +354,7 @@ export const billsService = {
    *  new invoice's id, the original's id (`replaces`), and the
    *  generated Storno's id (`stornoId`, null when the original was
    *  already cancelled and no Storno needed to be created). Caller
-   *  typically navigates to /admin/clients/bills/:id/edit to adjust
+   *  typically navigates to /admin/clients/bills/:id to adjust
    *  before sending. */
   async reissue(id: number): Promise<{ id: number; replaces: number; stornoId: number | null }> {
     const { data } = await api.post(`/admin/invoices/${id}/reissue`);

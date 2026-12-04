@@ -1,44 +1,31 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const crypto = require('crypto');
 const { db, logActivity } = require('../../database/db');
+const { adminActivityActor } = require('../../utils/activityActor');
 const { getAppSetting } = require('../../utils/appSettings');
-const { cleanNetMinor } = require('../../utils/invoiceRounding');
 const { AppError } = require('../../utils/errors');
 const businessProfileService = require('../businessProfileService');
 const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
-const { hasColumnCached } = require('../../utils/schemaCache');
-const { computeDueDate, computeScheduledSendAt, ensureCustomerCanBill, getHierarchyHelpers, nextInvoiceNumber, resolveDealUuid, resolveNetDays, snapToNextBillingCycle } = require('./helpers');
+const { extendedLineColumns } = require('../../utils/lineItemTotals');
+const { toStoredTimestamp, toTimestamp } = require('../../utils/dateNormalize');
+const { normaliseVatGbpRate, roundsVatDown } = require('../../utils/vatAmount');
+const { computeSliceTotals } = require('./installmentPlan');
+const { isUnitedKingdom } = require('../../utils/postalAddress');
+const { cloneInvoiceLine, composePaymentTermSnapshot, computeDueDate, computeInvoiceTotals, computeScheduledSendAt, ensureCustomerCanBill, ensureEventMatchesCustomer, getHierarchyHelpers, nextInvoiceNumber, resolveDealUuid, resolveNetDays, snapToNextBillingCycle } = require('./helpers');
 const { appendToMonthlyDraft, withAccumulatorDraftDeal } = require('./drafts');
-const { currentCrmActor } = require('../../database/crmAccess');
 const { auditedInsert } = require('../accountingHistory');
 const { frozenPaymentTerm } = require('./paymentTerm');
+const { currentCrmActor } = require('../../database/crmAccess');
 
 
 /**
  * Create one invoice. Returns id. Used both manually (admin creates a
- * standalone invoice) and by scheduleInvoicesForEvent (one per installment).
+ * standalone invoice) and by spawnInstallmentInvoices (one per installment).
  */
 async function createInvoice(payload, adminId, trx = db) {
   const customer = await trx('customer_accounts').where({ id: payload.customerAccountId }).first();
   ensureCustomerCanBill(customer);
 
-  // PR #603 review follow-up #1 — when an invoice is attached to an event,
-  // make sure that event actually belongs to the chosen customer. Without
-  // this, a typo'd/copy-pasted eventId silently links the invoice to an
-  // unrelated event, producing misleading reporting links. Only enforced
-  // when the event HAS customer assignments (an event with none — e.g. a
-  // legacy import — is allowed through, since we can't prove a mismatch).
-  if (payload.eventId && await trx.schema.hasTable('event_customer_assignments')) {
-    const assignments = await trx('event_customer_assignments')
-      .where({ event_id: payload.eventId })
-      .select('customer_account_id');
-    if (assignments.length > 0 &&
-        !assignments.some(a => a.customer_account_id === payload.customerAccountId)) {
-      throw new AppError('The selected event is not assigned to this customer', 422, 'EVENT_CUSTOMER_MISMATCH');
-    }
-  }
+  await ensureEventMatchesCustomer(payload.eventId, payload.customerAccountId, trx);
 
   // Accumulator intercept (migration 128). For customers in
   // billing_cadence='monthly' OR 'manual' mode every createInvoice call
@@ -81,7 +68,9 @@ async function createInvoice(payload, adminId, trx = db) {
   // sibling and we never reach the single-row insert that would have
   // used `invoiceNumber` here.
   const issueDate = payload.issueDate || new Date().toISOString().slice(0, 10);
-  const scheduledSendAt = payload.scheduledSendAt ? new Date(payload.scheduledSendAt) : null;
+  // A zone-less editor value reads as UTC, as the update route reads it and
+  // as the editor shows the stored value.
+  const scheduledSendAt = payload.scheduledSendAt ? new Date(toTimestamp(payload.scheduledSendAt)) : null;
   // Resolve net_days BEFORE computing the due date so Net 60 / 90
   // selections actually push the due date out. resolveNetDays honors
   // the split picker FK the editor sends, the legacy single FK, and
@@ -115,30 +104,22 @@ async function createInvoice(payload, adminId, trx = db) {
       line_total_minor: lineTotal,
       parent_position: isSubItem ? ensureInt(li.parent_position) : null,
       details_text: li.details_text || null,
+      // Migration 220 — line kind, unit, rate + promotion carry over.
+      ...extendedLineColumns(li, { invoice: true }),
     };
   });
-  // Apply the migration-119 hierarchy resolver: rewrites parent
-  // line_total_minor to sum-of-priced-sub-items where applicable.
-  // Net is then summed across top-level (resolved) items.
-  const { resolveParentTotalsFromSubItems } = getHierarchyHelpers();
-  resolveParentTotalsFromSubItems(items);
-  let netMinor = 0;
-  for (const li of items) {
-    if (li.parent_position == null) netMinor += ensureInt(li.line_total_minor);
-  }
   // Optional sub-cent reconciliation (crm_invoice_round_total). When on,
   // store the full-precision net rounded ONCE so the total matches
   // qty × unit arithmetic; the per-line rounding drift is surfaced as a
   // "Rundung" row at render time (storedNet − Σ line totals). Off by
   // default ⇒ net stays the sum of rounded lines, unchanged behaviour.
   const roundTotal = (await getAppSetting('crm_invoice_round_total', false, trx)) === true;
-  if (roundTotal) {
-    netMinor = cleanNetMinor(items, { parentKey: 'parent_position', positionKey: 'position' });
-  }
   const vatRate = ensureNumber(payload.vatRate, 0);
-  const vatMinor = Math.round(netMinor * vatRate / 100);
   const shippingMinor = ensureInt(payload.shippingAmountMinor);
-  const totalMinor = netMinor + vatMinor + shippingMinor;
+  // A UK business rounds its VAT total down (utils/vatAmount).
+  const { netMinor, vatMinor, totalMinor } = computeInvoiceTotals(items, {
+    vatRate, shippingMinor, roundTotal, roundVatDown: isUnitedKingdom(profile?.country_code),
+  });
 
   // Negative line items (Rabatt) are allowed, but the resulting
   // invoice total must not go below zero. Credit notes belong in
@@ -173,30 +154,14 @@ async function createInvoice(payload, adminId, trx = db) {
     if (netDays && timing) {
       paymentNetDaysTemplateId = netDays.id;
       paymentTimingTemplateId = timing.id;
-      paymentTermSnapshot = JSON.stringify({
-        description: timing.description || netDays.description || null,
-        net_days: netDays.net_days,
-        skonto_percent: netDays.skonto_percent,
-        skonto_within_days: netDays.skonto_within_days,
-        installments: typeof timing.installments === 'string'
-          ? (() => { try { return JSON.parse(timing.installments); } catch { return null; } })()
-          : timing.installments || null,
-      });
+      paymentTermSnapshot = composePaymentTermSnapshot(netDays, timing);
     }
   } else if (payload.paymentTermTemplateId) {
     const tpl = await trx('payment_term_templates')
       .where({ id: payload.paymentTermTemplateId }).first();
     if (tpl) {
       paymentTermTemplateId = tpl.id;
-      paymentTermSnapshot = JSON.stringify({
-        description: tpl.description || null,
-        net_days: tpl.net_days,
-        skonto_percent: tpl.skonto_percent,
-        skonto_within_days: tpl.skonto_within_days,
-        installments: typeof tpl.installments === 'string'
-          ? (() => { try { return JSON.parse(tpl.installments); } catch { return null; } })()
-          : tpl.installments || null,
-      });
+      paymentTermSnapshot = composePaymentTermSnapshot(tpl, tpl);
     }
   }
 
@@ -213,14 +178,18 @@ async function createInvoice(payload, adminId, trx = db) {
   if (Array.isArray(payload.installments) && payload.installments.length > 1) {
     installmentsForSpawn = payload.installments;
   } else if (paymentTermSnapshot) {
-    const parsedSnap = typeof paymentTermSnapshot === 'string'
-      ? (() => { try { return JSON.parse(paymentTermSnapshot); } catch { return null; } })()
-      : paymentTermSnapshot;
-    if (parsedSnap && Array.isArray(parsedSnap.installments) && parsedSnap.installments.length > 1) {
+    // Built just above by composePaymentTermSnapshot, so always valid JSON.
+    const parsedSnap = JSON.parse(paymentTermSnapshot);
+    if (Array.isArray(parsedSnap.installments) && parsedSnap.installments.length > 1) {
       installmentsForSpawn = parsedSnap.installments;
     }
   }
   if (installmentsForSpawn) {
+    // Each instalment states its VAT in GBP at the rate the admin entered
+    // (issue 2439).
+    const spawnGbpRate = payload.vatGbpRate !== undefined
+      ? normaliseVatGbpRate(payload.vatGbpRate, { countryCode: profile?.country_code, currency })
+      : null;
     return await spawnInstallmentInvoices({
       trx,
       eventId: payload.eventId || null,
@@ -248,6 +217,8 @@ async function createInvoice(payload, adminId, trx = db) {
       paymentTimingTemplateId,
       paymentTermSnapshot,
       dealUuid: await resolveDealUuid(trx, payload),
+      projectId: payload.projectId || null,
+      vatGbpRate: spawnGbpRate,
     });
   }
 
@@ -290,8 +261,8 @@ async function createInvoice(payload, adminId, trx = db) {
     installment_total: ensureInt(payload.installmentTotal) || 1,
     installment_label: payload.installmentLabel || null,
     installment_trigger: payload.installmentTrigger || null,
-    status: scheduledSendAt && scheduledSendAt.getTime() > Date.now() ? 'scheduled' : (payload.sendNow ? 'scheduled' : 'scheduled'),
-    scheduled_send_at: scheduledSendAt,
+    status: 'scheduled',
+    scheduled_send_at: toStoredTimestamp(scheduledSendAt),
     net_amount_minor: netMinor,
     vat_rate: vatRate,
     vat_amount_minor: vatMinor,
@@ -317,13 +288,22 @@ async function createInvoice(payload, adminId, trx = db) {
     created_at: new Date(),
     updated_at: new Date(),
   };
-  // Migration 130 — snapshot the chosen output VAT code (immutable; the
-  // accounting export emits exactly this rather than re-deriving from the map).
-  if (payload.vatCode !== undefined && await hasColumnCached('invoices', 'vat_code')) {
+  // Snapshot the chosen output VAT code (immutable; the accounting export
+  // emits exactly this rather than re-deriving from the map).
+  if (payload.vatCode !== undefined) {
     row.vat_code = payload.vatCode ? String(payload.vatCode).slice(0, 16) : null;
   }
+  // A UK invoice in another currency keeps the GBP rate its VAT total is
+  // stated at (VAT Notice 700/21 s.4.1).
+  if (payload.vatGbpRate !== undefined) {
+    row.vat_gbp_rate = normaliseVatGbpRate(payload.vatGbpRate, { countryCode: profile?.country_code, currency });
+  }
+  // Created from a project page. The route vets the project.
+  if (payload.projectId) {
+    row.project_id = payload.projectId;
+  }
   const inserted = await auditedInsert(trx, 'invoices', row, { actor: adminId, source: 'invoice.create' });
-  const invoiceId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+  const invoiceId = inserted[0].id;
 
   if (items.length > 0) {
     const { validateLineItemHierarchy, insertLineItemsHierarchical } = getHierarchyHelpers();
@@ -332,7 +312,8 @@ async function createInvoice(payload, adminId, trx = db) {
       { actor: adminId, source: 'invoice.create' });
   }
 
-  try { await logActivity('invoice_created', { invoiceId, invoiceNumber }, payload.eventId || null, `admin:${adminId}`, trx); } catch (_) { /* non-fatal */ }
+  try { await logActivity('invoice_created', { invoiceId, invoiceNumber }, payload.eventId || null, adminActivityActor(adminId), trx); } catch (_) { /* non-fatal */ }
+  await require('../albumProducts/retention').retain(trx, 'invoice', invoiceId, items);
   return { invoiceIds: [invoiceId] };
 }
 
@@ -350,17 +331,13 @@ async function createInvoice(payload, adminId, trx = db) {
  *
  * Returns `{ invoiceIds: number[] }` — ordered by installment_index
  * so callers can navigate to the first or report N IDs.
- *
- * The legacy export name `scheduleInvoicesForEvent` is preserved as
- * an alias for backward compatibility with quoteService callers; new
- * code should reach for the clearer `spawnInstallmentInvoices`.
  */
 async function spawnInstallmentInvoices({ trx, eventId, quoteId, customer, currency, language,
   lineItems, totals, installments, eventDate, adminId,
   ccPdfEmail, netDays,
   eventName, eventTimeStart, eventTimeEnd,
   paymentNetDaysTemplateId, paymentTimingTemplateId,
-  paymentTermSnapshot, dealUuid, hold = false, sourceContractId = null }) {
+  paymentTermSnapshot, dealUuid, projectId = null, hold = false, vatGbpRate = null, sourceContractId = null }) {
   // Accumulator intercept (migration 128), same rule as createInvoice.
   // Quote → invoice conversion for a monthly- or manual-mode customer
   // doesn't fan out N installment invoices — the customer pays one
@@ -383,6 +360,7 @@ async function spawnInstallmentInvoices({ trx, eventId, quoteId, customer, curre
         description: li.description,
         parent_position: li.parent_position,
         details_text: li.details_text,
+        ...extendedLineColumns(li, { invoice: true }),
       })),
       vatRate: totals?.vatRate,
       shippingAmountMinor: totals?.shipping,
@@ -419,32 +397,19 @@ async function spawnInstallmentInvoices({ trx, eventId, quoteId, customer, curre
   // Due dates count the net days the stored term prints.
   const termNetDays = ensureInt(JSON.parse(frozenTerm).net_days) || resolvedNetDays;
   const invoiceIds = [];
+  const roundVatDown = await roundsVatDown(trx || db);
 
   for (let i = 0; i < total; i++) {
     const inst = installments[i];
     const percent = ensureNumber(inst.percent, 0);
     if (percent <= 0) continue;
 
-    // Each installment carries its own slice of the totals. Round to
-    // minor units; last installment absorbs rounding drift so the
-    // total exactly equals the quote total.
-    let netSlice, vatSlice, shippingSlice, totalSlice;
-    if (i === total - 1) {
-      // We computed everything so far; remaining slice closes the gap.
-      const accNet = installments.slice(0, i).reduce((s, x) => s + Math.round(ensureInt(totals.net) * ensureNumber(x.percent, 0) / 100), 0);
-      const accVat = installments.slice(0, i).reduce((s, x) => s + Math.round(ensureInt(totals.vat) * ensureNumber(x.percent, 0) / 100), 0);
-      const accShipping = installments.slice(0, i).reduce((s, x) => s + Math.round(ensureInt(totals.shipping) * ensureNumber(x.percent, 0) / 100), 0);
-      const accTotal = installments.slice(0, i).reduce((s, x) => s + Math.round(ensureInt(totals.total) * ensureNumber(x.percent, 0) / 100), 0);
-      netSlice = ensureInt(totals.net) - accNet;
-      vatSlice = ensureInt(totals.vat) - accVat;
-      shippingSlice = ensureInt(totals.shipping) - accShipping;
-      totalSlice = ensureInt(totals.total) - accTotal;
-    } else {
-      netSlice = Math.round(ensureInt(totals.net) * percent / 100);
-      vatSlice = Math.round(ensureInt(totals.vat) * percent / 100);
-      shippingSlice = Math.round(ensureInt(totals.shipping) * percent / 100);
-      totalSlice = Math.round(ensureInt(totals.total) * percent / 100);
-    }
+    // Each installment carries its own slice of the totals; the last one
+    // absorbs the rounding drift, and a UK business rounds each slice's VAT
+    // down on its own net (installmentPlan.computeSliceTotals).
+    const {
+      net: netSlice, vat: vatSlice, shipping: shippingSlice, total: totalSlice,
+    } = computeSliceTotals(installments, totals, i, { roundVatDown });
 
     let scheduledSendAt = computeScheduledSendAt(inst.trigger, inst.offset_days, eventDate, acceptanceTime);
     // Per-customer billing cadence override: monthly / quarterly
@@ -496,7 +461,7 @@ async function spawnInstallmentInvoices({ trx, eventId, quoteId, customer, curre
       installment_label: inst.label || `Installment ${i + 1}/${total}`,
       installment_trigger: inst.trigger,
       status: rowStatus,
-      scheduled_send_at: rowScheduledSendAt,
+      scheduled_send_at: toStoredTimestamp(rowScheduledSendAt),
       net_amount_minor: netSlice,
       vat_rate: ensureNumber(totals.vatRate, 0),
       vat_amount_minor: vatSlice,
@@ -520,9 +485,12 @@ async function spawnInstallmentInvoices({ trx, eventId, quoteId, customer, curre
       created_at: new Date(),
       updated_at: new Date(),
     };
+    if (projectId) row.project_id = projectId;
+    // Normalised and column-checked by the caller (createInvoice).
+    if (vatGbpRate != null) row.vat_gbp_rate = vatGbpRate;
 
     const inserted = await auditedInsert(trx, 'invoices', row, { actor: adminId, source: 'invoice.spawnInstallments' });
-    const invoiceId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    const invoiceId = inserted[0].id;
 
     // Line items: copy from the quote so the customer sees what they
     // actually agreed to, not a generic "Gesamtbetrag" placeholder.
@@ -558,16 +526,7 @@ async function spawnInstallmentInvoices({ trx, eventId, quoteId, customer, curre
       // correct (also-cloned) parent. insertLineItemsHierarchical
       // resolves position → new parent_line_item_id during the
       // two-phase insert. Migration 119.
-      const cloned = sourceLines.map((li) => ({
-        position: ensureInt(li.position),
-        quantity: li.quantity,
-        description: li.description,
-        unit_price_minor: ensureInt(li.unit_price_minor),
-        discount_percent: ensureNumber(li.discount_percent, 0),
-        line_total_minor: ensureInt(li.line_total_minor),
-        parent_position: li.parent_position == null ? null : ensureInt(li.parent_position),
-        details_text: li.details_text || null,
-      }));
+      const cloned = sourceLines.map(cloneInvoiceLine);
       const { validateLineItemHierarchy, insertLineItemsHierarchical } = getHierarchyHelpers();
       validateLineItemHierarchy(cloned);
       await insertLineItemsHierarchical(trx, 'invoice_line_items', 'invoice_id', invoiceId, cloned,
@@ -613,17 +572,14 @@ async function spawnInstallmentInvoices({ trx, eventId, quoteId, customer, curre
       // logging via the global db here deadlocks the single-connection SQLite
       // pool (this runs unattended from the booking flow's prepare_invoice).
       await logActivity('invoice_scheduled', { invoiceId, invoiceNumber, eventId, quoteId, scheduledSendAt },
-        eventId, `admin:${adminId}`, trx);
+        eventId, adminActivityActor(adminId), trx);
     } catch (_) { /* non-fatal */ }
     invoiceIds.push(invoiceId);
   }
   return { invoiceIds };
 }
 
-// Backward-compat alias — older callers reference this name.
-const scheduleInvoicesForEvent = spawnInstallmentInvoices;
 module.exports = {
   createInvoice,
   spawnInstallmentInvoices,
-  scheduleInvoicesForEvent,
 };

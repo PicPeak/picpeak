@@ -46,6 +46,8 @@ describe('external import: photo cap and walk bounds', () => {
       generateThumbnail: jest.fn(async () => 'thumbnails/mock.jpg'),
       ensureThumbnail: jest.fn(),
       extractCaptureDate: jest.fn(async () => null),
+      extractCapture: jest.fn(async () => null),
+      captureWallColumn: (c) => (c ? { captured_at_wall: c.wall || '' } : {}),
       orientedDimensions: (m) => ({ width: m.width, height: m.height }),
     }));
     jest.doMock('../../src/utils/logger', () => ({
@@ -119,6 +121,20 @@ describe('external import: photo cap and walk bounds', () => {
     expect(result.imported).toBe(3);
     expect(result.capReached).toBe(false);
     expect(result.truncated).toBe(false);
+  });
+
+  it('runs the upload completion hook for each new photo (RAW auto develop, issue 2619)', async () => {
+    const photoEdits = require('../../src/services/photoEdits');
+    const hook = jest.spyOn(photoEdits, 'afterUpload').mockResolvedValue(undefined);
+    try {
+      await touch('hooked/a.jpg');
+      const eventId = await seedEvent();
+      await importExternalFolder({ actor: { type: 'admin', id: 1 }, eventId, externalPath: 'hooked', recursive: true });
+      const row = await db('photos').where({ event_id: eventId }).first();
+      expect(hook).toHaveBeenCalledWith(row.id);
+    } finally {
+      hook.mockRestore();
+    }
   });
 
   it('stops the walk at its depth bound and reports it', async () => {

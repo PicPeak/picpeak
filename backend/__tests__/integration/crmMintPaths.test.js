@@ -30,6 +30,12 @@ const { resolveStoredPath: onDisk } = require('../../src/utils/storedPath');
 // under CI load; match the other CRM integration suites.
 jest.setTimeout(120000);
 
+// A json/text column and a bigint, read the same way on both engines:
+// PostgreSQL hands back an object for json and a string for bigint, SQLite
+// text and a number.
+const parsed = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
+const minor = (value) => (value == null ? value : Number(value));
+
 const CUSTOMER_EMAIL = 'customer@example.com';
 
 // 1x1 transparent PNG — smallest valid signature pad output.
@@ -135,7 +141,11 @@ async function seedCustomerSignedContract() {
   // status UPDATE skipped the customer's signature asset and stamped
   // PDF, so countersign exercised its unsigned-PDF fallback and a
   // regression dropping the customer's signature would stay green.
-  const { token } = await contractService.sendContract(id, adminId);
+  await contractService.sendContract(id, adminId);
+  // This suite pins the single-link flow, which contracts sent before
+  // signatures v2 (#1446) keep: turn the fresh send into one of those.
+  await db('contracts').where({ id }).update({ signing_version: null });
+  const token = await require('./helpers/crmDb').createPublicToken(db, 'contract_action_tokens', { contract_id: id });
   await contractService.recordCustomerSignature({
     token,
     name: 'Custo Mer',
@@ -251,7 +261,7 @@ describe('POST /api/admin/quotes/:id/send', () => {
     const emails = await db('email_queue').where({ email_type: 'quote_sent' });
     expect(emails).toHaveLength(1);
     expect(emails[0].recipient_email).toBe(CUSTOMER_EMAIL);
-    const emailData = JSON.parse(emails[0].email_data);
+    const emailData = parsed(emails[0].email_data);
     expect(emailData.quote_number).toBe(quote.quote_number);
   });
 
@@ -287,9 +297,9 @@ describe('POST /api/admin/invoices/:id/cancel (Storno mint)', () => {
     expect(storno.deal_uuid).toBe(original.deal_uuid);
 
     // Negated amounts
-    expect(storno.net_amount_minor).toBe(-original.net_amount_minor);
-    expect(storno.vat_amount_minor).toBe(-original.vat_amount_minor);
-    expect(storno.total_amount_minor).toBe(-original.total_amount_minor);
+    expect(minor(storno.net_amount_minor)).toBe(-minor(original.net_amount_minor));
+    expect(minor(storno.vat_amount_minor)).toBe(-minor(original.vat_amount_minor));
+    expect(minor(storno.total_amount_minor)).toBe(-minor(original.total_amount_minor));
 
     // Freshly sequenced number from the same series
     expect(typeof storno.invoice_number).toBe('string');
@@ -394,7 +404,7 @@ describe('POST /api/admin/contracts/:id/countersign', () => {
     const emails = await db('email_queue').where({ email_type: 'contract_fully_signed' });
     const customerCopy = emails.find((e) => e.recipient_email === CUSTOMER_EMAIL);
     expect(customerCopy).toBeTruthy();
-    const emailData = JSON.parse(customerCopy.email_data);
+    const emailData = parsed(customerCopy.email_data);
     expect(emailData.contract_number).toBe(contract.contract_number);
     expect(Array.isArray(emailData.attachments)).toBe(true);
     const pdfAttachment = emailData.attachments.find(

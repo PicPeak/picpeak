@@ -2,40 +2,90 @@
 // Exports a register function; ./index.js calls the sub-routers in the original
 // registration order so Express route matching is unchanged.
 
+// The welcome message is rendered synchronously (gallery, e-mails, share
+// preview), so it is capped like its translations are (issue 2701).
+const { WELCOME_MESSAGE_MAX } = require('../../services/eventCreationValidation');
+const { codePointLength } = require('../../utils/textLength');
+// Counted in code points on every path, as a person counts characters.
+const welcomeWithinLimit = (value) => {
+  if (typeof value === 'string' && codePointLength(value) > WELCOME_MESSAGE_MAX) {
+    throw new Error(`welcome_message must be at most ${WELCOME_MESSAGE_MAX} characters`);
+  }
+  return true;
+};
 const { body, validationResult } = require('express-validator');
 const { db, logActivity } = require('../../database/db');
-const { formatBoolean, whereTimestamp, isPostgreSQL, sqliteTimestampMs } = require('../../utils/dbCompat');
-const { parseExpiresAtText } = require('../../utils/expiresAtText');
+const { livePhotos } = require('../../utils/photoVisibility');
+const { formatBoolean } = require('../../utils/dbCompat');
+const { DOWNLOAD_ACTIONS, whereActiveEvent, whereExpiringEvent } = require('../../utils/eventListFilters');
+const { getInstanceTimeZone, endOfDayInZone, addDaysToDate, expiryCalendarDate, parseExpiryInput, extendExpiry } = require('../../utils/galleryExpiry');
+const { toDateOnly } = require('../../utils/dateOnly');
+const { toTimestamp } = require('../../utils/dateNormalize');
 
 const { adminAuth } = require('../../middleware/auth');
 const { requirePermission, userHasAllPermissions, userHasAnyPermission } = require('../../middleware/permissions');
 const { IDENTITY_PRESERVING_NORMALIZE_EMAIL } = require('../../utils/emailNormalization');
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
-const fs = require('fs').promises;
-const path = require('path');
-const { escapeLikePattern, likeWithEscape } = require('../../utils/sqlSecurity');
+const { escapeLikePattern, likeWithEscape, unicodeSearchForms } = require('../../utils/sqlSecurity');
 const { validatePasswordInContext, getBcryptRounds } = require('../../utils/passwordValidation');
 const logger = require('../../utils/logger');
 const { sanitizeForLog, sanitizeValidationErrors } = require('../../utils/sanitizeForLog');
 const { errorResponse, safeValidationErrors } = require('../../utils/routeHelpers');
 const { isUniqueViolation } = require('../../utils/dbErrors');
 const { buildShareLinkVariants, newShareLink } = require('../../services/shareLinkService');
+const { ensureAccessCode } = require('../../services/eventAccessCode');
 const { parseBooleanInput } = require('../../utils/parsers');
 const externalAccess = require('../../services/externalMediaAccess');
 const eventTypeService = require('../../services/eventTypeService');
 const { normaliseEventTimeTriple } = require('../../services/eventService');
-const { hasColumnCached } = require('../../utils/schemaCache');
-const { requireEventOwnership, scopeEventsListQuery, withoutForeignEventSecrets } = require('../../middleware/ownership');
+const { columnNamesCached } = require('../../utils/schemaCache');
+const { requireEventOwnership, requireEventOwner, scopeEventsListQuery, withoutForeignEventSecrets, scopeEventsQuery, ownsEvent, canLinkCrmToEvent } = require('../../middleware/ownership');
+const eventAdminAssignments = require('../../services/eventAdminAssignmentsService');
+const { mayReviewUploads, holdsForReview } = require('../../services/uploadReviewService');
+const { applyEventListSort } = require('./listSort');
+const { chapterStyleOf, chapterRowsForEvent, chapterFieldsOf } = require('../../services/categoryChapters');
+const { TEXT_LANGUAGES, TEXT_LANGUAGE_MODES, languageSettingsOf, copyTranslations } = require('../../services/contentTranslations');
+const { VIDEO_COUNT_SQL, VIDEO_DURATION_SQL } = require('../../utils/mediaTypeSql');
 
 const { galleryPasswordColumns, dropCopiesIfStorageOff } = require('../../utils/galleryPasswordVault');
 const { credentialChangeColumns, sameAsStored } = require('../../utils/galleryCredentialCutoff');
+const { updateGalleryAvailability } = require('../../services/galleryPauseService');
 
 const { getFrontendBaseUrl, getAbsoluteFrontendUrl } = require('../../utils/frontendUrl');
+const {
+  resolveGalleryRecipients, galleryCreatedEmailData, notifyGalleryRecipients, describeRecipients, recipientSummary,
+  galleryLinkFor,
+  passwordKnownColumns,
+} = require('../../services/galleryNotificationService');
 const downloadZipService = require('../../services/downloadZipService');
 const { KEYBIND_MODES } = require('../../services/feedbackDefaults');
-const { encryptEmailData } = require('../../utils/emailQueueEncryption');
-const { validateHeroImageAnchor, getEventFieldRequirements, getCustomerNameFromPayload, getCustomerEmailFromPayload, getCustomerPhoneFromPayload, isPhoneFieldEnabled, mapEventForApi, hasCustomerContactColumns, deleteEventCascade } = require('./helpers');
+const { GUEST_NAME_MODES } = require('../../services/photoCredit');
+const {
+  PROTECTION_LEVELS, HERO_LOGO_SIZES, HERO_LOGO_POSITIONS, HEADER_STYLES, HERO_DIVIDER_STYLES,
+  BANNER_MODES, PHOTO_SORT_ORDERS,
+} = require('../../services/eventSettings');
+const { GUEST_UPLOAD_MIN_EDGE, GUEST_UPLOAD_MAX_EDGE, isGuestUploadMaxEdge } = require('../../services/guestUploadDownscale');
+const { validateHeroImageAnchor, getEventFieldRequirements, getCustomerNameFromPayload, getCustomerEmailFromPayload, getCustomerPhoneFromPayload, isPhoneFieldEnabled, mapEventForApi, deleteEventCascade, claimEventArchive } = require('./helpers');
+// One stored form per name (NFC): a decomposed "Jörg" must match a precomposed search.
+const nfcName = (v) => (typeof v === 'string' ? v.normalize('NFC') : v);
+
+// Largest page the admin events list returns (the pickers ask for 200).
+const EVENT_LIST_MAX_LIMIT = 500;
+
+// Client PIN floor. The PIN guards the client review page and used to accept
+// any string, one character included. Six is the least that the login
+// lockout makes worth guessing at. An empty string keeps its meaning: "no
+// client password" on create, "leave it alone" on update. Existing events
+// are not touched; only a submitted value is checked, before it is hashed.
+const CLIENT_PASSWORD_MIN_LENGTH = 6;
+const validateClientPassword = (value) => {
+  if (typeof value !== 'string') throw new Error('Client password must be a string');
+  if (value.length > 0 && value.length < CLIENT_PASSWORD_MIN_LENGTH) {
+    throw new Error(`Client password must be at least ${CLIENT_PASSWORD_MIN_LENGTH} characters`);
+  }
+  return true;
+};
 
 /**
  * `events.slug` is UNIQUE, and both routes that mint one do a read-then-insert
@@ -91,92 +141,124 @@ async function checkGalleryPasswordPolicy(password, eventName) {
 }
 
 /**
- * Can this assigned customer account actually receive — and act on — the
- * gallery notice? (#1235)
- *
- * Shared by publish, by the send-later route, and mirrored by the UI that
- * decides whether to offer the button at all. All four have to agree, or the
- * admin gets an action that 400s, or worse, one that reports success for a
- * notice nobody can use.
- *
- * - `is_active`: compared loosely because SQLite stores it as 0/1 and a
- *   strict `!== false` lets 0 through.
- * - `can_sign_in`: a PASSIVE customer (password_hash IS NULL — see
- *   customerAccountsService.createDirect) is a real, active account that has
- *   simply never been invited. customer_gallery_assigned links to
- *   /customer/dashboard, and customerAuth rejects login without a hash, so
- *   mailing one sends a link to a door that will not open. Excluded here
- *   rather than mailed, because a silent non-delivery the admin believes
- *   succeeded is worse than a visible refusal. Sending them an invitation
- *   instead is the better answer, and a separate feature.
- * - the column is emitted by a raw SQL predicate, so it arrives as a boolean
- *   on Postgres and 0/1 on SQLite; `== false` and `=== 0` cover both, and
- *   undefined (older callers) stays permissive.
+ * Field validators POST / and PUT /:id share as written. Each is a factory,
+ * so every route gets its own chain; `sharedValidators` returns them in the
+ * order asked for, because each route reports errors in its own field order.
  */
-function canReceiveGalleryNotice(account) {
-  if (!account || !account.email) return false;
-  if (account.is_active === false || account.is_active === 0) return false;
-  if (account.can_sign_in === false || account.can_sign_in === 0) return false;
-  return true;
+const SHARED_FIELD_VALIDATORS = {
+  event_date: () => body('event_date').optional({ values: 'falsy' }).isDate(),
+  is_full_day: () => body('is_full_day').optional().isBoolean().toBoolean(),
+  // '' / null skip the format check and reach the handler (which clears the
+  // address on update, issue 1733). `values: 'falsy'` would also wave `false`
+  // and `0` through, which the handler would store as "false" / "0".
+  customer_email: () => [
+    body('customer_email').optional({ values: 'falsy' }).isEmail().normalizeEmail(IDENTITY_PRESERVING_NORMALIZE_EMAIL),
+    body('customer_email').custom((value) => value === undefined || value === null || typeof value === 'string')
+      .withMessage('customer_email must be an address, an empty string or null'),
+  ],
+  customer_phone: () => body('customer_phone').optional({ nullable: true, checkFalsy: true })
+    .isString().trim()
+    .isLength({ max: 32 }).withMessage('Phone number must be at most 32 characters'),
+  require_password: () => body('require_password').optional().isBoolean(),
+  // Uploader names (#1561).
+  guest_name_mode: () => body('guest_name_mode').optional().isIn(GUEST_NAME_MODES),
+  allow_downloads: () => body('allow_downloads').optional().isBoolean(),
+  disable_right_click: () => body('disable_right_click').optional().isBoolean(),
+  enable_devtools_protection: () => body('enable_devtools_protection').optional().isBoolean(),
+  is_priced: () => body('is_priced').optional().isBoolean(),
+  photo_price: () => body('photo_price').optional({ nullable: true, checkFalsy: true }).isDecimal({ decimal_digits: '0,2', force_decimal: false }).toFloat(),
+  watermark_downloads: () => body('watermark_downloads').optional().isBoolean(),
+  watermark_text: () => body('watermark_text').optional().trim(),
+  css_template_id: () => body('css_template_id').optional({ nullable: true, checkFalsy: true }).isInt(),
+  // Hero logo settings
+  hero_logo_visible: () => body('hero_logo_visible').optional({ nullable: true }).isBoolean(),
+  hero_logo_size: () => body('hero_logo_size').optional({ nullable: true }).isIn(HERO_LOGO_SIZES),
+  hero_logo_position: () => body('hero_logo_position').optional().isIn(HERO_LOGO_POSITIONS),
+  // Header style settings (decoupled from layout)
+  header_style: () => body('header_style').optional().isIn(HEADER_STYLES),
+  hero_divider_style: () => body('hero_divider_style').optional().isIn(HERO_DIVIDER_STYLES),
+  // Hero image anchor position (#162) – accepts legacy keywords or "X% Y%" focal point
+  hero_image_anchor: () => body('hero_image_anchor').optional().custom(validateHeroImageAnchor),
+  // Client access settings (#172)
+  client_access_enabled: () => body('client_access_enabled').optional().isBoolean(),
+  client_pin_entry_enabled: () => body('client_pin_entry_enabled').optional().isBoolean(),
+  client_password: () => body('client_password').optional().custom(validateClientPassword),
+  default_photo_sort: () => body('default_photo_sort').optional().isIn(PHOTO_SORT_ORDERS),
+  // Per-event promotional override (#440). Three-way mode:
+  //   inherit → fall back to global branding_promo_markdown
+  //   custom  → render this event's promo_markdown verbatim
+  //   off     → suppress entirely for this event
+  promo_mode: () => body('promo_mode').optional().isIn(BANNER_MODES),
+  promo_markdown: () => body('promo_markdown').optional({ nullable: true }).isString(),
+  // Per-event info-banner override (#932). Same three-way mode as promo,
+  // but resolved against branding_info_markdown and rendered above the grid.
+  info_mode: () => body('info_mode').optional().isIn(BANNER_MODES),
+  info_markdown: () => body('info_markdown').optional({ nullable: true }).isString(),
+  // Per-event opt-in for using hero photo as the social-share preview
+  // image (#474). When false (default), galleryOgService falls back to
+  // the brand logo for og:image / Twitter Card.
+  og_image_share_enabled: () => body('og_image_share_enabled').optional().isBoolean(),
+  // Customer accounts assigned to this event (#354). Optional array of
+  // customer_accounts.id — many-to-many via event_customer_assignments.
+  customer_account_ids: () => [
+    body('customer_account_ids').optional().isArray(),
+    body('customer_account_ids.*').optional().isInt({ min: 1 }),
+  ],
+  // Team members and the review of their uploads (issue 743).
+  assigned_admin_ids: () => [
+    body('assigned_admin_ids').optional().isArray(),
+    body('assigned_admin_ids.*').optional().isInt({ min: 1 }),
+  ],
+  review_contributor_uploads: () => body('review_contributor_uploads').optional().isBoolean(),
+  // Custom styling switch (services/galleryTheme). Off keeps color_theme
+  // and css_template_id stored, so switching it on again restores them.
+  custom_theme_enabled: () => body('custom_theme_enabled').optional().isBoolean(),
+  // The photo source: upload, or reference an external folder.
+  source_mode: () => body('source_mode').optional().isIn(['managed', 'reference']),
+  external_path: () => body('external_path').optional({ nullable: true }).isString().trim(),
+  external_watch: () => body('external_watch').optional().isBoolean(),
+};
+const sharedValidators = (...fields) => fields.flatMap((field) => SHARED_FIELD_VALIDATORS[field]());
+
+// Send later and publish refuse to mail a generated password (migration 264).
+const GALLERY_PASSWORD_REQUIRED = {
+  error: 'Set a gallery password — the gallery email carries it.',
+  code: 'GALLERY_PASSWORD_REQUIRED',
+};
+
+/**
+ * Would the standard gallery email carry the "(set at creation)" sentinel? A
+ * generated password was never shown to anyone (migration 264), so that mail
+ * needs the real password in the request — the dialog asks for it.
+ */
+function mailsSentinelPassword(event, password, requirePassword) {
+  return requirePassword && !password && parseBooleanInput(event.password_generated, false);
 }
 
 /**
- * Queue the gallery_created email for an event (#1235).
- *
- * Shared by publish and by the send-later route, because the two must produce
- * an identical email — an operator who publishes quietly and sends the mail a
- * week later should not get a subtly different message than one who published
- * loudly.
- *
- * The password is why this needs an argument at all: `password_hash` is a
- * hash, so the plaintext exists only in the request the admin just typed it
- * into (#627). Without one the email carries the legacy sentinel, exactly as an
- * API-only publish has always done.
- *
- * @returns {Promise<boolean>} false when the event has no inline recipient
+ * Writes `columns` to the event, plus the password the admin re-typed (#627)
+ * when there is one: its recoverable copy and "no longer generated" always,
+ * a new hash and the credential cutoff only when it is a change. Re-entering
+ * the current password keeps the hash and the sessions opened with it — but
+ * only while that hash is still the one compared: a reset landing in between
+ * makes this a change, so the copy (and email) never disagree with the hash.
+ * `touchKept` also stamps updated_at when the hash is kept.
  */
-async function queueGalleryCreatedEmail(event, { password, requirePassword } = {}) {
-  const customerEmail = event.customer_email || event.host_email;
-  if (!customerEmail) return false;
-
-  const customerName = event.customer_name || event.host_name;
-  const frontendBase = await getFrontendBaseUrl();
-  const { shareUrl } = await buildShareLinkVariants({
-    slug: event.slug, shareToken: event.share_token,
-  });
-
-  let galleryPasswordForEmail;
-  if (!requirePassword) {
-    galleryPasswordForEmail = 'No password required';
-  } else if (password) {
-    galleryPasswordForEmail = password;
-  } else {
-    galleryPasswordForEmail = '(set at creation)';
+async function writeEventWithPassword(id, event, password, { columns = {}, touchKept = false } = {}) {
+  const updates = { ...columns };
+  if (password) Object.assign(updates, await galleryPasswordColumns({ password }), await passwordKnownColumns());
+  const keptHash = Boolean(password) && await sameAsStored(password, event.password_hash)
+    && await db('events').where({ id, password_hash: event.password_hash })
+      .update(touchKept ? { ...updates, updated_at: new Date().toISOString() } : updates);
+  if (!keptHash) {
+    if (password) {
+      updates.password_hash = await bcrypt.hash(password, getBcryptRounds());
+      Object.assign(updates, await credentialChangeColumns('gallery'));
+    }
+    await db('events').where('id', id).update(updates);
   }
-
-  await db('email_queue').insert({
-    event_id: event.id,
-    recipient_email: customerEmail,
-    email_type: 'gallery_created',
-    // The password is sealed at rest, as queueEmail does (emailQueueEncryption).
-    email_data: JSON.stringify(encryptEmailData('gallery_created', {
-      customer_name: customerName,
-      customer_email: customerEmail,
-      host_name: customerName || customerEmail.split('@')[0],
-      event_name: event.event_name,
-      event_date: event.event_date,
-      gallery_link: shareUrl || `${frontendBase}/gallery/${event.slug}`,
-      gallery_password: galleryPasswordForEmail,
-      expiry_date: event.expires_at ? new Date(event.expires_at).toISOString() : null,
-      welcome_message: event.welcome_message || ''
-    }, customerEmail)),
-    status: 'pending',
-    created_at: new Date(),
-    // Explicit NULL: the column default is text on SQLite and never comes
-    // due (issue 1670) — see queueEmail.
-    scheduled_at: null
-  });
-  return true;
+  // Whenever a recoverable copy was written, not only when the hash changed.
+  if (password) await dropCopiesIfStorageOff(id);
 }
 
 module.exports = (router) => {
@@ -190,40 +272,25 @@ module.exports = (router) => {
       }
       return true;
     }),
-    body('event_name').notEmpty().trim(),
-    body('event_date').optional({ values: 'falsy' }).isDate(),
+    body('event_name').customSanitizer(nfcName).notEmpty().trim(),
+    ...sharedValidators('event_date'),
     // Migration 137 — calendar time fields.
     body('event_time_start').optional({ values: 'falsy' }).matches(/^([01]\d|2[0-3]):[0-5]\d$/)
       .withMessage('event_time_start must be HH:MM 24h'),
     body('event_time_end').optional({ values: 'falsy' }).matches(/^([01]\d|2[0-3]):[0-5]\d$/)
       .withMessage('event_time_end must be HH:MM 24h'),
-    body('is_full_day').optional().isBoolean().toBoolean(),
+    ...sharedValidators('is_full_day'),
     body('customer_name').optional().trim(),
-    body('customer_email').optional({ values: 'falsy' }).isEmail().normalizeEmail(IDENTITY_PRESERVING_NORMALIZE_EMAIL),
-    // `values: 'falsy'` would also wave `false` and `0` through, which the
-    // handler would store as the strings "false" / "0".
-    body('customer_email').custom((value) => value === undefined || value === null || typeof value === 'string')
-      .withMessage('customer_email must be an address, an empty string or null'),
-    body('customer_phone').optional({ nullable: true, checkFalsy: true })
-      .isString().trim()
-      .isLength({ max: 32 }).withMessage('Phone number must be at most 32 characters'),
+    ...sharedValidators('customer_email', 'customer_phone'),
     body('admin_email').optional({ values: 'falsy' }).isEmail().normalizeEmail(IDENTITY_PRESERVING_NORMALIZE_EMAIL),
-    body('require_password').optional().isBoolean(),
+    ...sharedValidators('require_password'),
     body('password').optional().isString().custom((value, { req }) => {
       const input = req.body.require_password;
-      const normalizeBoolean = (val, defaultValue = true) => {
-        if (val === undefined || val === null) return defaultValue;
-        if (typeof val === 'boolean') return val;
-        if (typeof val === 'number') return val !== 0;
-        if (typeof val === 'string') {
-          const normalized = val.trim().toLowerCase();
-          if (['false', '0', 'no', 'off'].includes(normalized)) return false;
-          if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
-        }
-        return defaultValue;
-      };
-
-      const requirePassword = normalizeBoolean(input, true);
+      // An empty require_password (which fails isBoolean above) still asks
+      // for a password here, as it always has.
+      const requirePassword = typeof input === 'string' && input.trim() === ''
+        ? true
+        : parseBooleanInput(input, true);
       if (!requirePassword) {
         return true;
       }
@@ -233,21 +300,25 @@ module.exports = (router) => {
       return true;
     }),
     body('expiration_days').isInt({ min: 1, max: 365 }).optional(),
-    body('welcome_message').optional().trim(),
+    body('welcome_message').optional().trim().custom(welcomeWithinLimit),
     body('color_theme').optional().trim(),
     body('allow_user_uploads').optional().isBoolean().toBoolean(),
     body('upload_category_id').optional({ nullable: true, checkFalsy: true }).isInt(),
-    body('allow_downloads').optional().isBoolean(),
-    body('disable_right_click').optional().isBoolean(),
-    body('enable_devtools_protection').optional().isBoolean(),
+    ...sharedValidators('guest_name_mode'),
+    body('show_credits_to_guests').optional().isBoolean().toBoolean(),
+    // First-visit walkthrough (issue 2551).
+    body('walkthrough_enabled').optional().isBoolean().toBoolean(),
+    ...sharedValidators('allow_downloads', 'disable_right_click', 'enable_devtools_protection', 'is_priced'),
+    body('free_photo_count').optional().isInt({ min: 0, max: 2147483647 }).toInt(),
+    ...sharedValidators('photo_price'),
+    body('purchase_access_days').optional().isInt({ min: 1, max: 2147483647 }).toInt(),
     // Image security. PUT /:id has validated these all along; create
     // accepted none of them, so a value sent here used to be dropped on the
     // floor and the column default applied instead (#1296).
-    body('protection_level').optional().not().isArray().isIn(['basic', 'standard', 'enhanced', 'maximum']),
+    body('protection_level').optional().not().isArray().isIn(PROTECTION_LEVELS),
     body('use_canvas_rendering').optional().not().isArray().isBoolean().toBoolean(),
     body('image_quality').optional().not().isArray().isInt({ min: 1, max: 100 }).toInt(),
-    body('watermark_downloads').optional().isBoolean(),
-    body('watermark_text').optional().trim(),
+    ...sharedValidators('watermark_downloads', 'watermark_text'),
     // #328 follow-up: per-event opt-in for presigned-URL "Download All".
     // Bypasses watermarks; admin must enable knowingly.
     // Feedback sub-toggles (#1044). Optional: omitting them inherits the
@@ -258,43 +329,20 @@ module.exports = (router) => {
     body('allow_favorites').optional().isBoolean(),
     body('allow_reactions').optional().isBoolean(),
     body('allow_color_labels').optional().isBoolean(),
+    body('allow_decisions').optional().isBoolean(),
+    body('allow_favorite_lists').optional().isBoolean(),
+    body('allow_selection_submit').optional().isBoolean(),
+    body('allow_annotations').optional().isBoolean(),
     body('keybind_mode').optional().isIn(KEYBIND_MODES),
-    body('css_template_id').optional({ nullable: true, checkFalsy: true }).isInt(),
-    // Hero logo settings
-    body('hero_logo_visible').optional({ nullable: true }).isBoolean(),
-    body('hero_logo_size').optional({ nullable: true }).isIn(['small', 'medium', 'large', 'xlarge']),
-    body('hero_logo_position').optional().isIn(['top', 'center', 'bottom']),
-    // Header style settings (decoupled from layout)
-    body('header_style').optional().isIn(['hero', 'standard', 'banner', 'minimal', 'none']),
-    body('hero_divider_style').optional().isIn(['wave', 'straight', 'angle', 'curve', 'none']),
-    // Hero image anchor position (#162) – accepts legacy keywords or "X% Y%" focal point
-    body('hero_image_anchor').optional().custom(validateHeroImageAnchor),
-    // Client access settings (#172)
-    body('client_access_enabled').optional().isBoolean(),
-    body('client_password').optional().isString(),
-    body('default_photo_sort').optional().isIn([
-      'upload_date_desc', 'upload_date_asc',
-      'capture_date_desc', 'capture_date_asc',
-      'filename_asc', 'filename_desc'
-    ]),
-    // Per-event promotional override (#440). Three-way mode:
-    //   inherit → fall back to global branding_promo_markdown
-    //   custom  → render this event's promo_markdown verbatim
-    //   off     → suppress entirely for this event
-    body('promo_mode').optional().isIn(['inherit', 'custom', 'off']),
-    body('promo_markdown').optional({ nullable: true }).isString(),
-    // Per-event info-banner override (#932). Same three-way mode as promo,
-    // but resolved against branding_info_markdown and rendered above the grid.
-    body('info_mode').optional().isIn(['inherit', 'custom', 'off']),
-    body('info_markdown').optional({ nullable: true }).isString(),
-    // Per-event opt-in for using hero photo as the social-share preview
-    // image (#474). When false (default), galleryOgService falls back to
-    // the brand logo for og:image / Twitter Card.
-    body('og_image_share_enabled').optional().isBoolean(),
-    // Customer accounts assigned to this event (#354). Optional array of
-    // customer_accounts.id — many-to-many via event_customer_assignments.
-    body('customer_account_ids').optional().isArray(),
-    body('customer_account_ids.*').optional().isInt({ min: 1 })
+    ...sharedValidators('css_template_id', 'hero_logo_visible', 'hero_logo_size', 'hero_logo_position',
+      'header_style', 'hero_divider_style', 'hero_image_anchor',
+      'client_access_enabled', 'client_pin_entry_enabled', 'client_password', 'default_photo_sort',
+      'promo_mode', 'promo_markdown', 'info_mode', 'info_markdown', 'og_image_share_enabled',
+      'customer_account_ids', 'assigned_admin_ids', 'review_contributor_uploads',
+      // The styling switch and the photo source, so a gallery is complete
+      // from the create form alone.
+      'custom_theme_enabled', 'source_mode', 'external_path', 'external_watch'),
+    body('import_now').optional().isBoolean()
   ], async (req, res) => {
     try {
       // Redact credentials — the body carries the gallery password (GHSA-r794).
@@ -320,6 +368,21 @@ module.exports = (router) => {
         actor: req.admin,
         frontendUrl: await getAbsoluteFrontendUrl(req, { override: process.env.APP_URL }),
       });
+
+      // Photo sales: priced galleries get their one-time
+      // promo code at creation.
+      try {
+        const promoService = require('../../modules/photoSales/promoDiscount');
+        if (created && created.id) {
+          const fresh = await db('events').where({ id: created.id }).first(
+            'id', 'event_name', 'is_priced', 'free_photo_count', 'photo_price', 'promo_code', 'snipcart_discount_id'
+          );
+          if (fresh) promoService.ensurePromoForEvent(fresh).catch(() => {});
+        }
+      } catch (promoErr) {
+        logger.warn('Promo code setup failed on event create', { error: promoErr.message });
+      }
+
       res.json(created);
     } catch (error) {
       if (error.isOperational) return res.status(error.statusCode).json(error.responseBody || { error: error.message, code: error.code });
@@ -335,13 +398,20 @@ module.exports = (router) => {
   router.get('/', adminAuth, requirePermission('events.view'), async (req, res) => {
     try {
       const page = parseInt(req.query.page) || 1;
-      const limit = parseInt(req.query.limit) || 20;
+      const requestedLimit = parseInt(req.query.limit) || 20;
+      if (page < 1 || requestedLimit < 1) {
+        return res.status(400).json({ error: 'page and limit must be positive integers' });
+      }
+      // The admin pickers ask for at most 200; an unbounded limit returned
+      // every gallery in one response (issue 2078).
+      const limit = Math.min(requestedLimit, EVENT_LIST_MAX_LIMIT);
       const offset = (page - 1) * limit;
       const search = req.query.search || '';
       const status = req.query.status || 'all';
-      const allowedSortBy = ['created_at', 'event_name', 'slug', 'updated_at', 'expires_at', 'capture_date'];
-      const sortBy = allowedSortBy.includes(req.query.sortBy) ? req.query.sortBy : 'created_at';
-      const sortOrder = ['asc', 'desc'].includes(req.query.sortOrder) ? req.query.sortOrder : 'desc';
+      // Lowercased to match the slug normalisation every other slug_prefix
+      // comparison applies (eventTypeService.getEventTypeBySlug and friends);
+      // otherwise a hand-typed ?type=Wedding silently returns an empty list.
+      const eventType = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '';
 
       // Build query
       let query = db('events');
@@ -353,17 +423,31 @@ module.exports = (router) => {
       // Apply search filter
       if (search) {
         const pattern = `%${escapeLikePattern(search)}%`;
+        // Every stored spelling of the name (unicodeSearchForms).
+        const namePatterns = typeof search === 'string'
+          ? unicodeSearchForms(search).map((s) => `%${escapeLikePattern(s)}%`)
+          : [pattern];
         query = query.where((builder) => {
-          builder.whereRaw(likeWithEscape('event_name'), [pattern])
-            .orWhereRaw(likeWithEscape('admin_email'), [pattern])
+          for (const p of namePatterns) builder.orWhereRaw(likeWithEscape('event_name'), [p]);
+          builder.orWhereRaw(likeWithEscape('admin_email'), [pattern])
             .orWhereRaw(likeWithEscape('customer_email'), [pattern])
             .orWhereRaw(likeWithEscape('slug'), [pattern]);
         });
       }
 
+      // Apply event type filter. The value is the event_types.slug_prefix the
+      // event row stores, so it is compared as-is; a rename cascades to
+      // events.event_type (eventTypeService.updateEventType) and a type in use
+      // cannot be deleted, so a slug shown in the filter always matches rows.
+      if (eventType && eventType !== 'all') {
+        query = query.where('event_type', eventType);
+      }
+
       // Apply status filter
       if (status === 'active') {
-        query = query.where('is_active', formatBoolean(true)).where('is_archived', formatBoolean(false));
+        query = query.modify(whereActiveEvent);
+      } else if (status === 'disabled') {
+        query = query.where('temporarily_disabled', formatBoolean(true)).where('is_archived', formatBoolean(false));
       } else if (status === 'archived') {
         query = query.where('is_archived', formatBoolean(true));
       } else if (status === 'inactive') {
@@ -373,53 +457,56 @@ module.exports = (router) => {
       } else if (status === 'expiring') {
         const sevenDaysFromNow = new Date();
         sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7);
-        // whereTimestamp: ISO-string binds compared the extend path's epoch-ms
-        // rows lexicographically on SQLite, the mirror image of the checker's
-        // bug (issue 1733).
+        // Paused galleries are left out here; the dashboard tile counts them.
         query = query
-          .where('is_active', formatBoolean(true))
-          .where('is_archived', formatBoolean(false))
-          .modify(whereTimestamp, 'expires_at', '<=', sevenDaysFromNow)
-          .modify(whereTimestamp, 'expires_at', '>', new Date());
+          .modify(whereExpiringEvent, sevenDaysFromNow, new Date())
+          .where('temporarily_disabled', formatBoolean(false));
+      } else if (status === 'awaiting_delivery') {
+        // Two-stage delivery (issue 1562): a first look is out, the full
+        // gallery is not yet.
+        query = query.where('delivery_status', 'partial').where('is_archived', formatBoolean(false))
+          .where('temporarily_disabled', formatBoolean(false));
       }
 
       // Get total count for pagination
       const countQuery = query.clone();
       const [{ count }] = await countQuery.count('* as count');
 
-      // Apply sorting and pagination
-      // SQLite holds expires_at as ISO text or as epoch ms (the extend path
-      // bound a Date) and orders every number below every text; sort the
-      // value as a timestamp, like the status filter compares it. sortOrder
-      // is the literal 'asc' / 'desc' from the allowlist above.
-      if (sortBy === 'expires_at' && !isPostgreSQL()) {
-        const ms = sqliteTimestampMs('expires_at');
-        query = query.orderByRaw(`${ms.sql} ${sortOrder}`, ms.bindings);
-      } else {
-        query = query.orderBy(sortBy, sortOrder);
-      }
-      const events = await query
+      // Apply sorting and pagination. Ordering is added after the count clone
+      // above so the count never pays for the photo_count subquery.
+      const events = await applyEventListSort(query, req.query.sortBy, req.query.sortOrder)
         .limit(limit)
         .offset(offset);
 
-      // Get photo counts for each event
+      // Get photo counts for each event. photo_count stays the number of rows
+      // of either type (it is what the list sorts on and what the photo cap
+      // counts); video_count and video_duration say how much of it is video.
       const eventIds = events.map(e => e.id);
-      const photoCounts = await db('photos')
+      const photoCounts = await livePhotos(db)
         .whereIn('event_id', eventIds)
         .groupBy('event_id')
         .select('event_id')
-        .count('* as count');
+        .count('* as count')
+        .select(db.raw(`${VIDEO_COUNT_SQL} as video_count`))
+        .select(db.raw(`${VIDEO_DURATION_SQL} as video_duration`));
 
-      // Map photo counts to events
-      const photoCountMap = photoCounts.reduce((acc, { event_id, count }) => {
-        acc[event_id] = parseInt(count);
+      // Map photo counts to events. Number(): Postgres hands aggregates back
+      // as strings.
+      const photoCountMap = photoCounts.reduce((acc, { event_id, count, video_count, video_duration }) => {
+        acc[event_id] = {
+          count: parseInt(count),
+          videoCount: Number(video_count) || 0,
+          videoDuration: Number(video_duration) || 0,
+        };
         return acc;
       }, {});
 
       // Add photo counts to events and convert dates
       const eventsWithCounts = events.map(event => ({
         ...event,
-        photo_count: photoCountMap[event.id] || 0,
+        photo_count: photoCountMap[event.id]?.count || 0,
+        video_count: photoCountMap[event.id]?.videoCount || 0,
+        video_duration: photoCountMap[event.id]?.videoDuration || 0,
         // Convert Unix timestamps to ISO strings
         created_at: event.created_at ? new Date(event.created_at).toISOString() : null,
         expires_at: event.expires_at ? new Date(event.expires_at).toISOString() : null,
@@ -440,6 +527,18 @@ module.exports = (router) => {
     }
   });
 
+  // Admin accounts a gallery's team can be picked from (issue 743): id,
+  // username and role only. Registered before /:id, which would match it.
+  router.get('/assignable-admins', adminAuth, requirePermission('events.edit'), async (req, res) => {
+    try {
+      res.json({ admins: await eventAdminAssignments.listAssignableAdmins({
+        includeSuperAdmins: req.admin.roleName === 'super_admin',
+      }) });
+    } catch (error) {
+      errorResponse(res, error, 500, 'Failed to fetch admin accounts');
+    }
+  });
+
   // Get single event details
   router.get('/:id', adminAuth, requirePermission('events.view'), async (req, res) => {
     try {
@@ -453,10 +552,12 @@ module.exports = (router) => {
         return res.status(404).json({ error: 'Event not found' });
       }
 
-      // Get photo count
-      const [{ count: photoCount }] = await db('photos')
+      // Get photo count, and how much of it is video
+      const [{ count: photoCount, video_count: videoCount, video_duration: videoDuration }] = await livePhotos(db)
         .where('event_id', id)
-        .count('* as count');
+        .count('* as count')
+        .select(db.raw(`${VIDEO_COUNT_SQL} as video_count`))
+        .select(db.raw(`${VIDEO_DURATION_SQL} as video_duration`));
 
       // Get total size
       const [{ totalSize }] = await db('photos')
@@ -464,7 +565,7 @@ module.exports = (router) => {
         .sum('size_bytes as totalSize');
 
       // Get recent photos
-      const recentPhotos = await db('photos')
+      const recentPhotos = await livePhotos(db)
         .where('event_id', id)
         .orderBy('uploaded_at', 'desc')
         .limit(10)
@@ -476,11 +577,11 @@ module.exports = (router) => {
         .where('action', 'view')
         .count('* as totalViews');
 
-      // One row per download event: singles AND zips (#895). Must stay in
-      // sync with adminDashboard's definition or the two surfaces disagree.
+      // One row per download event: singles AND zips (#895), the list the
+      // dashboard counts too.
       const [{ totalDownloads }] = await db('access_logs')
         .where('event_id', id)
-        .whereIn('action', ['download', 'download_all', 'download_all_presigned', 'download_selected'])
+        .whereIn('action', DOWNLOAD_ACTIONS)
         .count('* as totalDownloads');
 
       const [{ uniqueVisitors }] = await db('access_logs')
@@ -502,10 +603,48 @@ module.exports = (router) => {
           logger.warn('Failed to load customer assignments for event', { eventId: id, error: e.message });
         }
       }
+      // Their customer groups (#1443). Decoration: a failure here leaves the
+      // groups out rather than failing the page.
+      let groupsByCustomer = null;
+      try {
+        if (customerAccounts.length > 0) {
+          groupsByCustomer = await require('../../services/customerGroupsService')
+            .groupsForCustomers(customerAccounts.map((c) => c.id));
+        }
+      } catch (e) {
+        logger.warn('Failed to load customer groups for event', { eventId: id, error: e.message });
+      }
+
+      // Who a gallery notice would reach, as counts only: customer_accounts
+      // above is customers.view data, but every admin who may announce the
+      // gallery needs to know whether anyone is told. `folds_inline`: the
+      // inline address is one of the accounts and gets the portal email.
+      let galleryNotice = null;
+      try {
+        const { accounts, fallbackFor } = await resolveGalleryRecipients(event, { includeAccounts: true });
+        galleryNotice = { account_count: accounts.length, folds_inline: Boolean(fallbackFor) };
+      } catch (e) {
+        logger.warn('Failed to resolve gallery notice recipients', { eventId: id, error: e.message });
+      }
+
+      // The gallery's team (issue 743). Only the owner changes it; the owner
+      // or a holder of photos.review publishes the uploads it holds for review.
+      const assignedAdmins = await eventAdminAssignments.listAssignedAdmins(event.id);
 
       res.json(withoutForeignEventSecrets(mapEventForApi({
         ...event,
+        assigned_admins: assignedAdmins,
+        can_manage_assignments: ownsEvent(req.admin, event),
+        // Whether invoices may be linked to this gallery (the CRM owner rule).
+        can_link_crm: canLinkCrmToEvent(req.admin, event),
+        can_review_uploads: await mayReviewUploads(req.admin, event),
+        // The zone a date-only expiry ends its day in; the settings date
+        // field reads expires_at back in it.
+        expiry_time_zone: await getInstanceTimeZone(),
+        gallery_notice: galleryNotice,
         photo_count: parseInt(photoCount) || 0,
+        video_count: Number(videoCount) || 0,
+        video_duration: Number(videoDuration) || 0,
         total_size: parseInt(totalSize) || 0,
         total_views: parseInt(totalViews) || 0,
         total_downloads: parseInt(totalDownloads) || 0,
@@ -524,6 +663,7 @@ module.exports = (router) => {
           // button that then 400'd — or worse, reported success.
           is_active: c.is_active,
           can_sign_in: c.can_sign_in,
+          ...(groupsByCustomer ? { groups: groupsByCustomer.get(Number(c.id)) || [] } : {}),
         })),
       }), req.admin));
     } catch (error) {
@@ -544,7 +684,7 @@ module.exports = (router) => {
   // spam, the address was wrong and has been corrected — and refusing would
   // just push people to unpublish and republish, which changes gallery state
   // to work around a mail problem.
-  router.post('/:id/send-gallery-email', adminAuth, requirePermission('events.edit'), requireEventOwnership, [
+  router.post('/:id/send-gallery-email', adminAuth, requirePermission(['events.edit', 'events.support']), requireEventOwnership, [
     body('password').optional().isString().isLength({ min: 6 })
       .withMessage('Password must be at least 6 characters long'),
   ], async (req, res) => {
@@ -560,6 +700,11 @@ module.exports = (router) => {
 
       if (!event) {
         return res.status(404).json({ error: 'Event not found' });
+      }
+      // A new gallery password is the owner's to set (issue 743), as reading
+      // and resetting it are; sending or publishing without one stays open.
+      if (password && !ownsEvent(req.admin, event)) {
+        return res.status(403).json({ error: 'Only the gallery owner can change its password', code: 'EVENT_OWNER_REQUIRED' });
       }
       if (parseBooleanInput(event.is_draft, false)) {
         // A draft has no working gallery link yet, so the email would carry a
@@ -581,82 +726,57 @@ module.exports = (router) => {
       }
 
       const requirePassword = parseBooleanInput(event.require_password, true);
-      const hasInlineRecipient = !!(event.customer_email || event.host_email);
-
-      // Persist the password ONLY when the mail that carries it is actually
-      // going out (#627). The account-only fallback below sends
-      // customer_gallery_assigned, which links to the customer portal and
-      // never mentions a password — rehashing for that would silently change
-      // the live gallery password and lock out everyone holding the old one,
-      // in exchange for nothing.
-      if (hasInlineRecipient && requirePassword && password) {
-        const policyError = await checkGalleryPasswordPolicy(password, event.event_name);
-        if (policyError) return res.status(400).json(policyError);
-
-        // Re-entering the current password is not a change: keep the hash and
-        // the sessions opened with it. A new password ends those sessions.
-        const copyColumns = await galleryPasswordColumns({ password });
-        // Kept only while the stored hash is still the one compared: a reset
-        // landing in between must not leave this request's copy (and email)
-        // disagreeing with the hash. Otherwise it is written as a change.
-        const keptHash = await sameAsStored(password, event.password_hash)
-          && await db('events').where({ id, password_hash: event.password_hash })
-            .update(Object.keys(copyColumns).length ? copyColumns : { updated_at: new Date().toISOString() });
-        if (!keptHash) {
-          await db('events').where('id', id).update({
-            password_hash: await bcrypt.hash(password, getBcryptRounds()),
-            ...(await credentialChangeColumns('gallery')),
-            ...copyColumns,
-          });
-        }
-        await dropCopiesIfStorageOff(id);
+      // Everyone this send reaches: the inline address (unless it is one of
+      // the assigned accounts) and every reachable account.
+      const recipients = await resolveGalleryRecipients(event, {
+        includeAccounts: await userHasAnyPermission(req.admin.id, ['customers.events']),
+      });
+      if (!recipients.inlineEmail && recipients.accounts.length === 0) {
+        return res.status(400).json({ error: 'No customer email is set for this event' });
+      }
+      // Refused only when the standard email is certain to go out: a
+      // folded-in address is mailed by the fallback only if its portal notice
+      // is skipped, and that fallback is withheld below rather than refused
+      // here — the dialog does not ask for a password it cannot know is needed.
+      const sentinelPassword = mailsSentinelPassword(event, password, requirePassword);
+      if (sentinelPassword && recipients.inlineEmail) {
+        return res.status(400).json(GALLERY_PASSWORD_REQUIRED);
       }
 
-      const queued = hasInlineRecipient
-        && await queueGalleryCreatedEmail(event, { password, requirePassword });
-      if (!queued) {
-        // No inline recipient, but the gallery may be assigned to registered
-        // customer account(s) — the same path publish takes. Without this the
-        // publish dialog's promise that the notice can be sent later is false
-        // for exactly those galleries.
-        let notified = 0;
-        try {
-          const customerAccountsService = require('../../services/customerAccountsService');
-          const assigned = await customerAccountsService.getAssignmentsForEvent(parseInt(id, 10));
-          for (const c of assigned.filter(canReceiveGalleryNotice)) {
-            await customerAccountsService
-              .notifyCustomerOfNewAssignments(c.id, [parseInt(id, 10)])
-              .then(() => { notified += 1; })
-              .catch((err) => logger.warn('Send gallery email: customer notice failed', { customerId: c.id, error: err.message }));
-          }
-        } catch (err) {
-          logger.warn('Send gallery email: assigned-customer lookup failed', { eventId: id, error: err.message });
-        }
-        if (notified > 0) {
-          await logActivity('gallery_email_sent',
-            { event_name: event.event_name, assigned_accounts: notified },
-            id,
-            { type: 'admin', id: req.admin.id, name: req.admin.username }
-          );
-          return res.json({
-            message: 'Gallery notice queued',
-            recipient: `${notified} assigned customer account(s)`,
-          });
-        }
-        return res.status(400).json({
-          error: 'No customer email is set for this event',
-        });
+      // Persist the password ONLY when the mail that carries it is actually
+      // going out (#627). The account mail (customer_gallery_assigned) links to
+      // the customer portal and never mentions a password — rehashing for that
+      // would silently change the live gallery password and lock out everyone
+      // holding the old one, in exchange for nothing.
+      if (recipients.inlineEmail && requirePassword && password) {
+        const policyError = await checkGalleryPasswordPolicy(password, event.event_name);
+        if (policyError) return res.status(400).json(policyError);
+        await writeEventWithPassword(id, event, password, { touchKept: true });
+      }
+
+      const sent = await notifyGalleryRecipients(event, {
+        recipients,
+        allowFallback: !sentinelPassword,
+        buildInlineEmailData: () => galleryCreatedEmailData(event, { password, requirePassword }),
+      });
+      if (!sent.inlineEmail && sent.accounts.length === 0) {
+        return res.status(400).json({ error: 'No customer email is set for this event' });
       }
 
       await logActivity('gallery_email_sent',
-        { event_name: event.event_name },
+        {
+          event_name: event.event_name,
+          ...(sent.accounts.length > 0 ? { assigned_accounts: sent.accounts.length } : {}),
+        },
         id,
         { type: 'admin', id: req.admin.id, name: req.admin.username }
       );
 
+      const withIdentities = await userHasAnyPermission(req.admin.id, ['customers.view']);
       res.json({
         message: 'Gallery email queued',
-        recipient: event.customer_email || event.host_email,
+        recipient: recipientSummary(sent, { withIdentities }),
+        recipients: describeRecipients(sent, { withIdentities }),
       });
     } catch (error) {
       errorResponse(res, error, 500, 'Failed to send the gallery email');
@@ -692,74 +812,65 @@ module.exports = (router) => {
       if (!event) {
         return res.status(404).json({ error: 'Event not found' });
       }
+      // A new gallery password is the owner's to set (issue 743), as reading
+      // and resetting it are; sending or publishing without one stays open.
+      if (password && !ownsEvent(req.admin, event)) {
+        return res.status(403).json({ error: 'Only the gallery owner can change its password', code: 'EVENT_OWNER_REQUIRED' });
+      }
 
       if (!parseBooleanInput(event.is_draft, false)) {
         return res.status(400).json({ error: 'Event is already published' });
       }
 
       const requirePassword = parseBooleanInput(event.require_password, true);
-      const publishUpdates = { is_draft: formatBoolean(false) };
-      let publishKeepsHash = false;
-      let publishWritesPassword = false;
-      if (requirePassword && password) {
+      // Resolved before the gallery goes live, so a refusal below changes nothing.
+      const recipients = notifyCustomer
+        ? await resolveGalleryRecipients(event, {
+          includeAccounts: await userHasAnyPermission(req.admin.id, ['customers.events']),
+        })
+        : { inlineEmail: null, accounts: [] };
+      // Same rule as the send-later route above.
+      const sentinelPassword = mailsSentinelPassword(event, password, requirePassword);
+      if (sentinelPassword && recipients.inlineEmail) {
+        return res.status(400).json(GALLERY_PASSWORD_REQUIRED);
+      }
       // Re-hash so the stored hash matches what the email carries — even if
       // the admin mistypes vs. what was set at draft creation, the gallery
       // password the customer receives is the one that actually works.
+      const writesPassword = Boolean(requirePassword && password);
+      if (writesPassword) {
         const policyError = await checkGalleryPasswordPolicy(password, event.event_name);
         if (policyError) return res.status(400).json(policyError);
-
-        Object.assign(publishUpdates, await galleryPasswordColumns({ password }));
-        publishKeepsHash = await sameAsStored(password, event.password_hash);
-        publishWritesPassword = true;
       }
-      // An unchanged password keeps the hash only while it is still the one
-      // compared; a password change landing in between makes this a change.
-      const published = publishKeepsHash
-        ? await db('events').where({ id, password_hash: event.password_hash }).update(publishUpdates)
-        : 0;
-      if (!published) {
-        if (publishWritesPassword) {
-          publishUpdates.password_hash = await bcrypt.hash(password, getBcryptRounds());
-          Object.assign(publishUpdates, await credentialChangeColumns('gallery'));
-        }
-        await db('events').where('id', id).update(publishUpdates);
-      }
-      // Whenever a recoverable copy was written, not only when the hash changed.
-      if (publishWritesPassword) await dropCopiesIfStorageOff(id);
+      await writeEventWithPassword(id, event, writesPassword ? password : null, {
+        columns: { is_draft: formatBoolean(false) },
+      });
 
       // Notify the customer — unless the admin asked to publish quietly
       // (#1235). Everything else about publishing still happens: the gallery
       // goes live, the activity is logged, and the event.published webhook
       // fires, because those describe a state change rather than a message to
-      // a customer.
-      const customerEmail = event.customer_email || event.host_email;
+      // a customer. The inline address gets the gallery email, every assigned
+      // account its portal email. Best-effort: the gallery is live by now.
+      let notified = { inlineEmail: null, accounts: [] };
       if (notifyCustomer) {
-        if (customerEmail) {
-          await queueGalleryCreatedEmail(event, { password, requirePassword });
-        } else {
-        // No inline email, but the gallery may be assigned to registered
-        // customer account(s). Notify them via the account "your galleries"
-        // email (customer_gallery_assigned, in the customer's own language)
-        // instead of the gallery_created mail, which needs an inline
-        // recipient. Best-effort.
-          try {
-            const customerAccountsService = require('../../services/customerAccountsService');
-            const assigned = await customerAccountsService.getAssignmentsForEvent(parseInt(id, 10));
-            for (const c of assigned.filter(canReceiveGalleryNotice)) {
-              await customerAccountsService
-                .notifyCustomerOfNewAssignments(c.id, [parseInt(id, 10)])
-                .catch((err) => logger.warn('Publish: customer gallery notice failed', { customerId: c.id, error: err.message }));
-            }
-          } catch (err) {
-            logger.warn('Publish: assigned-customer notification skipped', { eventId: id, error: err.message });
-          }
+        try {
+          notified = await notifyGalleryRecipients(event, {
+            recipients,
+            allowFallback: !sentinelPassword,
+            buildInlineEmailData: () => galleryCreatedEmailData(event, { password, requirePassword }),
+          });
+        } catch (err) {
+          logger.warn('Publish: gallery notification failed', { eventId: id, error: err.message });
         }
       }
 
       // WhatsApp gallery_ready on publish-from-draft (#640D). The PublishGallery
       // dialog (#627) hands us the password back so we can deliver it via
       // WhatsApp as well. Uses customer_phone from the persisted event row.
-      if (notifyCustomer && event.customer_phone) {
+      // Not for a generated password nobody knows: the message would carry
+      // an empty password line and a link that asks for one.
+      if (notifyCustomer && event.customer_phone && !sentinelPassword) {
         try {
           const { queueWhatsapp, getWhatsAppConfig } = require('../../services/whatsappProcessor');
           const waConfig = await getWhatsAppConfig();
@@ -770,7 +881,10 @@ module.exports = (router) => {
             await queueWhatsapp(parseInt(id, 10), event.customer_phone, 'gallery_created', {
               customer_name: event.customer_name || event.host_name || '',
               event_name: event.event_name,
-              gallery_link: shareUrlForWa || `${await getFrontendBaseUrl()}/gallery/${event.slug}`,
+              // The phone belongs to the gallery's customer: a CRM customer
+              // gets their portal link here too (galleryLinkFor).
+              gallery_link: await galleryLinkFor(event, event.customer_email || event.host_email,
+                shareUrlForWa || `${await getFrontendBaseUrl()}/gallery/${event.slug}`),
               // Plaintext only when the admin re-typed at publish; otherwise
               // omit so the buildComponents() helper renders an empty {{4}}
               // line instead of leaking the "(set at creation)" sentinel.
@@ -814,7 +928,11 @@ module.exports = (router) => {
       res.json({
         message: 'Event published successfully',
         is_draft: false,
+        // The request, as before; `recipients` is what was actually queued.
         notified_customer: notifyCustomer,
+        recipients: describeRecipients(notified, {
+          withIdentities: await userHasAnyPermission(req.admin.id, ['customers.view']),
+        }),
       });
     } catch (error) {
       errorResponse(res, error, 500, 'Failed to publish event');
@@ -828,7 +946,7 @@ module.exports = (router) => {
   // client-access secrets, customer assignments, archive/sent state are NOT
   // carried over.
   router.post('/:id/duplicate', adminAuth, requirePermission('events.create'), requireEventOwnership, [
-    body('event_name').trim().notEmpty().withMessage('Event name is required'),
+    body('event_name').customSanitizer(nfcName).trim().notEmpty().withMessage('Event name is required'),
     body('event_date').optional({ values: 'falsy' }).isDate(),
     body('customer_name').optional().trim(),
     body('customer_email').optional({ values: 'falsy' }).isEmail().normalizeEmail(IDENTITY_PRESERVING_NORMALIZE_EMAIL),
@@ -847,63 +965,46 @@ module.exports = (router) => {
 
       const { event_name, event_date, customer_name, customer_email } = req.body;
 
-      // Generate a fresh unique slug using the same shape as the create path.
-      const slugify = require('../../utils/slug').slugify;
-      const processedEventName = slugify(event_name);
-      const slugSuffix = event_date || crypto.randomBytes(3).toString('hex');
-      const baseSlug = `${source.event_type}-${processedEventName}-${slugSuffix}`;
-      let slug = baseSlug;
-      let counter = 1;
-      // eslint-disable-next-line no-await-in-loop
-      while (await db('events').where({ slug }).first()) {
-        slug = `${baseSlug}-${counter}`;
-        counter += 1;
-      }
+      // A fresh unique slug, minted as the create path mints one.
+      const eventCreationService = require('../../services/eventCreationService');
+      const slug = await eventCreationService.mintEventSlug(source.event_type, event_name, event_date);
 
       // Recompute expires_at: preserve the source's expiration window (delta
       // between source.expires_at and source.event_date) so the duplicate keeps
       // the same "active for N days" feel. Falls back to 30 days if source had
-      // no expiration set.
+      // no expiration set. The window is counted in calendar days, and the
+      // copy expires at the end of its last day in the instance time zone.
       let newExpiresAt = null;
       if (event_date) {
+        const timeZone = await getInstanceTimeZone();
         let expirationDays = 30;
-        if (source.expires_at && source.event_date) {
-          const days = Math.round(
-            (new Date(source.expires_at).getTime() - new Date(source.event_date).getTime())
-          / (24 * 60 * 60 * 1000),
-          );
+        const sourceExpiryDay = source.expires_at ? expiryCalendarDate(source.expires_at, timeZone) : null;
+        const sourceEventDay = toDateOnly(source.event_date);
+        if (sourceExpiryDay && sourceEventDay && /^\d{4}-\d{2}-\d{2}$/.test(sourceEventDay)) {
+          const days = Math.round((Date.parse(sourceExpiryDay) - Date.parse(sourceEventDay)) / (24 * 60 * 60 * 1000));
           if (days > 0) expirationDays = days;
         }
-        const [year, month, day] = event_date.split('-').map((s) => parseInt(s, 10));
-        const baseDate = new Date(year, month - 1, day);
-        baseDate.setDate(baseDate.getDate() + expirationDays);
-        newExpiresAt = baseDate;
+        newExpiresAt = endOfDayInZone(addDaysToDate(event_date, expirationDays), timeZone);
       }
 
       const { shareToken, shareLinkToStore } = await newShareLink({ slug });
 
       // Random-placeholder password hash. When the admin publishes via the
       // PublishGalleryDialog (#627), the dialog re-hashes whatever they type and
-      // overwrites this. Pattern matches the create path at line ~606.
+      // overwrites this.
       const password_hash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), getBcryptRounds());
 
       // Create the storage folder structure (same as create path).
-      const storagePath = process.env.STORAGE_PATH || path.join(__dirname, '../../../../storage');
-      const eventPath = path.join(storagePath, 'events/active', slug);
-      await fs.mkdir(path.join(eventPath, 'collages'), { recursive: true });
-      await fs.mkdir(path.join(eventPath, 'individual'), { recursive: true });
+      await eventCreationService.createEventFolders(slug);
 
-      const customerColumnsAvailable = await hasCustomerContactColumns();
-      const calendarColumnsExist = await hasColumnCached('events', 'is_full_day');
       // The Live Slideshow style is gallery configuration too (issue 2189).
-      // Its columns come from four migrations (138/139/158/163), so copy the
-      // ones this schema has. The share token stays behind: a copy gets its
-      // own link. show_category_id is mapped after the categories are cloned,
-      // with upload_category_id.
-      const slideshowStyle = {};
-      for (const column of ['show_interval_ms', 'show_transition', 'show_transition_ms', 'show_watermark', 'show_qr', 'show_colorfilter', 'show_order']) {
-        if (await hasColumnCached('events', column)) slideshowStyle[column] = source[column];
-      }
+      // The share token stays behind: a copy gets its own link.
+      // show_category_id is mapped after the categories are cloned, with
+      // upload_category_id.
+      const slideshowStyle = Object.fromEntries(
+        ['show_interval_ms', 'show_transition', 'show_transition_ms', 'show_watermark', 'show_qr', 'show_colorfilter', 'show_order', 'show_fit']
+          .map((column) => [column, source[column]])
+      );
 
       // Build the insert row. Copy behaviour + branding fields from source;
       // leave per-gallery secrets / state / photos blank.
@@ -912,21 +1013,18 @@ module.exports = (router) => {
         event_type: source.event_type,
         event_name,
         event_date: event_date || null,
-        ...(calendarColumnsExist ? {
-          event_time_start: source.event_time_start,
-          event_time_end: source.event_time_end,
-          is_full_day: source.is_full_day,
-        } : {}),
-        ...(customerColumnsAvailable ? {
-          customer_name: customer_name || null,
-          customer_email: customer_email || null,
-        } : {}),
+        event_time_start: source.event_time_start,
+        event_time_end: source.event_time_end,
+        is_full_day: source.is_full_day,
+        customer_name: customer_name || null,
+        customer_email: customer_email || null,
         host_name: customer_name || null,
         host_email: customer_email || null,
         admin_email: source.admin_email || null,
         password_hash,
         welcome_message: source.welcome_message || '',
         color_theme: source.color_theme,
+        custom_theme_enabled: formatBoolean(parseBooleanInput(source.custom_theme_enabled, false)),
         share_link: shareLinkToStore,
         share_token: shareToken,
         expires_at: newExpiresAt ? newExpiresAt.toISOString() : null,
@@ -934,6 +1032,22 @@ module.exports = (router) => {
         updated_at: new Date().toISOString(),
         created_by: req.admin.id,
         allow_user_uploads: source.allow_user_uploads,
+        moderate_guest_uploads: formatBoolean(parseBooleanInput(source.moderate_guest_uploads, false)),
+        guest_upload_max_edge: source.guest_upload_max_edge || null,
+        // Uploader names are part of the gallery's configuration (#1561).
+        guest_name_mode: source.guest_name_mode || 'off',
+        show_credits_to_guests: formatBoolean(parseBooleanInput(source.show_credits_to_guests, false)),
+        show_exif_to_guests: formatBoolean(parseBooleanInput(source.show_exif_to_guests, false)),
+        // How guests see photo names is display configuration (issue 1733, E6).
+        neutral_photo_labels: formatBoolean(parseBooleanInput(source.neutral_photo_labels, false)),
+        // Folder structure is configuration (issue 1786); the delivery state
+        // of the source (issue 1562) is not — a copy starts complete.
+        folder_structure: formatBoolean(parseBooleanInput(source.folder_structure, false)),
+        delivery_badge_label: source.delivery_badge_label || null,
+        // Live refresh is guest-facing behaviour of the gallery (issue 1733).
+        live_refresh: formatBoolean(parseBooleanInput(source.live_refresh, false)),
+        // The first-visit walkthrough is guest-facing behaviour too (issue 2551).
+        walkthrough_enabled: formatBoolean(parseBooleanInput(source.walkthrough_enabled, false)),
         allow_downloads: source.allow_downloads,
         disable_right_click: source.disable_right_click,
         enable_devtools_protection: source.enable_devtools_protection,
@@ -948,6 +1062,9 @@ module.exports = (router) => {
         watermark_downloads: source.watermark_downloads,
         watermark_text: source.watermark_text,
         require_password: source.require_password,
+        // Nobody knows the placeholder above until publish or an edit sets a
+        // real one (migration 264).
+        password_generated: formatBoolean(true),
         css_template_id: source.css_template_id || null,
         hero_logo_visible: source.hero_logo_visible,
         hero_logo_size: source.hero_logo_size,
@@ -969,16 +1086,32 @@ module.exports = (router) => {
         hero_divider_style: source.hero_divider_style || 'wave',
         hero_image_anchor: source.hero_image_anchor || 'center',
         photo_cap: source.photo_cap || null,
+        // The limit is part of the package; the grants belong to the source
+        // gallery's client and stay behind (issue 1560).
+        download_limit: source.download_limit || null,
         is_draft: formatBoolean(true),
         default_photo_sort: source.default_photo_sort || 'upload_date_desc',
+        // Part of the gallery's order, like the sort above (issue 2263).
+        videos_first: formatBoolean(parseBooleanInput(source.videos_first, false)),
+        // Highlights (issue 2549) are part of how the gallery draws; the pins
+        // belong to the source gallery's photos.
+        highlights_mode: source.highlights_mode || 'off',
+        highlights_threshold: source.highlights_threshold || 4,
         // Client-access secrets and the OG-share opt-in deliberately do NOT
         // carry over — admin re-decides per gallery.
         client_access_enabled: formatBoolean(false),
+        client_pin_entry_enabled: formatBoolean(false),
         og_image_share_enabled: formatBoolean(false),
         ...slideshowStyle,
+        // Chapter markers are part of the gallery's look (issue 2548).
+        chapter_marker_style: chapterStyleOf(source),
+        // So are its languages (issue 2550); the texts are copied below.
+        ...languageSettingsOf(source),
       }).returning('id');
 
       const newEventId = insertResult[0]?.id || insertResult[0];
+      // A copy gets its own event code (issue 2495).
+      await ensureAccessCode(newEventId);
 
       // Copy event_feedback_settings if the source had a row (only present when
       // feedback_enabled was true on the source event).
@@ -995,6 +1128,10 @@ module.exports = (router) => {
           // A clone copies the SOURCE event, so these come from the source
           // row rather than the global defaults (#1044).
           allow_color_labels: sourceFeedback.allow_color_labels,
+          allow_decisions: sourceFeedback.allow_decisions,
+          allow_favorite_lists: sourceFeedback.allow_favorite_lists,
+          allow_selection_submit: sourceFeedback.allow_selection_submit,
+          allow_annotations: sourceFeedback.allow_annotations,
           keybind_mode: sourceFeedback.keybind_mode,
           require_name_email: sourceFeedback.require_name_email,
           moderate_comments: sourceFeedback.moderate_comments,
@@ -1003,6 +1140,10 @@ module.exports = (router) => {
           // back in 'simple' would drop the shared tag on a gallery duplicated
           // precisely to reuse its proofing setup.
           identity_mode: sourceFeedback.identity_mode || 'simple',
+          // Guest identity before downloading and the prompt's privacy note
+          // (issue 2503): a clone that dropped them would download anonymously.
+          require_guest_for_download: sourceFeedback.require_guest_for_download ?? false,
+          guest_privacy_text: sourceFeedback.guest_privacy_text ?? null,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         });
@@ -1011,27 +1152,31 @@ module.exports = (router) => {
       // Copy per-event photo categories (global categories are not duplicated —
       // they apply to every event already). Mapping by name; photo_categories
       // has no foreign key into photos here so we just clone the rows.
-      // One insert per row so each clone's id is known: the category
-      // references below are mapped onto the clones.
       const newIdByOld = new Map();
-      if (await db.schema.hasTable('photo_categories')) {
-        const sourceCategories = await db('photo_categories')
-          .where({ event_id: id })
-          .where(function () { this.whereNull('is_global').orWhere('is_global', formatBoolean(false)); })
-          .select('id', 'name', 'slug', 'is_global', 'is_folder');
-        for (const c of sourceCategories) {
-          const inserted = await db('photo_categories').insert({
-            event_id: newEventId,
-            name: c.name,
-            slug: c.slug,
-            is_global: formatBoolean(false),
-            // #1160: carry folder-ness across. Without this the clone silently
-            // falls back to the column default and a duplicated gallery turns
-            // every folder back into a filter.
-            is_folder: formatBoolean(parseBooleanInput(c.is_folder, false)),
-          }).returning('id');
-          newIdByOld.set(Number(c.id), Number(inserted[0]?.id ?? inserted[0]));
-        }
+      const sourceCategories = await db('photo_categories')
+        .where({ event_id: id })
+        .where(function () { this.whereNull('is_global').orWhere('is_global', formatBoolean(false)); })
+        .select('id', 'name', 'slug', 'is_global', 'is_folder', 'parent_id', 'source_path');
+      // Parents before children so each clone can point at its parent's
+      // clone (issue 1786: nested folders keep their tree).
+      const pending = [...sourceCategories];
+      while (pending.length > 0) {
+        const index = pending.findIndex((c) => !c.parent_id || newIdByOld.has(Number(c.parent_id))
+          || !sourceCategories.some((o) => Number(o.id) === Number(c.parent_id)));
+        const c = pending.splice(index === -1 ? 0 : index, 1)[0];
+        const inserted = await db('photo_categories').insert({
+          event_id: newEventId,
+          name: c.name,
+          slug: c.slug,
+          is_global: formatBoolean(false),
+          // #1160: carry folder-ness across. Without this the clone silently
+          // falls back to the column default and a duplicated gallery turns
+          // every folder back into a filter.
+          is_folder: formatBoolean(parseBooleanInput(c.is_folder, false)),
+          parent_id: c.parent_id ? (newIdByOld.get(Number(c.parent_id)) ?? null) : null,
+          source_path: c.source_path || null,
+        }).returning('id');
+        newIdByOld.set(Number(c.id), Number(inserted[0]?.id ?? inserted[0]));
       }
 
       // The guest-upload default and the slideshow category filter (issue
@@ -1047,13 +1192,33 @@ module.exports = (router) => {
           .first('id');
         return globalCategory ? sourceId : null;
       };
-      const categoryFields = { upload_category_id: await copiedCategoryId(source.upload_category_id) };
-      if (await hasColumnCached('events', 'show_category_id')) {
-        categoryFields.show_category_id = await copiedCategoryId(source.show_category_id);
-      }
+      const categoryFields = {
+        upload_category_id: await copiedCategoryId(source.upload_category_id),
+        show_category_id: await copiedCategoryId(source.show_category_id),
+      };
       if (Object.values(categoryFields).some((value) => value !== null)) {
         await db('events').where({ id: newEventId }).update(categoryFields);
       }
+
+      // Chapter markers (issue 2548) follow their category the same way; a
+      // marker whose category did not come along stays behind.
+      const sourceChapters = await chapterRowsForEvent(id);
+      for (const [categoryId, row] of sourceChapters) {
+        const newCategoryId = await copiedCategoryId(categoryId);
+        if (newCategoryId === null) continue;
+        await db('event_category_chapters').insert({
+          event_id: newEventId,
+          category_id: newCategoryId,
+          ...chapterFieldsOf(row),
+          updated_at: new Date().toISOString(),
+        });
+      }
+
+      // Translated texts (issue 2550) follow their entity the same way. The
+      // title's are copied only when the copy keeps the source's title: a
+      // renamed copy would show the old name in every other language.
+      const keepsTitle = String(event_name) === String(source.event_name);
+      await copyTranslations(id, newEventId, copiedCategoryId, { skip: keepsTitle ? [] : ['event:event_name'] });
 
       await logActivity('event_duplicated',
         { source_event_id: parseInt(id, 10), source_event_name: source.event_name },
@@ -1078,8 +1243,8 @@ module.exports = (router) => {
 
   // Update event
   router.put('/:id', adminAuth, requirePermission('events.edit'), requireEventOwnership, [
-    body('event_name').optional().trim().notEmpty(),
-    body('event_date').optional({ values: 'falsy' }).isDate(),
+    body('event_name').optional().customSanitizer(nfcName).trim().notEmpty(),
+    ...sharedValidators('event_date'),
     // Migration 137 — calendar time fields. Same regex/range rule as POST.
     body('event_time_start').optional({ values: 'falsy', nullable: true })
       .matches(/^([01]\d|2[0-3]):[0-5]\d$/)
@@ -1087,23 +1252,49 @@ module.exports = (router) => {
     body('event_time_end').optional({ values: 'falsy', nullable: true })
       .matches(/^([01]\d|2[0-3]):[0-5]\d$/)
       .withMessage('event_time_end must be HH:MM 24h'),
-    body('is_full_day').optional().isBoolean().toBoolean(),
+    ...sharedValidators('is_full_day'),
     body('admin_email').optional().isEmail(),
     body('is_active').optional().isBoolean(),
+    body('temporarily_disabled').optional().not().isArray().isBoolean().toBoolean(),
     // The forms Date.parse reads, which is what the handler stores (it writes
     // toISOString()); isISO8601() alone also admits the basic format
     // (20261006T120000Z), which Node cannot parse and SQLite's strftime
     // cannot read either, so such a value was accepted and then silently
     // dropped out of every expiry comparison.
     body('expires_at').optional({ nullable: true, checkFalsy: true }).isISO8601()
-      .custom((value) => parseExpiresAtText(value) !== null)
+      // A bare date is the end of that day; any real date passes (the zone
+      // only moves the instant).
+      .custom((value) => parseExpiryInput(value, 'UTC') !== null)
       .withMessage('expires_at must be an ISO 8601 date-time such as 2026-10-06T12:00:00Z'),
-    body('welcome_message').optional({ nullable: true, checkFalsy: true }).trim(),
+    body('welcome_message').optional({ nullable: true, checkFalsy: true }).trim().custom(welcomeWithinLimit),
     body('color_theme').optional({ nullable: true }),
     body('allow_user_uploads').optional().isBoolean(),
+    // Hold guest uploads until they are approved (issue 1733).
+    body('moderate_guest_uploads').optional().isBoolean(),
+    // Longest edge guest photos are scaled to in the browser (issue 1733).
+    // null uploads originals.
+    body('guest_upload_max_edge').optional({ nullable: true }).custom(isGuestUploadMaxEdge)
+      .withMessage(`guest_upload_max_edge must be a whole number from ${GUEST_UPLOAD_MIN_EDGE} to ${GUEST_UPLOAD_MAX_EDGE}, or null`)
+      .toInt(),
+    ...sharedValidators('guest_name_mode'),
+    body('show_credits_to_guests').optional().isBoolean(),
+    // Live refresh of an open gallery (issue 1733, C5).
+    body('live_refresh').optional().isBoolean(),
+    // Camera details in the guest lightbox (issue 1733, D1).
+    body('show_exif_to_guests').optional().isBoolean(),
+    // "Photo 12 of 84" instead of filenames for guests (issue 1733, E6).
+    body('neutral_photo_labels').optional().isBoolean(),
+    // First-visit walkthrough for clients and guests (issue 2551).
+    body('walkthrough_enabled').optional().isBoolean(),
     // Reveal mode (#838): hide the gallery from guests until reveal.
     body('reveal_mode').optional().isBoolean(),
     body('reveal_at').optional({ nullable: true, checkFalsy: true }).isISO8601(),
+    // Folders (issue 1786) and two-stage delivery (issue 1562).
+    body('folder_structure').optional().isBoolean(),
+    body('delivery_status').optional().isIn(['complete', 'partial']),
+    body('delivery_expected_count').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1, max: 100000 }),
+    body('delivery_due_at').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }),
+    body('delivery_badge_label').optional({ nullable: true }).isString().isLength({ max: 60 }),
     // Migration 143 — per-event reminder overrides. All three are
     // optional; nullable values are accepted so admins can clear an
     // override (e.g. drop a custom offset back to the global default).
@@ -1114,15 +1305,7 @@ module.exports = (router) => {
     body('event_reminder_body_override').optional({ nullable: true, checkFalsy: true })
       .isString().isLength({ max: 10_000 }),
     body('customer_name').optional({ nullable: true, checkFalsy: true }).trim(),
-    // '' / null skip the format check and reach the handler, which clears
-    // the address (issue 1733). `values: 'falsy'` would also wave `false`
-    // and `0` through, which the handler would store as "false" / "0".
-    body('customer_email').optional({ values: 'falsy' }).isEmail().normalizeEmail(IDENTITY_PRESERVING_NORMALIZE_EMAIL),
-    body('customer_email').custom((value) => value === undefined || value === null || typeof value === 'string')
-      .withMessage('customer_email must be an address, an empty string or null'),
-    body('customer_phone').optional({ nullable: true, checkFalsy: true })
-      .isString().trim()
-      .isLength({ max: 32 }).withMessage('Phone number must be at most 32 characters'),
+    ...sharedValidators('customer_email', 'customer_phone'),
     body('upload_category_id').optional().custom((value) => {
     // Accept null, undefined, or integer values
       if (value === null || value === undefined) return true;
@@ -1135,17 +1318,18 @@ module.exports = (router) => {
       const num = Number(value);
       return !isNaN(num) && Number.isInteger(num);
     }).withMessage('hero_photo_id must be an integer or null'),
-    body('allow_downloads').optional().isBoolean(),
-    body('disable_right_click').optional().isBoolean(),
-    body('watermark_downloads').optional().isBoolean(),
-    body('watermark_text').optional().trim(),
-    body('source_mode').optional().isIn(['managed', 'reference']),
-    body('external_path').optional({ nullable: true }).isString().trim(),
-    body('external_watch').optional().isBoolean(),
-    body('require_password').optional().isBoolean(),
+    ...sharedValidators('allow_downloads', 'is_priced'),
+    body('free_photo_count').optional({ nullable: true }).isInt({ min: 0, max: 2147483647 }).toInt(),
+    ...sharedValidators('photo_price'),
+    body('purchase_access_days').optional({ nullable: true }).isInt({ min: 1, max: 2147483647 }).toInt(),
+    // Download limit (issue 1560). null clears it; the column is a signed
+    // 32-bit int like photo_cap.
+    body('download_limit').optional({ nullable: true }).isInt({ min: 1, max: 2147483647 }).toInt(),
+    ...sharedValidators('disable_right_click', 'watermark_downloads', 'watermark_text',
+      'source_mode', 'external_path', 'external_watch', 'require_password'),
     // Download protection settings
-    body('protection_level').optional().isIn(['basic', 'standard', 'enhanced', 'maximum']),
-    body('enable_devtools_protection').optional().isBoolean(),
+    body('protection_level').optional().isIn(PROTECTION_LEVELS),
+    ...sharedValidators('enable_devtools_protection'),
     body('use_canvas_rendering').optional().isBoolean(),
     body('overlay_protection').optional().isBoolean(),
     body('image_quality').optional().isInt({ min: 1, max: 100 }),
@@ -1158,45 +1342,31 @@ module.exports = (router) => {
       }
       return true;
     }),
-    body('css_template_id').optional({ nullable: true, checkFalsy: true }).isInt(),
-    // Hero logo settings
-    body('hero_logo_visible').optional({ nullable: true }).isBoolean(),
-    body('hero_logo_size').optional({ nullable: true }).isIn(['small', 'medium', 'large', 'xlarge']),
-    body('hero_logo_position').optional().isIn(['top', 'center', 'bottom']),
+    ...sharedValidators('css_template_id', 'hero_logo_visible', 'hero_logo_size', 'hero_logo_position'),
     // Password-page logo toggle (#894). null = default (show).
     body('login_logo_visible').optional({ nullable: true }).isBoolean(),
-    // Header style settings (decoupled from layout)
-    body('header_style').optional().isIn(['hero', 'standard', 'banner', 'minimal', 'none']),
-    body('hero_divider_style').optional().isIn(['wave', 'straight', 'angle', 'curve', 'none']),
-    // Hero image anchor position (#162) – accepts legacy keywords or "X% Y%" focal point
-    body('hero_image_anchor').optional().custom(validateHeroImageAnchor),
-    // Client access settings (#172)
-    body('client_access_enabled').optional().isBoolean(),
-    body('client_password').optional().isString(),
+    ...sharedValidators('header_style', 'hero_divider_style', 'hero_image_anchor',
+      'client_access_enabled', 'client_pin_entry_enabled', 'client_password'),
     body('regenerate_client_token').optional().isBoolean(),
-    body('default_photo_sort').optional().isIn([
-      'upload_date_desc', 'upload_date_asc',
-      'capture_date_desc', 'capture_date_asc',
-      'filename_asc', 'filename_desc'
-    ]),
-    // Per-event promotional override (#440). Three-way mode:
-    //   inherit → fall back to global branding_promo_markdown
-    //   custom  → render this event's promo_markdown verbatim
-    //   off     → suppress entirely for this event
-    body('promo_mode').optional().isIn(['inherit', 'custom', 'off']),
-    body('promo_markdown').optional({ nullable: true }).isString(),
-    // Per-event info-banner override (#932). Same three-way mode as promo,
-    // but resolved against branding_info_markdown and rendered above the grid.
-    body('info_mode').optional().isIn(['inherit', 'custom', 'off']),
-    body('info_markdown').optional({ nullable: true }).isString(),
-    // Per-event opt-in for using hero photo as the social-share preview
-    // image (#474). When false (default), galleryOgService falls back to
-    // the brand logo for og:image / Twitter Card.
-    body('og_image_share_enabled').optional().isBoolean(),
-    // Customer accounts assigned to this event (#354). Optional array of
-    // customer_accounts.id — many-to-many via event_customer_assignments.
-    body('customer_account_ids').optional().isArray(),
-    body('customer_account_ids.*').optional().isInt({ min: 1 })
+    ...sharedValidators('default_photo_sort'),
+    // Videos ahead of photos in the guest gallery (issue 2263).
+    body('videos_first').optional().isBoolean(),
+    // The website opt-in (issue 2618).
+    body('show_on_website').optional().isBoolean(),
+    // Chapter markers above the categories (issue 2548).
+    body('chapter_marker_style').optional().isIn(['off', 'divider', 'hero']),
+    // Multilingual texts (issue 2550): the mode and the two languages it
+    // names; the texts themselves go through /:id/translations.
+    body('text_language_mode').optional().isIn(TEXT_LANGUAGE_MODES),
+    body('text_primary_language').optional({ nullable: true }).isIn(TEXT_LANGUAGES),
+    body('text_secondary_language').optional({ nullable: true }).isIn(TEXT_LANGUAGES),
+    // Which photos get the larger tiles (issue 2549), and the admin star
+    // rating that makes one in 'rating' mode.
+    body('highlights_mode').optional().isIn(['off', 'manual', 'rating']),
+    body('highlights_threshold').optional().isInt({ min: 1, max: 5 }),
+    // Team members are the owner's to change (issue 743).
+    ...sharedValidators('promo_mode', 'promo_markdown', 'info_mode', 'info_markdown', 'og_image_share_enabled',
+      'customer_account_ids', 'assigned_admin_ids', 'review_contributor_uploads', 'custom_theme_enabled'),
   ], async (req, res) => {
     try {
       const errors = validationResult(req);
@@ -1243,10 +1413,10 @@ module.exports = (router) => {
       // insert error, and `[false]` coerced to true by formatBoolean.
       //
       // Guarded here rather than per field because it applies to all 44
-      // validated fields, not to a chosen few. `customer_account_ids` is the
-      // only field that is legitimately an array, and it is deleted from
-      // `updates` below before the write (#1296).
-      const ARRAY_VALUED_FIELDS = new Set(['customer_account_ids']);
+      // validated fields, not to a chosen few. `customer_account_ids` and
+      // `assigned_admin_ids` are the only fields that are legitimately arrays,
+      // and both are deleted from `updates` below before the write (#1296).
+      const ARRAY_VALUED_FIELDS = new Set(['customer_account_ids', 'assigned_admin_ids']);
       const arrayValued = Object.keys(updates)
         .filter((key) => Array.isArray(updates[key]) && !ARRAY_VALUED_FIELDS.has(key));
       if (arrayValued.length > 0) {
@@ -1255,16 +1425,147 @@ module.exports = (router) => {
         });
       }
 
+      // The gallery's credentials are the owner's (issue 743): reading and
+      // resetting them is (requireEventOwner), so setting a new password or
+      // client PIN, regenerating the client link, or switching password
+      // protection on or off must be too. A non-owner's echo of the stored
+      // require_password, and empty password fields from the settings draft,
+      // are not changes and pass.
+      const setsPassword = (value) => typeof value === 'string' ? value !== '' : Boolean(value);
+      const touchesCredentials = setsPassword(req.body.password)
+        || setsPassword(req.body.client_password)
+        || parseBooleanInput(req.body.regenerate_client_token, false)
+        || Object.prototype.hasOwnProperty.call(req.body, 'require_password')
+        || Object.prototype.hasOwnProperty.call(req.body, 'client_pin_entry_enabled');
+      if (touchesCredentials) {
+        const stored = await db('events').where('id', id).first('id', 'created_by', 'require_password',
+          ...(Object.prototype.hasOwnProperty.call(req.body, 'client_pin_entry_enabled') ? ['client_pin_entry_enabled'] : []));
+        if (!stored) return res.status(404).json({ error: 'Event not found' });
+        const togglesProtection = Object.prototype.hasOwnProperty.call(req.body, 'require_password')
+          && parseBooleanInput(req.body.require_password, true) !== parseBooleanInput(stored.require_password, true);
+        const changesCredentials = setsPassword(req.body.password) || setsPassword(req.body.client_password)
+          || parseBooleanInput(req.body.regenerate_client_token, false) || togglesProtection
+          || (Object.prototype.hasOwnProperty.call(req.body, 'client_pin_entry_enabled')
+            && parseBooleanInput(req.body.client_pin_entry_enabled, false) !== parseBooleanInput(stored.client_pin_entry_enabled, false));
+        if (changesCredentials && !ownsEvent(req.admin, stored)) {
+          return res.status(403).json({ error: 'Only the gallery owner can change gallery access', code: 'EVENT_OWNER_REQUIRED' });
+        }
+      }
+
+      // Putting a gallery on the website (issue 2618) publishes the photos
+      // picked from it even when it has a password: the owner's call, as the
+      // password is, and a change to the website, so cms.edit too. Anyone
+      // else's echo of the stored value passes but is not written: written,
+      // a stale echo would undo the owner switching it off meanwhile.
+      // Assigned admins keep picking from a gallery that is on.
+      if (Object.prototype.hasOwnProperty.call(req.body, 'show_on_website')
+        && await require('../../middleware/requireFeatureFlag').isFeatureEnabled('websiteBuilder')) {
+        const stored = await db('events').where('id', id).first('id', 'created_by', 'show_on_website');
+        if (!stored) return res.status(404).json({ error: 'Event not found' });
+        const owner = ownsEvent(req.admin, stored);
+        const mayChange = owner && await userHasAllPermissions(req.admin.id, ['cms.edit']);
+        if (!mayChange) {
+          if (parseBooleanInput(req.body.show_on_website, false) !== parseBooleanInput(stored.show_on_website, false)) {
+            return owner
+              ? res.status(403).json({ error: 'Changing the website needs the cms.edit permission', code: 'FORBIDDEN' })
+              : res.status(403).json({ error: 'Only the gallery owner can put it on the website', code: 'EVENT_OWNER_REQUIRED' });
+          }
+          delete updates.show_on_website;
+        }
+      }
+
+      // Who the gallery's emails go to is the owner's as well: the gallery
+      // email carries the share link, so a team member who could retarget the
+      // customer or admin address, or the assigned customer accounts, could
+      // send the gallery anywhere. A non-owner's echo of the stored values
+      // (the settings form sends what it loaded) changes nothing and passes.
+      const recipientKeys = ['customer_email', 'admin_email']
+        .filter((key) => Object.prototype.hasOwnProperty.call(req.body, key));
+      const touchesAccounts = Array.isArray(req.body.customer_account_ids);
+      if (recipientKeys.length > 0 || touchesAccounts) {
+        const stored = await db('events').where('id', id).first('id', 'created_by', 'customer_email', 'host_email', 'admin_email');
+        if (!stored) return res.status(404).json({ error: 'Event not found' });
+        if (!ownsEvent(req.admin, stored)) {
+          const address = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+          const storedAddress = {
+            customer_email: stored.customer_email ?? stored.host_email,
+            admin_email: stored.admin_email,
+          };
+          let changesRecipients = recipientKeys.some((key) => address(req.body[key]) !== address(storedAddress[key]));
+          if (!changesRecipients && touchesAccounts) {
+            const current = (await require('../../services/customerAccountsService').getAssignmentsForEvent(parseInt(id, 10)))
+              .map((c) => Number(c.id));
+            const submitted = [...new Set(req.body.customer_account_ids.map(Number))];
+            changesRecipients = submitted.length !== current.length || submitted.some((v) => !current.includes(v));
+          }
+          if (changesRecipients) {
+            return res.status(403).json({ error: 'Only the gallery owner can change who receives its emails', code: 'EVENT_OWNER_REQUIRED' });
+          }
+          // A real no-op, as for the account echo above: written back, the
+          // echo would undo a change the owner made since the page loaded.
+          for (const key of recipientKeys) {
+            delete updates[key];
+            delete req.body[key];
+          }
+          if (touchesAccounts) {
+            delete updates.customer_account_ids;
+            delete req.body.customer_account_ids;
+          }
+        }
+      }
+
+      // Who works on the gallery and whether their uploads wait for review
+      // (issue 743) are the owner's to decide: an assigned admin holding
+      // events.edit edits the gallery, not its team. A non-owner's echo of the
+      // stored values (the settings form sends the whole draft) changes
+      // nothing and is let through.
+      let assignedAdminIds = null;
+      const touchesTeam = Array.isArray(req.body.assigned_admin_ids)
+        || Object.prototype.hasOwnProperty.call(updates, 'review_contributor_uploads');
+      if (touchesTeam) {
+        const stored = await db('events').where('id', id).first('id', 'created_by', 'review_contributor_uploads');
+        if (!stored) return res.status(404).json({ error: 'Event not found' });
+        const previousAdminIds = (await db('event_admin_assignments').where('event_id', id).pluck('admin_user_id')).map(Number);
+        const isOwner = ownsEvent(req.admin, stored);
+        if (Array.isArray(req.body.assigned_admin_ids)) {
+          // A non-owner is compared on the raw ids, before validation, so the
+          // 400 for an unknown or inactive account never answers them: the
+          // route must not say which admin ids are live to someone who may not
+          // change the team anyway.
+          const same = (ids) => ids.length === previousAdminIds.length && ids.every((v) => previousAdminIds.includes(v));
+          if (!isOwner) {
+            const echoed = [...new Set(req.body.assigned_admin_ids.map(Number))]
+              .filter((v) => v !== Number(stored.created_by));
+            if (!same(echoed)) {
+              return res.status(403).json({ error: 'Only the gallery owner can change its team', code: 'EVENT_OWNER_REQUIRED' });
+            }
+          } else {
+            const submitted = await eventAdminAssignments.resolveAssignableIds(
+              req.body.assigned_admin_ids, stored.created_by, previousAdminIds);
+            if (!same(submitted)) assignedAdminIds = submitted;
+          }
+        }
+        if (Object.prototype.hasOwnProperty.call(updates, 'review_contributor_uploads')) {
+          const next = parseBooleanInput(updates.review_contributor_uploads, false);
+          if (next === parseBooleanInput(stored.review_contributor_uploads, false)) {
+            delete updates.review_contributor_uploads;
+          } else if (!isOwner) {
+            return res.status(403).json({ error: 'Only the gallery owner can change upload review', code: 'EVENT_OWNER_REQUIRED' });
+          } else {
+            updates.review_contributor_uploads = formatBoolean(next);
+          }
+        }
+      }
+      delete updates.assigned_admin_ids;
+
       // Strip identity/provenance/secret columns from the mass-assigned
       // body (GHSA-3rqx). The handler spreads req.body straight into the
-      // events UPDATE, so without this an events.edit holder could rewrite
-      // ownership (created_by), routing identity (slug/share_link), the
-      // share/client tokens, or the password hashes directly. Plaintext
-      // `password`/`client_password` inputs are NOT stripped — those are the
-      // supported way to change credentials and get hashed below; the
-      // tokens are regenerated internally where needed.
-      // The handler spreads req.body straight into the events UPDATE, so any
-      // column an events.edit holder names is writable unless blocked here.
+      // events UPDATE, so any column an events.edit holder names is writable
+      // unless blocked here: ownership (created_by), routing identity
+      // (slug/share_link), the share/client tokens, the password hashes.
+      // Plaintext `password`/`client_password` inputs are NOT stripped —
+      // those are the supported way to change credentials and get hashed
+      // below; the tokens are regenerated internally where needed.
       // This is a COMPLETE deny-set of every server-managed / permission-gated
       // events column (enumerated from the schema); everything else is a
       // legitimate edit-form field and passes through, including input-only
@@ -1275,11 +1576,18 @@ module.exports = (router) => {
         'id', 'created_by', 'created_at', 'updated_at', 'slug',
         // Routing + share/client tokens (generated at create / internally)
         'share_link', 'share_token', 'client_share_token', 'show_share_token',
+        // Website embed (migration 363): set through /:id/embed, validated there.
+        'embed_token', 'embed_allowed_origins',
+        // Event code (migration 367): set through /:id/access-code, validated there.
+        'access_code',
         // Secrets (set via the plaintext password/client_password inputs)
         'password_hash', 'client_password_hash',
         // #1271 — encrypted copies follow the hashes; a forged ciphertext
         // from another owner's row would decrypt through /:id/password
         'password_recoverable', 'client_password_recoverable',
+        // Whether that hash is a generated, never-shown password (migration
+        // 264); follows the password writes, never set directly.
+        'password_generated',
         // Server-consumed file paths — e.g. DELETE /:id/logo fs.unlink()s
         // hero_logo_path, so a forged value is an arbitrary-delete primitive.
         'hero_logo_path', 'hero_logo_url', 'archive_path', 'download_zip_path',
@@ -1288,6 +1596,10 @@ module.exports = (router) => {
         'archive_size',
         // Server-managed timestamps
         'download_zip_generated_at', 'archived_at', 'revealed_at', 'event_reminder_sent_at',
+        'temporarily_disabled_at',
+        // The selection and its full link (issue 2356): set through
+        // /:id/selection, which checks the folder and re-marks the photos.
+        'selection_path', 'full_share_token',
         // Credential-change cutoffs: clearing one would revive the sessions
         // the password change ended.
         'gallery_password_changed_at', 'client_password_changed_at',
@@ -1299,6 +1611,14 @@ module.exports = (router) => {
         'project_id', 'quote_id',
         // Legacy mirrors — rejected explicitly below in favour of customer_*.
         'host_name', 'host_email',
+        // Two-stage delivery (issue 1562): completion is stamped only by
+        // POST /delivery/complete, the reminder stamps by the hourly pass, and
+        // the due-date source is derived below from how the date was set.
+        'delivery_completed_at', 'delivery_reminder_sent_at', 'delivery_overdue_notified_at',
+        'delivery_due_source',
+        // Print ordering and its billing owner: PUT /admin/print-sales/events/:eventId
+        // only, which needs billing permissions an events.edit holder may not have.
+        'print_sales_enabled', 'print_sales_admin_id',
       ];
       // Only canonical keys reach the UPDATE. SQLite resolves quoted
       // identifiers case-insensitively, so `{ "Event_Name": ... }` lands on
@@ -1316,8 +1636,6 @@ module.exports = (router) => {
       for (const key of Object.keys(updates)) {
         if (denied.has(key.toLowerCase())) delete updates[key];
       }
-
-      const customerColumnsAvailable = await hasCustomerContactColumns();
 
       if (Object.prototype.hasOwnProperty.call(updates, 'host_name') || Object.prototype.hasOwnProperty.call(updates, 'host_email')) {
         return res.status(400).json({ error: 'host_name and host_email are no longer supported. Use customer_name and customer_email instead.' });
@@ -1346,20 +1664,12 @@ module.exports = (router) => {
       }
 
       if (hasNameUpdate) {
-        if (customerColumnsAvailable) {
-          updates.customer_name = nextName || null;
-        } else {
-          delete updates.customer_name;
-        }
+        updates.customer_name = nextName || null;
         updates.host_name = nextName || null;
       }
 
       if (hasEmailUpdate) {
-        if (customerColumnsAvailable) {
-          updates.customer_email = nextEmail || null;
-        } else {
-          delete updates.customer_email;
-        }
+        updates.customer_email = nextEmail || null;
         updates.host_email = nextEmail || null;
       }
 
@@ -1377,6 +1687,9 @@ module.exports = (router) => {
       }
 
       const hasRequirePasswordUpdate = Object.prototype.hasOwnProperty.call(updates, 'require_password');
+      if (Object.prototype.hasOwnProperty.call(updates, 'temporarily_disabled')) {
+        updates.temporarily_disabled = formatBoolean(updates.temporarily_disabled);
+      }
       let requirePasswordUpdate;
       if (hasRequirePasswordUpdate) {
         requirePasswordUpdate = parseBooleanInput(updates.require_password, true);
@@ -1426,7 +1739,8 @@ module.exports = (router) => {
       // leaves an already-watched event as it is stays an events.edit
       // operation, so a role without photos.upload can still edit the rest.
       if (Object.prototype.hasOwnProperty.call(updates, 'external_watch') || Object.prototype.hasOwnProperty.call(updates, 'external_path')) {
-        const current = await db('events').where('id', id).select('external_watch', 'external_path').first();
+        const current = await db('events').where('id', id)
+          .select('id', 'created_by', 'review_contributor_uploads', 'external_watch', 'external_path').first();
         const wasWatched = Boolean(current?.external_watch);
         const willWatch = Object.prototype.hasOwnProperty.call(updates, 'external_watch')
           ? Boolean(updates.external_watch)
@@ -1437,12 +1751,23 @@ module.exports = (router) => {
           if (!(await userHasAllPermissions(req.admin.id, ['photos.upload']))) {
             return res.status(403).json({ error: 'The photos.upload permission is required to enable automatic imports for this folder' });
           }
+          // The watcher imports visible, past the owner's review (issue 743),
+          // so a team member whose uploads wait for it cannot start one; the
+          // manual folder import refuses them the same way.
+          if (await holdsForReview(req.admin, current)) {
+            return res.status(403).json({
+              error: 'Uploads to this event wait for review; automatic folder imports are not available',
+              code: 'UPLOAD_REVIEW_REQUIRED',
+            });
+          }
         }
       }
 
       if (updates.source_mode === 'managed') {
         updates.external_path = null;
         updates.external_watch = formatBoolean(false);
+        // The curated selection (issue 2356) is a folder of the source.
+        updates.selection_path = null;
       }
 
       if (updates.source_mode === 'reference' && (updates.external_path === null || updates.external_path === undefined)) {
@@ -1520,27 +1845,21 @@ module.exports = (router) => {
       // Migration 137 — calendar time triple. Renormalise only when at
       // least one of the three fields was supplied; otherwise leave the
       // row's current values alone. is_full_day=true forces both times
-      // to null. Drop the fields silently on un-migrated installs.
+      // to null.
       const timeFieldsTouched = (
         Object.prototype.hasOwnProperty.call(updates, 'event_time_start')
       || Object.prototype.hasOwnProperty.call(updates, 'event_time_end')
       || Object.prototype.hasOwnProperty.call(updates, 'is_full_day')
       );
       if (timeFieldsTouched) {
-        if (await hasColumnCached('events', 'is_full_day')) {
-          const triple = normaliseEventTimeTriple({
-            event_time_start: updates.event_time_start,
-            event_time_end: updates.event_time_end,
-            is_full_day: updates.is_full_day,
-          });
-          updates.event_time_start = triple.event_time_start;
-          updates.event_time_end = triple.event_time_end;
-          updates.is_full_day = formatBoolean(triple.is_full_day);
-        } else {
-          delete updates.event_time_start;
-          delete updates.event_time_end;
-          delete updates.is_full_day;
-        }
+        const triple = normaliseEventTimeTriple({
+          event_time_start: updates.event_time_start,
+          event_time_end: updates.event_time_end,
+          is_full_day: updates.is_full_day,
+        });
+        updates.event_time_start = triple.event_time_start;
+        updates.event_time_end = triple.event_time_end;
+        updates.is_full_day = formatBoolean(triple.is_full_day);
       }
 
       // Log the update request for debugging
@@ -1557,23 +1876,55 @@ module.exports = (router) => {
       });
 
       // Check if event exists
-      let eventQuery = db('events').where('id', id);
-      // Editor role can only edit their own events
-      if (req.admin.roleName === 'editor') {
-        eventQuery = eventQuery.where('created_by', req.admin.id);
-      }
-      const event = await eventQuery.first();
+      // Ownership: the rule requireEventOwnership already enforced, kept as
+      // defence in depth (issue 1670, §2.4).
+      const event = await scopeEventsQuery(db('events').where('id', id), req.admin).first();
       if (!event) {
         return res.status(404).json({ error: 'Event not found' });
       }
 
+      // A team upload still under review (issue 743) is not the gallery's to
+      // show yet, and the hero is the public link-preview cover; it is
+      // chosen once the owner has approved the photo.
+      if (updates.hero_photo_id != null
+        && Number(updates.hero_photo_id) !== Number(event.hero_photo_id)) {
+        const underReview = await livePhotos(db)
+          .where({ id: updates.hero_photo_id, event_id: event.id })
+          .whereNotNull('moderation_status')
+          .first('id');
+        if (underReview) {
+          return res.status(409).json({ error: 'Photo is awaiting review', code: 'PHOTO_UNDER_REVIEW' });
+        }
+      }
+
       const currentRequirePassword = parseBooleanInput(event.require_password, true);
+
+      const storedPinEntry = parseBooleanInput(event.client_access_enabled, false)
+        && parseBooleanInput(event.client_pin_entry_enabled, false);
+      const nextClientAccess = Object.prototype.hasOwnProperty.call(updates, 'client_access_enabled')
+        ? parseBooleanInput(updates.client_access_enabled, false) : parseBooleanInput(event.client_access_enabled, false);
+      const requestedPinEntry = Object.prototype.hasOwnProperty.call(updates, 'client_pin_entry_enabled')
+        ? parseBooleanInput(updates.client_pin_entry_enabled, false) : storedPinEntry;
+      const nextPinEntry = nextClientAccess && requestedPinEntry;
+      if (!nextClientAccess && Object.prototype.hasOwnProperty.call(updates, 'client_pin_entry_enabled') && requestedPinEntry)
+        return res.status(400).json({ error: 'Enable Client Access before gallery PIN entry', code: 'CLIENT_ACCESS_REQUIRED' });
+      try {
+        require('../../services/galleryPinEntryService').validateEnrollment({ enabled: nextPinEntry,
+          clientAccessEnabled: nextClientAccess, wasEnabled: storedPinEntry, password: recoverable.clientPassword });
+      } catch (error) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      const enablingPinEntry = nextPinEntry && !storedPinEntry;
+      const touchesClientSecurity = Object.prototype.hasOwnProperty.call(updates, 'client_pin_entry_enabled')
+        || Object.prototype.hasOwnProperty.call(updates, 'client_access_enabled') || Boolean(recoverable.clientPassword);
 
       // Resubmitting the current client password is not a change: keep the hash
       // and the client sessions opened with it.
       if (updates.client_password_hash) {
         if (await sameAsStored(recoverable.clientPassword, event.client_password_hash)) {
-          delete updates.client_password_hash;
+          // Re-enrollment always gets a fresh hash, even with the same PIN:
+          // old PIN-entry tokens must not revive when the opt-in returns.
+          if (!enablingPinEntry) delete updates.client_password_hash;
           keptClientHash = true;
         } else {
           credentialChanges.add('client');
@@ -1584,8 +1935,28 @@ module.exports = (router) => {
         return res.status(400).json({ error: 'Password must be provided when enabling password requirement.' });
       }
 
+      // A portal-only gallery's password was generated and never shown
+      // (migration 264). An inline customer email gets the standard gallery
+      // email, which carries the password — so adding one needs a real
+      // password, or that email would say "(set at creation)" to someone
+      // who was never told it.
+      const passwordStaysRequired = hasRequirePasswordUpdate ? requirePasswordUpdate : currentRequirePassword;
+      // The next value, not the key: a cleared address is written as null.
+      const nextInlineEmail = updates.customer_email || updates.host_email;
+      if (nextInlineEmail) {
+        const hadInlineEmail = Boolean(event.customer_email || event.host_email);
+        if (!hadInlineEmail && passwordStaysRequired && !newPasswordPlain
+          && parseBooleanInput(event.password_generated, false)) {
+          return res.status(400).json({
+            error: 'Set a gallery password before adding a customer email — the gallery email carries it.',
+            code: 'GALLERY_PASSWORD_REQUIRED',
+          });
+        }
+      }
+
       if (newPasswordPlain) {
         recoverable.password = newPasswordPlain;
+        Object.assign(updates, await passwordKnownColumns());
         if (!(await sameAsStored(newPasswordPlain, event.password_hash))) {
           updates.password_hash = await bcrypt.hash(newPasswordPlain, getBcryptRounds());
           credentialChanges.add('gallery');
@@ -1610,8 +1981,10 @@ module.exports = (router) => {
         // shapes SQLite's date parser cannot read (`+0200` offsets, the basic
         // format without separators), and whereTimestamp drops such a row
         // from every expiry comparison rather than guess. A zone-less value
-        // is read as UTC, as julianday() reads the stored ones.
-        updates.expires_at = parseExpiresAtText(updates.expires_at).toISOString();
+        // is read as UTC, as julianday() reads the stored ones. A bare date
+        // (the settings date field) is the end of that day in the instance
+        // time zone.
+        updates.expires_at = parseExpiryInput(updates.expires_at, await getInstanceTimeZone()).toISOString();
       }
 
       // Format hero logo settings if provided. null = inherit the global
@@ -1639,13 +2012,19 @@ module.exports = (router) => {
         updates.og_image_share_enabled = formatBoolean(updates.og_image_share_enabled === true);
       }
 
-      // Per-event promotional override (#440). Normalize promo_markdown to
-      // NULL when mode is anything other than 'custom' so we don't carry
-      // stale text after the admin switches modes. Empty markdown also
-      // becomes NULL.
+      // The website opt-in (issue 2618): only while the website builder is
+      // on, so a switched-off feature is not actable through the API either.
+      if (Object.prototype.hasOwnProperty.call(updates, 'show_on_website')) {
+        if (await require('../../middleware/requireFeatureFlag').isFeatureEnabled('websiteBuilder')) {
+          updates.show_on_website = formatBoolean(parseBooleanInput(updates.show_on_website, false));
+        } else {
+          delete updates.show_on_website;
+        }
+      }
+
       // Banner overrides (#440 promo / #932 info). Markdown is stored ONLY
       // while the mode is 'custom', so switching modes can't leave stale copy
-      // that reappears later.
+      // that reappears later. Empty markdown becomes NULL.
       //
       // The mode must be resolved against the STORED row when a partial PUT
       // sends only the markdown: reading updates.promo_mode alone leaves it
@@ -1701,6 +2080,22 @@ module.exports = (router) => {
         }
       }
 
+      // Plain event flags, off unless sent as true, written through
+      // formatBoolean (#1561). moderate_guest_uploads (issue 1733): switching
+      // it off leaves the photos already waiting where they are, they still
+      // need a decision. folder_structure (issue 1786): whether uploads and
+      // imports mirror subfolders.
+      for (const flag of ['custom_theme_enabled', 'moderate_guest_uploads', 'show_credits_to_guests',
+        'live_refresh', 'show_exif_to_guests', 'neutral_photo_labels', 'walkthrough_enabled', 'videos_first',
+        'folder_structure']) {
+        if (Object.prototype.hasOwnProperty.call(updates, flag)) {
+          updates[flag] = formatBoolean(parseBooleanInput(updates[flag], false));
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(updates, 'highlights_threshold')) {
+        updates.highlights_threshold = parseInt(updates.highlights_threshold, 10);
+      }
+
       // Reveal mode (#838). Turning the toggle ON from off clears
       // revealed_at, so a gallery can be re-hidden after a reveal;
       // reveal_at accepts null/'' to drop a schedule.
@@ -1734,9 +2129,39 @@ module.exports = (router) => {
         }
       }
 
+      // Two-stage delivery (issue 1562). Switching to partial by hand is how
+      // a gallery without a keyword folder gets a first look; switching back
+      // to complete here only drops the state — the "Full gallery is ready"
+      // action is what stamps completion and notifies the customer.
+      if (Object.prototype.hasOwnProperty.call(updates, 'delivery_status')) {
+        if (updates.delivery_status === 'partial' && event.delivery_status !== 'partial') {
+          // Same entry rules as a FirstLook keyword folder (deliveryService).
+          Object.assign(updates, await require('../../services/deliveryService')
+            .enterPartialColumns(event, { dueAtGiven: Boolean(updates.delivery_due_at) }));
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(updates, 'delivery_due_at')) {
+        updates.delivery_due_at = require('../../services/deliveryService').parseDueAtInput(updates.delivery_due_at);
+        if (!Object.prototype.hasOwnProperty.call(updates, 'delivery_due_source')) updates.delivery_due_source = 'manual';
+        // A new promise gets its own reminders.
+        updates.delivery_reminder_sent_at = null;
+        updates.delivery_overdue_notified_at = null;
+      }
+      if (Object.prototype.hasOwnProperty.call(updates, 'delivery_expected_count')) {
+        updates.delivery_expected_count = updates.delivery_expected_count ? parseInt(updates.delivery_expected_count, 10) : null;
+      }
+      if (Object.prototype.hasOwnProperty.call(updates, 'delivery_badge_label')) {
+        const label = String(updates.delivery_badge_label || '').trim();
+        updates.delivery_badge_label = label || null;
+      }
+
       // Handle client access fields (#172)
+      if (Object.prototype.hasOwnProperty.call(updates, 'client_pin_entry_enabled')) {
+        updates.client_pin_entry_enabled = formatBoolean(nextPinEntry);
+      }
       if (Object.prototype.hasOwnProperty.call(updates, 'client_access_enabled')) {
-        updates.client_access_enabled = formatBoolean(updates.client_access_enabled);
+        updates.client_access_enabled = formatBoolean(nextClientAccess);
+        if (!nextClientAccess || !storedPinEntry) updates.client_pin_entry_enabled = formatBoolean(nextPinEntry);
         if (!parseBooleanInput(updates.client_access_enabled, false) && parseBooleanInput(event.client_access_enabled, false)) {
           credentialChanges.add('client');
         }
@@ -1745,11 +2170,21 @@ module.exports = (router) => {
           updates.client_share_token = crypto.randomBytes(32).toString('hex');
         }
       }
-      // Client login needs the link token as well as the PIN, so a PIN never
-      // stays without one (older rows, or a PIN set on its own).
+      // Keep the private link available as an independent entry path,
+      // including when a gallery also opts into PIN-only entry.
       if ((updates.client_password_hash || event.client_password_hash)
         && !event.client_share_token && !updates.client_share_token) {
         updates.client_share_token = crypto.randomBytes(32).toString('hex');
+      }
+
+      // A key that is not a column of events would reach the UPDATE and come
+      // back as a 500 (issue 2078). Every legitimate input-only key has been
+      // taken out of `updates` above, so what is left and unknown is ignored,
+      // as the denylist above does with the keys it drops.
+      // One cached column set, not a schema query per request key.
+      const eventColumns = await columnNamesCached('events');
+      for (const key of Object.keys(updates)) {
+        if (!eventColumns.has(key)) delete updates[key];
       }
 
       // Update event. Skip the write when the denylist (or masked secrets)
@@ -1758,26 +2193,66 @@ module.exports = (router) => {
       // (e.g. a body of only protected fields). (codex review.)
       if (Object.keys(recoverable).length > 0) Object.assign(updates, await galleryPasswordColumns(recoverable));
       if (credentialChanges.size > 0) Object.assign(updates, await credentialChangeColumns(...credentialChanges));
-      if (Object.keys(updates).length > 0) {
-        let eventUpdate = db('events').where('id', id);
-        if (keptGalleryHash) eventUpdate = eventUpdate.where('password_hash', event.password_hash);
-        if (keptClientHash) eventUpdate = eventUpdate.where('client_password_hash', event.client_password_hash);
-        const updated = await eventUpdate.update(updates);
-        if (!updated && (keptGalleryHash || keptClientHash)) {
-          // A password changed underneath: write the submitted ones as changes.
-          if (keptGalleryHash) {
-            updates.password_hash = await bcrypt.hash(newPasswordPlain, getBcryptRounds());
-            credentialChanges.add('gallery');
+      // A new expiry holds the archive claim (issue 2012): an archive already
+      // running would publish and delete the originals of the gallery the
+      // admin just extended. 409 while one runs; nothing is written then.
+      const expiryChanged = Object.prototype.hasOwnProperty.call(updates, 'expires_at')
+        && toTimestamp(updates.expires_at) !== toTimestamp(event.expires_at)
+        && !(updates.expires_at == null && event.expires_at == null);
+      const archiveLease = expiryChanged ? await claimEventArchive(event.id) : null;
+      try {
+        if (Object.keys(updates).length > 0) {
+          const write = (connection, patch) => {
+            let eventUpdate = connection('events').where('id', id);
+            if (keptGalleryHash) eventUpdate = eventUpdate.where('password_hash', event.password_hash);
+            if (keptClientHash) eventUpdate = eventUpdate.where('client_password_hash', event.client_password_hash);
+            if (touchesClientSecurity) eventUpdate = eventUpdate.where({
+              client_access_enabled: event.client_access_enabled,
+              client_pin_entry_enabled: event.client_pin_entry_enabled,
+              client_password_hash: event.client_password_hash,
+            });
+            return eventUpdate.update(patch);
+          };
+          const hasPauseUpdate = Object.prototype.hasOwnProperty.call(updates, 'temporarily_disabled');
+          const updated = hasPauseUpdate
+            ? await updateGalleryAvailability(id, updates, write) : await write(db, updates);
+          if (!updated && touchesClientSecurity) return res.status(409).json({
+            error: 'Client access changed while saving. Reload and try again.', code: 'CLIENT_ACCESS_CHANGED',
+          });
+          if (!updated && (keptGalleryHash || keptClientHash)) {
+            // A password changed underneath: write the submitted ones as changes.
+            if (keptGalleryHash) {
+              updates.password_hash = await bcrypt.hash(newPasswordPlain, getBcryptRounds());
+              credentialChanges.add('gallery');
+            }
+            if (keptClientHash) {
+              updates.client_password_hash = await bcrypt.hash(recoverable.clientPassword, getBcryptRounds());
+              credentialChanges.add('client');
+            }
+            Object.assign(updates, await credentialChangeColumns(...credentialChanges));
+            const retry = (connection, patch) => connection('events').where('id', id).update(patch);
+            if (hasPauseUpdate) await updateGalleryAvailability(id, updates, retry);
+            else await retry(db, updates);
           }
-          if (keptClientHash) {
-            updates.client_password_hash = await bcrypt.hash(recoverable.clientPassword, getBcryptRounds());
-            credentialChanges.add('client');
-          }
-          Object.assign(updates, await credentialChangeColumns(...credentialChanges));
-          await db('events').where('id', id).update(updates);
         }
+      } finally {
+        if (archiveLease) await archiveLease.release();
       }
       if (Object.keys(recoverable).length > 0) await dropCopiesIfStorageOff(id);
+      // Website pages (issue 2618) show the gallery's opt-in, name, date and
+      // cover; a saved gallery is reflected there at once, not after the TTL.
+      require('../../services/website/cache').clearWebsiteCache();
+      // A new or detached source re-marks the curated selection (issue 2356):
+      // without a source every photo is in it again, and another folder has
+      // its own paths.
+      if (['source_mode', 'external_path'].some((key) => Object.prototype.hasOwnProperty.call(updates, key))) {
+        await require('../../services/externalSelection').recomputeSelection(parseInt(id, 10));
+      }
+      // The highlight pick (issue 2549) is cached per gallery; a new mode or
+      // threshold shows at once rather than after the cache's TTL.
+      if (['highlights_mode', 'highlights_threshold'].some((key) => Object.prototype.hasOwnProperty.call(updates, key))) {
+        require('../../services/photoHighlights').invalidateHighlightCache(id);
+      }
 
       // Customer-account assignments (#354). Same skip semantics as POST:
       // ignore when the customer portal flag is off so stale tabs don't
@@ -1799,26 +2274,92 @@ module.exports = (router) => {
         }
       }
 
+      // Team members (issue 743): replaced as one set, validated above.
+      // Its own transaction after the event UPDATE (a db-level helper above
+      // would deadlock SQLite inside one), so a failure here comes after the
+      // gallery edits are already saved: say exactly that, and still audit
+      // the edits, rather than a 500 claiming nothing was saved.
+      let teamChange = null;
+      let teamError = null;
+      if (assignedAdminIds) {
+        try {
+          teamChange = await db.transaction((trx) => eventAdminAssignments.setAssignedAdmins(
+            parseInt(id, 10), assignedAdminIds, req.admin.id, trx));
+        } catch (e) {
+          teamError = e;
+          logger.error('Failed to set team members on event update', {
+            eventId: id, error: e.message, stack: e.stack,
+          });
+        }
+      }
+
       // Log activity
       await logActivity('event_updated',
         { changes: Object.keys(updates), eventName: event.event_name },
         id,
         { type: 'admin', id: req.admin.id, name: req.admin.username }
       );
+      if (teamChange && (teamChange.added.length > 0 || teamChange.removed.length > 0)) {
+        await logActivity('event_team_changed',
+          { ...teamChange, eventName: event.event_name },
+          id,
+          { type: 'admin', id: req.admin.id, name: req.admin.username }
+        );
+      }
 
       // Invalidate download zip if watermark settings changed
       const changeKeys = Object.keys(req.body);
-      if (changeKeys.includes('watermark_downloads') || changeKeys.includes('watermark_text')) {
+      // Photo sales: is_priced too — a zip prebuilt before the
+      // gallery was priced holds clean originals.
+      if (changeKeys.includes('watermark_downloads') || changeKeys.includes('watermark_text')
+          || changeKeys.includes('is_priced')) {
         downloadZipService.invalidate(parseInt(id));
       }
+      // The gallery's stored watermarks (the gallery view) draw its text too.
+      if (changeKeys.includes('watermark_text')
+          && String(updates.watermark_text ?? '').trim() !== String(event.watermark_text ?? '').trim()) {
+        require('../../services/watermarkGeneratorService').regenerateForEvent(parseInt(id))
+          .catch((err) => logger.error('Gallery watermark regeneration failed', { eventId: id, error: err.message }));
+      }
 
+      // Photo sales: when a gallery becomes priced (or its
+      // watermark inputs change), pre-generate the watermarked lightbox
+      // previews in the background so no visitor waits for them.
+      const salesKeys = ['is_priced', 'watermark_text', 'free_photo_count', 'photo_price'];
+      if (salesKeys.some((key) => changeKeys.includes(key))) {
+        const wasPriced = parseBooleanInput(event.is_priced, false);
+        const nowPriced = Object.prototype.hasOwnProperty.call(updates, 'is_priced')
+          ? parseBooleanInput(updates.is_priced, false)
+          : wasPriced;
+        if (nowPriced) {
+          require('../../modules/photoSales/salesRenditions')
+            .queueForEvent(parseInt(id, 10))
+            .catch(() => {});
+        }
+        // The one-time promo code follows the pricing fields.
+        try {
+          const fresh = await db('events').where({ id }).first(
+            'id', 'event_name', 'is_priced', 'free_photo_count', 'photo_price', 'promo_code', 'snipcart_discount_id'
+          );
+          if (fresh) require('../../modules/photoSales/promoDiscount').ensurePromoForEvent(fresh).catch(() => {});
+        } catch (promoErr) {
+          logger.warn('Promo code setup failed on event update', { error: promoErr.message });
+        }
+      }
+
+      if (teamError) {
+        return res.status(500).json({
+          error: 'Gallery saved, but the team could not be saved. Try again.',
+          code: 'TEAM_NOT_SAVED',
+        });
+      }
       res.json({ message: 'Event updated successfully' });
     } catch (error) {
+      if (error.isOperational) return res.status(error.statusCode).json({ error: error.message, code: error.code });
       errorResponse(res, error, 500, 'Failed to update event');
     }
   });
 
-  // Delete event
   // Reveal now (#838): stamp revealed_at so the gallery opens for guests
   // immediately. Idempotent — revealing an already-revealed event no-ops.
   router.post('/:id/reveal', adminAuth, requirePermission('events.edit'), requireEventOwnership, async (req, res) => {
@@ -1871,7 +2412,7 @@ module.exports = (router) => {
     }
   });
 
-  router.delete('/:id', adminAuth, requirePermission('events.delete'), requireEventOwnership, async (req, res) => {
+  router.delete('/:id', adminAuth, requirePermission('events.delete'), requireEventOwner, async (req, res) => {
     try {
       const { id } = req.params;
       await deleteEventCascade(id, { id: req.admin.id, username: req.admin.username });
@@ -1879,6 +2420,9 @@ module.exports = (router) => {
     } catch (error) {
       if (error.code === 'EVENT_NOT_FOUND') {
         return res.status(404).json({ error: 'Event not found' });
+      }
+      if (error.code === 'ARCHIVE_IN_PROGRESS') {
+        return res.status(409).json({ error: error.message, code: error.code });
       }
       logger.error('Error deleting event', { eventId: req.params.id, error: error.message });
       if (error.message && error.message.includes('foreign key constraint')) {
@@ -1895,23 +2439,29 @@ module.exports = (router) => {
     try {
       const { id } = req.params;
 
-      let eventQuery = db('events').where('id', id);
-      // Editor role can only edit their own events
-      if (req.admin.roleName === 'editor') {
-        eventQuery = eventQuery.where('created_by', req.admin.id);
-      }
-      const event = await eventQuery.first();
+      // Ownership: the rule requireEventOwnership already enforced, kept as
+      // defence in depth (issue 1670, §2.4).
+      const event = await scopeEventsQuery(db('events').where('id', id), req.admin).first();
       if (!event) {
         return res.status(404).json({ error: 'Event not found' });
       }
 
       const newStatus = !parseBooleanInput(event.is_active, false);
-      await db('events')
-        .where('id', id)
-        .update({
-          is_active: formatBoolean(newStatus),
-          updated_at: new Date().toISOString()
-        });
+      // Reactivating holds the archive claim (issue 2012), as extending does.
+      const archiveLease = newStatus ? await claimEventArchive(event.id) : null;
+      try {
+        await db('events')
+          .where('id', id)
+          .update({
+            is_active: formatBoolean(newStatus),
+            updated_at: new Date().toISOString()
+          });
+        // The gallery is the admin's to switch off again now: the expiry
+        // checker no longer retries an archive it failed on it.
+        if (archiveLease) await require('../../services/archiveService').writeExpiryAttempt(archiveLease, null);
+      } finally {
+        if (archiveLease) await archiveLease.release();
+      }
 
       // Log activity
       await logActivity(newStatus ? 'event_activated' : 'event_deactivated',
@@ -1925,6 +2475,7 @@ module.exports = (router) => {
         is_active: newStatus
       });
     } catch (error) {
+      if (error.code === 'ARCHIVE_IN_PROGRESS') return res.status(409).json({ error: error.message, code: error.code });
       errorResponse(res, error, 500, 'Failed to toggle event status');
     }
   });
@@ -1933,7 +2484,7 @@ module.exports = (router) => {
   // (removed — GHSA-4j34-x562-5vfq), now on the canonical mount with the same
   // permission + ownership guards as every other gallery mutation, so a
   // non-owning editor/viewer can no longer touch a gallery they don't own.
-  router.post('/:id/extend', adminAuth, requirePermission('events.edit'), requireEventOwnership, [
+  router.post('/:id/extend', adminAuth, requirePermission(['events.edit', 'events.support']), requireEventOwnership, [
     body('days').isInt({ min: 1, max: 365 })
   ], async (req, res) => {
     try {
@@ -1945,24 +2496,36 @@ module.exports = (router) => {
       const { id } = req.params;
       const { days } = req.body;
 
-      let eventQuery = db('events').where('id', id);
-      // Editor role can only touch their own events (defence in depth alongside
-      // requireEventOwnership).
-      if (req.admin.roleName === 'editor') {
-        eventQuery = eventQuery.where('created_by', req.admin.id);
-      }
-      const event = await eventQuery.first();
+      // Ownership: the rule requireEventOwnership already enforced, kept as
+      // defence in depth (issue 1670, §2.4).
+      const event = await scopeEventsQuery(db('events').where('id', id), req.admin).first();
       if (!event) {
         return res.status(404).json({ error: 'Event not found' });
       }
 
-      const newExpiration = new Date(event.expires_at);
-      newExpiration.setDate(newExpiration.getDate() + days);
+      // Held through the write (issue 2012): an archive running under it
+      // would publish and delete the originals of the gallery just extended.
+      // The expiry is read again under the claim.
+      const archiveLease = await claimEventArchive(event.id);
+      let newExpiration;
+      try {
+        const current = await db('events').where('id', event.id).first();
+        if (!current) return res.status(404).json({ error: 'Event not found' });
+        // Same wall-clock time `days` calendar days later in the instance time
+        // zone, so an end-of-day expiry stays end-of-day across a DST change.
+        const currentExpiry = toTimestamp(current.expires_at);
+        if (!Number.isFinite(currentExpiry)) {
+          return res.status(400).json({ error: 'This gallery has no expiry date to extend' });
+        }
+        newExpiration = extendExpiry(new Date(currentExpiry), days, await getInstanceTimeZone());
 
-      await db('events').where('id', id).update({
-        expires_at: newExpiration,
-        is_active: formatBoolean(true) // reactivate if it had expired
-      });
+        await db('events').where('id', event.id).update({
+          expires_at: newExpiration.toISOString(),
+          is_active: formatBoolean(true) // reactivate if it had expired
+        });
+      } finally {
+        await archiveLease.release();
+      }
 
       await logActivity('event_expiration_extended',
         { eventName: event.event_name, days },
@@ -1972,6 +2535,7 @@ module.exports = (router) => {
 
       res.json({ expires_at: newExpiration });
     } catch (error) {
+      if (error.code === 'ARCHIVE_IN_PROGRESS') return res.status(409).json({ error: error.message, code: error.code });
       errorResponse(res, error, 500, 'Failed to extend expiration');
     }
   });

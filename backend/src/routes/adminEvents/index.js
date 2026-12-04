@@ -10,12 +10,19 @@ const router = express.Router();
 
 require('./crud')(router);
 require('./slideshow')(router);
+require('./embed')(router);
+require('./accessCode')(router);
+require('./selection')(router);
 require('./downloadResolutions')(router);
+require('./downloadLimit')(router);
 require('./resets')(router);
 require('./passwordRecovery')(router);
 require('./archiveBulk')(router);
 require('./logo')(router);
 require('./qr')(router);
 require('./faces')(router);
+require('./tags')(router);
+require('./photoOrders')(router);
+require('./translations')(router);
 
 module.exports = router;

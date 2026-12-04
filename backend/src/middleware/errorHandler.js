@@ -82,6 +82,15 @@ const handleKnownErrors = (err) => {
     return new ValidationError('Invalid JSON in request body');
   }
 
+  // body-parser's refusal of a body over its limit is the client's, not a
+  // server fault (issue 2078: it surfaced as 413 with INTERNAL_ERROR).
+  if (err.type === 'entity.too.large') {
+    const { AppError } = require('../utils/errors');
+    const error = new AppError('Request body is too large', 413, 'PAYLOAD_TOO_LARGE');
+    error.isOperational = true;
+    return error;
+  }
+
   // Handle multer file upload errors
   if (err.code === 'LIMIT_FILE_SIZE') {
     const { ValidationError } = require('../utils/errors');
@@ -172,6 +181,9 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
+  // A busy service says when to come back (e.g. PDF_RENDER_BUSY).
+  if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+
   // Format and send response
   const isDev = process.env.NODE_ENV === 'development';
   const response = isDev ? formatDevError(error) : formatProdError(error, operational);
@@ -192,20 +204,8 @@ const notFoundHandler = (req, res, next) => {
   next(new NotFoundError('Route', requestLogPath(req.originalUrl)));
 };
 
-/**
- * Async handler that catches unhandled promise rejections.
- * Use this to wrap async route handlers.
- *
- * @param {Function} fn - Async function to wrap
- * @returns {Function} Wrapped function
- */
-const asyncHandler = (fn) => (req, res, next) => {
-  Promise.resolve(fn(req, res, next)).catch(next);
-};
-
 module.exports = {
   errorHandler,
   notFoundHandler,
-  asyncHandler,
   isOperationalError
 };

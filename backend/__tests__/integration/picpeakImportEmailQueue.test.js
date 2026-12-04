@@ -2,7 +2,7 @@
  * A .picpeak import normalises the email queue it brings back (issue 1670).
  *
  * The import batch-inserts archived rows as they were, text timestamps
- * included, and migration 236 will not run again on a target that already
+ * included, and migration 256 will not run again on a target that already
  * recorded it. Without the hook, a queue archived on an older SQLite install
  * would come back in the shape the processor never picks up.
  */
@@ -17,6 +17,10 @@ let backupFile;
 
 const HOUR = 3600 * 1000;
 const sqliteText = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+
+// importFromPicpeak runs the coordinated portable restore, which needs a Linux
+// host (portableRestoreCapability); elsewhere it refuses before restoring.
+const linuxTest = process.platform === 'linux' ? test : test.skip;
 
 beforeAll(async () => {
   ({ db, cleanup, tmpDir } = await bootCrmDb());
@@ -43,7 +47,7 @@ beforeAll(async () => {
   ({ filePath: backupFile } = await createPicpeak({ includePhotos: false }));
   // Wipe the queue and bring it back through the import.
   await db('email_queue').del();
-  await importFromPicpeak({ picpeakPath: backupFile, currentAdminId: adminId });
+  if (process.platform === 'linux') await importFromPicpeak({ picpeakPath: backupFile, currentAdminId: adminId });
 }, 120000);
 
 afterAll(async () => {
@@ -51,7 +55,7 @@ afterAll(async () => {
   await cleanup();
 });
 
-test('the imported rows carry the shape the processor compares against', async () => {
+linuxTest('the imported rows carry the shape the processor compares against', async () => {
   const rows = await db('email_queue')
     .select('email_type', 'status', 'error_message', 'scheduled_at',
       db.raw('typeof(scheduled_at) as scheduled_type'), db.raw('typeof(created_at) as created_type'))
@@ -63,7 +67,7 @@ test('the imported rows carry the shape the processor compares against', async (
   }
 });
 
-test('a fresh stuck row is pending and due; a stale one is parked with the reason', async () => {
+linuxTest('a fresh stuck row is pending and due; a stale one is parked with the reason', async () => {
   const byType = Object.fromEntries((await db('email_queue')).map((r) => [r.email_type, r]));
   expect(byType.fresh_default.status).toBe('pending');
   expect(byType.fresh_default.scheduled_at).toBeLessThan(Date.now());

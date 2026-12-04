@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const catalog = require('../../src/usage/features.v5.json');
-const inventory = require('../../../docs/usage-coverage.v5.json');
+const catalog = require('../../src/usage/features.v6.json');
+const inventory = require('../../../docs/usage-coverage.v6.json');
 const protocol = require('../../src/usage/schema.cjs');
 const { RULES_V2, capabilityKeys } = require('../../src/usage/capabilityRules');
 const { acceptedUpload, capabilityEvidence } = require('../../src/usage/capabilityEvidence');
@@ -17,7 +17,10 @@ test('every route family and literal route declaration has an explicit privacy d
       if (entry.isDirectory()) walk(file);
       else if (entry.name.endsWith('.js')) {
         const source = fs.readFileSync(file, 'utf8');
-        actual[path.relative(root, file)] = [...source.matchAll(/router\.(get|post|put|patch|delete)\(\s*(['"])([^'"]+)\2/g)]
+        // Include locally declared named subrouters as well as `router`.
+        const names = new Set(['router', ...[...source.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:express\.|require\(['"]express['"]\)\.)?Router\s*\(/g)].map((m) => m[1])]);
+        const routes = new RegExp(`\\b(?:${[...names].join('|')})\\.(get|post|put|patch|delete)\\(\\s*(['"])([^'"]+)\\2`, 'g');
+        actual[path.relative(root, file)] = [...source.matchAll(routes)]
           .map((m) => `${m[1].toUpperCase()} ${m[3]}`);
       }
     }
@@ -42,8 +45,10 @@ test('all flags and catalog capabilities have a documented decision', () => {
 });
 
 test('all current settings tabs have an explicit scope decision', () => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../../frontend/src/pages/admin/SettingsPage.tsx'), 'utf8');
-  const union = source.match(/type TabType =([\s\S]*?);/)[1].replace(/\/\/[^\n]*/g, '');
+  // The tab union lives in the settings nav declaration since the sidebar
+  // takeover; SettingsPage only re-imports it as TabType.
+  const source = fs.readFileSync(path.resolve(__dirname, '../../../frontend/src/features/settings/settingsNav.tsx'), 'utf8');
+  const union = source.match(/export type SettingsTab =([\s\S]*?);/)[1].replace(/\/\/[^\n]*/g, '');
   const tabs = [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]);
   expect(Object.keys(inventory.settings_tabs).sort()).toEqual(tabs.sort());
   for (const entry of Object.values(inventory.settings_tabs)) {
@@ -52,7 +57,7 @@ test('all current settings tabs have an explicit scope decision', () => {
   }
 });
 
-test('v1/v2/v3 wire validation is immutable; v5 catalog, UI and translated descriptions agree', () => {
+test('v1/v2/v3 wire validation is immutable; v6 catalog, UI and translated descriptions agree', () => {
   expect(crypto.createHash('sha256').update(JSON.stringify(protocol.envelopeSchemas['usage.v1'].properties)).digest('hex'))
     .toBe('cc8d0a865d21e36d2b24d23ca6aa8dd8d48000cb17aef83996786f70755bc922');
   expect(crypto.createHash('sha256').update(JSON.stringify(protocol.envelopeSchemas['usage.v2'].properties)).digest('hex'))
@@ -67,7 +72,7 @@ test('v1/v2/v3 wire validation is immutable; v5 catalog, UI and translated descr
   expect(protocol.LEGACY_FEATURE_KEYS).toHaveLength(19);
   expect(inventory.configuration_only).toHaveLength(23);
   const frontend = path.resolve(__dirname, '../../../frontend');
-  expect(JSON.parse(fs.readFileSync(path.join(frontend, 'src/features/settings/usageFeatures.v5.json')))).toEqual(catalog);
+  expect(JSON.parse(fs.readFileSync(path.join(frontend, 'src/features/settings/usageFeatures.v6.json')))).toEqual(catalog);
   // The catalog is source, and source is English only: its strings are the
   // en locale verbatim. Every other language lives in its locale file and
   // must cover every key and field, but says whatever its translator chose.

@@ -16,6 +16,7 @@ import { GeneralTab } from '../tabs/GeneralTab';
 import type { GeneralSettings } from '../hooks/useSettingsState';
 
 vi.mock('../components/MfaSettingsCard', () => ({ MfaSettingsCard: () => null }));
+vi.mock('../components/PasskeysCard', () => ({ PasskeysCard: () => null }));
 
 const base: GeneralSettings = {
   site_url: '',
@@ -24,6 +25,8 @@ const base: GeneralSettings = {
   default_expiration_days: 30,
   max_file_size_mb: 50,
   max_video_size_mb: 500,
+  video_web_rendition: false,
+  video_strip_metadata: true,
   max_files_per_upload: 500,
   allowed_file_types: 'jpg,png',
   max_upload_batch_size_mb: 95,
@@ -31,6 +34,8 @@ const base: GeneralSettings = {
   enable_registration: false,
   maintenance_mode: false,
   short_gallery_urls: false,
+  event_codes_enabled: false,
+  root_event_code_page: false,
   use_original_filenames_for_downloads: false,
   default_language: 'en',
   date_format: { format: 'dd/MM/yyyy', locale: 'en-GB' },
@@ -48,6 +53,8 @@ function renderTab(overrides: Partial<GeneralSettings>) {
       generalSettings={settings}
       setGeneralSettings={setGeneralSettings as never}
       saveGeneralMutation={{ mutate: vi.fn(), isPending: false }}
+      isDirty
+      onDiscard={() => {}}
       accountForm={{ username: 'a', email: 'a@b.c' }}
       accountErrors={{}}
       handleAccountChange={() => () => {}}
@@ -58,7 +65,7 @@ function renderTab(overrides: Partial<GeneralSettings>) {
   );
   const { rerender } = render(<Tab />);
   return {
-    saveButton: () => screen.getByRole('button', { name: /save general settings|allgemeine/i }),
+    saveButton: () => screen.getByRole('button', { name: /save changes|änderungen speichern/i }),
     urlInput: () => screen.getByPlaceholderText('https://yourdomain.com'),
   };
 }

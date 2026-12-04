@@ -17,11 +17,11 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Lock, MapPin, Phone, User as UserIcon, AlertCircle, CheckCircle } from 'lucide-react';
+import { Lock, MapPin, Phone, User as UserIcon, CheckCircle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
 
-import { Button, Input, Card, Loading, CountrySelect } from '../../components/common';
+import { Button, Input, Card, Loading, CountrySelect, Notice } from '../../components/common';
 import {
   customerService,
   type CustomerInvitationInfo,
@@ -29,6 +29,8 @@ import {
 } from '../../services/customer.service';
 import { usePublicSettings } from '../../hooks/usePublicSettings';
 import { usePublicDarkMode } from '../../hooks/usePublicDarkMode';
+import { SALUTATION_OPTIONS } from './salutation';
+import { pickThemedLogo } from '../../utils/themedLogo';
 
 interface FormState {
   display_name: string;
@@ -48,14 +50,6 @@ interface FormState {
   country_code: string;
 }
 
-const SALUTATION_OPTIONS = [
-  { value: '', labelKey: 'customer.profile.salutation.none', fallback: '— Not specified —' },
-  { value: 'Herr', labelKey: 'customer.profile.salutation.herr', fallback: 'Herr' },
-  { value: 'Frau', labelKey: 'customer.profile.salutation.frau', fallback: 'Frau' },
-  { value: 'Mx', labelKey: 'customer.profile.salutation.mx', fallback: 'Mx' },
-  { value: 'Dr', labelKey: 'customer.profile.salutation.dr', fallback: 'Dr.' },
-];
-
 const EMPTY: FormState = {
   display_name: '', password: '', confirm: '',
   salutation: '', first_name: '', last_name: '',
@@ -69,6 +63,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
   const { token = '' } = useParams<{ token: string }>();
 
   const [invitation, setInvitation] = useState<CustomerInvitationInfo | null>(null);
+  const forContact = !!invitation?.forContact;
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [isLookingUp, setIsLookingUp] = useState(true);
 
@@ -84,7 +79,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
   const companyName = settingsData?.branding_company_name?.trim() || 'PicPeak';
   const lightLogo = settingsData?.branding_logo_url?.trim();
   const darkLogo = settingsData?.branding_logo_url_dark?.trim();
-  const logoUrl = isDark ? (darkLogo || lightLogo) : (lightLogo || darkLogo);
+  const logoUrl = pickThemedLogo(isDark, lightLogo, darkLogo);
   const resolvedLogoUrl = logoUrl || '/picpeak-logo-transparent.png';
 
   // Pre-flight invitation lookup. The response carries any prefill data
@@ -184,10 +179,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
   };
 
   return (
-    <div
-      className="customer-surface min-h-screen flex items-center justify-center px-4 py-8"
-      style={{ backgroundColor: 'var(--color-background, #fafafa)' }}
-    >
+    <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-background">
       <div className="w-full max-w-2xl">
         <div className="text-center mb-8">
           <img
@@ -207,14 +199,11 @@ export const CustomerAcceptInvitePage: React.FC = () => {
           {isLookingUp ? (
             <div className="flex justify-center py-8"><Loading size="lg" /></div>
           ) : lookupError || !invitation ? (
-            <div className="flex items-start gap-2 text-sm">
-              <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0 text-red-600" />
-              <p className="text-theme">{lookupError}</p>
-            </div>
+            <Notice tone="danger">{lookupError}</Notice>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="flex items-start gap-2 p-3 rounded-lg" style={{ backgroundColor: 'var(--color-elevated, #f5f5f5)' }}>
-                <CheckCircle className="w-5 h-5 mt-0.5 flex-shrink-0" style={{ color: 'var(--color-accent)' }} />
+              <div className="flex items-start gap-2 p-3 rounded-lg bg-elevated">
+                <CheckCircle className="w-5 h-5 mt-0.5 flex-shrink-0 text-accent" />
                 <div className="text-sm text-theme">
                   {t('customer.acceptInvite.emailWillBe', 'Your account email will be ')}
                   <span className="font-medium">{invitation.email}</span>
@@ -229,10 +218,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
               </div>
 
               {errors.form && (
-                <div role="alert" className="flex items-start gap-2 p-3 rounded-lg border" style={{ borderColor: 'var(--color-surface-border)' }}>
-                  <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-red-600" />
-                  <span className="text-sm text-theme">{errors.form}</span>
-                </div>
+                <Notice tone="danger">{errors.form}</Notice>
               )}
 
               {/* Personal — required: display name + password */}
@@ -249,12 +235,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                     <select
                       value={form.salutation}
                       onChange={(e) => update('salutation', e.target.value)}
-                      className="w-full rounded-lg border px-3 h-10 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
-                      style={{
-                        backgroundColor: 'var(--color-surface)',
-                        borderColor: 'var(--color-surface-border)',
-                        color: 'var(--color-text)',
-                      }}
+                      className="input-themed"
                     >
                       {SALUTATION_OPTIONS.map((o) => (
                         <option key={o.value} value={o.value}>{t(o.labelKey, o.fallback)}</option>
@@ -263,9 +244,10 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-theme mb-1">
-                      {t('customer.acceptInvite.displayName', 'Display name')} <span className="text-red-500">*</span>
+                      {t('customer.acceptInvite.displayName', 'Display name')} <span className="text-status hue-danger">*</span>
                     </label>
                     <Input
+                      themed
                       value={form.display_name}
                       onChange={(e) => update('display_name', e.target.value)}
                       error={errors.display_name}
@@ -277,6 +259,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                       {t('customer.profile.field.firstName', 'First name')}
                     </label>
                     <Input
+                      themed
                       id="invite-first-name"
                       name="given-name"
                       autoComplete="given-name"
@@ -289,6 +272,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                       {t('customer.profile.field.lastName', 'Last name')}
                     </label>
                     <Input
+                      themed
                       id="invite-last-name"
                       name="family-name"
                       autoComplete="family-name"
@@ -305,7 +289,9 @@ export const CustomerAcceptInvitePage: React.FC = () => {
               <section className="space-y-3">
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-theme flex items-center gap-2">
                   <Phone className="w-4 h-4" />
-                  {t('customer.acceptInvite.section.contact', 'Contact & business (optional)')}
+                  {forContact
+                    ? t('customer.profile.section.contactOnly', 'Contact')
+                    : t('customer.acceptInvite.section.contact', 'Contact & business (optional)')}
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -313,6 +299,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                       {t('customer.profile.field.phone', 'Phone')}
                     </label>
                     <Input
+                      themed
                       id="invite-phone"
                       name="tel"
                       type="tel"
@@ -321,34 +308,36 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                       onChange={(e) => update('phone', e.target.value)}
                     />
                   </div>
-                  <div>
+                  {!forContact && <div>
                     <label className="block text-sm font-medium text-theme mb-1" htmlFor="invite-company">
                       {t('customer.profile.field.companyName', 'Company name')}
                     </label>
                     <Input
+                      themed
                       id="invite-company"
                       name="organization"
                       autoComplete="organization"
                       value={form.company_name}
                       onChange={(e) => update('company_name', e.target.value)}
                     />
-                  </div>
-                  <div>
+                  </div>}
+                  {!forContact && <div>
                     <label className="block text-sm font-medium text-theme mb-1" htmlFor="invite-vat">
                       {t('customer.profile.field.vatId', 'VAT ID')}
                     </label>
                     <Input
+                      themed
                       id="invite-vat"
                       name="vat-id"
                       value={form.vat_id}
                       onChange={(e) => update('vat_id', e.target.value)}
                     />
-                  </div>
+                  </div>}
                 </div>
               </section>
 
               {/* Address */}
-              <section className="space-y-3">
+              {!forContact && <section className="space-y-3">
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-theme flex items-center gap-2">
                   <MapPin className="w-4 h-4" />
                   {t('customer.acceptInvite.section.address', 'Billing address (optional)')}
@@ -361,6 +350,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                       {t('customer.profile.field.addressLine1', 'Address line 1')}
                     </label>
                     <Input
+                      themed
                       id="invite-address-line1"
                       name="address-line1"
                       autoComplete="billing address-line1"
@@ -373,6 +363,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                       {t('customer.profile.field.addressLine2', 'Address line 2')}
                     </label>
                     <Input
+                      themed
                       id="invite-address-line2"
                       name="address-line2"
                       autoComplete="billing address-line2"
@@ -385,6 +376,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                       {t('customer.profile.field.postalCode', 'Postal code')}
                     </label>
                     <Input
+                      themed
                       id="invite-postal-code"
                       name="postal-code"
                       autoComplete="billing postal-code"
@@ -398,6 +390,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                       {t('customer.profile.field.city', 'City')}
                     </label>
                     <Input
+                      themed
                       id="invite-city"
                       name="address-level2"
                       autoComplete="billing address-level2"
@@ -410,6 +403,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                       {t('customer.profile.field.state', 'State / region')}
                     </label>
                     <Input
+                      themed
                       id="invite-state"
                       name="address-level1"
                       autoComplete="billing address-level1"
@@ -428,7 +422,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                     />
                   </div>
                 </div>
-              </section>
+              </section>}
 
               {/* Password — required */}
               <section className="space-y-3">
@@ -439,9 +433,10 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-sm font-medium text-theme mb-1">
-                      {t('customer.acceptInvite.password', 'Password')} <span className="text-red-500">*</span>
+                      {t('customer.acceptInvite.password', 'Password')} <span className="text-status hue-danger">*</span>
                     </label>
                     <Input
+                      themed
                       type="password"
                       value={form.password}
                       onChange={(e) => update('password', e.target.value)}
@@ -451,9 +446,10 @@ export const CustomerAcceptInvitePage: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-theme mb-1">
-                      {t('customer.acceptInvite.confirm', 'Confirm password')} <span className="text-red-500">*</span>
+                      {t('customer.acceptInvite.confirm', 'Confirm password')} <span className="text-status hue-danger">*</span>
                     </label>
                     <Input
+                      themed
                       type="password"
                       value={form.confirm}
                       onChange={(e) => update('confirm', e.target.value)}

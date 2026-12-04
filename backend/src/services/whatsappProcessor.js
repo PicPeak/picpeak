@@ -14,13 +14,14 @@
  *     `pt_BR`. Falls back to `en` then `en_US` if nothing is configured.
  *   - Cycle size + interval pulled from env vars so low-volume installs can
  *     dial back the poll frequency.
- *   - Exits gracefully when the `whatsapp` feature flag is off (no config
- *     polling, no queue queries).
+ *   - Idles while `whatsapp_configs` is not enabled (no queue queries). It
+ *     reads the config row, not the `whatsapp` feature flag.
  */
 
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 const { sendWhatsAppMessage } = require('./whatsappService');
+const { getInstanceTimeZone, expiryCalendarDate } = require('../utils/galleryExpiry');
 const {
   encryptEmailData, decryptEmailData, maskSecretFields, whatsappSealType,
 } = require('../utils/emailQueueEncryption');
@@ -126,10 +127,14 @@ async function getSystemDefaultLanguageCode() {
 function formatDate(raw, metaLangCode) {
   if (!raw) return '';
   try {
-    const d = new Date(raw);
+    // A bare date is that day wherever the server runs.
+    const dateOnly = typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw);
+    const d = new Date(dateOnly ? `${raw}T00:00:00.000Z` : raw);
     if (Number.isNaN(d.getTime())) return '';
     const intlLocale = INTL_LOCALE_MAP[metaLangCode] || 'en-US';
-    return d.toLocaleDateString(intlLocale, { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return d.toLocaleDateString(intlLocale, {
+      day: '2-digit', month: '2-digit', year: 'numeric', ...(dateOnly ? { timeZone: 'UTC' } : {}),
+    });
   } catch {
     return '';
   }
@@ -210,11 +215,10 @@ async function getWhatsAppConfig() {
 }
 
 /**
- * Enqueue a WhatsApp message. Safe to call without checking the feature flag
- * upstream — the processor's poll loop is the gate, so a queued message just
- * sits idle if the flag is off. Routes still SHOULD check the flag before
- * calling so the customer-facing error path (silent feature disabled vs. real
- * queue failure) stays distinguishable.
+ * Enqueue a WhatsApp message. The processor's poll loop checks
+ * `whatsapp_configs.enabled`, not the feature flag, so routes SHOULD check the
+ * flag before calling; that also keeps the customer-facing error path (silent
+ * feature disabled vs. real queue failure) distinguishable.
  */
 async function queueWhatsapp(eventId, recipientPhone, messageType, messageData) {
   try {
@@ -240,13 +244,8 @@ async function queueWhatsapp(eventId, recipientPhone, messageType, messageData) 
  * so a single bad row can't stall the rest of the batch.
  */
 async function processWhatsAppQueue() {
-  let config;
-  try {
-    config = await getWhatsAppConfig();
-  } catch (e) {
-    // Tables not migrated yet — just bail.
-    return;
-  }
+  // getWhatsAppConfig already turns a failed read into null.
+  const config = await getWhatsAppConfig();
   if (!config || !config.enabled || !config.phone_number_id || !config.access_token) return;
 
   // Priority order for the *default* (when message_data.language is null):
@@ -284,6 +283,12 @@ async function processWhatsAppQueue() {
         ? JSON.parse(item.message_data || '{}')
         : item.message_data || {};
       const data = { ...decryptEmailData(whatsappSealType(item.message_type), stored, item.recipient_phone) };
+
+      // The gallery expiry as its day in the instance time zone (see
+      // utils/galleryExpiry), not the server's.
+      if (data.expiry_date) {
+        data.expiry_date = expiryCalendarDate(data.expiry_date, await getInstanceTimeZone()) || data.expiry_date;
+      }
 
       const requestedLang = resolveLanguageCode(data.language);
       const metaLang = requestedLang || defaultLanguage;

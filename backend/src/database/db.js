@@ -615,6 +615,9 @@ async function ensureGlobalCategories() {
 
   const cmsPages = await db('cms_pages').select('slug');
   const existingSlugs = cmsPages.map((page) => page.slug);
+  // show_in_footer comes from migration 089, which a fresh database runs
+  // after this seed; migration 316 hides the AGB row in that case.
+  const hasShowInFooter = await db.schema.hasColumn('cms_pages', 'show_in_footer');
   const defaultPages = [
     {
       slug: 'impressum',
@@ -630,6 +633,16 @@ async function ensureGlobalCategories() {
       title_de: 'Datenschutzerklärung',
       content_en: '<h2>Privacy Policy</h2><p>Please edit this content in the admin panel.</p>',
       content_de: '<h2>Datenschutzerklärung</h2><p>Bitte bearbeiten Sie diesen Inhalt im Admin-Panel.</p>',
+      updated_at: new Date(),
+    },
+    {
+      slug: 'agb',
+      title_en: 'Terms & Conditions',
+      title_de: 'AGB',
+      content_en: '<h2>Terms & Conditions</h2><p>Please edit this content in the admin panel.</p>',
+      content_de: '<h2>AGB</h2><p>Bitte bearbeiten Sie diesen Inhalt im Admin-Panel.</p>',
+      // Opt-in: hidden until the operator has written it (see migration 316).
+      ...(hasShowInFooter ? { show_in_footer: false } : {}),
       updated_at: new Date(),
     },
     // Customisable error pages — issue #324. Generic copy by default;
@@ -685,14 +698,25 @@ async function logActivityInternal(activityType, metadata = {}, eventId = null, 
     const actorName = actor?.name
       || (actorIdInt === null && rawId !== undefined && rawId !== null ? String(rawId) : null);
 
-    const insert = (executor) => executor('activity_logs').insert({
-      activity_type: activityType,
-      actor_type: actor?.type || 'system',
-      actor_id: actorIdInt,
-      actor_name: actorName,
-      metadata: JSON.stringify(metadata),
-      event_id: eventId
-    });
+    // An admin actor given only by id gets its current username stored, so
+    // the entry still names the admin after the account is deleted. Read
+    // through the same executor as the insert: inside a caller's trx (and its
+    // savepoint) a global-db read would wait on the single SQLite connection.
+    const insert = async (executor) => {
+      let name = actorName;
+      if (!name && actor?.type === 'admin' && actorIdInt !== null) {
+        const row = await executor('admin_users').where('id', actorIdInt).first('username');
+        name = row?.username || null;
+      }
+      return executor('activity_logs').insert({
+        activity_type: activityType,
+        actor_type: actor?.type || 'system',
+        actor_id: actorIdInt,
+        actor_name: name,
+        metadata: JSON.stringify(metadata),
+        event_id: eventId
+      });
+    };
     // Inside a caller's transaction, insert under a savepoint. A failed
     // statement aborts a whole PostgreSQL transaction, so the catch below
     // would otherwise hide an error that still rolls back the caller's work

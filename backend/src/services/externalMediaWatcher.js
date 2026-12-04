@@ -59,11 +59,9 @@ const { formatBoolean } = require('../utils/dbCompat');
 const logger = require('../utils/logger');
 const applicationWork = require('./activeApplicationWork');
 const externalAccess = require('./externalMediaAccess');
-const {
-  importExternalFolder,
-  ImportInProgressError,
-  IMAGE_EXTENSIONS,
-} = require('./externalImportService');
+const dependencyHealth = require('./dependencyHealth');
+const { importExternalFolder, ImportInProgressError } = require('./externalImportService');
+const { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } = require('./externalMediaTypes');
 
 const envInt = (name, fallback) => {
   const parsed = Number.parseInt(process.env[name] || '', 10);
@@ -127,7 +125,12 @@ async function listWatchedEvents() {
     .select('id', 'slug', 'external_path');
 }
 
-const isImage = (filePath) => IMAGE_EXTENSIONS.includes(path.extname(filePath).toLowerCase());
+// Which files are worth a pass. Every video extension counts here, allowed or
+// not: the pass itself reads the setting and takes only what it may
+// (importableExtensions), so a clip on an install without video costs one walk
+// that imports nothing.
+const MEDIA_EXTENSIONS = [...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS];
+const isMedia = (filePath) => MEDIA_EXTENSIONS.includes(path.extname(filePath).toLowerCase());
 
 /**
  * One import pass for an event. The event is re-read first: the folder may
@@ -151,6 +154,10 @@ async function runImportInternal(eventId, reason) {
   ) {
     return null;
   }
+  if (dependencyHealth.evaluate('uploads.new').paused) {
+    scheduleImport(eventId);
+    return null;
+  }
   try {
     const result = await importExternalFolder({
       eventId,
@@ -162,6 +169,9 @@ async function runImportInternal(eventId, reason) {
       // (see externalImportService).
       automatic: true,
       settleMs: STABILITY_MS,
+      // A pass that a file change asked for, or a full look on the clock
+      // (the sweep, and the catch-up pass of a watcher that just started).
+      trigger: reason === 'change' ? 'watch' : 'sweep',
     });
     if (result.imported > 0 || result.deferred > 0) {
       logger.info(`[externalMediaWatcher] event ${eventId} (${event.slug}): imported ${result.imported}, skipped ${result.skipped}, deferred ${result.deferred}, excluded ${result.excluded} (${reason})`);
@@ -262,11 +272,11 @@ async function startWatching(event) {
 
   watcher
     .on('add', (filePath) => {
-      if (isImage(filePath)) scheduleImport(event.id);
+      if (isMedia(filePath)) scheduleImport(event.id);
     })
     .on('unlink', (filePath) => {
       // Deliberately not acted on — see the header comment.
-      if (isImage(filePath)) logger.debug(`[externalMediaWatcher] event ${event.id}: file removed, row kept: ${path.relative(absPath, filePath)}`);
+      if (isMedia(filePath)) logger.debug(`[externalMediaWatcher] event ${event.id}: file removed, row kept: ${path.relative(absPath, filePath)}`);
     })
     .on('error', (err) => {
       logger.warn(`[externalMediaWatcher] event ${event.id}: watcher error: ${err.message}`);

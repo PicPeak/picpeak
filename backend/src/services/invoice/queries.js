@@ -1,13 +1,24 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const { db, withRetry } = require('../../database/db');
 const { ensureInt } = require('../../utils/numericHelpers');
+const { unicodeSearchForms } = require('../../utils/sqlSecurity');
 
 
 // ---------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------
+
+/**
+ * An invoice's lines in position order, each with its parent's position as
+ * `parent_position` (migration 119): parent_line_item_id is the DB-level
+ * relationship, but the editor payload and clones thread by position.
+ */
+function loadInvoiceLines(conn, invoiceId) {
+  return conn('invoice_line_items as li')
+    .leftJoin('invoice_line_items as parent', 'parent.id', 'li.parent_line_item_id')
+    .where('li.invoice_id', invoiceId)
+    .orderBy('li.position', 'asc')
+    .select('li.*', 'parent.position as parent_position');
+}
 
 async function listInvoices({ filters = {}, sort = 'issue_desc', page = 1, pageSize = 25 } = {}) {
   return await withRetry(async () => {
@@ -56,11 +67,14 @@ async function listInvoices({ filters = {}, sort = 'issue_desc', page = 1, pageS
       query = query.whereIn('invoices.status', ['scheduled', 'sent', 'overdue']);
     }
     if (filters.q && String(filters.q).trim()) {
-      const term = `%${String(filters.q).trim()}%`;
+      // Every stored spelling of a name (unicodeSearchForms).
+      const terms = unicodeSearchForms(String(filters.q).trim()).map((t) => `%${t}%`);
       query = query.andWhere(function() {
-        this.where('invoices.invoice_number', 'like', term)
-          .orWhere('customer_accounts.email', 'like', term)
-          .orWhere('customer_accounts.company_name', 'like', term);
+        for (const term of terms) {
+          this.orWhere('invoices.invoice_number', 'like', term)
+            .orWhere('customer_accounts.email', 'like', term)
+            .orWhere('customer_accounts.company_name', 'like', term);
+        }
       });
     }
     const countRow = await query.clone().clearSelect().clearOrder().count('invoices.id as total').first();
@@ -139,6 +153,8 @@ async function getInvoiceById(id) {
         // itself never leaves the API — transformInvoice drops it
         // and only exposes the boolean.
         'customer_accounts.password_hash as customer_password_hash',
+        // Drives the Issue (no email) button (migration 300).
+        'customer_accounts.no_admin_emails as customer_no_admin_emails',
         'src_quote.quote_number as source_quote_number',
         'src_contract.contract_number as source_contract_number',
         'cancels_inv.invoice_number as cancels_invoice_number',
@@ -151,16 +167,13 @@ async function getInvoiceById(id) {
     // position-based references to rebuild the hierarchy in the UI;
     // parent_line_item_id is the DB-level relationship but isn't
     // stable in the payload the editor sends back. Migration 119.
-    const lineItems = await db('invoice_line_items as li')
-      .leftJoin('invoice_line_items as parent', 'parent.id', 'li.parent_line_item_id')
-      .where('li.invoice_id', id)
-      .orderBy('li.position', 'asc')
-      .select('li.*', 'parent.position as parent_position');
+    const lineItems = await loadInvoiceLines(db, id);
     const payments = await db('invoice_payment_log').where({ invoice_id: id }).orderBy('paid_at', 'asc');
     return { invoice, lineItems, payments };
   });
 }
 module.exports = {
+  loadInvoiceLines,
   listInvoices,
   getInvoiceById,
 };

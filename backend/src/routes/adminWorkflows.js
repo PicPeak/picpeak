@@ -21,10 +21,10 @@ const express = require('express');
 const router = express.Router();
 const { db } = require('../database/db');
 const { adminAuth } = require('../middleware/auth');
-const { requirePermission, userHasAnyPermission } = require('../middleware/permissions');
+const { requirePermission, userHasAllPermissions, userHasAnyPermission } = require('../middleware/permissions');
 const { requireFeatureFlag } = require('../middleware/requireFeatureFlag');
 const workflows = require('../services/workflows');
-const { hasColumnCached } = require('../utils/schemaCache');
+const { parseJson, writeGraph } = require('../services/workflows/engine');
 const { executableGraph } = require('../database/crmAccess');
 const { redactAddresses } = require('../utils/recipientRedaction');
 
@@ -36,12 +36,6 @@ const MAX_NODES = 200;
 const MAX_EDGES = 500;
 const MAX_NODE_CONFIG_BYTES = 16 * 1024;
 const VALID_NODE_TYPES = new Set(['trigger', 'action', 'condition', 'branch', 'loop', 'wait', 'gate', 'webhook']);
-
-function parseJson(v, fallback) {
-  if (v == null) return fallback;
-  if (typeof v === 'object') return v;
-  try { return JSON.parse(v); } catch (e) { return fallback; }
-}
 
 function entityTypeForTrigger(triggerType) {
   const prefix = String(triggerType || '').split('.')[0];
@@ -85,19 +79,40 @@ function unimplementedActionsIn(nodes = []) {
   return [...found];
 }
 
-async function writeGraph(trx, workflowId, version, nodes = [], edges = []) {
+// Actions that create, send or mail CRM documents. A graph runs with its
+// author's CRM authority, so whoever saves one must hold the permission the
+// action needs — the same one the matching admin route requires.
+const DOCUMENT_ACTION_PERMISSIONS = {
+  send_document: (config) => [config?.document === 'contract' ? 'contracts.manage' : 'bills.manage'],
+  prepare_contract: () => ['contracts.manage'],
+  prepare_event: () => ['quotes.manage', 'bills.manage'],
+  prepare_gallery: () => ['quotes.manage', 'bills.manage'],
+  reserve_date: () => ['quotes.manage'],
+  prepare_quote: () => ['quotes.manage'],
+  prepare_invoice: () => ['bills.manage'],
+  prepare_contract_invoice: () => ['bills.manage'],
+  queue_payment_check: () => ['bills.manage'],
+  escalate_to_collections: () => ['bills.manage'],
+  send_email: () => ['email.send'],
+};
+
+function documentPermissionsFor(nodes = []) {
+  const needed = new Set();
   for (const n of nodes) {
-    await trx('workflow_nodes').insert({
-      workflow_id: workflowId, version, node_key: n.node_key, type: n.type,
-      config: JSON.stringify(n.config || {}), pos_x: n.pos_x || 0, pos_y: n.pos_y || 0,
-    });
+    const action = n && n.type === 'action' && n.config && n.config.action;
+    const permissionsFor = action && DOCUMENT_ACTION_PERMISSIONS[action];
+    if (permissionsFor) for (const permission of permissionsFor(n.config)) needed.add(permission);
   }
-  for (const e of edges) {
-    await trx('workflow_edges').insert({
-      workflow_id: workflowId, version, from_node: e.from_node, from_handle: e.from_handle || null,
-      to_node: e.to_node, label: e.label || null, loop_back: !!e.loop_back,
-    });
+  return [...needed];
+}
+
+/** The document permissions the graph needs that this admin lacks. */
+async function missingDocumentPermissions(adminId, nodes) {
+  const missing = [];
+  for (const permission of documentPermissionsFor(nodes)) {
+    if (!(await userHasAllPermissions(adminId, [permission]))) missing.push(permission);
   }
+  return missing;
 }
 
 // Run data (context variables such as customerEmail, a step's sent_to, an
@@ -122,7 +137,6 @@ router.post('/approvals/:id/:action', requirePermission('workflows.manage'), asy
     if (!['confirm', 'deny'].includes(action)) return res.status(400).json({ error: 'Invalid action' });
     const result = await workflows.actByIdForAdmin(Number(req.params.id), action, req.admin);
     if (!result.ok && result.reason === 'not_found') return res.status(404).json({ error: 'Approval not found' });
-    if (!result.ok && result.reason === 'expired') return res.status(410).json({ error: 'Approval expired' });
     res.json(result);
   } catch (e) { next(e); }
 });
@@ -238,6 +252,8 @@ router.post('/', requirePermission('workflows.manage'), async (req, res, next) =
     if (!b.name || !b.trigger_type) return res.status(400).json({ error: 'name and trigger_type are required' });
     const err = validateGraph(b);
     if (err) return res.status(400).json({ error: err });
+    const missing = await missingDocumentPermissions(req.admin.id, b.nodes);
+    if (missing.length) return res.status(403).json({ error: `Saving this flow requires: ${missing.join(', ')}.`, code: 'FORBIDDEN' });
     if (b.enabled) {
       const stubs = unimplementedActionsIn(b.nodes);
       if (stubs.length) return res.status(409).json({ error: `This flow can't be enabled yet — it uses actions that aren't implemented: ${stubs.join(', ')}.` });
@@ -273,7 +289,6 @@ router.put('/:id', requirePermission('workflows.manage'), async (req, res, next)
       if (stubs.length) return res.status(409).json({ error: `This flow can't be enabled yet — it uses actions that aren't implemented: ${stubs.join(', ')}.` });
     }
     const newVersion = wf.version + 1;
-    const hasAdminToggled = await hasColumnCached('workflows', 'admin_toggled_at');
     // Whether this save changes what the workflow executes, not just its
     // name, layout or enabled state.
     const storedNodes = await db('workflow_nodes').where({ workflow_id: id, version: wf.version });
@@ -283,6 +298,11 @@ router.put('/:id', requirePermission('workflows.manage'), async (req, res, next)
       || (b.trigger_config !== undefined && triggerConfig(b.trigger_config) !== triggerConfig(wf.trigger_config))
       || executableGraph(storedNodes.map((n) => ({ ...n, config: parseJson(n.config, {}) })), storedEdges)
         !== executableGraph(b.nodes || [], b.edges || []);
+    // A changed graph executes as its editor from now on (created_by below).
+    if (graphChanged) {
+      const missing = await missingDocumentPermissions(req.admin.id, b.nodes);
+      if (missing.length) return res.status(403).json({ error: `Saving this flow requires: ${missing.join(', ')}.`, code: 'FORBIDDEN' });
+    }
     await db.transaction(async (trx) => {
       const update = {
         name: b.name ?? wf.name,
@@ -303,7 +323,7 @@ router.put('/:id', requirePermission('workflows.manage'), async (req, res, next)
       if (graphChanged) update.created_by = req.admin.id;
       // An admin edit claims ownership of a built-in so the boot seeder stops
       // re-seeding / re-enabling it (see _workflowSeedBoot).
-      if (hasAdminToggled) update.admin_toggled_at = trx.fn.now();
+      update.admin_toggled_at = trx.fn.now();
       await trx('workflows').where({ id }).update(update);
       await writeGraph(trx, id, newVersion, b.nodes, b.edges);
     });
@@ -318,8 +338,7 @@ router.patch('/:id/enabled', requirePermission('workflows.manage'), async (req, 
     const wf = await db('workflows').where({ id }).first();
     if (!wf) return res.status(404).json({ error: 'Workflow not found' });
     // Refuse to enable a flow that would silently no-op — i.e. one whose graph
-    // references actions that aren't implemented yet (the booking built-ins'
-    // prepare_*/send_document stubs). Concern #5 from review.
+    // references an action no handler is registered for.
     if (enabled) {
       const rows = await db('workflow_nodes').where({ workflow_id: id, version: wf.version });
       const stubs = unimplementedActionsIn(rows.map((n) => ({ type: n.type, config: parseJson(n.config, {}) })));
@@ -327,10 +346,9 @@ router.patch('/:id/enabled', requirePermission('workflows.manage'), async (req, 
         return res.status(409).json({ error: `This flow can't be enabled yet — it uses actions that aren't implemented: ${stubs.join(', ')}.` });
       }
     }
-    const patch = { enabled, updated_at: db.fn.now() };
     // Mark admin ownership so the boot seeder won't re-flip this built-in's
     // enabled state on the next SEED_VERSION bump (review nit #1).
-    if (await hasColumnCached('workflows', 'admin_toggled_at')) patch.admin_toggled_at = db.fn.now();
+    const patch = { enabled, updated_at: db.fn.now(), admin_toggled_at: db.fn.now() };
     await db('workflows').where({ id }).update(patch);
     // Turning dunning ON enrolls existing open/unpaid invoices (anchored to
     // their due date) so it starts chasing current debtors, not only invoices

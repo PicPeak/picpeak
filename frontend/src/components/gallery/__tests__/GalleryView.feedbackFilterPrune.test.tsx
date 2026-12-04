@@ -5,7 +5,7 @@
  * stay narrowed with no control left to clear it.
  */
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -17,7 +17,7 @@ let photos: PhotosResult;
 const stable = vi.hoisted(() => ({
   auth: { logout: () => {}, endSession: () => {}, isClient: false, viaCustomer: false, viaClientPin: false,
     enterClientMode: vi.fn(), leaveClientMode: vi.fn() },
-  theme: { setTheme: () => {}, theme: { galleryLayout: 'grid' } as { galleryLayout: string } },
+  theme: { setTheme: () => {}, theme: { galleryLayout: 'gallery-premium' } as { galleryLayout: string } },
   download: { mutate: () => {}, isPending: false },
   settings: { data: {} },
   watermark: { watermarkEnabled: false },
@@ -50,6 +50,18 @@ vi.mock('../../../services/analytics.service', () => ({
 vi.mock('../../../services/gallery.service', () => ({
   galleryService: { getPeople: vi.fn().mockResolvedValue({ people: [] }) },
 }));
+const filteringSpy = vi.hoisted(() => ({ calls: [] as Array<{ activeColorFilters?: string[] }> }));
+vi.mock('../hooks/useGalleryFiltering', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../hooks/useGalleryFiltering')>();
+  return {
+    ...actual,
+    useGalleryFiltering: (args: Parameters<typeof actual.useGalleryFiltering>[0]) => {
+      filteringSpy.calls.push(args as { activeColorFilters?: string[] });
+      return actual.useGalleryFiltering(args);
+    },
+  };
+});
+
 const settings = vi.hoisted(() => ({ current: { feedback_enabled: true, allow_likes: true } as Record<string, unknown> }));
 vi.mock('../../../services/feedback.service', () => ({
   feedbackService: {
@@ -61,16 +73,22 @@ vi.mock('../../../services/feedback.service', () => ({
 vi.mock('../GalleryLayout', () => ({
   GalleryLayout: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock('../PhotoGridWithLayouts', () => ({ PhotoGridWithLayouts: () => null }));
-vi.mock('../PhotoFilterBar', () => ({
-  PhotoFilterBar: ({ activeFilters = [], onFilterChange, activeColorFilters = [], onColorFilterChange }: {
-    activeFilters?: string[]; onFilterChange?: (f: string) => void;
-    activeColorFilters?: string[]; onColorFilterChange?: (c: string) => void;
-  }) => (
-    <>
-      <button type="button" data-testid="liked" aria-pressed={activeFilters.includes('liked')} onClick={() => onFilterChange?.('liked')}>liked</button>
-      <button type="button" data-testid="red" aria-pressed={activeColorFilters.includes('red')} onClick={() => onColorFilterChange?.('red')}>red</button>
-    </>
+vi.mock('../PhotoGridWithLayouts', () => ({
+  PhotoGridWithLayouts: ({ likedOnly, onToggleLikedOnly }: { likedOnly?: boolean; onToggleLikedOnly?: () => void }) => (
+    <button type="button" data-testid="liked" aria-pressed={!!likedOnly} onClick={onToggleLikedOnly}>liked</button>
+  ),
+}));
+
+// The classic controls: the toolbar renders its filter panel at once, and the
+// panel exposes the colour toggle and the active colours.
+vi.mock('../GalleryToolbar', () => ({
+  GalleryToolbar: ({ filters }: { filters?: { render: (close: () => void, withSearch: boolean) => React.ReactNode } }) => (
+    <div data-testid="toolbar">{filters ? filters.render(() => {}, false) : <span data-testid="no-filters" />}</div>
+  ),
+}));
+vi.mock('../GalleryFilterPanel', () => ({
+  GalleryFilterPanel: ({ colorLabels }: { colorLabels?: { activeColors: string[]; onToggle: (c: string) => void } }) => (
+    colorLabels ? <button type="button" data-testid="red" onClick={() => colorLabels.onToggle('red')}>red</button> : null
   ),
 }));
 
@@ -81,22 +99,19 @@ const event = { id: 1, event_name: 'Hoa Wedding', event_type: 'wedding', event_d
 
 afterEach(cleanup);
 
-beforeEach(() => {
-  photos = {
-    data: {
-    event,
-    categories: [],
-    photos: [7, 8].map((id) => ({ id, filename: `${id}.jpg`, url: `/${id}.jpg`, thumbnail_url: `/${id}-t.jpg`, type: 'photo', size: 1, uploaded_at: '2026-09-19T10:00:00Z' })),
-    },
-    isLoading: false,
-    error: null,
-    refetch: vi.fn(),
-  };
-});
-
 describe('feedback filters after a settings change', () => {
   it('drops an active filter whose feedback type was switched off', async () => {
     settings.current = { feedback_enabled: true, allow_likes: true };
+    photos = {
+      data: {
+        event,
+        categories: [],
+        photos: [7, 8].map((id) => ({ id, filename: `${id}.jpg`, url: `/${id}.jpg`, thumbnail_url: `/${id}-t.jpg`, type: 'photo', size: 1, uploaded_at: '2026-09-19T10:00:00Z' })),
+      },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
@@ -104,7 +119,7 @@ describe('feedback filters after a settings change', () => {
       </QueryClientProvider>,
     );
     await act(async () => {});
-    fireEvent.click(await screen.findByTestId('liked'));
+    fireEvent.click(screen.getByTestId('liked'));
     await waitFor(() => expect(screen.getByTestId('liked')).toHaveAttribute('aria-pressed', 'true'));
 
     settings.current = { feedback_enabled: true, allow_likes: false };
@@ -113,19 +128,31 @@ describe('feedback filters after a settings change', () => {
   });
 
   it('drops an active colour filter once colour labels are switched off', async () => {
+    stable.theme.theme = { galleryLayout: 'grid' };
     settings.current = { feedback_enabled: true, allow_color_labels: true };
+    const seen: Array<{ activeColorFilters?: string[] }> = [];
+    filteringSpy.calls = seen;
+    photos = {
+      data: {
+        event,
+        categories: [],
+        photos: [7, 8].map((id) => ({ id, filename: `${id}.jpg`, url: `/${id}.jpg`, thumbnail_url: `/${id}-t.jpg`, type: 'photo', size: 1, uploaded_at: '2026-09-19T10:00:00Z' })),
+      },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
         <GalleryView slug="wedding" event={event} />
       </QueryClientProvider>,
     );
-    await act(async () => {});
     fireEvent.click(await screen.findByTestId('red'));
-    await waitFor(() => expect(screen.getByTestId('red')).toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expect(seen.at(-1)?.activeColorFilters).toEqual(['red']));
 
     settings.current = { feedback_enabled: true, allow_color_labels: false };
     await act(async () => { await client.invalidateQueries(); });
-    await waitFor(() => expect(screen.getByTestId('red')).toHaveAttribute('aria-pressed', 'false'));
+    await waitFor(() => expect(seen.at(-1)?.activeColorFilters).toEqual([]));
   });
 });

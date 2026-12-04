@@ -1,5 +1,6 @@
 export { CustomerLoginPage } from './CustomerLoginPage';
 export { CustomerDashboardPage } from './CustomerDashboardPage';
+export { CustomerActivityPage } from './CustomerActivityPage';
 export { CustomerAcceptInvitePage } from './CustomerAcceptInvitePage';
 export { CustomerLayout } from './CustomerLayout';
 export { CustomerProfilePage } from './CustomerProfilePage';
@@ -10,3 +11,7 @@ export { CustomerContractsPage } from './CustomerContractsPage';
 export { CustomerContractSignPage } from './CustomerContractSignPage';
 export { CustomerQuoteRespondPage } from './CustomerQuoteRespondPage';
 export { CustomerResetPasswordPage } from './CustomerResetPasswordPage';
+export { CustomerDocumentsPage } from './CustomerDocumentsPage';
+export { CustomerDocumentPage } from './CustomerDocumentPage';
+export { CustomerEventPage } from './CustomerEventPage';
+export { CustomerAgreementsPage } from './CustomerAgreementsPage';

@@ -1,6 +1,3 @@
-// Extracted verbatim from contractService.js — see ../contractService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const crypto = require('crypto');
 const { newShareLink } = require('../shareLinkService');
 const { db, logActivity } = require('../../database/db');
@@ -12,6 +9,7 @@ const businessProfileService = require('../businessProfileService');
 const { ensureSystemBlocksSeeded } = require('../contractBlocksService');
 const { ensureInt } = require('../../utils/numericHelpers');
 const { adminActor, ensureCustomerActive, nextContractNumber } = require('./helpers');
+const regionalClauses = require('./regionalClauses');
 const { resolveDefaultEventType } = require('../eventTypeService');
 const { auditedInsert, auditedUpdate } = require('../accountingHistory');
 
@@ -28,7 +26,7 @@ const { auditedInsert, auditedUpdate } = require('../accountingHistory');
  * paths are gated against the converted_contract_id back-pointer so an
  * admin can't accidentally double-spend the quote.
  */
-async function createFromQuote(quoteId, adminId) {
+async function createFromQuote(quoteId, adminId, { contractTemplateId = null } = {}) {
   // Same self-heal as createContract — the quote-conversion path seeds
   // the contract with every active system block, and the new
   // quote_line_items_table block needs to be present for it to land
@@ -37,6 +35,7 @@ async function createFromQuote(quoteId, adminId) {
 
   const quote = await db('quotes').where({ id: quoteId }).first();
   if (!quote) throw new AppError('Quote not found', 404);
+
   if (quote.status !== 'accepted') {
     throw new AppError(`Cannot convert a quote with status '${quote.status}'`, 409, 'QUOTE_NOT_ACCEPTED');
   }
@@ -50,10 +49,29 @@ async function createFromQuote(quoteId, adminId) {
     );
   }
 
+  // The contract template (#1445), resolved before the transaction — and
+  // after the checks above, so a retry of a finished conversion gets its
+  // contract back even if the template has been archived since: the one
+  // asked for, else the one the quote's template names, else the default.
+  // One asked for must be usable; the quote template's may have been
+  // archived since, which quietly falls back to the default.
+  const templates = require('./templates');
+  let versionId = null;
+  if (contractTemplateId) {
+    versionId = await templates.usablePublishedVersionId(contractTemplateId);
+    if (!versionId) throw new AppError('Pick a published contract template', 400, 'TEMPLATE_VERSION_INVALID');
+  } else if (quote.source_template_id) {
+    const quoteTemplate = await db('quote_templates').where({ id: quote.source_template_id })
+      .select('default_contract_template_id').first();
+    versionId = await templates.usablePublishedVersionId(quoteTemplate && quoteTemplate.default_contract_template_id);
+  }
+  const version = await templates.resolveVersionForNewContract(versionId);
+
   const customer = await db('customer_accounts').where({ id: quote.customer_account_id }).first();
   ensureCustomerActive(customer);
 
   const profile = (await businessProfileService.getProfile()).profile;
+  await regionalClauses.fitVersionToBusiness(version, profile?.country_code, customer);
   const validDays = ensureInt(await getAppSetting('crm_contracts_default_valid_days')) || 30;
   const issueDate = new Date().toISOString().slice(0, 10);
   const validUntil = new Date(Date.now() + validDays * 24 * 60 * 60 * 1000)
@@ -63,13 +81,15 @@ async function createFromQuote(quoteId, adminId) {
     ? `Contract — ${quote.event_name}`
     : `Contract from quote ${quote.quote_number}`;
 
-  // Schema-drift safety: the lineage columns landed in migration 130
-  // as in-place edits. Dev installs that ran 130 BEFORE that edit
-  // won't have these columns yet. hasColumn() lets us skip the
-  // affected writes instead of crashing with a generic 500.
+  // Schema-drift safety: an install whose CRM tables predate the lineage
+  // columns won't have them. hasColumn() lets us skip the affected writes
+  // instead of crashing with a generic 500.
   const hasContractSourceQuote = await hasColumnCached('contracts', 'source_quote_id');
   const hasQuoteContractBackPointer = await hasColumnCached('quotes', 'converted_contract_id');
   const hasContractEventCols = await hasColumnCached('contracts', 'event_name');
+  // The contract stays in the quote's project, so the project page shows it
+  // without a second link, when the converter owns that project.
+  const carriedProject = await require('../projectService').carriedProjectId(quote.project_id, adminId);
 
   // Resolve the actor BEFORE opening the transaction — adminActor reads
   // admin_users via the global db, which deadlocks the single-connection
@@ -90,11 +110,14 @@ async function createFromQuote(quoteId, adminId) {
       title,
       intro_text: quote.intro_text || null,
       outro_text: quote.outro_text || null,
+      template_id: version ? version.template_id : null,
+      template_version_id: version ? version.id : null,
       created_by_admin_id: adminId,
       created_at: new Date(),
       updated_at: new Date(),
     };
     if (hasContractSourceQuote) contractRow.source_quote_id = quote.id;
+    if (carriedProject) contractRow.project_id = carriedProject;
     // Migration 140 — contract from quote inherits the quote's
     // deal_uuid so both documents belong to the same deal chain.
     // Falls back to a fresh UUID only if the source quote predates the
@@ -115,29 +138,9 @@ async function createFromQuote(quoteId, adminId) {
     const inserted = await auditedInsert(trx, 'contracts', contractRow, history);
     const contractId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
 
-    // Seed every active system block. Same shape as createContract.
-    // D.3 — batched insert (one DB round-trip vs N).
-    const systemBlocks = await trx('contract_blocks')
-      .where({ is_system: true, is_active: true })
-      .orderBy(['section', 'display_order']);
-    const sectionCounters = {};
-    const inclusionRows = systemBlocks.map((block) => {
-      sectionCounters[block.section] = (sectionCounters[block.section] || 0) + 1;
-      return {
-        contract_id: contractId,
-        block_id: block.id,
-        section: block.section,
-        position: sectionCounters[block.section],
-        body_text_snapshot: null,
-        body_text_de_snapshot: null,
-        included: true,
-        created_at: new Date(),
-        updated_at: new Date(),
-      };
-    });
-    if (inclusionRows.length > 0) {
-      await auditedInsert(trx, 'contract_block_inclusions', inclusionRows, history);
-    }
+    // The template version's clauses — the same seeding createContract
+    // uses (#1445; this used to be a second copy of the system-block loop).
+    if (version) await templates.seedContractFromVersion(trx, contractId, version);
 
     // Back-pointer so the quote detail page can deep-link to its
     // resulting contract and the convert-to-event/invoice paths know
@@ -192,7 +195,9 @@ async function convertToEvent(contractId, adminId) {
   // the event row.
   if (contract.source_quote_id) {
     const quoteService = require('../quoteService');
-    const result = await quoteService.convertToEvent(contract.source_quote_id, adminId, { fromContract: true });
+    const result = await quoteService.convertToEvent(contract.source_quote_id, adminId, {
+      fromContract: true, projectId: contract.project_id || null,
+    });  // quoteService vets the project for adminId (carriedProjectId)
     if (hasContractConvertedEvent) {
       await auditedUpdate(db, 'contracts', { id: contractId }, {
         converted_event_id: result.eventId,
@@ -208,95 +213,96 @@ async function convertToEvent(contractId, adminId) {
   }
 
   // Path B: standalone contract → mint an empty placeholder event
-  // row the admin fleshes out from the events admin page. Same
-  // column-introspection trick quoteService uses so installs with
-  // old/new host_*/customer_* column variants both work.
+  // row the admin fleshes out from the events admin page, built like the
+  // quote path's (quoteService.buildPlaceholderEventRow).
   const customer = await db('customer_accounts').where({ id: contract.customer_account_id }).first();
   ensureCustomerActive(customer);
-  const adminRow = await db('admin_users').where({ id: adminId }).first();
   const today = new Date();
   const oneYearFromNow = new Date(today.getTime());
   oneYearFromNow.setFullYear(today.getFullYear() + 1);
-
-  const fullName = [customer.first_name, customer.last_name].filter(Boolean).join(' ')
-    || customer.display_name || customer.company_name || contract.contract_number;
-  const customerEmail = customer.email || `${contract.contract_number.toLowerCase()}@picpeak.local`;
-  const adminEmail = adminRow?.email || customer.email || 'admin@picpeak.local';
-  const placeholderHash = crypto.randomBytes(32).toString('hex');
-
   // Event type: the configurable org default, else the resolved catch-all —
   // same chain as quoteService.convertToEvent. Never a hardcoded slug: the
   // admin may have renamed or deleted 'wedding' (#800).
   const eventType = (await getAppSetting('crm_default_event_type'))
     || (await resolveDefaultEventType());
 
-  const eventCols = await db('events').columnInfo();
-  const { getImageSecurityDefaults, resolveImageSecurityColumns } = require('../../routes/adminEvents/helpers');
-  const imageSecurityColumns = resolveImageSecurityColumns({}, await getImageSecurityDefaults());
+  // URL-safe and not one another gallery holds (quoteService.conversionSlug).
+  const slug = await require('../quoteService').conversionSlug('contract', contract.contract_number);
   // A 32-hex token and a /gallery/... link like every other gallery
   // (shareLinkService.newShareLink); see quoteService.convertToEvent.
-  const slug = await require('../quoteService').conversionSlug('contract', contract.contract_number);
   const { shareToken, shareLinkToStore } = await newShareLink({ slug });
-  const candidate = {
-    slug,
+  // Not inside a transaction, so the global db reads are fine.
+  const eventRow = await require('../quoteService').buildPlaceholderEventRow(db, {
+    customer,
+    adminId,
+    documentNumber: contract.contract_number,
     // Prefer the contract's event_name snapshot (set on the contract
     // editor or inherited from the source quote) over the contract
     // title. Falls back to a deterministic placeholder so the event
     // row never has a blank name.
-    event_name: contract.event_name || contract.title || `Event ${contract.contract_number}`,
-    event_date: contract.event_date || contract.issue_date,
-    host_name: fullName,
-    host_email: customerEmail,
-    customer_name: fullName,
-    customer_email: customerEmail,
-    customer_phone: customer.phone,
-    admin_email: adminEmail,
-    event_type: eventType,
-    password_hash: placeholderHash,
-    share_link: shareLinkToStore,
-    share_token: shareToken,
-    // ISO strings like eventCreationService (issue 2707); see quoteService.
-    expires_at: oneYearFromNow.toISOString(),
-    is_active: true,
-    is_archived: false,
-    is_draft: true,
-    created_by: adminId,
-    quote_id: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    // #1296 — a signed standalone contract converts straight to a gallery
-    // here, without going through quoteService, so the global Image Security
-    // defaults have to be applied on this path too. Not inside a transaction,
-    // so the global db read is fine.
-    ...imageSecurityColumns,
-  };
-  const eventRow = {};
-  for (const [k, v] of Object.entries(candidate)) {
-    if (Object.prototype.hasOwnProperty.call(eventCols, k)) eventRow[k] = v;
-  }
-  const inserted = await db('events').insert(eventRow).returning('id');
-  const eventId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    eventName: contract.event_name || contract.title || `Event ${contract.contract_number}`,
+    eventDate: contract.event_date || contract.issue_date,
+    eventType,
+    slug,
+    shareLinkToStore,
+    shareToken,
+    expiresAt: oneYearFromNow,
+    quoteId: null,
+    // The gallery stays in the contract's project when the converter owns it.
+    projectId: await require('../projectService').carriedProjectId(contract.project_id, adminId, { target: 'events' }),
+  });
 
-  // Link the customer so they see the event on their portal once
-  // the admin activates it. Best-effort — older installs without
-  // the junction table still get the event row.
-  try {
-    if (await db.schema.hasTable('event_customer_assignments')) {
-      await db('event_customer_assignments').insert({
-        event_id: eventId,
-        customer_account_id: customer.id,
-        assigned_by_admin_id: adminId,
-        assigned_at: new Date(),
-      });
+  const eventId = await db.transaction(async (trx) => {
+    // Claim the contract before creating anything, so two concurrent
+    // conversions make one gallery: on PostgreSQL the second waits on the
+    // row lock until the first commits and then matches nothing; SQLite
+    // serialises the transactions on its one connection.
+    if (hasContractConvertedEvent) {
+      const claimed = await auditedUpdate(trx, 'contracts',
+        (q) => q.where({ id: contractId, status: 'fully_signed' }).whereNull('converted_event_id'),
+        { updated_at: new Date() }, { actor: adminId, source: 'contract.convert.event' });
+      if (claimed !== 1) return null;
     }
-  } catch (_) { /* best-effort */ }
 
-  if (hasContractConvertedEvent) {
-    await auditedUpdate(db, 'contracts', { id: contractId }, {
-      converted_event_id: eventId,
-      updated_at: new Date(),
-    }, { actor: adminId, source: 'contract.convert.event' });
+    const inserted = await trx('events').insert(eventRow).returning('id');
+    const newEventId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+
+    // Link the customer so they see the event on their portal once
+    // the admin activates it. Best-effort, in a savepoint, so a failed
+    // insert does not abort the transaction on PostgreSQL.
+    try {
+      await trx.transaction(async (sp) => {
+        await sp('event_customer_assignments').insert({
+          event_id: newEventId,
+          customer_account_id: customer.id,
+          assigned_by_admin_id: adminId,
+          assigned_at: new Date(),
+        });
+      });
+    } catch (_) { /* best-effort */ }
+
+    if (hasContractConvertedEvent) {
+      await auditedUpdate(trx, 'contracts', { id: contractId }, {
+        converted_event_id: newEventId,
+        updated_at: new Date(),
+      }, { actor: adminId, source: 'contract.convert.event' });
+    }
+    return newEventId;
+  });
+
+  if (eventId == null) {
+    const current = await db('contracts').where({ id: contractId }).first();
+    if (current?.converted_event_id) {
+      return { eventId: current.converted_event_id, alreadyConverted: true };
+    }
+    throw new AppError(
+      `Cannot convert a contract with status '${current?.status}'. The contract must be fully signed by both parties first.`,
+      409, 'CONTRACT_NOT_FULLY_SIGNED',
+    );
   }
+
+  // The event code (issue 2495), after the commit.
+  await require('../eventAccessCode').ensureAccessCode(eventId);
 
   try {
     await logActivity('contract_converted_to_empty_event',
@@ -353,7 +359,7 @@ async function releaseContractInvoiceClaim(contractId, adminId, claimedAt) {
 /** The alreadyConverted result for a contract whose invoice(s) exist —
  * looked up by the source_contract_id lineage, or, for a quote accumulated
  * into its customer's running monthly / manual bill, by the draft's lineage
- * rows (migration 256) — or null if none do. */
+ * rows (migration 375) — or null if none do. */
 async function existingContractInvoiceResult(contract, contractId, hasInvoiceContractBackPointer) {
   if (contract.source_quote_id) {
     const accumulated = await require('../invoice/drafts').accumulatedDraftIds(db, { contractId });
@@ -374,7 +380,13 @@ async function existingContractInvoiceResult(contract, contractId, hasInvoiceCon
  * Convert a fully-signed contract directly into invoice(s) without
  * creating an event row. Same delegation pattern as convertToEvent.
  */
-async function convertToInvoiceOnly(contractId, adminId) {
+/**
+ * `options.draft` (#1446, the workflow action `prepare_contract_invoice`):
+ * the invoices are created on hold — no send is scheduled — so nothing goes
+ * to the customer until an admin sends it. The standalone path's empty
+ * invoice has no send date either way.
+ */
+async function convertToInvoiceOnly(contractId, adminId, options = {}) {
   const contract = await db('contracts').where({ id: contractId }).first();
   if (!contract) throw new AppError('Contract not found', 404);
   if (contract.status !== 'fully_signed') {
@@ -384,55 +396,48 @@ async function convertToInvoiceOnly(contractId, adminId) {
     );
   }
 
-  // Schema-drift guard — the lineage columns are in-place edits to
-  // migration 130. Skip the back-pointer update silently when the
-  // column hasn't migrated yet.
+  // Schema-drift guard — skip the back-pointer update silently when the
+  // invoices table lacks the lineage column.
   const hasInvoiceContractBackPointer = await hasColumnCached('invoices', 'source_contract_id');
-  // Migration 231 — skip the claim entirely on installs that haven't
-  // migrated yet (same schema-drift pattern as the back-pointer above).
-  const hasInvoicePreparedAt = await hasColumnCached('contracts', 'invoice_prepared_at');
 
   // Taken before branching so it covers both Path A and Path B below —
   // they're reached through the same contractId and the same
   // check-then-act shape, so one per-contract claim protects both.
-  let claimedAt = null;
-  if (hasInvoicePreparedAt) {
-    // A claim is never cleared after a successful conversion, so once it
-    // goes stale a later call would re-claim it. Hand back the invoice a
-    // finished conversion produced before claiming, so that call (or a
-    // retry after a crash past the commit) adopts it instead of
-    // double-billing (Path B) or erroring on the converted quote (Path A).
-    const finished = await existingContractInvoiceResult(contract, contractId, hasInvoiceContractBackPointer);
-    if (finished) return finished;
-    claimedAt = await claimContractForInvoiceConversion(contractId, adminId);
-    if (!claimedAt) {
-      // Someone else already claimed this contract — a concurrent request
-      // that's still running, or one that already finished. Either way,
-      // hand back the invoice it produced instead of erroring, matching
-      // the alreadyConverted pattern used elsewhere in this file.
-      const existing = await existingContractInvoiceResult(contract, contractId, hasInvoiceContractBackPointer);
-      if (existing) return existing;
-      // Claimed but no invoice yet, and not stale enough to re-claim —
-      // a conversion is genuinely in progress right now.
-      throw new AppError(
-        'This contract is already being converted to an invoice. Try again shortly.',
-        409, 'INVOICE_CONVERSION_IN_PROGRESS',
-      );
-    }
+  // A claim is never cleared after a successful conversion, so once it
+  // goes stale a later call would re-claim it. Hand back the invoice a
+  // finished conversion produced before claiming, so that call (or a
+  // retry after a crash past the commit) adopts it instead of
+  // double-billing (Path B) or erroring on the converted quote (Path A).
+  const finished = await existingContractInvoiceResult(contract, contractId, hasInvoiceContractBackPointer);
+  if (finished) return finished;
+  const claimedAt = await claimContractForInvoiceConversion(contractId, adminId);
+  if (!claimedAt) {
+    // Someone else already claimed this contract — a concurrent request
+    // that's still running, or one that already finished. Either way,
+    // hand back the invoice it produced instead of erroring, matching
+    // the alreadyConverted pattern used elsewhere in this file.
+    const existing = await existingContractInvoiceResult(contract, contractId, hasInvoiceContractBackPointer);
+    if (existing) return existing;
+    // Claimed but no invoice yet, and not stale enough to re-claim —
+    // a conversion is genuinely in progress right now.
+    throw new AppError(
+      'This contract is already being converted to an invoice. Try again shortly.',
+      409, 'INVOICE_CONVERSION_IN_PROGRESS',
+    );
   }
 
   try {
-    return await convertClaimedContractToInvoice(contract, contractId, adminId, hasInvoiceContractBackPointer);
+    return await convertClaimedContractToInvoice(contract, contractId, adminId, hasInvoiceContractBackPointer, options);
   } catch (err) {
-    if (claimedAt) await releaseContractInvoiceClaim(contractId, adminId, claimedAt);
+    await releaseContractInvoiceClaim(contractId, adminId, claimedAt);
     throw err;
   }
 }
 
-/** The actual conversion, run only once a claim (if the schema has the
- * column) has been won. Split out of convertToInvoiceOnly so the claim
- * can wrap it in a try/catch without re-indenting both branches. */
-async function convertClaimedContractToInvoice(contract, contractId, adminId, hasInvoiceContractBackPointer) {
+/** The actual conversion, run only once a claim has been won. Split out of
+ * convertToInvoiceOnly so the claim can wrap it in a try/catch without
+ * re-indenting both branches. */
+async function convertClaimedContractToInvoice(contract, contractId, adminId, hasInvoiceContractBackPointer, options = {}) {
   // Path A: contract has a source quote → replay its line items +
   // payment plan via quoteService (full installment schedule).
   if (contract.source_quote_id) {
@@ -441,6 +446,7 @@ async function convertClaimedContractToInvoice(contract, contractId, adminId, ha
     // sourceContractId in quoteService.convertToInvoiceOnly.
     const result = await quoteService.convertToInvoiceOnly(contract.source_quote_id, adminId, {
       fromContract: true,
+      ...(options.draft === true ? { draft: true } : {}),
       sourceContractId: hasInvoiceContractBackPointer ? contractId : undefined,
     });
     try {

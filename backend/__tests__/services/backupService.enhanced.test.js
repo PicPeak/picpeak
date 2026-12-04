@@ -18,6 +18,13 @@ jest.mock('../../src/services/databaseBackup', () => ({
     backup: jest.fn()
   }
 }));
+// And for the restore test hooks (status health, post-run queue).
+jest.mock('../../src/services/backupVerificationService', () => ({
+  queueAfterBackup: jest.fn(),
+  getHealth: jest.fn().mockResolvedValue(null),
+  yieldTo: jest.fn(),
+  runsUnderTest: jest.fn().mockResolvedValue(new Set()),
+}));
 // Same deal for the rsync path's lazy requires.
 jest.mock('../../src/utils/safeExec', () => ({
   spawnAsync: jest.fn(),
@@ -125,8 +132,7 @@ describe('Enhanced Backup Service Tests', () => {
       type: 'sqlite',
       backupFile: DB_DUMP_PATH,
       size: 13,
-      checksum: crypto.createHash('sha256').update('database dump').digest('hex'),
-      hasChanged: false
+      checksum: crypto.createHash('sha256').update('database dump').digest('hex')
     });
   });
 
@@ -224,8 +230,7 @@ describe('Enhanced Backup Service Tests', () => {
       jest.spyOn(backupService, 'getDatabaseBackupInfo').mockResolvedValue({
         type: 'sqlite',
         backupFile: DB_DUMP_PATH,
-        checksum: crypto.createHash('sha256').update('database dump').digest('hex'),
-        hasChanged: true
+        checksum: crypto.createHash('sha256').update('database dump').digest('hex')
       });
       
       await backupService.runBackup();
@@ -328,8 +333,7 @@ describe('Enhanced Backup Service Tests', () => {
         type: 'sqlite',
         backupFile: '/backup/db-backup.sql',
         size: 1024000,
-        checksum: crypto.createHash('sha256').update('database backup content').digest('hex'),
-        hasChanged: false
+        checksum: crypto.createHash('sha256').update('database backup content').digest('hex')
       });
       
       // Mock database backup file
@@ -842,6 +846,7 @@ describe('Enhanced Backup Service Tests', () => {
       expect(status).toEqual({
         isRunning: false,
         isHealthy: true,
+        verification: null,
         signingKey: { ready: true, source: 'env', keyId: expect.any(String) },
         manifestAuthentication: { valid: true, authenticated: true, recovery: false, warnings: [] },
         lastRun: { ...run, manifestValid: true, authentication: { valid: true, authenticated: true, recovery: false, warnings: [] } },
@@ -886,16 +891,6 @@ describe('Enhanced Backup Service Tests', () => {
       expect(status.lastBackup).toMatchObject({ id: 2, status: 'failed' });
       expect(status.lastSuccessfulBackup).toMatchObject({ id: 1, status: 'completed' });
       expect(status.isHealthy).toBe(false);
-    });
-
-    it('should clean up old backup runs', async () => {
-      mockDb.delete.mockResolvedValue(5);
-      
-      await backupService.cleanupOldBackupRuns(30);
-      
-      expect(mockDb.where).toHaveBeenCalledWith('started_at', '<', expect.any(Date));
-      expect(mockDb.delete).toHaveBeenCalled();
-      expect(logger.info).toHaveBeenCalledWith('Cleaned up 5 old backup runs');
     });
   });
 

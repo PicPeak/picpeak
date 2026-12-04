@@ -5,7 +5,6 @@
  * This service is responsible for:
  * - Generating watermarks for newly uploaded photos
  * - Regenerating all watermarks when settings change
- * - Tracking regeneration progress
  */
 
 const pLimit = require('p-limit');
@@ -18,8 +17,6 @@ const applicationWork = require('./activeApplicationWork');
 
 class WatermarkGeneratorService {
   constructor() {
-    // Track active regeneration jobs
-    this.activeJobs = new Map();
     // Batch size for processing (to manage memory)
     this.batchSize = 10;
     // Concurrent processing limit
@@ -66,13 +63,8 @@ class WatermarkGeneratorService {
         return { success: false, error: 'Videos do not support watermarks' };
       }
 
-      // Skip RAW/DNG (experimental, #821). The watermark path opens the original
-      // with sharp, which can't decode RAW — proceeding would fall back to the
-      // original bytes and falsely record the copy as watermarked. Skipping keeps
-      // the watermark state honest until RAW watermarking is properly supported.
-      if (isRawFilename(photo.filename)) {
-        return { success: false, error: 'RAW/DNG files are not watermarked yet' };
-      }
+      const { source, error: skipped } = await this.markedSource(photo);
+      if (skipped) return { success: false, error: skipped };
 
       // Get watermark settings
       const settings = await watermarkService.getWatermarkSettings();
@@ -83,7 +75,7 @@ class WatermarkGeneratorService {
       // Resolve the source via the storage backend (managed) or local disk
       // (external reference mode). watermarkService needs a local file path.
       const event = { slug: photo.slug, source_mode: photo.source_mode, external_path: photo.external_path };
-      const storageKey = resolvePhotoStorageKey(event, photo);
+      const storageKey = resolvePhotoStorageKey(event, source);
       const result = await this.limit(async () => {
         // Revalidate inside the limited slot: a long queue (bulk upload)
         // can hold this job for minutes, during which an admin may disable
@@ -93,28 +85,33 @@ class WatermarkGeneratorService {
         if (!fresh || !fresh.enabled) {
           return { success: false, watermarkPath: null, error: 'Watermarking is disabled' };
         }
+        // The gallery's own watermark text, read in the slot for the same
+        // reason: the admin may have changed it while this job queued.
+        const gallery = await db('events').where('id', photo.event_id).first('watermark_text');
+        const forGallery = watermarkService.forEvent(fresh, gallery);
         return storageKey
           ? withLocalCopy(storageKey, (lp) =>
-            watermarkService.generateAndSaveWatermark(photo, lp, fresh)
+            watermarkService.generateAndSaveWatermark(source, lp, forGallery)
           )
-          : watermarkService.generateAndSaveWatermark(photo, resolvePhotoFilePath(event, photo), fresh);
+          : watermarkService.generateAndSaveWatermark(source, resolvePhotoFilePath(event, source), forGallery);
       });
 
       if (result.success) {
         // Update database with watermark path
         const attempt = require('./mediaAttemptContext').current();
-        await attempt?.assertCurrent();
-        const query = attempt ? require('./mediaAttemptService').guard(attempt) : db('photos').where({ id: photoId });
-        const written = await query.update({
+        if (!attempt) return this.recordWatermark(photo, result);
+        const { getStorage } = require('./storage');
+        await attempt.assertCurrent().catch(async (error) => {
+          await getStorage().delete(result.watermarkPath).catch(() => {});
+          throw error;
+        });
+        const written = await require('./mediaAttemptService').guard(attempt).update({
           watermark_path: result.watermarkPath,
           watermark_generated_at: db.fn.now()
         });
-        if (attempt) {
-          const { getStorage } = require('./storage');
-          // A lost claim removes its own file; a kept one, its predecessor's.
-          if (!written) await getStorage().delete(result.watermarkPath).catch(() => {});
-          else await require('./mediaAttemptService').dropSuperseded(getStorage(), photo.watermark_path, result.watermarkPath);
-        }
+        // A lost claim removes its own file; a kept one, its predecessor's.
+        if (!written) await getStorage().delete(result.watermarkPath).catch(() => {});
+        else await require('./mediaAttemptService').dropSuperseded(getStorage(), photo.watermark_path, result.watermarkPath);
       }
 
       return result;
@@ -125,12 +122,85 @@ class WatermarkGeneratorService {
   }
 
   /**
+   * What a photo's watermarked copy is cut from, for one photo and for the
+   * batches alike: an edited photo from its edited render, a
+   * JPEG whatever the original was, under a key naming the revision. `error`
+   * names why a photo gets none: one withheld from guests while a crop or
+   * turn fails to render, and RAW/DNG (experimental, #821), which sharp
+   * cannot decode — proceeding would fall back to the original bytes and
+   * falsely record the copy as watermarked.
+   */
+  async markedSource(photo) {
+    const photoEdits = require('./photoEdits');
+    if (await photoEdits.withheldFromGuests(photo)) return { error: 'The photo is being updated' };
+    const source = await photoEdits.deliveredPhoto(photo);
+    if (isRawFilename(source.filename)) return { error: 'RAW/DNG files are not watermarked yet' };
+    return { source };
+  }
+
+  /**
+   * Record a watermark cut outside a media attempt, fenced on the file it was
+   * cut from: a job that read the photo before a replacement must not hand
+   * the new picture the old one's watermark. Its file is then nobody's.
+   */
+  async recordWatermark(photo, result) {
+    // An external file edited in place keeps its name: its version is what
+    // tells the old picture's watermark from the new one's.
+    const fence = { id: photo.id, filename: photo.filename };
+    // Nor one of an earlier edit revision.
+    if (photo.edit_rev !== undefined) fence.edit_rev = photo.edit_rev;
+    if (photo.source_origin === 'external' || photo.source_origin === 'reference') {
+      for (const column of ['size_bytes', 'source_mtime_ms']) {
+        if (photo[column] !== undefined) fence[column] = photo[column];
+      }
+    }
+    // Set only over the path it read, so the file it displaces is known and
+    // dropped below: two cuts of one photo with different gallery texts have
+    // different keys, and the one overwritten must not stay behind unnamed.
+    let written = 0;
+    let displaced = null;
+    let current = null;
+    for (let tries = 0; tries < 5 && !written; tries += 1) {
+      current = await db('photos').where(fence).first('watermark_path');
+      if (!current) break;
+      displaced = current.watermark_path || null;
+      const update = displaced
+        ? db('photos').where(fence).where('watermark_path', displaced)
+        : db('photos').where(fence).whereNull('watermark_path');
+      written = await update.update({
+        watermark_path: result.watermarkPath,
+        watermark_generated_at: db.fn.now()
+      });
+    }
+    const unreferenced = async (key) => !(await db('photos').where({ watermark_path: key }).first('id'));
+    if (!written) {
+      if (await unreferenced(result.watermarkPath)) await watermarkService.deleteWatermarkFile(result.watermarkPath);
+      return {
+        success: false,
+        watermarkPath: null,
+        error: current ? 'Watermark kept changing while it was recorded' : 'Photo was replaced while its watermark was generated'
+      };
+    }
+    if (displaced && displaced !== result.watermarkPath && displaced !== photo.watermark_path
+        && await unreferenced(displaced)) {
+      await watermarkService.deleteWatermarkFile(displaced);
+    }
+    // Keys are per source file now; the previous name (the pre-source-key
+    // `<id>_watermarked.jpg`, or an attempt's) is dropped once nothing names
+    // it: a media attempt may have recorded it again since `photo` was read.
+    if (photo.watermark_path && photo.watermark_path !== result.watermarkPath
+        && await unreferenced(photo.watermark_path)) {
+      await watermarkService.deleteWatermarkFile(photo.watermark_path);
+    }
+    return result;
+  }
+
+  /**
    * Generate watermarks for all photos in an event
    * @param {number} eventId - The event ID
-   * @param {Function} onProgress - Optional callback for progress updates
    * @returns {Object} Result with success count and errors
    */
-  async generateForEvent(eventId, onProgress = null) {
+  async generateForEvent(eventId) {
     const results = { total: 0, success: 0, failed: 0, errors: [] };
 
     try {
@@ -185,16 +255,6 @@ class WatermarkGeneratorService {
             }
           }
         }
-
-        // Progress callback
-        if (onProgress) {
-          onProgress({
-            total: results.total,
-            processed: results.success + results.failed,
-            success: results.success,
-            failed: results.failed
-          });
-        }
       }
 
       return results;
@@ -205,12 +265,24 @@ class WatermarkGeneratorService {
   }
 
   /**
+   * Re-cut one gallery's stored watermarks after its watermark text changed.
+   * The old files are not served in the meantime (their key carries the old
+   * text, see watermarkService.storedWatermarkCurrent) and each is dropped
+   * once its replacement is recorded.
+   */
+  regenerateForEvent(eventId) {
+    return applicationWork.track('gallery watermark regeneration', () => this.generateForEvent(eventId));
+  }
+
+  /**
    * Process watermark for a single photo (internal helper)
    */
   async processPhotoWatermark(photo, settings) {
     try {
+      const { source, error: skipped } = await this.markedSource(photo);
+      if (skipped) return { success: false, photoId: photo.id, error: skipped };
       const event = { slug: photo.slug, source_mode: photo.source_mode, external_path: photo.external_path };
-      const storageKey = resolvePhotoStorageKey(event, photo);
+      const storageKey = resolvePhotoStorageKey(event, source);
       const result = await this.limit(async () => {
         // Same revalidation as generateForPhoto: batch jobs queue for a
         // long time, and a disable mid-run must not recreate files after
@@ -220,23 +292,18 @@ class WatermarkGeneratorService {
         if (!fresh || !fresh.enabled) {
           return { success: false, watermarkPath: null, error: 'Watermarking is disabled' };
         }
+        // The gallery's text as of now, not as of the batch query: the admin
+        // may have changed it while this job queued.
+        const gallery = await db('events').where('id', photo.event_id).first('watermark_text');
+        const forGallery = watermarkService.forEvent(settings, gallery);
         return storageKey
           ? withLocalCopy(storageKey, (lp) =>
-            watermarkService.generateAndSaveWatermark(photo, lp, settings)
+            watermarkService.generateAndSaveWatermark(source, lp, forGallery)
           )
-          : watermarkService.generateAndSaveWatermark(photo, resolvePhotoFilePath(event, photo), settings);
+          : watermarkService.generateAndSaveWatermark(source, resolvePhotoFilePath(event, source), forGallery);
       });
 
-      if (result.success) {
-        await db('photos')
-          .where({ id: photo.id })
-          .update({
-            watermark_path: result.watermarkPath,
-            watermark_generated_at: db.fn.now()
-          });
-      }
-
-      return { ...result, photoId: photo.id };
+      return { ...(result.success ? await this.recordWatermark(photo, result) : result), photoId: photo.id };
     } catch (error) {
       return { success: false, photoId: photo.id, error: error.message };
     }
@@ -244,21 +311,17 @@ class WatermarkGeneratorService {
 
   /**
    * Regenerate watermarks for all photos in the system
-   * @param {Function} onProgress - Optional callback for progress updates
    * @returns {Object} Result with success count and errors
    */
-  regenerateAll(onProgress = null) {
+  regenerateAll() {
     return applicationWork.track('watermark regeneration',
-      () => this.regenerateAllInternal(onProgress));
+      () => this.regenerateAllInternal());
   }
 
-  async regenerateAllInternal(onProgress = null) {
-    const jobId = Date.now().toString();
-    const results = { jobId, total: 0, success: 0, failed: 0, errors: [], status: 'running' };
+  async regenerateAllInternal() {
+    const results = { total: 0, success: 0, failed: 0, errors: [], status: 'running' };
 
     try {
-      this.activeJobs.set(jobId, results);
-
       // Get watermark settings
       const settings = await watermarkService.getWatermarkSettings();
       if (!settings || !settings.enabled) {
@@ -266,9 +329,6 @@ class WatermarkGeneratorService {
         results.errors.push('Watermarking is disabled');
         return results;
       }
-
-      // First, clear existing watermarks from DB (the files will be overwritten)
-      // This ensures stale paths don't persist if regeneration fails
 
       // Get all image photos (exclude videos)
       const photos = await db('photos')
@@ -296,12 +356,6 @@ class WatermarkGeneratorService {
       // Process in batches, capped at concurrentLimit parallel sharp
       // pipelines via the shared instance limiter (see generateForEvent).
       for (let i = 0; i < photos.length; i += this.batchSize) {
-        // Check if job was cancelled
-        if (!this.activeJobs.has(jobId)) {
-          results.status = 'cancelled';
-          return results;
-        }
-
         const batch = photos.slice(i, i + this.batchSize);
 
         // Process batch with limited concurrency
@@ -321,21 +375,6 @@ class WatermarkGeneratorService {
           }
         }
 
-        // Update job status
-        this.activeJobs.set(jobId, { ...results });
-
-        // Progress callback
-        if (onProgress) {
-          onProgress({
-            jobId,
-            total: results.total,
-            processed: results.success + results.failed,
-            success: results.success,
-            failed: results.failed,
-            percentComplete: Math.round(((results.success + results.failed) / results.total) * 100)
-          });
-        }
-
         // Small delay between batches to prevent CPU saturation
         await new Promise(resolve => setTimeout(resolve, 100));
       }
@@ -349,11 +388,6 @@ class WatermarkGeneratorService {
       results.status = 'failed';
       results.errors.push(error.message);
       return results;
-    } finally {
-      // Clean up job tracking after a delay
-      setTimeout(() => {
-        this.activeJobs.delete(jobId);
-      }, 60000); // Keep for 1 minute for status queries
     }
   }
 
@@ -391,63 +425,6 @@ class WatermarkGeneratorService {
       logger.error('Error clearing watermarks:', error);
       return { success: false, error: error.message };
     }
-  }
-
-  /**
-   * Delete watermark for a specific photo
-   */
-  async deleteForPhoto(photoId) {
-    try {
-      const photo = await db('photos')
-        .where({ id: photoId })
-        .select('watermark_path')
-        .first();
-
-      if (photo && photo.watermark_path) {
-        await watermarkService.deleteWatermarkFile(photo.watermark_path);
-        await db('photos')
-          .where({ id: photoId })
-          .update({
-            watermark_path: null,
-            watermark_generated_at: null
-          });
-      }
-
-      return { success: true };
-    } catch (error) {
-      logger.error(`Error deleting watermark for photo ${photoId}:`, error);
-      return { success: false, error: error.message };
-    }
-  }
-
-  /**
-   * Get status of an active regeneration job
-   */
-  getJobStatus(jobId) {
-    return this.activeJobs.get(jobId) || null;
-  }
-
-  /**
-   * Cancel an active regeneration job
-   */
-  cancelJob(jobId) {
-    if (this.activeJobs.has(jobId)) {
-      this.activeJobs.delete(jobId);
-      return true;
-    }
-    return false;
-  }
-
-  /**
-   * Check if there's an active regeneration job
-   */
-  hasActiveJob() {
-    for (const [, job] of this.activeJobs) {
-      if (job.status === 'running') {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**

@@ -23,6 +23,7 @@ const { toStoredPath } = require('../utils/storedPath');
 const { validatePdf } = require('../utils/pdfValidation');
 const invoiceService = require('./invoiceService');
 const { auditedInsert, auditedUpdate, auditedDelete } = require('./accountingHistory');
+const { isOpenForLineChanges, retotalUnissuedInvoice } = require('./invoice/drafts');
 // Tri-state proof-attach resolver — single source of truth lives with the
 // send-time attachment logic (no require cycle: rebillProofs never imports us).
 const { resolveDefaultAttach } = require('./invoice/rebillProofs');
@@ -251,8 +252,10 @@ async function recordInboundDocument({ source, filePath, originalFilename, mimeT
     page_count: pageCount != null ? Math.min(pageCount, 200) : null,
     duplicate_of_id: duplicateOfId,
     created_by_admin_id: adminId || null,
-    created_at: mailClaim ? now.toISOString() : now,
-    updated_at: mailClaim ? now.toISOString() : now,
+    // ISO text, not a Date: SQLite stores a Date as epoch ms, which the
+    // tax report's and journal's date range never matched (migration 337).
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
     ...(mailClaim ? { received_email_id: mailClaim.id, mail_account_key: mailClaim.accountKey } : {}),
   };
   // The mailbox poller records with no admin: attribute it to the intake.
@@ -271,7 +274,7 @@ async function recordInboundDocument({ source, filePath, originalFilename, mimeT
     });
   };
   const inserted = mailClaim ? await require('./mailRetentionService').recordDocument(mailClaim, insert) : await insert(db);
-  const id = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+  const id = inserted[0].id;
   await logActivity('incoming_invoice_captured', { inboundDocumentId: id, source: row.source, duplicate: !!duplicateOfId }, null, adminActor(adminId));
   return getInbound(id);
 }
@@ -343,8 +346,7 @@ async function resolveMarkup(source, override, contractId, trx) {
   if (source && source.markupType && source.markupType !== 'none') {
     return pick(source.markupType, source.markupPercent, source.markupFlatMinor);
   }
-  const { hasColumnCached } = require('../utils/schemaCache');
-  if (contractId && (await hasColumnCached('contracts', 'expense_markup_type'))) {
+  if (contractId) {
     const c = await (trx || db)('contracts').where({ id: contractId })
       .first('expense_markup_type', 'expense_markup_percent', 'expense_markup_flat_minor');
     if (c && c.expense_markup_type && c.expense_markup_type !== 'none') {
@@ -374,14 +376,7 @@ const BOOKING_DISPOSITIONS = ['rebill', 'durchlaufend'];
  */
 function isInvoiceMutable(invoice) {
   if (!invoice) return true; // referenced invoice gone — treat as not billed
-  if (invoice.is_monthly_draft === true || invoice.is_monthly_draft === 1) return true;
-  // NB: invoices have no 'draft' status (only quotes do). The editable,
-  // not-yet-sent invoice state IS 'scheduled' with no scheduled_send_at (or a
-  // future one), handled below — so there is no plain-'draft' case to slot in
-  // here (PR #636 review #6).
-  if (invoice.status !== 'scheduled') return false;
-  if (!invoice.scheduled_send_at) return true;
-  return new Date(invoice.scheduled_send_at).getTime() > Date.now();
+  return isOpenForLineChanges(invoice);
 }
 
 /**
@@ -414,9 +409,8 @@ async function unwindBilledLine(trx, doc, adminId) {
       await auditedDelete(trx, 'invoices', { id: invoice.id }, audit);
       return;
     }
-    // Same rule as appendToMonthlyDraft and createInvoice (parents resolved,
-    // crm_invoice_round_total).
-    await require('./invoice/drafts').retotalUnissuedInvoice(trx, invoice, audit);
+    // Same rule as appendToMonthlyDraft (parents resolved, round-total).
+    await retotalUnissuedInvoice(trx, invoice, audit);
   }
 }
 
@@ -911,8 +905,9 @@ function buildExpenseInsert(payload, adminId, opts = {}) {
     receipt_path: opts.receiptPath || null,
     status: 'open',
     created_by_admin_id: adminId || null,
-    created_at: now,
-    updated_at: now,
+    // ISO text, not a Date: see the inbound insert above (migration 337).
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
   };
 }
 
@@ -936,7 +931,7 @@ async function createExpense(payload, adminId, { receiptPath } = {}) {
   const inserted = await auditedInsert(db, 'expenses', row, {
     actor: historyActor(adminId), source: 'expense.create',
   });
-  const id = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+  const id = inserted[0].id;
   await logActivity('expense_created', { expenseId: id, kind: row.kind }, null, adminActor(adminId));
   return getExpense(id);
 }
@@ -1045,7 +1040,6 @@ async function markExpensePaid(id, { paid, paidAt, paymentMethod, paymentReferen
 }
 
 module.exports = {
-  getAccountingSettings,
   rebillExpense,
   markExpensePaid,
   // incoming invoices
@@ -1070,7 +1064,6 @@ module.exports = {
   updateExpense,
   // constants
   DISPOSITIONS,
-  TAX_TREATMENTS,
   MARKUP_TYPES,
   PAYMENT_METHODS,
   EXPENSE_KINDS,

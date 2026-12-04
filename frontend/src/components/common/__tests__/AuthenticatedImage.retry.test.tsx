@@ -279,6 +279,18 @@ describe('AuthenticatedImage retry', () => {
       expect(container.querySelector('img')?.getAttribute('src')).toBe('blob:mock-1');
     });
 
+    it('does not retry a src that arrived but would not decode', async () => {
+      const fetchMock = byUrl({ preview: [ok], thumb: [ok] });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const { container } = render(<AuthenticatedImage src={PREVIEW} fallbackSrc={THUMB} alt="t" />);
+      await flush();
+      await act(async () => { container.querySelector('img')!.dispatchEvent(new Event('error')); });
+      expect(container.querySelector('img')?.getAttribute('src')).toBe(THUMB);
+      await advance(60_000); await flush();
+      expect(calls(fetchMock, '/preview')).toBe(1);
+    });
+
     it('goes back to the fallback when the retried src arrives but will not decode', async () => {
       const fetchMock = byUrl({ preview: [status(503), ok], thumb: [ok] });
       vi.stubGlobal('fetch', fetchMock);
@@ -505,6 +517,101 @@ describe('AuthenticatedImage retry', () => {
     });
   });
 
+  // What stands in for a picture that did not load is marked, so a caller
+  // placing something relative to the whole picture can tell (issue 1733).
+  it('marks the element while it shows the fallback, and not the picture itself', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementationOnce(status(503)).mockImplementation(ok));
+    const onFallbackChange = vi.fn();
+    const fetched = render(
+      <AuthenticatedImage src="/api/gallery/demo/photo/1" fallbackSrc="/api/gallery/demo/thumbnail/1" alt="t" onFallbackChange={onFallbackChange} />,
+    );
+    await flush();
+    expect(fetched.container.querySelector('img')?.getAttribute('data-fallback')).toBe('true');
+    expect(onFallbackChange.mock.calls.map(([shown]) => shown)).toEqual([false, true]);
+    fetched.unmount();
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(loadFailed));
+    const plain = render(
+      <AuthenticatedImage src="/api/gallery/demo/photo/1" fallbackSrc="/static/fallback.png" alt="t" />,
+    );
+    await flush();
+    expect(plain.container.querySelector('img')?.getAttribute('data-fallback')).toBe('true');
+    plain.unmount();
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(ok));
+    const loaded = render(
+      <AuthenticatedImage src="/api/gallery/demo/photo/1" fallbackSrc="/api/gallery/demo/thumbnail/1" alt="t" />,
+    );
+    await flush();
+    expect(loaded.container.querySelector('img')?.hasAttribute('data-fallback')).toBe(false);
+  });
+
+  it('shows a pending poster and asks again after Retry-After until the real one comes', async () => {
+    let n = 0;
+    URL.createObjectURL = vi.fn(() => `blob:${++n}`) as unknown as typeof URL.createObjectURL;
+    const pending = () => Promise.resolve({
+      ok: true,
+      blob: async () => new Blob(['p'], { type: 'image/jpeg' }),
+      headers: { get: (name: string) => ({ 'X-Poster-Pending': '1', 'Retry-After': '10' } as Record<string, string>)[name] ?? null },
+    });
+    const fetchMock = vi.fn().mockImplementationOnce(pending).mockImplementationOnce(pending).mockImplementation(ok);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(<AuthenticatedImage src="/api/gallery/demo/thumbnail/1" alt="t" />);
+    await flush();
+    // The placeholder is on screen, not an empty box.
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('blob:1');
+
+    // Retry-After, not the 2 s backoff.
+    await advance(9999); await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await advance(1); await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Still pending: the new placeholder replaces the old one, the old blob goes.
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('blob:2');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:1');
+
+    await advance(10_000); await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('blob:3');
+  });
+
+  it('polls a pending poster on its own budget, past the failure retries, then keeps it on screen', async () => {
+    const pending = () => Promise.resolve({
+      ok: true,
+      blob: async () => new Blob(['p'], { type: 'image/jpeg' }),
+      headers: { get: (name: string) => (name === 'X-Poster-Pending' ? '1' : null) },
+    });
+    const fetchMock = vi.fn().mockImplementation(pending);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(<AuthenticatedImage src="/api/gallery/demo/thumbnail/1" alt="t" maxRetries={2} />);
+    await flush();
+    // No Retry-After: the backoff floor of 2 s per poll; twelve polls.
+    for (let i = 0; i < 20; i++) { await advance(10_000); await flush(); }
+    expect(fetchMock).toHaveBeenCalledTimes(13);
+    expect(container.querySelector('img')).not.toBeNull();
+  });
+
+  it('stops polling a pending poster once the server answers a final 4xx', async () => {
+    const pending = () => Promise.resolve({
+      ok: true,
+      blob: async () => new Blob(['p'], { type: 'image/jpeg' }),
+      headers: { get: (name: string) => (name === 'X-Poster-Pending' ? '1' : null) },
+    });
+    const fetchMock = vi.fn().mockImplementationOnce(pending).mockImplementation(status(403));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(<AuthenticatedImage src="/api/gallery/demo/thumbnail/1" alt="t" />);
+    await flush();
+    await advance(2000); await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 10; i++) { await advance(30_000); await flush(); }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // The placeholder it had stays on screen.
+    expect(container.querySelector('img')).not.toBeNull();
+  });
+
   it('a new src gets a fresh retry budget', async () => {
     const fetchMock = vi.fn().mockImplementation(loadFailed);
     vi.stubGlobal('fetch', fetchMock);
@@ -521,5 +628,96 @@ describe('AuthenticatedImage retry', () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
     await advance(2000); await flush();
     expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  // Issue 1733, E9: grid tiles take a smaller budget and want to know when
+  // the image has been given up on, to show their placeholder.
+  describe('maxRetries and onUnavailable', () => {
+    it('stops after maxRetries and only then reports the image unavailable', async () => {
+      const fetchMock = vi.fn().mockImplementation(status(503));
+      vi.stubGlobal('fetch', fetchMock);
+      const onUnavailable = vi.fn();
+
+      render(<AuthenticatedImage src="/api/gallery/demo/thumbnail/1" alt="t" maxRetries={2} onUnavailable={onUnavailable} />);
+      await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onUnavailable).not.toHaveBeenCalledWith(true);
+
+      await advance(2000); await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(onUnavailable).not.toHaveBeenCalledWith(true);
+
+      await advance(4000); await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(onUnavailable).toHaveBeenLastCalledWith(true);
+
+      await advance(60_000); await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('reports a final 404 unavailable at once, without a retry', async () => {
+      const fetchMock = vi.fn().mockImplementation(status(404));
+      vi.stubGlobal('fetch', fetchMock);
+      const onUnavailable = vi.fn();
+
+      render(<AuthenticatedImage src="/api/gallery/demo/thumbnail/1" alt="t" maxRetries={2} onUnavailable={onUnavailable} />);
+      await flush();
+      expect(onUnavailable).toHaveBeenLastCalledWith(true);
+      await advance(60_000); await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('never reports unavailable when a retry recovers', async () => {
+      const fetchMock = vi.fn().mockImplementationOnce(status(503)).mockImplementation(ok);
+      vi.stubGlobal('fetch', fetchMock);
+      const onUnavailable = vi.fn();
+
+      const { container } = render(<AuthenticatedImage src="/api/gallery/demo/thumbnail/1" alt="t" maxRetries={2} onUnavailable={onUnavailable} />);
+      await flush();
+      await advance(2000); await flush();
+      expect(container.querySelector('img')?.getAttribute('src')).toBe('blob:mock');
+      expect(onUnavailable).not.toHaveBeenCalledWith(true);
+    });
+
+    it('does not report unavailable as the last retry starts, only if it fails', async () => {
+      const fetchMock = vi.fn()
+        .mockImplementationOnce(status(503))
+        .mockImplementationOnce(status(503))
+        .mockImplementation(ok);
+      vi.stubGlobal('fetch', fetchMock);
+      const onUnavailable = vi.fn();
+
+      const { container } = render(<AuthenticatedImage src="/api/gallery/demo/thumbnail/1" alt="t" maxRetries={2} onUnavailable={onUnavailable} />);
+      await flush();
+      await advance(2000); await flush();
+      await advance(4000); await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(container.querySelector('img')?.getAttribute('src')).toBe('blob:mock');
+      expect(onUnavailable).not.toHaveBeenCalledWith(true);
+    });
+
+    it('takes the unavailable state back when src changes', async () => {
+      const fetchMock = vi.fn().mockImplementationOnce(status(404)).mockImplementation(ok);
+      vi.stubGlobal('fetch', fetchMock);
+      const onUnavailable = vi.fn();
+
+      const { rerender } = render(<AuthenticatedImage src="/api/gallery/demo/thumbnail/1" alt="t" onUnavailable={onUnavailable} />);
+      await flush();
+      expect(onUnavailable).toHaveBeenLastCalledWith(true);
+
+      rerender(<AuthenticatedImage src="/api/gallery/demo/thumbnail/2" alt="t" onUnavailable={onUnavailable} />);
+      await flush();
+      expect(onUnavailable).toHaveBeenLastCalledWith(false);
+    });
+
+    it('is not unavailable while a fallback is on screen', async () => {
+      const fetchMock = vi.fn().mockImplementation(status(404));
+      vi.stubGlobal('fetch', fetchMock);
+      const onUnavailable = vi.fn();
+
+      render(<AuthenticatedImage src="/api/gallery/demo/photo/1" fallbackSrc="/api/gallery/demo/thumbnail/1" alt="t" onUnavailable={onUnavailable} />);
+      await flush();
+      expect(onUnavailable).not.toHaveBeenCalledWith(true);
+    });
   });
 });

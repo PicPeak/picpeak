@@ -52,6 +52,15 @@ jest.mock('../../../middleware/permissions', () => ({
   requirePermission: () => (_req, _res, next) => next(),
   userHasAnyPermission: async () => true,
   userHasAllPermissions: async () => true,
+  roleHasPermission: async () => true,
+}));
+
+// The upload columns (issue 743: uploader, account credit, review) read
+// admin_users; this suite queues db() chains in call order, so they are pinned
+// here and covered in __tests__/routes/eventAdminAssignments.
+jest.mock('../../../services/uploadReviewService', () => ({
+  holdsForReview: async () => false,
+  adminUploadColumns: async (admin) => ({ uploaded_by_admin_id: admin.id }),
 }));
 
 jest.mock('../../../middleware/apiTokenAuth', () => ({
@@ -135,9 +144,11 @@ jest.mock('../../../services/isolatedSharp', () => jest.fn(() => ({
 // Thumbnail + storage are network/fs-heavy; stub to constant resolves
 // so the test stays a pure unit test of the route handler's contract.
 jest.mock('../../../services/imageProcessor', () => ({
-  isHeifFilename: () => false,
-  withProcessableImage: async (localPath) => ({ path: localPath, cleanup: () => {} }),
   generateThumbnail: jest.fn().mockResolvedValue('thumbnails/fake_thumb.jpg'),
+  withProcessableImage: async (localPath) => ({ path: localPath, cleanup: () => {} }),
+  // The upload reads the capture date itself (no worker runs for this row).
+  extractCapture: jest.fn().mockResolvedValue(null),
+  captureWallColumn: (c) => (c ? { captured_at_wall: c.wall || '' } : {}),
 }));
 
 jest.mock('../../../services/storage', () => ({

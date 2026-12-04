@@ -22,6 +22,9 @@ const { db } = require('../database/db');
 const logger = require('../utils/logger');
 const { AppError } = require('../utils/errors');
 const { toTimestamp } = require('../utils/dateNormalize');
+const { maskEmail } = require('../utils/maskEmail');
+const { escapeHtml } = require('../utils/formatters');
+const { VERIFICATION_CODE_TEXT } = require('../utils/verificationCodeText');
 
 const TABLE = 'public_document_verification_codes';
 const CODE_TTL_MS = 15 * 60 * 1000;
@@ -39,14 +42,6 @@ const GRANT_HEADER = 'x-document-access';
  */
 function tokenFingerprint(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex').slice(0, 16);
-}
-
-/** `kunde@example.com` → `k***@example.com`; null when there is nothing to hint. */
-function maskEmail(email) {
-  if (typeof email !== 'string') return null;
-  const at = email.lastIndexOf('@');
-  if (at < 1 || at === email.length - 1) return null;
-  return `${email[0]}***${email.slice(at)}`;
 }
 
 function issueGrant(kind, tokenRow, token) {
@@ -107,10 +102,6 @@ async function secondsUntilNextSend(kind, tokenId, conn = db) {
   return 0;
 }
 
-const escapeHtml = (value) => String(value ?? '')
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-
 const COPY = {
   en: {
     documentLabel: { contract: 'contract', quote: 'quote' },
@@ -118,7 +109,7 @@ const COPY = {
     intro: (label, number, issuer) => `Use this code to open your ${label} ${number}${issuer ? ` from ${issuer}` : ''}:`,
     expiry: 'The code expires in 15 minutes.',
     ignore: 'If you did not request it, you can ignore this email. Nobody can open the document without the code.',
-    text: (code) => `Your verification code is ${code}. It expires in 15 minutes.`,
+    text: VERIFICATION_CODE_TEXT.en,
   },
   de: {
     documentLabel: { contract: 'Vertrag', quote: 'Angebot' },
@@ -126,7 +117,15 @@ const COPY = {
     intro: (label, number, issuer) => `Mit diesem Code öffnen Sie Ihren ${label} ${number}${issuer ? ` von ${issuer}` : ''}:`,
     expiry: 'Der Code ist 15 Minuten gültig.',
     ignore: 'Falls Sie ihn nicht angefordert haben, können Sie diese E-Mail ignorieren. Ohne den Code kann niemand das Dokument öffnen.',
-    text: (code) => `Ihr Bestätigungscode lautet ${code}. Er ist 15 Minuten gültig.`,
+    text: VERIFICATION_CODE_TEXT.de,
+  },
+  pt: {
+    documentLabel: { contract: 'contrato', quote: 'orçamento' },
+    subject: (label, number) => `Código de verificação do seu ${label} ${number}`.trim(),
+    intro: (label, number, issuer) => `Use este código para abrir o seu ${label} ${number}${issuer ? ` de ${issuer}` : ''}:`,
+    expiry: 'O código expira em 15 minutos.',
+    ignore: 'Se você não o solicitou, pode ignorar este e-mail. Ninguém consegue abrir o documento sem o código.',
+    text: VERIFICATION_CODE_TEXT.pt,
   },
 };
 
@@ -137,7 +136,7 @@ const COPY = {
 async function sendCodeEmail({ to, code, kind, documentNumber, issuerName, language }) {
   const emailProcessor = require('./emailProcessor');
   const emailWebhookTransport = require('./emailWebhookTransport');
-  const locale = language === 'de' ? 'de' : 'en';
+  const locale = COPY[language] ? language : 'en';
   const copy = COPY[locale];
   const label = copy.documentLabel[kind];
   const number = documentNumber || '';

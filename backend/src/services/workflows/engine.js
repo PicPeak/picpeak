@@ -34,6 +34,22 @@ async function loadGraph(workflowId, version) {
   return { nodeByKey, edges };
 }
 
+/** Store one version of a graph (editor save and built-in seeding). */
+async function writeGraph(trx, workflowId, version, nodes = [], edges = []) {
+  for (const n of nodes) {
+    await trx('workflow_nodes').insert({
+      workflow_id: workflowId, version, node_key: n.node_key, type: n.type,
+      config: JSON.stringify(n.config || {}), pos_x: n.pos_x || 0, pos_y: n.pos_y || 0,
+    });
+  }
+  for (const e of edges) {
+    await trx('workflow_edges').insert({
+      workflow_id: workflowId, version, from_node: e.from_node, from_handle: e.from_handle || null,
+      to_node: e.to_node, label: e.label || null, loop_back: !!e.loop_back,
+    });
+  }
+}
+
 // Pick the outgoing edge from `fromNode`. With a handle, prefer the matching
 // handle; otherwise fall back to a default (null-handle) edge or the sole edge.
 function outEdge(edges, fromNode, handle) {
@@ -75,11 +91,6 @@ async function workflowsEnabled() {
   }
 }
 
-function gateTimeout(config = {}) {
-  const days = Number((config || {}).timeoutDays || 0);
-  return days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null;
-}
-
 function matchFilter(filter, payload) {
   if (!filter || typeof filter !== 'object') return true;
   const { field, op = 'eq', value } = filter;
@@ -107,13 +118,17 @@ async function recordStep(runId, node, status, result, error) {
   });
 }
 
+// A run cancelled while it was being advanced (customer erasure) stays
+// cancelled: the engine's own writes never overwrite that.
+const notCancelled = (runId) => db('workflow_runs').where({ id: runId }).whereNot('status', 'cancelled');
+
 async function failRun(runId, error) {
-  await db('workflow_runs').where({ id: runId }).update({ status: 'failed', error, finished_at: db.fn.now() });
+  await notCancelled(runId).update({ status: 'failed', error, finished_at: db.fn.now() });
   logger.error('[workflow] run failed', { runId, error });
 }
 
 async function finishRun(runId) {
-  await db('workflow_runs').where({ id: runId }).update({ status: 'done', finished_at: db.fn.now() });
+  await notCancelled(runId).update({ status: 'done', finished_at: db.fn.now() });
 }
 
 /**
@@ -194,8 +209,9 @@ async function advanceRun(runId) {
           break;
         }
         const wakeAt = computeWakeAt(node.config, context.vars);
-        await db('workflow_runs').where({ id: runId })
+        const paused = await notCancelled(runId)
           .update({ status: 'waiting', wake_at: wakeAt, current_node: currentKey, context: JSON.stringify(context) });
+        if (!paused) return; // cancelled meanwhile
         await recordStep(runId, node, 'waiting', { wake_at: wakeAt });
         return; // paused — scheduler resumes when wake_at passes
       }
@@ -208,8 +224,9 @@ async function advanceRun(runId) {
           await recordStep(runId, node, 'skipped', { dryRun: true, gateAutoConfirm: true });
           break;
         }
-        await db('workflow_runs').where({ id: runId })
-          .update({ status: 'waiting', wake_at: gateTimeout(node.config), current_node: currentKey, context: JSON.stringify(context) });
+        const paused = await notCancelled(runId)
+          .update({ status: 'waiting', wake_at: null, current_node: currentKey, context: JSON.stringify(context) });
+        if (!paused) return; // cancelled meanwhile
         await recordStep(runId, node, 'waiting', { gate: true });
         // Optional setup hook (create approval + send admin email) — registered
         // by the approval phase. Engine still pauses cleanly without it.
@@ -243,7 +260,14 @@ async function advanceRun(runId) {
     }
 
     currentKey = nextKey;
-    await db('workflow_runs').where({ id: runId }).update({ current_node: currentKey || null, context: JSON.stringify(context), updated_at: db.fn.now() });
+    const stillRunning = await notCancelled(runId).update({ current_node: currentKey || null, context: JSON.stringify(context), updated_at: db.fn.now() });
+    if (!stillRunning) {
+      // Cancelled while this node ran (customer erasure): its step result
+      // was written after the erasure scrubbed the run.
+      await db('workflow_run_steps').where({ run_id: runId, node_key: node.node_key }).whereNotNull('result')
+        .update({ result: JSON.stringify({ redacted: true, reason: 'run_cancelled' }) });
+      return;
+    }
   }
 
   await finishRun(runId);
@@ -257,7 +281,9 @@ async function startRun(runId) {
   let entry = null;
   for (const n of nodeByKey.values()) { if (n.type === 'trigger') { entry = n; break; } }
   if (!entry) { await failRun(runId, 'no trigger node'); return; }
-  await db('workflow_runs').where({ id: runId }).update({ status: 'running', current_node: entry.node_key, updated_at: db.fn.now() });
+  // A run cancelled (customer erasure) since it was read above stays cancelled.
+  const started = await notCancelled(runId).update({ status: 'running', current_node: entry.node_key, updated_at: db.fn.now() });
+  if (!started) return false; // cancelled since the read above
   await advanceRun(runId);
 }
 
@@ -309,13 +335,7 @@ async function resumeRun(runId, { decisionHandle = null } = {}) {
  */
 async function emitWorkflowEvent(triggerType, { entityType = null, entityId = null, payload = {}, targetWorkflowId = null, dedupSuffix = null } = {}) {
   try {
-    const { isFeatureEnabled } = require('../../middleware/requireFeatureFlag');
-    let enabled = false;
-    try { enabled = await isFeatureEnabled('workflows'); } catch (e) {
-      logger.warn('[workflow] flag check failed — treating workflows as disabled', { error: e.message });
-      return [];
-    }
-    if (!enabled) return [];
+    if (!(await workflowsEnabled())) return [];
 
     // targetWorkflowId restricts the fan-out to a SINGLE chosen flow — used when
     // the entity explicitly selected which flow to run (e.g. a quote picks its
@@ -421,7 +441,6 @@ async function recoverStaleRuns({ staleMs = RECOVERY_STALE_MS, limit = 50 } = {}
     let enabled = false;
     try { enabled = await isFeatureEnabled('workflows'); } catch (e) { return 0; }
     if (!enabled) return 0;
-    if (!(await db.schema.hasColumn('workflow_runs', 'updated_at'))) return 0;
 
     const cutoff = new Date(Date.now() - staleMs).toISOString();
     const stale = await db('workflow_runs')
@@ -439,9 +458,11 @@ async function recoverStaleRuns({ staleMs = RECOVERY_STALE_MS, limit = 50 } = {}
         }
         await db('workflow_runs').where({ id: run.id }).update({ attempts: attempts + 1, updated_at: db.fn.now() });
         if (!run.current_node) {
-          await startRun(run.id);
+          if ((await startRun(run.id)) === false) continue;
         } else {
-          await db('workflow_runs').where({ id: run.id }).update({ status: 'running', updated_at: db.fn.now() });
+          // Same as startRun: a run cancelled since the sweep read it is left alone.
+          const resumed = await notCancelled(run.id).update({ status: 'running', updated_at: db.fn.now() });
+          if (!resumed) continue;
           await advanceRun(run.id);
         }
         recovered += 1;
@@ -467,7 +488,6 @@ async function isBuiltinFlowActive(builtinKey) {
   try {
     const { isFeatureEnabled } = require('../../middleware/requireFeatureFlag');
     if (!(await isFeatureEnabled('workflows'))) return false;
-    if (!(await db.schema.hasTable('workflows'))) return false;
     const wf = await db('workflows').where({ builtin_key: builtinKey, enabled: true }).first();
     return !!wf;
   } catch (e) {
@@ -524,7 +544,7 @@ async function backfillDunningRuns(targetWorkflowId) {
  * Emit `event.date_approaching` for events entering an enabled flow's lead
  * window. This is the trigger source for the pre-event reminder built-in, so it
  * faithfully honours the same per-event controls the legacy eventReminderService
- * pass uses (migration 143): skips `event_reminder_disabled` events, skips ones
+ * pass uses (migration 107): skips `event_reminder_disabled` events, skips ones
  * already sent (`event_reminder_sent_at`), and fires at `event_date − offset`
  * where offset = the event's `event_reminder_offset_days` override else the
  * flow's `daysBefore`. emitWorkflowEvent's per-(flow,entity) dedup_key keeps the
@@ -540,9 +560,6 @@ async function emitDueEventReminders(limit = 200) {
 
     const flows = await db('workflows').where({ enabled: true, trigger_type: 'event.date_approaching' });
     if (!flows.length) return 0;
-
-    const { hasColumnCached } = require('../../utils/schemaCache');
-    const hasReminderCols = await hasColumnCached('events', 'event_reminder_sent_at');
 
     // The admin heads-up resolves its recipient from ctx.vars.adminEmail; events
     // don't carry one, so source it from the business profile (best-effort).
@@ -565,22 +582,20 @@ async function emitDueEventReminders(limit = 200) {
       const maxOffset = Math.max(daysBefore, 60);
       const windowEndIso = new Date(now + maxOffset * 86400000).toISOString().slice(0, 10);
 
-      let q = db('events')
+      const events = await db('events')
         .where('is_active', true)
         .where('is_archived', false)
         .whereNotNull('event_date')
         .where('event_date', '>=', todayIso)
-        .where('event_date', '<=', windowEndIso);
-      // Faithful to the legacy pass: never remind a disabled or already-sent event.
-      if (hasReminderCols) {
-        q = q.where('event_reminder_disabled', false).whereNull('event_reminder_sent_at');
-      }
-      const events = await q.limit(limit);
+        .where('event_date', '<=', windowEndIso)
+        // Faithful to the legacy pass: never remind a disabled or already-sent event.
+        .where('event_reminder_disabled', false).whereNull('event_reminder_sent_at')
+        .limit(limit);
 
       for (const ev of events) {
         // A null/blank per-event offset means "use the flow's daysBefore" — guard
         // against Number(null)===0 silently making the reminder fire on the event day.
-        const rawOffset = hasReminderCols ? ev.event_reminder_offset_days : null;
+        const rawOffset = ev.event_reminder_offset_days;
         const offset = (rawOffset != null && rawOffset !== '' && Number.isFinite(Number(rawOffset)))
           ? Number(rawOffset)
           : daysBefore;
@@ -644,7 +659,98 @@ async function testRun(workflowId, {
   return row.id;
 }
 
+// Run variables that carry the customer's contact details.
+const CUSTOMER_CONTACT_VARS = ['customerEmail', 'recipientEmail', 'customerName', 'hostName', 'emailData'];
+
+/**
+ * Customer erasure (customerAccountsService.eraseCustomer, inside its
+ * transaction). A run belongs to the customer when it is about the customer
+ * account or carries its id; or, naming no other customer, carries one of
+ * its addresses (on a gallery run only when the gallery is assigned to it,
+ * and a former address only there). Runs not finished yet are cancelled
+ * with their open approvals (pending, or expired but still in the inbox);
+ * every such run, approval and step result loses the contact details it
+ * copied. Returns the ids of the runs touched.
+ */
+async function forgetCustomer(trx, customerId, {
+  email = null, contactEmails = [], formerEmails = [], eventIds = [],
+} = {}) {
+  const id = Number(customerId);
+  const lower = (list) => list.filter(Boolean).map((e) => String(e).toLowerCase());
+  // Addresses that are this customer's now: the account's and its contacts'.
+  const own = new Set(lower([email, ...contactEmails]));
+  // Addresses it held before: only on its own galleries, another customer
+  // may hold them now.
+  const former = new Set(lower(formerEmails));
+  const events = new Set(eventIds.map(Number));
+  const addresses = [...new Set([...own, ...former])];
+  const mentions = (value) => {
+    const text = String(value || '').toLowerCase();
+    return addresses.some((address) => text.includes(address));
+  };
+  const scrub = (vars) => {
+    const kept = { ...(vars || {}) };
+    for (const key of CUSTOMER_CONTACT_VARS) delete kept[key];
+    return kept;
+  };
+
+  const touched = [];
+  let lastId = 0;
+  for (;;) {
+    // Rows that can be about the customer at all; the exact rule is below.
+    const runs = await trx('workflow_runs').where('id', '>', lastId)
+      .where((q) => {
+        q.where({ entity_type: 'customer', entity_id: id })
+          .orWhereRaw('CAST(context AS TEXT) LIKE ?', [`%"customerAccountId":${id}%`])
+          .orWhereRaw('CAST(context AS TEXT) LIKE ?', [`%"customerAccountId": ${id}%`]);
+        for (const address of addresses) q.orWhereRaw('LOWER(CAST(context AS TEXT)) LIKE ?', [`%${address}%`]);
+      })
+      .orderBy('id', 'asc').limit(500)
+      .select('id', 'status', 'context', 'entity_type', 'entity_id');
+    if (runs.length === 0) break;
+    lastId = runs[runs.length - 1].id;
+    for (const run of runs) {
+      const context = parseJson(run.context, {}) || {};
+      const vars = context.vars || {};
+      const runEmail = vars.customerEmail ? String(vars.customerEmail).toLowerCase() : null;
+      const otherCustomer = vars.customerAccountId != null && Number(vars.customerAccountId) !== id;
+      // A gallery run is the customer's only on a gallery assigned to them,
+      // the same rule that clears the gallery's own contact copy.
+      const onTheirGallery = run.entity_type !== 'event' || events.has(Number(run.entity_id));
+      const mine = (run.entity_type === 'customer' && Number(run.entity_id) === id)
+        || Number(vars.customerAccountId) === id
+        || (!otherCustomer && runEmail && onTheirGallery && own.has(runEmail))
+        || (!otherCustomer && runEmail && run.entity_type === 'event' && events.has(Number(run.entity_id)) && former.has(runEmail));
+      if (!mine) continue;
+      touched.push(run.id);
+      const patch = { context: JSON.stringify({ ...context, vars: scrub(vars) }), updated_at: trx.fn.now() };
+      if (['pending', 'running', 'waiting'].includes(run.status)) {
+        Object.assign(patch, { status: 'cancelled', wake_at: null, finished_at: trx.fn.now(), error: 'customer erased' });
+      }
+      await trx('workflow_runs').where({ id: run.id }).update(patch);
+      await trx('workflow_approvals').where({ run_id: run.id }).whereIn('status', ['pending', 'expired'])
+        .update({ status: 'cancelled' });
+      for (const approval of await trx('workflow_approvals').where({ run_id: run.id }).select('id', 'payload')) {
+        const payload = parseJson(approval.payload, null);
+        if (!payload || typeof payload !== 'object') continue;
+        await trx('workflow_approvals').where({ id: approval.id })
+          .update({ payload: JSON.stringify({ ...payload, vars: scrub(payload.vars) }) });
+      }
+      if (addresses.length > 0) {
+        for (const step of await trx('workflow_run_steps').where({ run_id: run.id }).whereNotNull('result').select('id', 'result')) {
+          const text = typeof step.result === 'string' ? step.result : JSON.stringify(step.result);
+          if (!mentions(text)) continue;
+          await trx('workflow_run_steps').where({ id: step.id })
+            .update({ result: JSON.stringify({ redacted: true, reason: 'customer_erased' }) });
+        }
+      }
+    }
+  }
+  return touched;
+}
+
 module.exports = {
+  forgetCustomer,
   emitWorkflowEvent,
   isBuiltinFlowActive,
   backfillDunningRuns,
@@ -653,13 +759,9 @@ module.exports = {
   recoverStaleRuns,
   testRun,
   startRun,
-  advanceRun,
   resumeRun,
-  finishRun,
-  failRun,
   workflowsEnabled,
-  // exported for tests / introspection
+  parseJson,
   loadGraph,
-  outEdge,
-  computeWakeAt,
+  writeGraph,
 };

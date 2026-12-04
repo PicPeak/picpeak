@@ -7,6 +7,9 @@ const { body, query, validationResult } = require('express-validator');
 const { db, logActivity } = require('../database/db');
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission, userHasAnyPermission } = require('../middleware/permissions');
+const {
+  mayReachQueuedEmail, requireOwnedQueuedEmail, queuedEmailListScope, sentByColumns,
+} = require('../middleware/emailQueueOwnership');
 // Gate the NEW Messages routes on the `messaging` flag (per-route, NOT the whole
 // /email mount — the pre-existing config/queue/received endpoints stay ungated).
 const { requireFeatureFlag } = require('../middleware/requireFeatureFlag');
@@ -349,6 +352,10 @@ router.post('/item/:kind/:id/state', adminAuth, messagingGate, requirePermission
     if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });
     const state = String(req.body?.state || '');
     if (!['active', 'archived', 'deleted'].includes(state)) return res.status(400).json({ error: 'Invalid state' });
+    // Sent mail follows its event's owner, like the project routes.
+    if (table === 'email_queue' && !(await mayReachQueuedEmail(req.admin, id))) {
+      return res.status(404).json({ error: 'Not found' });
+    }
     const n = await db(table).where({ id }).update({ mailbox_state: state });
     if (!n) return res.status(404).json({ error: 'Not found' });
     res.json({ ok: true });
@@ -364,6 +371,9 @@ router.delete('/item/:kind/:id', adminAuth, messagingGate, requirePermission('em
     if (!table) return res.status(400).json({ error: 'Invalid kind' });
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });
+    if (table === 'email_queue' && !(await mayReachQueuedEmail(req.admin, id))) {
+      return res.status(404).json({ error: 'Not found' });
+    }
     await db(table).where({ id }).del();
     res.json({ ok: true });
   } catch (error) {
@@ -683,7 +693,7 @@ router.post('/flush-queue', adminAuth, requirePermission('email.send'), async (r
     const summary = await processEmailQueue({ ignoreSchedule: true, limit: 1000 });
     try {
       await logActivity('email_queue_flushed',
-        { processed: summary.processed, sent: summary.sent, failed: summary.failed },
+        { processed: summary.processed, sent: summary.sent, failed: summary.failed, deferred: summary.deferred },
         null,
         { type: 'admin', id: req.admin.id, name: req.admin.username }
       );
@@ -691,7 +701,7 @@ router.post('/flush-queue', adminAuth, requirePermission('email.send'), async (r
     res.json({ message: 'Email queue flushed', ...summary });
   } catch (error) {
     logger.error('Flush email queue error:', error);
-    res.status(500).json({ error: 'Failed to flush email queue', details: error.message });
+    res.status(500).json({ error: 'Failed to flush email queue' });
   }
 });
 
@@ -701,7 +711,7 @@ router.post('/flush-queue', adminAuth, requirePermission('email.send'), async (r
 // list only needs the envelope + delivery state. event_id is joined to
 // events so the UI can link back to the source gallery when present.
 router.get('/queue', adminAuth, requirePermission('email.view'), [
-  query('status').optional({ values: 'falsy' }).isIn(['pending', 'sent', 'failed']),
+  query('status').optional({ values: 'falsy' }).isIn(['pending', 'sent', 'failed', 'suppressed']),
   query('emailType').optional({ values: 'falsy' }).isString().isLength({ max: 64 }),
   query('origin').optional({ values: 'falsy' }).isIn(['system', 'manual']),
   query('state').optional({ values: 'falsy' }).isIn(['active', 'archived', 'deleted']),
@@ -720,11 +730,15 @@ router.get('/queue', adminAuth, requirePermission('email.view'), [
     const page = req.query.page ? parseInt(req.query.page, 10) : 1;
     const pageSize = req.query.pageSize ? parseInt(req.query.pageSize, 10) : 25;
 
+    // Only mail the caller may reach: its own messages and the mail of the
+    // galleries it may act on (all of it for a Super Admin).
+    const scope = await queuedEmailListScope(req.admin);
     // Recipients are customer addresses (customers.view data): without that
     // permission they are blanked, and the search skips them, since a match
     // would confirm an address the list does not show.
     const seesRecipients = await userHasAnyPermission(req.admin.id, ['customers.view']);
     const applyFilters = (qb) => {
+      scope(qb);
       if (req.query.status === 'pending') {
         qb.whereIn('email_queue.status', ['pending', PROTECTED_PENDING_STATUS]);
       } else if (req.query.status) qb.where('email_queue.status', req.query.status);
@@ -796,7 +810,7 @@ router.get('/queue', adminAuth, requirePermission('email.view'), [
     });
   } catch (error) {
     logger.error('List email queue error:', error);
-    res.status(500).json({ error: 'Failed to load email queue', details: error.message });
+    res.status(500).json({ error: 'Failed to load email queue' });
   }
 });
 
@@ -805,7 +819,7 @@ router.get('/queue', adminAuth, requirePermission('email.view'), [
 // 119); rows sent before that migration have none. Attachment disk paths in
 // `email_data` are never exposed — only the filenames, so the pane can list
 // attachments without leaking storage paths (same PII posture as the list).
-router.get('/queue/:id', adminAuth, messagingGate, requirePermission('email.view'), async (req, res) => {
+router.get('/queue/:id', adminAuth, messagingGate, requirePermission('email.view'), requireOwnedQueuedEmail('id'), async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });
@@ -860,7 +874,7 @@ router.get('/queue/:id', adminAuth, messagingGate, requirePermission('email.view
     });
   } catch (error) {
     logger.error('Get email queue item error:', error);
-    res.status(500).json({ error: 'Failed to load email', details: error.message });
+    res.status(500).json({ error: 'Failed to load email' });
   }
 });
 
@@ -911,6 +925,8 @@ router.post('/send', adminAuth, messagingGate, requirePermission('email.send'), 
       }),
       status: 'sent',
       origin: 'manual',
+      // The sender keeps their message in Sent (migration 359).
+      ...(await sentByColumns(req.admin.id)),
       rendered_html: html,
       // Engine-shaped like queueEmail's rows, so the queue orders and filters
       // on one shape per engine (issue 1670). Already sent, so no schedule.
@@ -921,7 +937,7 @@ router.post('/send', adminAuth, messagingGate, requirePermission('email.send'), 
     res.json({ ok: true });
   } catch (error) {
     logger.error('Manual send error:', error);
-    res.status(500).json({ error: 'Failed to send message', details: error.message });
+    res.status(500).json({ error: 'Failed to send message' });
   }
 });
 
@@ -1002,10 +1018,7 @@ router.get('/templates', adminAuth, requirePermission('email.view'), async (req,
         template_key: template.template_key,
         variables: parseVariables(template),
         translations,
-        // Categorisation + feature-flag link added by migration 098.
-        // Older installs that haven't run the migration yet return
-        // 'core' / null fall-backs so the frontend keeps working
-        // without a hard dependency on the new columns.
+        // Categorisation + feature-flag link (migration 098).
         category: template.category || 'core',
         subcategory: template.subcategory || null,
         feature_flag: template.feature_flag || null,
@@ -1180,9 +1193,9 @@ router.post('/templates', [
     // table still see something sensible.
     const masterRow = { template_key: templateKey };
     if (variables && 'variables' in cols) masterRow.variables = JSON.stringify(variables);
-    if (category && 'category' in cols) masterRow.category = category;
-    if (subcategory && 'subcategory' in cols) masterRow.subcategory = subcategory;
-    if (featureFlag && 'feature_flag' in cols) masterRow.feature_flag = featureFlag;
+    if (category) masterRow.category = category;
+    if (subcategory) masterRow.subcategory = subcategory;
+    if (featureFlag) masterRow.feature_flag = featureFlag;
     if ('created_at' in cols) masterRow.created_at = new Date();
     if ('updated_at' in cols) masterRow.updated_at = new Date();
     for (const colName of Object.keys(cols)) {
@@ -1199,8 +1212,7 @@ router.post('/templates', [
     const templateId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
 
     // Per-language rows in email_template_translations.
-    const hasTranslations = await db.schema.hasTable('email_template_translations');
-    if (hasTranslations && templateId) {
+    if (templateId) {
       for (const [language, content] of Object.entries(translations)) {
         if (!content || typeof content !== 'object') continue;
         await db('email_template_translations').insert({
@@ -1296,7 +1308,7 @@ router.post('/templates/:key/preview', adminAuth, requirePermission('email.view'
     }
 
     // Wrap in the full styled email template with header/footer/logo
-    const wrappedHtml = await wrapEmailHtml(htmlContent, subject, language);
+    const wrappedHtml = await wrapEmailHtml(htmlContent, subject, language, { seededTemplate: true });
 
     res.json({
       subject,

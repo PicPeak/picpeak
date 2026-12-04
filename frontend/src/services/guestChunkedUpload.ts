@@ -191,8 +191,8 @@ export async function uploadFileInChunks<T>(
  * same protocol the admin upload uses, on the gallery's own routes. The
  * complete call answers exactly like POST /gallery/:eventId/upload.
  *
- * `headers` carries any extra request headers; `fields` the form fields the
- * single request would send (category_id).
+ * `headers` carries the gallery and guest tokens; `fields` the form fields the
+ * single request would send (category_id, captured_at).
  */
 export async function uploadGuestFileInChunks<T>(
   eventId: number,

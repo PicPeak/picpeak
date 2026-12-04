@@ -1,5 +1,6 @@
 import { api } from '../config/api';
-import type { LoginResponse, AdminLoginResponse, GalleryAuthResponse, AdminUser } from '../types';
+import { clearFullLinkToken, getFullLinkToken } from '../utils/galleryFullLink';
+import type { LoginResponse, AdminLoginResponse, GalleryAuthResponse } from '../types';
 import { normalizeRequirePassword } from '../utils/accessControl';
 
 const normalizeGalleryResponse = (response: GalleryAuthResponse): GalleryAuthResponse => ({
@@ -58,11 +59,22 @@ export const authService = {
 
   // Gallery authentication
   async verifyGalleryPassword(slug: string, password?: string, recaptchaToken?: string | null): Promise<GalleryAuthResponse> {
-    const response = await api.post<GalleryAuthResponse>('/auth/gallery/verify', {
-      slug,
-      password,
-      recaptchaToken
-    });
+    // Opened with the full link (issue 2356): the session sees every photo.
+    const fullToken = getFullLinkToken(slug);
+    let response;
+    try {
+      response = await api.post<GalleryAuthResponse>('/auth/gallery/verify', {
+        slug,
+        password,
+        recaptchaToken,
+        ...(fullToken ? { full_token: fullToken } : {}),
+      });
+    } catch (err: any) {
+      // A rotated or removed full link: forget it, so the next try is an
+      // ordinary login rather than the same refusal.
+      if (err?.response?.data?.code === 'FULL_LINK_INVALID') clearFullLinkToken(slug);
+      throw err;
+    }
     
     // Token is now handled by GalleryAuthContext with slug-specific storage
     return normalizeGalleryResponse(response.data);
@@ -84,16 +96,21 @@ export const authService = {
     return normalizeGalleryResponse(response.data);
   },
 
+  async enterClientMode(slug: string, password: string): Promise<GalleryAuthResponse> {
+    const response = await api.post<GalleryAuthResponse>(`/auth/gallery/${slug}/client-elevate`, { password });
+    return normalizeGalleryResponse(response.data);
+  },
+
+  async leaveClientMode(slug: string): Promise<GalleryAuthResponse> {
+    const response = await api.post<GalleryAuthResponse>(`/auth/gallery/${slug}/client-downgrade`, {});
+    return normalizeGalleryResponse(response.data);
+  },
+
   async galleryLogout(slug?: string | null) {
     try {
       await api.post('/auth/gallery/logout', { slug });
     } catch (err) {
       // Ignore; cookie will naturally expire if removal fails
     }
-  },
-
-  async updateAdminProfile(profile: { username: string; email: string }): Promise<AdminUser> {
-    const response = await api.put<{ user: AdminUser }>('/auth/admin/profile', profile);
-    return response.data.user;
   },
 };

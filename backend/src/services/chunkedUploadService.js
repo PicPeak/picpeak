@@ -9,7 +9,7 @@ const quota = () => require('./publicUploadQuota');
 const admitted = () => require('./adminChunkedAdmission');
 
 // Get storage path from environment or default
-const getStoragePath = () => process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
+const { getStoragePath } = require('../config/storage');
 const { mergedUploadName } = require('../utils/mergedUploadName');
 const getChunksPath = () => path.join(getStoragePath(), 'chunks');
 
@@ -99,9 +99,9 @@ function findOwnedUpload(uploadId, owner) {
       if (owner.transferId === undefined || Number(owner.transferId) !== Number(uploadMeta.transferId)) return null;
     } else if (Number(owner.eventId) !== Number(uploadMeta.eventId)) return null;
     // A gallery guest's upload is bound to its guest key instead (issue
-    // 2315), a transfer client's to its upload link (`uploadKey`). Either
-    // side carrying one means both must, and match: an admin owner never
-    // reaches a public upload, nor a public caller an admin's.
+    // 2315), a file request client's to its link (`uploadKey`). Either side
+    // carrying one means both must, and match: an admin owner never reaches
+    // a public upload, nor a public caller an admin's.
     const publicOwner = owner.guestKey !== undefined || owner.uploadKey !== undefined;
     const publicUpload = uploadMeta.guestKey !== undefined || uploadMeta.uploadKey !== undefined;
     if (publicOwner || publicUpload) {

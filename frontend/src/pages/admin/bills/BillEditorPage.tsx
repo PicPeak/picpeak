@@ -1,41 +1,127 @@
 /**
- * Invoice editor — create (manual) or edit. Most invoices come from
- * quote conversion; this page is for one-off / ad-hoc invoicing.
- * Smaller surface than the quote editor on purpose.
+ * The invoice form — create (manual) or edit. Most invoices come from
+ * quote conversion; this is for one-off / ad-hoc invoicing. Smaller
+ * surface than the quote form on purpose.
+ *
+ * One page per invoice: `BillForm` is the body of an unissued invoice's own
+ * page (BillDetailPage, which owns the header, the save bar and Send) and of
+ * /bills/new (BillEditorPage below). Once an invoice is issued it is never
+ * edited again (§ 14 UStG): its page is read-only, Storno and reissue.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Eye, Save as SaveIcon } from 'lucide-react';
-import { Button, Card, Loading, Input, LocalizedDateInput, TimeField } from '../../../components/common';
+import { Eye } from 'lucide-react';
+import { Button, Card, Loading, Input, LocalizedDateInput, Notice, TimeField } from '../../../components/common';
+import { DocumentHeader } from '../../../components/admin/DocumentHeader';
+import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
+import { useLeaveGuard } from '../../../contexts/UnsavedChangesContext';
 import { billsService, type InvoiceCreatePayload, type InvoiceQrFormat } from '../../../services/bills.service';
-import { quotesService } from '../../../services/quotes.service';
+import { quotesService, type LineItemPreset } from '../../../services/quotes.service';
+import { quoteCatalogService, type QuotePackage } from '../../../services/quoteCatalog.service';
+import { useFeatureEnabled } from '../../../contexts/FeatureFlagsContext';
+import { usePermission } from '../../../hooks/usePermission';
 import { contractsService } from '../../../services/contracts.service';
 import { businessProfileService } from '../../../services/businessProfile.service';
+import { DecimalInput } from '../../../components/common/DecimalInput';
+import { useUkBusiness } from '../../../hooks/useUkBusiness';
 import { CustomerPicker } from '../../../components/admin/CustomerPicker';
 import { VatRateSelect } from '../../../components/admin/VatRateSelect';
-import { accountingService } from '../../../services/accounting.service';
-import { vatCodesService } from '../../../services/vatCodes.service';
-import { LineItemsTable, type EditableLineItem } from '../../../components/admin/LineItemsTable';
+import {
+  LineItemsTable, toEditableLineItem, toPayloadLineItem, type EditableLineItem,
+} from '../../../components/admin/LineItemsTable';
+import { countedLines } from '../../../utils/lineItemTotals';
 import { InstallmentsPanel } from '../../../components/admin/InstallmentsPanel';
 import { customerAdminService } from '../../../services/customerAdmin.service';
-import { userManagementService } from '../../../services/userManagement.service';
-import { settingsService } from '../../../services/settings.service';
+import {
+  CcPdfField, PaymentTermSelects, useDefaultOutputVat, useDefaultPaymentTemplates,
+} from '../../../components/admin/DocumentEditorFields';
+import { toMinor } from '../../../utils/money';
 import { useAdminAuth } from '../../../contexts/AdminAuthContext';
 import { toast } from 'react-toastify';
+import { fromLocalDateTimeInput, todayIsoDate, toLocalDateTimeInput } from '../../../utils/localDate';
+import { useProjectPrefill } from '../projects/useProjectPrefill';
 
-function toMinor(amount: number) {
-  return Math.round((Number(amount) || 0) * 100);
+// Only what an invoice can price on its own: it has no customer / default
+// rate chain, no pricing-factor dialog and no product configuration, so a
+// rate item needs its own pinned rate, and factor-priced and album-product
+// services stay on quotes.
+const invoicePriceable = (item: { priceMode?: string | null; pinnedRateMinor?: number | null }) =>
+  (item.priceMode || 'fixed') === 'fixed' || item.pinnedRateMinor != null;
+// A catalogue entry with no currency fits any; otherwise it must match.
+const inCurrency = (value: string | null | undefined, currency: string) => !value
+  || value.toUpperCase() === String(currency || '').toUpperCase();
+
+/**
+ * How many lines came from a catalogue service priced in another currency than
+ * the invoice (it changed after they were added): their prices are snapshots
+ * and were not converted.
+ */
+export function foreignCurrencyLineCount(
+  lines: Array<{ cataloguePresetId?: number | null }>,
+  presets: LineItemPreset[],
+  currency: string,
+): number {
+  return lines.filter((li) => {
+    if (li.cataloguePresetId == null) return false;
+    const service = presets.find((p) => p.id === li.cataloguePresetId);
+    return Boolean(service) && !inCurrency(service?.currency, currency);
+  }).length;
 }
 
-export const BillEditorPage: React.FC = () => {
+/**
+ * The catalogue an invoice in `currency` offers: services it can price on its
+ * own (see invoicePriceable; no pricing factors, no album product), in its
+ * currency, since a price carries no conversion, and the packages made only
+ * of such items.
+ */
+export function invoiceCatalogue(
+  presets: LineItemPreset[],
+  packages: QuotePackage[],
+  currency: string,
+): { presets: LineItemPreset[]; packages: QuotePackage[] } {
+  const usable = (p: LineItemPreset | undefined) => !p?.factorIds?.length && !p?.productId;
+  return {
+    presets: presets.filter((p) => invoicePriceable(p) && usable(p) && inCurrency(p.currency, currency)),
+    packages: packages.filter((pkg) => inCurrency(pkg.currency, currency)
+      && pkg.items.every((it) => invoicePriceable(it) && usable(presets.find((p) => p.id === it.presetId)))),
+  };
+}
+// One empty list for "no packages yet", so the memo below doesn't recompute.
+const NO_PACKAGES: never[] = [];
+
+/** What the page can ask of the form. */
+export interface BillFormHandle {
+  /** Writes the invoice; resolves to the (first) saved invoice's id, or null when it did not save. */
+  save: () => Promise<number | null>;
+  /** Puts the fields back to the saved invoice. */
+  discard: () => void;
+  /** Opens the PDF of the fields as they are now, saved or not. */
+  previewUnsaved: () => Promise<void>;
+}
+
+export interface BillFormState {
+  dirty: boolean;
+  busy: boolean;
+  /** The installment split adds up; Save needs it. */
+  valid: boolean;
+  /** Installments: saving creates this many invoices (new invoices only). */
+  spawnCount: number;
+}
+
+interface BillFormProps {
+  /** The invoice to edit; omitted on /bills/new. */
+  invoiceId?: number;
+  onStateChange?: (state: BillFormState) => void;
+}
+
+export const BillForm = forwardRef<BillFormHandle, BillFormProps>(({ invoiceId, onStateChange }, ref) => {
   const { t } = useTranslation();
-  const { id } = useParams<{ id?: string }>();
+  const id = invoiceId ? String(invoiceId) : undefined;
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
   const qc = useQueryClient();
-  const isEdit = id && id !== 'new';
+  const isEdit = !!invoiceId;
 
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [customerLabel, setCustomerLabel] = useState('');
@@ -46,15 +132,19 @@ export const BillEditorPage: React.FC = () => {
   const [customerIsPassive, setCustomerIsPassive] = useState(false);
   // Customer search + inline-create state moved into <CustomerPicker> (C.5).
   const [currency, setCurrency] = useState('CHF');
-  const [issueDate, setIssueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [issueDate, setIssueDate] = useState(todayIsoDate());
   const [dueDate, setDueDate] = useState('');
   // Due date is normally view-only: it auto-tracks (send date else issue
   // date) + the selected Net-days template, so the payment clock starts
   // on the day the invoice actually goes out. Flipping this lets the
   // admin type a different date by hand; we keep it pinned so the auto
   // effect below stops clobbering their value.
-  const [dueDateOverridden, setDueDateOverridden] = useState(false);
+  // A saved invoice keeps its due date. hydrate() sets this too, but with
+  // cached data the auto-track effect runs right after it, on the old value.
+  const [dueDateOverridden, setDueDateOverridden] = useState(isEdit);
+  // Browser-local "YYYY-MM-DDTHH:MM"; loadedSendAt is the instant it was loaded from.
   const [scheduledSendAt, setScheduledSendAt] = useState('');
+  const [loadedSendAt, setLoadedSendAt] = useState<string | null>(null);
   // null = inherit profile default at render time. 'none' / 'swiss' /
   // 'epc' = explicit per-invoice override. (Existing invoices that
   // already have a value carry it through `setQrFormat` in the load
@@ -63,6 +153,8 @@ export const BillEditorPage: React.FC = () => {
   const [vatRate, setVatRate] = useState(0);
   // Migration 130 — snapshot of the chosen output VAT code (null = custom rate).
   const [vatCode, setVatCode] = useState<string | null>(null);
+  // Migration 352 — GBP rate of a UK invoice in another currency (NaN = none).
+  const [vatGbpRate, setVatGbpRate] = useState<number>(NaN);
   const [shipping, setShipping] = useState(0);
   const [ccPdfEmail, setCcPdfEmail] = useState('');
   const [lineItems, setLineItems] = useState<EditableLineItem[]>([]);
@@ -89,6 +181,8 @@ export const BillEditorPage: React.FC = () => {
   // an actual events row, and it carries through to the customer
   // portal + tax report + email templates.
   const [eventId, setEventId] = useState<number | null>(null);
+  // Created from a project's "Create invoice" (`?projectId=`). Create only.
+  const [projectId, setProjectId] = useState<number | null>(null);
   const [eventName, setEventName] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [eventTimeStart, setEventTimeStart] = useState('');
@@ -103,90 +197,81 @@ export const BillEditorPage: React.FC = () => {
     queryKey: ['business-bank-accounts'],
     queryFn: () => businessProfileService.listBankAccounts(),
   });
+  // A UK business rounds its VAT total down and states the VAT in GBP on an
+  // invoice in another currency. Read from a route every bill editor may call.
+  const ukBusiness = useUkBusiness();
   const bankAccounts = bankAccountsData?.bankAccounts || [];
 
   // Migration 124 split the legacy payment-term template into Net days
   // + Timing. The editor now drives entirely off the two split lists;
   // the legacy `ptTemplates` query was kept around "for back-compat
   // preview text" but never read. Removed (D.1 cleanup).
-  const { data: netDaysTemplates } = useQuery({
-    queryKey: ['payment-net-days-templates'],
-    queryFn: () => quotesService.listPaymentNetDaysTemplates(),
-  });
-  const { data: timingTemplates } = useQuery({
-    queryKey: ['payment-timing-templates'],
-    queryFn: () => quotesService.listPaymentTimingTemplates(),
-  });
+  // The CRM defaults (migration 125) are loaded with them; the per-invoice
+  // pickers override them.
+  const {
+    netDaysTemplates, timingTemplates, appSettings, defaults: paymentDefaults,
+  } = useDefaultPaymentTemplates(isEdit);
 
   const { data: existing, isLoading } = useQuery({
     queryKey: ['invoice', id],
     queryFn: () => billsService.get(parseInt(id!, 10)),
     enabled: !!isEdit,
   });
+  const awaitingDelivery = existing?.invoice.status === 'pending_delivery';
 
+  // Dirty tracking: the payload the fields build right after a saved
+  // invoice is loaded into them is the snapshot to compare against.
+  // `hydrations` is bumped with the other setters, so the render that sees
+  // it also sees the loaded values.
+  const [hydrations, setHydrations] = useState(0);
+  const [snapshot, setSnapshot] = useState<string | null>(null);
+  const hydrate = (loaded: NonNullable<typeof existing>) => {
+    setHydrations((n) => n + 1);
+    const inv = loaded.invoice;
+    setCustomerId(inv.customerAccountId);
+    setCustomerLabel(inv.customer.companyName || inv.customer.displayName || inv.customer.email || '');
+    setCustomerIsPassive(Boolean(inv.customer.isPassive));
+    setCurrency(inv.currency);
+    setIssueDate(inv.issueDate);
+    setDueDate(inv.dueDate);
+    // The invoice already carries a due date — preserve it rather than
+    // letting the auto effect recompute and surprise the admin. They
+    // can untick "Override" to re-enable auto-tracking.
+    setDueDateOverridden(true);
+    setScheduledSendAt(toLocalDateTimeInput(inv.scheduledSendAt));
+    setLoadedSendAt(inv.scheduledSendAt || null);
+    // Preserve null when the saved invoice has no explicit format —
+    // it inherits the profile default at render time.
+    setQrFormat((inv.qrFormat as InvoiceQrFormat | null) || null);
+    setVatRate(Number(inv.vatRate || 0));
+    const storedGbpRate = (inv as { vatGbpRate?: number | null }).vatGbpRate;
+    setVatGbpRate(storedGbpRate == null ? NaN : Number(storedGbpRate));
+    setVatCode(((inv as { vatCode?: string | null }).vatCode
+      ?? (inv as { totals?: { vatCode?: string | null } }).totals?.vatCode) ?? null);
+    setShipping(Number(inv.shippingAmountMinor || 0) / 100);
+    setCcPdfEmail(inv.ccPdfEmail || '');
+    setPaymentTermTemplateId(inv.paymentTermTemplateId ?? null);
+    setPaymentNetDaysTemplateId(inv.paymentNetDaysTemplateId ?? null);
+    setPaymentTimingTemplateId(inv.paymentTimingTemplateId ?? null);
+    setBusinessBankAccountId(inv.businessBankAccountId ?? null);
+    setSkontoDisabled(Boolean(inv.skontoDisabled));
+    setEventId(inv.eventId ?? null);
+    setEventName(inv.eventName || '');
+    setEventDate(inv.eventDate || '');
+    setEventTimeStart(inv.eventTimeStart || '');
+    setEventTimeEnd(inv.eventTimeEnd || '');
+    setLineItems(loaded.lineItems.map(toEditableLineItem));
+    // A saved invoice has no pending split; Discard empties the panel too.
+    setInstallments(null);
+  };
   useEffect(() => {
-    if (existing) {
-      const inv = existing.invoice;
-      setCustomerId(inv.customerAccountId);
-      setCustomerLabel(inv.customer.companyName || inv.customer.displayName || inv.customer.email || '');
-      setCustomerIsPassive(Boolean(inv.customer.isPassive));
-      setCurrency(inv.currency);
-      setIssueDate(inv.issueDate);
-      setDueDate(inv.dueDate);
-      // The invoice already carries a due date — preserve it rather than
-      // letting the auto effect recompute and surprise the admin. They
-      // can untick "Override" to re-enable auto-tracking.
-      setDueDateOverridden(true);
-      setScheduledSendAt(inv.scheduledSendAt ? inv.scheduledSendAt.slice(0, 16) : '');
-      // Preserve null when the saved invoice has no explicit format —
-      // it inherits the profile default at render time.
-      setQrFormat((inv.qrFormat as InvoiceQrFormat | null) || null);
-      setVatRate(Number(inv.vatRate || 0));
-      setVatCode(((inv as { vatCode?: string | null }).vatCode
-        ?? (inv as { totals?: { vatCode?: string | null } }).totals?.vatCode) ?? null);
-      setShipping(Number(inv.shippingAmountMinor || 0) / 100);
-      setCcPdfEmail(inv.ccPdfEmail || '');
-      setPaymentTermTemplateId(inv.paymentTermTemplateId ?? null);
-      setPaymentNetDaysTemplateId(inv.paymentNetDaysTemplateId ?? null);
-      setPaymentTimingTemplateId(inv.paymentTimingTemplateId ?? null);
-      setBusinessBankAccountId(inv.businessBankAccountId ?? null);
-      setSkontoDisabled(Boolean(inv.skontoDisabled));
-      setEventId(inv.eventId ?? null);
-      setEventName(inv.eventName || '');
-      setEventDate(inv.eventDate || '');
-      setEventTimeStart(inv.eventTimeStart || '');
-      setEventTimeEnd(inv.eventTimeEnd || '');
-      setLineItems(existing.lineItems.map((li) => ({
-        id: li.id,
-        position: li.position,
-        quantity: Number(li.quantity),
-        description: li.description,
-        unitPrice: Number(li.unitPriceMinor || 0) / 100,
-        discountPercent: Number(li.discountPercent || 0),
-        parentPosition: li.parentPosition ?? null,
-        detailsText: li.detailsText || '',
-      })));
-    }
+    if (existing) hydrate(existing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing]);
 
-  // Admin auth + list — used to pre-fill + offer a dropdown for the
-  // "CC PDF to" field (mirrors the QuoteEditorPage pattern + the
-  // admin_email picker on CreateEventPage). Falls back to an empty
-  // list silently if the current user lacks users.view permission so
-  // basic admins still get the auto-prefill from currentAdmin.
+  // The "CC PDF to" field is auto-prefilled from the current admin, so
+  // basic admins without users.view (no admin picker) still get it.
   const { user: currentAdmin } = useAdminAuth();
-  const { data: adminUsers } = useQuery({
-    queryKey: ['admin-users-list'],
-    queryFn: async () => {
-      try { return await userManagementService.getUsers(); } catch { return []; }
-    },
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
-  const activeAdmins = useMemo(
-    () => (adminUsers || []).filter((u: any) => u.isActive !== false && !!u.email),
-    [adminUsers]
-  );
 
   // Pre-fill CC PDF email with the current admin's email on a brand-
   // new invoice. Skip on edit and don't clobber existing values.
@@ -203,18 +288,41 @@ export const BillEditorPage: React.FC = () => {
   // Accounting) on a brand-new, blank invoice — so new invoices don't silently
   // start at 0%. Skips edits and conversions (quote/contract bring their own
   // VAT), and never clobbers a value the admin already touched.
-  const { data: acctSettings } = useQuery({ queryKey: ['accounting-settings'], queryFn: () => accountingService.getSettings() });
-  const { data: outputVatCodes } = useQuery({ queryKey: ['vat-codes', 'output'], queryFn: () => vatCodesService.listOutput() });
+  const defaultVat = useDefaultOutputVat(!isEdit);
+  // The service catalogue (quotes feature, quotes.view): add services and
+  // packages from it, and tick a service's options. Same keys as the quote
+  // editor, so both read one cache.
+  const quotesOn = useFeatureEnabled('quotes');
+  const canViewCatalogue = usePermission('quotes.view');
+  const catalogueOn = quotesOn && canViewCatalogue;
+  const { data: liPresets } = useQuery({
+    queryKey: ['line-item-presets'],
+    queryFn: () => quotesService.listLineItemPresets(),
+    enabled: catalogueOn,
+  });
+  const { data: packages = NO_PACKAGES } = useQuery({
+    queryKey: ['quote-catalog', 'packages', 'active'],
+    queryFn: () => quoteCatalogService.listPackages({ activeOnly: true }),
+    enabled: catalogueOn,
+  });
+  const { presets: invoicePresets, packages: invoicePackages } = useMemo(
+    () => invoiceCatalogue(liPresets?.presets || [], packages, currency),
+    [liPresets, packages, currency],
+  );
+  // Catalogue lines whose service is priced in another currency than the
+  // invoice (the currency changed after they were added). Their prices are
+  // snapshots and were not converted, so say so where they are edited.
+  const foreignCurrencyLines = useMemo(
+    () => foreignCurrencyLineCount(lineItems, liPresets?.presets || [], currency),
+    [lineItems, liPresets, currency],
+  );
   const didSeedVatRef = useRef(false);
   useEffect(() => {
-    if (isEdit || didSeedVatRef.current) return;
+    if (!defaultVat || didSeedVatRef.current) return;
     if (searchParams.get('fromContractId') || searchParams.get('fromQuoteId')) return;
     if (vatCode || vatRate) return;
-    const code = acctSettings?.accounting_default_output_vat_code;
-    if (!code || !outputVatCodes) return;
-    const match = outputVatCodes.find((c) => c.code === code);
-    if (match) { didSeedVatRef.current = true; setVatRate(Number(match.rate)); setVatCode(match.code); }
-  }, [isEdit, searchParams, acctSettings, outputVatCodes, vatCode, vatRate]);
+    didSeedVatRef.current = true; setVatRate(Number(defaultVat.rate)); setVatCode(defaultVat.code);
+  }, [searchParams, defaultVat, vatCode, vatRate]);
 
   // Pre-fill the customer when the editor is opened from a customer
   // detail page via `?customerAccountId=42`. Runs once on mount, only
@@ -258,6 +366,18 @@ export const BillEditorPage: React.FC = () => {
     if (en) setEventName((prev) => prev || en);
     if (ed) setEventDate((prev) => prev || ed);
   }, [isEdit, searchParams]);
+
+  // The project link itself; the customer and gallery come through the
+  // query string above, the date from the project when no gallery has one.
+  // The link is taken from the URL at once, so an invoice saved before the
+  // project has loaded still joins it, and dropped if the project cannot load.
+  const prefillProjectId = useProjectPrefill((project) => {
+    setEventName((prev) => prev || project.name);
+    setEventDate((prev) => prev || project.eventDate || '');
+  }, { enabled: !isEdit, onError: (failedId) => setProjectId((prev) => (prev === failedId ? null : prev)) });
+  useEffect(() => {
+    if (prefillProjectId) setProjectId((prev) => prev ?? prefillProjectId);
+  }, [prefillProjectId]);
 
   // Pre-fill from a fully-signed contract when the editor is opened
   // via `?fromContractId=<id>` (the "New invoice" link on
@@ -312,15 +432,9 @@ export const BillEditorPage: React.FC = () => {
           // shape. ids drop (this is a brand-new invoice; line items
           // get fresh ids on save) but position + parent linkage are
           // preserved so the hierarchy carries through.
-          setLineItems((quoteLineItems || []).map((li: any) => ({
-            position: li.position,
-            quantity: Number(li.quantity),
-            description: li.description,
-            unitPrice: Number(li.unitPriceMinor || 0) / 100,
-            discountPercent: Number(li.discountPercent || 0),
-            parentPosition: li.parentPosition ?? null,
-            detailsText: li.detailsText || '',
-          })));
+          // Unselected optional add-ons were never part of the deal (#1451);
+          // discount lines and units carry over as they are.
+          setLineItems(countedLines(quoteLineItems || []).map((li) => ({ ...toEditableLineItem(li), id: undefined })));
         }
       } catch {
         // Silent fail — admin can still author the invoice manually.
@@ -330,43 +444,14 @@ export const BillEditorPage: React.FC = () => {
 
   // Customer autocomplete moved into <CustomerPicker> (C.5).
 
-  // Load the admin-configured CRM defaults (migration 125). The
-  // editor's prefill prefers these over the hardcoded fallbacks below
-  // so the per-invoice picker is a true override.
-  const { data: appSettings } = useQuery({
-    queryKey: ['app-settings'],
-    queryFn: () => settingsService.getAllSettings(),
-    enabled: !isEdit,
-  });
-
-  // Auto-default both pickers on a brand-new invoice. Resolution
-  // order: configured setting → Net 30 / first-timing fallback → first.
+  // Auto-default both pickers on a brand-new invoice, once.
   const didPrefillPaymentRef = useRef(false);
   useEffect(() => {
-    if (isEdit) return;
-    if (didPrefillPaymentRef.current) return;
-    if (!netDaysTemplates?.templates?.length || !timingTemplates?.templates?.length) return;
-    if (appSettings === undefined) return;
-
-    const settingNetDaysId = appSettings?.crm_invoices_default_payment_net_days_template_id;
-    const settingTimingId  = appSettings?.crm_invoices_default_payment_timing_template_id;
-    const settingNetDays = settingNetDaysId
-      ? netDaysTemplates.templates.find((t) => t.id === settingNetDaysId)
-      : null;
-    const settingTiming = settingTimingId
-      ? timingTemplates.templates.find((t) => t.id === settingTimingId)
-      : null;
-
-    const defaultNetDays = settingNetDays
-      || netDaysTemplates.templates.find((t) => t.netDays === 30)
-      || netDaysTemplates.templates[0];
-    const defaultTiming = settingTiming
-      || timingTemplates.templates[0];
-
+    if (!paymentDefaults || didPrefillPaymentRef.current) return;
     didPrefillPaymentRef.current = true;
-    setPaymentNetDaysTemplateId((prev) => prev ?? defaultNetDays.id);
-    setPaymentTimingTemplateId((prev) => prev ?? defaultTiming.id);
-  }, [isEdit, netDaysTemplates, timingTemplates, appSettings]);
+    setPaymentNetDaysTemplateId((prev) => prev ?? paymentDefaults.netDaysId);
+    setPaymentTimingTemplateId((prev) => prev ?? paymentDefaults.timingId);
+  }, [paymentDefaults]);
 
   // Auto-track the due date off (scheduled send date else issue date) +
   // the selected Net-days template, mirroring the backend's
@@ -376,7 +461,10 @@ export const BillEditorPage: React.FC = () => {
   // match the backend (which parses the YYYY-MM-DD base as UTC midnight).
   useEffect(() => {
     if (dueDateOverridden) return;
-    const base = (scheduledSendAt ? scheduledSendAt.slice(0, 10) : issueDate) || '';
+    // The send field is local time; the backend anchors on the UTC day of
+    // the instant it receives (sending.js oldAutoDue), so this does too.
+    const sendAt = fromLocalDateTimeInput(scheduledSendAt, loadedSendAt);
+    const base = (sendAt ? new Date(sendAt).toISOString().slice(0, 10) : issueDate) || '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return;
     const tpl = netDaysTemplates?.templates?.find((t) => t.id === paymentNetDaysTemplateId);
     const netDays = tpl?.netDays != null
@@ -385,22 +473,29 @@ export const BillEditorPage: React.FC = () => {
     const d = new Date(`${base}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + netDays);
     setDueDate(d.toISOString().slice(0, 10));
-  }, [dueDateOverridden, scheduledSendAt, issueDate, paymentNetDaysTemplateId, netDaysTemplates, appSettings]);
+  }, [dueDateOverridden, scheduledSendAt, loadedSendAt, issueDate, paymentNetDaysTemplateId, netDaysTemplates, appSettings]);
 
   const buildPayload = (): InvoiceCreatePayload => ({
     customerAccountId: customerId || 0,
     currency,
     issueDate,
     dueDate: dueDate || undefined,
-    scheduledSendAt: scheduledSendAt || undefined,
+    scheduledSendAt: fromLocalDateTimeInput(scheduledSendAt, loadedSendAt),
     // Omit when null so the server inherits the profile default;
     // including null would persist as an explicit "no preference"
     // which is the same outcome but pollutes the column.
     qrFormat: qrFormat || undefined,
     vatRate,
     vatCode,
+    // The GBP rate as loaded or typed, null when there is none or the invoice
+    // is in GBP; the server keeps it only for a UK business. Not tied to the
+    // country query, so a loaded invoice doesn't turn dirty when that query
+    // lands, and a failed query still saves the stored rate back.
+    vatGbpRate: currency !== 'GBP' && Number.isFinite(vatGbpRate) && vatGbpRate > 0 ? vatGbpRate : null,
     shippingAmountMinor: toMinor(shipping),
-    ccPdfEmail: ccPdfEmail || undefined,
+    // A cleared field is sent as null so the save clears it (see the event
+    // snapshot below).
+    ccPdfEmail: ccPdfEmail || null,
     // Payment-term template id (migration 113). null = no template
     // selected; backend falls back to source-quote snapshot or the
     // global crm_invoices_* defaults.
@@ -425,36 +520,22 @@ export const BillEditorPage: React.FC = () => {
     // spawns N invoices via spawnInstallmentInvoices and returns
     // { invoiceIds: [...] }; single-row or null → single invoice.
     installments: installments || undefined,
-    // Inline event snapshot (migration 123). Empty string → undefined
-    // so the backend can distinguish "not provided" from a deliberate
-    // clear (which the route's `optional({ values: 'falsy' })` already
-    // treats identically — falsy values bypass validation entirely).
+    // Inline event snapshot (migration 123). A cleared field is sent as
+    // null so the save clears it: undefined drops the key from the request,
+    // and the PUT handler kept the old value. The route's
+    // `optional({ values: 'falsy' })` lets null through unvalidated.
     eventId: eventId ?? undefined,
-    eventName: eventName || undefined,
-    eventDate: eventDate || undefined,
-    eventTimeStart: eventTimeStart || undefined,
-    eventTimeEnd: eventTimeEnd || undefined,
-    lineItems: lineItems.map((li) => ({
-      position: li.position,
-      quantity: li.quantity,
-      description: li.description,
-      unitPriceMinor: toMinor(li.unitPrice),
-      discountPercent: li.discountPercent,
-      // Migration 119 — sub-items + details survive save → reload.
-      parentPosition: li.parentPosition ?? null,
-      detailsText: li.detailsText || null,
-    })),
+    projectId: !isEdit && projectId ? projectId : undefined,
+    eventName: eventName || null,
+    eventDate: eventDate || null,
+    eventTimeStart: eventTimeStart || null,
+    eventTimeEnd: eventTimeEnd || null,
+    // Sub-items, details, units and discount lines survive save → reload.
+    lineItems: lineItems.map(toPayloadLineItem),
   });
 
-  const handleSave = async (then?: 'preview') => {
-    if (!customerId) { toast.error(t('bills.errors.customerRequired', 'Pick a customer first.')); return; }
-    // Open the preview tab synchronously so popup blockers don't kill
-    // it (they reject any window.open that runs after an `await`).
-    const previewWindow = then === 'preview' ? window.open('about:blank', '_blank') : null;
-    if (then === 'preview' && !previewWindow) {
-      toast.error(t('bills.errors.popupBlocked', 'Allow pop-ups for this site to preview the PDF.'));
-      return;
-    }
+  const handleSave = async (): Promise<number | null> => {
+    if (!customerId) { toast.error(t('bills.errors.customerRequired', 'Pick a customer first.')); return null; }
     setBusy(true);
     try {
       const payload = buildPayload();
@@ -462,24 +543,21 @@ export const BillEditorPage: React.FC = () => {
         ? await billsService.update(parseInt(id!, 10), payload)
         : await billsService.create(payload);
       qc.invalidateQueries({ queryKey: ['invoices'] });
-      if (then === 'preview') {
-        const url = await billsService.pdfUrl(saved.invoice.id);
-        if (previewWindow) previewWindow.location.href = url;
-      } else if (saved.invoiceIds && saved.invoiceIds.length > 1) {
-        // Multi-installment spawn: backend created N invoices. Toast
-        // the count and redirect to the first sibling.
-        toast.success(t('bills.savedToastMulti',
-          'Created {{n}} invoices.', { n: saved.invoiceIds.length }));
+      if (saved.invoiceIds && saved.invoiceIds.length > 1) {
+        // Multi-installment spawn: the backend created N invoices; the page
+        // opens the first, and the lineage card links the siblings.
+        toast.success(t('bills.savedToastMulti', 'Created {{n}} invoices.', { n: saved.invoiceIds.length }));
       } else {
         toast.success(t('bills.savedToast', 'Invoice saved.'));
       }
-      // Redirect to the first invoice (single case = the only invoice;
-      // multi case = first installment, admin navigates to siblings
-      // via the lineage card).
-      navigate(`/admin/clients/bills/${saved.invoice.id}`);
+      if (isEdit) {
+        // The refetch puts the saved values back into the fields and the snapshot.
+        await qc.invalidateQueries({ queryKey: ['invoice', id] });
+      }
+      return saved.invoice.id;
     } catch (err: any) {
-      if (previewWindow) previewWindow.close();
       toast.error(err?.response?.data?.error || err.message || 'Save failed');
+      return null;
     } finally { setBusy(false); }
   };
 
@@ -499,37 +577,38 @@ export const BillEditorPage: React.FC = () => {
     }
   };
 
+  const current = JSON.stringify(buildPayload());
+  useEffect(() => {
+    if (hydrations) setSnapshot(current);
+    // Only on a fresh load; every other change is compared against it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrations]);
+  const dirty = !isEdit || (snapshot !== null && current !== snapshot);
+  const spawnCount = !isEdit && installments && installments.length > 1 ? installments.length : 0;
+  useEffect(() => {
+    onStateChange?.({ dirty, busy, valid: installmentsValid, spawnCount });
+  }, [dirty, busy, installmentsValid, spawnCount, onStateChange]);
+
+  useImperativeHandle(ref, () => ({
+    save: handleSave,
+    // Re-running the load effect puts the saved invoice back.
+    discard: () => { if (existing) hydrate(existing); },
+    previewUnsaved: handlePreviewUnsaved,
+  }));
+
   if (isEdit && isLoading) return <Loading />;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <button onClick={() => navigate('/admin/clients/bills')}
-            className="text-sm text-neutral-600 dark:text-neutral-400 hover:underline mb-1 inline-flex items-center gap-1">
-            <ArrowLeft className="w-4 h-4" /> {t('common.back', 'Back')}
-          </button>
-          <h2 className="text-xl font-bold">{isEdit ? `${t('bills.edit', 'Edit invoice')} ${existing?.invoice.invoiceNumber || ''}` : t('bills.new', 'New invoice')}</h2>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={handlePreviewUnsaved} disabled={busy}>
-            <Eye className="w-4 h-4 mr-1" />{t('common.preview', 'Preview')}
-          </Button>
-          <Button onClick={() => handleSave()} disabled={busy || !installmentsValid}>
-            <SaveIcon className="w-4 h-4 mr-1" />
-            {installments && installments.length > 1
-              ? t('bills.saveAndSpawn', 'Create {{n}} invoices', { n: installments.length })
-              : t('common.save', 'Save')}
-          </Button>
-        </div>
-      </div>
-
       <Card>
         <h3 className="font-semibold mb-2">{t('bills.section.customer', 'Customer')}</h3>
         <CustomerPicker
           value={customerId}
           label={customerLabel}
           isPassive={customerIsPassive}
+          // Fixed once the invoice exists (the server refuses a change):
+          // drafts, quote lineage and installments hang off the customer.
+          readOnly={!!isEdit}
           onSelect={(c) => {
             setCustomerId(c.id);
             setCustomerLabel(c.companyName || c.displayName || c.email);
@@ -572,7 +651,19 @@ export const BillEditorPage: React.FC = () => {
       <Card>
         <h3 className="font-semibold mb-2">{t('bills.section.details', 'Details')}</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <LocalizedDateInput label={t('bills.field.issueDate', 'Issue date') as string} value={issueDate} onChange={setIssueDate} />
+          <div>
+            <LocalizedDateInput
+              label={t('bills.field.issueDate', 'Issue date') as string}
+              value={issueDate}
+              onChange={setIssueDate}
+              disabled={awaitingDelivery}
+            />
+            {awaitingDelivery && (
+              <p className="text-xs text-muted mt-1">
+                {t('bills.field.issueDateOnDelivery', 'Set when you mark this invoice delivered. The due date then counts from it, unless you changed it.')}
+              </p>
+            )}
+          </div>
           <div>
             <LocalizedDateInput
               label={t('bills.field.dueDate', 'Due date') as string}
@@ -580,24 +671,26 @@ export const BillEditorPage: React.FC = () => {
               onChange={setDueDate}
               disabled={!dueDateOverridden}
             />
-            <label className="mt-1.5 flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+            <label className="mt-1.5 flex items-center gap-2 text-xs text-soft">
               <input
                 type="checkbox"
                 checked={dueDateOverridden}
                 onChange={(e) => setDueDateOverridden(e.target.checked)}
-                className="rounded border-neutral-300 dark:border-neutral-600"
+                className="rounded border-line-strong"
               />
               {dueDateOverridden
                 ? t('bills.field.dueDateOverrideOn', 'Manual due date — untick to auto-set from send date + payment term')
                 : t('bills.field.dueDateOverrideOff', 'Auto from send date + payment term — tick to set manually')}
             </label>
           </div>
+          {/* A delivery invoice goes out with "Mark delivered & send", not by date. */}
+          {!awaitingDelivery && (
           <div>
             <label className="block text-sm font-medium mb-1">{t('bills.field.scheduledSendAt', 'Scheduled send (optional)')}</label>
             {/* Localized date + time (honours general_date_format +
                 general_time_format) instead of a native datetime-local, which
                 renders in the browser locale (US date + 12h). Recombined into
-                the "YYYY-MM-DDTHH:MM" the payload + scheduler expect. */}
+                a local "YYYY-MM-DDTHH:MM"; buildPayload sends it as an instant. */}
             <div className="grid grid-cols-2 gap-3">
               <LocalizedDateInput
                 value={scheduledSendAt ? scheduledSendAt.slice(0, 10) : ''}
@@ -617,12 +710,13 @@ export const BillEditorPage: React.FC = () => {
               />
             </div>
           </div>
+          )}
           <div>
             <label className="block text-sm font-medium mb-1">{t('bills.field.qrFormat', 'Payment QR format')}</label>
             <select
               value={qrFormat || ''}
               onChange={(e) => setQrFormat((e.target.value || null) as any)}
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm">
+              className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-sm">
               {/* Empty value = use the business-profile default. Server
                   resolves the actual format at render time, so admins
                   who curate it once in Settings → Business profile
@@ -646,7 +740,7 @@ export const BillEditorPage: React.FC = () => {
             <select
               value={businessBankAccountId == null ? '' : String(businessBankAccountId)}
               onChange={(e) => setBusinessBankAccountId(e.target.value ? Number(e.target.value) : null)}
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm">
+              className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-sm">
               <option value="">
                 {t('bills.field.bankAccountProfileDefault',
                   'Use business profile default for {{currency}}', { currency })}
@@ -664,7 +758,7 @@ export const BillEditorPage: React.FC = () => {
                 );
               })}
             </select>
-            <p className="text-xs text-neutral-500 mt-1">
+            <p className="text-xs text-muted mt-1">
               {t('bills.field.bankAccountHelp',
                 'Overrides the profile default for this invoice only. Leave on default to inherit the currency-matched account from Settings → Business profile.')}
             </p>
@@ -676,7 +770,22 @@ export const BillEditorPage: React.FC = () => {
         <h3 className="font-semibold mb-2">{t('bills.section.lineItems', 'Line items')}</h3>
         <LineItemsTable items={lineItems} currency={currency} showDiscount={false}
           vatRate={vatRate / 100} shippingAmount={shipping}
-          roundTotal={appSettings?.crm_invoice_round_total === true} onChange={setLineItems} />
+          roundTotal={appSettings?.crm_invoice_round_total === true}
+          vatRoundDown={ukBusiness} onChange={setLineItems}
+          presets={catalogueOn ? invoicePresets : []}
+          packages={catalogueOn ? invoicePackages : []} />
+        {foreignCurrencyLines > 0 && (
+          <div className="mt-3">
+            <Notice tone="warning">
+              {t('bills.catalogueCurrencyMismatch', {
+                count: foreignCurrencyLines,
+                currency,
+                defaultValue: '{{count}} line comes from a catalogue service priced in another currency than {{currency}}. Its price was not converted: check it.',
+                defaultValue_other: '{{count}} lines come from catalogue services priced in another currency than {{currency}}. Their prices were not converted: check them.',
+              })}
+            </Notice>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
           <VatRateSelect
             label={t('bills.field.vatRate', 'VAT rate %') as string}
@@ -688,10 +797,24 @@ export const BillEditorPage: React.FC = () => {
           <div>
             <label className="block text-sm font-medium mb-1">{t('bills.field.currency', 'Currency')}</label>
             <select value={currency} onChange={(e) => setCurrency(e.target.value)}
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm">
+              className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-sm">
               <option>CHF</option><option>EUR</option><option>USD</option><option>GBP</option>
             </select>
           </div>
+          {/* A UK invoice in another currency also states its VAT in
+              sterling, with the rate used (VAT Notice 700/21 s.4.1). */}
+          {ukBusiness && currency !== 'GBP' && (
+            <div className="md:col-span-3">
+              <label className="block text-sm font-medium mb-1">
+                {t('bills.field.vatGbpRate', 'GBP per {{currency}} for the VAT in sterling', { currency })}
+              </label>
+              <DecimalInput value={vatGbpRate} onChange={setVatGbpRate} placeholder="0.87"
+                className="w-full md:w-48 px-3 py-2 rounded-md border border-line-strong bg-panel text-sm" />
+              <p className="text-xs text-soft mt-1">
+                {t('bills.field.vatGbpRateHint', 'HMRC requires the VAT total in GBP on a UK VAT invoice in another currency. Use the UK market selling rate at the tax point or HMRC\'s period rate.')}
+              </p>
+            </div>
+          )}
         </div>
       </Card>
 
@@ -710,34 +833,15 @@ export const BillEditorPage: React.FC = () => {
           className="text-xs text-accent hover:underline mb-2 inline-block">
           {t('common.configureInSettings', 'Configure defaults in Settings ↗')}
         </Link>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm font-medium mb-1">{t('bills.field.paymentNetDays', 'Net days')}</label>
-            <select
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm"
-              value={paymentNetDaysTemplateId || ''}
-              onChange={(e) => setPaymentNetDaysTemplateId(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">{t('bills.field.selectNetDays', '— Select net days —')}</option>
-              {netDaysTemplates?.templates.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">{t('bills.field.paymentTiming', 'Payment schedule')}</label>
-            <select
-              className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm"
-              value={paymentTimingTemplateId || ''}
-              onChange={(e) => setPaymentTimingTemplateId(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">{t('bills.field.selectTiming', '— Select schedule —')}</option>
-              {timingTemplates?.templates.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <PaymentTermSelects
+          ns="bills"
+          netDaysTemplates={netDaysTemplates?.templates}
+          timingTemplates={timingTemplates?.templates}
+          netDaysId={paymentNetDaysTemplateId}
+          timingId={paymentTimingTemplateId}
+          onNetDaysChange={setPaymentNetDaysTemplateId}
+          onTimingChange={setPaymentTimingTemplateId}
+        />
         {/* Per-invoice Skonto opt-out (migration 126). Surfaced
             alongside the payment-term pickers because it's a peer
             override of the same CRM defaults. Admin ticks this for
@@ -755,7 +859,7 @@ export const BillEditorPage: React.FC = () => {
               'Disable Skonto for this invoice (suppresses the early-payment-discount block on the PDF and the "Paid with Skonto" buttons in the admin email / record-payment dialog).')}
           </span>
         </label>
-        <p className="text-xs text-neutral-500 mt-2">
+        <p className="text-xs text-muted mt-2">
           {t('bills.field.paymentTermHelp',
             'Net days + Skonto for this invoice. Leave blank to inherit from the source quote or the global CRM defaults.')}
         </p>
@@ -764,48 +868,74 @@ export const BillEditorPage: React.FC = () => {
             a multi-row plan and clicks Save, the backend spawns one
             invoice per row via spawnInstallmentInvoices (commit #4)
             and returns the array of new ids. */}
-        <div className="mt-4 pt-4 border-t border-neutral-200 dark:border-neutral-700">
+        {!isEdit && <div className="mt-4 pt-4 border-t border-line">
           <InstallmentsPanel
             value={installments}
             onChange={setInstallments}
             onValidityChange={setInstallmentsValid}
             eventDate={eventDate || null}
           />
-        </div>
+        </div>}
       </Card>
 
       <Card>
         {/* CC PDF — admin email prefilled, with a picker when more than
             one admin exists. Mirrors the quote editor + CreateEventPage
             so the muscle memory carries over. */}
-        <div className="space-y-1">
-          <Input type="email"
-            label={t('bills.field.ccPdfEmail', 'CC PDF to (extra recipient)') as string}
-            placeholder={t('bills.field.ccPdfEmailPlaceholder', 'name@example.com') as string}
-            value={ccPdfEmail} onChange={(e) => setCcPdfEmail(e.target.value)} />
-          {activeAdmins.length > 1 && (
-            <div className="flex items-center gap-2">
-              <label htmlFor="bill-cc-pdf-picker" className="text-xs text-neutral-600 dark:text-neutral-400 whitespace-nowrap">
-                {t('bills.field.ccPdfPickFromAdmins', 'Pick from admins:')}
-              </label>
-              <select
-                id="bill-cc-pdf-picker"
-                value={activeAdmins.some((a: any) => a.email === ccPdfEmail) ? ccPdfEmail : ''}
-                onChange={(e) => {
-                  const email = e.target.value;
-                  if (email) setCcPdfEmail(email);
-                }}
-                className="text-xs px-2 py-1 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded focus:ring-2 focus:ring-primary-500 focus:border-accent-dark"
-              >
-                <option value="">{t('bills.field.ccPdfCustom', 'Custom email')}</option>
-                {activeAdmins.map((a: any) => (
-                  <option key={a.id} value={a.email}>{a.email}</option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
+        <CcPdfField ns="bills" pickerId="bill-cc-pdf-picker" value={ccPdfEmail} onChange={setCcPdfEmail} />
       </Card>
+    </div>
+  );
+});
+BillForm.displayName = 'BillForm';
+
+/**
+ * /bills/new: the invoice form before the invoice exists. Cancel leaves
+ * without saving; the save bar creates it (or its installments) and opens
+ * its page.
+ */
+export const BillEditorPage: React.FC = () => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { unguarded } = useLeaveGuard();
+  const formRef = useRef<BillFormHandle>(null);
+  const [state, setState] = useState<BillFormState>({ dirty: true, busy: false, valid: true, spawnCount: 0 });
+  const [createdId, setCreatedId] = useState<number | null>(null);
+  useEffect(() => {
+    if (createdId) navigate(`/admin/clients/bills/${createdId}`, { replace: true });
+  }, [createdId, navigate]);
+
+  const create = async () => {
+    const newId = await formRef.current?.save();
+    if (newId) setCreatedId(newId);
+  };
+
+  return (
+    <div>
+      <DocumentHeader
+        title={t('bills.new', 'New invoice')}
+        actions={(
+          <>
+            <Button variant="outline" onClick={() => formRef.current?.previewUnsaved()} disabled={state.busy} leftIcon={<Eye className="w-4 h-4" />}>
+              {t('common.preview', 'Preview')}
+            </Button>
+            <Button variant="ghost" onClick={() => unguarded(() => navigate('/admin/clients/bills'))} disabled={state.busy}>
+              {t('common.cancel', 'Cancel')}
+            </Button>
+          </>
+        )}
+      />
+      <BillForm ref={formRef} onStateChange={setState} />
+      <SettingsSaveBar
+        isDirty={!createdId}
+        isSaving={state.busy}
+        canSave={state.valid}
+        saveLabel={state.spawnCount > 1
+          ? t('bills.saveAndSpawn', 'Create {{n}} invoices', { n: state.spawnCount })
+          : t('bills.createDraft', 'Create invoice')}
+        onSave={() => { void create(); }}
+        onDiscard={() => navigate('/admin/clients/bills')}
+      />
     </div>
   );
 };

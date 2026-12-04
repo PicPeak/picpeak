@@ -25,7 +25,14 @@ vi.mock('react-i18next', async () => {
   return {
     ...actual,
     useTranslation: () => ({
-      t: (key: string, second?: any) => (typeof second === 'string' ? second : key),
+      t: (key: string, second?: any, third?: any) => {
+        const opts = typeof second === 'object' && second !== null ? second : third;
+        if (key === 'gallery.downloadSelected' && opts && typeof opts.count === 'number') {
+          return opts.count === 1 ? 'Download 1 photo' : `Download ${opts.count} photos`;
+        }
+        if (typeof second === 'string') return second;
+        return key;
+      },
       i18n: { language: 'en' },
     }),
   };
@@ -42,7 +49,7 @@ vi.mock('../../../services/cms.service', () => ({
   cmsService: { getPublicPage: vi.fn().mockRejectedValue(new Error('no cms')) },
 }));
 
-const renderLayout = (headerStyle: HeaderStyleType) => {
+const renderLayout = (headerStyle: HeaderStyleType, headerDownloadCount = 0) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -54,6 +61,7 @@ const renderLayout = (headerStyle: HeaderStyleType) => {
           onDownloadAll={vi.fn()}
           showHeaderDownload
           onHeaderDownload={vi.fn()}
+          headerDownloadCount={headerDownloadCount}
           showLogout
           onLogout={vi.fn()}
         >
@@ -73,6 +81,22 @@ describe('GalleryLayout header download CTA', () => {
       unmount();
     }
   );
+
+  it.each<HeaderStyleType>(['standard', 'minimal', 'hero', 'none', 'banner'])(
+    'shows selected count on the download CTA with headerStyle "%s" when photos are selected',
+    (headerStyle) => {
+      const { unmount } = renderLayout(headerStyle, 7);
+      const buttons = screen.getAllByRole('button', { name: 'Download 7 photos' });
+      expect(buttons.length).toBeGreaterThan(0);
+      expect(buttons[0]).toHaveTextContent('7');
+      unmount();
+    }
+  );
+
+  it('uses singular pluralization when 1 photo is selected', () => {
+    renderLayout('standard', 1);
+    expect(screen.getByRole('button', { name: 'Download 1 photo' })).toBeInTheDocument();
+  });
 
   it('omits the CTA when the gallery does not allow downloads', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

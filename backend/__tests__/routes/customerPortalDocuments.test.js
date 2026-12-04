@@ -72,9 +72,11 @@ describe('customer portal contracts and quotes', () => {
     });
     await db('customer_accounts').whereIn('id', [customerId, otherCustomerId])
       .update({ feature_contracts: true, feature_quotes: true });
-    const flag = await db('feature_flags').where({ key: 'contracts' }).first();
-    if (flag) await db('feature_flags').where({ key: 'contracts' }).update({ value: true });
-    else await db('feature_flags').insert({ key: 'contracts', value: true });
+    for (const key of ['contracts', 'quotes']) {
+      const flag = await db('feature_flags').where({ key }).first();
+      if (flag) await db('feature_flags').where({ key }).update({ value: true });
+      else await db('feature_flags').insert({ key, value: true });
+    }
     // The global quotes switch for the customer surface is seeded off.
     const quotesSwitch = await db('app_settings').where({ setting_key: 'customer_feature_quotes_enabled' }).first();
     if (quotesSwitch) {
@@ -116,6 +118,42 @@ describe('customer portal contracts and quotes', () => {
   const get = (url) => request(app).get(url).set('Cookie', cookie);
   const post = (url) => request(app).post(url).set('Cookie', cookie);
 
+  it('serves the signing certificate to its own customer only (#1446)', async () => {
+    // Until this route existed the certificate only ever reached anyone as an
+    // email attachment, so a lost email was a lost evidence record.
+    const certDir = path.join(process.env.STORAGE_PATH, 'business-docs', 'contract', String(new Date().getFullYear()));
+    fs.mkdirSync(certDir, { recursive: true });
+    const file = path.join(certDir, 'K-P-1_certificate.pdf');
+    fs.writeFileSync(file, '%PDF-1.4\ncertificate bytes\n%%EOF\n');
+    await db('generated_documents').insert({
+      doc_type: 'contract', doc_id: signable, kind: 'audit', path: file,
+      sha256: 'a'.repeat(64), bytes: fs.statSync(file).size, renderer_version: '2', generated_at: nowIso(),
+    });
+
+    // The list says which contracts have one, so the button is only offered
+    // where it works.
+    const list = await get('/api/customer/contracts');
+    const byNumber = Object.fromEntries(list.body.contracts.map((c) => [c.contractNumber, c]));
+    expect(byNumber['K-P-1'].hasCertificate).toBe(true);
+    expect(byNumber['K-P-2'].hasCertificate).toBe(false);
+
+    const mine = await get(`/api/customer/contracts/${signable}/certificate`);
+    expect(mine.status).toBe(200);
+    expect(mine.headers['content-type']).toMatch('application/pdf');
+    expect(mine.headers['x-content-type-options']).toBe('nosniff');
+    expect(mine.headers['content-disposition']).toMatch(/^attachment;/);
+    expect(mine.body.toString()).toContain('certificate bytes');
+
+    // A contract with no certificate says so — not a 500, not an empty PDF.
+    const none = await get(`/api/customer/contracts/${unsignable}/certificate`);
+    expect(none.status).toBe(404);
+    expect(none.body.code).toBe('CERTIFICATE_MISSING');
+
+    // Another customer's contract, and a draft, are a plain 404 either way.
+    expect((await get(`/api/customer/contracts/${othersContract}/certificate`)).status).toBe(404);
+    expect((await get(`/api/customer/contracts/${draft}/certificate`)).status).toBe(404);
+  });
+
   it('lists contracts without any signing token, with canSign', async () => {
     const res = await get('/api/customer/contracts');
 
@@ -152,6 +190,30 @@ describe('customer portal contracts and quotes', () => {
     expect((await get(`/api/customer/contracts/${draft}`)).status).toBe(404);
     expect((await post(`/api/customer/contracts/${othersContract}/sign`).send({ name: 'X', accepted: true })).status).toBe(404);
     expect((await get(`/api/customer/quotes/${othersQuote}`)).status).toBe(404);
+  });
+
+  it('refuses portal signing access to another customer\'s v2 contract, even to a listed signer (#1446)', async () => {
+    // Being named as a signer on someone else's contract is not owning it.
+    // The portal path opens a signing session with no code at all, so the
+    // ownership filter is the only thing standing in front of it.
+    const fieldEncryption = require('../../src/utils/fieldEncryption');
+    const me = await db('customer_accounts').where({ id: customerId }).first();
+    const foreign = await contract(otherCustomerId, 'sent', 'K-P-9');
+    await db('contracts').where({ id: foreign }).update({ signing_version: 2 });
+    await db('contract_signers').insert({
+      contract_id: foreign, position: 1, role: 'customer', slot_key: 'customer-1',
+      name_enc: fieldEncryption.encrypt('Someone'),
+      email_enc: fieldEncryption.encrypt(me.email),
+      email_hash: fieldEncryption.hashEmail(me.email),
+      status: 'invited', created_at: nowIso(), updated_at: nowIso(),
+    });
+
+    expect((await post(`/api/customer/contracts/${foreign}/signing-access`)).status).toBe(404);
+    expect((await get(`/api/customer/contracts/${foreign}/pdf`)).status).toBe(404);
+    // …and nothing was minted on the way out.
+    expect(await db('contract_signing_sessions').where({ signer_id: null })).toHaveLength(0);
+    const signer = await db('contract_signers').where({ contract_id: foreign }).first();
+    expect(await db('contract_signing_sessions').where({ signer_id: signer.id })).toHaveLength(0);
   });
 
   it('refuses an upload for a contract that cannot be signed, before writing the file', async () => {
@@ -214,6 +276,43 @@ describe('customer portal contracts and quotes', () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('accepted');
     expect((await db('quote_action_tokens').where({ token: quoteToken }).first()).used_at).not.toBeNull();
+  });
+
+  it('accepts a quote that offers add-ons, with the admin\'s choice and the total shown', async () => {
+    // The portal has no add-on picker, so accepting means "as it stands":
+    // the quote's stored choice, confirmed against the total the page shows.
+    const withAddOns = await quoteRow(customerId, 'sent', 'Q-P-3');
+    await createPublicToken(db, 'quote_action_tokens', { quote_id: withAddOns });
+    await db('quote_line_items').insert([
+      {
+        quote_id: withAddOns, position: 1, quantity: 1, description: 'Wedding day',
+        unit_price_minor: 10000, line_total_minor: 10000, is_optional: false, selected: true,
+      },
+      {
+        quote_id: withAddOns, position: 2, quantity: 1, description: 'Album',
+        unit_price_minor: 3000, line_total_minor: 3000, is_optional: true, selected: false,
+      },
+    ]);
+
+    const detail = await get(`/api/customer/quotes/${withAddOns}`);
+    expect(detail.status).toBe(200);
+    const shown = detail.body.quote.totalAmountMinor;
+
+    // Without the total the server has nothing to check the choice against.
+    const unconfirmed = await post(`/api/customer/quotes/${withAddOns}/respond`).send({ action: 'accept' });
+    expect(unconfirmed.status).toBe(400);
+    expect(unconfirmed.body.code).toBe('TOTAL_REQUIRED');
+
+    const res = await post(`/api/customer/quotes/${withAddOns}/respond`)
+      .send({ action: 'accept', expectedTotalMinor: shown });
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('accepted');
+    const stored = await db('quotes').where({ id: withAddOns }).first();
+    expect(stored.status).toBe('accepted');
+    expect(stored.selection_accepted_at).toBeTruthy();
+    // The album stays unbooked: the portal accepted what it displayed.
+    const album = await db('quote_line_items').where({ quote_id: withAddOns, position: 2 }).first();
+    expect([false, 0, '0', null]).toContain(album.selected);
   });
 
   it('refuses a stored contract path outside the contract folders with 403, and renders live only when the file is missing', async () => {

@@ -1,7 +1,10 @@
 const express = require('express');
-const { db } = require('../database/db');
+const bcrypt = require('bcrypt');
+const rateLimit = require('express-rate-limit');
+const { db, logActivity } = require('../database/db');
+const { livePhotos } = require('../utils/photoVisibility');
 const { adminAuth } = require('../middleware/auth');
-const { requirePermission } = require('../middleware/permissions');
+const { requirePermission, requireSuperAdmin } = require('../middleware/permissions');
 const fs = require('fs').promises;
 const path = require('path');
 const os = require('os');
@@ -11,6 +14,7 @@ const { resolveSqlitePath } = require('../utils/databaseEngine');
 const { checkForUpdates, getCurrentChannel, getCurrentVersion, getReleasesSince, compareVersions } = require('../services/updateCheckService');
 const { getQueueProcessorStatus } = require('../services/emailProcessor');
 const { PROTECTED_PENDING_STATUS } = require('../utils/emailQueueEncryption');
+const { EMAIL_MAX_ATTEMPTS } = require('../utils/emailQueueRetry');
 const { getAppSetting, upsertAppSetting } = require('../utils/appSettings');
 const { parseWhatsNew } = require('../utils/whatsNew');
 const { detectEnvironment, generateUpdateInstructions } = require('../services/environmentService');
@@ -226,6 +230,130 @@ router.get('/updates/instructions', adminAuth, requirePermission(['settings.view
   }
 });
 
+// In-app updates (docs/self-update.md). The backend never runs the update: it
+// takes a database dump, then files a request the updater picks up. Status is
+// readable with the same permissions as the rest of the update UI; requesting
+// needs super_admin, a local password confirmed again, and
+// PICPEAK_SELF_UPDATE=true.
+
+/**
+ * Whether this admin may request an update, and if not, why. SSO-only
+ * accounts (auth_provider 'oidc') carry an unusable random hash by design
+ * (migration 162), so the password confirmation could never succeed for them.
+ */
+async function selfUpdateEligibility(adminId) {
+  const user = await db('admin_users')
+    .leftJoin('roles', 'roles.id', 'admin_users.role_id')
+    .where('admin_users.id', adminId)
+    .select('roles.name as role_name', 'admin_users.auth_provider', 'admin_users.password_hash')
+    .first();
+  if (!user || user.role_name !== 'super_admin') return { canRequest: false, block: 'not_super_admin', user };
+  if (user.auth_provider === 'oidc') return { canRequest: false, block: 'no_local_password', user };
+  return { canRequest: true, block: null, user };
+}
+
+const selfUpdateActor = (req) => ({ type: 'admin', id: req.admin.id, name: req.admin.username });
+
+// Not side-effect free: reading the status also withdraws a request older than
+// the TTL and records a finished updater run in the activity log. Both should
+// happen anyway, whoever happens to look, so any settings.view holder may
+// trigger them.
+router.get('/updates/self-update', adminAuth, requirePermission(['settings.view', 'system.view']), async (req, res) => {
+  try {
+    const selfUpdateService = require('../services/selfUpdateService');
+    const { canRequest, block } = await selfUpdateEligibility(req.admin.id);
+    const status = await selfUpdateService.getStatus({ detailed: canRequest });
+    res.json({
+      ...status,
+      currentVersion: await getCurrentVersion(),
+      can_request: canRequest,
+      request_block: block
+    });
+  } catch (error) {
+    logger.error('Error reading the self-update status:', error);
+    res.status(500).json({ error: 'Failed to read the update status' });
+  }
+});
+
+// Failed attempts per admin: wrong passwords, and requests refused because an
+// update is in progress or the feature is unavailable. The login limiter does
+// not cover an already-authenticated session, and this is the one check that
+// stands between a stolen session cookie and restarting the whole stack. Kept
+// in memory like the other limiters, so a restart resets it.
+const selfUpdateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req) => `self-update:${req.admin?.id}`,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    logActivity('self_update_refused', { code: 'rate_limited' }, null, selfUpdateActor(req));
+    res.status(429).json({
+      error: 'Too many attempts. Try again later.',
+      code: 'SELF_UPDATE_RATE_LIMITED'
+    });
+  }
+});
+
+router.post('/updates/self-update', adminAuth, requireSuperAdmin(), selfUpdateLimiter, async (req, res) => {
+  const refuse = async (status, code, error) => {
+    await logActivity('self_update_refused', { code }, null, selfUpdateActor(req));
+    return res.status(status).json({ error, code: `SELF_UPDATE_${code.toUpperCase()}` });
+  };
+  try {
+    const selfUpdateService = require('../services/selfUpdateService');
+    if (!selfUpdateService.isEnabled()) {
+      return refuse(403, 'disabled', 'In-app updates are not enabled on this installation.');
+    }
+
+    const { block, user } = await selfUpdateEligibility(req.admin.id);
+    if (block === 'no_local_password') {
+      return refuse(403, 'no_local_password', 'In-app updates need a super admin who signs in with a password.');
+    }
+
+    // 400, as for the current password in /auth/change-password: a 401 would
+    // read as an expired session to the admin client and log the admin out.
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password || !user?.password_hash || !(await bcrypt.compare(password, user.password_hash))) {
+      return refuse(400, 'bad_password', 'Password is incorrect.');
+    }
+
+    let job;
+    try {
+      job = await selfUpdateService.requestUpdate({ admin: req.admin });
+    } catch (error) {
+      if (error instanceof selfUpdateService.SelfUpdateError) {
+        return refuse(error.status, error.code, error.message);
+      }
+      throw error;
+    }
+    // The outcome (requested, or why not) is logged by the job itself once
+    // the dump has run; nothing has been filed yet at this point.
+    res.status(202).json({ job });
+  } catch (error) {
+    logger.error('Error requesting a self-update:', error);
+    res.status(500).json({ error: 'Failed to request the update' });
+  }
+});
+
+// Cancels a request the updater has not taken yet. No password: it can only
+// stop an update, never start one.
+router.delete('/updates/self-update', adminAuth, requireSuperAdmin(), async (req, res) => {
+  try {
+    const selfUpdateService = require('../services/selfUpdateService');
+    await selfUpdateService.withdrawRequest({ admin: req.admin });
+    res.json({ withdrawn: true });
+  } catch (error) {
+    const selfUpdateService = require('../services/selfUpdateService');
+    if (error instanceof selfUpdateService.SelfUpdateError) {
+      return res.status(error.status).json({ error: error.message, code: `SELF_UPDATE_${error.code.toUpperCase()}` });
+    }
+    logger.error('Error withdrawing a self-update request:', error);
+    res.status(500).json({ error: 'Failed to cancel the update request' });
+  }
+});
+
 // Get comprehensive system status
 router.get('/status', adminAuth, requirePermission(['settings.view', 'system.view']), async (req, res) => {
   try {
@@ -256,7 +384,7 @@ router.get('/status', adminAuth, requirePermission(['settings.view', 'system.vie
 
     // Count various entities
     const [eventsCount] = await db('events').count('* as count');
-    const [photosCount] = await db('photos').count('* as count');
+    const [photosCount] = await livePhotos(db).count('* as count');
     const [adminsCount] = await db('admin_users').count('* as count');
     const [categoriesCount] = await db('photo_categories').count('* as count');
     
@@ -265,13 +393,13 @@ router.get('/status', adminAuth, requirePermission(['settings.view', 'system.vie
       .whereIn('status', ['pending', PROTECTED_PENDING_STATUS]).count('* as count');
     const [processableEmails] = await db('email_queue')
       .whereIn('status', ['pending', PROTECTED_PENDING_STATUS])
-      .where('retry_count', '<', 3)
+      .where('retry_count', '<', EMAIL_MAX_ATTEMPTS)
       .count('* as count');
     const [sentEmails] = await db('email_queue').where('status', 'sent').count('* as count');
     const [failedEmails] = await db('email_queue').where('status', 'failed').count('* as count');
     const [stuckEmails] = await db('email_queue')
       .whereIn('status', ['pending', PROTECTED_PENDING_STATUS])
-      .where('retry_count', '>=', 3)
+      .where('retry_count', '>=', EMAIL_MAX_ATTEMPTS)
       .count('* as count');
 
     // Activity logs count
@@ -286,17 +414,19 @@ router.get('/status', adminAuth, requirePermission(['settings.view', 'system.vie
       .whereNotNull('archive_path')
       .select('archive_path');
 
+    // The zip lives wherever archiveService put it: the storage backend, not
+    // necessarily the local STORAGE_PATH. The backend also refuses a key that
+    // climbs out of its root, which a raw path.join did not.
     let archiveStorage = 0;
-    const storagePath = process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
-    
+    const { getStorage } = require('../services/storage');
     for (const archive of archives) {
       if (archive.archive_path) {
         try {
-          const fullArchivePath = path.join(storagePath, archive.archive_path);
-          const stats = await fs.stat(fullArchivePath);
-          archiveStorage += stats.size;
+          const stats = await getStorage().stat(archive.archive_path);
+          if (stats) archiveStorage += stats.size;
+          else logger.error('Archive file not found:', archive.archive_path);
         } catch (error) {
-          logger.error('Archive file not found:', archive.archive_path);
+          logger.error('Archive file not readable:', archive.archive_path, error.message);
         }
       }
     }
@@ -369,68 +499,6 @@ router.get('/status', adminAuth, requirePermission(['settings.view', 'system.vie
   } catch (error) {
     logger.error('Error fetching system status:', error);
     res.status(500).json({ error: 'Failed to fetch system status' });
-  }
-});
-
-// Get database statistics
-router.get('/database', adminAuth, requirePermission(['settings.view', 'system.view']), async (req, res) => {
-  try {
-    // Get table info
-    const tables = [
-      'events', 'photos', 'admin_users', 'photo_categories', 
-      'cms_pages', 'email_templates', 'email_queue', 'activity_logs',
-      'app_settings', 'email_configs', 'access_logs', 'migrations'
-    ];
-    
-    const tableInfo = [];
-    
-    for (const table of tables) {
-      try {
-        const [count] = await db(table).count('* as count');
-        
-        // Get last update time
-        let lastUpdate = null;
-        try {
-          const lastRow = await db(table)
-            .orderBy('updated_at', 'desc')
-            .orOrderBy('created_at', 'desc')
-            .orOrderBy('timestamp', 'desc')
-            .orOrderBy('applied_at', 'desc')
-            .first();
-          
-          if (lastRow) {
-            lastUpdate = lastRow.updated_at || lastRow.created_at || lastRow.timestamp || lastRow.applied_at;
-          }
-        } catch (e) {
-          // Table might not have timestamp columns
-        }
-        
-        tableInfo.push({
-          name: table,
-          rows: count.count,
-          lastUpdate
-        });
-      } catch (error) {
-        // Table might not exist
-        logger.warn('Failed to retrieve table info', {
-          table,
-          error: error.message
-        });
-        tableInfo.push({
-          name: table,
-          rows: 0,
-          error: 'Unable to retrieve table details'
-        });
-      }
-    }
-    
-    res.json({
-      tables: tableInfo,
-      timestamp: new Date()
-    });
-  } catch (error) {
-    logger.error('Error fetching database info:', error);
-    res.status(500).json({ error: 'Failed to fetch database information' });
   }
 });
 

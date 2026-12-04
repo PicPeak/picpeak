@@ -20,14 +20,19 @@ const os = require('os');
 const crypto = require('crypto');
 const archiver = require('archiver');
 const { db } = require('../database/db');
-const watermarkService = require('./watermarkService');
+const { applyPhotoVisibilityFilter, livePhotos, wherePhotoProcessed } = require('../utils/photoVisibility');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
 const { getStorage } = require('./storage');
-const { getUseOriginalFilenames, getZipEntryNames } = require('./downloadFilenameService');
+const { getUseOriginalFilenames, getZipEntryNames, zipEntryPath, zipEntryDateFor } = require('./downloadFilenameService');
 const { uniquifyZipNames } = require('../utils/filenameSanitizer');
-const { renderPhotoForDownload, renderedDownloadType } = require('./downloadRendition');
+const { getInstanceTimeZone } = require('../utils/galleryExpiry');
+const {
+  renderPhotoForDownload, renderPreviewForDownload, previewDownloadName, renderedDownloadType, resolveWatermarkSettings, isVideo,
+} = require('./downloadRendition');
+const { isGalleryPriced, resolveForcedWatermarkSettingsForPhoto } = require('../modules/photoSales/priceRules');
 const { resolveEventDownloadPolicy } = require('../utils/downloadResolutions');
 const logger = require('../utils/logger');
+const dependencyHealth = require('./dependencyHealth');
 
 const DEBOUNCE_MS = 5000;
 
@@ -303,26 +308,22 @@ class DownloadZipService {
       // download-all fast path), so it must exclude hidden/client-only
       // photos — NULL visibility counts as visible (pre-migration rows).
       // PIN-clients bypass this cache and stream a full archive instead.
-      const photos = await db('photos')
-        .where({ event_id: eventId })
-        .where(function () {
-          this.where('visibility', 'visible').orWhereNull('visibility');
-        })
+      // Photos still processing (or failed) are not in the gallery list either.
+      // The selection only (issue 2356), as an ordinary guest sees it.
+      // Edited photos go in as their edited render, drawn with
+      // their entry below; saving an edit invalidates this archive
+      // (photoEdits.applyPhoto).
+      const photoEdits = require('./photoEdits');
+      const photos = await applyPhotoVisibilityFilter(wherePhotoProcessed(livePhotos(db))
+        .where({ event_id: eventId }), 'guest')
         .select('*')
         .orderBy('type', 'asc')
         .orderBy('uploaded_at', 'desc');
 
       if (photos.length === 0) return { success: false, error: 'No photos' };
 
-      // Watermark logic (same as gallery.js download-all)
-      const watermarkSettings = await watermarkService.getWatermarkSettings();
-      const eventWatermarkEnabled = event.watermark_downloads === true || event.watermark_downloads === 1;
-      const shouldApplyWatermark = (watermarkSettings && watermarkSettings.enabled) || eventWatermarkEnabled;
-      const effectiveSettings = shouldApplyWatermark ? {
-        ...watermarkSettings,
-        enabled: true,
-        text: event.watermark_text || watermarkSettings?.text || 'Protected',
-      } : null;
+      // Same watermark rule as the streamed download-all.
+      const effectiveSettings = await resolveWatermarkSettings(event);
 
       // The cached archive is built AT the gallery's standard resolution
       // (#858) — 'original' keeps the historical behaviour. Any change to the
@@ -339,7 +340,9 @@ class DownloadZipService {
       // #493: resolve display filenames (with collision suffix) before the
       // streaming starts so the loop just indexes the precomputed array.
       const useOriginal = await getUseOriginalFilenames();
-      const entryNames = getZipEntryNames(photos, useOriginal);
+      const entryNames = getZipEntryNames(photos.map(photoEdits.namedAsDelivered), useOriginal);
+      // The studio's zone for a video's instant (issue 2705), read once.
+      const timeZone = await getInstanceTimeZone();
       // A converted entry takes the new format's extension, which can give it
       // the name of another entry: uniquify the final names as they ship.
       const finalNames = new Map();
@@ -384,26 +387,54 @@ class DownloadZipService {
 
         const addPhotos = async () => {
           for (let i = 0; i < photos.length; i += 1) {
-            const photo = photos[i];
             // Check if build was invalidated
             if (cancelled) return;
             if (this.versions.get(eventId) !== version) {
               return failBuild(new Error('Build invalidated'));
             }
-
+            const listed = photos[i];
             const entryName = entryNames[i];
-            let archiveName;
-            if (hasMultipleTypes) {
-              const folderName = photo.type === 'individual' ? 'Individual Photos' : 'Collages';
-              archiveName = path.join(folderName, entryName);
-            } else {
-              archiveName = entryName;
+            const archiveName = zipEntryPath(listed, entryName, hasMultipleTypes);
+
+            // Photo sales: before the checkout every photo of a priced
+            // gallery ships only as the watermarked low-quality preview, of
+            // the applied revision; free photos and non-priced galleries keep
+            // the historical build unchanged. Videos have no preview tier.
+            if (isGalleryPriced(event) && !isVideo(listed)) {
+              try {
+                const photoSettings = await resolveForcedWatermarkSettingsForPhoto(event, listed);
+                const preview = await renderPreviewForDownload(listed, photoSettings);
+                // No preview means no photo: the original must never stand in.
+                if (!preview) throw new Error('No sales preview of this photo');
+                archive.append(preview.buffer, {
+                  name: finalName(previewDownloadName(archiveName, preview.extension)),
+                  date: await zipEntryDateFor(listed, timeZone),
+                });
+              } catch (err) {
+                logger.warn('Skipping photo in pre-zip', { photoId: listed.id, error: err.message });
+              }
+              continue;
+            }
+
+            // An edited photo as its render, drawn here when missing; one that
+            // cannot be rendered is skipped below, never shipped as its original.
+            const photo = await photoEdits.deliveredForArchive(listed);
+            if (!photo) {
+              logger.warn('Skipping photo in pre-zip', { photoId: listed.id, error: 'its edit could not be rendered' });
+              continue;
             }
 
             // External-mode photos still live on local disk; managed photos go
             // through the storage backend. resolvePhotoStorageKey returns null
             // for external, in which case fall back to resolvePhotoFilePath.
             const storageKey = resolvePhotoStorageKey(event, photo);
+            // A file that is not there is skipped, like a source that cannot
+            // be rendered: a lazy local read would fail the whole archive
+            // after it started.
+            if (storageKey && storage.kind() === 'local' && !(await storage.stat(storageKey).catch(() => null))) {
+              logger.warn('Skipping photo in pre-zip', { photoId: photo.id, error: 'missing in storage' });
+              continue;
+            }
 
             // Resize to the gallery's standard resolution (#858) and/or
             // watermark. Returns null when neither applies, so an
@@ -419,7 +450,7 @@ class DownloadZipService {
 
             if (rendered) {
               // A capped HEIC/AVIF/RAW comes back as JPEG: name it so.
-              archive.append(rendered, { name: finalName(renderedDownloadType(rendered, photo, archiveName).name) });
+              archive.append(rendered, { name: finalName(renderedDownloadType(rendered, photo, archiveName).name), date: await zipEntryDateFor(photo, timeZone) });
             } else if (storageKey) {
               await waitForReadSlot();
               if (cancelled) return;
@@ -431,10 +462,10 @@ class DownloadZipService {
                 if (cancelled) return;
                 return failBuild(new Error('Build invalidated'));
               }
-              archive.append(trackRead(stream), { name: finalName(archiveName) });
+              archive.append(trackRead(stream), { name: finalName(archiveName), date: await zipEntryDateFor(photo, timeZone) });
             } else {
               const filePath = resolvePhotoFilePath(event, photo);
-              archive.file(filePath, { name: finalName(archiveName) });
+              archive.file(filePath, { name: finalName(archiveName), date: await zipEntryDateFor(photo, timeZone) });
             }
           }
 
@@ -544,11 +575,57 @@ class DownloadZipService {
       this.debounceTimers.delete(eventId);
       // Through the cap (#1399): invalidateAll arms every one of these in the
       // same tick, so without it they all start building together.
-      this._withRegenSlot(() => this.generateZip(eventId)).catch(err =>
+      this._withRegenSlot(() => {
+        // Checked once the slot is free, not when the timer fires: a rebuild
+        // can wait behind others for a while. While paused it waits for the
+        // next download, which streams or rebuilds it; a running build ends.
+        if (dependencyHealth.evaluate('downloads.archive').paused) return undefined;
+        return this.generateZip(eventId);
+      }).catch(err =>
         logger.warn('downloadZipService debounced regen error', { eventId, error: err.message })
       );
     }, DEBOUNCE_MS);
     this.debounceTimers.set(eventId, newTimer);
+  }
+
+  /**
+   * invalidate(), only when this event has an archive to drop: one published,
+   * or one being built from a photo set read before the caller's change. A
+   * build that starts after the change reads it, so nothing else is stale.
+   * For per-photo callers (processing finished), so a large upload does not
+   * run a cleanup and re-arm the rebuild for every photo.
+   */
+  async invalidateIfBuilt(eventId) {
+    if (this.activeBuilds.has(eventId)) return this.invalidate(eventId);
+    const row = await db('events').where({ id: eventId }).first('download_zip_path');
+    if (row && row.download_zip_path) this.invalidate(eventId);
+  }
+
+  /**
+   * Invalidate the archives a change of the studio's time zone re-dates
+   * (issue 2705): those holding a video whose entry shows its instant in
+   * that zone, as it has no recorded clock of its own. Builds in flight are
+   * taken before the query, as in invalidateAll.
+   */
+  async invalidateZonedVideoArchives() {
+    const building = [...this.activeBuilds.keys()];
+    // Live rows only: a trashed video is in no archive.
+    const rows = await livePhotos(db)
+      .join('events', 'photos.event_id', 'events.id')
+      .where(function () {
+        this.where('photos.media_type', 'video').orWhere('photos.type', 'video')
+          .orWhere('photos.mime_type', 'like', 'video/%');
+      })
+      .whereNotNull('photos.captured_at')
+      .where(function () {
+        this.whereNull('photos.captured_at_wall').orWhere('photos.captured_at_wall', '');
+      })
+      .where(function () {
+        this.whereNotNull('events.download_zip_path');
+        if (building.length) this.orWhereIn('events.id', building);
+      })
+      .distinct('photos.event_id');
+    for (const { event_id: eventId } of rows) this.invalidate(eventId);
   }
 
   /**

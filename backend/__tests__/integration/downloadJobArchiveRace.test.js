@@ -1,8 +1,8 @@
 /**
  * A prepared download that was queued or building when its gallery was
- * archived kept running. The build finished afterwards, uploaded its zip
- * into the archived gallery's download cache and marked the job ready
- * (issue 2214).
+ * archived kept running. The archive only failed the gallery's ready jobs,
+ * so the build finished afterwards, uploaded its zip into the deleted
+ * download cache and marked the job ready (issue 2214).
  *
  * The build is held at one step (its upload, or a photo read) while the
  * archive runs, then let go.
@@ -110,8 +110,8 @@ describe('download job built during an archive', () => {
 
   function holdJobUploads() {
     const upload = gate();
-    const realPut = storage.putFromFile.bind(storage);
-    jest.spyOn(storage, 'putFromFile').mockImplementation(async (key, ...rest) => {
+    const realPut = storage.put.bind(storage);
+    jest.spyOn(storage, 'put').mockImplementation(async (key, ...rest) => {
       if (key.includes('/.download-cache/job-')) await upload.wait();
       return realPut(key, ...rest);
     });
@@ -169,20 +169,27 @@ describe('download job built during an archive', () => {
     await expectCancelled(job, slug);
   });
 
-  it('leaves a job that was ready before the archive alone', async () => {
-    // On stable the archive zip carries .download-cache/, so a restore
-    // brings the finished job's zip back with it.
-    const slug = 'race-ready';
+  it('deletes the zip of a job that went ready after the archive listed the files', async () => {
+    const slug = 'race-listed';
     const id = await makeEvent(slug, 3);
+    const upload = holdJobUploads();
 
     const { job, build } = await startJob(id);
-    await build;
-    expect((await db('download_jobs').where({ id: job.id }).first()).status).toBe('ready');
+    await upload.reached();
+
+    const realList = storage.list.bind(storage);
+    jest.spyOn(storage, 'list').mockImplementation(async (prefix, ...rest) => {
+      const entries = await realList(prefix, ...rest);
+      if (prefix === `events/active/${slug}`) {
+        upload.open();
+        await build;
+        expect((await db('download_jobs').where({ id: job.id }).first()).status).toBe('ready');
+      }
+      return entries;
+    });
     await archive(id);
 
-    const row = await db('download_jobs').where({ id: job.id }).first();
-    expect(row.status).toBe('ready');
-    expect(row.error).toBeNull();
+    await expectCancelled(job, slug);
   });
 
   it('never starts a job that was queued during the archive', async () => {

@@ -21,24 +21,87 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const archiver = require('archiver');
+const { createArchiveStreamGuard } = require('../utils/archiveStreamGuard');
 
 const { db } = require('../database/db');
+const { joinLivePhotos, livePhotos, wherePhotoLive, wherePhotoProcessed } = require('../utils/photoVisibility');
 const logger = require('../utils/logger');
+const applicationWork = require('./activeApplicationWork');
+const { pipeStreamToResponse } = require('../utils/streamResponse');
+const { adminThumbnailUrl, ADMIN_THUMBNAIL_COLUMNS } = require('../utils/adminThumbnailUrl');
 const { formatBoolean } = require('../utils/dbCompat');
 const { getAppSetting } = require('../utils/appSettings');
 const { getStorage } = require('./storage');
+const photoEdits = require('./photoEdits');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
-const { getUseOriginalFilenames, getZipEntryNames } = require('./downloadFilenameService');
-const { sanitizeForZipEntry } = require('../utils/filenameSanitizer');
+const { getUseOriginalFilenames, getZipEntryNames, zipEntryDateFor } = require('./downloadFilenameService');
+const { getInstanceTimeZone } = require('../utils/galleryExpiry');
+const { sanitizeForZipEntry, buildContentDisposition } = require('../utils/filenameSanitizer');
+const {
+  setAttachmentHeaders, opaqueStoredName, normalizeMaxFiles, getTransferUploadPolicy, effectiveMaxFiles,
+} = require('./transferUploadPolicy');
 const { filterOwnedEventIds } = require('../middleware/ownership');
 
 // Unambiguous alphabet for the client upload token — no 0/O/1/I/L to keep it
-// easy to read aloud / type from an email. Ten characters give about 49.6 bits;
-// migration 241 rotates legacy shorter codes before the route rejects them.
+// easy to read aloud / type from an email. 31 characters, so 10 of them give
+// about 49.6 bits. Legacy shorter codes are rotated by migration 272 and the
+// public route rejects them afterward. Guessing is further slowed by the
+// per-route rate limiter and the per-network lockout on the upload endpoint.
 const UPLOAD_TOKEN_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const UPLOAD_TOKEN_LENGTH = 10;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+// How long after a "files received" notice the next one is suppressed. See
+// notifyFilesReceived — the upload route is unauthenticated, so this is what
+// stops a request link being turned into a mail cannon.
+const UPLOAD_NOTICE_COOLDOWN_MS = 15 * 60 * 1000;
+// How long a send's ready mail waits for files the page is still uploading
+// (transfers.delivery_held_until): as long as a chunked upload may live.
+const DELIVERY_HOLD_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Truncate to `max` UTF-16 units without splitting a surrogate pair.
+ *
+ * A plain `.slice(512)` can cut an emoji or an astral-plane character in half
+ * and leave a lone surrogate on the row. That value survives the insert, and
+ * then `encodeURIComponent` throws URIError on it inside buildContentDisposition
+ * — at download time, AFTER the byte stream is open, so the client gets a
+ * truncated 200 rather than an error.
+ */
+function truncateSafely(value, max) {
+  const str = String(value);
+  if (str.length <= max) return str;
+  let end = max;
+  // A high surrogate (D800–DBFF) at the cut means its pair is being severed.
+  const code = str.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return str.slice(0, end);
+}
+
+// The two kinds a transfer can be (#1544, migration 257). Mutually exclusive:
+// a send hands files out behind `token`, a request takes files in behind
+// `token` (with `upload_token` as a short read-aloud alternative). Every public
+// lookup below filters on the kind it serves, so a send token handed to the
+// upload route — or a request token handed to the download route — is a 404
+// rather than a cross-flow leak.
+const KIND_SEND = 'send';
+const KIND_REQUEST = 'request';
+
+function normalizeKind(value) {
+  return String(value || '').toLowerCase() === KIND_REQUEST ? KIND_REQUEST : KIND_SEND;
+}
+
+/** Trimmed, well-formed, de-duplicated recipient addresses. */
+function cleanEmails(emails) {
+  return [...new Set((emails || [])
+    .map((e) => String(e || '').trim())
+    .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))];
+}
+
+function isRequestRow(row) {
+  return row && normalizeKind(row.kind) === KIND_REQUEST;
+}
 
 async function getFrontendUrl() {
   const { getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
@@ -69,7 +132,7 @@ function generateUploadTokenCandidate(length = UPLOAD_TOKEN_LENGTH) {
 async function filterOwnedPhotoIds(admin, photoIds) {
   const ids = [...new Set((photoIds || []).map((n) => parseInt(n, 10)).filter(Boolean))];
   if (!ids.length) return [];
-  const photos = await db('photos').whereIn('id', ids).select('id', 'event_id');
+  const photos = await livePhotos(db).whereIn('id', ids).select('id', 'event_id');
   const eventIds = [...new Set(photos.map((p) => p.event_id))];
   if (!eventIds.length) return [];
   const { allowed } = await filterOwnedEventIds(admin, eventIds);
@@ -83,7 +146,8 @@ async function generateUniqueUploadToken(conn = db) {
     const clash = await conn('transfers').where({ upload_token: candidate }).first('id');
     if (!clash) return candidate;
   }
-  // Astronomically unlikely; fall back to a longer token so we never loop.
+  // Astronomically unlikely; fall back to a longer token so we never loop,
+  // still within the 16 characters the public route accepts.
   return generateUploadTokenCandidate(UPLOAD_TOKEN_LENGTH + 4);
 }
 
@@ -102,16 +166,61 @@ function extraFilesDirKey(transferId) {
 }
 
 /**
+ * Storage key for a newly stored transfer file.
+ *
+ * The client's extension is dropped on purpose — see `opaqueStoredName`. Keys
+ * written before #1544 keep their original names; nothing resolves a stored
+ * file by name, so the two shapes coexist without a rename migration reaching
+ * into S3 for files that expire on their own anyway.
+ */
+function newUploadFileKey(transferId) {
+  return path.posix.join(uploadDirKey(transferId), opaqueStoredName(crypto.randomBytes(16).toString('hex')));
+}
+
+/** As `newUploadFileKey`, for the admin's own deliverable files. */
+function newExtraFileKey(transferId) {
+  return path.posix.join(extraFilesDirKey(transferId), opaqueStoredName(crypto.randomBytes(16).toString('hex')));
+}
+
+/**
  * Derive the recipient-facing/admin status of a transfer row.
- * Never mutates — the cron sweep is what actually flips is_active/deleted_at.
+ * Never mutates — the cleanup sweep flips is_active. Nothing writes
+ * deleted_at today (deleteTransfer is a hard delete); the 'deleted' branch
+ * and the deleted_at filters are kept as defence.
  */
 function computeStatus(transfer) {
   if (transfer.deleted_at) return 'deleted';
-  const now = Date.now();
-  const expired = !transfer.is_active
-    || (transfer.expires_at && new Date(transfer.expires_at).getTime() <= now);
+  const expired = !transfer.is_active || !stillInFuture(transfer.expires_at);
   if (expired) return 'expired';
   return 'active';
+}
+
+/**
+ * Milliseconds for a stored timestamp, or NaN.
+ *
+ * Every expiry check below compares against this and treats a non-finite
+ * result as EXPIRED. `new Date(x).getTime() <= Date.now()` is false for an
+ * unparseable stamp, so the old shape failed OPEN — a row whose expires_at was
+ * corrupted, or written by a path that stored something other than a date,
+ * stayed downloadable (or kept accepting uploads) forever.
+ */
+function timestampMs(value) {
+  if (value === null || value === undefined) return NaN;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') return value;
+  return new Date(value).getTime();
+}
+
+/** True when `value` is a usable timestamp that has not yet been reached. */
+function stillInFuture(value) {
+  const ms = timestampMs(value);
+  return Number.isFinite(ms) && ms > Date.now();
+}
+
+/** ISO date (YYYY-MM-DD) for an email variable, or '' for an unusable stamp. */
+function isoDateOrEmpty(value) {
+  const ms = timestampMs(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : '';
 }
 
 function downloadsRemaining(transfer) {
@@ -132,11 +241,16 @@ async function createTransfer(input, admin) {
     expiresInDays,
     maxDownloads,
     graceDays,
-    allowUploads = false,
-    uploadExpiresInDays,
     photoIds = [],
     deliveryMethod = 'link',
+    maxFilesPerUpload,
   } = input || {};
+
+  // A transfer is one thing or the other (#1544). A send never accepts uploads;
+  // a request never serves a download. Anything unrecognised is a send, which
+  // is the shape every pre-257 caller meant.
+  const kind = normalizeKind(input && input.kind);
+  const isRequest = kind === KIND_REQUEST;
 
   const defaultExpiry = await getAppSetting('transfer_default_expiry_days', 14);
   const defaultGrace = await getAppSetting('transfer_default_grace_days', 7);
@@ -154,31 +268,38 @@ async function createTransfer(input, admin) {
 
   const row = {
     token: generateDownloadToken(),
+    kind,
     title: String(title || '').slice(0, 255),
     message: message || null,
     created_by: adminId || null,
+    // For a request this single deadline IS the upload deadline — there is no
+    // second `upload_expires_at` to drift out of sync with it.
     expires_at: expiresAt,
-    max_downloads: cap,
+    max_downloads: isRequest ? null : cap,
     download_count: 0,
     is_active: formatBoolean(true),
     grace_days: grace,
-    allow_uploads: formatBoolean(!!allowUploads),
+    allow_uploads: formatBoolean(isRequest),
     delivery_method: deliveryMethod === 'email' ? 'email' : 'link',
     created_at: now,
     updated_at: now,
   };
 
-  if (allowUploads) {
+  if (isRequest) {
+    // The 64-hex `token` is the request link. The short code stays on as the
+    // optional read-aloud alternative, with its own per-network lockout.
     row.upload_token = await generateUniqueUploadToken();
-    const uploadDays = Number.isFinite(Number(uploadExpiresInDays)) && Number(uploadExpiresInDays) > 0
-      ? Number(uploadExpiresInDays) : expiryDays;
-    row.upload_expires_at = new Date(now.getTime() + uploadDays * DAY_MS);
+    // Only written when the request has its own limit, so nothing changes
+    // for a create that does not ask for one (issue 1914).
+    const ownLimit = normalizeMaxFiles(maxFilesPerUpload);
+    if (ownLimit) row.max_files_per_upload = ownLimit;
   }
 
   const [id] = await db('transfers').insert(row).returning('id');
   const transferId = typeof id === 'object' && id !== null ? id.id : id;
 
-  if (Array.isArray(photoIds) && photoIds.length) {
+  // Photos are outbound content; a request has none by definition.
+  if (!isRequest && Array.isArray(photoIds) && photoIds.length) {
     await addFiles(transferId, photoIds, admin);
   }
 
@@ -204,7 +325,7 @@ async function listTransfers({ search = '', admin } = {}) {
 
   // File + upload counts in two grouped queries rather than N+1.
   const fileCounts = ids.length
-    ? await db('transfer_files').whereIn('transfer_id', ids)
+    ? await db('transfer_files').modify(wherePhotoLive, 'transfer_files.photo_id').whereIn('transfer_id', ids)
       .select('transfer_id').count('* as count').groupBy('transfer_id')
     : [];
   const uploadCounts = ids.length
@@ -229,6 +350,8 @@ async function listTransfers({ search = '', admin } = {}) {
     delete safe.upload_token;
     delete safe.download_url;
     delete safe.upload_url;
+    delete safe.upload_code;
+    delete safe.upload_code_url;
     safe.file_count = (fileCountMap.get(r.id) || 0) + (extraCountMap.get(r.id) || 0);
     safe.upload_count = uploadCountMap.get(r.id) || 0;
     return safe;
@@ -236,9 +359,12 @@ async function listTransfers({ search = '', admin } = {}) {
 }
 
 function serializeTransfer(row) {
+  const kind = normalizeKind(row.kind);
+  const request = kind === KIND_REQUEST;
   return {
     id: row.id,
     token: row.token,
+    kind,
     title: row.title,
     message: row.message,
     created_by: row.created_by,
@@ -254,11 +380,19 @@ function serializeTransfer(row) {
     delivery_method: row.delivery_method === 'email' ? 'email' : 'link',
     upload_token: row.upload_token || null,
     upload_expires_at: row.upload_expires_at || null,
+    // Requests only: this request's own files-per-upload limit, or null when
+    // it follows the global default (issue 1914).
+    max_files_per_upload: request ? normalizeMaxFiles(row.max_files_per_upload) : null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     status: computeStatus(row),
-    download_url: `/transfer/${row.token}`,
-    upload_url: row.upload_token ? `/transfer-upload/${row.upload_token}` : null,
+    // Exactly one of these is real. A request's primary link is the 64-hex
+    // token on the upload route; the short code is the same page reached by a
+    // code someone can read down a phone.
+    download_url: request ? null : `/transfer/${row.token}`,
+    upload_url: request ? `/transfer-upload/${row.token}` : null,
+    upload_code: request && row.upload_token ? row.upload_token : null,
+    upload_code_url: request && row.upload_token ? `/transfer-upload/${row.upload_token}` : null,
   };
 }
 
@@ -268,7 +402,7 @@ async function getTransfer(id) {
   if (!row) return null;
 
   const files = await db('transfer_files')
-    .join('photos', 'photos.id', 'transfer_files.photo_id')
+    .modify(joinLivePhotos, 'photos.id', 'transfer_files.photo_id')
     .join('events', 'events.id', 'photos.event_id')
     .where('transfer_files.transfer_id', id)
     .orderBy('transfer_files.sort_order', 'asc')
@@ -284,6 +418,7 @@ async function getTransfer(id) {
       'photos.event_id',
       'events.event_name',
       'events.slug as event_slug',
+      ...ADMIN_THUMBNAIL_COLUMNS,
     );
 
   const uploads = await db('transfer_uploads')
@@ -303,8 +438,14 @@ async function getTransfer(id) {
     .orderBy('id', 'asc')
     .select('id', 'email', 'last_sent_at');
 
+  // What the upload page will be told, so the admin sees the number in force
+  // whether or not this request overrides the default.
+  const effectiveLimit = normalizeKind(row.kind) === KIND_REQUEST
+    ? effectiveMaxFiles(row, await getTransferUploadPolicy()) : null;
+
   return {
     ...serializeTransfer(row),
+    effective_max_files_per_upload: effectiveLimit,
     file_count: files.length + extraFiles.length,
     upload_count: uploads.length,
     extra_files: extraFiles.map((f) => ({
@@ -313,7 +454,10 @@ async function getTransfer(id) {
       size_bytes: f.size_bytes == null ? null : Number(f.size_bytes),
       mime_type: f.mime_type,
     })),
-    recipients: recipients.map((r) => ({ id: r.id, email: r.email, last_sent_at: r.last_sent_at || null })),
+    // held: the ready mail waits for a downloadable file (issue 2061).
+    recipients: recipients.map((r) => ({
+      id: r.id, email: r.email, last_sent_at: r.last_sent_at || null, held: r.last_sent_at == null,
+    })),
     files: files.map((f) => ({
       file_id: f.file_id,
       photo_id: f.photo_id,
@@ -323,8 +467,9 @@ async function getTransfer(id) {
       event_id: f.event_id,
       event_name: f.event_name,
       event_slug: f.event_slug,
-      // Admin picker previews thumbnails via the existing admin photo endpoint.
-      thumbnail_url: `/admin/photos/${f.event_id}/thumbnail/${f.photo_id}`,
+      // Admin picker previews thumbnails via the existing admin photo
+      // endpoint, versioned like the photo grid's (issue 2276).
+      thumbnail_url: adminThumbnailUrl(f.event_id, { ...f, id: f.photo_id }),
     })),
     uploads: uploads.map((u) => ({ ...u, size_bytes: u.size_bytes == null ? null : Number(u.size_bytes) })),
   };
@@ -357,6 +502,10 @@ async function updateTransfer(id, fields) {
     if (Number.isFinite(days) && days > 0) {
       update.expires_at = new Date(Date.now() + days * DAY_MS);
     }
+  }
+  // null clears the override, so the request follows the global default again.
+  if (fields.maxFilesPerUpload !== undefined && normalizeKind(row.kind) === KIND_REQUEST) {
+    update.max_files_per_upload = normalizeMaxFiles(fields.maxFilesPerUpload);
   }
   if (fields.isActive !== undefined) {
     update.is_active = formatBoolean(!!fields.isActive);
@@ -434,28 +583,38 @@ async function removeFile(transferId, fileId) {
   return getTransfer(transferId);
 }
 
-async function enableUploads(transferId, { uploadExpiresInDays } = {}) {
+/**
+ * Issue (or re-issue) the short read-aloud upload code for a request.
+ *
+ * Pre-257 this turned an upload channel on for any transfer. There is no such
+ * thing now — a request is born with uploads open and its 64-hex `token` is the
+ * link — so this only manages the optional short code, and refuses on a send.
+ * Passing `{ rotate: true }` replaces a code that has leaked.
+ */
+async function enableUploadCode(transferId, { rotate = false } = {}) {
   const row = await db('transfers').where({ id: transferId }).first();
   if (!row) return null;
-  const now = new Date();
-  const days = Number.isFinite(Number(uploadExpiresInDays)) && Number(uploadExpiresInDays) > 0
-    ? Number(uploadExpiresInDays)
-    : Math.max(1, Math.ceil((new Date(row.expires_at).getTime() - now.getTime()) / DAY_MS));
-  const update = {
+  if (!isRequestRow(row)) return { error: 'NOT_A_REQUEST' };
+  const keepExisting = row.upload_token && !rotate;
+  await db('transfers').where({ id: transferId }).update({
     allow_uploads: formatBoolean(true),
-    upload_token: row.upload_token || (await generateUniqueUploadToken()),
-    upload_expires_at: new Date(now.getTime() + days * DAY_MS),
-    updated_at: now,
-  };
-  await db('transfers').where({ id: transferId }).update(update);
+    upload_token: keepExisting ? row.upload_token : await generateUniqueUploadToken(),
+    updated_at: new Date(),
+  });
   return getTransfer(transferId);
 }
 
-async function disableUploads(transferId) {
+/**
+ * Withdraw the short code. The request stays open on its 64-hex link —
+ * `allow_uploads` is what a request IS, so it is not cleared here; closing a
+ * request for good is `updateTransfer({ isActive: false })`.
+ */
+async function disableUploadCode(transferId) {
+  const row = await db('transfers').where({ id: transferId }).first();
+  if (!row) return null;
+  if (!isRequestRow(row)) return { error: 'NOT_A_REQUEST' };
   await db('transfers').where({ id: transferId }).update({
-    allow_uploads: formatBoolean(false),
     upload_token: null,
-    upload_expires_at: null,
     updated_at: new Date(),
   });
   return getTransfer(transferId);
@@ -465,12 +624,40 @@ async function disableUploads(transferId) {
 // Public lookups (token-authenticated)
 // ---------------------------------------------------------------------------
 
+/**
+ * Resolve a recipient DOWNLOAD token. Filtered to sends: a request's token
+ * addresses the same column but must never open a download, so handing a
+ * request link to /transfer/:token is an ordinary 404.
+ */
 async function getTransferByToken(token) {
-  return db('transfers').where({ token }).whereNull('deleted_at').first();
+  return db('transfers')
+    .where({ token, kind: KIND_SEND })
+    .whereNull('deleted_at')
+    .first();
 }
 
+/**
+ * Resolve the 64-hex REQUEST token — the primary link on a request. Filtered to
+ * requests for the same reason in reverse: a send's download token must not
+ * open an upload page.
+ */
+async function getRequestByToken(token) {
+  return db('transfers')
+    .where({ token, kind: KIND_REQUEST })
+    .whereNull('deleted_at')
+    .first();
+}
+
+/**
+ * Resolve the short read-aloud upload code. Also request-only — post-257 no
+ * send row carries an `upload_token` at all, but filtering here means a stray
+ * legacy row can't reopen the old combined behaviour.
+ */
 async function getTransferByUploadToken(uploadToken) {
-  return db('transfers').where({ upload_token: uploadToken }).whereNull('deleted_at').first();
+  return db('transfers')
+    .where({ upload_token: uploadToken, kind: KIND_REQUEST })
+    .whereNull('deleted_at')
+    .first();
 }
 
 /**
@@ -478,8 +665,8 @@ async function getTransferByUploadToken(uploadToken) {
  * NO thumbnails by design, so we deliberately don't expose any image URLs.
  */
 async function getPublicView(transfer) {
-  const files = await db('transfer_files')
-    .join('photos', 'photos.id', 'transfer_files.photo_id')
+  const files = await wherePhotoProcessed(db('transfer_files')
+    .modify(joinLivePhotos, 'photos.id', 'transfer_files.photo_id'))
     .where('transfer_files.transfer_id', transfer.id)
     .orderBy('transfer_files.sort_order', 'asc')
     .orderBy('transfer_files.id', 'asc')
@@ -530,9 +717,13 @@ async function getPublicView(transfer) {
  */
 function assertDownloadable(transfer) {
   if (!transfer || transfer.deleted_at) return { ok: false, code: 'NOT_FOUND', status: 404 };
+  // Defence in depth behind getTransferByToken's kind filter: a request holds
+  // received files that belong to the admin, never to whoever has the link.
+  if (isRequestRow(transfer)) return { ok: false, code: 'NOT_FOUND', status: 404 };
   const isActive = transfer.is_active === true || transfer.is_active === 1;
   if (!isActive) return { ok: false, code: 'TRANSFER_DISABLED', status: 410 };
-  if (transfer.expires_at && new Date(transfer.expires_at).getTime() <= Date.now()) {
+  // Fail closed: an absent or unparseable expiry is expired, not eternal.
+  if (!stillInFuture(transfer.expires_at)) {
     return { ok: false, code: 'TRANSFER_EXPIRED', status: 410 };
   }
   const remaining = downloadsRemaining(transfer);
@@ -550,7 +741,7 @@ function assertDownloadable(transfer) {
  * download counts even if the client disconnects mid-stream, which is the
  * "disable after N downloads" intent.
  */
-async function claimDownload(transfer, { kind = 'all', photoId = null, ip = null } = {}) {
+async function claimDownload(transfer, { kind = 'all', ip = null } = {}) {
   const claimed = await db('transfers')
     .where({ id: transfer.id, is_active: formatBoolean(true) })
     .whereNull('deleted_at')
@@ -562,7 +753,7 @@ async function claimDownload(transfer, { kind = 'all', photoId = null, ip = null
   await db('transfer_downloads').insert({
     transfer_id: transfer.id,
     kind,
-    photo_id: photoId,
+    photo_id: null,
     ip,
     downloaded_at: new Date(),
   });
@@ -594,10 +785,15 @@ async function claimDownload(transfer, { kind = 'all', photoId = null, ip = null
 // ZIP building — cross-event, originals only
 // ---------------------------------------------------------------------------
 
-/** Load the ordered photos for a transfer, each joined to its event. */
+/**
+ * Load the ordered photos for a transfer, each joined to its event. Like every
+ * recipient-facing read here, only photos the background worker has finished:
+ * one still processing (or failed) is left out until it completes, as the
+ * gallery leaves it out of its list and its downloads.
+ */
 async function loadTransferPhotos(transferId) {
-  const rows = await db('transfer_files')
-    .join('photos', 'photos.id', 'transfer_files.photo_id')
+  const rows = await wherePhotoProcessed(db('transfer_files')
+    .modify(joinLivePhotos, 'photos.id', 'transfer_files.photo_id'))
     .join('events', 'events.id', 'photos.event_id')
     .where('transfer_files.transfer_id', transferId)
     .orderBy('transfer_files.sort_order', 'asc')
@@ -621,27 +817,61 @@ async function loadTransferPhotos(transferId) {
  * Returns the number of files successfully appended.
  */
 async function streamTransferArchive(transfer, res) {
+  // Edited photos go out as their edited render, drawn with
+  // their entry below so a missing one never holds back the first bytes.
   const photos = await loadTransferPhotos(transfer.id);
 
-  const archiveName = `${sanitizeForZipEntry(transfer.title || 'transfer') || 'transfer'}.zip`;
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="${archiveName}"`);
+  // Left while the rows were being read: 'close' has fired already and will
+  // not fire again for the listener below (issue 2130).
+  if (res.destroyed) return 0;
 
+  const archiveName = `${sanitizeForZipEntry(transfer.title || 'transfer') || 'transfer'}.zip`;
+  // A ZIP we built ourselves, so the type is known rather than echoed — but it
+  // still carries the same nosniff/sandbox guarantees as every other transfer
+  // download, and an RFC 6266 disposition so a title with umlauts survives.
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', buildContentDisposition(archiveName));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', 'default-src \'none\'; sandbox');
+
+  // Reads go through the archive stream guard, as streamUploadsArchive's do:
+  // two open at a time instead of one S3 body per file parked behind
+  // archiver, and a recipient who closes the tab releases what is open
+  // instead of leaving it on a pooled socket (issue 2130).
   const archive = archiver('zip', { zlib: { level: 5 } });
-  archive.on('error', (err) => {
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    guard.destroyAll();
+    archive.unpipe(res);
+    try { archive.abort(); } catch (_) { /* already aborted */ }
+    archive.resume();
+  };
+  const fail = (err) => {
+    if (stopped) return;
     logger.error('transferService: archive error', { transferId: transfer.id, error: err.message });
+    stop();
     try { res.destroy(err); } catch (_) { /* noop */ }
-  });
+  };
+  const guard = createArchiveStreamGuard({ onFatalError: fail });
+  archive.on('error', fail);
+  res.on('close', () => { if (!res.writableFinished && !stopped) stop(); });
   archive.pipe(res);
 
   const storage = getStorage();
   const useOriginal = await getUseOriginalFilenames();
-  const entryNames = getZipEntryNames(photos, useOriginal);
+  const entryNames = getZipEntryNames(photos.map(photoEdits.namedAsDelivered), useOriginal);
+  // The studio's zone for a video's instant (issue 2705), read once.
+  const timeZone = await getInstanceTimeZone();
   const multiEvent = new Set(photos.map((p) => p.event_id)).size > 1;
 
   let appended = 0;
   for (let i = 0; i < photos.length; i += 1) {
-    const photo = photos[i];
+    if (stopped) break;
+    // One whose edit cannot be rendered is skipped, never shipped as its original.
+    const photo = await photoEdits.deliveredForArchive(photos[i]);
+    if (stopped) break;
+    if (!photo) continue;
     const event = {
       id: photo.event_id,
       slug: photo.event_slug,
@@ -665,10 +895,18 @@ async function streamTransferArchive(transfer, res) {
       }
 
       if (storageKey) {
+        if (!await guard.acquire()) break;
         const stream = await storage.get(storageKey);
-        archive.append(stream, { name });
+        // Listen first: the download may have ended during the await, and a
+        // lazy read destroyed unread can still fail to open.
+        stream.on('error', () => {});
+        if (stopped) {
+          stream.destroy();
+          break;
+        }
+        archive.append(guard.track(stream), { name, date: await zipEntryDateFor(photo, timeZone) });
       } else {
-        archive.file(resolvePhotoFilePath(event, photo), { name });
+        archive.file(resolvePhotoFilePath(event, photo), { name, date: await zipEntryDateFor(photo, timeZone) });
       }
       appended += 1;
     } catch (err) {
@@ -683,6 +921,7 @@ async function streamTransferArchive(transfer, res) {
   const extraFiles = await loadTransferExtraFiles(transfer.id);
   const usedNames = new Set();
   for (const extra of extraFiles) {
+    if (stopped) break;
     let base = sanitizeForZipEntry(extra.original_filename) || `file-${extra.id}`;
     if (usedNames.has(base)) base = `${extra.id}-${base}`; // keep same-named uploads apart
     usedNames.add(base);
@@ -690,8 +929,14 @@ async function streamTransferArchive(transfer, res) {
     try {
       const srcStat = storage.kind() === 'local' ? await storage.stat(extra.stored_path) : true;
       if (!srcStat) throw new Error(`Extra file missing in storage: ${extra.stored_path}`);
+      if (!await guard.acquire()) break;
       const stream = await storage.get(extra.stored_path);
-      archive.append(stream, { name });
+      stream.on('error', () => {});
+      if (stopped) {
+        stream.destroy();
+        break;
+      }
+      archive.append(guard.track(stream), { name });
       appended += 1;
     } catch (err) {
       logger.warn('transferService: skipping extra file in transfer archive', {
@@ -700,8 +945,163 @@ async function streamTransferArchive(transfer, res) {
     }
   }
 
-  await archive.finalize();
+  if (stopped) return appended;
+  // finalize() settles on the archive's end or error, and an aborted archive
+  // may emit neither; the response closing ends the wait too.
+  const finalized = archive.finalize();
+  finalized.catch(() => {}); // reported through fail()
+  await Promise.race([finalized, new Promise((resolve) => res.once('close', resolve))]);
   return appended;
+}
+
+// Windows also ignores spaces before the extension here, and counts the
+// superscript digits as device numbers.
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])\s*(\.|$)/i;
+
+// The longest file name common file systems accept, in bytes.
+const MAX_FILENAME_BYTES = 255;
+
+/**
+ * `prefix` + `name`, shortened to fit a file name: a name that is already at
+ * the limit would otherwise leave the ZIP with an entry that cannot be
+ * unpacked (ENAMETOOLONG). The stem gives way, whole characters at a time,
+ * and the extension stays.
+ */
+function prefixedZipName(prefix, name) {
+  if (Buffer.byteLength(prefix + name) <= MAX_FILENAME_BYTES) return prefix + name;
+  const ext = path.extname(name);
+  const extension = Buffer.byteLength(ext) <= 32 ? ext : '';
+  const stem = Array.from(name.slice(0, name.length - extension.length));
+  while (stem.length > 1 && Buffer.byteLength(prefix + stem.join('') + extension) > MAX_FILENAME_BYTES) stem.pop();
+  // Cutting can leave a dot or space at the end, which Windows drops again.
+  return (prefix + stem.join('') + extension).replace(/[. ]+$/, '');
+}
+
+/**
+ * Stream a ZIP of everything a client sent through a file request to `res`
+ * (issue 1914): every upload round, oldest first, under the name the client
+ * gave each file. A name already taken gets the upload's id in front, and a
+ * counter if even that is taken. Names are compared the way a case-insensitive,
+ * normalising file system (macOS, Windows) would see them, so the archive
+ * unpacks intact there too: "a.JPG" and "A.jpg" clash, and so do the composed
+ * and decomposed spellings of "Müller.jpg".
+ *
+ * The bytes are stored exactly as received and are not opened here either.
+ *
+ * Reads go through the archive stream guard: two open at a time rather than
+ * one per file, a source that fails while still queued ends the download
+ * instead of the process, and a cancelled download releases what it holds.
+ *
+ * Returns the number of files appended.
+ */
+async function streamUploadsArchive(transfer, res) {
+  const uploads = await db('transfer_uploads')
+    .where('transfer_id', transfer.id)
+    .orderBy('uploaded_at', 'asc')
+    .orderBy('id', 'asc')
+    .select('id', 'original_filename', 'stored_path');
+
+  // Cancelled while the rows were being read: 'close' has fired already and
+  // will not fire again for the listener below, so nothing would ever release
+  // the reads opened from here on.
+  if (res.destroyed) return 0;
+
+  const archiveName = `${sanitizeForZipEntry(transfer.title || 'uploads') || 'uploads'}.zip`;
+  // Same guarantees as streamTransferArchive: a known type, nosniff, sandbox.
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', buildContentDisposition(archiveName));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', 'default-src \'none\'; sandbox');
+
+  const archive = archiver('zip', { zlib: { level: 5 } });
+  let stopped = false;
+  // Every way out releases the open reads; abort() throws if archiver has
+  // already torn itself down.
+  const stop = () => {
+    stopped = true;
+    guard.destroyAll();
+    archive.unpipe(res);
+    try { archive.abort(); } catch (_) { /* already aborted */ }
+    // Keep the aborted archive flowing, or the entry it was compressing
+    // never ends and its file stays open (as the gallery ZIP routes do).
+    archive.resume();
+  };
+  const fail = (err) => {
+    if (stopped) return;
+    logger.error('transferService: uploads archive error', { transferId: transfer.id, error: err.message });
+    stop();
+    try { res.destroy(err); } catch (_) { /* noop */ }
+  };
+  const guard = createArchiveStreamGuard({ onFatalError: fail });
+  archive.on('error', fail);
+  // The admin cancelled the download: nothing reads the archive any more.
+  res.on('close', () => { if (!res.writableFinished && !stopped) stop(); });
+  archive.pipe(res);
+
+  const storage = getStorage();
+  const usedNames = new Set();
+  let appended = 0;
+  for (const upload of uploads) {
+    // As it will exist once unpacked: Windows drops trailing dots and spaces
+    // ("report.pdf." lands on "report.pdf"), and no file system takes a name
+    // over the byte limit, duplicate or not.
+    let cleaned = sanitizeForZipEntry(upload.original_filename).replace(/[. ]+$/, '');
+    // Device names to Windows whatever the extension: such an entry cannot be
+    // unpacked there.
+    if (WINDOWS_RESERVED_NAME.test(cleaned)) cleaned = `_${cleaned}`;
+    const base = prefixedZipName('', cleaned || `file-${upload.id}`);
+    // Upper- then lower-cased, which folds the letters a plain lowercase
+    // keeps apart ("σ" and final "ς", "ß" and "ss") the way a
+    // case-insensitive file system does.
+    const seenAs = (candidate) => candidate.normalize('NFC').toUpperCase().toLowerCase();
+    let name = base;
+    for (let attempt = 1; usedNames.has(seenAs(name)); attempt += 1) {
+      name = prefixedZipName(attempt === 1 ? `${upload.id}-` : `${upload.id}-${attempt}-`, base);
+    }
+    usedNames.add(seenAs(name));
+    if (!await guard.acquire()) break;
+    try {
+      const srcStat = storage.kind() === 'local' ? await storage.stat(upload.stored_path) : true;
+      if (!srcStat) throw new Error(`Upload missing in storage: ${upload.stored_path}`);
+      const source = await storage.get(upload.stored_path);
+      // The download may have ended during either await. The guard destroys
+      // a source handed to it after that without listening to it, and a lazy
+      // read that then fails to open (the file was deleted meanwhile) would
+      // be an error nobody handles. So: listen first, then stop here.
+      source.on('error', () => {});
+      if (stopped) {
+        source.destroy();
+        break;
+      }
+      archive.append(guard.track(source), { name });
+      appended += 1;
+    } catch (err) {
+      logger.warn('transferService: skipping upload in uploads archive', {
+        transferId: transfer.id, uploadId: upload.id, error: err.message,
+      });
+    }
+  }
+
+  if (stopped) return appended;
+  // finalize() settles on the archive's end or error, and an aborted archive
+  // may emit neither; the response closing ends the wait too.
+  const finalized = archive.finalize();
+  finalized.catch(() => {}); // reported through fail()
+  await Promise.race([finalized, new Promise((resolve) => res.once('close', resolve))]);
+  return appended;
+}
+
+/**
+ * How many files the recipient can download right now: finished photos (the
+ * set getPublicView lists and the ZIP holds) plus admin-uploaded files.
+ */
+async function countRecipientFiles(transferId) {
+  const photoRow = await wherePhotoProcessed(db('transfer_files')
+    .modify(joinLivePhotos, 'photos.id', 'transfer_files.photo_id'))
+    .where('transfer_files.transfer_id', transferId)
+    .count('* as c').first();
+  const extraRow = await db('transfer_extra_files').where('transfer_id', transferId).count('* as c').first();
+  return (Number(photoRow?.c) || 0) + (Number(extraRow?.c) || 0);
 }
 
 /** Load the admin-uploaded deliverable files for a transfer, in order. */
@@ -713,10 +1113,6 @@ async function loadTransferExtraFiles(transferId) {
     .select('id', 'original_filename', 'stored_path', 'size_bytes', 'mime_type');
 }
 
-/**
- * Stream a single ORIGINAL file from a transfer to `res`. Returns false when
- * the file id isn't part of this transfer or the bytes are missing.
- */
 /**
  * Run the caller's pre-stream check (the download claim) for a source that is
  * already open. A refused claim or a claim that throws (a failed DB write)
@@ -738,6 +1134,10 @@ async function allowStream(beforeStream, openStream) {
   return Boolean(allowed);
 }
 
+/**
+ * Stream a single ORIGINAL file from a transfer to `res`. Returns false when
+ * the file id isn't part of this transfer or the bytes are missing.
+ */
 async function streamTransferFile(transfer, rawFileId, res, { beforeStream = null } = {}) {
   // Public file ids are prefixed (see getPublicView): `p<id>` = referenced
   // gallery photo, `x<id>` = admin-uploaded file. Tolerate a bare number as a
@@ -751,8 +1151,8 @@ async function streamTransferFile(transfer, rawFileId, res, { beforeStream = nul
     return streamTransferExtraFile(transfer, numId, res, { beforeStream });
   }
 
-  const row = await db('transfer_files')
-    .join('photos', 'photos.id', 'transfer_files.photo_id')
+  const row = await wherePhotoProcessed(db('transfer_files')
+    .modify(joinLivePhotos, 'photos.id', 'transfer_files.photo_id'))
     .join('events', 'events.id', 'photos.event_id')
     .where('transfer_files.transfer_id', transfer.id)
     .where('transfer_files.id', numId)
@@ -762,7 +1162,10 @@ async function streamTransferFile(transfer, rawFileId, res, { beforeStream = nul
       'events.source_mode as event_source_mode',
       'events.external_path as event_external_path',
     )
-    .first();
+    .first()
+    // An edited photo goes out as its edited render.
+    // A HEAD request never starts a render.
+    .then((found) => photoEdits.deliveredPhoto(found, { headOnly: res.req?.method === 'HEAD' }));
   if (!row) return false;
 
   const event = {
@@ -797,13 +1200,13 @@ async function streamTransferFile(transfer, rawFileId, res, { beforeStream = nul
   // out. A refused claim leaves the response untouched.
   if (!(await allowStream(beforeStream, source.type === 'stream' ? source.value : null))) return false;
 
-  res.setHeader('Content-Type', row.mime_type || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
-  if (source.type === 'stream') {
-    source.value.pipe(res);
-  } else {
-    fs.createReadStream(source.value).pipe(res);
-  }
+  setAttachmentHeaders(res, filename, row.mime_type);
+  // Through the helper, never a bare pipe: the local read stream opens lazily
+  // and an S3 body can drop mid-transfer, and a source 'error' with no
+  // listener is an uncaught throw that ends the process. This route is
+  // public, so that would be an unauthenticated crash.
+  const body = source.type === 'stream' ? source.value : fs.createReadStream(source.value);
+  pipeStreamToResponse(body, res, { context: `transfer ${transfer.id} photo ${row.id}` });
   return true;
 }
 
@@ -821,9 +1224,8 @@ async function streamTransferExtraFile(transfer, extraId, res, { beforeStream = 
   }
   const stream = await storage.get(row.stored_path);
   if (!(await allowStream(beforeStream, stream))) return false;
-  res.setHeader('Content-Type', row.mime_type || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(row.original_filename)}"`);
-  stream.pipe(res);
+  setAttachmentHeaders(res, row.original_filename, row.mime_type);
+  pipeStreamToResponse(stream, res, { context: `transfer ${transfer.id} extra file ${row.id}` });
   return true;
 }
 
@@ -840,10 +1242,13 @@ async function addExtraFile(transferId, { originalFilename, storedPath, sizeByte
   const order = ((maxOrderRow && Number(maxOrderRow.max)) || 0) + 1;
   const [id] = await db('transfer_extra_files').insert({
     transfer_id: transferId,
-    original_filename: String(originalFilename || 'file').slice(0, 512),
+    original_filename: truncateSafely(originalFilename || 'file', 512),
     stored_path: storedPath,
     size_bytes: sizeBytes || null,
-    mime_type: mimeType || null,
+    // mime_type is varchar(100). A longer client-supplied type (they exist —
+    // some Office types are 90+ characters and a bogus one can be anything)
+    // fails the INSERT on PostgreSQL, after the bytes are already in storage.
+    mime_type: mimeType ? truncateSafely(mimeType, 100) : null,
     sort_order: order,
     created_at: new Date(),
   }).returning('id');
@@ -902,84 +1307,305 @@ async function removeExtraFiles(transferId) {
  * Email the download link to one or more recipients and record them. Sending is
  * best-effort per address (a bad SMTP config must not fail the whole create);
  * `sendTemplateEmail` is required lazily to avoid a service-load cycle.
+ *
+ * While nothing is downloadable yet (every photo still processing, issue 2061)
+ * no "ready" mail goes out: the recipients are recorded with no last_sent_at,
+ * and sendHeldReadyEmails sends to them once the transfer has a file.
+ *
+ * `onlyUnsent` (the API v1 deliver, issue 2586) makes the call safe to retry
+ * and to overlap: an address already mailed is skipped and left untouched
+ * (reported in `already_sent`), every other address is claimed with a guarded
+ * update before it is mailed so only one caller mails it, and an address
+ * whose mail could not be sent goes back to unsent (reported in `failed`) so
+ * the next call retries it. Off, an explicit call mails every address again:
+ * the admin "Send again".
+ *
+ * `trackFailures` gives a send that mails everyone again (resend through the
+ * API v1) the same failure bookkeeping: a failed address goes back to unsent
+ * and is reported in `failed`, so it is not counted as delivered later.
+ * onlyUnsent always does this. Both off is the admin path, unchanged.
  */
-/**
- * Mail a transfer's download link once, after the files the page uploaded in
- * further requests or chunks have landed (create with pending files records
- * delivery_method 'link' and mails nothing). Claimed by turning 'link' into
- * 'email' in one guarded UPDATE, so a concurrent or later call — a double
- * click, another replica — sends nothing. A delivery that sent no mail at all
- * (the database or every SMTP attempt failed) hands the claim back, so it can
- * be tried again; `failed` says so. One that failed after a mail went out
- * keeps the claim and answers `partial`.
- */
-async function deliverTransferEmails(transferId, emails) {
-  const claimed = await db('transfers')
-    .where({ id: transferId, delivery_method: 'link' }).whereNull('deleted_at')
-    .update({ delivery_method: 'email' });
-  if (!claimed) return { sent: 0, recipients: [], alreadyDelivered: true };
-  const release = () => db('transfers').where({ id: transferId, delivery_method: 'email' })
-    .update({ delivery_method: 'link' });
-  let result;
-  let mailed = 0;
-  try {
-    result = await sendTransferEmails(transferId, emails, { onSent: () => { mailed += 1; } });
-  } catch (err) {
-    // A mail that went out keeps the claim: handing it back would let a
-    // retry mail the same people again. Only a delivery that sent nothing is
-    // open to another attempt.
-    if (mailed === 0) {
-      await release().catch(() => {});
-      throw err;
+async function sendTransferEmails(transferId, emails, { onlyUnsent = false, trackFailures = false } = {}) {
+  let clean = cleanEmails(emails);
+  if (!clean.length) return { sent: 0, recipients: [], failed: [], already_sent: [] };
+
+  const transfer = await db('transfers').where({ id: transferId }).first();
+  if (!transfer) return { sent: 0, recipients: [], failed: [], already_sent: [] };
+
+  // Read before the count: a held row that a finishing photo claims (and
+  // mails) after the count must not be put back on hold below, or it is
+  // claimed and mailed a second time.
+  const before = await db('transfer_recipients')
+    .where({ transfer_id: transferId }).whereIn('email', clean)
+    .select('id', 'email', 'last_sent_at');
+  let alreadySent = [];
+  if (onlyUnsent) {
+    // Neither mailed nor put back on hold below: they are not ours to touch.
+    const mailed = new Set(before.filter((r) => r.last_sent_at != null).map((r) => r.email));
+    alreadySent = clean.filter((e) => mailed.has(e));
+    clean = clean.filter((e) => !mailed.has(e));
+    if (!clean.length) return { sent: 0, recipients: [], failed: [], already_sent: alreadySent };
+  }
+  // An explicit send ends a hold for files still arriving (the page calls
+  // this once they have, the admin's "Send again" any time). Only after the
+  // snapshot above: while the hold stands no automatic path claims a held
+  // row, so each one the snapshot shows held is claimed below by exactly one
+  // sender — this one or a photo finishing — and mailed once.
+  if (transfer.delivery_held_until != null) {
+    await db('transfers').where({ id: transferId }).update({ delivery_held_until: null });
+  }
+  const fileCount = await countRecipientFiles(transferId);
+
+  if (fileCount === 0) {
+    for (const email of clean) {
+      const existing = before.find((r) => r.email === email);
+      if (existing) {
+        if (existing.last_sent_at != null) {
+          await db('transfer_recipients').where({ id: existing.id }).whereNotNull('last_sent_at')
+            .update({ last_sent_at: null });
+        }
+      } else if (onlyUnsent) {
+        // A held duplicate would be mailed once per row when a file lands.
+        await recordUnsentRecipient(transferId, email);
+      } else {
+        await db('transfer_recipients').insert({
+          transfer_id: transferId, email, created_at: new Date(), last_sent_at: null,
+        });
+      }
     }
-    logger.warn('transferService: delivery failed after mail went out; not retried', { transferId, sent: mailed, error: err.message });
-    return { sent: mailed, recipients: [], partial: true };
+    // A photo that finished between the count above and these rows found
+    // nothing held, so ask once more.
+    const late = await sendHeldReadyEmails(transferId);
+    return { sent: late.sent, recipients: clean, held: late.sent === 0, failed: [], already_sent: alreadySent };
   }
-  if (result.sent === 0) {
-    await release();
-    return { ...result, failed: true };
+
+  const vars = await readyEmailVars(transfer, fileCount);
+  let sent = 0;
+  const failed = [];
+  for (const email of clean) {
+    if (onlyUnsent) {
+      if (!before.some((r) => r.email === email)) await recordUnsentRecipient(transferId, email);
+      const stamp = await claimRecipient(transferId, email);
+      if (stamp === null) continue; // another caller is mailing it, or has
+      if (await sendReadyEmail(transferId, email, vars)) {
+        sent += 1;
+      } else {
+        await releaseRecipient(transferId, email, stamp);
+        failed.push(email);
+      }
+      continue;
+    }
+    // Record the recipient regardless of delivery so the detail panel shows who
+    // it was addressed to (and a future resend has the list).
+    // Decided from the snapshot read before the count, not a fresh read: a
+    // held row a finishing photo claims meanwhile would otherwise look sent
+    // and be mailed again here.
+    const existing = before.find((r) => r.email === email);
+    const stamp = new Date();
+    if (existing && existing.last_sent_at == null) {
+      // Held: claimed like sendHeldReadyEmails does, so a photo finishing
+      // meanwhile does not mail it too. Lost means it is being sent already.
+      const claimed = await db('transfer_recipients').where({ id: existing.id }).whereNull('last_sent_at')
+        .update({ last_sent_at: stamp });
+      if (claimed !== 1) continue;
+    } else if (existing) {
+      await db('transfer_recipients').where({ id: existing.id }).update({ last_sent_at: stamp });
+    } else {
+      await db('transfer_recipients').insert({
+        transfer_id: transferId, email, created_at: new Date(), last_sent_at: stamp,
+      });
+    }
+    if (await sendReadyEmail(transferId, email, vars)) {
+      sent += 1;
+    } else if (trackFailures) {
+      await releaseRecipient(transferId, email, stamp);
+      failed.push(email);
+    }
   }
-  // Some addresses refused: the claim stays (no one is mailed twice) and the
-  // caller is told not everyone got it.
-  return result.sent < result.recipients.length ? { ...result, partial: true } : result;
+  return { sent, recipients: clean, failed, already_sent: alreadySent };
 }
 
-async function sendTransferEmails(transferId, emails, { onSent } = {}) {
-  const clean = [...new Set((emails || [])
-    .map((e) => String(e || '').trim())
-    .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))];
+/**
+ * The one recipient row for an address, created unsent when there is none.
+ * transfer_recipients has no unique (transfer_id, email) index, so two callers
+ * can both insert one: the lowest id is kept and a caller whose own insert is
+ * not that row removes it again. Claims are per address (claimRecipient), so
+ * a duplicate that lives on briefly is still mailed once.
+ */
+async function recordUnsentRecipient(transferId, email) {
+  const [inserted] = await db('transfer_recipients').insert({
+    transfer_id: transferId, email, created_at: new Date(), last_sent_at: null,
+  }).returning('id');
+  const ownId = typeof inserted === 'object' && inserted !== null ? inserted.id : inserted;
+  const canonical = await db('transfer_recipients').where({ transfer_id: transferId, email })
+    .orderBy('id', 'asc').first('id');
+  if (canonical.id !== ownId) await db('transfer_recipients').where({ id: ownId }).del();
+  return canonical;
+}
+
+/**
+ * Record a send's recipients without mailing them yet: each row is held
+ * (last_sent_at NULL), as sendTransferEmails leaves a recipient while nothing
+ * is downloadable, and the transfer carries delivery_held_until so no
+ * automatic path (a photo finishing, files added) mails them meanwhile. Used
+ * on create when the admin's own files still follow in further requests or
+ * chunks. sendTransferEmails (the resend route) ends the hold and sends; a
+ * page that never gets there leaves the hold to lapse, after which the held
+ * recipients go out on the next automatic trigger. The detail panel shows
+ * them as held throughout, with "Send again".
+ */
+async function holdTransferRecipients(transferId, emails) {
+  const clean = cleanEmails(emails);
+  // The hold goes on BEFORE the first held row exists: a photo of this send
+  // finishing in between would otherwise find a held recipient and no hold,
+  // and mail it ahead of the files (sendHeldReadyEmailsForPhotos).
+  if (clean.length) {
+    await db('transfers').where({ id: transferId }).update({ delivery_held_until: Date.now() + DELIVERY_HOLD_MS });
+  }
+  for (const email of clean) {
+    const existing = await db('transfer_recipients').where({ transfer_id: transferId, email }).first('id');
+    if (!existing) {
+      await db('transfer_recipients').insert({
+        transfer_id: transferId, email, created_at: new Date().toISOString(), last_sent_at: null,
+      });
+    }
+  }
+  return { held: clean.length, recipients: clean };
+}
+
+async function readyEmailVars(transfer, fileCount) {
+  return {
+    transfer_title: transfer.title || `Transfer #${transfer.id}`,
+    message: transfer.message || '',
+    download_url: `${await getFrontendUrl()}/transfer/${transfer.token}`,
+    file_count: String(fileCount),
+    expiry_date: isoDateOrEmpty(transfer.expires_at),
+  };
+}
+
+/** One transfer_ready mail; false (logged) when it could not be sent. */
+async function sendReadyEmail(transferId, email, vars) {
+  const { sendTemplateEmail } = require('./emailProcessor');
+  try {
+    await sendTemplateEmail(email, 'transfer_ready', vars);
+    return true;
+  } catch (err) {
+    logger.warn('transferService: failed to send transfer_ready email', {
+      transferId, email, error: err.message,
+    });
+    return false;
+  }
+}
+
+/**
+ * Send the ready mail held back by sendTransferEmails, once the transfer has
+ * something to download. Each held recipient is claimed by turning its NULL
+ * last_sent_at into a time in one guarded UPDATE, so only one caller (worker,
+ * replica, request) sends it, and only once.
+ */
+async function sendHeldReadyEmails(transferId) {
+  const transfer = await db('transfers').where({ id: transferId }).first();
+  // A link that was disabled or ran out meanwhile announces nothing; the admin
+  // can still send again from the detail panel.
+  if (!assertDownloadable(transfer).ok) return { sent: 0 };
+  // The page is still uploading this send's files; it sends the mail itself.
+  if (transfer.delivery_held_until != null && Number(transfer.delivery_held_until) > Date.now()) return { sent: 0 };
+  const fileCount = await countRecipientFiles(transferId);
+  if (fileCount === 0) return { sent: 0 };
+  const held = await db('transfer_recipients')
+    .where({ transfer_id: transferId }).whereNull('last_sent_at')
+    .orderBy('id', 'asc').select('id', 'email');
+  if (!held.length) return { sent: 0 };
+
+  const vars = await readyEmailVars(transfer, fileCount);
+  let sent = 0;
+  // Per address, not per row: transfer_recipients has no unique
+  // (transfer_id, email) index, so one address can briefly have two held rows.
+  for (const email of [...new Set(held.map((r) => r.email))]) {
+    const stamp = await claimRecipient(transferId, email);
+    if (stamp === null) continue;
+    if (await sendReadyEmail(transferId, email, vars)) sent += 1;
+    // Held again, so the next trigger or an explicit send retries it.
+    else await releaseRecipient(transferId, email, stamp);
+  }
+  return { sent };
+}
+
+/**
+ * Claim every held row of one address with one guarded update, so whichever
+ * caller (worker, replica, request) wins mails it once. Resolves the claim's
+ * stamp, or null when another caller holds it. A send that then fails is
+ * handed to releaseRecipient, which makes the address held again.
+ */
+async function claimRecipient(transferId, email) {
+  const stamp = new Date();
+  const claimed = await db('transfer_recipients')
+    .where({ transfer_id: transferId, email }).whereNull('last_sent_at')
+    .update({ last_sent_at: stamp });
+  return claimed > 0 ? stamp : null;
+}
+
+/** Undo one claim, and only that one: a later claim carries another stamp. */
+async function releaseRecipient(transferId, email, stamp) {
+  await db('transfer_recipients')
+    .where({ transfer_id: transferId, email, last_sent_at: stamp })
+    .update({ last_sent_at: null });
+}
+
+/**
+ * Photos became downloadable (the background worker finished them, or they
+ * came back from the trash): send any ready mail that was held back for a
+ * transfer holding one. Driven from the held recipients, which are few,
+ * rather than from transfer_files, which has no photo_id index.
+ */
+function sendHeldReadyEmailsForPhotos(photoIds) {
+  // Tracked so shutdown and a coordinated restore wait for a send the photo
+  // worker did not wait for.
+  return applicationWork.track('transfer ready email', () => sendHeldReadyEmailsForPhotosInternal(photoIds));
+}
+
+async function sendHeldReadyEmailsForPhotosInternal(photoIds) {
+  if (!photoIds.length) return;
+  const rows = await db('transfer_recipients')
+    .join('transfer_files', 'transfer_files.transfer_id', 'transfer_recipients.transfer_id')
+    .whereNull('transfer_recipients.last_sent_at')
+    .whereIn('transfer_files.photo_id', photoIds)
+    .distinct('transfer_recipients.transfer_id as transfer_id');
+  for (const row of rows) await sendHeldReadyEmails(row.transfer_id);
+}
+
+/**
+ * Email the upload link for a REQUEST to one or more clients, and record them.
+ * Mirrors sendTransferEmails: best-effort per address so a bad SMTP config
+ * cannot fail the create, recipients recorded either way.
+ */
+async function sendTransferRequestEmails(transferId, emails) {
+  const clean = cleanEmails(emails);
   if (!clean.length) return { sent: 0, recipients: [] };
 
   const transfer = await db('transfers').where({ id: transferId }).first();
-  if (!transfer) return { sent: 0, recipients: [] };
-
-  const fileCountRow = await db('transfer_files').where('transfer_id', transferId).count('* as c').first();
-  const extraCountRow = await db('transfer_extra_files').where('transfer_id', transferId).count('* as c').first();
-  const fileCount = (Number(fileCountRow?.c) || 0) + (Number(extraCountRow?.c) || 0);
+  if (!transfer || !isRequestRow(transfer)) return { sent: 0, recipients: [] };
 
   const { sendTemplateEmail } = require('./emailProcessor');
-  const downloadUrl = `${await getFrontendUrl()}/transfer/${transfer.token}`;
+  const uploadUrl = `${await getFrontendUrl()}/transfer-upload/${transfer.token}`;
   const vars = {
-    transfer_title: transfer.title || `Transfer #${transferId}`,
+    transfer_title: transfer.title || `Request #${transferId}`,
     message: transfer.message || '',
-    download_url: downloadUrl,
-    file_count: String(fileCount),
-    expiry_date: transfer.expires_at ? new Date(transfer.expires_at).toISOString().slice(0, 10) : '',
+    upload_url: uploadUrl,
+    upload_code: transfer.upload_token || '',
+    expiry_date: isoDateOrEmpty(transfer.expires_at),
   };
 
   let sent = 0;
   for (const email of clean) {
     try {
-      await sendTemplateEmail(email, 'transfer_ready', vars);
+      await sendTemplateEmail(email, 'transfer_request', vars);
       sent += 1;
-      onSent?.();
     } catch (err) {
-      logger.warn('transferService: failed to send transfer_ready email', {
+      logger.warn('transferService: failed to send transfer_request email', {
         transferId, email, error: err.message,
       });
     }
-    // Record the recipient regardless of delivery so the detail panel shows who
-    // it was addressed to (and a future resend has the list).
     const existing = await db('transfer_recipients').where({ transfer_id: transferId, email }).first();
     if (existing) {
       await db('transfer_recipients').where({ id: existing.id }).update({ last_sent_at: new Date() });
@@ -992,18 +1618,102 @@ async function sendTransferEmails(transferId, emails, { onSent } = {}) {
   return { sent, recipients: clean };
 }
 
+/**
+ * Tell the admin that files landed on one of their requests.
+ *
+ * Addressed to the admin who created the request; a legacy row with no
+ * `created_by` falls back to every active admin, matching the expiry notice.
+ * Best-effort throughout — a client's upload has already succeeded by the time
+ * this runs and must not be failed by a mail problem.
+ */
+function notifyFilesReceived(transferId, receivedCount) {
+  return applicationWork.track('transfer upload notification', () => notifyFilesReceivedInternal(transferId, receivedCount));
+}
+
+async function notifyFilesReceivedInternal(transferId, receivedCount) {
+  try {
+    const transfer = await db('transfers').where({ id: transferId }).first();
+    if (!transfer || !isRequestRow(transfer)) return;
+
+    // Coalesce. The upload endpoint is unauthenticated — the link IS the
+    // secret — and its limiter allows 10 POSTs a minute per /64, so one mail
+    // per batch lets anyone holding a request link put hundreds of messages an
+    // hour into the creator's inbox. One notice per cooldown is enough: it
+    // says files arrived, and the detail panel carries the running count.
+    //
+    // Compare-and-swap on the value we just read, so two uploads racing here
+    // produce one mail rather than two.
+    const lastMs = timestampMs(transfer.uploads_notified_at);
+    if (Number.isFinite(lastMs) && Date.now() - lastMs < UPLOAD_NOTICE_COOLDOWN_MS) return;
+    const claim = db('transfers').where({ id: transferId });
+    if (transfer.uploads_notified_at === null || transfer.uploads_notified_at === undefined) {
+      claim.whereNull('uploads_notified_at');
+    } else {
+      claim.where('uploads_notified_at', transfer.uploads_notified_at);
+    }
+    const claimed = await claim.update({ uploads_notified_at: new Date() });
+    if (!claimed) return;
+
+    // Addressed to the admin who owns the request. The fan-out to every admin
+    // is ONLY for a legacy row with no creator: if the named creator is
+    // inactive or has no address, telling every other admin instead would
+    // hand the request's title to people the ownership guard 404s from it.
+    let recipients;
+    if (transfer.created_by) {
+      recipients = await db('admin_users')
+        .where('id', transfer.created_by)
+        .where('is_active', formatBoolean(true))
+        .whereNotNull('email')
+        .select('email');
+    } else {
+      recipients = await db('admin_users')
+        .where('is_active', formatBoolean(true))
+        .whereNotNull('email')
+        .select('email');
+    }
+    if (!recipients.length) return;
+
+    const totalRow = await db('transfer_uploads').where('transfer_id', transferId).count('* as c').first();
+    const { sendTemplateEmail } = require('./emailProcessor');
+    const vars = {
+      transfer_title: transfer.title || `Request #${transferId}`,
+      file_count: String(receivedCount),
+      total_count: String(Number(totalRow?.c) || receivedCount),
+      received_at: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      admin_url: `${await getFrontendUrl()}/admin/transfers`,
+    };
+
+    for (const { email } of recipients) {
+      try {
+        await sendTemplateEmail(email, 'transfer_files_received', vars);
+      } catch (err) {
+        logger.warn('transferService: failed to send transfer_files_received email', {
+          transferId, email, error: err.message,
+        });
+      }
+    }
+  } catch (err) {
+    logger.warn('transferService: files-received notification failed', {
+      transferId, error: err.message,
+    });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Client uploads
 // ---------------------------------------------------------------------------
 
 function assertUploadable(transfer) {
   if (!transfer || transfer.deleted_at) return { ok: false, code: 'NOT_FOUND', status: 404 };
+  // Only a request takes uploads. Post-257 nothing else can even reach here.
+  if (!isRequestRow(transfer)) return { ok: false, code: 'NOT_FOUND', status: 404 };
   const allow = transfer.allow_uploads === true || transfer.allow_uploads === 1;
   if (!allow) return { ok: false, code: 'UPLOADS_DISABLED', status: 403 };
   const isActive = transfer.is_active === true || transfer.is_active === 1;
   if (!isActive) return { ok: false, code: 'UPLOADS_DISABLED', status: 403 };
-  const exp = transfer.upload_expires_at || transfer.expires_at;
-  if (exp && new Date(exp).getTime() <= Date.now()) {
+  // A request has one deadline (`expires_at`); migration 257 cleared
+  // `upload_expires_at` on every row it converted and nothing writes it since.
+  if (!stillInFuture(transfer.expires_at)) {
     return { ok: false, code: 'UPLOAD_EXPIRED', status: 410 };
   }
   return { ok: true };
@@ -1013,10 +1723,11 @@ function assertUploadable(transfer) {
 async function addUpload(transferId, { originalFilename, storedPath, sizeBytes, mimeType, ip }, conn = db) {
   const [id] = await conn('transfer_uploads').insert({
     transfer_id: transferId,
-    original_filename: String(originalFilename || 'file').slice(0, 512),
+    original_filename: truncateSafely(originalFilename || 'file', 512),
     stored_path: storedPath,
     size_bytes: sizeBytes || null,
-    mime_type: mimeType || null,
+    // varchar(100) — see addExtraFile.
+    mime_type: mimeType ? truncateSafely(mimeType, 100) : null,
     uploader_ip: ip || null,
     uploaded_at: new Date(),
   }).returning('id');
@@ -1054,24 +1765,69 @@ async function removeUploadedFiles(transferId) {
       });
     }
   }
-  // Best-effort: remove the now-empty per-transfer directory on local storage.
+  // Best-effort directory cleanup.
+  //
+  // This used to be an unconditional recursive delete, which is wrong since
+  // migration 257: splitting a combined transfer leaves the REQUEST's
+  // `stored_path` values pointing inside the SEND's directory, so deleting the
+  // send would take the request's received files with it.
+  //
+  // Only dropping an already-empty directory would be safe but leaks: bytes
+  // written by a `putFromFile` that succeeded before its DB insert failed have
+  // no row, so the per-file loop above never sees them and they outlive the
+  // retention promise on every install.
+  //
+  // So: ask whether any OTHER transfer still references a path under this
+  // prefix. None does → sweep the prefix, orphans included. One does → leave
+  // it alone entirely.
+  //
+  // Both backends are swept, not just local: on S3 the same failed-insert case
+  // leaves an object with no row, and it has no retention of its own.
   try {
+    const prefix = `${uploadDirKey(transferId)}/`;
+    const foreign = await db('transfer_uploads')
+      .whereNot('transfer_id', transferId)
+      .where('stored_path', 'like', `${prefix}%`)
+      .first('id');
+    if (foreign) return;
+
     if (storage.kind() === 'local') {
       const dir = storage.resolveLocalPath(uploadDirKey(transferId));
       if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+      return;
     }
-  } catch (_) { /* noop */ }
+
+    // S3 has no directories: list the prefix and delete what is left.
+    const remaining = await storage.list(uploadDirKey(transferId));
+    for (const entry of remaining || []) {
+      if (!entry || !entry.key) continue;
+      try {
+        await storage.delete(entry.key);
+      } catch (err) {
+        logger.warn('transferService: failed to delete orphaned transfer object', {
+          transferId, key: entry.key, error: err.message,
+        });
+      }
+    }
+  } catch (err) {
+    logger.warn('transferService: could not clean transfer upload directory', {
+      transferId, error: err.message,
+    });
+  }
 }
 
 module.exports = {
   // constants / helpers
   UPLOAD_TOKEN_LENGTH,
-  generateUniqueUploadToken,
+  KIND_SEND,
+  KIND_REQUEST,
+  normalizeKind,
   getFrontendUrl,
-  uploadDirKey,
-  extraFilesDirKey,
+  newUploadFileKey,
+  newExtraFileKey,
   computeStatus,
   downloadsRemaining,
+  stillInFuture,
   // admin CRUD
   createTransfer,
   listTransfers,
@@ -1084,18 +1840,25 @@ module.exports = {
   removeFile,
   addExtraFile,
   removeExtraFile,
-  removeExtraFiles,
-  enableUploads,
-  disableUploads,
+  enableUploadCode,
+  disableUploadCode,
   sendTransferEmails,
-  deliverTransferEmails,
+  holdTransferRecipients,
+  sendHeldReadyEmails,
+  sendHeldReadyEmailsForPhotos,
+  sendTransferRequestEmails,
+  notifyFilesReceived,
   // public
   getTransferByToken,
+  getRequestByToken,
   getTransferByUploadToken,
+  generateUniqueUploadToken,
   getPublicView,
   assertDownloadable,
   claimDownload,
+  countRecipientFiles,
   streamTransferArchive,
+  streamUploadsArchive,
   streamTransferFile,
   streamTransferExtraFile,
   // uploads

@@ -2,7 +2,7 @@
  * Issue 2465: Carousel's main stage rendered `photo.url`, the original
  * (often 5–12 MB), for every photo it showed, while every other layout shows
  * a photo through the lightbox preview tier. The stage takes the preview now;
- * a video (no derivative) and a photo with no derivative fall back to the
+ * a video keeps its poster, and a photo with no derivative falls back to the
  * original as before.
  */
 import React from 'react';
@@ -96,9 +96,9 @@ describe('Carousel main stage (issue 2465)', () => {
     expect(src).toMatch(/^\/api\/gallery\/x\/preview\/1\?wm=1/);
   });
 
-  it('leaves a video on its original, as before', () => {
+  it('keeps a video on its poster', () => {
     const src = stageSrc(photo({ media_type: 'video', slideshow_url: null }));
-    expect(src).toBe('/api/gallery/x/photo/1');
+    expect(src).toBe('/api/gallery/x/thumbnail/1');
   });
 
   it('falls back to the original when the server sends no preview', () => {

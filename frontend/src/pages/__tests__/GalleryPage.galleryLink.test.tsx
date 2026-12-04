@@ -1,10 +1,10 @@
 /**
  * Issue 2707, gallery page side.
  *
- * - A gallery converted from a quote or a contract before the fix carries a
- *   64-hex share token, so its link is /gallery/<64 hex>. The page only took
- *   32 hex for a token, looked the 64-hex value up as a slug and showed
- *   "Gallery not found". It must resolve it like any other short link.
+ * - A gallery converted from a quote or a contract before 1fbba12bd carries
+ *   a 64-hex share token, so its link is /gallery/<64 hex>. The page once
+ *   took only 32 hex for a token, looked the 64-hex value up as a slug and
+ *   showed "Gallery not found". It must resolve it like any other short link.
  * - The gallery's own logo overrides the branding logo for this gallery, so
  *   the password page shows it too.
  */

@@ -27,7 +27,7 @@ process.env.STORAGE_PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-mail-r
 
 const request = require('supertest');
 const {
-  bootCrmDb, seedMinimal, assignAdminRole, mintAdminToken, buildRouteApp,
+  bootCrmDb, seedMinimal, assignAdminRole, mintAdminToken, buildRouteApp, setFeatureFlags,
 } = require('../integration/helpers/crmDb');
 const { clearPermissionCache } = require('../../src/middleware/permissions');
 
@@ -75,9 +75,7 @@ describe('admin mail surfaces — recipients need customers.view', () => {
     customerReaderTok = await adminWithPermissions('mail-customer-reader', [...perms, 'customers.view']);
     clearPermissionCache();
 
-    for (const key of ['projects', 'messaging']) {
-      await db('feature_flags').insert({ key, value: 1 }).onConflict('key').merge({ value: 1 });
-    }
+    await setFeatureFlags(db, { projects: 1, messaging: 1 });
     await db('app_settings').insert({
       setting_key: 'branding_support_email', setting_value: JSON.stringify('hello@studio.example'), setting_type: 'branding',
     });

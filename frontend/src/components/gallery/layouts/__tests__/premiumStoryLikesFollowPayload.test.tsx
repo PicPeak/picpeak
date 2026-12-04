@@ -54,6 +54,7 @@ vi.mock('../../../../services/feedback.service', async (importOriginal) => ({
 vi.mock('../../../../services/gallery.service', () => ({ galleryService: { downloadSelectedPhotos: vi.fn() } }));
 vi.mock('../../../../services/analytics.service', () => ({ analyticsService: { trackGalleryEvent: vi.fn() } }));
 vi.mock('react-toastify', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('../../../../hooks/usePublicSettings', () => ({ usePublicSettings: () => ({ data: undefined }) }));
 
 const photoWith = (liked: boolean): Photo[] => [{
   id: 1,
@@ -218,6 +219,18 @@ describe.each(layouts)('%s layout like state (issue 2561)', (_name, Layout, sele
     const { heart, liked, update } = setup(photoWith(false));
     fireEvent.click(heart());
     await waitFor(() => expect(liked()).toBe(false));
+    update(photoWith(false));
+    expect(liked()).toBe(false);
+  });
+  it('releases a like a refresh confirmed while its submit ran', async () => {
+    let finish: (value: unknown) => void = () => {};
+    vi.mocked(feedbackService.submitFeedback).mockImplementation(() => new Promise((resolve) => { finish = resolve; }) as never);
+    const { heart, liked, update } = setup(photoWith(false));
+    fireEvent.click(heart());
+    await waitFor(() => expect(liked()).toBe(true));
+    update(photoWith(true));
+    await act(async () => { finish({ success: true }); });
+    // An unlike in the lightbox right after: the card follows.
     update(photoWith(false));
     expect(liked()).toBe(false);
   });

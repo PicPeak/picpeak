@@ -148,9 +148,9 @@ describe('deleting a gallery releases its short URLs (SQLite foreign keys off)',
   });
 });
 
-describe('migration 258: release short URLs whose gallery is gone', () => {
+describe('migration 390: release short URLs whose gallery is gone', () => {
   it('removes orphaned rows, live and soft-deleted, and keeps the rest; re-runs are no-ops', async () => {
-    const migration = require('../../migrations/core/258_release_orphaned_short_urls');
+    const migration = require('../../migrations/core/390_release_orphaned_short_urls');
     const live = await seedEvent();
     await service.createShortUrl({ eventId: live.id, customSlug: 'still-here', createdBy: adminId });
     const gone = await seedEvent();

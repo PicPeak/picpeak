@@ -8,7 +8,8 @@
  * return `{ set: {...} }` to merge values back into `vars`.
  *
  * Keep handlers curated and typed — this is NOT arbitrary code execution. New
- * triggers/actions register here; the canvas palette is derived from these.
+ * triggers/actions register here; the editor's canvas palette is hard-coded in
+ * the frontend and has to be kept in step by hand.
  */
 const conditions = new Map();
 const actions = new Map();
@@ -17,8 +18,6 @@ function registerCondition(key, fn) { conditions.set(key, fn); }
 function registerAction(key, fn) { actions.set(key, fn); }
 function getCondition(key) { return conditions.get(key); }
 function getAction(key) { return actions.get(key); }
-function listConditions() { return Array.from(conditions.keys()); }
-function listActions() { return Array.from(actions.keys()); }
 
 // --- Primitive conditions ---
 registerCondition('always', async () => true);
@@ -47,15 +46,25 @@ registerAction('log', async (ctx) => {
   return { logged: true };
 });
 // Merge a static object into the run context (handy for tests + seeding flags).
-registerAction('set_context', async (ctx) => ({ set: ctx.node.config?.set || {} }));
+// Keys the engine and its actions own (prepared document ids, recipients, the
+// trigger's customer and gallery, mail data, internal __ flags) are not
+// settable here: those come from the trigger and from the actions that create
+// them. eventId decides which gallery a queued mail is filed under.
+const ENGINE_OWNED_VARS = new Set(['adminEmail', 'customerEmail', 'recipientEmail', 'customerAccountId', 'eventId', 'emailData']);
+function isEngineOwnedVar(key) {
+  return ENGINE_OWNED_VARS.has(key) || /^(prepared|__)/.test(key);
+}
+registerAction('set_context', async (ctx) => {
+  const set = ctx.node.config?.set;
+  if (!set || typeof set !== 'object' || Array.isArray(set)) return { set: {} };
+  return { set: Object.fromEntries(Object.entries(set).filter(([key]) => !isEngineOwnedVar(key))) };
+});
 
 module.exports = {
   registerCondition,
   registerAction,
   getCondition,
   getAction,
-  listConditions,
-  listActions,
   conditions,
   actions,
 };

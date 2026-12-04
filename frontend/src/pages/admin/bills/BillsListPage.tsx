@@ -6,13 +6,21 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Upload, X } from 'lucide-react';
+import { Receipt, Plus, Upload, X, Layers } from 'lucide-react';
 import { billsService, isDraftInvoice, type InvoiceStatus, type InvoiceSort } from '../../../services/bills.service';
-import { Button, Card, Input, Loading, LocalizedDateInput, SortableHeader, useColumnSort, type SortColumnMap } from '../../../components/common';
-import { formatMoney } from '../../../components/admin/LineItemsTable';
+import { Button, Card, Input, Loading, LocalizedDateInput, SortableHeader, type SortColumnMap } from '../../../components/common';
+import { ListSearch, Pager, StatusChips, useDocumentListState } from '../../../components/admin/DocumentListControls';
+import { formatMoneyMinor } from '../../../utils/money';
 import { customerAdminService } from '../../../services/customerAdmin.service';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
 import { toast } from 'react-toastify';
+import { SectionPageHeader } from '../../../components/admin/SectionPageHeader';
+import { useEscapeClose } from '../../../components/common/useEscapeClose';
+import { todayIsoDate } from '../../../utils/localDate';
+import { useUkBusiness } from '../../../hooks/useUkBusiness';
+import { lacksGbpRate } from '../../../utils/vatGbpRate';
+import { useFeatureEnabled } from '../../../contexts/FeatureFlagsContext';
+import { usePermission } from '../../../hooks/usePermission';
 
 const STATUSES: InvoiceStatus[] = ['scheduled', 'pending_delivery', 'sent', 'paid', 'overdue', 'cancelled', 'skipped'];
 
@@ -30,16 +38,18 @@ const SORT_COLUMNS: SortColumnMap = {
 
 export const BillsListPage: React.FC = () => {
   const { t } = useTranslation();
+  const quotesOn = useFeatureEnabled('quotes');
+  const canViewCatalogue = usePermission('quotes.view');
+  const catalogueOn = quotesOn && canViewCatalogue;
+  // A UK business's invoice waits for its GBP rate (issue 2439).
+  const ukBusiness = useUkBusiness();
   const navigate = useNavigate();
   const { format: fmtDate } = useLocalizedDate();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<InvoiceStatus[]>([]);
+  const {
+    search, setSearch, statusFilter, toggleStatus, sort, activeKey, activeDir, onSort, page, setPage,
+  } = useDocumentListState<InvoiceStatus, InvoiceSort>(SORT_COLUMNS, 'issue_desc');
   const [unpaidOnly, setUnpaidOnly] = useState(false);
-  const { sort, activeKey, activeDir, toggle } = useColumnSort<InvoiceSort>(SORT_COLUMNS, 'issue_desc');
-  const [page, setPage] = useState(1);
   const [importOpen, setImportOpen] = useState(false);
-
-  const onSort = (key: string) => { toggle(key); setPage(1); };
 
   const { data, isLoading } = useQuery({
     queryKey: ['invoices', { search, statusFilter, unpaidOnly, sort, page }],
@@ -54,83 +64,59 @@ export const BillsListPage: React.FC = () => {
     }),
   });
 
-  const toggleStatus = (s: InvoiceStatus) => {
-    setStatusFilter((prev) => prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]);
-    setPage(1);
-  };
-
   return (
-    <div className="container py-6">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{t('bills.title', 'Invoices')}</h1>
-            {/* Beta badge — matches the Customers + Quotes pages. */}
-            <span
-              className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
-              title="Beta — feature is functional but still evolving"
-            >
-              {t('navigation.betaTag', 'Beta')}
-            </span>
-          </div>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-            {t('bills.subtitle', 'Schedule, send, track payments and chase late invoices.')}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setImportOpen(true)}>
-            <Upload className="w-4 h-4 mr-1" />
-            {t('bills.import', 'Import historical')}
-          </Button>
-          <Link to="/admin/clients/bills/new">
-            <Button><Plus className="w-4 h-4 mr-1" />{t('bills.new', 'New invoice')}</Button>
-          </Link>
-        </div>
-      </div>
+    <div>
+      <SectionPageHeader
+        icon={Receipt}
+        title={t('bills.title', 'Invoices')}
+        feature="bills"
+        description={t('bills.subtitle', 'Schedule, send, track payments and chase late invoices.')}
+        actions={(
+          <>
+            {/* The services the invoice editor adds from live in the quote
+                catalogue, behind the quotes feature and its view right. */}
+            {catalogueOn && (
+              <Link to="/admin/clients/quotes/catalog">
+                <Button variant="outline"><Layers className="w-4 h-4 mr-1" />{t('quotes.catalog.title', 'Catalogue & templates')}</Button>
+              </Link>
+            )}
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
+              <Upload className="w-4 h-4 mr-1" />
+              {t('bills.import', 'Import historical')}
+            </Button>
+            <Link to="/admin/clients/bills/new">
+              <Button><Plus className="w-4 h-4 mr-1" />{t('bills.new', 'New invoice')}</Button>
+            </Link>
+          </>
+        )}
+      />
 
       {importOpen && (
         <ImportHistoricalInvoiceModal onClose={() => setImportOpen(false)} />
       )}
 
       <Card padding="lg">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-            <input
-              type="text"
-              placeholder={t('bills.searchPlaceholder', 'Search by number or customer…') as string}
-              className="w-full pl-9 pr-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm"
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            />
-          </div>
+        <ListSearch
+          value={search}
+          onChange={setSearch}
+          placeholder={t('bills.searchPlaceholder', 'Search by number or customer…') as string}
+        >
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={unpaidOnly} onChange={(e) => { setUnpaidOnly(e.target.checked); setPage(1); }} />
             {t('bills.filter.unpaidOnly', 'Unpaid only')}
           </label>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-1">
-          {STATUSES.map((s) => {
-            const active = statusFilter.includes(s);
-            return (
-              <button key={s} type="button" onClick={() => toggleStatus(s)}
-                className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
-                  active ? 'bg-accent-dark text-white border-accent-dark' : 'bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border-neutral-300 dark:border-neutral-600'
-                }`}
-              >{t(`bills.status.${s}`, s)}</button>
-            );
-          })}
-        </div>
+        </ListSearch>
+        <StatusChips statuses={STATUSES} active={statusFilter} onToggle={toggleStatus} labelPrefix="bills.status" />
 
         {/* Body inside the same card (matches Customers + Quotes). */}
         <div className="mt-4">
           {isLoading ? <Loading /> : !data || data.invoices.length === 0 ? (
-            <p className="text-center text-neutral-500 dark:text-neutral-400 py-8">{t('bills.empty', 'No invoices yet.')}</p>
+            <p className="text-center text-muted py-8">{t('bills.empty', 'No invoices yet.')}</p>
           ) : (
-            <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 overflow-hidden">
+            <div className="rounded-lg border border-line overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                  <thead className="bg-subtle text-body">
                     <tr>
                       <SortableHeader label="#" columnKey="number" activeKey={activeKey} activeDir={activeDir} onSort={onSort} />
                       <SortableHeader label={t('bills.table.customer', 'Customer')} columnKey="customer" activeKey={activeKey} activeDir={activeDir} onSort={onSort} />
@@ -145,7 +131,7 @@ export const BillsListPage: React.FC = () => {
                   <tbody>
                     {data.invoices.map((inv) => (
                       <tr key={inv.id}
-                        className="border-t border-neutral-200 dark:border-neutral-700 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                        className="border-t border-line cursor-pointer hover:bg-hover-soft"
                         onClick={() => navigate(`/admin/clients/bills/${inv.id}`)}
                       >
                         <td className="px-3 py-2 font-mono text-xs">
@@ -157,7 +143,7 @@ export const BillsListPage: React.FC = () => {
                               cancellation documents instantly
                               recognisable. */}
                           {inv.kind === 'storno' && (
-                            <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 uppercase tracking-wide">
+                            <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-storno-soft text-storno-text uppercase tracking-wide">
                               {t('bills.kind.storno', 'Storno')}
                             </span>
                           )}
@@ -167,7 +153,7 @@ export const BillsListPage: React.FC = () => {
                               from Storno (blue vs purple) so the two
                               kinds are visually unambiguous. */}
                           {inv.kind !== 'storno' && inv.replacesInvoiceId && (
-                            <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 uppercase tracking-wide">
+                            <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-info-soft text-info-text uppercase tracking-wide">
                               {t('bills.kind.reissue', 'Reissue')}
                             </span>
                           )}
@@ -176,59 +162,57 @@ export const BillsListPage: React.FC = () => {
                         <td className="px-3 py-2 truncate max-w-xs">
                           {inv.eventName
                             ? (inv.eventId
-                                ? <Link to={`/admin/events/${inv.eventId}`} className="text-neutral-900 dark:text-neutral-100 hover:underline" onClick={(e) => e.stopPropagation()}>{inv.eventName}</Link>
+                                ? <Link to={`/admin/events/${inv.eventId}`} className="text-heading hover:underline" onClick={(e) => e.stopPropagation()}>{inv.eventName}</Link>
                                 : inv.eventName)
                             : '—'}
                         </td>
-                        <td className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">
+                        <td className="px-3 py-2 text-xs text-muted">
                           {inv.installmentTotal > 1 ? `${inv.installmentIndex + 1}/${inv.installmentTotal} · ${inv.installmentLabel || ''}` : '—'}
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap">{inv.issueDate ? fmtDate(inv.issueDate) : '—'}</td>
                         <td className="px-3 py-2">{fmtDate(inv.dueDate)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">
-                          {formatMoney(Number(inv.totalAmountMinor) / 100, inv.currency)}
+                          {formatMoneyMinor(Number(inv.totalAmountMinor), inv.currency)}
                         </td>
                         <td className="px-3 py-2">
+                          <div className="flex flex-wrap items-center gap-1">
                           {isDraftInvoice(inv) ? (
                             // Held invoice: 'scheduled' with no send date (incl. the
                             // monthly/manual accumulator) never auto-ships, so badge it
                             // honestly as "Draft" rather than "Scheduled".
-                            <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-200">
+                            <span className="px-2 py-0.5 rounded text-xs font-medium bg-storno-soft text-storno-text">
                               {t('bills.status.draft', 'Draft')}
                             </span>
                           ) : (
                             <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                              inv.status === 'paid' ? 'bg-green-100 text-green-800'
-                                : inv.status === 'overdue' ? 'bg-red-100 text-red-800'
-                                : inv.status === 'sent' ? 'bg-blue-100 text-blue-800'
-                                : inv.status === 'cancelled' ? 'bg-neutral-200 text-neutral-600'
-                                : inv.status === 'skipped' ? 'bg-neutral-100 text-neutral-500 italic'
-                                : 'bg-amber-100 text-amber-800'
+                              inv.status === 'paid' ? 'bg-success-soft text-success-text'
+                                : inv.status === 'overdue' ? 'bg-danger-soft text-danger-text'
+                                : inv.status === 'sent' ? 'bg-info-soft text-info-text'
+                                : inv.status === 'cancelled' ? 'bg-fill text-soft'
+                                : inv.status === 'skipped' ? 'bg-inset text-muted italic'
+                                : 'bg-warning-soft text-warning-text'
                             }`}>{t(`bills.status.${inv.status}`, inv.status)}</span>
                           )}
+                          {ukBusiness && lacksGbpRate(inv) && (
+                            <span className="px-2 py-0.5 rounded text-xs font-medium bg-danger-soft text-danger-text whitespace-nowrap">
+                              {t('bills.needsGbpRate', 'Needs GBP rate')}
+                            </span>
+                          )}
+                          </div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              {data.pagination.totalPages > 1 && (
-                <div className="flex justify-between items-center px-3 py-2 border-t border-neutral-200 dark:border-neutral-700 text-sm">
-                  <span className="text-neutral-500 dark:text-neutral-400">
-                    {t('bills.pagination', 'Page {{page}} of {{total}} · {{count}} invoices', {
-                      page: data.pagination.page, total: data.pagination.totalPages, count: data.pagination.total,
-                    })}
-                  </span>
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                      {t('common.previous', 'Previous')}
-                    </Button>
-                    <Button variant="outline" size="sm" disabled={page >= data.pagination.totalPages} onClick={() => setPage((p) => p + 1)}>
-                      {t('common.next', 'Next')}
-                    </Button>
-                  </div>
-                </div>
-              )}
+              <Pager
+                page={page}
+                totalPages={data.pagination.totalPages}
+                onPageChange={setPage}
+                label={t('bills.pagination', 'Page {{page}} of {{total}} · {{count}} invoices', {
+                  page: data.pagination.page, total: data.pagination.totalPages, count: data.pagination.total,
+                })}
+              />
             </div>
           )}
         </div>
@@ -256,7 +240,7 @@ const ImportHistoricalInvoiceModal: React.FC<ImportModalProps> = ({ onClose }) =
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [eventName, setEventName] = useState('');
   const [eventDate, setEventDate] = useState('');
-  const [issueDate, setIssueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [issueDate, setIssueDate] = useState(todayIsoDate());
   const [dueDate, setDueDate] = useState('');
   const [totalMajor, setTotalMajor] = useState('');
   const [currency, setCurrency] = useState('CHF');
@@ -264,6 +248,8 @@ const ImportHistoricalInvoiceModal: React.FC<ImportModalProps> = ({ onClose }) =
   const [paidMajor, setPaidMajor] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Escape cancels the import; it waits while the upload runs.
+  useEscapeClose(true, onClose, { enabled: !submitting });
 
   const { data: customerOptions } = useQuery({
     queryKey: ['customer-search', customerSearch],
@@ -305,18 +291,18 @@ const ImportHistoricalInvoiceModal: React.FC<ImportModalProps> = ({ onClose }) =
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
       onClick={onClose}>
-      <div className="bg-white dark:bg-neutral-900 rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+      <div className="bg-shell rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-200 dark:border-neutral-700">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line">
           <h2 className="text-lg font-semibold">
             {t('bills.importTitle', 'Import historical invoice')}
           </h2>
-          <button type="button" onClick={onClose} className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded">
+          <button type="button" onClick={onClose} className="p-1 hover:bg-hover-soft rounded">
             <X className="w-4 h-4" />
           </button>
         </div>
         <div className="p-5 space-y-4">
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-muted">
             {t('bills.importHelp',
               'Attach a PDF from a previous billing system. The customer sees this original document in their portal — picpeak does not regenerate it.')}
           </p>
@@ -328,9 +314,9 @@ const ImportHistoricalInvoiceModal: React.FC<ImportModalProps> = ({ onClose }) =
             </label>
             {customerId ? (
               <div className="flex items-center gap-2 text-sm">
-                <span className="px-2 py-1 rounded bg-neutral-100 dark:bg-neutral-800">{customerLabel}</span>
+                <span className="px-2 py-1 rounded bg-subtle">{customerLabel}</span>
                 <button type="button" onClick={() => { setCustomerId(null); setCustomerLabel(''); }}
-                  className="text-xs text-neutral-500 hover:underline">
+                  className="text-xs text-muted hover:underline">
                   {t('common.change', 'Change')}
                 </button>
               </div>
@@ -340,7 +326,7 @@ const ImportHistoricalInvoiceModal: React.FC<ImportModalProps> = ({ onClose }) =
                   value={customerSearch}
                   onChange={(e) => setCustomerSearch(e.target.value)} />
                 {customerSearch.length >= 2 && customerOptions && (
-                  <ul className="mt-1 max-h-40 overflow-y-auto border border-neutral-200 dark:border-neutral-700 rounded">
+                  <ul className="mt-1 max-h-40 overflow-y-auto border border-line rounded">
                     {(customerOptions as any[]).map((c) => (
                       <li key={c.id}>
                         <button type="button"
@@ -348,14 +334,14 @@ const ImportHistoricalInvoiceModal: React.FC<ImportModalProps> = ({ onClose }) =
                             setCustomerId(c.id);
                             setCustomerLabel(c.companyName || c.displayName || c.email);
                           }}
-                          className="w-full text-left px-3 py-1.5 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800">
+                          className="w-full text-left px-3 py-1.5 text-sm hover:bg-hover-soft">
                           {c.companyName || c.displayName || c.email}
-                          <span className="text-xs text-neutral-500 ml-2">{c.email}</span>
+                          <span className="text-xs text-muted ml-2">{c.email}</span>
                         </button>
                       </li>
                     ))}
                     {(customerOptions as any[]).length === 0 && (
-                      <li className="px-3 py-2 text-xs text-neutral-500">{t('bills.noMatch', 'No matches')}</li>
+                      <li className="px-3 py-2 text-xs text-muted">{t('bills.noMatch', 'No matches')}</li>
                     )}
                   </ul>
                 )}
@@ -402,7 +388,7 @@ const ImportHistoricalInvoiceModal: React.FC<ImportModalProps> = ({ onClose }) =
               <label className="block text-sm font-medium mb-1">{t('bills.field.status', 'Status')}</label>
               <select value={status}
                 onChange={(e) => setStatus(e.target.value as any)}
-                className="w-full px-3 py-2 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm">
+                className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-sm">
                 <option value="paid">{t('bills.status.paid', 'Paid')}</option>
                 <option value="sent">{t('bills.status.sent', 'Sent')}</option>
                 <option value="overdue">{t('bills.status.overdue', 'Overdue')}</option>
@@ -426,14 +412,14 @@ const ImportHistoricalInvoiceModal: React.FC<ImportModalProps> = ({ onClose }) =
               type="file"
               accept="application/pdf"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
-              className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary-600 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white hover:file:bg-primary-700"
+              className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-accent-strong file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white"
             />
             {file && (
-              <p className="text-xs text-neutral-500 mt-1">{file.name} · {(file.size / 1024).toFixed(1)} KB</p>
+              <p className="text-xs text-muted mt-1">{file.name} · {(file.size / 1024).toFixed(1)} KB</p>
             )}
           </div>
         </div>
-        <div className="flex justify-end gap-2 px-5 py-4 border-t border-neutral-200 dark:border-neutral-700">
+        <div className="flex justify-end gap-2 px-5 py-4 border-t border-line">
           <Button variant="outline" onClick={onClose} disabled={submitting}>
             {t('common.cancel', 'Cancel')}
           </Button>

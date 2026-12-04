@@ -1,5 +1,5 @@
 /**
- * Migration 255 (freezeInvoicePaymentTerms) on SQLite with the full
+ * Migration 374 (freezeInvoicePaymentTerms) on SQLite with the full
  * core-migration run (helpers/crmDb). PostgreSQL runs the same code through
  * the backend CI's PG job.
  *
@@ -16,7 +16,7 @@
 const crypto = require('crypto');
 const knexLib = require('knex');
 const { bootCrmDb, seedMinimal } = require('./helpers/crmDb');
-const { freezeInvoicePaymentTerms } = require('../../migrations/core/255_freeze_invoice_payment_terms');
+const { freezeInvoicePaymentTerms } = require('../../migrations/core/374_freeze_invoice_payment_terms');
 
 jest.setTimeout(120000);
 

@@ -5,8 +5,8 @@
  * any row to the preview generator, which treats the source as a still, so a
  * video's clip was read from storage (all of it, on S3) only for Sharp to
  * fail, and the route answered 404. A video now redirects to its poster, the
- * admin thumbnail route, without the generator or any storage read. Images
- * are unchanged.
+ * admin thumbnail route under the version the admin lists use, without the
+ * generator or any storage read. Images are unchanged.
  */
 
 const path = require('path');
@@ -97,6 +97,16 @@ describe('admin preview route and videos (issue 2286)', () => {
     expect(imageProcessor.ensurePreviewImageAtWidth).not.toHaveBeenCalled();
     expect(stat).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it('names a picked poster frame in the redirect, as the admin lists do', async () => {
+    const id = await addPhoto({
+      filename: 'picked.mp4', path: `${SLUG}/picked.mp4`, media_type: 'video', mime_type: 'video/mp4',
+      poster_offset_seconds: 4,
+    });
+    const res = await get(`/api/admin/photos/${eventId}/preview/${id}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(`/api/admin/photos/${eventId}/thumbnail/${id}?v=p4`);
   });
 
   it('still serves an image its preview', async () => {

@@ -2,7 +2,6 @@ const path = require('path');
 const fs = require('fs').promises;
 const fsSync = require('fs');
 const crypto = require('crypto');
-const childProcess = require('child_process');
 const os = require('os');
 const { Transform } = require('stream');
 const { pipeline } = require('stream/promises');
@@ -16,13 +15,14 @@ const applicationWork = require('./activeApplicationWork');
 const { formatBytes } = require('../utils/formatBytes');
 const { formatBoolean } = require('../utils/dbCompat');
 const backupManifest = require('./backupManifest');
-const backupManifestKey = require('../utils/backupManifestKey');
 const { latestMigration } = require('../utils/schemaLevel');
 const { collectLegacyStoredFiles, storedPathMap, storedPathChecksums } = require('../utils/legacyStoredFiles');
 const S3StorageAdapter = require('./storage/s3Storage');
 const recoveryFiles = require('./recoveryFiles');
 const { getStorage } = require('./storage');
-const { backupS3Access } = require('../utils/s3EndpointPolicy');
+// readBackupBoolean is this module's normalizeBoolean (exported below).
+const { backupS3Settings, readBackupBoolean: normalizeBoolean } = require('../utils/s3EndpointPolicy');
+const { sha256File } = require('../utils/fileChecksum');
 const { standaloneSnapshotOfRun, removeLocalSnapshot, removeS3Snapshot, RSYNC_MIRROR_LAYOUT } = require('../utils/backupRestorePoint');
 const packageJson = require('../../package.json');
 const { withTrustedCrmAccess } = require('../database/crmAccess');
@@ -32,55 +32,6 @@ let backupJob = null;
 let isRunning = false;
 // The backup_runs row the run in this process is writing (interruptedRuns.js).
 let currentRunId = null;
-
-function ensureMockableExec() {
-  const current = childProcess.exec;
-  if (current && typeof current === 'function' && current._isMockFunction) {
-    return;
-  }
-
-  const original = current ? current.bind(childProcess) : (() => { throw new Error('child_process.exec unavailable'); });
-
-  const wrapper = (...args) => {
-    if (wrapper._queue && wrapper._queue.length) {
-      const impl = wrapper._queue.shift();
-      return impl(...args);
-    }
-    if (wrapper._impl) {
-      return wrapper._impl(...args);
-    }
-    return original(...args);
-  };
-
-  wrapper.mockImplementation = (impl) => {
-    wrapper._impl = impl;
-    return wrapper;
-  };
-
-  wrapper.mockImplementationOnce = (impl) => {
-    if (!wrapper._queue) {
-      wrapper._queue = [];
-    }
-    wrapper._queue.push(impl);
-    return wrapper;
-  };
-
-  wrapper.getMockImplementation = () => wrapper._impl || null;
-
-  wrapper.mockReset = wrapper.mockClear = () => {
-    wrapper._impl = null;
-    if (wrapper._queue) {
-      wrapper._queue.length = 0;
-    }
-  };
-
-  Object.defineProperty(wrapper, '_isMockFunction', { value: true });
-
-  childProcess.exec = wrapper;
-}
-
-ensureMockableExec();
-
 
 async function resolveConfigWithFallback() {
   let config;
@@ -98,8 +49,7 @@ async function resolveConfigWithFallback() {
   }
 
   const hasEnabled = config && Object.prototype.hasOwnProperty.call(config, 'backup_enabled');
-  const hasSchedule = config && (Object.prototype.hasOwnProperty.call(config, 'backup_schedule')
-    || (config.__raw && Object.prototype.hasOwnProperty.call(config.__raw, 'backup_schedule')));
+  const hasSchedule = config && Object.prototype.hasOwnProperty.call(config, 'backup_schedule');
 
   if (!config || !hasEnabled || !hasSchedule) {
     const fallback = await getBackupConfigInternal();
@@ -134,26 +84,9 @@ async function resolveConfigWithFallback() {
   return config;
 }
 
-function getStoragePath() {
-  return process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
-}
+const { getStoragePath } = require('../config/storage');
+const backupManifestKey = require('../utils/backupManifestKey');
 const { localDestinationHint } = require('../utils/localBackupDestination');
-
-function normalizeBoolean(value) {
-  if (typeof value === 'boolean') {
-    return value;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim().toLowerCase();
-    if (trimmed === 'true') {
-      return true;
-    }
-    if (trimmed === 'false') {
-      return false;
-    }
-  }
-  return Boolean(value);
-}
 
 function parseSettingValue(raw) {
   if (raw === null || raw === undefined) {
@@ -186,14 +119,7 @@ function parseSettingValue(raw) {
 }
 
 async function calculateChecksum(filePath) {
-  const hash = crypto.createHash('sha256');
-  const stream = fsSync.createReadStream(filePath);
-
-  return new Promise((resolve, reject) => {
-    stream.on('data', data => hash.update(data));
-    stream.on('end', () => resolve(hash.digest('hex')));
-    stream.on('error', reject);
-  });
+  return sha256File(filePath);
 }
 
 async function getCurrentSchemaVersion() {
@@ -231,45 +157,6 @@ async function getBackupConfigInternal() {
   }
 }
 
-async function hasDatabaseChanged(sinceTime) {
-  try {
-    const tablesToCheck = [
-      'events',
-      'photos',
-      'admin_users',
-      'app_settings',
-      'email_queue',
-      'access_logs'
-    ];
-
-    for (const table of tablesToCheck) {
-      try {
-        const updated = await db(table)
-          .where('updated_at', '>', sinceTime)
-          .limit(1)
-          .first();
-        if (updated) {
-          return true;
-        }
-
-        const created = await db(table)
-          .where('created_at', '>', sinceTime)
-          .limit(1)
-          .first();
-        if (created) {
-          return true;
-        }
-      } catch (innerError) {
-        logger.debug(`Skipping change detection for table ${table}:`, innerError.message);
-      }
-    }
-    return false;
-  } catch (error) {
-    logger.error('Failed to check database changes:', error);
-    return true;
-  }
-}
-
 /**
  * Run an inline database dump (default ON) and then verify a usable dump
  * is actually on disk before letting the file-backup proceed. Returns the
@@ -300,7 +187,8 @@ async function ensureDatabaseDumpForBackup(config) {
   if (!inlineDumpExplicitlyOff) {
     logger.info('Running inline database dump before file backup...');
     const { databaseBackupService } = require('./databaseBackup');
-    const dumpResult = await databaseBackupService.backup({});
+    // The file backup's own restore test covers this dump.
+    const dumpResult = await databaseBackupService.backup({ inline: true });
     logger.info(`Inline database dump completed: ${dumpResult.path} ` +
       `(${(dumpResult.size / 1024 / 1024).toFixed(2)} MB)`);
   }
@@ -375,7 +263,6 @@ async function getDatabaseBackupInfoInternal() {
       .first();
 
     if (recent && recent.file_path) {
-      const hasChanged = await hasDatabaseChanged(recent.completed_at);
       // Postgres jsonb columns come back already parsed; sqlite TEXT comes
       // back as a JSON string. Accept both.
       const parseField = (v) => {
@@ -393,7 +280,6 @@ async function getDatabaseBackupInfoInternal() {
         // adding (issue #871: "167.6 TB" dashboard size). Coerce at the source.
         size: Number(recent.file_size_bytes) || 0,
         checksum: recent.checksum,
-        hasChanged,
         backupTime: recent.completed_at,
         tables: (stats && stats.tables) || {},
         rowCounts: checksums || {},
@@ -406,7 +292,6 @@ async function getDatabaseBackupInfoInternal() {
       backupFile: null,
       size: 0,
       checksum: null,
-      hasChanged: true,
       tables: {},
       rowCounts: {}
     };
@@ -417,7 +302,6 @@ async function getDatabaseBackupInfoInternal() {
       backupFile: null,
       size: 0,
       checksum: null,
-      hasChanged: true,
       tables: {},
       rowCounts: {}
     };
@@ -550,7 +434,7 @@ async function scanDirectory(dirPath, fileList, basePath, excludePatterns = [], 
     // A feature never used has no top-level directory. A directory already
     // enumerated below it disappearing, or any unreadable directory, is not
     // a complete catalogue for a standalone point.
-    if (error.code === 'ENOENT' && allowMissing) return;
+    if (error.code === 'ENOENT' && (allowMissing || path.relative(basePath, dirPath).split(path.sep)[0] === '.print-sales')) return;
     logger.error(`Failed to scan directory ${dirPath}:`, error);
     if (strict) throw error;
     return;
@@ -560,7 +444,7 @@ async function scanDirectory(dirPath, fileList, basePath, excludePatterns = [], 
       const fullPath = path.join(dirPath, entry.name);
       const relativePath = path.relative(basePath, fullPath);
 
-      if (isExcludedName(entry.name, excludePatterns)) {
+      if (isExcludedName(entry.name, excludePatterns) || recoveryFiles.printTemporaryKey(relativePath.split(path.sep).join('/'))) {
         continue;
       }
 
@@ -569,7 +453,9 @@ async function scanDirectory(dirPath, fileList, basePath, excludePatterns = [], 
         if (skip.ids.length > 0 && skip.ids.includes(await dirIdentity(fullPath))) continue;
         await scanDirectory(fullPath, fileList, basePath, excludePatterns, skip, strict, false);
       } else if (entry.isFile()) {
-        const stats = await fs.stat(fullPath);
+        let stats;
+        try { stats = await fs.stat(fullPath); }
+        catch (error) { if (await recoveryFiles.discardedPrintFile(db, relativePath.split(path.sep).join('/'), error)) continue; throw error; }
         fileList.push({
           path: fullPath,
           relativePath,
@@ -594,6 +480,10 @@ async function scanDirectory(dirPath, fileList, basePath, excludePatterns = [], 
  * function used to contain.
  */
 const LEGACY_BACKUP_PATHS = [
+  { path: 'album-products', include_in_default: true, feature_flag: null },
+  { path: '.print-sales', include_in_default: true, feature_flag: null },
+  { path: 'website', include_in_default: true, feature_flag: null },
+  { path: 'fonts', include_in_default: true, feature_flag: null },
   { path: 'events/active',    feature_flag: null },
   { path: 'events/archived',  feature_flag: 'backup_include_archived' },
   { path: 'thumbnails',       feature_flag: null },
@@ -601,6 +491,7 @@ const LEGACY_BACKUP_PATHS = [
   { path: 'heroes',           feature_flag: null },
   { path: 'uploads',          feature_flag: null },
   { path: 'business-docs',    feature_flag: null },
+  { path: 'videos',           feature_flag: null },
   { path: 'transfers',        feature_flag: null },
   { path: 'watermarks',       feature_flag: null },
 ];
@@ -648,10 +539,6 @@ const DEFAULT_EXCLUDE_PATTERNS = ['.nfs*', '.DS_Store', 'Thumbs.db', '.picpeak-m
  */
 async function loadBackupPathRows({ includeDisabled = false } = {}) {
   try {
-    if (!(await db.schema.hasTable('backup_paths'))) {
-      logger.warn('backup_paths table missing — falling back to LEGACY_BACKUP_PATHS');
-      return LEGACY_BACKUP_PATHS;
-    }
     let query = db('backup_paths')
       .orderBy('display_order', 'asc')
       .select('path', 'feature_flag', 'include_in_default');
@@ -753,12 +640,10 @@ async function computePerPathStats(backedUpRelativePaths, allFiles) {
   // off by include_in_default doesn't appear in the breakdown either.
   let configuredPaths;
   try {
-    if (await db.schema.hasTable('backup_paths')) {
-      configuredPaths = await db('backup_paths')
-        .where('include_in_default', formatBoolean(true))
-        .orderBy('display_order', 'asc')
-        .select('path');
-    }
+    configuredPaths = await db('backup_paths')
+      .where('include_in_default', formatBoolean(true))
+      .orderBy('display_order', 'asc')
+      .select('path');
   } catch (err) {
     logger.warn(`Could not load backup_paths for per-path stats — falling back to legacy: ${err.message}`);
   }
@@ -802,8 +687,8 @@ async function computePerPathStats(backedUpRelativePaths, allFiles) {
  * mirror now holds, and local/S3 snapshots are complete copies.
  *
  *   database_backed_up  the run carried the database dump
- *   photos_backed_up    photos of active galleries whose original is in it
- *   total_photos        photos of active galleries stored by PicPeak
+ *   photos_backed_up    live photos of active galleries whose original is in it
+ *   total_photos        live photos of active galleries stored by PicPeak
  *                       (external/reference originals live elsewhere)
  *   archives_backed_up  archive zips (events/archived) in it
  *
@@ -816,9 +701,10 @@ async function computeCoverageStats(backedUpRelativePaths, perPath, databaseInfo
     archives_backed_up: perPath['events/archived']?.count || 0,
   };
   try {
+    const { livePhotos } = require('../utils/photoVisibility');
     const { resolvePhotoStorageKey } = require('./photoResolver');
     const inBackup = new Set((backedUpRelativePaths || []).map((rel) => rel.split(path.sep).join('/')));
-    const rows = await db('photos as p')
+    const rows = await livePhotos(db, 'p')
       .join('events as e', 'e.id', 'p.event_id')
       .where((q) => q.where('e.is_archived', formatBoolean(false)).orWhereNull('e.is_archived'))
       .select('p.id', 'p.path', 'p.source_origin', 'e.source_mode');
@@ -924,40 +810,17 @@ async function getFilesToBackupInternal(configOrIncludeArchived = true) {
     });
   }
 
-  if (getStorage().kind() !== 's3') return files;
   const selected = key => {
     const target = targets.find(t => key === t.path || key.startsWith(`${t.path}/`));
     return !!target && !key.slice(target.path.length).split('/').filter(Boolean)
       .some(name => isExcludedName(name, excludePatterns));
   };
+  if (getStorage().kind() !== 's3') return recoveryFiles.localPrintInventory(db, files, selected);
   const remote = await recoveryFiles.adapterInventory(db, targets.map(t => t.path), selected, config.recovery_reference_keys);
   // Managed rows are served by S3, so a leftover local file is not a backup
-  // substitute. The remaining local estate includes CRM PDFs/static assets.
-  return [...files.filter(file => !recoveryFiles.managedKey(file.relativePath.split(path.sep).join('/'))), ...remote];
-}
-
-async function updateFileState(filePath, checksum, size, modified) {
-  try {
-    const existing = await db('backup_file_states')
-      .where('file_path', filePath)
-      .first();
-
-    const payload = {
-      file_path: filePath,
-      checksum,
-      size_bytes: size,
-      last_modified: modified,
-      last_backed_up: new Date()
-    };
-
-    if (existing) {
-      await db('backup_file_states').where('id', existing.id).update(payload);
-    } else {
-      await db('backup_file_states').insert(payload);
-    }
-  } catch (error) {
-    logger.error('Failed to update file state:', error);
-  }
+  // substitute. The remaining local estate includes CRM PDFs/static assets,
+  // and fonts only on this disk (recoveryFiles.localBesideStore).
+  return [...recoveryFiles.localBesideStore(files, remote, file => file.relativePath.split(path.sep).join('/')), ...remote];
 }
 
 // A run that fails before its manifest is written leaves no restore point,
@@ -999,7 +862,8 @@ async function performLocalBackup(config, files, verifiedDatabaseInfo) {
       try {
         const maxSizeMb = config.backup_max_file_size_mb || 5000;
         if (file.size > maxSizeMb * 1024 * 1024) {
-          if (file.recoveryCaptured) throw new Error(`Required recovery file exceeds the backup size limit: ${file.relativePath}`);
+          if (file.recoveryRequired && !await recoveryFiles.retainedPrintKey(db, file.relativePath.split(path.sep).join('/'))) continue;
+          if (file.recoveryCaptured || file.recoveryRequired) throw new Error(`Required recovery file exceeds the backup size limit: ${file.relativePath}`);
           logger.warn(`Skipping large file: ${file.relativePath} (${(file.size / 1024 / 1024).toFixed(2)} MB)`);
           continue;
         }
@@ -1018,11 +882,10 @@ async function performLocalBackup(config, files, verifiedDatabaseInfo) {
           throw new Error('File grew beyond the configured backup size limit');
         }
 
-        await updateFileState(file.relativePath, checksum, file.size, file.modified);
-
         backedUpFiles.push(file.relativePath);
         backedUpSize += file.size;
       } catch (error) {
+        if (await recoveryFiles.discardedPrintFile(db, file.relativePath.split(path.sep).join('/'), error)) continue;
         logger.error(`Failed to backup file ${file.relativePath}:`, error);
         throw error;
       }
@@ -1102,6 +965,7 @@ async function buildRsyncInvocation(config, extraExcludes = [], sourceRoot = get
   // (extraExcludes) — rsync syncs the whole storage root, so this is the
   // only place the What-to-Backup selection can take effect for rsync.
   const excludePatterns = [...new Set([
+    '/.print-sales/**.tmp.*',
     ...DEFAULT_EXCLUDE_PATTERNS,
     ...(Array.isArray(config.backup_exclude_patterns) ? config.backup_exclude_patterns : []),
     ...extraExcludes,
@@ -1191,7 +1055,6 @@ async function performRsyncBackup(config, files, sourceRoot, dumpRoot, dumpInfo)
     try {
       const checksum = await calculateChecksum(file.path);
       file.checksum = checksum;
-      await updateFileState(file.relativePath, checksum, file.size, file.modified);
       backedUpFiles.push(file.relativePath);
     } catch (error) {
       // Deleted between the walk and this hash (a photo removed mid-backup):
@@ -1249,18 +1112,10 @@ async function performS3Backup(config, files, verifiedDatabaseInfo) {
       throw new Error('S3 backup configuration incomplete: bucket, access key, and secret key are required');
     }
 
-    const s3Config = {
-      bucket,
-      region: config.backup_s3_region || 'us-east-1',
-      endpoint: config.backup_s3_endpoint,
-      accessKeyId: config.backup_s3_access_key,
-      secretAccessKey: config.backup_s3_secret_key,
-      forcePathStyle: normalizeBoolean(config.backup_s3_force_path_style),
-      sslEnabled: config.backup_s3_ssl_enabled === undefined ? true : normalizeBoolean(config.backup_s3_ssl_enabled),
+    const s3Config = backupS3Settings(config, {
       maxRetries: config.backup_s3_max_retries || 3,
       retryDelay: config.backup_s3_retry_delay || 1000,
-      ...backupS3Access(config)
-    };
+    });
 
     s3Client = new S3StorageAdapter(s3Config);
     await s3Client.testConnection();
@@ -1278,7 +1133,8 @@ async function performS3Backup(config, files, verifiedDatabaseInfo) {
       try {
         const maxSizeMb = config.backup_max_file_size_mb || 5000;
         if (file.size > maxSizeMb * 1024 * 1024) {
-          if (file.recoveryCaptured) throw new Error(`Required recovery file exceeds the backup size limit: ${file.relativePath}`);
+          if (file.recoveryRequired && !await recoveryFiles.retainedPrintKey(db, file.relativePath.split(path.sep).join('/'))) continue;
+          if (file.recoveryCaptured || file.recoveryRequired) throw new Error(`Required recovery file exceeds the backup size limit: ${file.relativePath}`);
           logger.warn(`Skipping large file: ${file.relativePath} (${(file.size / 1024 / 1024).toFixed(2)} MB)`);
           continue;
         }
@@ -1295,11 +1151,10 @@ async function performS3Backup(config, files, verifiedDatabaseInfo) {
         file.checksum = checksum;
         file.size = captured.size;
 
-        await updateFileState(file.relativePath, checksum, file.size, file.modified);
-
         backedUpFiles.push(file.relativePath);
         backedUpSize += file.size;
       } catch (error) {
+        if (await recoveryFiles.discardedPrintFile(db, file.relativePath.split(path.sep).join('/'), error)) continue;
         logger.error(`Failed to backup file ${file.relativePath} to S3:`, error);
         throw error;
       }
@@ -1415,8 +1270,8 @@ async function saveManifestToLocal(manifest, manifestFileName, config) {
   const defaultDir = path.join(config.backup_destination_path || path.join(getStoragePath(), 'backups'), 'manifests');
   const writeTo = async (manifestDir) => {
     await fs.mkdir(manifestDir, { recursive: true });
-    const manifestPath = path.join(manifestDir, manifestFileName);
-    await backupManifest.saveManifest(manifest, manifestPath, config.backup_manifest_format || 'json');
+    const manifestPath = path.join(manifestDir, path.basename(manifestFileName));
+    await backupManifest.saveManifest(manifest, manifestPath, config.backup_manifest_format === 'yaml' ? 'yaml' : 'json');
     return manifestPath;
   };
   let manifestPath;
@@ -1445,12 +1300,14 @@ async function saveManifestToLocal(manifest, manifestFileName, config) {
 async function saveManifestToS3(manifest, manifestFileName, config, result) {
   const tempDir = path.join(getStoragePath(), 'temp');
   await fs.mkdir(tempDir, { recursive: true });
-  const tempManifestPath = path.join(tempDir, manifestFileName);
-  await backupManifest.saveManifest(manifest, tempManifestPath, config.backup_manifest_format || 'json');
+  const safeName = path.basename(manifestFileName);
+  const tempManifestPath = path.join(tempDir, safeName);
+  const format = config.backup_manifest_format === 'yaml' ? 'yaml' : 'json';
+  await backupManifest.saveManifest(manifest, tempManifestPath, format);
 
-  const manifestKey = path.posix.join(result.s3Prefix, 'manifests', manifestFileName);
+  const manifestKey = path.posix.join(result.s3Prefix, 'manifests', safeName);
   await result.s3Client.upload(tempManifestPath, manifestKey, {
-    contentType: config.backup_manifest_format === 'xml' ? 'application/xml' : 'application/json',
+    contentType: format === 'yaml' ? 'application/yaml' : 'application/json',
     metadata: {
       'backup-type': 'manifest',
       'manifest-version': manifest.version,
@@ -1472,25 +1329,94 @@ const DEFAULT_RETENTION_COUNT = 7;
 // remove the older ones whole, with their history rows. 0 keeps everything.
 // Legacy trees and anything not shaped like a standalone snapshot are never
 // candidates, and a failure here never fails the backup that just succeeded.
+/**
+ * Which restore points retention keeps: the newest `keep` runs, plus, for
+ * each of the last `monthly` calendar months (this month included, in the
+ * instance time zone), the first run completed in that month. A month with
+ * no run keeps nothing extra. `runs` are this destination's standalone runs,
+ * newest first: [{ id, completed_at }]. Pure, so the tests can pin it.
+ */
+function selectRetainedRuns(runs, { keep, monthly = 0, now = new Date(), timeZone = 'UTC' }) {
+  const { dateInZone } = require('../utils/galleryExpiry');
+  const { toTimestamp } = require('../utils/dateNormalize');
+  const kept = new Set(runs.slice(0, keep).map((run) => run.id));
+  if (monthly > 0) {
+    const months = new Set();
+    let [y, m] = dateInZone(now, timeZone).split('-').map(Number);
+    for (let i = 0; i < monthly; i += 1) {
+      months.add(`${y}-${String(m).padStart(2, '0')}`);
+      m -= 1;
+      if (m === 0) { m = 12; y -= 1; }
+    }
+    const firstOfMonth = new Map();
+    for (const run of runs) {
+      const at = toTimestamp(run.completed_at);
+      if (at === null || at === undefined || Number.isNaN(at)) continue;
+      const month = dateInZone(new Date(at), timeZone).slice(0, 7);
+      if (!months.has(month)) continue;
+      const seen = firstOfMonth.get(month);
+      if (!seen || at < seen.at || (at === seen.at && run.id < seen.id)) firstOfMonth.set(month, { id: run.id, at });
+    }
+    for (const { id } of firstOfMonth.values()) kept.add(id);
+  }
+  return kept;
+}
+
+function retentionPolicy(config) {
+  const raw = config.backup_retention_count;
+  const keep = raw === undefined || raw === null || raw === '' ? DEFAULT_RETENTION_COUNT : Number(raw);
+  const rawMonthly = Number(config.backup_retention_monthly_count);
+  const monthly = Number.isInteger(rawMonthly) && rawMonthly > 0 ? Math.min(rawMonthly, 120) : 0;
+  return { keep, monthly, keepAll: !Number.isInteger(keep) || keep <= 0 };
+}
+
+/**
+ * The standalone restore points retention keeps, per destination type, as
+ * pruneStandaloneSnapshots decides it. The history cleanups use the same
+ * answer, so neither removes a kept (for example a monthly) restore point.
+ * `byType` lists every standalone run with its snapshot; `kept` the ids kept.
+ */
+async function retainedRestorePoints(config) {
+  const policy = retentionPolicy(config);
+  const rows = await db('backup_runs')
+    .where('status', 'completed')
+    .whereNotNull('manifest_path')
+    .orderBy('id', 'desc')
+    .select('id', 'manifest_path', 'statistics', 'completed_at');
+  const byType = { local: [], s3: [] };
+  for (const run of rows) {
+    const snapshot = standaloneSnapshotOfRun(config, run);
+    if (snapshot && byType[snapshot.type]) byType[snapshot.type].push({ ...run, snapshot });
+  }
+  // Retention count 0 = automatic pruning off ("keep all"). The manual
+  // cleanups are then the admin's own tool for removing old points, so
+  // nothing is reported as kept by retention.
+  const kept = new Set();
+  if (!policy.keepAll) {
+    const timeZone = policy.monthly > 0 ? await require('../utils/galleryExpiry').getInstanceTimeZone() : 'UTC';
+    for (const runs of Object.values(byType)) {
+      selectRetainedRuns(runs, { keep: policy.keep, monthly: policy.monthly, timeZone }).forEach((id) => kept.add(id));
+    }
+  }
+  return { byType, kept, policy };
+}
+
 async function pruneStandaloneSnapshots(config, destinationType, currentRunId, s3Client) {
   try {
-    const raw = config.backup_retention_count;
-    const keep = raw === undefined || raw === null || raw === '' ? DEFAULT_RETENTION_COUNT : Number(raw);
-    if (!Number.isInteger(keep) || keep <= 0) return;
+    if (retentionPolicy(config).keepAll) return;
+    const { byType, kept } = await service.retainedRestorePoints(config);
+    const runs = byType[destinationType] || [];
+    kept.add(currentRunId);
+    // A restore point being tested right now stays until the next run.
+    const underTest = await require('./backupVerificationService').runsUnderTest().catch(() => new Set());
 
-    const runs = await db('backup_runs')
-      .where('status', 'completed')
-      .whereNotNull('manifest_path')
-      .orderBy('id', 'desc')
-      .select('id', 'manifest_path', 'statistics');
-    let kept = 0;
     for (const run of runs) {
-      const snapshot = standaloneSnapshotOfRun(config, run);
-      if (!snapshot || snapshot.type !== destinationType) continue;
-      if (run.id === currentRunId || kept < keep) {
-        kept += 1;
+      if (kept.has(run.id)) continue;
+      if (underTest.has(Number(run.id))) {
+        logger.info(`Backup retention left run ${run.id} for now: a restore test of it is running`);
         continue;
       }
+      const { snapshot } = run;
       try {
         if (snapshot.type === 's3') {
           await removeS3Snapshot(s3Client, snapshot.prefix);
@@ -1500,6 +1426,7 @@ async function pruneStandaloneSnapshots(config, destinationType, currentRunId, s
         }
         await db.transaction(async (trx) => {
           await trx('backup_manifest').where('backup_run_id', run.id).del();
+          await deleteVerificationsOf(trx, { backupRunIds: [run.id] });
           await trx('backup_runs').where('parent_backup_id', run.id).update({ parent_backup_id: null });
           await trx('backup_runs').where('id', run.id).del();
         });
@@ -1513,6 +1440,16 @@ async function pruneStandaloneSnapshots(config, destinationType, currentRunId, s
   }
 }
 
+/**
+ * A removed run takes its restore-test rows with it: they describe a restore
+ * point that no longer exists. Explicit, because SQLite does not enforce the
+ * ON DELETE CASCADE the migration declares.
+ */
+async function deleteVerificationsOf(knex, { backupRunIds = [], databaseBackupRunIds = [] }) {
+  if (backupRunIds.length) await knex('backup_verifications').whereIn('backup_run_id', backupRunIds).del();
+  if (databaseBackupRunIds.length) await knex('backup_verifications').whereIn('database_backup_run_id', databaseBackupRunIds).del();
+}
+
 async function runBackupInternal(isManual = false) {
   if (isRunning) {
     logger.warn('Backup already running, skipping');
@@ -1523,6 +1460,9 @@ async function runBackupInternal(isManual = false) {
   const startTime = new Date();
   let runId = null;
   let recoveryStage = null;
+  let completedRunId = null;
+  // A backup may prune the restore point a test is reading; the test yields.
+  require('./backupVerificationService').yieldTo('backup');
 
   try {
     const config = await resolveConfigWithFallback();
@@ -1586,7 +1526,7 @@ async function runBackupInternal(isManual = false) {
       await fs.chmod(recoveryStage, 0o700);
       if (stagedFiles) {
         files = await recoveryFiles.materialize(files, recoveryStage,
-          (Number(config.backup_max_file_size_mb) || 5000) * 1024 * 1024);
+          (Number(config.backup_max_file_size_mb) || 5000) * 1024 * 1024, db);
       }
       if (destinationType === 'rsync') {
         // The walker excludes backup output directories. Explicitly capture
@@ -1659,7 +1599,9 @@ async function runBackupInternal(isManual = false) {
         files: manifestFiles,
         databaseInfo,
         parentBackupId: previousBackup ? previousBackup.manifest_id : null,
-        format: config.backup_manifest_format || 'json',
+        // The format becomes the manifest file extension, so only the two
+        // known values may reach the file name.
+        format: config.backup_manifest_format === 'yaml' ? 'yaml' : 'json',
         customMetadata: {
           backup_run_id: runId,
           destination_type: destinationType,
@@ -1697,9 +1639,7 @@ async function runBackupInternal(isManual = false) {
       }
 
       try {
-        manifestSummary = backupManifest.generateSummaryReport
-          ? backupManifest.generateSummaryReport(manifest)
-          : null;
+        manifestSummary = backupManifest.generateSummaryReport(manifest);
       } catch (error) {
         logger.warn('Failed to generate manifest summary:', error);
       }
@@ -1750,8 +1690,8 @@ async function runBackupInternal(isManual = false) {
           total_files_checked: files.length,
           average_file_size: result.backedUpCount ? Math.round(result.backedUpSize / result.backedUpCount) : 0,
           destination: destinationType,
-          // Where this run's standalone snapshot lives; retention needs it
-          // when the manifest is kept elsewhere.
+          // Where this run's standalone snapshot lives; retention and the
+          // delete route need it when the manifest is kept elsewhere.
           ...(destinationType === 'local' || destinationType === 's3' ? { snapshot_path: result.backupPath } : {}),
           // Per-Stage-B-path breakdown — { [pathKey]: { count, size } }
           per_path: perPath,
@@ -1767,6 +1707,7 @@ async function runBackupInternal(isManual = false) {
       });
 
     logger.info(`Backup completed: ${result.backedUpCount} files, ${(result.backedUpSize / 1024 / 1024).toFixed(2)} MB in ${durationSeconds}s`);
+    completedRunId = runId;
 
     if (destinationType === 'local' || destinationType === 's3') {
       await pruneStandaloneSnapshots(config, destinationType, runId, result.s3Client);
@@ -1813,6 +1754,11 @@ async function runBackupInternal(isManual = false) {
     isRunning = false;
     currentRunId = null;
   }
+  // The restore test runs on its own after the run is final; its outcome is
+  // its own row and never changes this run's status.
+  if (completedRunId !== null) {
+    await require('./backupVerificationService').queueAfterBackup(completedRunId);
+  }
 }
 
 // Two settings cooperate here:
@@ -1833,9 +1779,6 @@ function resolveScheduleCron(config) {
   const readSetting = (key) => {
     if (config && Object.prototype.hasOwnProperty.call(config, key)) {
       return String(config[key] ?? '').trim();
-    }
-    if (config?.__raw && Object.prototype.hasOwnProperty.call(config.__raw, key)) {
-      return String(parseSettingValue(config.__raw[key]) ?? '').trim();
     }
     return '';
   };
@@ -1987,12 +1930,19 @@ async function getBackupStatus(limit = 10) {
       && (Date.now() - new Date(r.started_at).getTime()) > ZOMBIE_THRESHOLD_MS
     );
 
+    // Restore tests (backupRestoreTest flag): a failed one makes the backup
+    // unhealthy. A stale one only shows as a warning. Null with the flag off.
+    const verification = await require('./backupVerificationService').getHealth()
+      .catch((error) => { logger.warn(`Could not read backup restore tests: ${error.message}`); return null; });
+
     return {
       isRunning,
       // A latest manifest that merely predates authentication is not a fault:
       // the next backup signs a new one. It still cannot be restored as-is.
       isHealthy: Boolean(lastRun && lastRun.status === 'completed' && signingKey.ready
-        && (manifestAuthentication.state === 'legacy' || (manifestValid && manifestAuthentication.authenticated))),
+        && (manifestAuthentication.state === 'legacy' || (manifestValid && manifestAuthentication.authenticated))
+        && !(verification && verification.health === 'failed')),
+      verification,
       signingKey,
       manifestAuthentication,
       lastRun: lastRunWithManifest,
@@ -2030,30 +1980,12 @@ function getNextScheduledRun(config) {
   }
 }
 
-async function cleanupOldBackupRuns(retentionDays = 30) {
-  try {
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - retentionDays);
-
-    const deleted = await db('backup_runs')
-      .where('started_at', '<', cutoff)
-      .delete();
-
-    if (deleted > 0) {
-      logger.info(`Cleaned up ${deleted} old backup runs`);
-    }
-  } catch (error) {
-    logger.error('Failed to cleanup old backup runs:', error);
-  }
-}
-
 /**
  * Load a backup manifest regardless of whether it lives on the local
- * filesystem or in S3. Used by both the public getBackupManifest API
- * and the incremental-manifest path in runBackupInternal — previously
- * the latter called loadManifest() with an s3:// URI directly, which
- * tried fs.readFile on the literal string and threw ENOENT, silently
- * downgrading every incremental backup to a full manifest.
+ * filesystem or in S3. Used by the incremental-manifest path in
+ * runBackupInternal — previously it called loadManifest() with an s3://
+ * URI directly, which tried fs.readFile on the literal string and threw
+ * ENOENT, silently downgrading every incremental backup to a full manifest.
  */
 async function loadManifestFromAnywhere(manifestPath, config) {
   if (!manifestPath) {
@@ -2064,16 +1996,8 @@ async function loadManifestFromAnywhere(manifestPath, config) {
   }
 
   const cfg = config || (await resolveConfigWithFallback());
-  const accessKey = cfg?.backup_s3_access_key
-    ?? (cfg?.__raw && Object.prototype.hasOwnProperty.call(cfg.__raw, 'backup_s3_access_key')
-      ? parseSettingValue(cfg.__raw.backup_s3_access_key)
-      : undefined)
-    ?? process.env.BACKUP_S3_ACCESS_KEY;
-  const secretKey = cfg?.backup_s3_secret_key
-    ?? (cfg?.__raw && Object.prototype.hasOwnProperty.call(cfg.__raw, 'backup_s3_secret_key')
-      ? parseSettingValue(cfg.__raw.backup_s3_secret_key)
-      : undefined)
-    ?? process.env.BACKUP_S3_SECRET_KEY;
+  const accessKey = cfg?.backup_s3_access_key ?? process.env.BACKUP_S3_ACCESS_KEY;
+  const secretKey = cfg?.backup_s3_secret_key ?? process.env.BACKUP_S3_SECRET_KEY;
 
   if (!accessKey || !secretKey) {
     throw new Error('S3 credentials not configured for manifest retrieval');
@@ -2091,18 +2015,11 @@ async function loadManifestFromAnywhere(manifestPath, config) {
   const ext = path.extname(key) || '.json';
   const tempPath = path.join(tempDir, `manifest-${Date.now()}${ext}`);
 
-  const s3Client = new S3StorageAdapter({
+  const s3Client = new S3StorageAdapter(backupS3Settings(cfg, {
     bucket,
-    region: (cfg && cfg.backup_s3_region) || 'us-east-1',
-    endpoint: cfg && cfg.backup_s3_endpoint,
     accessKeyId: accessKey,
     secretAccessKey: secretKey,
-    forcePathStyle: cfg ? normalizeBoolean(cfg.backup_s3_force_path_style) : false,
-    sslEnabled: cfg && cfg.backup_s3_ssl_enabled !== undefined
-      ? normalizeBoolean(cfg.backup_s3_ssl_enabled)
-      : true,
-    ...backupS3Access(cfg),
-  });
+  }));
 
   try {
     await s3Client.download(key, tempPath);
@@ -2162,24 +2079,13 @@ async function getBackupManifest(backupRunId) {
     return {
       manifest,
       authenticated: backupManifest.getAuthentication(manifest).authenticated === true,
-      summary: backupManifest.generateSummaryReport
-        ? backupManifest.generateSummaryReport(manifest)
-        : null
+      summary: backupManifest.generateSummaryReport(manifest)
     };
   }
 
   const config = await resolveConfigWithFallback();
-  const accessKey = config?.backup_s3_access_key
-    ?? (config?.__raw && Object.prototype.hasOwnProperty.call(config.__raw, 'backup_s3_access_key')
-      ? parseSettingValue(config.__raw.backup_s3_access_key)
-      : undefined)
-    ?? process.env.BACKUP_S3_ACCESS_KEY;
-
-  const secretKey = config?.backup_s3_secret_key
-    ?? (config?.__raw && Object.prototype.hasOwnProperty.call(config.__raw, 'backup_s3_secret_key')
-      ? parseSettingValue(config.__raw.backup_s3_secret_key)
-      : undefined)
-    ?? process.env.BACKUP_S3_SECRET_KEY;
+  const accessKey = config?.backup_s3_access_key ?? process.env.BACKUP_S3_ACCESS_KEY;
+  const secretKey = config?.backup_s3_secret_key ?? process.env.BACKUP_S3_SECRET_KEY;
 
   if (!accessKey || !secretKey) {
     throw new Error('S3 credentials not configured for manifest retrieval');
@@ -2192,27 +2098,18 @@ async function getBackupManifest(backupRunId) {
 
   const [, bucket, key] = match;
 
-  const s3Client = new S3StorageAdapter({
+  const s3Client = new S3StorageAdapter(backupS3Settings(config, {
     bucket,
-    region: (config && config.backup_s3_region) || 'us-east-1',
-    endpoint: config && config.backup_s3_endpoint,
     accessKeyId: accessKey,
     secretAccessKey: secretKey,
-    forcePathStyle: config ? normalizeBoolean(config.backup_s3_force_path_style) : false,
-    sslEnabled: config && config.backup_s3_ssl_enabled !== undefined
-      ? normalizeBoolean(config.backup_s3_ssl_enabled)
-      : true,
-    ...backupS3Access(config)
-  });
+  }));
 
   const manifest = await loadManifestFromS3Bounded(s3Client, key, backupRunId, { inspect: true });
 
   return {
     manifest,
     authenticated: backupManifest.getAuthentication(manifest).authenticated === true,
-    summary: backupManifest.generateSummaryReport
-      ? backupManifest.generateSummaryReport(manifest)
-      : null
+    summary: backupManifest.generateSummaryReport(manifest)
   };
 }
 
@@ -2232,25 +2129,14 @@ async function validateBackupManifest(manifestPath) {
         throw new Error('S3 credentials not configured for manifest validation');
       }
 
-      const s3Client = new S3StorageAdapter({
-        bucket,
-        region: config.backup_s3_region || 'us-east-1',
-        endpoint: config.backup_s3_endpoint,
-        accessKeyId: config.backup_s3_access_key,
-        secretAccessKey: config.backup_s3_secret_key,
-        forcePathStyle: normalizeBoolean(config.backup_s3_force_path_style),
-        sslEnabled: config.backup_s3_ssl_enabled === undefined ? true : normalizeBoolean(config.backup_s3_ssl_enabled),
-        ...backupS3Access(config)
-      });
+      const s3Client = new S3StorageAdapter(backupS3Settings(config, { bucket }));
 
       manifest = await loadManifestFromS3Bounded(s3Client, key, `validate-${Date.now()}`, { inspect: true });
     } else {
       manifest = await backupManifest.loadManifest(manifestPath, { inspect: true });
     }
 
-    if (backupManifest.validateManifest) {
-      backupManifest.validateManifest(manifest, { inspect: true });
-    }
+    backupManifest.validateManifest(manifest, { inspect: true });
 
     const authentication = backupManifest.getAuthentication(manifest);
     // Intact but written before manifests were authenticated: still not
@@ -2277,9 +2163,8 @@ service.startBackupService = startBackupService;
 service.stopBackupService = stopBackupService;
 service.triggerManualBackup = triggerManualBackup;
 service.getBackupStatus = getBackupStatus;
-service.currentRunId = () => currentRunId;
 service.isBackupRunning = () => isRunning;
-service.cleanupOldBackupRuns = cleanupOldBackupRuns;
+service.currentRunId = () => currentRunId;
 service.getCurrentSchemaVersion = getCurrentSchemaVersion;
 service.getBackupManifest = getBackupManifest;
 service.validateBackupManifest = validateBackupManifest;
@@ -2296,5 +2181,8 @@ service.buildRsyncArgs = buildRsyncArgs;
 service.validateRsyncParam = validateRsyncParam;
 service.resolveScheduleCron = resolveScheduleCron;
 service.getNextScheduledRun = getNextScheduledRun;
+service.selectRetainedRuns = selectRetainedRuns;
+service.retainedRestorePoints = retainedRestorePoints;
+service.deleteVerificationsOf = deleteVerificationsOf;
 
 module.exports = service;

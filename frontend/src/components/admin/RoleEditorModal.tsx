@@ -1,8 +1,8 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Shield, Lock, Save } from 'lucide-react';
+import { Shield, Lock, Save } from 'lucide-react';
 
-import { Button, Input, Card } from '../common';
+import { Button, Input, Modal, Notice } from '../common';
 import type { PermissionDef, RoleWithPermissions } from '../../services/roles.service';
 
 export interface RoleEditorSave {
@@ -128,40 +128,48 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-      <Card className="w-full max-w-3xl max-h-[90vh] flex flex-col">
-        <div className="p-6 flex-1 overflow-y-auto">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <Shield className="w-5 h-5 text-accent" />
-              <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">
-                {mode === 'create'
-                  ? t('roleEditor.createTitle', 'Create role')
-                  : t('roleEditor.editTitle', 'Edit role: {{name}}', { name: role?.displayName })}
-              </h2>
-            </div>
-            <button
-              onClick={onClose}
-              className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-lg transition-colors"
-              disabled={isLoading}
+    <Modal
+      open={isOpen}
+      onClose={() => { if (!isLoading) onClose(); }}
+      closeOnBackdrop={false}
+      size="xl"
+      title={
+        <span className="flex items-center gap-2">
+          <Shield className="w-5 h-5 text-accent" aria-hidden="true" />
+          {mode === 'create'
+            ? t('roleEditor.createTitle', 'Create role')
+            : t('roleEditor.editTitle', 'Edit role: {{name}}', { name: role?.displayName })}
+        </span>
+      }
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
+            {t('common.cancel')}
+          </Button>
+          {!readOnly && (
+            <Button
+              type="button"
+              variant="primary"
+              onClick={handleSave}
+              isLoading={isLoading}
+              leftIcon={<Save className="w-4 h-4" />}
             >
-              <X className="w-5 h-5 text-neutral-500 dark:text-neutral-400" />
-            </button>
-          </div>
-
+              {mode === 'create' ? t('roleEditor.create', 'Create role') : t('common.save', 'Save')}
+            </Button>
+          )}
+        </>
+      }
+    >
           {readOnly && (
-            <div className="mb-4 flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800">
-              <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-              <p className="text-sm text-amber-700 dark:text-amber-300">
-                {t('roleEditor.superAdminLocked', 'Super Admin always holds every permission and cannot be edited. It automatically gains new permissions as features are added.')}
-              </p>
-            </div>
+            <Notice tone="warning" size="sm" icon={<Lock className="w-4 h-4" />} className="mb-4">
+              {t('roleEditor.superAdminLocked', 'Super Admin always holds every permission and cannot be edited. It automatically gains new permissions as features are added.')}
+            </Notice>
           )}
 
           {/* Identity fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-2">
             <div>
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              <label className="block text-sm font-medium text-body mb-1">
                 {t('roleEditor.displayName', 'Display name')}
               </label>
               <Input
@@ -172,7 +180,7 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              <label className="block text-sm font-medium text-body mb-1">
                 {t('roleEditor.key', 'Key (identifier)')}
               </label>
               <Input
@@ -181,16 +189,16 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
                 placeholder="photographer"
                 disabled={isLoading || mode === 'edit'}
               />
-              {nameError && <p className="mt-1 text-sm text-red-600">{nameError}</p>}
+              {nameError && <p className="mt-1 text-sm text-danger-text">{nameError}</p>}
               {mode === 'edit' && (
-                <p className="mt-1 text-xs text-neutral-400 dark:text-neutral-500">
+                <p className="mt-1 text-xs text-faint">
                   {t('roleEditor.keyLocked', 'The key is fixed once a role is created.')}
                 </p>
               )}
             </div>
           </div>
           <div className="mb-4">
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               {t('roleEditor.description', 'Description')}
             </label>
             <Input
@@ -203,10 +211,10 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
 
           {/* Permission matrix */}
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-semibold text-neutral-700 dark:text-neutral-300">
+            <h3 className="text-sm font-semibold text-body">
               {t('roleEditor.permissions', 'Permissions')}
             </h3>
-            <span className="text-xs text-neutral-500 dark:text-neutral-400">
+            <span className="text-xs text-muted">
               {t('roleEditor.selectedCount', '{{count}} selected', { count: selected.size })}
             </span>
           </div>
@@ -216,11 +224,11 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
               const selectedInCat = perms.filter((p) => selected.has(p.name)).length;
               const allSelected = selectedInCat === perms.length;
               return (
-                <div key={category} className="border border-neutral-200 dark:border-neutral-700 rounded-lg overflow-hidden">
-                  <div className="flex items-center justify-between px-3 py-2 bg-neutral-50 dark:bg-neutral-800 border-b border-neutral-200 dark:border-neutral-700">
+                <div key={category} className="border border-line rounded-lg overflow-hidden">
+                  <div className="flex items-center justify-between px-3 py-2 bg-subtle border-b border-line">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-neutral-800 dark:text-neutral-200">{categoryLabel(category)}</span>
-                      <span className="text-xs text-neutral-400 dark:text-neutral-500">{selectedInCat}/{perms.length}</span>
+                      <span className="text-sm font-medium text-body">{categoryLabel(category)}</span>
+                      <span className="text-xs text-faint">{selectedInCat}/{perms.length}</span>
                     </div>
                     <button
                       type="button"
@@ -237,7 +245,7 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
                       return (
                         <label
                           key={p.name}
-                          className={`flex items-start gap-2 px-3 py-2 border-t border-neutral-100 dark:border-neutral-700/60 ${readOnly ? 'cursor-default' : 'cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-700/40'}`}
+                          className={`flex items-start gap-2 px-3 py-2 border-t border-line-faint ${readOnly ? 'cursor-default' : 'cursor-pointer hover:bg-hover-soft'}`}
                           title={p.description || undefined}
                         >
                           <input
@@ -245,11 +253,11 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
                             checked={checked}
                             onChange={() => togglePerm(p.name)}
                             disabled={readOnly}
-                            className="mt-0.5 rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-accent"
+                            className="mt-0.5 rounded border-line-strong text-accent focus:ring-accent"
                           />
                           <span className="min-w-0">
-                            <span className="block text-sm text-neutral-800 dark:text-neutral-200">{p.display_name}</span>
-                            <span className="block text-[11px] text-neutral-400 dark:text-neutral-500 font-mono truncate">{p.name}</span>
+                            <span className="block text-sm text-body">{p.display_name}</span>
+                            <span className="block text-[11px] text-faint font-mono truncate">{p.name}</span>
                           </span>
                         </label>
                       );
@@ -259,26 +267,7 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
               );
             })}
           </div>
-        </div>
-
-        <div className="flex justify-end gap-3 p-4 border-t border-neutral-200 dark:border-neutral-700">
-          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
-            {t('common.cancel')}
-          </Button>
-          {!readOnly && (
-            <Button
-              type="button"
-              variant="primary"
-              onClick={handleSave}
-              isLoading={isLoading}
-              leftIcon={<Save className="w-4 h-4" />}
-            >
-              {mode === 'create' ? t('roleEditor.create', 'Create role') : t('common.save', 'Save')}
-            </Button>
-          )}
-        </div>
-      </Card>
-    </div>
+    </Modal>
   );
 };
 

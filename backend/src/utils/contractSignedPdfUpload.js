@@ -18,7 +18,7 @@ const { AppError, ValidationError } = require('./errors');
 const { getAppSetting } = require('./appSettings');
 const { clientIpForAudit } = require('./clientIp');
 
-const getStoragePath = () => process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
+const { getStoragePath } = require('../config/storage');
 
 // Multer's cap and the content check's cap are one number.
 const MAX_SIGNED_PDF_BYTES = 10 * 1024 * 1024;

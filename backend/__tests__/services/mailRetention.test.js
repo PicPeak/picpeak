@@ -330,7 +330,7 @@ test('legacy backfill is idempotent, charges measured sizes and never blocks new
   await db('mail_intake_files').del();
   await db('inbound_documents').update({ received_email_id: null });
   await db('received_emails').where({ id: captured.admitted.id }).update({ retained_bytes: 0 });
-  const migration = require('../../migrations/core/244_incoming_mail_retention');
+  const migration = require('../../migrations/core/275_incoming_mail_retention');
   await migration.up(db); await migration.up(db);
   const files = await db('mail_intake_files').orderBy('byte_size');
   expect(files.map(file => Number(file.byte_size))).toEqual([0, image.length]);
@@ -407,4 +407,21 @@ test('reuse protects an old unreferenced hash while the new claim inspects and r
   expect(await fs.promises.readFile(filePath)).toEqual(image);
   const doc = await expense.recordInboundDocument({ source: 'email', filePath, originalFilename: 'scan.png', mimeType: 'image/png', mailClaim: current }, null);
   expect(doc.status).toBe('unsorted');
+});
+
+test('reuse through a symlinked STORAGE_PATH hands back the same path and keeps one ledger row', async () => {
+  const real = process.env.STORAGE_PATH;
+  const link = path.join(tmpDir, `storage-link-${++seq}`);
+  await fs.promises.symlink(fs.realpathSync(real), link);
+  process.env.STORAGE_PATH = link;
+  try {
+    const first = await mail.saveAttachment({ content: image }, await claim());
+    const second = await mail.saveAttachment({ content: image }, await claim());
+    expect(second).toBe(first);
+    expect(first.startsWith(link + path.sep)).toBe(true);
+    expect(await db('mail_intake_files')).toHaveLength(1);
+  } finally {
+    process.env.STORAGE_PATH = real;
+    await fs.promises.unlink(link);
+  }
 });

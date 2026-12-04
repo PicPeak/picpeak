@@ -129,13 +129,11 @@ describe.each(['monthly', 'manual'])('converting quotes for a %s-billing custome
     const [draft] = await openDrafts(customerId);
     expect([Number(draft.shipping_amount_minor), Number(draft.total_amount_minor)]).toEqual([2000, 22000]);
 
-    // A later append (an hours entry) keeps it.
-    const customer = await db('customer_accounts').where({ id: customerId }).first();
-    await db.transaction((trx) => invoiceService.appendOneLineItemToMonthlyDraft(customer, {
-      description: 'Editing 1h', quantity: 1, unit_price_minor: 10000, discount_percent: 0,
-    }, adminId, trx));
+    // A later re-total (an hours entry, a line edited in place) keeps it.
+    const { retotalUnissuedInvoice } = require('../../src/services/invoice/drafts');
+    await db.transaction((trx) => retotalUnissuedInvoice(trx, draft, {}));
     const after = await db('invoices').where({ id: draft.id }).first();
-    expect([Number(after.shipping_amount_minor), Number(after.total_amount_minor)]).toEqual([2000, 32000]);
+    expect([Number(after.shipping_amount_minor), Number(after.total_amount_minor)]).toEqual([2000, 22000]);
   });
 
   test('parent totals: a zero-priced parent counts its priced sub-item', async () => {

@@ -1,11 +1,16 @@
 const { db } = require('../database/db');
+const { parseSettingValue } = require('../utils/appSettings');
+const { applyPhotoVisibilityFilter, livePhotos, wherePhotoProcessed } = require('../utils/photoVisibility');
 const logger = require('../utils/logger');
 const { ensureThumbnail } = require('./imageProcessor');
 const { isPresentationRenditionKey } = require('./galleryAssetPolicy');
 const { getStorage } = require('./storage');
+const renditionRefresh = require('./renditionRefresh');
+const { pipeStreamToResponse } = require('../utils/streamResponse');
 const { getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
 const { isGalleryAvailable } = require('../utils/galleryLifecycle');
 const { isPotentialShareToken } = require('../utils/shareLinkUtils');
+const { toDateOnly } = require('../utils/dateOnly');
 const { previewLanguage, ogText, ogLocale } = require('./ogText');
 
 const SOCIAL_CRAWLER_PATTERNS = [
@@ -15,8 +20,8 @@ const SOCIAL_CRAWLER_PATTERNS = [
   // WhatsApp's main app crawler is "WhatsApp/X.Y.Z"; the Business
   // API and some Cloud API senders use "WhatsAppBot" or "wa-bot/" —
   // detect both so API-driven sends get the rich preview too (#521).
+  // /WhatsApp/i also matches "WhatsAppBot".
   /WhatsApp/i,
-  /WhatsAppBot/i,
   /wa-bot/i,
   /Slackbot/i,
   /TelegramBot/i,
@@ -34,7 +39,6 @@ const SOCIAL_CRAWLER_PATTERNS = [
   /Mastodon/i,
   /Bluesky/i,
   /OpenGraph/i,
-  /opengraph/i,
   // Generic preview/scrape services commonly used in business
   // messaging stacks (Twilio, LinkPreview.net, etc.). Match the
   // canonical lowercase substring; the /i flag handles case.
@@ -69,16 +73,6 @@ function isSocialCrawler(userAgent) {
   return SOCIAL_CRAWLER_PATTERNS.some((re) => re.test(userAgent));
 }
 
-function parseSettingValue(value) {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'object') return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
-}
-
 async function fetchBranding() {
   const rows = await db('app_settings')
     .whereIn('setting_key', [
@@ -111,12 +105,9 @@ async function resolveSlug(slug) {
   let event = await db('events').where('slug', slug).first();
   if (event) return event;
   // Honour slug redirects so renamed galleries still get rich previews.
-  const hasRedirects = await db.schema.hasTable('event_slug_redirects');
-  if (hasRedirects) {
-    const redirect = await db('event_slug_redirects').where('old_slug', slug).first();
-    if (redirect) {
-      event = await db('events').where('slug', redirect.new_slug).first();
-    }
+  const redirect = await db('slug_redirects').where('old_slug', slug).first();
+  if (redirect) {
+    event = await db('events').where('slug', redirect.new_slug).first();
   }
   if (event) return event;
   // Fall back to share-token lookup (#699). Operators share both
@@ -155,10 +146,6 @@ function absoluteUrl(maybeRelative, base) {
   }
 }
 
-async function frontendBase() {
-  return getAbsoluteFrontendUrl();
-}
-
 // Render the event date for the OG preview card respecting the
 // admin-configured `general_date_format` (defaults to DD.MM.YYYY when
 // unset). Previously hardcoded en-US "May 20, 2026" which ignored the
@@ -166,10 +153,13 @@ async function frontendBase() {
 async function formatEventDate(value, language) {
   if (!value) return null;
   try {
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return null;
+    // A calendar day, handed over as 'YYYY-MM-DD': SQLite's text would be
+    // midnight UTC as a Date (the day before west of UTC), and pg's Date is
+    // the server's local midnight, whose local day toDateOnly reads.
+    const day = toDateOnly(typeof value === 'number' ? new Date(value) : value);
+    if (!day || Number.isNaN(new Date(day).getTime())) return null;
     const { formatDate } = require('../utils/dateFormatter');
-    return await formatDate(d, language, { monthNames: true });
+    return await formatDate(day, language, { monthNames: true });
   } catch {
     return null;
   }
@@ -182,7 +172,7 @@ async function buildOgMetadata(slug, requestPath) {
   const resolved = await resolveSlug(slug);
   const event = isGalleryAvailable(resolved) ? resolved : null;
   const branding = await fetchBranding();
-  const base = await frontendBase();
+  const base = await getAbsoluteFrontendUrl();
   const language = await previewLanguage();
   const siteName = branding.companyName || 'PicPeak';
   const logoUrl = absoluteUrl(branding.logoUrl, base) || `${base}/picpeak-logo-transparent.png`;
@@ -211,7 +201,9 @@ async function buildOgMetadata(slug, requestPath) {
   const isPasswordFree = [false, 0, '0'].includes(event.require_password);
   const { isGalleryHidden } = require('../utils/revealMode');
   if (isPasswordFree && !isGalleryHidden(event) && event.welcome_message) {
-    description = String(event.welcome_message).replace(/\s+/g, ' ').trim().slice(0, 200);
+    // The welcome message's Markdown (issue 2701) as the plain text it reads as.
+    const { welcomeMarkdownToText } = require('../utils/welcomeMarkdown');
+    description = welcomeMarkdownToText(String(event.welcome_message)).slice(0, 200);
   } else if (eventDate) {
     description = ogText(language, 'galleryOn', { name: eventName, date: eventDate });
   } else {
@@ -228,12 +220,22 @@ async function buildOgMetadata(slug, requestPath) {
   // Reveal mode (#838): while the gallery is hidden from guests, social
   // crawlers must not get the hero photo either — fall back to the brand
   // logo like the opt-out case.
-  if (event.og_image_share_enabled && event.hero_photo_id && !isGalleryHidden(event)) {
-    const heroPhoto = await db('photos')
+  // A gallery from a booking that waits for payment (issue 2440) shows no
+  // photo either, like a hidden one.
+  const awaitingPayment = Boolean(event.payment_lock) && !event.payment_unlocked_at;
+  if (event.og_image_share_enabled && event.hero_photo_id && !isGalleryHidden(event) && !awaitingPayment) {
+    // Only a photo an ordinary guest may see: not hidden, and inside the
+    // selection (issue 2356); the preview goes to anyone with the link.
+    const heroPhoto = await applyPhotoVisibilityFilter(wherePhotoProcessed(livePhotos(db)), 'guest')
       .where({ id: event.hero_photo_id, event_id: event.id })
-      .select('id', 'thumbnail_path')
+      // Never a team upload still under review (issue 743), nor a photo the
+      // worker has not finished, which the gallery itself does not show.
+      .whereNull('moderation_status')
+      .select('id', 'thumbnail_path', 'media_type', 'mime_type', 'edit_params', 'edit_rev', 'edit_applied_rev', 'edit_applied_params', 'edit_failed_rev')
       .first();
-    if (heroPhoto && heroPhoto.thumbnail_path) {
+    // Nor one withheld while a crop or turn fails to render:
+    // the default image instead.
+    if (heroPhoto && heroPhoto.thumbnail_path && !(await require('./photoEdits').withheldFromGuests(heroPhoto))) {
       image = `${base}/og/gallery/${event.slug}/cover`;
     }
   }
@@ -338,25 +340,53 @@ async function handleGalleryOgCover(req, res) {
     const { isGalleryHidden } = require('../utils/revealMode');
     // Lifecycle first: a draft, archived, deactivated or expired gallery has
     // no public cover, however the opt-in is set.
-    if (!isGalleryAvailable(event) || !event.og_image_share_enabled || !event.hero_photo_id || isGalleryHidden(event)) {
+    if (!isGalleryAvailable(event) || !event.og_image_share_enabled || !event.hero_photo_id || isGalleryHidden(event)
+      || (event.payment_lock && !event.payment_unlocked_at)) {
       res.status(404).type('text/plain').send('Cover not available');
       return;
     }
 
-    const photo = await db('photos')
+    const coverQuery = () => applyPhotoVisibilityFilter(wherePhotoProcessed(livePhotos(db)), 'guest')
       .where({ id: event.hero_photo_id, event_id: event.id })
+      .whereNull('moderation_status')
       .first();
+    let photo = await coverQuery();
     if (!photo) {
       res.status(404).type('text/plain').send('Cover not available');
       return;
     }
+    // A photo withheld from guests while a crop or turn fails to render
+    // is no public cover either; the preview names none.
+    if (await require('./photoEdits').withheldFromGuests(photo)) {
+      res.set('Cache-Control', 'no-store');
+      res.status(404).type('text/plain').send('Cover not available');
+      return;
+    }
+
+    // Renditions from before EXIF stripping (issue 2096) still carry the
+    // photo's GPS position. This is the one rendition reachable without the
+    // gallery password, so it is regenerated before it is served, not when the
+    // background pass gets to it. If that fails the old file is not served.
+    if (renditionRefresh.needsRefresh(photo)) {
+      if (!(await renditionRefresh.refreshCover(photo))) {
+        res.status(404).type('text/plain').send('Cover not available');
+        return;
+      }
+      photo = await coverQuery();
+      if (!photo) {
+        res.status(404).type('text/plain').send('Cover not available');
+        return;
+      }
+    }
 
     // This endpoint is public, so the row's pointer gets the same check as
     // the gallery thumbnail route: a legacy-shaped one is rebuilt, and only a
-    // key in the thumbnail namespace is ever read.
+    // key in the thumbnail namespace is ever read. The rebuild is checked
+    // against a concurrent settings change like the gallery route's (issue
+    // 2140).
     let thumbnailPath = await ensureThumbnail(photo);
     if (thumbnailPath && !isPresentationRenditionKey(thumbnailPath, 'thumbnail')) {
-      thumbnailPath = await ensureThumbnail({ ...photo, thumbnail_path: null }, { force: true });
+      thumbnailPath = await ensureThumbnail(photo, { force: true, checkSettings: true });
     }
     if (!isPresentationRenditionKey(thumbnailPath, 'thumbnail')) {
       res.status(404).type('text/plain').send('Cover not available');
@@ -388,7 +418,7 @@ async function handleGalleryOgCover(req, res) {
     });
     if (stat.size) res.setHeader('Content-Length', stat.size);
     const stream = await storage.get(thumbnailPath);
-    stream.pipe(res);
+    pipeStreamToResponse(stream, res, { context: `gallery OG cover for photo ${photo.id}` });
   } catch (error) {
     logger.error('Failed to stream gallery OG cover', { error: error.message });
     res.status(500).type('text/plain').send('Internal server error');
@@ -397,8 +427,11 @@ async function handleGalleryOgCover(req, res) {
 
 module.exports = {
   isSocialCrawler,
+  fetchBranding,
+  absoluteUrl,
   buildOgMetadata,
   renderOgHtml,
   handleGalleryOgRequest,
-  handleGalleryOgCover
+  handleGalleryOgCover,
+  formatEventDate
 };

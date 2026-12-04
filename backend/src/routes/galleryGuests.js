@@ -4,43 +4,93 @@ const router = express.Router();
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 const { rateLimitKey } = require('../utils/rateLimitKey');
-const { verifyGalleryAccess } = require('../middleware/gallery');
-const { resolveGuest, requireGuest, signGuestToken } = require('../middleware/guestAuth');
+const { verifyGalleryAccess, denySlideshowToken } = require('../middleware/gallery');
+const {
+  resolveGuest, requireGuest, signGuestToken, signGuestDownloadTicket, GUEST_IDENTITY_REQUIRED,
+} = require('../middleware/guestAuth');
 const feedbackService = require('../services/feedbackService');
 const guestRecovery = require('../services/guestRecoveryService');
+const { sanitizeName } = require('../utils/personName');
+const { parseBooleanInput } = require('../utils/parsers');
+const { guestNameModeOf } = require('../services/photoCredit');
+const { removeGuest } = require('../services/guestRemoval');
 
-const MAX_NAME_LEN = 100;
 const MAX_EMAIL_LEN = 255;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// In-memory rate limit for guest registration (20 per hour per IP). Simple
-// sliding window; on process restart the counters reset which is acceptable.
-const registrationAttempts = new Map();
-const REGISTRATION_WINDOW_MS = 60 * 60 * 1000;
-const REGISTRATION_MAX = 20;
+// In-memory rate limit for guest registration, per network key (an IPv4
+// address or an IPv6 /64). Simple fixed window; on process restart the
+// counters reset, which is acceptable.
+//
+// 400 an hour (#1561). Since uploader names can be required, every guest who
+// uploads registers once, and a venue's wifi is one network key: at the old
+// 20 an hour the 21st wedding guest could not upload at all. A per-device
+// budget under this one doesn't help: the only device signal here is the
+// User-Agent, which a script rotates and which a room of phones on the same
+// OS version shares.
+//
+// Networks that stopped registering leave their entry behind; `sweep` drops
+// the expired ones once per window.
+const checkRegistrationRate = fixedWindowCounter(60 * 60 * 1000, 400, { sweep: true });
 
-function checkRegistrationRate(ip) {
-  const now = Date.now();
-  const entry = registrationAttempts.get(ip) || { count: 0, windowStart: now };
-  if (now - entry.windowStart > REGISTRATION_WINDOW_MS) {
-    entry.count = 0;
-    entry.windowStart = now;
-  }
-  entry.count += 1;
-  registrationAttempts.set(ip, entry);
-  return entry.count <= REGISTRATION_MAX;
+/**
+ * An in-memory fixed-window counter per key: the returned function counts one
+ * attempt for `key` and answers whether it is still within `max` per
+ * `windowMs`. With `sweep`, expired entries of other keys are dropped once
+ * per window.
+ */
+function fixedWindowCounter(windowMs, max, { sweep = false } = {}) {
+  const attempts = new Map();
+  let sweptAt = 0;
+  return (key) => {
+    const now = Date.now();
+    if (sweep && now - sweptAt > windowMs) {
+      sweptAt = now;
+      for (const [k, entry] of attempts) {
+        if (now - entry.windowStart > windowMs) attempts.delete(k);
+      }
+    }
+    const entry = attempts.get(key) || { count: 0, windowStart: now };
+    if (now - entry.windowStart > windowMs) {
+      entry.count = 0;
+      entry.windowStart = now;
+    }
+    entry.count += 1;
+    attempts.set(key, entry);
+    return entry.count <= max;
+  };
 }
 
-function sanitizeName(value) {
-  if (typeof value !== 'string') return '';
-  // Strip HTML/control chars, collapse whitespace.
-  const cleaned = value
-    .replace(/[<>&"']/g, '')
-    // eslint-disable-next-line no-control-regex -- intentional: strips control chars from guest input
-    .replace(/[\u0000-\u001F\u007F]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned.slice(0, MAX_NAME_LEN);
+/**
+ * The scope a guest token issued now carries (scopeGuestToFeedback). Outside
+ * guest identity mode a guest identity exists for the uploader name alone, so
+ * every token issued there (registration, recovery, invite) is upload-scoped
+ * and feedback keeps its anonymous identity.
+ */
+function guestTokenScope(settings) {
+  return settings.feedback_enabled && settings.identity_mode === 'guest' ? {} : { scope: 'upload' };
+}
+
+/**
+ * What register, verify and redeem answer with: the guest and a fresh token
+ * for this gallery, scoped by the gallery's feedback settings.
+ */
+function guestSession(guest, eventId, settings) {
+  return {
+    guest: {
+      id: guest.id,
+      name: guest.name,
+      email: guest.email,
+      identifier: guest.identifier,
+    },
+    token: signGuestToken({
+      guestId: guest.id,
+      eventId,
+      identifier: guest.identifier,
+      name: guest.name,
+      ...guestTokenScope(settings),
+    }),
+  };
 }
 
 function sanitizeEmail(value) {
@@ -56,7 +106,10 @@ function sanitizeEmail(value) {
  * that the frontend must send as the x-guest-token header on subsequent
  * feedback requests.
  */
-router.post('/:slug/guest', verifyGalleryAccess, async (req, res) => {
+// denySlideshowToken: a projector link is display-only, and with uploader
+// names on, registration no longer needs feedback — without it a leaked
+// slideshow token could mint guest identities.
+router.post('/:slug/guest', verifyGalleryAccess, denySlideshowToken, async (req, res) => {
   try {
     const ip = rateLimitKey(req) || 'unknown';
     if (!checkRegistrationRate(ip)) {
@@ -66,8 +119,11 @@ router.post('/:slug/guest', verifyGalleryAccess, async (req, res) => {
     const event = req.event;
     const settings = await feedbackService.getEventFeedbackSettings(event.id);
 
-    // Guest registration is only meaningful when feedback is enabled.
-    if (!settings.feedback_enabled) {
+    // A guest identity backs feedback, and — since #1561 — the uploader name
+    // on guest uploads. Registration is refused only when neither applies.
+    const uploaderNamesOn = parseBooleanInput(event.allow_user_uploads, false)
+      && guestNameModeOf(event) !== 'off';
+    if (!settings.feedback_enabled && !uploaderNamesOn) {
       return res.status(403).json({ error: 'Feedback is not enabled for this gallery' });
     }
 
@@ -80,7 +136,11 @@ router.post('/:slug/guest', verifyGalleryAccess, async (req, res) => {
     if (email && !EMAIL_REGEX.test(email)) {
       return res.status(400).json({ error: 'Invalid email format', field: 'email' });
     }
-    if (settings.require_name_email && !email) {
+    // require_name_email is a feedback setting. Only in guest identity mode
+    // is this identity the one feedback uses; otherwise it exists only for
+    // the uploader name, which asks for no address.
+    if (settings.feedback_enabled && settings.identity_mode === 'guest'
+      && settings.require_name_email && !email) {
       return res.status(400).json({ error: 'Email is required', field: 'email' });
     }
 
@@ -98,12 +158,7 @@ router.post('/:slug/guest', verifyGalleryAccess, async (req, res) => {
       })
       .returning(['id', 'name', 'email', 'identifier', 'created_at']);
 
-    const token = signGuestToken({
-      guestId: row.id,
-      eventId: event.id,
-      identifier: row.identifier,
-      name: row.name,
-    });
+    const session = guestSession(row, event.id, settings);
 
     logger.info('Guest registered', {
       eventId: event.id,
@@ -111,15 +166,7 @@ router.post('/:slug/guest', verifyGalleryAccess, async (req, res) => {
       name: row.name,
     });
 
-    return res.json({
-      guest: {
-        id: row.id,
-        name: row.name,
-        email: row.email,
-        identifier: row.identifier,
-      },
-      token,
-    });
+    return res.json(session);
   } catch (error) {
     logger.error('Guest registration failed', { error: error.message });
     return res.status(500).json({ error: 'Failed to register guest' });
@@ -132,10 +179,6 @@ router.post('/:slug/guest', verifyGalleryAccess, async (req, res) => {
  */
 router.get('/:slug/guest/me', verifyGalleryAccess, resolveGuest, requireGuest, async (req, res) => {
   try {
-    if (req.guest.eventId !== req.event.id) {
-      return res.status(403).json({ error: 'Guest token does not match gallery' });
-    }
-
     // Update last_seen_at on each profile fetch (cheap and useful for admin).
     await db('gallery_guests')
       .where({ id: req.guest.id })
@@ -167,20 +210,9 @@ router.get('/:slug/guest/me', verifyGalleryAccess, resolveGuest, requireGuest, a
  */
 router.delete('/:slug/guest/me', verifyGalleryAccess, resolveGuest, requireGuest, async (req, res) => {
   try {
-    if (req.guest.eventId !== req.event.id) {
-      return res.status(403).json({ error: 'Guest token does not match gallery' });
-    }
-
-    await feedbackService.anonymizeGuestFeedback(req.guest.id);
-
-    await db('gallery_guests')
-      .where({ id: req.guest.id })
-      .update({
-        is_deleted: true,
-        name: 'Removed',
-        email: null,
-        last_seen_at: db.fn.now(),
-      });
+    // req.guest names its gallery `eventId`; removeGuest (forgetGuest) reads
+    // the row's `event_id`, so hand it the three fields it needs.
+    await removeGuest({ id: req.guest.id, event_id: req.event.id, email: req.guest.email });
 
     logger.info('Guest self-forgot', {
       eventId: req.event.id,
@@ -194,25 +226,32 @@ router.delete('/:slug/guest/me', verifyGalleryAccess, resolveGuest, requireGuest
   }
 });
 
+/**
+ * POST /gallery/:slug/guest/download-ticket
+ *
+ * A short-lived ticket naming this guest to the download routes (issue 2503).
+ * A gallery that asks for the guest's identity before downloading needs it on
+ * downloads the browser navigates to (archives, direct photo downloads),
+ * which carry no x-guest-token header. See signGuestDownloadTicket.
+ */
+router.post('/:slug/guest/download-ticket', verifyGalleryAccess, denySlideshowToken, resolveGuest, (req, res) => {
+  // No guest (or one removed or merged since; resolveGuest also drops one of
+  // another gallery): 403 with the download gate's code, so the gallery drops
+  // that identity and asks again. Not requireGuest's 401: a 401 here would
+  // read the same as an expired gallery session from verifyGalleryAccess,
+  // which must not cost the guest a still-valid identity.
+  if (!req.guest) {
+    return res.status(403).json({ error: 'Guest identity required', code: GUEST_IDENTITY_REQUIRED });
+  }
+  return res.json({ ticket: signGuestDownloadTicket({ guestId: req.guest.id, eventId: req.event.id }) });
+});
+
 // ---------------------------------------------------------------------------
 // Phase 3.2 — Email-based identity recovery
 // ---------------------------------------------------------------------------
 
-// Simple in-memory rate limit for recover/verify (5 per hour per IP).
-const recoveryAttempts = new Map();
-const VERIFY_WINDOW_MS = 60 * 60 * 1000;
-const VERIFY_MAX = 20;
-function checkRecoveryRate(ip) {
-  const now = Date.now();
-  const entry = recoveryAttempts.get(ip) || { count: 0, windowStart: now };
-  if (now - entry.windowStart > VERIFY_WINDOW_MS) {
-    entry.count = 0;
-    entry.windowStart = now;
-  }
-  entry.count += 1;
-  recoveryAttempts.set(ip, entry);
-  return entry.count <= VERIFY_MAX;
-}
+// Simple in-memory rate limit for recover/verify (20 per hour per IP).
+const checkRecoveryRate = fixedWindowCounter(60 * 60 * 1000, 20);
 
 /**
  * POST /gallery/:slug/guest/recover
@@ -247,7 +286,7 @@ router.post('/:slug/guest/recover', verifyGalleryAccess, async (req, res) => {
     if (guest) {
       try {
         const code = await guestRecovery.createCode(event.id, email);
-        await guestRecovery.sendRecoveryEmail(email, code, event.event_name || 'your gallery');
+        await guestRecovery.sendRecoveryEmail(email, code, event.event_name, { eventId: event.id });
       } catch (sendError) {
         logger.error('Failed to send recovery email', { error: sendError.message });
         // Still return 200 so clients can't distinguish failures.
@@ -303,24 +342,11 @@ router.post('/:slug/guest/verify', verifyGalleryAccess, async (req, res) => {
         ip_address_last: (req.ip || '').substring(0, 45),
       });
 
-    const token = signGuestToken({
-      guestId: guest.id,
-      eventId: event.id,
-      identifier: guest.identifier,
-      name: guest.name,
-    });
+    const session = guestSession(guest, event.id, await feedbackService.getEventFeedbackSettings(event.id));
 
     logger.info('Guest recovered via email', { eventId: event.id, guestId: guest.id });
 
-    return res.json({
-      guest: {
-        id: guest.id,
-        name: guest.name,
-        email: guest.email,
-        identifier: guest.identifier,
-      },
-      token,
-    });
+    return res.json(session);
   } catch (error) {
     logger.error('Guest verify failed', { error: error.message });
     return res.status(500).json({ error: 'Failed to verify code' });
@@ -412,24 +438,11 @@ router.post('/:slug/guest/redeem', verifyGalleryAccess, async (req, res) => {
       return res.status(statusMap[result.error] || 400).json(body);
     }
 
-    const token = signGuestToken({
-      guestId: result.guest.id,
-      eventId: event.id,
-      identifier: result.guest.identifier,
-      name: result.guest.name,
-    });
+    const session = guestSession(result.guest, event.id, await feedbackService.getEventFeedbackSettings(event.id));
 
     logger.info('Invite redeemed', { eventId: event.id, guestId: result.guest.id });
 
-    return res.json({
-      guest: {
-        id: result.guest.id,
-        name: result.guest.name,
-        email: result.guest.email,
-        identifier: result.guest.identifier,
-      },
-      token,
-    });
+    return res.json(session);
   } catch (error) {
     logger.error('Invite redemption failed', { error: error.message });
     return res.status(500).json({ error: 'Failed to redeem invite' });

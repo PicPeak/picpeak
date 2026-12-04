@@ -22,7 +22,9 @@ let ownEventId;
 let foreignEventId;
 let ownerlessEventId;
 let customerId;
-let legacyAdminToken;
+let viewAllToken;
+let manageAllToken;
+let manageAllAdminId;
 let foreignEventRunId;
 let foreignEventApprovalId;
 let ownEventRunId;
@@ -63,13 +65,24 @@ beforeAll(async () => {
   }).returning('id');
   scopedAdminId = scopedInsert[0]?.id ?? scopedInsert[0];
   scopedToken = mintAdminToken(scopedAdminId);
-  const legacyInsert = await db('admin_users').insert({
-    username: 'legacy-admin', email: 'legacy-admin@example.com', password_hash: 'x',
-    must_change_password: false, created_at: new Date(),
-  }).returning('id');
-  const legacyAdminId = legacyInsert[0]?.id ?? legacyInsert[0];
-  await assignAdminRole(db, legacyAdminId, 'admin');
-  legacyAdminToken = mintAdminToken(legacyAdminId);
+
+  const insertScopedAdmin = async (name, permissions) => {
+    const role = await require('../../src/services/userManagementService').createRole({ name, permissions }, adminId);
+    const rows = await db('admin_users').insert({
+      username: name, email: `${name}@example.com`, password_hash: 'x', role_id: role.id,
+      must_change_password: false, created_at: new Date(),
+    }).returning('id');
+    const id = rows[0]?.id ?? rows[0];
+    return { id, token: mintAdminToken(id) };
+  };
+  viewAllToken = (await insertScopedAdmin('workflow_view_all', [
+    'workflows.view', 'workflows.manage', 'events.view_all',
+  ])).token;
+  const manageAll = await insertScopedAdmin('workflow_manage_all', [
+    'workflows.view', 'workflows.manage', 'events.manage_all',
+  ]);
+  manageAllAdminId = manageAll.id;
+  manageAllToken = manageAll.token;
   require('../../src/middleware/permissions').clearPermissionCache();
 
   const insertEvent = async (slug, createdBy) => {
@@ -294,11 +307,11 @@ describe('admin workflows API', () => {
     const approvalVars = (res, runId) => res.body
       .find((approval) => approval.run_id === runId).payload.vars;
 
-    const viewer = await request(app).get(`/api/admin/workflows/${createdId}/runs`).set(auth(legacyAdminToken));
+    const viewer = await request(app).get(`/api/admin/workflows/${createdId}/runs`).set(auth(viewAllToken));
     expect(viewer.status).toBe(200);
     expect(runVars(viewer, foreignRunId)).toEqual({ marker: 'link-foreign', eventName: 'link-foreign' });
     expect(JSON.stringify(viewer.body)).not.toContain('foreign-share-token');
-    const viewerApprovals = await request(app).get('/api/admin/workflows/approvals').set(auth(legacyAdminToken));
+    const viewerApprovals = await request(app).get('/api/admin/workflows/approvals').set(auth(viewAllToken));
     expect(viewerApprovals.status).toBe(200);
     expect(approvalVars(viewerApprovals, foreignRunId))
       .toEqual({ marker: 'link-foreign', eventName: 'link-foreign' });
@@ -313,18 +326,58 @@ describe('admin workflows API', () => {
     expect(runVars(superAdmin, foreignRunId).galleryLink).toBe(foreignLink);
     const superApprovals = await request(app).get('/api/admin/workflows/approvals').set(auth(token));
     expect(approvalVars(superApprovals, foreignRunId).galleryLink).toBe(foreignLink);
+
+    // events.manage_all may act on the event, so the link is its to read.
+    const manager = await request(app).get(`/api/admin/workflows/${createdId}/runs`).set(auth(manageAllToken));
+    expect(runVars(manager, foreignRunId).galleryLink).toBe(foreignLink);
   });
 
-  test('legacy admin may read every event run but cannot act on a foreign approval', async () => {
-    const steps = await request(app)
-      .get(`/api/admin/workflows/runs/${foreignEventRunId}/steps`).set(auth(legacyAdminToken));
-    expect(steps.status).toBe(200);
+  test('gallery-wide permissions do not expand into CRM workflow authority', async () => {
+    const viewSteps = await request(app)
+      .get(`/api/admin/workflows/runs/${foreignEventRunId}/steps`).set(auth(viewAllToken));
+    expect(viewSteps.status).toBe(200);
 
-    const act = await request(app)
+    const viewAct = await request(app)
       .post(`/api/admin/workflows/approvals/${foreignEventApprovalId}/confirm`)
-      .set(auth(legacyAdminToken));
-    expect(act.status).toBe(404);
-    expect((await db('workflow_approvals').where({ id: foreignEventApprovalId }).first('status')).status)
+      .set(auth(viewAllToken));
+    expect(viewAct.status).toBe(404);
+
+    const manageAct = await request(app)
+      .post(`/api/admin/workflows/approvals/${foreignEventApprovalId}/confirm`)
+      .set(auth(manageAllToken));
+    expect(manageAct.status).toBe(200);
+
+    const invoiceRows = await db('invoices').insert({
+      invoice_number: 'WF-FOREIGN-1', customer_account_id: customerId,
+      event_id: foreignEventId, issue_date: '2026-10-06', due_date: '2026-10-20',
+      created_by_admin_id: manageAllAdminId,
+    }).returning('id');
+    const invoiceId = invoiceRows[0]?.id ?? invoiceRows[0];
+    const runRows = await db('workflow_runs').insert({
+      workflow_id: createdId, version: 2, trigger_event: 'invoice.sent',
+      entity_type: 'invoice', entity_id: invoiceId, status: 'waiting', current_node: 'n2',
+      context: JSON.stringify({ vars: { customerEmail: 'crm-secret@example.com' } }),
+      dedup_key: 'scope:foreign-crm',
+    }).returning('id');
+    const invoiceRunId = runRows[0]?.id ?? runRows[0];
+    const approvalRows = await db('workflow_approvals').insert({
+      run_id: invoiceRunId, node_key: 'n2', type: 'payment_confirm', status: 'pending',
+      token_hash: 'crm'.padEnd(64, '0'), payload: JSON.stringify({ marker: 'crm-secret' }),
+      expires_at: new Date(Date.now() + 86400000).toISOString(),
+    }).returning('id');
+    const invoiceApprovalId = approvalRows[0]?.id ?? approvalRows[0];
+
+    for (const actorToken of [viewAllToken, manageAllToken]) {
+      const runs = await request(app).get(`/api/admin/workflows/${createdId}/runs`).set(auth(actorToken));
+      expect(runs.status).toBe(200);
+      expect(runs.body.map((run) => run.id)).not.toContain(invoiceRunId);
+      expect(JSON.stringify(runs.body)).not.toContain('crm-secret@example.com');
+    }
+    const crmAct = await request(app)
+      .post(`/api/admin/workflows/approvals/${invoiceApprovalId}/confirm`)
+      .set(auth(manageAllToken));
+    expect(crmAct.status).toBe(404);
+    expect((await db('workflow_approvals').where({ id: invoiceApprovalId }).first('status')).status)
       .toBe('pending');
   });
 
@@ -439,6 +492,103 @@ describe('admin workflows API', () => {
     }
   });
 
+  test('enforces document and request lineage before project, creator, or customer fallbacks', async () => {
+    const workflows = require('../../src/services/workflows');
+    const actor = { id: scopedAdminId, roleName: 'workflow_auditor' };
+    const idOf = (rows) => rows[0]?.id ?? rows[0];
+    const insertId = async (table, row) => idOf(await db(table).insert(row).returning('id'));
+    const ownCustomerId = await insertId('customer_accounts', {
+      email: 'workflow-doc-customer@example.com', display_name: 'Workflow document customer',
+      password_hash: 'x', preferred_language: 'de', is_active: 1,
+      created_by_admin_id: scopedAdminId, created_at: new Date(),
+    });
+    const ownProjectId = await insertId('projects', {
+      name: 'Workflow owned project', customer_account_id: ownCustomerId,
+      status: 'active', created_by: scopedAdminId,
+    });
+    const ownQuoteId = await insertId('quotes', {
+      quote_number: 'WF-DOC-Q1', customer_account_id: ownCustomerId,
+      issue_date: '2026-10-06', converted_event_id: ownEventId,
+    });
+    const ownContractId = await insertId('contracts', {
+      contract_number: 'WF-DOC-C1', customer_account_id: ownCustomerId,
+      issue_date: '2026-10-06', converted_event_id: ownEventId,
+    });
+    const conflictingContractId = await insertId('contracts', {
+      contract_number: 'WF-DOC-C2', customer_account_id: ownCustomerId,
+      issue_date: '2026-10-06', source_quote_id: ownQuoteId,
+      converted_event_id: foreignEventId, created_by_admin_id: scopedAdminId,
+    });
+    let documentSequence = 0;
+    const insertDocument = (overrides) => {
+      documentSequence += 1;
+      return insertId('customer_documents', {
+        customer_account_id: ownCustomerId, uploader_type: 'admin', uploader_id: scopedAdminId,
+        original_name: `matrix-${documentSequence}.pdf`,
+        storage_key: `workflow-matrix/${documentSequence}.pdf`, mime_type: 'application/pdf',
+        size_bytes: 10, sha256: String(documentSequence).padStart(64, '0'), status: 'clean',
+        ...overrides,
+      });
+    };
+    const documentByProject = await insertDocument({ project_id: ownProjectId });
+    const documentByCustomer = await insertDocument({});
+    const documentByContract = await insertDocument({ contract_id: ownContractId });
+    const conflictingDocument = await insertDocument({ contract_id: conflictingContractId });
+    const directForeignDocument = await insertDocument({
+      event_id: foreignEventId, contract_id: ownContractId, project_id: ownProjectId,
+    });
+    const requestByCreator = await insertId('customer_document_requests', {
+      customer_account_id: customerId, title: 'Creator fallback', created_by_admin_id: scopedAdminId,
+    });
+    const requestByCustomer = await insertId('customer_document_requests', {
+      customer_account_id: ownCustomerId, title: 'Customer fallback',
+    });
+    const foreignCreatorRequest = await insertId('customer_document_requests', {
+      customer_account_id: ownCustomerId, title: 'Creator precedence', created_by_admin_id: manageAllAdminId,
+    });
+    const conflictingRequest = await insertId('customer_document_requests', {
+      customer_account_id: ownCustomerId, title: 'Contract precedence',
+      contract_id: conflictingContractId, created_by_admin_id: scopedAdminId,
+    });
+    const directForeignRequest = await insertId('customer_document_requests', {
+      customer_account_id: ownCustomerId, title: 'Event precedence', event_id: foreignEventId,
+      contract_id: ownContractId, created_by_admin_id: scopedAdminId,
+    });
+
+    const cases = [
+      ['customer_document', documentByProject, true],
+      ['customer_document', documentByCustomer, true],
+      ['customer_document', documentByContract, true],
+      ['customer_document', conflictingDocument, false],
+      ['customer_document', directForeignDocument, false],
+      ['customer_document_request', requestByCreator, true],
+      ['customer_document_request', requestByCustomer, true],
+      ['customer_document_request', foreignCreatorRequest, false],
+      ['customer_document_request', conflictingRequest, false],
+      ['customer_document_request', directForeignRequest, false],
+    ];
+    for (const [entityType, entityId, expected] of cases) {
+      expect(await workflows.canAccessWorkflowEntity(actor, entityType, entityId, { mode: 'view' }))
+        .toBe(expected);
+    }
+
+    const runIds = [];
+    const expectedRunIds = [];
+    for (const [index, [entityType, entityId, expected]] of cases.entries()) {
+      const runId = await insertId('workflow_runs', {
+        workflow_id: createdId, version: 2, trigger_event: 'document.matrix',
+        entity_type: entityType, entity_id: entityId, status: 'done',
+        context: JSON.stringify({ vars: { index } }), dedup_key: `scope:document-matrix:${index}`,
+      });
+      runIds.push(runId);
+      if (expected) expectedRunIds.push(runId);
+    }
+    const query = db('workflow_runs as matrix_run').whereIn('matrix_run.id', runIds)
+      .select('matrix_run.id').orderBy('matrix_run.id');
+    workflows.scopeWorkflowRunsQuery(query, actor, { alias: 'matrix_run', mode: 'view' });
+    expect((await query).map((row) => row.id)).toEqual(expectedRunIds);
+  });
+
   test('rejects a foreign entity on test-run and attributes an owned test-run', async () => {
     const before = await db('workflow_runs').where({ workflow_id: createdId }).count({ count: '*' }).first();
     const denied = await request(app).post(`/api/admin/workflows/${createdId}/test-run`)
@@ -478,7 +628,7 @@ describe('admin workflows API', () => {
       .set(auth(scopedToken)).send({ payload: { marker: 'initiator-only' }, dryRun: true });
     expect(privateTest.status).toBe(200);
     const foreignRead = await request(app)
-      .get(`/api/admin/workflows/runs/${privateTest.body.runId}/steps`).set(auth(legacyAdminToken));
+      .get(`/api/admin/workflows/runs/${privateTest.body.runId}/steps`).set(auth(viewAllToken));
     expect(foreignRead.status).toBe(404);
   });
 

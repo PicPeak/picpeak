@@ -22,12 +22,14 @@ import { toast } from 'react-toastify';
 import { Users, RefreshCw, Trash2, AlertTriangle, ShieldCheck, SlidersHorizontal, ExternalLink } from 'lucide-react';
 import { PeopleManagerModal } from './PeopleManagerModal';
 
-import { Button, Card, Loading } from '../common';
+import { Button, Loading, Notice, useConfirm } from '../common';
 import { api } from '../../config/api';
 
 interface FacesPayload {
   enabled: boolean;
   visible_to_guests: boolean;
+  // Guests may find their photos with a selfie (issue 2355).
+  selfie_search?: boolean;
   last_scan_at: string | null;
   // What the automatic consolidation pass merged when this gallery last
   // finished scanning (#1107).
@@ -67,6 +69,7 @@ interface FaceRecognitionCardProps {
 
 export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventId, isArchived }) => {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   const [saving, setSaving] = useState(false);
   const [managerOpen, setManagerOpen] = useState(false);
   const [autoCategories, setAutoCategories] = useState(false);
@@ -228,9 +231,13 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
   const purge = async () => {
     // Irreversible and covers biometric data — a plain confirm is the least
     // this deserves.
-    const ok = window.confirm(t('admin.faces.confirmDelete', {
-      defaultValue: 'Delete all detected people and face data for this gallery? This cannot be undone. Photos are not affected.',
-    }));
+    const ok = await confirm({
+      message: t('admin.faces.confirmDelete', {
+        defaultValue: 'Delete all detected people and face data for this gallery? This cannot be undone. Photos are not affected.',
+      }),
+      variant: 'danger',
+      confirmLabel: t('admin.faces.delete', { defaultValue: 'Delete all face data' }),
+    });
     if (!ok) return;
 
     setSaving(true);
@@ -245,8 +252,9 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
     }
   };
 
+
   if (isLoading) {
-    return <Card><Loading /></Card>;
+    return <div><Loading /></div>;
   }
   if (!data) return null;
 
@@ -256,8 +264,8 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
   // final counts once a scan has ended with failures it can explain.
   const sidecarNotice = sidecarWarning && health ? (
     <div className={`flex items-start gap-2 ${BURNS_PHOTOS.has(sidecarWarning)
-      ? 'text-red-700 dark:text-red-300'
-      : 'text-amber-700 dark:text-amber-300'}`}>
+      ? 'text-danger-text'
+      : 'text-warning-text'}`}>
       <AlertTriangle size={14} className="mt-0.5 shrink-0" />
       <p>
         {sidecarWarning === 'unauthorized' && t('admin.faces.sidecarUnauthorized', {
@@ -275,8 +283,8 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
         })}
         {health.error && (
           <span className={`block mt-1 text-xs font-mono ${BURNS_PHOTOS.has(sidecarWarning)
-            ? 'text-red-600 dark:text-red-400'
-            : 'text-amber-600 dark:text-amber-400'}`}>
+            ? 'text-danger-text'
+            : 'text-warning-text'}`}>
             {health.error}
           </span>
         )}
@@ -285,14 +293,14 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
   ) : null;
 
   return (
-    <Card>
+    <div>
       <div className="flex items-start gap-3 mb-4">
-        <Users className="text-neutral-400 mt-0.5" size={20} />
+        <Users className="text-faint mt-0.5" size={20} />
         <div>
-          <h3 className="text-lg font-medium text-neutral-900 dark:text-neutral-100">
+          <h3 className="text-lg font-medium text-heading">
             {t('admin.faces.title', { defaultValue: 'People in this gallery' })}
           </h3>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
+          <p className="text-sm text-muted">
             {t('admin.faces.subtitle', {
               defaultValue: 'Group photos by the people in them, so guests can find and download their own.',
             })}
@@ -302,8 +310,7 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
 
       {/* Consent obligation. Stated plainly and up front, because by the time
           someone has switched this on they have already processed the data. */}
-      <div className="flex gap-2 p-3 mb-4 rounded-lg bg-amber-50 dark:bg-amber-900/30 border border-amber-100 dark:border-amber-800 text-sm text-amber-900 dark:text-amber-200">
-        <ShieldCheck size={16} className="flex-shrink-0 mt-0.5" />
+      <Notice tone="warning" className="mb-4" icon={<ShieldCheck size={16} />}>
         <p>
           {t('admin.faces.consentNotice', {
             defaultValue:
@@ -324,7 +331,7 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
             <ExternalLink size={12} className="inline-block ml-0.5 -mt-0.5" aria-hidden />
           </a>
         </p>
-      </div>
+      </Notice>
 
       <label className="flex items-start gap-3 py-2 cursor-pointer">
         <input
@@ -332,13 +339,13 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
           checked={data.enabled}
           disabled={saving || isArchived}
           onChange={(e) => patch({ enabled: e.target.checked })}
-          className="mt-1 rounded border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-700 text-primary-600 focus:ring-primary-500"
+          className="mt-1 rounded border-line-strong bg-inset text-accent focus:ring-accent"
         />
         <span>
-          <span className="block text-sm font-medium text-neutral-800 dark:text-neutral-200">
+          <span className="block text-sm font-medium text-body">
             {t('admin.faces.enable', { defaultValue: 'Detect people in this gallery' })}
           </span>
-          <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+          <span className="block text-xs text-muted">
             {t('admin.faces.enableHint', {
               defaultValue: 'Existing photos are scanned in the background. Faces and their numeric signatures are stored in your database; they are never included in backups or exports.',
             })}
@@ -353,15 +360,39 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
             checked={data.visible_to_guests}
             disabled={saving || isArchived}
             onChange={(e) => patch({ visible_to_guests: e.target.checked })}
-            className="mt-1 rounded border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-700 text-primary-600 focus:ring-primary-500"
+            className="mt-1 rounded border-line-strong bg-inset text-accent focus:ring-accent"
           />
           <span>
-            <span className="block text-sm font-medium text-neutral-800 dark:text-neutral-200">
+            <span className="block text-sm font-medium text-body">
               {t('admin.faces.visible', { defaultValue: 'Show the people bar to guests' })}
             </span>
-            <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+            <span className="block text-xs text-muted">
               {t('admin.faces.visibleHint', {
                 defaultValue: 'Off means you get the grouping as a private tool and guests see an unchanged gallery.',
+              })}
+            </span>
+          </span>
+        </label>
+      )}
+
+      {/* Selfie search (issue 2355): only reachable while guests see the
+          people bar, which the server requires as well. */}
+      {data.enabled && data.visible_to_guests && (
+        <label className="flex items-start gap-3 py-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={!!data.selfie_search}
+            disabled={saving || isArchived}
+            onChange={(e) => patch({ selfie_search: e.target.checked })}
+            className="mt-1 rounded border-line-strong bg-inset text-accent focus:ring-accent"
+          />
+          <span>
+            <span className="block text-sm font-medium text-body">
+              {t('admin.faces.selfieSearch', { defaultValue: 'Let guests find their photos with a selfie' })}
+            </span>
+            <span className="block text-xs text-muted">
+              {t('admin.faces.selfieSearchHint', {
+                defaultValue: 'Guests upload a selfie and see the photos they appear in. They must agree first. The selfie is only used for that search and is not stored.',
               })}
             </span>
           </span>
@@ -373,21 +404,18 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
           admin deserves to know that before starting a 2,000-photo backfill
           rather than discovering it in their storage graph. */}
       {data.enabled && (
-        <div className="flex gap-2 p-3 mt-3 rounded-lg bg-neutral-50 dark:bg-neutral-800 text-xs text-neutral-600 dark:text-neutral-400">
-          <AlertTriangle size={14} className="flex-shrink-0 mt-0.5 text-neutral-400" />
-          <p>
-            {t('admin.faces.previewNotice', {
-              defaultValue: 'Scanning works on the preview-sized copy of each photo. Galleries that have not generated previews yet will create them during the first scan, which uses additional CPU and disk space.',
-            })}
-          </p>
-        </div>
+        <Notice tone="neutral" size="sm" className="mt-3" icon={<AlertTriangle size={14} />}>
+          {t('admin.faces.previewNotice', {
+            defaultValue: 'Scanning works on the preview-sized copy of each photo. Galleries that have not generated previews yet will create them during the first scan, which uses additional CPU and disk space.',
+          })}
+        </Notice>
       )}
 
       {/* Auto-categories (#1074 phase 3). Global, not per-event, which is why
           it sits apart from the two toggles above. Without a control here the
           rule engine had no way to be switched on at all. */}
       {data.enabled && (
-        <label className="flex items-start gap-3 py-2 mt-2 pt-3 border-t border-neutral-100 dark:border-neutral-700 cursor-pointer">
+        <label className="flex items-start gap-3 py-2 mt-2 pt-3 border-t border-line cursor-pointer">
           <input
             type="checkbox"
             checked={autoCategories}
@@ -405,13 +433,13 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
                 setSaving(false);
               }
             }}
-            className="mt-1 rounded border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-700 text-primary-600 focus:ring-primary-500"
+            className="mt-1 rounded border-line-strong bg-inset text-accent focus:ring-accent"
           />
           <span>
-            <span className="block text-sm font-medium text-neutral-800 dark:text-neutral-200">
+            <span className="block text-sm font-medium text-body">
               {t('admin.faces.autoCategories', { defaultValue: 'Sort photos into categories automatically' })}
             </span>
-            <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+            <span className="block text-xs text-muted">
               {t('admin.faces.autoCategoriesHint', {
                 defaultValue: 'Uses the number of faces to file photos as Details, Portraits, Small groups or Groups. Applies to every gallery, only ever fills an empty category, and never changes one you set yourself.',
               })}
@@ -422,7 +450,7 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
 
       {data.enabled && (
         <>
-          <div className="mt-4 pt-4 border-t border-neutral-100 dark:border-neutral-700 text-sm text-neutral-600 dark:text-neutral-400">
+          <div className="mt-4 pt-4 border-t border-line text-sm text-soft">
             {/* While scanning, the warning replaces the spinner — a progress
                 indicator that cannot progress is the misleading part. Once the
                 scan has ended the counts are what the admin came for, so the
@@ -431,7 +459,7 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
               sidecarNotice
             ) : status.in_progress ? (
               <p className="flex items-center gap-2">
-                <RefreshCw size={14} className="animate-spin text-primary-500" />
+                <RefreshCw size={14} className="animate-spin text-accent" />
                 {t('admin.faces.scanning', {
                   scanned: status.scanned,
                   total: status.total,
@@ -451,7 +479,7 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
                     page and their own gallery disagree, with no explanation. */}
                 {typeof status.people_visible_to_guests === 'number'
                   && status.people_visible_to_guests !== status.people && (
-                  <span className="text-neutral-400">
+                  <span className="text-faint">
                     {' '}
                     {t('admin.faces.visibleToGuests', {
                       count: status.people_visible_to_guests,
@@ -460,7 +488,7 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
                   </span>
                 )}
                 {status.failed > 0 && (
-                  <span className="text-amber-600 dark:text-amber-400">
+                  <span className="text-warning-text">
                     {' · '}
                     {t('admin.faces.failed', {
                       count: status.failed,
@@ -487,8 +515,8 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
                 at the tool for undoing it rather than claiming an undo we do
                 not have: Split is how a wrong merge gets unpicked. */}
             {!status.in_progress && (data.consolidation?.merged ?? 0) > 0 && (
-              <p className="mt-2 flex items-start gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-                <Users size={14} className="mt-0.5 shrink-0 text-neutral-400" />
+              <p className="mt-2 flex items-start gap-2 text-xs text-soft">
+                <Users size={14} className="mt-0.5 shrink-0 text-faint" />
                 <span>
                   {t('admin.faces.consolidated', {
                     count: data.consolidation!.merged,
@@ -500,7 +528,7 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
             )}
             {!status.in_progress && sidecarNotice && (
               <div className="mt-2">
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-1">
+                <p className="text-xs text-muted mb-1">
                   {t('admin.faces.sidecarStateNow', {
                     defaultValue: 'Service state right now — some of the failures above may have a different cause, but a re-scan will not succeed until this is fixed:',
                   })}
@@ -550,7 +578,7 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
               disabled={saving}
               onClick={purge}
               leftIcon={<Trash2 size={14} />}
-              className="text-red-600 dark:text-red-400 border-red-200 dark:border-red-800 hover:bg-red-50 dark:hover:bg-red-900/30"
+              className="text-danger-text border-danger-line hover:bg-danger-soft"
             >
               {t('admin.faces.delete', { defaultValue: 'Delete all face data' })}
             </Button>
@@ -564,7 +592,7 @@ export const FaceRecognitionCard: React.FC<FaceRecognitionCardProps> = ({ eventI
           />
         </>
       )}
-    </Card>
+    </div>
   );
 };
 

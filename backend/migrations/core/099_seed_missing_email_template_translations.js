@@ -796,6 +796,6 @@ exports.down = async function(knex) {
   // have edited in the UI. Rollback by hand if you really need to.
 };
 
-// Read by 254_fix_translated_email_template_placeholders to tell an untouched
+// Read by 366_fix_translated_email_template_placeholders to tell an untouched
 // seeded row from one an admin edited.
 exports.TRANSLATIONS = TRANSLATIONS;

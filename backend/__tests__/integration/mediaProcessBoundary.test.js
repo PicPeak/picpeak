@@ -39,6 +39,9 @@ withFfmpeg('real video/RAW processing and execution fencing', () => {
   beforeEach(async () => {
     processes.start();
     await db('media_process_attempts').delete(); await db('photos').delete();
+    await db('app_settings').where({ setting_key: 'general_video_web_rendition' }).delete();
+    await db('app_settings').insert({ setting_key: 'general_video_web_rendition', setting_value: 'true' });
+    require('../../src/services/videoRenditionService').clearCache();
   });
   afterEach(() => { delete process.env.MEDIA_MAX_SNAPSHOT_MIB; jest.restoreAllMocks(); });
   async function upload(bytes, name, mimetype) {
@@ -66,9 +69,15 @@ withFfmpeg('real video/RAW processing and execution fencing', () => {
     expect((await nativeSharp(storage.resolveLocalPath(complete.thumbnail_path)).metadata()).format).toBe('jpeg');
     expect(await db('media_process_attempts')).toEqual([]);
     if (caps.leases) expect((await fs.readdir(caps.leaseRoot)).filter(name => name.startsWith(complete.processing_attempt_id))).toEqual([]);
+    // The fixture plays as it is: with metadata stripping on by default it
+    // gets a real stream-copy remux (issue 2102) instead of being skipped.
+    expect(await require('../../src/services/videoRenditionService').renderWebCopy(row.id)).toBe('complete');
+    const { web_path: remuxKey } = await db('photos').where({ id: row.id }).first();
+    expect(require('../../src/services/galleryAssetPolicy').isRemuxWebKey(remuxKey)).toBe(true);
+    expect((await fs.stat(storage.resolveLocalPath(remuxKey))).size).toBeGreaterThan(0);
     // The fixture is shorter than the default one-second offset; its first frame is a real poster.
     const original = storage.resolveLocalPath(path.posix.join('events/active', complete.path));
-    await require('../../src/services/videoProcessor').generateVideoThumbnail(original, 'thumbnails/ordinary-real-poster.jpg', { timeOffset: '00:00:00' });
+    await require('../../src/services/videoProcessor').generateVideoThumbnail(original, 'thumbnails/ordinary-real-poster.jpg', { offsetSeconds: 0 });
     expect((await nativeSharp(storage.resolveLocalPath('thumbnails/ordinary-real-poster.jpg')).metadata()).format).toBe('jpeg');
     // A retry writes a new attempt-named poster and removes the one it replaces.
     await db('photos').where({ id: row.id }).update({ processing_status: 'pending', processing_attempts: 0 });
@@ -87,6 +96,7 @@ withFfmpeg('real video/RAW processing and execution fencing', () => {
     const complete = await db('photos').where({ id: result.photos[0].id }).first();
     expect(complete.processing_status).toBe('complete');
     expect(complete.thumbnail_path).toBeTruthy();
+    expect(complete.processing_error).toMatch(/signature/i);
   });
   test('a video larger than the staging area is read where it is instead of being refused', async () => {
     const movie = path.join(tmpDir, 'large.mov');
@@ -98,15 +108,18 @@ withFfmpeg('real video/RAW processing and execution fencing', () => {
     await processor.processPhoto(result.photos[0].id);
     expect(await db('photos').where({ id: result.photos[0].id }).first()).toMatchObject({ processing_status: 'complete', processing_error: null, width: 640, height: 480 });
   });
-  test('an MPEG-4 video gets its poster, and lazy publication rejects a replaced source', async () => {
+  test('MPEG-4 transcodes to a real H.264 web copy, and lazy publication rejects a replaced source', async () => {
     const movie = path.join(tmpDir, 'mpeg4.mov');
     tool('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=32x48:r=10:d=2',
       '-threads', '1', '-c:v', 'mpeg4', movie]);
     const result = await queue({ path: movie, originalname: 'mpeg4.mov', mimetype: 'video/quicktime' });
     expect(result.errors).toEqual([]); const id = result.photos[0].id;
     await processor.processPhoto(id);
+    expect(await require('../../src/services/videoRenditionService').renderWebCopy(id)).toBe('complete');
     const row = await db('photos').where({ id }).first();
-    expect(row).toMatchObject({ processing_status: 'complete', width: 32, height: 48, video_codec: 'mpeg4' });
+    expect(row.web_path).toContain(row.web_attempt_id);
+    const metadata = await processes.probeVideo(storage.resolveLocalPath(row.web_path));
+    expect(metadata.streams.find(stream => stream.codec_type === 'video')).toMatchObject({ codec_name: 'h264', width: 32, height: 48 });
     expect(await db('media_process_attempts')).toEqual([]);
     const oldKey = row.thumbnail_path;
     const put = storage.putFromFile.bind(storage), spy = jest.spyOn(storage, 'putFromFile').mockImplementation(async (key, ...args) => {
@@ -119,7 +132,7 @@ withFfmpeg('real video/RAW processing and execution fencing', () => {
     expect((await db('photos').where({ id }).first()).thumbnail_path).toBe(oldKey);
     expect(spy.mock.calls[0][0]).not.toBe(oldKey);
   });
-  (hasTool('exiftool') ? test : test.skip)('a generated TIFF/DNG keeps its preview through the real exiftool/sharp path', async () => {
+  (hasTool('exiftool') ? test : test.skip)('a generated TIFF/DNG keeps its preview and orientation through the real exiftool/sharp path', async () => {
     const preview = path.join(tmpDir, 'embedded.jpg'), raw = path.join(tmpDir, 'ordinary.dng');
     await nativeSharp({ create: { width: 1024, height: 683, channels: 3, background: 'white' } }).jpeg().toFile(preview);
     // Uncompressed TIFF avoids an abbreviated JPEG strip masquerading as a
@@ -141,11 +154,8 @@ withFfmpeg('real video/RAW processing and execution fencing', () => {
     tiff.writeUInt32LE(tiff.length, first + 2 + count * 12);
     await fs.writeFile(raw, Buffer.concat([tiff, ifd, jpeg]));
     const extracted = await require('../../src/services/imageProcessor').extractRawPreview(raw);
-    try {
-      expect((await nativeSharp(extracted.path).metadata()).width).toBe(1024);
-      // Stable deliberately retains its older preview orientation contract.
-      expect((await nativeSharp(extracted.path).metadata()).orientation).toBeUndefined();
-    } finally { await extracted.cleanup(); }
+    try { expect(await nativeSharp(extracted.path).metadata()).toMatchObject({ width: 1024, orientation: 6 }); }
+    finally { await extracted.cleanup(); }
     const result = await queue({ path: raw, originalname: 'ordinary.DNG', mimetype: 'image/x-adobe-dng' });
     expect(result.errors).toEqual([]); expect(result.photos).toHaveLength(1);
     await processor.processPhoto(result.photos[0].id);

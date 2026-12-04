@@ -44,7 +44,7 @@ describe('MessagesPage with a hidden recipient', () => {
     const button = row.closest('button') as HTMLElement;
     expect(within(button).getByText('—')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByPlaceholderText('Search this folder…'), { target: { value: 'gallery' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search this folder…' }), { target: { value: 'gallery' } });
     expect(await screen.findByText('Gallery Created')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Gallery Created').closest('button') as HTMLElement);

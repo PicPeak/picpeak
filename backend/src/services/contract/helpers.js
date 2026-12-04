@@ -1,6 +1,3 @@
-// Extracted verbatim from contractService.js — see ../contractService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const { db } = require('../../database/db');
 const logger = require('../../utils/logger');
 const { getAppSetting } = require('../../utils/appSettings');
@@ -125,20 +122,33 @@ function ensureCustomerActive(customer) {
     throw new AppError('Customer is deactivated', 409);
   }
 }
+/**
+ * A historical import (imports.js, migration 327): the uploaded PDF is the
+ * contract, so nothing may re-render, re-stamp, counter-sign or replace it.
+ */
+function assertNotImported(contract) {
+  if (contract && contract.imported_at) {
+    throw new AppError('This contract was imported from a PDF and cannot be changed.', 409, 'CONTRACT_IMPORTED');
+  }
+}
+/**
+ * A contract that asked for the customer's details and was never sent with
+ * them (#1446): still waiting, or expired or cancelled while it waited.
+ * Nothing of it but its number is shown to the customer.
+ */
+function neverFrozen(contract) {
+  return contract.status === 'awaiting_data' || (!!contract.data_request && !contract.sent_at);
+}
 
 // Statuses a contract can die into without ever being signed, that should
 // release the source quote's converted_contract_id back-pointer so a
-// replacement contract can be created from it. Scoped to what this branch
-// can actually produce today: signatures v2 (#1446, decline included)
-// hasn't landed on stable, so a contract here never reaches 'declined' —
-// only 'cancelled' applies. When signatures v2 backports to stable, add
-// 'declined' here (see main's helpers.js for the two-status version). PR
-// 1577's 'expired' status doesn't exist on this branch either.
-const QUOTE_RELEASING_CONTRACT_STATUSES = ['cancelled'];
+// replacement contract can be created from it. 'expired' is the signing
+// lifecycle's end for a contract nobody signed in time (issue 1446).
+const QUOTE_RELEASING_CONTRACT_STATUSES = ['cancelled', 'declined', 'expired'];
 
 /**
  * Release a quote's converted_contract_id back-pointer when the contract
- * it points at dies unsigned (cancelled — see
+ * it points at dies unsigned (cancelled / declined — see
  * QUOTE_RELEASING_CONTRACT_STATUSES above). Must run in the same
  * transaction as the contract's status change.
  *
@@ -174,12 +184,14 @@ async function releaseQuoteOnDeadContract(trx, contractId, sourceQuoteId, hasBac
 
 module.exports = {
   SECTIONS_ORDER,
+  neverFrozen,
   adminActor,
   customerPublicActor,
   emitContractEvent,
   maybeStoreIp,
   nextContractNumber,
   ensureCustomerActive,
+  assertNotImported,
   QUOTE_RELEASING_CONTRACT_STATUSES,
   releaseQuoteOnDeadContract,
 };

@@ -24,7 +24,7 @@ describe('FeedbackIdentityModal inside a clickable tile', () => {
     );
     fireEvent.click(screen.getByText('Your Information Required'));
     fireEvent.click(screen.getByPlaceholderText('Enter your name'));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(openLightbox).not.toHaveBeenCalled();
   });

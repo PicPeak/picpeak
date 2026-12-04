@@ -71,7 +71,8 @@ describe('dates written by a quote or contract conversion', () => {
     const res = await quoteService.convertToEvent(quoteId, adminId, { hold: true, skipInvoices: true });
     await expectIsoDates(res.eventId);
     const ev = await db('events').where({ id: res.eventId }).first('expires_at');
-    expect(ev.expires_at.slice(0, 10)).toBe('2027-12-24');
+    // The end of 2027-12-24 in the instance zone, as an instant.
+    expect(ev.expires_at).toMatch(/^2027-12-2[45]T/);
   });
 
   it('a standalone contract conversion stores ISO dates', async () => {

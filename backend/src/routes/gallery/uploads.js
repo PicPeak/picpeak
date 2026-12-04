@@ -1,24 +1,53 @@
 const express = require('express');
 const { db } = require('../../database/db');
+const { livePhotos } = require('../../utils/photoVisibility');
 
 const router = express.Router();
 const { verifyGalleryAccess, denySlideshowToken } = require('../../middleware/gallery');
+const { resolveGuest } = require('../../middleware/guestAuth');
 const { noStoreCache } = require('../../middleware/noStoreCache');
 const { errorResponse } = require('../../utils/routeHelpers');
 const { photoCapOf, isPhotoCapReached, photoCapError } = require('../../services/photoCap');
 const categoryScope = require('../../utils/categoryScope');
+const { guestNameModeOf, guestCreditFields } = require('../../services/photoCredit');
 const { withPublicUpload } = require('../../middleware/publicUploadStream');
+const { holdsGuestUploads, notifyGuestUploadsPending } = require('../../services/uploadReviewService');
+const { parseClientCaptureDate } = require('../../services/guestUploadDownscale');
+const { GALLERY_COOKIE_PREFIX, sanitizeSlugForCookie } = require('../../utils/tokenUtils');
 const { rateLimitKey } = require('../../utils/rateLimitKey');
 const { refundRateLimit } = require('../../services/rateLimitService');
 const chunkedUpload = require('../../services/chunkedUploadService');
 const { createUploadFileGuard } = require('../../utils/uploadAdmissionType');
+const { refuseCapability } = require('../../middleware/requireCapability');
 const logger = require('../../utils/logger');
+
+/**
+ * This URL names the event by id, so verifyGalleryAccess has no slug to pick
+ * the gallery's own cookie by and falls back to the generic one: the gallery
+ * logged into last, possibly in another tab, which the event check below then
+ * refuses with 403. When the browser holds this event's own gallery cookie,
+ * name the slug so that cookie is the one read. It only steers which cookie
+ * is used; without one nothing changes, and a header token still wins.
+ */
+async function selectEventGalleryCookie(req, res, next) {
+  try {
+    const eventId = parseInt(req.params.eventId, 10);
+    if (!req.cookies || !Number.isSafeInteger(eventId)) return next();
+    const event = await db('events').where({ id: eventId }).first('slug');
+    if (event?.slug && req.cookies[`${GALLERY_COOKIE_PREFIX}${sanitizeSlugForCookie(event.slug)}`]) {
+      req.requestedSlug = event.slug;
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
 
 /**
  * The rules every guest upload request answers to, whether it carries the
  * file in one multipart body or as chunks (issue 2315): the token's event is
- * the URL's, guest uploads are on, the photo cap. Returns the refusal to
- * send, or what the upload needs to go on.
+ * the URL's, guest uploads are on, the uploader name rule, the photo cap.
+ * Returns the refusal to send, or what the upload needs to go on.
  */
 async function guestUploadGate(req) {
   const eventId = parseInt(req.params.eventId);
@@ -33,52 +62,68 @@ async function guestUploadGate(req) {
     return { refusal: { status: 403, body: { error: 'User uploads are not allowed for this event' } } };
   }
 
+  // Uploader name (#1561). The guest identity is the gallery_guests row the
+  // x-guest-token names — the same identity feedback uses, so one guest has
+  // one name across likes, comments and uploads. A token issued for another
+  // gallery names nobody here. `off` records nothing, whatever the request
+  // carries; `required` refuses a nameless upload before multer writes a
+  // byte.
+  const nameMode = guestNameModeOf(req.event);
+  const uploader = guestUploader(req);
+  if (nameMode === 'required' && !uploader) {
+    return { refusal: { status: 400, body: {
+      error: 'Please enter your name before uploading',
+      code: 'UPLOADER_NAME_REQUIRED',
+    } } };
+  }
+  const credit = nameMode === 'off' ? {} : guestCreditFields(uploader, req.event);
+
   // The event's photo cap applies to guests too. Refused here before multer
   // writes anything, and checked again as each photo row is inserted.
   const photoCap = photoCapOf(req.event);
   if (photoCap && await isPhotoCapReached(req.event)) {
     return { refusal: { status: 409, body: photoCapError(photoCap) } };
   }
-  return { eventId, photoCap };
+  return { eventId, uploader, credit, photoCap };
+}
+
+function guestUploader(req) {
+  return req.guest && Number(req.guest.eventId) === Number(req.event.id) ? req.guest : null;
 }
 
 /**
  * Who a chunked guest upload belongs to. Every call after init names the
- * upload by its id alone, so the id is bound to the event and the gallery
- * session that started it (its token's jti; a public gallery has no token,
- * and falls back to the client network the quota buckets it by). Another
- * gallery or another login finds no such upload.
+ * upload by its id alone, so the id is bound to the event, the gallery session
+ * that started it (its token's jti; a public gallery has no token, and falls
+ * back to the client network the quota buckets it by) and the guest identity.
+ * Another gallery, another login or another guest finds no such upload.
  */
 function guestUploadOwner(req) {
   const session = req.galleryAccess?.session || {};
   const holder = session.jti ?? (session.iat !== undefined ? `iat:${session.iat}` : `ip:${rateLimitKey(req)}`);
   return {
     eventId: Number(req.event.id),
-    guestKey: `${req.galleryAccess?.kind}:${session.id ?? ''}:${holder}`,
+    guestKey: `${req.galleryAccess?.kind}:${session.id ?? ''}:${holder}:${guestUploader(req)?.id ?? ''}`,
   };
 }
 
-router.post('/:eventId/upload', verifyGalleryAccess, denySlideshowToken, async (req, res) => {
+router.post('/:eventId/upload', selectEventGalleryCookie, verifyGalleryAccess, denySlideshowToken, resolveGuest, async (req, res) => {
   try {
     const gate = await guestUploadGate(req);
     if (gate.refusal) return res.status(gate.refusal.status).json(gate.refusal.body);
-    const { eventId, photoCap } = gate;
+    if (refuseCapability(req, res, 'uploads.new')) return;
+    const { eventId, uploader, credit, photoCap } = gate;
 
     // Import multer and photo processing
     const multer = require('multer');
     const {
       getAllowedMimeTypes, getMaxFilesPerUpload, getMaxFileSizeBytes, getMaxVideoSizeBytes,
-      DEFAULT_MAX_FILE_SIZE_MB, DEFAULT_MAX_VIDEO_SIZE_MB,
     } = require('../../services/uploadSettings');
     const { validateFileType, normalizeUploadMimeType } = require('../../utils/fileSecurityUtils');
 
-    // Resolve allowed MIME types from settings
-    let allowedMimeTypes;
-    try {
-      allowedMimeTypes = await getAllowedMimeTypes();
-    } catch {
-      allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    }
+    // Resolve allowed MIME types from settings. Each getter in
+    // uploadSettings catches a failed read and returns its default.
+    const allowedMimeTypes = await getAllowedMimeTypes();
 
     // #613 — per-batch file count was hardcoded to 10 here, so the admin's
     // Settings → General → "Max Files per Upload" value silently didn't
@@ -86,52 +131,38 @@ router.post('/:eventId/upload', verifyGalleryAccess, denySlideshowToken, async (
     // adminPhotos.js:131). Zszywany reported uploading 16 files succeeded
     // even with the limit set to 10. Mirror the admin path: resolve from
     // settings (cached for 60s in the service) and feed multer both
-    // `limits.files` and the `.array(...)` cap. Fall back to the service's
-    // default if the read fails.
-    let maxFilesPerUpload;
-    try {
-      maxFilesPerUpload = await getMaxFilesPerUpload();
-    } catch {
-      maxFilesPerUpload = 500;
-    }
+    // `limits.files` and the `.array(...)` cap.
+    const maxFilesPerUpload = await getMaxFilesPerUpload();
 
     // Per-file size cap was hardcoded to 50MB here, so the admin's Settings →
     // General → "Max File Size (MB)" value (general_max_file_size_mb) never
     // applied to guest uploads — a guest could not upload a large video even
     // when the admin allowed it (reported on #613 by mat1990dj). Resolve it from
-    // settings like the count above; fall back to the 50MB default on read error.
-    let maxFileSizeBytes;
-    try {
-      maxFileSizeBytes = await getMaxFileSizeBytes();
-    } catch {
-      maxFileSizeBytes = DEFAULT_MAX_FILE_SIZE_MB * 1024 * 1024;
-    }
+    // settings like the count above.
+    const maxFileSizeBytes = await getMaxFileSizeBytes();
     // Videos have their own limit (general_max_video_size_mb), as on the admin
     // upload (issue 2315). Multer and the request budget take the larger of
     // the two, but only while a video type is allowed at all: this is a public
     // route, and its body ceiling should not grow for a type nobody may send.
     // Each file is then held to its own type's limit by the guard, which reads
     // the container header before granting a video the larger one.
-    let maxVideoSizeBytes;
-    try {
-      maxVideoSizeBytes = await getMaxVideoSizeBytes();
-    } catch {
-      maxVideoSizeBytes = DEFAULT_MAX_VIDEO_SIZE_MB * 1024 * 1024;
-    }
+    const maxVideoSizeBytes = await getMaxVideoSizeBytes();
     const maxUploadBytes = allowedMimeTypes.some((type) => type.startsWith('video/'))
       ? Math.max(maxFileSizeBytes, maxVideoSizeBytes) : maxFileSizeBytes;
 
     await withPublicUpload(req, res, {
-      eventId, maxFiles: maxFilesPerUpload, maxFileBytes: maxUploadBytes, fileField: 'photos',
+      eventId, guestId: uploader?.id || null, maxFiles: maxFilesPerUpload, maxFileBytes: maxUploadBytes, fileField: 'photos',
       fileGuard: file => createUploadFileGuard(file, maxFileSizeBytes, maxVideoSizeBytes),
       fileLimitMessage: `File too large. Maximum size is ${Math.floor(maxUploadBytes / (1024 * 1024))} MB per file.`,
     }, ({ storage, streamHandler, maxFiles, rejectBody }) => multer({
       storage,
       streamHandler,
+      defParamCharset: 'utf8', // multer's latin1 default turns UTF-8 names into mojibake
       limits: {
         fileSize: maxUploadBytes,
         files: maxFiles,
-        // The only text field this route reads is category_id. Without these
+        // The only text fields this route reads are category_id and
+        // captured_at. Without these
         // caps an unbounded number of ~1 MiB text parts is held in memory
         // before the handler runs (Codex security audit 2026-09-30).
         fields: 5,
@@ -159,7 +190,7 @@ router.post('/:eventId/upload', verifyGalleryAccess, denySlideshowToken, async (
       if (!req.files || req.files.length === 0) {
         return res.status(400).json({ error: 'No files uploaded' });
       }
-      await acceptGuestFiles(req, res, { eventId, photoCap, uploadReservation });
+      await acceptGuestFiles(req, res, { eventId, credit, photoCap, uploadReservation });
     });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to upload photos');
@@ -169,9 +200,9 @@ router.post('/:eventId/upload', verifyGalleryAccess, denySlideshowToken, async (
 /**
  * What becomes of the files a guest upload delivered (req.files), whether
  * they came in one multipart body or were merged from chunks: the content
- * check, the category and the processing queue, then the answer.
+ * check, the category, moderation and the processing queue, then the answer.
  */
-async function acceptGuestFiles(req, res, { eventId, photoCap, uploadReservation }) {
+async function acceptGuestFiles(req, res, { eventId, credit, photoCap, uploadReservation }) {
   const fs = require('fs');
   const { normalizeUploadMimeType, validateFileContent } = require('../../utils/fileSecurityUtils');
   const { validateUploadedFiles } = require('../../middleware/uploadValidation');
@@ -237,16 +268,42 @@ async function acceptGuestFiles(req, res, { eventId, photoCap, uploadReservation
         numericCategoryId = defaultCategoryId;
       }
     }
+    // A folder as the upload category (issue 1160) lands in folder_id
+    // since migration 265; category_id holds filter categories only.
+    let numericFolderId = null;
+    if (numericCategoryId) {
+      const assignment = await categoryScope.resolveCategoryAssignment(eventId, numericCategoryId);
+      if (assignment && assignment.folder_id) {
+        numericFolderId = assignment.folder_id;
+        numericCategoryId = null;
+      }
+    }
+
+    // A moderated gallery (issue 1733) holds what comes in here, whoever
+    // sends it: hidden and pending until the owner or a reviewer approves
+    // it, like a team upload under review. Read from the event row this
+    // request resolved, so the photos and the answer below agree.
+    const heldForReview = holdsGuestUploads(req.event);
 
     // Queue files as 'pending' — the background worker will process
     // thumbnails / EXIF / dimensions off the request thread (#357).
     const result = await queueFilesForProcessing(req.files, {
       eventId,
-      photoType: 'individual',
       categoryId: numericCategoryId,
+      folderId: numericFolderId,
       photoCap,
+      uploadedBy: 'guest',
+      credit,
       uploadReservation,
+      heldForReview,
+      // The date the browser read before scaling the photo down (issue
+      // 1733). One field, so it only speaks for a one-file request, which
+      // is what the guest UI sends.
+      clientCapturedAt: req.files.length === 1 ? parseClientCaptureDate(req.body.captured_at) : null,
     });
+    if (heldForReview && result.photos.length > 0) {
+      await notifyGuestUploadsPending(req.event, result.photos.length);
+    }
 
     // Every file refused for the cap: say so as a refusal, not a 202.
     if (result.photos.length === 0 && result.errors.length > 0
@@ -260,6 +317,8 @@ async function acceptGuestFiles(req, res, { eventId, photoCap, uploadReservation
       count: result.photos.length,
       photo_ids: result.photos.map((p) => p.id),
       photos: result.photos,
+      // The photos wait for approval and will not show up in the gallery.
+      held_for_review: heldForReview && result.photos.length > 0 ? true : undefined,
       errors: (result.errors.length + rejected.length) > 0 ? [...rejected, ...result.errors] : undefined,
     });
   } catch (processError) {
@@ -280,7 +339,7 @@ async function acceptGuestFiles(req, res, { eventId, photoCap, uploadReservation
 // to the same gallery and guest allowances.
 // ============================================
 
-const guestChunkChain = [verifyGalleryAccess, denySlideshowToken];
+const guestChunkChain = [selectEventGalleryCookie, verifyGalleryAccess, denySlideshowToken, resolveGuest];
 
 // A tagged status is the client's or the quota's answer, not a server fault.
 const chunkError = (req, res, error, fallback) => {
@@ -297,6 +356,7 @@ router.post('/:eventId/chunked-upload/init', ...guestChunkChain, async (req, res
   try {
     const gate = await guestUploadGate(req);
     if (gate.refusal) return res.status(gate.refusal.status).json(gate.refusal.body);
+    if (refuseCapability(req, res, 'uploads.new')) return;
     const { filename, fileSize, totalChunks } = req.body || {};
     if (!filename || !fileSize) {
       return res.status(400).json({ error: 'Missing required fields: filename, fileSize' });
@@ -331,7 +391,7 @@ router.post('/:eventId/chunked-upload/init', ...guestChunkChain, async (req, res
       totalChunks,
       // Enforced again on the bytes received and merged.
       maxFileSizeBytes: maxSize,
-      admission: { clientKey: rateLimitKey(req) },
+      admission: { guestId: gate.uploader?.id || null, clientKey: rateLimitKey(req) },
     });
     res.json(result);
   } catch (error) {
@@ -402,7 +462,7 @@ router.post('/:eventId/chunked-upload/:uploadId/complete', ...guestChunkChain, a
     // waits for the admission to settle, as withPublicUpload's does: the
     // dialog starts the next file on it, and that file needs the slot.
     await acceptGuestFiles(req, reply, {
-      eventId: mergedFile.eventId, photoCap: gate.photoCap, uploadReservation: mergedFile.uploadReservation,
+      eventId: mergedFile.eventId, credit: gate.credit, photoCap: gate.photoCap, uploadReservation: mergedFile.uploadReservation,
     });
   } catch (error) {
     chunkError(req, reply, error, 'Failed to complete upload');
@@ -479,7 +539,7 @@ router.get('/:slug/uploads/status', verifyGalleryAccess, denySlideshowToken, noS
       return res.status(400).json({ error: 'Invalid upload ids' });
     }
 
-    const rows = await db('photos')
+    const rows = await livePhotos(db)
       .where('event_id', req.event.id)
       .whereIn('upload_id', ids)
       .select('processing_status');
@@ -499,10 +559,5 @@ router.get('/:slug/uploads/status', verifyGalleryAccess, denySlideshowToken, noS
     errorResponse(res, error, 500, 'Failed to read upload status');
   }
 });
-
-/**
- * GET /:slug/css-template
- * Get custom CSS template for gallery (public endpoint)
- */
 
 module.exports = router;

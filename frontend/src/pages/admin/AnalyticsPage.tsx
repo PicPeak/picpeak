@@ -13,14 +13,17 @@ import {
   RefreshCw,
   Tablet
 } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
 
-import { Button, Card, Loading } from '../../components/common';
+import { Button, Card, ErrorState, Loading, Notice } from '../../components/common';
+import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
 import { useQuery } from '@tanstack/react-query';
 import { adminService } from '../../services/admin.service';
 import { settingsService } from '../../services/settings.service';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../config/api';
+import { useFeatureEnabled } from '../../contexts/FeatureFlagsContext';
+import { MiniChart } from '../../components/admin/analytics/MiniChart';
+import { WebsiteTrafficSection } from '../../components/admin/analytics/WebsiteTrafficSection';
 
 // Map API response to component format
 interface ComponentAnalyticsData {
@@ -55,6 +58,8 @@ export const AnalyticsPage: React.FC = () => {
   const { t } = useTranslation();
   const [dateRange, setDateRange] = useState<'7d' | '30d' | '90d'>('7d');
   const [isEmbedMode, setIsEmbedMode] = useState(false);
+  const websiteOn = useFeatureEnabled('websiteBuilder');
+  const days = dateRange === '7d' ? 7 : dateRange === '30d' ? 30 : 90;
   
   // Check if Umami is configured in the admin settings
   const [umamiConfig, setUmamiConfig] = useState<{ url?: string; shareUrl?: string; enabled?: boolean; cookieDomain?: string | null }>({});
@@ -75,12 +80,9 @@ export const AnalyticsPage: React.FC = () => {
   );
 
   // Fetch analytics data from backend
-  const { data: apiData, isLoading, refetch } = useQuery({
+  const { data: apiData, isLoading, isError, isRefetching, refetch } = useQuery({
     queryKey: ['admin-analytics', dateRange],
-    queryFn: async () => {
-      const days = dateRange === '7d' ? 7 : dateRange === '30d' ? 30 : 90;
-      return adminService.getAnalytics(days);
-    },
+    queryFn: () => adminService.getAnalytics(days),
     refetchInterval: 60000 // Refresh every minute
   });
 
@@ -193,29 +195,11 @@ export const AnalyticsPage: React.FC = () => {
     const isPositive = trend > 0;
     return (
       <span className={`inline-flex items-center text-xs font-medium ${
-        isPositive ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'
+        isPositive ? 'text-success-text' : 'text-danger-text'
       }`}>
         <TrendingUp className={`w-3 h-3 mr-1 ${!isPositive ? 'rotate-180' : ''}`} />
         {Math.abs(trend)}%
       </span>
-    );
-  };
-
-  const renderMiniChart = (data: Array<{ date: string; value: number }>, color: string) => {
-    const max = Math.max(...data.map(d => d.value));
-    const height = 40;
-    
-    return (
-      <div className="flex items-end gap-1 h-10">
-        {data.map((item, index) => (
-          <div
-            key={index}
-            className={`flex-1 ${color} rounded-t opacity-70 hover:opacity-100 transition-opacity`}
-            style={{ height: `${(item.value / max) * height}px` }}
-            title={`${format(parseISO(item.date), 'MMM d')}: ${item.value}`}
-          />
-        ))}
-      </div>
     );
   };
 
@@ -231,50 +215,48 @@ export const AnalyticsPage: React.FC = () => {
   if (isEmbedMode && dashboardProps) {
     return (
       <div>
-        <div className="flex justify-between items-center mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{t('analytics.title')}</h1>
-            <p className="text-neutral-600 dark:text-neutral-400 mt-1">{t('analytics.detailedSubtitle')}</p>
-            <p className="text-neutral-600 dark:text-neutral-400 mt-2 text-sm">{t('analytics.embedCspHint')}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            {dashboardLink}
-            <Button
-              variant="outline"
-              onClick={() => setIsEmbedMode(false)}
-              leftIcon={<BarChart3 className="w-4 h-4" />}
-            >
-              {t('analytics.showSummaryView')}
-            </Button>
-          </div>
-        </div>
+        <SectionPageHeader
+          icon={BarChart3}
+          title={t('analytics.title')}
+          description={t('analytics.detailedSubtitle')}
+          feature="analytics"
+          actions={(
+            <>
+              {dashboardLink}
+              <Button
+                variant="outline"
+                onClick={() => setIsEmbedMode(false)}
+                leftIcon={<BarChart3 className="w-4 h-4" />}
+              >
+                {t('analytics.showSummaryView')}
+              </Button>
+            </>
+          )}
+        />
+        <p className="-mt-3 mb-6 text-sm text-soft">{t('analytics.embedCspHint')}</p>
         
         <Card padding="none" className="overflow-hidden" style={{ height: '800px' }}>
           <iframe
             {...dashboardProps}
             className="w-full h-full border-0"
-            title="Umami Analytics Dashboard"
+            title={t('analytics.dashboardFrameTitle', 'Analytics dashboard')}
+            // Separate cookie/storage context, including redirects; no
+            // ordinary-frame fallback, popup escape or top navigation.
           />
         </Card>
       </div>
     );
   }
 
-  return (
-    <div>
-      {/* Page Header */}
-      <div className="flex justify-between items-center mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{t('analytics.title')}</h1>
-          <p className="text-neutral-600 dark:text-neutral-400 mt-1">{t('analytics.subtitle')}</p>
-          {umamiConfig.shareUrl && !dashboardProps && (
-            <p className="text-neutral-600 dark:text-neutral-400 mt-2 text-sm" role="status">{t('analytics.embedUnavailable')}</p>
-          )}
-          {dashboardProps && (
-            <p className="text-neutral-600 dark:text-neutral-400 mt-2 text-sm">{t('analytics.embedCspHint')}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-3">
+  const pageHeader = (
+    <>
+    <SectionPageHeader
+      icon={BarChart3}
+      title={t('analytics.title')}
+      description={t('analytics.subtitle')}
+      feature="analytics"
+      actions={(
+        <>
           {dashboardLink}
           {dashboardProps && (
             <Button
@@ -295,65 +277,89 @@ export const AnalyticsPage: React.FC = () => {
           <select
             value={dateRange}
             onChange={(e) => setDateRange(e.target.value as any)}
-            className="px-4 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500"
+            className="px-4 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent"
           >
             <option value="7d">{t('analytics.last7Days')}</option>
             <option value="30d">{t('analytics.last30Days')}</option>
             <option value="90d">{t('analytics.last90Days')}</option>
           </select>
-        </div>
+        </>
+      )}
+    />
+    {umamiConfig.shareUrl && !dashboardProps && (
+      <p className="-mt-3 mb-6 text-sm text-soft" role="status">{t('analytics.embedUnavailable')}</p>
+    )}
+    {dashboardProps && (
+      <p className="-mt-3 mb-6 text-sm text-soft">{t('analytics.embedCspHint')}</p>
+    )}
+    </>
+  );
+
+  if (isError && !apiData) {
+    return (
+      <div>
+        {pageHeader}
+        <ErrorState
+          title={t('analytics.loadFailed', 'Could not load the analytics')}
+          onRetry={() => refetch()}
+          retrying={isRefetching}
+        />
       </div>
+    );
+  }
+
+  return (
+    <div>
+      {pageHeader}
 
       {/* Key Metrics */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
         <Card padding="md">
           <div className="flex items-start justify-between mb-4">
             <div>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('analytics.pageViews')}</p>
-              <p className="text-3xl font-bold text-neutral-900 dark:text-neutral-100">{analytics?.pageViews.total.toLocaleString()}</p>
+              <p className="text-sm text-soft">{t('analytics.pageViews')}</p>
+              <p className="text-3xl font-bold text-heading">{analytics?.pageViews.total.toLocaleString()}</p>
               <div className="mt-1">
                 {renderTrendBadge(analytics?.pageViews.trend || 0)}
               </div>
             </div>
-            <Eye className="w-8 h-8 text-blue-600" />
+            <Eye className="w-8 h-8 text-info-text" />
           </div>
-          {analytics?.pageViews.chartData && renderMiniChart(
-            analytics.pageViews.chartData.map(d => ({ date: d.date, value: d.views })),
-            'bg-blue-500'
+          {analytics?.pageViews.chartData && (
+            <MiniChart data={analytics.pageViews.chartData.map(d => ({ date: d.date, value: d.views }))} color="bg-info" />
           )}
         </Card>
 
         <Card padding="md">
           <div className="flex items-start justify-between mb-4">
             <div>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('analytics.uniqueVisitors')}</p>
-              <p className="text-3xl font-bold text-neutral-900 dark:text-neutral-100">{analytics?.uniqueVisitors.total.toLocaleString()}</p>
+              <p className="text-sm text-soft">{t('analytics.uniqueVisitors')}</p>
+              <p className="text-3xl font-bold text-heading">{analytics?.uniqueVisitors.total.toLocaleString()}</p>
               <div className="mt-1">
                 {renderTrendBadge(analytics?.uniqueVisitors.trend || 0)}
               </div>
             </div>
-            <Users className="w-8 h-8 text-green-600" />
+            <Users className="w-8 h-8 text-success-text" />
           </div>
-          {analytics?.uniqueVisitors.chartData && renderMiniChart(
-            analytics.uniqueVisitors.chartData.map(d => ({ date: d.date, value: d.visitors })),
-            'bg-green-500'
+          {analytics?.uniqueVisitors.chartData && (
+            <MiniChart data={analytics.uniqueVisitors.chartData.map(d => ({ date: d.date, value: d.visitors }))} color="bg-success" />
           )}
         </Card>
 
         <Card padding="md">
           <div className="flex items-start justify-between mb-4">
             <div>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('analytics.totalDownloads')}</p>
-              <p className="text-3xl font-bold text-neutral-900 dark:text-neutral-100">{analytics?.downloads.total.toLocaleString()}</p>
+              <p className="text-sm text-soft">{t('analytics.totalDownloads')}</p>
+              <p className="text-3xl font-bold text-heading">{analytics?.downloads.total.toLocaleString()}</p>
               <div className="mt-1">
                 {renderTrendBadge(analytics?.downloads.trend || 0)}
               </div>
             </div>
-            <Download className="w-8 h-8 text-purple-600" />
+            <Download className="w-8 h-8 text-chart-4" />
           </div>
           <div className="mt-4 space-y-2">
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">{t('analytics.topGallery')}</p>
-            <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100 truncate">
+            <p className="text-xs text-muted uppercase">{t('analytics.topGallery')}</p>
+            <p className="text-sm font-medium text-heading truncate">
               {analytics?.downloads.topGalleries[0]?.name}
             </p>
           </div>
@@ -364,19 +370,19 @@ export const AnalyticsPage: React.FC = () => {
         {/* Top Pages */}
         <div className="lg:col-span-2">
           <Card padding="md">
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4">{t('analytics.topPages')}</h2>
+            <h2 className="text-lg font-semibold text-heading mb-4">{t('analytics.topPages')}</h2>
             <div className="space-y-3">
               {analytics?.topPages.map((page, index) => (
                 <div key={index} className="flex items-center justify-between">
                   <div className="flex-1">
-                    <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">{page.path}</p>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                    <p className="text-sm font-medium text-heading">{page.path}</p>
+                    <p className="text-xs text-muted">
                       {page.uniqueVisitors} {t('analytics.visitors')}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{page.views}</p>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400">{t('analytics.views')}</p>
+                    <p className="text-sm font-semibold text-heading">{page.views}</p>
+                    <p className="text-xs text-muted">{t('analytics.views')}</p>
                   </div>
                 </div>
               ))}
@@ -385,23 +391,23 @@ export const AnalyticsPage: React.FC = () => {
 
           {/* Top Downloads */}
           <Card padding="md" className="mt-6">
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4">{t('analytics.topDownloadsByGallery')}</h2>
+            <h2 className="text-lg font-semibold text-heading mb-4">{t('analytics.topDownloadsByGallery')}</h2>
             <div className="space-y-3">
               {analytics?.downloads.topGalleries.map((gallery, index) => (
                 <div key={index} className="flex items-center justify-between">
                   <div className="flex-1">
-                    <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">{gallery.name}</p>
+                    <p className="text-sm font-medium text-heading">{gallery.name}</p>
                   </div>
                   <div className="flex items-center gap-4">
-                    <div className="flex-1 bg-neutral-200 dark:bg-neutral-700 rounded-full h-2 max-w-[100px]">
+                    <div className="flex-1 bg-fill rounded-full h-2 max-w-[100px]">
                       <div
-                        className="bg-purple-600 h-2 rounded-full"
+                        className="bg-chart-4 h-2 rounded-full"
                         style={{
                           width: `${(gallery.downloads / (analytics.downloads.topGalleries[0]?.downloads || 1)) * 100}%`
                         }}
                       />
                     </div>
-                    <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 w-12 text-right">
+                    <p className="text-sm font-semibold text-heading w-12 text-right">
                       {gallery.downloads}
                     </p>
                   </div>
@@ -415,28 +421,28 @@ export const AnalyticsPage: React.FC = () => {
         <div className="space-y-6">
           {/* Device Breakdown */}
           <Card padding="md">
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4">{t('analytics.deviceBreakdown')}</h2>
+            <h2 className="text-lg font-semibold text-heading mb-4">{t('analytics.deviceBreakdown')}</h2>
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Monitor className="w-5 h-5 text-neutral-600 dark:text-neutral-400" />
-                  <span className="text-sm text-neutral-700 dark:text-neutral-300">{t('analytics.desktop')}</span>
+                  <Monitor className="w-5 h-5 text-soft" />
+                  <span className="text-sm text-body">{t('analytics.desktop')}</span>
                 </div>
-                <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{analytics?.devices.desktop}%</span>
+                <span className="text-sm font-semibold text-heading">{analytics?.devices.desktop}%</span>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Smartphone className="w-5 h-5 text-neutral-600 dark:text-neutral-400" />
-                  <span className="text-sm text-neutral-700 dark:text-neutral-300">{t('analytics.mobile')}</span>
+                  <Smartphone className="w-5 h-5 text-soft" />
+                  <span className="text-sm text-body">{t('analytics.mobile')}</span>
                 </div>
-                <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{analytics?.devices.mobile}%</span>
+                <span className="text-sm font-semibold text-heading">{analytics?.devices.mobile}%</span>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Tablet className="w-5 h-5 text-neutral-600 dark:text-neutral-400" />
-                  <span className="text-sm text-neutral-700 dark:text-neutral-300">{t('analytics.tablet')}</span>
+                  <Tablet className="w-5 h-5 text-soft" />
+                  <span className="text-sm text-body">{t('analytics.tablet')}</span>
                 </div>
-                <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{analytics?.devices.tablet}%</span>
+                <span className="text-sm font-semibold text-heading">{analytics?.devices.tablet}%</span>
               </div>
             </div>
           </Card>
@@ -479,9 +485,9 @@ export const AnalyticsPage: React.FC = () => {
                 ? adminService.formatBytes(storageInfo.recommended_soft_limit)
                 : t('settings.storage.unlimited');
             const progressColor = overSoftLimit
-              ? 'bg-red-600'
+              ? 'bg-danger'
               : (usagePercent != null && usagePercent >= 90)
-                ? 'bg-amber-500'
+                ? 'bg-warning'
                 : 'bg-accent-dark';
             const limitDescriptor = storageInfo
               ? storageInfo.soft_limit_configured
@@ -491,48 +497,48 @@ export const AnalyticsPage: React.FC = () => {
 
             return (
               <Card padding="md">
-                <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-4">{t('analytics.storageUsage')}</h2>
+                <h2 className="text-lg font-semibold text-heading mb-4">{t('analytics.storageUsage')}</h2>
                 <div className="space-y-4">
                   <div>
                     <div className="flex justify-between text-sm mb-1">
-                      <span className="text-neutral-600 dark:text-neutral-400">{t('analytics.used')}</span>
-                      <span className="font-medium text-neutral-900 dark:text-neutral-100">
+                      <span className="text-soft">{t('analytics.used')}</span>
+                      <span className="font-medium text-heading">
                         {measured == null
                           ? t('analytics.storageUnavailable', 'unavailable')
                           : `${adminService.formatBytes(measured)}${dashboardStats.storagePartial ? '+' : ''}`}
                       </span>
                     </div>
-                    <div className="w-full bg-neutral-200 dark:bg-neutral-700 rounded-full h-2">
+                    <div className="w-full bg-fill rounded-full h-2">
                       <div
                         className={`${progressColor} h-2 rounded-full transition-all`}
                         style={{ width: `${usageWidth}%` }}
                       />
                     </div>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                    <p className="text-xs text-muted mt-1">
                       {usagePercent == null
                         ? t('analytics.storageNoMeasurement', 'no measurement available')
                         : `${usagePercent}% ${t('analytics.of')} ${limitDisplay}`}
                     </p>
-                    <p className={`text-xs mt-1 ${overSoftLimit ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-red-500 dark:text-red-400 font-medium'}`}>
+                    <p className={`text-xs mt-1 ${overSoftLimit ? 'text-danger-text font-semibold' : 'text-danger font-medium'}`}>
                       {limitDescriptor}
                     </p>
                   </div>
-                  <div className="pt-2 border-t border-neutral-200 dark:border-neutral-700">
+                  <div className="pt-2 border-t border-line">
                     {/* The catalogued size of the originals, shown separately
                         rather than as "used" (#1164). On a reference-mode
                         install this is large and none of it is on this disk,
                         which is the distinction the old single figure hid. */}
                     <div className="flex justify-between text-sm">
-                      <span className="text-neutral-600 dark:text-neutral-400">{t('analytics.catalogedMedia', 'Catalogued media')}</span>
-                      <span className="font-medium text-neutral-900 dark:text-neutral-100">{adminService.formatBytes(dashboardStats.catalogedBytes)}</span>
+                      <span className="text-soft">{t('analytics.catalogedMedia', 'Catalogued media')}</span>
+                      <span className="font-medium text-heading">{adminService.formatBytes(dashboardStats.catalogedBytes)}</span>
                     </div>
                     <div className="flex justify-between text-sm mt-2">
-                      <span className="text-neutral-600 dark:text-neutral-400">{t('analytics.totalPhotos')}</span>
-                      <span className="font-medium text-neutral-900 dark:text-neutral-100">{dashboardStats.totalPhotos.toLocaleString()}</span>
+                      <span className="text-soft">{t('analytics.totalPhotos')}</span>
+                      <span className="font-medium text-heading">{dashboardStats.totalPhotos.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between text-sm mt-2">
-                      <span className="text-neutral-600 dark:text-neutral-400">{t('analytics.activeEvents')}</span>
-                      <span className="font-medium text-neutral-900 dark:text-neutral-100">{dashboardStats.activeEvents}</span>
+                      <span className="text-soft">{t('analytics.activeEvents')}</span>
+                      <span className="font-medium text-heading">{dashboardStats.activeEvents}</span>
                     </div>
                   </div>
                 </div>
@@ -542,19 +548,14 @@ export const AnalyticsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* The public website's own traffic (issue 2618), while it is on. */}
+      {websiteOn && <WebsiteTrafficSection days={days} />}
+
       {/* Configuration Notice */}
       {umamiConfig.enabled === false && (
-        <Card padding="md" className="mt-6 bg-amber-50 dark:bg-amber-900/30 border-amber-200 dark:border-amber-800">
-          <div className="flex items-start gap-3">
-            <Activity className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-            <div>
-              <p className="text-sm font-medium text-amber-900 dark:text-amber-200">{t('analytics.notConfigured')}</p>
-              <p className="text-sm text-amber-700 dark:text-amber-300 mt-1">
-                {t('analytics.configureInstructions')}
-              </p>
-            </div>
-          </div>
-        </Card>
+        <Notice tone="warning" className="mt-6" icon={<Activity className="w-5 h-5" />} title={t('analytics.notConfigured')}>
+          {t('analytics.configureInstructions')}
+        </Notice>
       )}
     </div>
   );

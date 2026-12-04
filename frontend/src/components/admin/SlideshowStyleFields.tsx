@@ -1,8 +1,8 @@
 /**
  * <SlideshowStyleFields>
  *
- * Shared, controlled editor for a slideshow's visual style — transition,
- * timing, watermark and color filter. Used in two places:
+ * Shared, controlled editor for a slideshow's visual style — image fit,
+ * transition, timing, watermark and color filter. Used in two places:
  *   - SlideshowSettingsCard (per-event live settings)
  *   - EventTypeModal (per-event-type preset that new events inherit)
  *
@@ -16,6 +16,9 @@ import {
   SLIDESHOW_COLORFILTERS,
   SLIDESHOW_WATERMARK_MODES,
   SLIDESHOW_ORDERS,
+  SLIDESHOW_FIT_MODES,
+  SLIDESHOW_FIT_LABELS,
+  SLIDESHOW_FIT_HINT,
   type SlideshowStyle,
 } from '../../services/slideshow.service';
 import type { PhotoCategory } from '../../services/categories.service';
@@ -29,8 +32,8 @@ export interface SlideshowStyleFieldsProps {
 }
 
 const inputClass =
-  'w-full px-3 py-2 bg-neutral-50 dark:bg-neutral-700 border border-neutral-300 dark:border-neutral-600 text-neutral-900 dark:text-neutral-100 rounded-lg text-sm';
-const labelClass = 'block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1';
+  'w-full px-3 py-2 bg-inset border border-line-strong text-heading rounded-lg text-sm';
+const labelClass = 'block text-sm font-medium text-body mb-1';
 
 const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -40,6 +43,27 @@ export const SlideshowStyleFields: React.FC<SlideshowStyleFieldsProps> = ({ valu
 
   return (
     <div className="space-y-4">
+      {/* Image fit (issue 2261) — first, because a cropped portrait photo is
+          the most visible thing to fix on a running show. */}
+      <div>
+        <label htmlFor="slideshow-fit" className={labelClass}>{t('slideshow.fitLabel', 'Image fit')}</label>
+        <select
+          id="slideshow-fit"
+          value={value.fit}
+          onChange={(e) => set({ fit: e.target.value as SlideshowStyle['fit'] })}
+          className={inputClass}
+        >
+          {SLIDESHOW_FIT_MODES.map((m) => (
+            <option key={m} value={m}>
+              {m === 'inherit'
+                ? t('slideshow.fitInherit', 'Use global default (Settings → Slideshow)')
+                : t(`slideshow.fit.${m}`, SLIDESHOW_FIT_LABELS[m])}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-muted mt-1">{t('slideshow.fitHint', SLIDESHOW_FIT_HINT)}</p>
+      </div>
+
       {/* Transition + timing */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
@@ -132,7 +156,7 @@ export const SlideshowStyleFields: React.FC<SlideshowStyleFieldsProps> = ({ valu
 
       {/* Watermark — MODE only. The look (logo/position/opacity/style/size)
           lives in Settings → Slideshow, so it isn't duplicated here. */}
-      <div className="pt-2 border-t border-neutral-200 dark:border-neutral-700">
+      <div className="pt-2 border-t border-line">
         <label className={labelClass}>{t('slideshow.watermarkToggle', 'Logo watermark')}</label>
         <select
           value={value.watermark}
@@ -145,13 +169,13 @@ export const SlideshowStyleFields: React.FC<SlideshowStyleFieldsProps> = ({ valu
             </option>
           ))}
         </select>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+        <p className="text-xs text-muted mt-1">
           {t('slideshow.watermarkModeHint', 'The logo, position, opacity, style and size are configured under Settings → Slideshow.')}
         </p>
       </div>
 
       {/* QR overlay (#837) — MODE only, same pattern as the watermark. */}
-      <div className="pt-2 border-t border-neutral-200 dark:border-neutral-700">
+      <div className="pt-2 border-t border-line">
         <label className={labelClass}>{t('slideshow.qrToggle', 'Gallery QR code')}</label>
         <select
           value={value.qr}
@@ -164,7 +188,7 @@ export const SlideshowStyleFields: React.FC<SlideshowStyleFieldsProps> = ({ valu
             </option>
           ))}
         </select>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+        <p className="text-xs text-muted mt-1">
           {t('slideshow.qrModeHint', 'Position, size and opacity are configured under Settings → Slideshow.')}
         </p>
       </div>

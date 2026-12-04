@@ -1,5 +1,7 @@
 import { api } from '../config/api';
+import { formatBytes } from '../utils/formatBytes';
 import type { SlideshowGlobalDefaults } from './slideshow.service';
+import { normalizeStatusColors, type StatusColors } from '../utils/statusColors';
 
 export interface BrandingSettings {
   company_name: string;
@@ -35,6 +37,8 @@ export interface BrandingSettings {
    * `colorMode` override is ignored. `null` means no force (default behavior).
    */
   force_color_mode?: 'dark' | 'light' | null;
+  /** Branding › Colours › Status. Missing keys use the built-in hue. */
+  status_colors?: StatusColors;
   /**
    * Login-page-only branding (#354 follow-up). Applies exclusively to
    * /admin/login and /customer/login. Frame default is true; size
@@ -71,19 +75,6 @@ export interface ThemeSettings {
   fontFamily?: string;
   borderRadius?: 'none' | 'sm' | 'md' | 'lg';
   customCss?: string;
-}
-
-export interface PasswordComplexitySettings {
-  complexityLevel: 'simple' | 'moderate' | 'strong' | 'very_strong';
-  config: {
-    minLength: number;
-    requireUppercase: boolean;
-    requireLowercase: boolean;
-    requireNumbers: boolean;
-    requireSpecialChars: boolean;
-    preventCommonPasswords: boolean;
-    minStrengthScore: number;
-  };
 }
 
 export interface StorageInfo {
@@ -171,6 +162,8 @@ export interface SystemStatus {
   timestamp: string;
 }
 
+// The single-page landing page (Settings › CMS) on a build without the
+// website builder; with the builder it is the website's.
 export interface PublicSiteBranding {
   companyName: string | null;
   companyTagline: string | null;
@@ -225,26 +218,37 @@ export const settingsService = {
     await api.put('/admin/settings/branding', settings);
   },
 
-  async getPublicSiteDefaults(): Promise<{ html: string; css: string; baseCss: string; branding?: PublicSiteBranding; meta?: { title?: string } }> {
-    const response = await api.get('/admin/settings/public-site/default');
-    return response.data;
-  },
-
+  // The single-page landing page editor (a build without the website builder).
   async resetPublicSite(): Promise<{ html: string; css: string; baseCss?: string; branding?: PublicSiteBranding }> {
     const response = await api.post('/admin/settings/public-site/reset');
     return response.data;
   },
 
+  /** The landing page as stored (a build without the website builder). */
+  async getPublicSite(): Promise<{ enabled: boolean; html: string; css: string }> {
+    const response = await api.get<{ enabled: boolean; html: string; css: string }>('/admin/settings/public-site');
+    return response.data;
+  },
+
+  /** Answers with the landing page as stored (CSS sanitised, HTML trimmed). */
   async updatePublicSite(settings: {
-    enabled: boolean;
-    html: string;
-    css: string;
-  }): Promise<void> {
-    await api.put('/admin/settings/general', {
-      general_public_site_enabled: settings.enabled,
-      general_public_site_html: settings.html,
-      general_public_site_custom_css: settings.css,
-    });
+    enabled?: boolean;
+    html?: string;
+    css?: string;
+  }): Promise<{ publicSite?: { enabled: boolean; html: string; css: string } }> {
+    // Only the fields given: a save sends what changed.
+    const body: Record<string, unknown> = {};
+    if (settings.enabled !== undefined) body.general_public_site_enabled = settings.enabled;
+    if (settings.html !== undefined) body.general_public_site_html = settings.html;
+    if (settings.css !== undefined) body.general_public_site_custom_css = settings.css;
+    const response = await api.put('/admin/settings/general', body);
+    return response.data;
+  },
+
+  /** A draft of the landing page, rendered as `/` would serve it. */
+  async previewPublicSite(draft: { html: string; css: string }): Promise<string> {
+    const response = await api.post<{ html: string }>('/admin/settings/public-site/preview', draft);
+    return response.data.html;
   },
 
   // Upload logo. Pass variant='dark' to store the dark-mode logo
@@ -390,6 +394,7 @@ export const settingsService = {
         : rawSettings.branding_force_color_mode === 'light'
           ? 'light'
           : null,
+      status_colors: normalizeStatusColors(rawSettings.branding_status_colors),
       // Login-only knobs (#354). Default to frame ON, size 'medium' so
       // installs that haven't toggled them keep the visual state shipped
       // before the controls existed.
@@ -422,18 +427,5 @@ export const settingsService = {
     return rawSettings.theme_config || {};
   },
 
-  // Format bytes to human readable
-  formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  },
-
-  // Get password complexity settings
-  async getPasswordComplexitySettings(): Promise<PasswordComplexitySettings> {
-    const response = await api.get<PasswordComplexitySettings>('/admin/settings/password/complexity');
-    return response.data;
-  }
+  formatBytes,
 };

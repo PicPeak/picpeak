@@ -17,7 +17,6 @@ import {
   ChevronRight,
   ChevronLeft,
   Loader2,
-  Shield,
   Download,
   Eye,
   Calendar,
@@ -31,6 +30,7 @@ import { Button, Card, Input, Loading } from '../common';
 import { api } from '../../config/api';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { backupErrorCode, backupErrorText } from '../../utils/backupErrors';
+import { formatBytesShort } from '../../utils/fileSize';
 import {
   clearRestoreRun, isRunOf, readRestoreRun, rearmRestoreRedirect, rememberRestoreRun, RESTORE_RUN_GRACE_MS,
 } from '../../utils/restoreRelogin';
@@ -100,8 +100,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
     restoreType: 'full',
     selectedItems: [],
     skipPreBackup: false,
-    force: false,
-    encryptionPassphrase: ''
+    force: false
   });
   const [validationResult, setValidationResult] = useState(null);
 
@@ -210,7 +209,6 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
         selectedItems: restoreData.selectedItems,
         skipPreBackup: restoreData.skipPreBackup,
         force: restoreData.force,
-        encryptionPassphrase: restoreData.encryptionPassphrase,
         ...restoreData.sourceConfig
       });
       return response.data;
@@ -289,8 +287,8 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
   const renderSourceSelection = () => (
     <div className="space-y-6">
       <div>
-        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-2">{t('backup.restore.source.title')}</h3>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('backup.restore.source.subtitle')}</p>
+        <h3 className="text-lg font-semibold text-heading mb-2">{t('backup.restore.source.title')}</h3>
+        <p className="text-sm text-soft">{t('backup.restore.source.subtitle')}</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -298,52 +296,52 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
           onClick={() => setRestoreData(prev => ({ ...prev, source: 'local' }))}
           className={`p-6 rounded-lg border-2 transition-all ${
             restoreData.source === 'local'
-              ? 'border-primary-600 bg-accent-dark/15'
-              : 'border-neutral-200 dark:border-neutral-600 hover:border-neutral-300 dark:hover:border-neutral-500'
+              ? 'border-accent bg-accent-soft'
+              : 'border-line hover:border-line-strong'
           }`}
         >
           <HardDrive className={`h-12 w-12 mb-3 mx-auto ${
-            restoreData.source === 'local' ? 'text-primary-600' : 'text-neutral-400'
+            restoreData.source === 'local' ? 'text-accent' : 'text-faint'
           }`} />
-          <h4 className="font-medium text-neutral-900 dark:text-neutral-100">{t('backup.restore.source.local.name')}</h4>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">{t('backup.restore.source.local.description')}</p>
+          <h4 className="font-medium text-heading">{t('backup.restore.source.local.name')}</h4>
+          <p className="text-xs text-muted mt-1">{t('backup.restore.source.local.description')}</p>
         </button>
 
         <button
           onClick={() => setRestoreData(prev => ({ ...prev, source: 's3' }))}
           className={`p-6 rounded-lg border-2 transition-all ${
             restoreData.source === 's3'
-              ? 'border-primary-600 bg-accent-dark/15'
-              : 'border-neutral-200 dark:border-neutral-600 hover:border-neutral-300 dark:hover:border-neutral-500'
+              ? 'border-accent bg-accent-soft'
+              : 'border-line hover:border-line-strong'
           }`}
         >
           <Cloud className={`h-12 w-12 mb-3 mx-auto ${
-            restoreData.source === 's3' ? 'text-primary-600' : 'text-neutral-400'
+            restoreData.source === 's3' ? 'text-accent' : 'text-faint'
           }`} />
-          <h4 className="font-medium text-neutral-900 dark:text-neutral-100">{t('backup.restore.source.s3.name')}</h4>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">{t('backup.restore.source.s3.description')}</p>
+          <h4 className="font-medium text-heading">{t('backup.restore.source.s3.name')}</h4>
+          <p className="text-xs text-muted mt-1">{t('backup.restore.source.s3.description')}</p>
         </button>
 
         <button
           onClick={() => setRestoreData(prev => ({ ...prev, source: 'upload' }))}
           className={`p-6 rounded-lg border-2 transition-all ${
             restoreData.source === 'upload'
-              ? 'border-primary-600 bg-accent-dark/15'
-              : 'border-neutral-200 dark:border-neutral-600 hover:border-neutral-300 dark:hover:border-neutral-500'
+              ? 'border-accent bg-accent-soft'
+              : 'border-line hover:border-line-strong'
           }`}
         >
           <Upload className={`h-12 w-12 mb-3 mx-auto ${
-            restoreData.source === 'upload' ? 'text-primary-600' : 'text-neutral-400'
+            restoreData.source === 'upload' ? 'text-accent' : 'text-faint'
           }`} />
-          <h4 className="font-medium text-neutral-900 dark:text-neutral-100">{t('backup.restore.source.upload.name')}</h4>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">{t('backup.restore.source.upload.description')}</p>
+          <h4 className="font-medium text-heading">{t('backup.restore.source.upload.name')}</h4>
+          <p className="text-xs text-muted mt-1">{t('backup.restore.source.upload.description')}</p>
         </button>
       </div>
 
       {/* Source-specific configuration */}
       {restoreData.source === 's3' && (
         <Card className="p-4 space-y-4">
-          <h4 className="font-medium text-neutral-900 dark:text-neutral-100">{t('backup.restore.source.configuration.s3')}</h4>
+          <h4 className="font-medium text-heading">{t('backup.restore.source.configuration.s3')}</h4>
           <div className="grid grid-cols-2 gap-4">
             <Input
               placeholder={t('backup.restore.source.configuration.endpoint')}
@@ -391,25 +389,25 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
               onClick={() => setRestoreData(prev => ({ ...prev, uploadType: 'picpeak' }))}
               className={`p-6 rounded-lg border-2 transition-all ${
                 restoreData.uploadType === 'picpeak'
-                  ? 'border-primary-600 bg-accent-dark/15'
-                  : 'border-neutral-200 dark:border-neutral-600 hover:border-neutral-300 dark:hover:border-neutral-500'
+                  ? 'border-accent bg-accent-soft'
+                  : 'border-line hover:border-line-strong'
               }`}
             >
-              <FileArchive className={`h-10 w-10 mb-2 mx-auto ${restoreData.uploadType === 'picpeak' ? 'text-primary-600' : 'text-neutral-400'}`} />
-              <h4 className="font-medium text-neutral-900 dark:text-neutral-100">{t('backup.restore.source.upload.picpeak.name', '.picpeak backup')}</h4>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">{t('backup.restore.source.upload.picpeak.description', 'Portable full backup — restores everything (full override, keeps your current account).')}</p>
+              <FileArchive className={`h-10 w-10 mb-2 mx-auto ${restoreData.uploadType === 'picpeak' ? 'text-accent' : 'text-neutral-400'}`} />
+              <h4 className="font-medium text-heading">{t('backup.restore.source.upload.picpeak.name', '.picpeak backup')}</h4>
+              <p className="text-xs text-muted mt-1">{t('backup.restore.source.upload.picpeak.description', 'Portable full backup — restores everything (full override, keeps your current account).')}</p>
             </button>
             <button
               onClick={() => setRestoreData(prev => ({ ...prev, uploadType: 'manifest' }))}
               className={`p-6 rounded-lg border-2 transition-all ${
                 restoreData.uploadType === 'manifest'
-                  ? 'border-primary-600 bg-accent-dark/15'
-                  : 'border-neutral-200 dark:border-neutral-600 hover:border-neutral-300 dark:hover:border-neutral-500'
+                  ? 'border-accent bg-accent-soft'
+                  : 'border-line hover:border-line-strong'
               }`}
             >
-              <Upload className={`h-10 w-10 mb-2 mx-auto ${restoreData.uploadType === 'manifest' ? 'text-primary-600' : 'text-neutral-400'}`} />
-              <h4 className="font-medium text-neutral-900 dark:text-neutral-100">{t('backup.restore.source.upload.manifest.name', 'Manifest + files')}</h4>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">{t('backup.restore.source.upload.manifest.description', 'Upload a manifest and its backup files (legacy format).')}</p>
+              <Upload className={`h-10 w-10 mb-2 mx-auto ${restoreData.uploadType === 'manifest' ? 'text-accent' : 'text-neutral-400'}`} />
+              <h4 className="font-medium text-heading">{t('backup.restore.source.upload.manifest.name', 'Manifest + files')}</h4>
+              <p className="text-xs text-muted mt-1">{t('backup.restore.source.upload.manifest.description', 'Upload a manifest and its backup files (legacy format).')}</p>
             </button>
           </div>
 
@@ -418,8 +416,8 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
           {restoreData.uploadType === 'manifest' && (
             <Card className="p-4">
               <div className="text-center py-8">
-                <Upload className="h-12 w-12 mx-auto mb-3 text-neutral-400" />
-                <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('backup.restore.source.upload.manifestComingSoon', 'Manifest Upload functionality coming soon')}</p>
+                <Upload className="h-12 w-12 mx-auto mb-3 text-faint" />
+                <p className="text-sm text-soft">{t('backup.restore.source.upload.manifestComingSoon', 'Manifest Upload functionality coming soon')}</p>
               </div>
             </Card>
           )}
@@ -431,24 +429,24 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
   const renderBackupSelection = () => (
     <div className="space-y-6">
       <div>
-        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-2">{t('backup.restore.backup.title')}</h3>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('backup.restore.backup.subtitle')}</p>
+        <h3 className="text-lg font-semibold text-heading mb-2">{t('backup.restore.backup.title')}</h3>
+        <p className="text-sm text-soft">{t('backup.restore.backup.subtitle')}</p>
       </div>
 
       {backupListing?.remoteError && (
-        <Card className="p-4 bg-amber-50 dark:bg-amber-900/30 border-amber-200 dark:border-amber-800">
+        <Card className="p-4 bg-warning-soft border-warning-line">
           <div className="flex items-start space-x-3">
-            <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 mt-0.5" />
+            <AlertTriangle className="h-5 w-5 text-warning-text mt-0.5" />
             <div className="flex-1">
-              <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">
+              <p className="text-sm font-semibold text-warning-text">
                 {t('backup.restore.backup.remoteUnavailable.title', 'The rsync destination could not be read')}
               </p>
-              <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">
+              <p className="mt-1 text-sm text-warning-text">
                 {t('backup.restore.backup.remoteUnavailable.message',
                   'Restore points stored only on the rsync destination are not listed. Check the connection under Backup settings, then reopen this step.')}
               </p>
-              {remoteErrorText && <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">{remoteErrorText}</p>}
-              <p className="mt-1 text-xs font-mono text-amber-700 dark:text-amber-300 break-words">{backupListing.remoteError.message}</p>
+              {remoteErrorText && <p className="mt-1 text-sm text-warning-text">{remoteErrorText}</p>}
+              <p className="mt-1 text-xs font-mono text-warning-text break-words">{backupListing.remoteError.message}</p>
             </div>
           </div>
         </Card>
@@ -459,7 +457,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
       ) : availableBackups?.length === 0 ? (
         <Card className="p-8 text-center">
           <FileArchive className="h-12 w-12 mx-auto mb-3 text-neutral-300 dark:text-neutral-600" />
-          <p className="text-neutral-500 dark:text-neutral-400">{t('backup.restore.backup.noBackupsFound')}</p>
+          <p className="text-muted">{t('backup.restore.backup.noBackupsFound')}</p>
         </Card>
       ) : (
         <div className="space-y-3">
@@ -468,7 +466,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
               key={backup.id}
               className={`p-4 cursor-pointer transition-all ${
                 restoreData.selectedBackup?.id === backup.id
-                  ? 'ring-2 ring-primary-600 bg-accent-dark/15'
+                  ? 'ring-2 ring-accent bg-accent-soft'
                   : 'hover:shadow-md'
               }`}
               onClick={() => setRestoreData(prev => ({ ...prev, selectedBackup: backup }))}
@@ -476,27 +474,27 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-4">
                   <div className={`p-2 rounded-lg ${
-                    backup.status === 'completed' ? 'bg-green-100 dark:bg-green-900/40' : 'bg-amber-100 dark:bg-amber-900/40'
+                    backup.status === 'completed' ? 'bg-success-soft' : 'bg-warning-soft'
                   }`}>
                     {backup.status === 'completed' ? (
-                      <CheckCircle className="h-6 w-6 text-green-600 dark:text-green-400" />
+                      <CheckCircle className="h-6 w-6 text-success-text" />
                     ) : (
-                      <AlertCircle className="h-6 w-6 text-amber-600 dark:text-amber-400" />
+                      <AlertCircle className="h-6 w-6 text-warning-text" />
                     )}
                   </div>
                   <div>
-                    <p className="font-medium text-neutral-900 dark:text-neutral-100">
+                    <p className="font-medium text-heading">
                       {fmtDate(backup.created_at)} {t('backup.restore.backup.at')} {fmtTime(backup.created_at)}
                     </p>
-                    <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                      {t('backup.dashboard.backupType', { type: backup.backup_type })} • {formatBytes(backup.total_size || 0)}
+                    <p className="text-sm text-muted">
+                      {t('backup.dashboard.backupType', { type: backup.backup_type })} • {formatBytesShort(backup.total_size || 0)}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center space-x-2">
                   {backup.restore_source === 'rsync' && (
                     <span
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-700"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-info-soft text-info-text border border-info-line"
                       title={t('backup.restore.backup.remoteHint',
                         'Stored on the rsync destination. The restore downloads what it needs into a private temporary directory first.')}
                     >
@@ -513,7 +511,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
                       Restoring it would NOT bring CRM data back. */}
                   {backup.database_included === false && (
                     <span
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 border border-red-300 dark:border-red-700"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-danger-soft text-danger-text border border-danger-line"
                       title={t('backup.restore.backup.filesOnlyHint',
                         'This backup has no database dump — restoring it will NOT recover the database (CRM data, customers, quotes, invoices, contracts will be empty after restore).')}
                     >
@@ -523,16 +521,13 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
                   )}
                   {backup.corrupt && (
                     <span
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-warning-soft text-warning-text border border-warning-line"
                       title={t('backup.restore.backup.corruptHint',
                         'The manifest file is unreadable — the backup may be incomplete or damaged.')}
                     >
                       <AlertCircle className="h-3 w-3" />
                       {t('backup.restore.backup.corruptBadge', 'Corrupt')}
                     </span>
-                  )}
-                  {backup.encrypted && (
-                    <Shield className="h-5 w-5 text-neutral-400" />
                   )}
                 </div>
               </div>
@@ -548,15 +543,15 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
           caused Ralf's 2026-05-29 data loss (four files-only manifests
           mistaken for full backups). */}
       {restoreData.selectedBackup && restoreData.selectedBackup.database_included === false && (
-        <Card className="p-4 bg-red-50 dark:bg-red-900/30 border-red-300 dark:border-red-700">
+        <Card className="p-4 bg-danger-soft border-danger-line">
           <div className="flex items-start space-x-3">
-            <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400 mt-0.5" />
+            <AlertCircle className="h-5 w-5 text-danger-text mt-0.5" />
             <div className="flex-1">
-              <p className="text-sm font-semibold text-red-800 dark:text-red-200">
+              <p className="text-sm font-semibold text-danger-text">
                 {t('backup.restore.backup.filesOnlyWarning.title',
                   'Selected backup has no database dump')}
               </p>
-              <p className="mt-1 text-sm text-red-700 dark:text-red-300">
+              <p className="mt-1 text-sm text-danger-text">
                 {t('backup.restore.backup.filesOnlyWarning.message',
                   'Restoring this backup will recover files (photos, PDFs) but the database — including admin users, customers, quotes, invoices, contracts, and settings — will NOT come back. Pick a different backup if you have one with a database dump, or proceed only if files-only is what you want.')}
               </p>
@@ -565,37 +560,14 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
         </Card>
       )}
 
-      {restoreData.selectedBackup?.encrypted && (
-        <Card className="p-4 bg-amber-50 dark:bg-amber-900/30 border-amber-200 dark:border-amber-800">
-          <div className="flex items-start space-x-3">
-            <Shield className="h-5 w-5 text-amber-600 dark:text-amber-400 mt-0.5" />
-            <div className="flex-1">
-              <p className="text-sm font-medium text-amber-900 dark:text-amber-200">{t('backup.restore.backup.encrypted')}</p>
-              <p className="text-sm text-amber-700 dark:text-amber-300 mt-1">
-                {t('backup.restore.backup.encryptedMessage')}
-              </p>
-              <Input
-                type="password"
-                placeholder={t('backup.restore.backup.enterPassphrase')}
-                className="mt-3"
-                value={restoreData.encryptionPassphrase}
-                onChange={(e) => setRestoreData(prev => ({
-                  ...prev,
-                  encryptionPassphrase: e.target.value
-                }))}
-              />
-            </div>
-          </div>
-        </Card>
-      )}
     </div>
   );
 
   const renderRestoreOptions = () => (
     <div className="space-y-6">
       <div>
-        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-2">{t('backup.restore.options.title')}</h3>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('backup.restore.options.subtitle')}</p>
+        <h3 className="text-lg font-semibold text-heading mb-2">{t('backup.restore.options.title')}</h3>
+        <p className="text-sm text-soft">{t('backup.restore.options.subtitle')}</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -607,18 +579,18 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
               onClick={() => setRestoreData(prev => ({ ...prev, restoreType: type.id }))}
               className={`p-4 rounded-lg border-2 text-left transition-all ${
                 restoreData.restoreType === type.id
-                  ? 'border-primary-600 bg-accent-dark/15'
-                  : 'border-neutral-200 dark:border-neutral-600 hover:border-neutral-300 dark:hover:border-neutral-500'
+                  ? 'border-accent bg-accent-soft'
+                  : 'border-line hover:border-line-strong'
               }`}
             >
               <div className="flex items-start space-x-3">
                 <Icon className={`h-6 w-6 mt-1 ${
-                  restoreData.restoreType === type.id ? 'text-primary-600' : 'text-neutral-400'
+                  restoreData.restoreType === type.id ? 'text-accent' : 'text-faint'
                 }`} />
                 <div className="flex-1">
-                  <h4 className="font-medium text-neutral-900 dark:text-neutral-100">{type.name}</h4>
-                  <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">{type.description}</p>
-                  <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">
+                  <h4 className="font-medium text-heading">{type.name}</h4>
+                  <p className="text-sm text-soft mt-1">{type.description}</p>
+                  <p className="text-xs text-warning-text mt-2">
                     <AlertTriangle className="inline h-3 w-3 mr-1" />
                     {type.warning}
                   </p>
@@ -631,7 +603,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
 
       {/* Additional Options */}
       <Card className="p-4 space-y-4">
-        <h4 className="font-medium text-neutral-900 dark:text-neutral-100">{t('backup.restore.options.additionalOptions.title')}</h4>
+        <h4 className="font-medium text-heading">{t('backup.restore.options.additionalOptions.title')}</h4>
 
         <label className="flex items-start space-x-3">
           <input
@@ -641,11 +613,11 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
               ...prev,
               skipPreBackup: e.target.checked
             }))}
-            className="mt-1 h-4 w-4 text-primary-600 focus:ring-primary-500 border-neutral-300 dark:border-neutral-600 rounded bg-white dark:bg-neutral-700"
+            className="mt-1 h-4 w-4 text-accent focus:ring-accent border-line-strong rounded bg-inset"
           />
           <div>
-            <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">{t('backup.restore.options.additionalOptions.skipPreBackup')}</p>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            <p className="text-sm font-medium text-body">{t('backup.restore.options.additionalOptions.skipPreBackup')}</p>
+            <p className="text-xs text-muted">
               {t('backup.restore.options.additionalOptions.skipPreBackupHelp')}
             </p>
           </div>
@@ -657,8 +629,8 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
   const renderConfirmation = () => (
     <div className="space-y-6">
       <div>
-        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-2">{t('backup.restore.confirmation.title')}</h3>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('backup.restore.confirmation.subtitle')}</p>
+        <h3 className="text-lg font-semibold text-heading mb-2">{t('backup.restore.confirmation.title')}</h3>
+        <p className="text-sm text-soft">{t('backup.restore.confirmation.subtitle')}</p>
       </div>
 
       {validationResult ? (
@@ -666,24 +638,22 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
           {/* Validation Results */}
           <Card className={`p-4 ${
             hasErrors
-              ? 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800'
+              ? 'bg-danger-soft border-danger-line'
               : warningNotices.length > 0
-                ? 'bg-amber-50 dark:bg-amber-900/30 border-amber-200 dark:border-amber-800'
-                : 'bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800'
+                ? 'bg-warning-soft border-warning-line'
+                : 'bg-success-soft border-success-line'
           }`}>
             <div className="flex items-start space-x-3">
               {hasErrors ? (
-                <XCircle className="h-5 w-5 text-red-600 mt-0.5" />
+                <XCircle className="h-5 w-5 text-danger-text mt-0.5" />
               ) : warningNotices.length > 0 ? (
-                <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 mt-0.5" />
+                <AlertTriangle className="h-5 w-5 text-warning mt-0.5" />
               ) : (
-                <CheckCircle className="h-5 w-5 text-green-600 mt-0.5" />
+                <CheckCircle className="h-5 w-5 text-success-text mt-0.5" />
               )}
               <div className="flex-1">
                 <p className={`text-sm font-medium ${
-                  hasErrors
-                    ? 'text-red-900 dark:text-red-200'
-                    : warningNotices.length > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-green-900 dark:text-green-200'
+                  hasErrors ? 'text-danger-text' : warningNotices.length > 0 ? 'text-warning-text' : 'text-success-text'
                 }`}>
                   {hasErrors
                     ? t('backup.restore.confirmation.validation.failed')
@@ -692,7 +662,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
                       : t('backup.restore.confirmation.validation.passed')}
                 </p>
                 {validationErrors.length > 0 && (
-                  <ul className="mt-2 text-sm text-red-700 dark:text-red-300 list-disc list-inside">
+                  <ul className="mt-2 text-sm text-danger-text list-disc list-inside">
                     {validationErrors.map((error, idx) => (
                       <li key={idx}>{error}</li>
                     ))}
@@ -701,7 +671,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
                 {warningNotices.length > 0 && (
                   <ul className="mt-3 space-y-3" aria-label={t('backup.restore.confirmation.notices.warningsLabel')}>
                     {warningNotices.map((notice, idx) => (
-                      <li key={idx} className="text-sm text-amber-800 dark:text-amber-200">
+                      <li key={idx} className="text-sm text-warning-text">
                         <p className="font-medium">{noticeTitle(notice)}</p>
                         <p className="mt-0.5">{noticeHelp(notice)}</p>
                       </li>
@@ -716,10 +686,10 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
             <Card className="p-4">
               <ul className="space-y-2">
                 {infoNotices.map((notice, idx) => (
-                  <li key={idx} className="flex items-start gap-2 text-sm text-neutral-600 dark:text-neutral-400">
-                    <Info className="h-4 w-4 text-blue-500 mt-0.5 flex-shrink-0" />
+                  <li key={idx} className="flex items-start gap-2 text-sm text-soft">
+                    <Info className="h-4 w-4 text-info mt-0.5 flex-shrink-0" />
                     <span>
-                      <span className="font-medium text-neutral-700 dark:text-neutral-300">{noticeTitle(notice)}</span>{' '}
+                      <span className="font-medium text-body">{noticeTitle(notice)}</span>{' '}
                       {noticeHelp(notice)}
                     </span>
                   </li>
@@ -731,23 +701,23 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
           {/* Space Check */}
           {validationResult.spaceCheck && (
             <Card className="p-4">
-              <h4 className="font-medium text-neutral-900 dark:text-neutral-100 mb-3">{t('backup.restore.confirmation.spaceCheck.title')}</h4>
+              <h4 className="font-medium text-heading mb-3">{t('backup.restore.confirmation.spaceCheck.title')}</h4>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-neutral-600 dark:text-neutral-400">{t('backup.restore.confirmation.spaceCheck.required')}:</span>
-                  <span className="font-medium text-neutral-900 dark:text-neutral-100">
-                    {validationResult.spaceCheck.requiredFormatted || formatBytes(validationResult.spaceCheck.required || 0)}
+                  <span className="text-soft">{t('backup.restore.confirmation.spaceCheck.required')}:</span>
+                  <span className="font-medium text-heading">
+                    {validationResult.spaceCheck.requiredFormatted || formatBytesShort(validationResult.spaceCheck.required || 0)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-neutral-600 dark:text-neutral-400">{t('backup.restore.confirmation.spaceCheck.available')}:</span>
-                  <span className="font-medium text-neutral-900 dark:text-neutral-100">
+                  <span className="text-soft">{t('backup.restore.confirmation.spaceCheck.available')}:</span>
+                  <span className="font-medium text-heading">
                     {validationResult.spaceCheck.availableFormatted ||
-                     (validationResult.spaceCheck.available != null ? formatBytes(validationResult.spaceCheck.available) : t('common.unknown', 'Unknown'))}
+                     (validationResult.spaceCheck.available != null ? formatBytesShort(validationResult.spaceCheck.available) : t('common.unknown', 'Unknown'))}
                   </span>
                 </div>
                 {validationResult.spaceCheck.sufficient === false && (
-                  <p className="text-red-600 text-xs mt-2">
+                  <p className="text-danger-text text-xs mt-2">
                     <AlertCircle className="inline h-3 w-3 mr-1" />
                     {t('backup.restore.confirmation.spaceCheck.insufficient')}
                   </p>
@@ -758,38 +728,38 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
 
           {/* Summary */}
           <Card className="p-4">
-            <h4 className="font-medium text-neutral-900 dark:text-neutral-100 mb-3">{t('backup.restore.confirmation.summary.title')}</h4>
+            <h4 className="font-medium text-heading mb-3">{t('backup.restore.confirmation.summary.title')}</h4>
             <dl className="space-y-2 text-sm">
               <div className="flex justify-between">
-                <dt className="text-neutral-600 dark:text-neutral-400">{t('backup.restore.confirmation.summary.source')}:</dt>
-                <dd className="font-medium text-neutral-900 dark:text-neutral-100 capitalize">{restoreData.source}</dd>
+                <dt className="text-soft">{t('backup.restore.confirmation.summary.source')}:</dt>
+                <dd className="font-medium text-heading capitalize">{restoreData.source}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-neutral-600 dark:text-neutral-400">{t('backup.restore.confirmation.summary.backupDate')}:</dt>
-                <dd className="font-medium text-neutral-900 dark:text-neutral-100">
+                <dt className="text-soft">{t('backup.restore.confirmation.summary.backupDate')}:</dt>
+                <dd className="font-medium text-heading">
                   {fmtDateTime(restoreData.selectedBackup.created_at)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-neutral-600 dark:text-neutral-400">{t('backup.restore.confirmation.summary.restoreType')}:</dt>
-                <dd className="font-medium text-neutral-900 dark:text-neutral-100 capitalize">{restoreData.restoreType}</dd>
+                <dt className="text-soft">{t('backup.restore.confirmation.summary.restoreType')}:</dt>
+                <dd className="font-medium text-heading capitalize">{restoreData.restoreType}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-neutral-600 dark:text-neutral-400">{t('backup.restore.confirmation.summary.preBackup')}:</dt>
-                <dd className="font-medium text-neutral-900 dark:text-neutral-100">{restoreData.skipPreBackup ? t('backup.restore.confirmation.summary.skipped') : t('backup.restore.confirmation.summary.enabled')}</dd>
+                <dt className="text-soft">{t('backup.restore.confirmation.summary.preBackup')}:</dt>
+                <dd className="font-medium text-heading">{restoreData.skipPreBackup ? t('backup.restore.confirmation.summary.skipped') : t('backup.restore.confirmation.summary.enabled')}</dd>
               </div>
             </dl>
           </Card>
 
           {/* Warning */}
-          <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-lg p-4">
+          <div className="bg-warning-soft border border-warning-line rounded-lg p-4">
             <div className="flex">
-              <AlertTriangle className="h-5 w-5 text-amber-400 mt-0.5" />
+              <AlertTriangle className="h-5 w-5 text-warning mt-0.5" />
               <div className="ml-3">
-                <h3 className="text-sm font-medium text-amber-800 dark:text-amber-200">
+                <h3 className="text-sm font-medium text-warning-text">
                   {t('backup.restore.confirmation.warning.title')}
                 </h3>
-                <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">
+                <p className="mt-1 text-sm text-warning-text">
                   {t('backup.restore.confirmation.warning.message')}
                 </p>
               </div>
@@ -810,15 +780,15 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
                     ...prev,
                     force: e.target.checked
                   }))}
-                  className="mt-1 h-4 w-4 text-primary-600 focus:ring-primary-500 border-neutral-300 dark:border-neutral-600 rounded bg-white dark:bg-neutral-700"
+                  className="mt-1 h-4 w-4 text-accent focus:ring-accent border-line-strong rounded bg-inset"
                 />
                 <div>
-                  <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                  <p className="text-sm font-medium text-body">
                     {hasErrors
                       ? t('backup.restore.options.additionalOptions.force')
                       : t('backup.restore.confirmation.acknowledge.label')}
                   </p>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  <p className="text-xs text-muted">
                     {hasErrors
                       ? t('backup.restore.options.additionalOptions.forceHelp')
                       : t('backup.restore.confirmation.acknowledge.help')}
@@ -826,7 +796,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
                 </div>
               </label>
               {!forceAllowed && (
-                <p className="mt-2 text-xs text-red-600 dark:text-red-400">
+                <p className="mt-2 text-xs text-danger-text">
                   {t('backup.restore.confirmation.acknowledge.forceDisabled')}
                 </p>
               )}
@@ -835,8 +805,8 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
         </>
       ) : (
         <div className="text-center py-8">
-          <Loader2 className="h-8 w-8 animate-spin mx-auto text-primary-600" />
-          <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">{t('backup.restore.confirmation.validation.checking')}</p>
+          <Loader2 className="h-8 w-8 animate-spin mx-auto text-accent" />
+          <p className="mt-2 text-sm text-soft">{t('backup.restore.confirmation.validation.checking')}</p>
         </div>
       )}
     </div>
@@ -910,43 +880,43 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
     return (
       <div className="space-y-6">
         <div>
-          <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-2">{t('backup.restore.progress.title')}</h3>
+          <h3 className="text-lg font-semibold text-heading mb-2">{t('backup.restore.progress.title')}</h3>
           <p className={`text-sm ${
             lastRunFailed
-              ? 'text-red-700 dark:text-red-300 font-medium'
+              ? 'text-danger-text font-medium'
               : lastRunMigrationsPending || lastRunBlocked
-                ? 'text-amber-700 dark:text-amber-300 font-medium'
-                : 'text-neutral-600 dark:text-neutral-400'
+                ? 'text-warning-text font-medium'
+                : 'text-soft'
           }`}>
             {subtitle}
           </p>
         </div>
 
         {trackedRun?.signedOut && (
-          <div className="bg-blue-50 dark:bg-blue-900/30 border border-blue-300 dark:border-blue-700 rounded-lg p-4">
+          <div className="bg-info-soft border border-info-line rounded-lg p-4">
             <div className="flex items-start gap-3">
-              <Info className="h-5 w-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-blue-800 dark:text-blue-200">{t('backup.restore.progress.signedOutNote')}</p>
+              <Info className="h-5 w-5 text-info flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-info-text">{t('backup.restore.progress.signedOutNote')}</p>
             </div>
           </div>
         )}
 
         {lastRunFailed && (
-          <div className="bg-red-50 dark:bg-red-900/30 border border-red-300 dark:border-red-700 rounded-lg p-4">
+          <div className="bg-danger-soft border border-danger-line rounded-lg p-4">
             <div className="flex items-start gap-3">
-              <XCircle className="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" />
+              <XCircle className="h-5 w-5 text-danger flex-shrink-0 mt-0.5" />
               <div className="flex-1">
-                <h4 className="text-sm font-semibold text-red-800 dark:text-red-200 mb-1">
+                <h4 className="text-sm font-semibold text-danger-text mb-1">
                   {t('backup.restore.progress.errorTitle', 'Restore did not complete')}
                 </h4>
-                <p className="text-sm text-red-700 dark:text-red-300 font-mono break-all">
+                <p className="text-sm text-danger-text font-mono break-all">
                   {lastRunError || t('backup.restore.progress.errorUnknown', 'No error message recorded.')}
                 </p>
                 {lastRunOutcome && (
-                  <p className="mt-2 text-sm text-red-700 dark:text-red-300 font-mono break-all">{lastRunOutcome}</p>
+                  <p className="mt-2 text-sm text-danger-text font-mono break-all">{lastRunOutcome}</p>
                 )}
                 {dbFlag(lastRun.was_rollback_attempted) && !rollbackFailed && (
-                  <p className="mt-2 text-xs text-red-600 dark:text-red-400">
+                  <p className="mt-2 text-xs text-danger-text">
                     {t('backup.restore.progress.rolledBack',
                       'Pre-restore safety backup was used to roll back. Destination is in its pre-restore state — safe to retry once the issue above is resolved.')}
                   </p>
@@ -957,14 +927,14 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
         )}
 
         {lastRunBlocked && (
-          <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700 rounded-lg p-4">
+          <div className="bg-warning-soft border border-warning-line rounded-lg p-4">
             <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 text-amber-500 flex-shrink-0 mt-0.5" />
+              <AlertTriangle className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
               <div className="flex-1">
-                <h4 className="text-sm font-semibold text-amber-800 dark:text-amber-200 mb-1">
+                <h4 className="text-sm font-semibold text-warning-text mb-1">
                   {t('backup.restore.progress.blockedTitle')}
                 </h4>
-                <p className="text-sm text-amber-700 dark:text-amber-300 break-words">
+                <p className="text-sm text-warning-text break-words">
                   {lastRunError || t('backup.restore.progress.errorUnknown', 'No error message recorded.')}
                 </p>
               </div>
@@ -973,14 +943,14 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
         )}
 
         {lastRunMigrationsPending && (
-          <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700 rounded-lg p-4">
+          <div className="bg-warning-soft border border-warning-line rounded-lg p-4">
             <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 text-amber-500 flex-shrink-0 mt-0.5" />
+              <AlertTriangle className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
               <div className="flex-1">
-                <h4 className="text-sm font-semibold text-amber-800 dark:text-amber-200 mb-1">
+                <h4 className="text-sm font-semibold text-warning-text mb-1">
                   {t('backup.restore.progress.migrationsPendingTitle', 'Database migrations pending')}
                 </h4>
-                <p className="text-sm text-amber-700 dark:text-amber-300 break-words">
+                <p className="text-sm text-warning-text break-words">
                   {lastRunError || t('backup.restore.progress.errorUnknown', 'No error message recorded.')}
                 </p>
               </div>
@@ -992,17 +962,17 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
         <Card className="p-6">
           <div className="space-y-4">
             <div className="flex justify-between text-sm">
-              <span className="text-neutral-600 dark:text-neutral-400">{t('backup.restore.progress.overallProgress')}</span>
-              <span className="font-medium text-neutral-900 dark:text-neutral-100">{percentage}%</span>
+              <span className="text-soft">{t('backup.restore.progress.overallProgress')}</span>
+              <span className="font-medium text-heading">{percentage}%</span>
             </div>
-            <div className="w-full bg-neutral-200 dark:bg-neutral-700 rounded-full h-3">
+            <div className="w-full bg-fill rounded-full h-3">
               <div
-                className="bg-primary-600 h-3 rounded-full transition-all duration-500"
+                className="bg-accent-strong h-3 rounded-full transition-all duration-500"
                 style={{ width: `${percentage}%` }}
               />
             </div>
             {progress.currentFile && (
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              <p className="text-sm text-soft">
                 {t('backup.restore.progress.current')}: {progress.currentFile}
               </p>
             )}
@@ -1011,27 +981,27 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
 
         {/* Status Details */}
         <Card className="p-6">
-          <h4 className="font-medium text-neutral-900 dark:text-neutral-100 mb-4">{t('backup.restore.progress.statusDetails')}</h4>
+          <h4 className="font-medium text-heading mb-4">{t('backup.restore.progress.statusDetails')}</h4>
           <div className="space-y-3">
             {progress.steps?.map((step, idx) => (
               <div key={idx} className="flex items-center space-x-3">
                 {step.status === 'completed' ? (
-                  <CheckCircle className="h-5 w-5 text-green-500" />
+                  <CheckCircle className="h-5 w-5 text-success" />
                 ) : step.status === 'running' ? (
-                  <Loader2 className="h-5 w-5 text-blue-500 animate-spin" />
+                  <Loader2 className="h-5 w-5 text-info animate-spin" />
                 ) : step.status === 'failed' ? (
-                  <XCircle className="h-5 w-5 text-red-500" />
+                  <XCircle className="h-5 w-5 text-danger" />
                 ) : (
                   <Clock className="h-5 w-5 text-neutral-300 dark:text-neutral-600" />
                 )}
                 <div className="flex-1">
-                  <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">{step.name}</p>
+                  <p className="text-sm font-medium text-heading">{step.name}</p>
                   {step.message && (
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400">{step.message}</p>
+                    <p className="text-xs text-muted">{step.message}</p>
                   )}
                 </div>
                 {step.duration && (
-                  <span className="text-xs text-neutral-500 dark:text-neutral-400">{step.duration}</span>
+                  <span className="text-xs text-muted">{step.duration}</span>
                 )}
               </div>
             ))}
@@ -1041,7 +1011,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
         {/* Logs */}
         {progress.logs && progress.logs.length > 0 && (
           <Card className="p-6">
-            <h4 className="font-medium text-neutral-900 dark:text-neutral-100 mb-4">{t('backup.restore.progress.restoreLogs')}</h4>
+            <h4 className="font-medium text-heading mb-4">{t('backup.restore.progress.restoreLogs')}</h4>
             <div className="bg-neutral-900 rounded-lg p-4 max-h-64 overflow-y-auto">
               <pre className="text-xs text-neutral-300 font-mono">
                 {progress.logs.join('\n')}
@@ -1055,14 +1025,14 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
             could be null between runs, so the green "Restore completed
             successfully" banner could render alongside a silent failure. */}
         {lastRunSucceeded && (
-          <div className="bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 rounded-lg p-4">
+          <div className="bg-success-soft border border-success-line rounded-lg p-4">
             <div className="flex">
-              <CheckCircle className="h-5 w-5 text-green-400 mt-0.5" />
+              <CheckCircle className="h-5 w-5 text-success mt-0.5" />
               <div className="ml-3 flex-1">
-                <h3 className="text-sm font-medium text-green-800 dark:text-green-200">
+                <h3 className="text-sm font-medium text-success-text">
                   {t('backup.restore.progress.success.title')}
                 </h3>
-                <p className="mt-1 text-sm text-green-700 dark:text-green-300">
+                <p className="mt-1 text-sm text-success-text">
                   {t('backup.restore.progress.success.message')}
                 </p>
                 {/* Post-restore CTA: jump to the integrity check (D2). The
@@ -1093,14 +1063,6 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
     );
   };
 
-  const formatBytes = (bytes) => {
-    if (!bytes) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
-  };
-
   return (
     <div className="max-w-4xl mx-auto">
       {/* Progress Steps */}
@@ -1113,28 +1075,28 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
                   <div className={`
                     relative flex h-8 w-8 items-center justify-center rounded-full
                     ${currentStep > stepIdx
-                      ? 'bg-primary-600'
+                      ? 'bg-accent-strong'
                       : currentStep === stepIdx
-                      ? 'bg-primary-600'
-                      : 'bg-neutral-300 dark:bg-neutral-600'
+                      ? 'bg-accent-strong'
+                      : 'bg-fill-strong'
                     }
                   `}>
                     {currentStep > stepIdx ? (
-                      <CheckCircle className="h-5 w-5 text-white" />
+                      <CheckCircle className="h-5 w-5 text-accent-fg" />
                     ) : (
-                      <span className="text-white text-sm">{stepIdx + 1}</span>
+                      <span className="text-accent-fg text-sm">{stepIdx + 1}</span>
                     )}
                   </div>
                   {stepIdx !== steps.length - 1 && (
                     <div className={`
                       absolute top-4 w-full h-0.5
-                      ${currentStep > stepIdx ? 'bg-primary-600' : 'bg-neutral-300 dark:bg-neutral-600'}
+                      ${currentStep > stepIdx ? 'bg-accent-strong' : 'bg-fill-strong'}
                     `} style={{ left: '2rem', right: '-2rem' }} />
                   )}
                 </div>
                 <span className={`
                   mt-2 text-xs font-medium
-                  ${currentStep >= stepIdx ? 'text-neutral-900 dark:text-neutral-100' : 'text-neutral-500 dark:text-neutral-400'}
+                  ${currentStep >= stepIdx ? 'text-heading' : 'text-muted'}
                 `}>
                   {step.title}
                 </span>
@@ -1220,8 +1182,7 @@ export const RestoreWizard = ({ onVerifyIntegrity } = {}) => {
                 restoreType: 'full',
                 selectedItems: [],
                 skipPreBackup: false,
-                force: false,
-                encryptionPassphrase: ''
+                force: false
               });
               setValidationResult(null);
             }}

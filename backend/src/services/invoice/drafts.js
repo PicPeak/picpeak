@@ -1,19 +1,23 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const crypto = require('crypto');
 const { db, logActivity } = require('../../database/db');
+const { adminActivityActor } = require('../../utils/activityActor');
+const { AppError } = require('../../utils/errors');
 const businessProfileService = require('../businessProfileService');
 const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
 const { renumberLineItemPositions } = require('../../utils/lineItemPositions');
+const { extendedLineColumns, lineItemFieldsToApi, resolvedParentTotal, ownLineMinor } = require('../../utils/lineItemTotals');
+const { cleanNetMinor } = require('../../utils/invoiceRounding');
+const { toMillis } = require('../../utils/queueTimestamps');
+const { getAppSetting } = require('../../utils/appSettings');
 const { computeMonthlyCadenceDate, getHierarchyHelpers, nextInvoiceNumber } = require('./helpers');
+const { loadInvoiceLines } = require('./queries');
 const { auditedInsert, auditedUpdate } = require('../accountingHistory');
 const { frozenPaymentTerm } = require('./paymentTerm');
-const { getAppSetting } = require('../../utils/appSettings');
-const { cleanNetMinor } = require('../../utils/invoiceRounding');
+const { toDateOnly } = require('../../utils/dateOnly');
+const { vatMinorFor, roundsVatDown, normaliseVatGbpRate } = require('../../utils/vatAmount');
 // Called through the module, so tests can stand in a concurrent writer.
 const crmAccess = require('../../database/crmAccess');
-const { AppError } = require('../../utils/errors');
+
 
 /** A VAT rate as the draft key compares it (2 decimals, like the column). */
 function draftVatRate(value) {
@@ -24,7 +28,6 @@ function draftVatRate(value) {
 function statesVatRate(value) {
   return value !== undefined && value !== null && value !== '';
 }
-
 
 /** The currency and VAT rate of a draft key (see getOrCreateMonthlyDraft). */
 async function resolveDraftKey(trx, customer, key = {}) {
@@ -40,11 +43,13 @@ async function resolveDraftKey(trx, customer, key = {}) {
  * The customer's open drafts of a key, newest first. Not filtered by
  * monthly_period_end: if the scheduler hasn't yet promoted an expired draft,
  * it's still the landing spot for new items; promoting it is the
- * scheduler's job, not ours. A null rate matches the draft of any rate.
+ * scheduler's job, not ours. Only a draft that is still `scheduled` takes
+ * items: a cancelled or paid row is a closed document, whatever its draft
+ * flag says. A null rate matches the draft of any rate.
  */
 function openDraftQuery(trx, customerId, { currency, vatRate }) {
   const q = trx('invoices')
-    .where({ customer_account_id: customerId, is_monthly_draft: true, currency });
+    .where({ customer_account_id: customerId, is_monthly_draft: true, status: 'scheduled', currency });
   if (vatRate != null) q.where('vat_rate', vatRate);
   return q.orderBy('id', 'desc');
 }
@@ -62,41 +67,6 @@ async function withAccumulatorDraftDeal(trx, customer, key, work) {
     () => openDraftQuery(trx, customer.id, resolved).first('deal_uuid'));
   const dealUuid = open?.deal_uuid || crypto.randomUUID();
   return crmAccess.withCapabilityDeals([dealUuid], () => work(dealUuid));
-}
-
-/**
- * The net of an unissued invoice whose lines changed in place, by the same
- * rule as createInvoice and the accumulator append: the top-level (parent-
- * resolved) lines, or with crm_invoice_round_total the full-precision net
- * rounded once.
- */
-async function unissuedNetMinor(trx, invoiceId) {
-  const allItems = await trx('invoice_line_items').where({ invoice_id: invoiceId });
-  let netMinor = 0;
-  for (const li of allItems) {
-    if (li.parent_line_item_id == null) netMinor += ensureInt(li.line_total_minor);
-  }
-  if ((await getAppSetting('crm_invoice_round_total', false, trx)) === true) {
-    netMinor = cleanNetMinor(allItems, { parentKey: 'parent_line_item_id', positionKey: 'id' });
-  }
-  return { netMinor, allItems };
-}
-
-/**
- * Re-total an unissued invoice after its lines changed in place (an hours
- * entry edited or removed, a re-bill unwound): unissuedNetMinor, then VAT at
- * the invoice's stored rate and its stored shipping.
- */
-async function retotalUnissuedInvoice(trx, invoice, audit) {
-  const { netMinor } = await unissuedNetMinor(trx, invoice.id);
-  const vatMinor = Math.round(netMinor * Number(invoice.vat_rate || 0) / 100);
-  const shippingMinor = Number(invoice.shipping_amount_minor || 0);
-  await auditedUpdate(trx, 'invoices', { id: invoice.id }, {
-    net_amount_minor: netMinor,
-    vat_amount_minor: vatMinor,
-    total_amount_minor: netMinor + vatMinor + shippingMinor,
-    updated_at: new Date(),
-  }, audit);
 }
 
 /**
@@ -153,7 +123,7 @@ async function getOrCreateMonthlyDraft(customer, adminId, trx, key = {}) {
   // Route reads through the caller's connection: conversions and re-bills
   // can already hold SQLite's only connection inside their transaction.
   const { profile, currency, vatRate } = await resolveDraftKey(trx, customer, key);
-  // The partial unique index (migration 256) allows one open draft per
+  // The partial unique index (migration 375) allows one open draft per
   // customer, currency and rate. forUpdate() locks the row on Postgres so
   // concurrent appenders serialize on totals recomputation; SQLite's
   // transaction write-lock gives us the same guarantee implicitly.
@@ -162,6 +132,13 @@ async function getOrCreateMonthlyDraft(customer, adminId, trx, key = {}) {
   if (existing) {
     return { id: existing.id, row: existing, created: false };
   }
+  // Rows closed while still flagged as the draft (cancelled or paid before
+  // cancelling and paying cleared the flag) would hold the one-draft-per-
+  // customer index and keep a fresh draft from being opened.
+  await auditedUpdate(trx, 'invoices',
+    (q) => q.where({ customer_account_id: customer.id, is_monthly_draft: true }).whereNot('status', 'scheduled'),
+    { is_monthly_draft: false, updated_at: new Date() },
+    { actor: adminId, source: 'invoice.monthly.releaseClosedDraft' });
 
   // The key may be held by a draft this actor's lookup above did not find:
   // one a concurrent conversion committed since (adopt it, as the unique-
@@ -224,7 +201,7 @@ async function getOrCreateMonthlyDraft(customer, adminId, trx, key = {}) {
   };
   try {
     const inserted = await auditedInsert(trx, 'invoices', row, { actor: adminId, source: 'invoice.monthly.createDraft' });
-    const id = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    const id = inserted[0].id;
     return { id, row: { ...row, id }, created: true };
   } catch (err) {
     // Partial-unique-index violation: another transaction snuck a draft
@@ -317,42 +294,52 @@ async function appendLinesToDraft(payload, customer, adminId, trx, draft) {
       line_total_minor: lineTotal,
       parent_position: li.parent_position == null ? null : li.parent_position + offset,
       details_text: li.details_text || null,
+      ...extendedLineColumns(li, { invoice: true }),
     };
   });
 
   if (newItems.length > 0) {
-    const { validateLineItemHierarchy, insertLineItemsHierarchical, resolveParentTotalsFromSubItems } = getHierarchyHelpers();
+    const { validateLineItemHierarchy, insertLineItemsHierarchical } = getHierarchyHelpers();
     validateLineItemHierarchy(newItems);
-    // A parent's total follows its priced sub-items (migration 119), as
-    // createInvoice stores it: a zero-priced parent with a priced child
-    // counts the child's amount.
-    resolveParentTotalsFromSubItems(newItems);
     await insertLineItemsHierarchical(trx, 'invoice_line_items', 'invoice_id', draft.id, newItems,
       { actor: adminId, source: 'invoice.monthly.appendItems' });
   }
 
   // Recompute totals across the entire draft so the running figures
   // shown on the customer-detail "Monthly queue" card stay accurate
-  // as items accumulate. Mirrors createInvoice's totals path: top-level
-  // (parent-resolved) lines, or with crm_invoice_round_total the
-  // full-precision net rounded once. The rate is the draft's own (its
-  // key); the payload's shipping adds to the draft's.
-  const { netMinor } = await unissuedNetMinor(trx, draft.id);
+  // as items accumulate. Mirrors createInvoice's totals path. The rate is
+  // the draft's own (its key); the payload's shipping adds to the draft's.
+  const { netMinor } = await resolveUnissuedInvoiceNet(trx, draft.id,
+    { actor: adminId, source: 'invoice.monthly.appendItems' });
   const vatRate = Number(draft.row.vat_rate || 0);
-  const vatMinor = Math.round(netMinor * vatRate / 100);
+  // A UK business rounds its VAT total down (utils/vatAmount).
+  const vatMinor = vatMinorFor(netMinor, vatRate, { roundDown: await roundsVatDown(trx) });
   const shippingMinor = ensureInt(draft.row.shipping_amount_minor) + ensureInt(payload.shippingAmountMinor);
   const totalMinor = netMinor + vatMinor + shippingMinor;
 
-  await auditedUpdate(trx, 'invoices', { id: draft.id }, {
+  // A GBP rate entered with the appended items (issue 2439) becomes the
+  // draft's: the draft is the invoice that will be sent.
+  const gbpRateUpdate = {};
+  if (payload.vatGbpRate !== undefined && payload.vatGbpRate !== null && payload.vatGbpRate !== '') {
+    const { profile } = await businessProfileService.getProfile(trx);
+    const rate = normaliseVatGbpRate(payload.vatGbpRate, { countryCode: profile?.country_code, currency: draft.row.currency });
+    if (rate != null) gbpRateUpdate.vat_gbp_rate = rate;
+  }
+
+  const updated = await auditedUpdate(trx, 'invoices', { id: draft.id, status: 'scheduled', is_monthly_draft: true }, {
     net_amount_minor: netMinor,
     vat_amount_minor: vatMinor,
     shipping_amount_minor: shippingMinor,
     total_amount_minor: totalMinor,
+    ...gbpRateUpdate,
     updated_at: new Date(),
   }, { actor: adminId, source: 'invoice.monthly.appendItems' });
+  if (!updated) {
+    throw new AppError('The running monthly bill was closed in the meantime. Try again.', 409, 'MONTHLY_DRAFT_CLOSED');
+  }
 
   // The quote (and the contract it was converted through) accumulated here
-  // (migration 256): the draft has no source_quote_id, so conversion retries
+  // (migration 375): the draft has no source_quote_id, so conversion retries
   // find it this way. Set only by a conversion (spawnInstallmentInvoices),
   // whose quote the converting actor has already claimed.
   if (payload._accumulatedQuoteId) {
@@ -367,7 +354,7 @@ async function appendLinesToDraft(payload, customer, adminId, trx, draft) {
   try {
     await logActivity('monthly_billing_items_queued',
       { invoiceId: draft.id, customerId: customer.id, itemsAdded: newItems.length },
-      null, `admin:${adminId}`, trx);
+      null, adminActivityActor(adminId), trx);
   } catch (_) { /* non-fatal */ }
 
   return draft.id;
@@ -392,9 +379,9 @@ async function appendLinesToDraft(payload, customer, adminId, trx, draft) {
 async function appendOneLineItemToMonthlyDraft(customer, lineItem, adminId, trx) {
   // Reuse the accumulator path — it handles get-or-create + totals
   // recompute + activity log. We pass a single-item array, and take the
-  // draft it appended onto from its return value. No rate stated: the line
-  // joins the open draft at the draft's rate (or opens one at 0 %), and
-  // never retaxes the lines already on it.
+  // draft it appended onto from its return value.
+  // No rate stated: the line joins the open draft at the draft's rate (or
+  // opens one at 0 %), and never retaxes the lines already on it.
   const draftId = await appendToMonthlyDraft({
     customerAccountId: customer.id,
     lineItems: [lineItem],
@@ -409,45 +396,25 @@ async function appendOneLineItemToMonthlyDraft(customer, lineItem, adminId, trx)
 }
 
 /**
- * Admin override — issue the customer's running monthly draft NOW,
- * bypassing the cadence-day wait. Mirrors the scheduler's monthly
- * pass (migration 128): clears is_monthly_draft, sets the issue date
- * + scheduled_send_at to now, and fires sendInvoice inline so the
- * email goes out on the next email-queue tick (~60s) instead of
- * waiting for the next scheduler iteration.
- *
- * Refuses when:
- *   - no draft exists (admin hasn't queued anything yet)
- *   - the draft has zero line items (nothing to send — same as the
- *     scheduler's empty-month skip path)
- *
- * Returns { invoiceId, invoiceNumber } so the route can surface the
- * resulting invoice on the response toast.
- */
-/**
  * Read the customer's running monthly drafts + their line items so the
  * customer-detail page can preview what will ship on the next cycle day.
- * One per currency and VAT rate (migration 256), oldest first; empty when
+ * One per currency and VAT rate (migration 375), oldest first; empty when
  * no draft is open (admin hasn't queued anything yet for the current
  * period). Used by GET /admin/customers/:id/monthly-draft.
  */
 async function getMonthlyDrafts(customerId) {
   const drafts = await db('invoices')
-    .where({ customer_account_id: customerId, is_monthly_draft: true })
+    .where({ customer_account_id: customerId, is_monthly_draft: true, status: 'scheduled' })
     .orderBy('id', 'asc');
   const previews = [];
   for (const draft of drafts) {
-    const lineItems = await db('invoice_line_items as li')
-      .leftJoin('invoice_line_items as parent', 'parent.id', 'li.parent_line_item_id')
-      .where('li.invoice_id', draft.id)
-      .orderBy('li.position', 'asc')
-      .select('li.*', 'parent.position as parent_position');
+    const lineItems = await loadInvoiceLines(db, draft.id);
     previews.push({
       id: draft.id,
       invoiceNumber: draft.invoice_number,
       currency: draft.currency,
-      periodStart: draft.monthly_period_start,
-      periodEnd: draft.monthly_period_end,
+      periodStart: toDateOnly(draft.monthly_period_start),
+      periodEnd: toDateOnly(draft.monthly_period_end),
       netAmountMinor: draft.net_amount_minor,
       vatRate: draft.vat_rate == null ? null : Number(draft.vat_rate),
       vatAmountMinor: draft.vat_amount_minor,
@@ -463,6 +430,7 @@ async function getMonthlyDrafts(customerId) {
         lineTotalMinor: ensureInt(li.line_total_minor),
         parentPosition: li.parent_position == null ? null : ensureInt(li.parent_position),
         detailsText: li.details_text || '',
+        ...lineItemFieldsToApi(li),
       })),
     });
   }
@@ -471,7 +439,7 @@ async function getMonthlyDrafts(customerId) {
 
 /**
  * The accumulator drafts a quote or contract was accumulated into
- * (migration 256), so a conversion retry adopts them. Ids, oldest first.
+ * (migration 375), so a conversion retry adopts them. Ids, oldest first.
  * The drafts are deals of their own, outside a booking flow's deal fence:
  * the fence is widened to them (crmAccess.withCapabilityDeals), and the
  * actor's permissions and ownership still decide what it reads.
@@ -488,10 +456,109 @@ async function accumulatedDraftIds(conn, { quoteId = null, contractId = null }) 
     () => where(conn('invoice_accumulated_sources')).orderBy('invoice_id').distinct('invoice_id'));
   return rows.map((r) => Number(r.invoice_id));
 }
+
+/**
+ * Whether an invoice's scheduled send time has come (it is armed for sending,
+ * so issued). No send time: not armed. A send time that can't be read counts
+ * as armed, so an edit is refused rather than landing on an invoice that may
+ * already be going out. Read through toMillis (a zone-less SQLite time is
+ * UTC), shared by every check that decides whether an invoice can change.
+ */
+function isArmed(scheduledSendAt) {
+  if (scheduledSendAt == null || scheduledSendAt === '') return false;
+  const at = toMillis(scheduledSendAt);
+  return at == null || at <= Date.now();
+}
+
+/**
+ * Can an invoice's lines still change in place? Only while it is
+ * 'scheduled' and either the running monthly draft or not yet due to be
+ * sent. The status comes first: a draft that was paid or cancelled keeps
+ * its monthly flag until the scheduler's next pass, and is closed.
+ * (Invoices have no 'draft' status; that state IS 'scheduled'.)
+ */
+function isOpenForLineChanges(invoice) {
+  if (invoice.status !== 'scheduled') return false;
+  if (invoice.is_monthly_draft === true || invoice.is_monthly_draft === 1) return true;
+  return !isArmed(invoice.scheduled_send_at);
+}
+
+/**
+ * The net of an unissued invoice whose lines changed in place (a monthly
+ * draft taking an append, an hours entry edited or removed, a re-bill
+ * unwound), by the same rule as createInvoice:
+ *   - a parent's stored total follows its priced sub-items (migration 119)
+ *     and adds its options (migration 371); parents that disagree are
+ *     rewritten, audited, so the net matches the lines the PDF prints;
+ *   - with crm_invoice_round_total on, the net is the full-precision sum
+ *     rounded once (utils/invoiceRounding).
+ * Callers keep their own VAT step. Returns the net and the lines read.
+ */
+async function resolveUnissuedInvoiceNet(trx, invoiceId, audit = {}) {
+  // Every caller checks first; this holds the line for a future one. Open
+  // means: still 'scheduled', not a Storno, and either the running monthly
+  // draft or not yet due to be sent. Anything else is issued or closed, and
+  // its lines are never rewritten.
+  const invoice = await trx('invoices').where({ id: invoiceId })
+    .first('status', 'kind', 'is_monthly_draft', 'scheduled_send_at');
+  if (!invoice || invoice.kind === 'storno' || !isOpenForLineChanges(invoice)) {
+    throw new AppError('This invoice has already been issued — Storno it to change it.', 409, 'INVOICE_LOCKED');
+  }
+  const allItems = await trx('invoice_line_items').where({ invoice_id: invoiceId });
+  const childrenOf = new Map();
+  for (const li of allItems) {
+    if (li.parent_line_item_id == null) continue;
+    if (!childrenOf.has(li.parent_line_item_id)) childrenOf.set(li.parent_line_item_id, []);
+    childrenOf.get(li.parent_line_item_id).push(li);
+  }
+  for (const li of allItems) {
+    if (li.parent_line_item_id != null) continue;
+    const children = childrenOf.get(li.id) || [];
+    // No priced sub-line (left): a parent is back at its own amount, which a
+    // removed sub-line may have replaced before.
+    const resolved = resolvedParentTotal(li, children) ?? (children.length ? ownLineMinor(li) : null);
+    if (resolved == null || resolved === ensureInt(li.line_total_minor)) continue;
+    await auditedUpdate(trx, 'invoice_line_items', { id: li.id }, { line_total_minor: resolved }, audit);
+    li.line_total_minor = resolved;
+  }
+  let netMinor = 0;
+  for (const li of allItems) {
+    if (li.parent_line_item_id == null) netMinor += ensureInt(li.line_total_minor);
+  }
+  if ((await getAppSetting('crm_invoice_round_total', false, trx)) === true) {
+    netMinor = cleanNetMinor(allItems, { parentKey: 'parent_line_item_id', positionKey: 'id' });
+  }
+  return { netMinor, allItems };
+}
+
+/**
+ * Re-total an unissued invoice after its lines changed in place (an hours
+ * entry edited or removed, a re-bill unwound): resolveUnissuedInvoiceNet,
+ * then VAT at the invoice's stored rate and its stored shipping.
+ * appendToMonthlyDraft keeps its own step (its VAT rate can come from the
+ * payload).
+ */
+async function retotalUnissuedInvoice(trx, invoice, audit) {
+  const { netMinor } = await resolveUnissuedInvoiceNet(trx, invoice.id, audit);
+  const vatRate = Number(invoice.vat_rate || 0);
+  // A UK business rounds its VAT total down (utils/vatAmount).
+  const vatMinor = vatMinorFor(netMinor, vatRate, { roundDown: await roundsVatDown(trx) });
+  const shippingMinor = Number(invoice.shipping_amount_minor || 0);
+  await auditedUpdate(trx, 'invoices', { id: invoice.id }, {
+    net_amount_minor: netMinor,
+    vat_amount_minor: vatMinor,
+    total_amount_minor: netMinor + vatMinor + shippingMinor,
+    updated_at: new Date(),
+  }, audit);
+}
+
 module.exports = {
+  isArmed,
+  isOpenForLineChanges,
+  resolveUnissuedInvoiceNet,
+  retotalUnissuedInvoice,
   getOrCreateMonthlyDraft,
   withAccumulatorDraftDeal,
-  retotalUnissuedInvoice,
   appendToMonthlyDraft,
   appendOneLineItemToMonthlyDraft,
   getMonthlyDrafts,
