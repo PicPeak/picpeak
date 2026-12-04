@@ -1,0 +1,102 @@
+/**
+ * The single-page landing editor (stable builds): edits typed while a save
+ * is on its way survive the refetch after it, and the preview fills the
+ * same brand tokens as the published page (publicSiteService.applyBrandTokens).
+ */
+import fs from 'fs';
+import path from 'path';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react-i18next', async () => ({
+  ...(await vi.importActual<typeof import('react-i18next')>('react-i18next')),
+  useTranslation: () => ({ t: (k: string, fb?: unknown) => (typeof fb === 'string' ? fb : k) }),
+}));
+vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const server = { enabled: true, html: '<h1>One</h1>', css: '.one{}' };
+let releaseSave: () => void = () => {};
+const updatePublicSite = vi.fn((s: { enabled: boolean; html: string; css: string }) => new Promise<void>((resolve) => {
+  releaseSave = () => { Object.assign(server, s); resolve(); };
+}));
+const branding = {
+  companyName: 'Lumen <Studio>', companyTagline: 'Photos', supportEmail: 'hi@lumen.example',
+  logoUrl: '/uploads/logo.png', footerText: null,
+  colors: { primary: '#112233', accent: '#445566', background: '#ffffff', text: '#000000' },
+};
+vi.mock('../../../../services/settings.service', () => ({
+  settingsService: {
+    getAllSettings: () => Promise.resolve({
+      general_public_site_enabled: server.enabled,
+      general_public_site_html: server.html,
+      general_public_site_custom_css: server.css,
+    }),
+    getPublicSiteDefaults: () => Promise.resolve({ html: '', css: '', baseCss: '', branding }),
+    updatePublicSite: (s: { enabled: boolean; html: string; css: string }) => updatePublicSite(s),
+    resetPublicSite: vi.fn(),
+  },
+}));
+
+import { LegacyLandingPageCard } from '../LegacyLandingPageCard';
+import { PUBLIC_SITE_TOKENS } from '../publicSiteTokens';
+
+function renderCard() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><LegacyLandingPageCard /></QueryClientProvider>);
+}
+const html = () => screen.getByPlaceholderText('settings.publicSite.htmlPlaceholder') as HTMLTextAreaElement;
+const css = () => screen.getByPlaceholderText('settings.publicSite.cssPlaceholder') as HTMLTextAreaElement;
+const save = () => screen.getByRole('button', { name: 'settings.publicSite.save' });
+
+beforeEach(() => { Object.assign(server, { enabled: true, html: '<h1>One</h1>', css: '.one{}' }); updatePublicSite.mockClear(); });
+
+describe('saving', () => {
+  it('keeps what was typed while the save was on its way', async () => {
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    fireEvent.change(html(), { target: { value: '<h1>Two</h1>' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(updatePublicSite).toHaveBeenCalledWith({ enabled: true, html: '<h1>Two</h1>', css: '.one{}' }));
+    // Typed after Save, before the answer.
+    fireEvent.change(html(), { target: { value: '<h1>Three</h1>' } });
+    await act(async () => { releaseSave(); });
+    await waitFor(() => expect(updatePublicSite).toHaveBeenCalledTimes(1));
+    // The refetch brings back what was sent; the newer draft stays, unsaved.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(html().value).toBe('<h1>Three</h1>');
+    expect(css().value).toBe('.one{}');
+    expect(save()).toBeEnabled();
+  });
+
+  it('a save nothing was typed after leaves the form clean', async () => {
+    renderCard();
+    await waitFor(() => expect(html().value).toBe('<h1>One</h1>'));
+    fireEvent.change(css(), { target: { value: '.two{}' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(updatePublicSite).toHaveBeenCalled());
+    await act(async () => { releaseSave(); });
+    await waitFor(() => expect(save()).toBeDisabled());
+    expect(css().value).toBe('.two{}');
+  });
+});
+
+describe('preview', () => {
+  it('fills the logo, colour and text tokens as the published page, escaped', async () => {
+    server.html = '<img src="{{brand_logo_url}}" alt="{{company_name}}"><p style="color:{{brand_primary_hex}}">{{brand_accent_hex}} {{brand_background_hex}} {{brand_text_hex}} {{company_tagline}} {{support_email}}</p>';
+    renderCard();
+    await waitFor(() => expect(html().value).toContain('brand_logo_url'));
+    const doc = (screen.getByTitle('public-site-preview') as HTMLIFrameElement).getAttribute('srcdoc') || '';
+    expect(doc).not.toMatch(/\{\{\s*\w+\s*\}\}/);
+    expect(doc).toContain('src="/uploads/logo.png"');
+    expect(doc).toContain('#445566 #ffffff #000000 Photos hi@lumen.example');
+    expect(doc).toContain('alt="Lumen &lt;Studio&gt;"');
+  });
+
+  it('knows the same tokens as the public renderer', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../../../../../../backend/src/services/publicSiteService.js'), 'utf8');
+    const match = /function applyBrandTokens[\s\S]*?\\\{\\\{\\s\*\(([a-z_|]+)\)/.exec(source);
+    expect(match).not.toBeNull();
+    expect([...PUBLIC_SITE_TOKENS].sort()).toEqual(match![1].split('|').sort());
+  });
+});

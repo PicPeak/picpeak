@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { Globe, ShieldCheck, Sparkles } from 'lucide-react';
@@ -8,6 +8,7 @@ import DOMPurify from 'dompurify';
 import { Button, Card, Loading } from '../../common';
 import { settingsService, type PublicSiteBranding } from '../../../services/settings.service';
 import { useUnsavedChanges } from '../../../contexts/UnsavedChangesContext';
+import { applyBrandTokens } from './publicSiteTokens';
 
 /**
  * The single-page landing page shown at the site root: its HTML, CSS and
@@ -25,6 +26,9 @@ export const LegacyLandingPageCard: React.FC = () => {
   const [publicSiteBaseCss, setPublicSiteBaseCss] = useState('');
   const [publicSiteBranding, setPublicSiteBranding] = useState<PublicSiteBranding | undefined>(undefined);
   const [loadedPublicSite, setLoadedPublicSite] = useState<{ enabled: boolean; html: string; css: string } | null>(null);
+  // What the last save sent: the refetch after it only takes over the fields
+  // that still hold it, so an edit typed while the save was on its way stays.
+  const submitted = useRef<{ enabled: boolean; html: string; css: string } | null>(null);
 
   const { data: adminSettings, isLoading: isLoadingAdminSettings } = useQuery({
     queryKey: ['admin-settings'],
@@ -43,6 +47,7 @@ export const LegacyLandingPageCard: React.FC = () => {
         throw new Error('PUBLIC_SITE_HTML_REQUIRED');
       }
 
+      submitted.current = { enabled: publicSiteEnabled, html: publicSiteHtml, css: publicSiteCss };
       await settingsService.updatePublicSite({
         enabled: publicSiteEnabled,
         html: trimmedHtml || '',
@@ -57,6 +62,7 @@ export const LegacyLandingPageCard: React.FC = () => {
       ]);
     },
     onError: (error: Error) => {
+      submitted.current = null;
       if (error?.message === 'PUBLIC_SITE_HTML_REQUIRED') {
         toast.error(t('settings.publicSite.htmlRequired'));
         return;
@@ -100,9 +106,12 @@ export const LegacyLandingPageCard: React.FC = () => {
       html: (adminSettings.general_public_site_html as string) || '',
       css: (adminSettings.general_public_site_custom_css as string) || '',
     };
-    setPublicSiteEnabled(next.enabled);
-    setPublicSiteHtml(next.html);
-    setPublicSiteCss(next.css);
+    const sent = submitted.current;
+    submitted.current = null;
+    // A field changed since it was sent keeps the newer edit (and stays unsaved).
+    setPublicSiteEnabled((prev) => (sent && prev !== sent.enabled ? prev : next.enabled));
+    setPublicSiteHtml((prev) => (sent && prev !== sent.html ? prev : next.html));
+    setPublicSiteCss((prev) => (sent && prev !== sent.css ? prev : next.css));
     setLoadedPublicSite(next);
   }, [adminSettings]);
 
@@ -366,18 +375,4 @@ function sanitizeCss(css: string): string {
   }
 
   return sanitized.trim();
-}
-
-function applyBrandTokens(html: string, branding: PublicSiteBranding | undefined): string {
-  if (!html || !branding) {
-    return html;
-  }
-
-  const tokens: Record<string, string> = {
-    company_name: branding.companyName || '',
-    company_tagline: branding.companyTagline || '',
-    support_email: branding.supportEmail || '',
-  };
-
-  return html.replace(/\{\{\s*(company_name|company_tagline|support_email)\s*\}\}/gi, (_, key: string) => tokens[key] || '');
 }
