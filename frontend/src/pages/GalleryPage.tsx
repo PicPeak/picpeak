@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { AlertCircle, Check, Clock, Copy } from 'lucide-react';
-import { differenceInDays, parseISO } from 'date-fns';
+import { differenceInDays } from 'date-fns';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedDate } from '../hooks/useLocalizedDate';
 import { usePublicSettings } from '../hooks/usePublicSettings';
@@ -20,6 +20,7 @@ import { isGalleryPublic, normalizeRequirePassword } from '../utils/accessContro
 import { detectInAppBrowser } from '../utils/inAppBrowser';
 import { isAdminSessionExpired, isPasswordChangeRequired } from '../utils/passwordChangeRequired';
 import { isShareToken } from '../utils/shareToken';
+import { parseDateValue } from '../utils/parseDateValue';
 
 export const GalleryPage: React.FC = () => {
   const { slug: rawSlug, token: rawToken } = useParams<{ slug: string; token?: string }>();
@@ -213,7 +214,7 @@ export const GalleryPage: React.FC = () => {
 
   // Calculate days until expiration (null if no expiration set)
   const daysUntilExpiration = galleryInfo?.expires_at
-    ? differenceInDays(parseISO(galleryInfo.expires_at), new Date())
+    ? differenceInDays(parseDateValue(galleryInfo.expires_at), new Date())
     : null;
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -379,7 +380,7 @@ export const GalleryPage: React.FC = () => {
                 <h2 className="text-xl font-semibold mb-2">{t('gallery.expired')}</h2>
                 {galleryInfo.expires_at && (
                   <p className="text-neutral-600 mb-4">
-                    {t('gallery.expiredOn', { date: format(parseISO(galleryInfo.expires_at), 'PP') })}
+                    {t('gallery.expiredOn', { date: format(parseDateValue(galleryInfo.expires_at), 'PP') })}
                   </p>
                 )}
                 <p className="text-sm text-neutral-500">

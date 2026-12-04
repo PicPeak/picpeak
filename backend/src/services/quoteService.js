@@ -1909,14 +1909,16 @@ async function convertToEvent(quoteId, adminId, options = {}) {
       password_hash: placeholder,
       share_link: shareLinkToStore,
       share_token: shareToken,
-      expires_at: oneYearAfterEvent,
+      // ISO strings like eventCreationService: a Date lands on SQLite as
+      // epoch ms, which the gallery page could not read (issue 2707).
+      expires_at: oneYearAfterEvent.toISOString(),
       is_active: true,
       is_archived: false,
       is_draft: true,
       created_by: adminId,
       quote_id: quote.id,
-      created_at: new Date(),
-      updated_at: new Date(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
       // #1296 — a converted quote produces a real gallery, so the global
       // Image Security defaults have to reach it too. Required lazily: this
       // is a service reaching into a route helper, and the lazy form keeps
@@ -1936,7 +1938,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
       event_id: eventId,
       customer_account_id: customer.id,
       assigned_by_admin_id: adminId,
-      assigned_at: new Date(),
+      assigned_at: new Date().toISOString(),
     });
 
     // Payment-plan glue.
@@ -1944,8 +1946,8 @@ async function convertToEvent(quoteId, adminId, options = {}) {
       event_id: eventId,
       quote_id: quote.id,
       payment_term_snapshot: JSON.stringify(paymentTermSnapshot || {}),
-      created_at: new Date(),
-      updated_at: new Date(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     });
 
     // Build the invoice schedule from installments.
@@ -1997,7 +1999,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
     await auditedUpdate(trx, 'quotes', { id: quote.id }, {
       status: 'converted',
       converted_event_id: eventId,
-      updated_at: new Date(),
+      updated_at: new Date().toISOString(),
     }, { actor: adminId, source: 'quote.convert.event' });
 
     return { eventId, alreadyConverted: false, invoiceIds: spawnResult?.invoiceIds || [] };

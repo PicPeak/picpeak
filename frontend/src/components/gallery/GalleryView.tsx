@@ -4,7 +4,7 @@ import { useGallerySelection } from './hooks/useGallerySelection';
 import { useFeedbackChange } from './hooks/useFeedbackChange';
 import { UploadProcessingNotice } from './UploadProcessingNotice';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { differenceInDays, parseISO } from 'date-fns';
+import { differenceInDays } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
@@ -53,6 +53,7 @@ import type { Photo } from '../../types';
 import { GALLERY_THEME_PRESETS } from '../../types/theme.types';
 import { useQueryClient } from '@tanstack/react-query';
 import { safeGetItem, safeSetItem } from '../../utils/safeStorage';
+import { parseDateValue } from '../../utils/parseDateValue';
 
 // Guest id for this page view when localStorage is unavailable, so a remount
 // does not mint a second guest.
@@ -652,7 +653,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ slug, event, requiresP
 
   // Calculate days until expiration (null means never expires)
   const daysUntilExpiration = event.expires_at
-    ? differenceInDays(parseISO(event.expires_at), new Date())
+    ? differenceInDays(parseDateValue(event.expires_at), new Date())
     : null;
   const showUrgentWarning = daysUntilExpiration !== null && daysUntilExpiration <= 7;
   const isExpired = daysUntilExpiration !== null && daysUntilExpiration < 0;

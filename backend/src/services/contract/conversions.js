@@ -196,7 +196,7 @@ async function convertToEvent(contractId, adminId) {
     if (hasContractConvertedEvent) {
       await auditedUpdate(db, 'contracts', { id: contractId }, {
         converted_event_id: result.eventId,
-        updated_at: new Date(),
+        updated_at: new Date().toISOString(),
       }, { actor: adminId, source: 'contract.convert.event' });
     }
     try {
@@ -255,14 +255,15 @@ async function convertToEvent(contractId, adminId) {
     password_hash: placeholderHash,
     share_link: shareLinkToStore,
     share_token: shareToken,
-    expires_at: oneYearFromNow,
+    // ISO strings like eventCreationService (issue 2707); see quoteService.
+    expires_at: oneYearFromNow.toISOString(),
     is_active: true,
     is_archived: false,
     is_draft: true,
     created_by: adminId,
     quote_id: null,
-    created_at: new Date(),
-    updated_at: new Date(),
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
     // #1296 — a signed standalone contract converts straight to a gallery
     // here, without going through quoteService, so the global Image Security
     // defaults have to be applied on this path too. Not inside a transaction,
@@ -285,7 +286,7 @@ async function convertToEvent(contractId, adminId) {
         event_id: eventId,
         customer_account_id: customer.id,
         assigned_by_admin_id: adminId,
-        assigned_at: new Date(),
+        assigned_at: new Date().toISOString(),
       });
     }
   } catch (_) { /* best-effort */ }
@@ -293,7 +294,7 @@ async function convertToEvent(contractId, adminId) {
   if (hasContractConvertedEvent) {
     await auditedUpdate(db, 'contracts', { id: contractId }, {
       converted_event_id: eventId,
-      updated_at: new Date(),
+      updated_at: new Date().toISOString(),
     }, { actor: adminId, source: 'contract.convert.event' });
   }
 
