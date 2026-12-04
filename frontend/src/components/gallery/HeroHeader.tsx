@@ -9,6 +9,7 @@ import { HeroDivider } from './HeroDivider';
 import { buildResourceUrl } from '../../utils/url';
 import type { Photo } from '../../types';
 import type { HeroDividerStyle } from '../../types/theme.types';
+import { parseDateValue } from '../../utils/parseDateValue';
 
 interface HeroHeaderProps {
   photos: Photo[];
@@ -220,7 +221,7 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
                 {expiresAt && (
                   <span className="flex items-center text-lg sm:text-xl">
                     <Clock className="w-5 h-5 sm:w-6 sm:h-6 mr-2" />
-                    {t('gallery.expires')} {format(parseISO(expiresAt), 'PP')}
+                    {t('gallery.expires')} {format(parseDateValue(expiresAt), 'PP')}
                   </span>
                 )}
               </div>

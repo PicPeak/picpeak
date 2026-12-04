@@ -20,7 +20,7 @@ const logger = require('../../utils/logger');
 const { sanitizeForLog, sanitizeValidationErrors } = require('../../utils/sanitizeForLog');
 const { errorResponse, safeValidationErrors } = require('../../utils/routeHelpers');
 const { isUniqueViolation } = require('../../utils/dbErrors');
-const { buildShareLinkVariants } = require('../../services/shareLinkService');
+const { buildShareLinkVariants, newShareLink } = require('../../services/shareLinkService');
 const { parseBooleanInput } = require('../../utils/parsers');
 const externalAccess = require('../../services/externalMediaAccess');
 const eventTypeService = require('../../services/eventTypeService');
@@ -880,8 +880,7 @@ module.exports = (router) => {
         newExpiresAt = baseDate;
       }
 
-      const shareToken = crypto.randomBytes(16).toString('hex');
-      const { shareLinkToStore } = await buildShareLinkVariants({ slug, shareToken });
+      const { shareToken, shareLinkToStore } = await newShareLink({ slug });
 
       // Random-placeholder password hash. When the admin publishes via the
       // PublishGalleryDialog (#627), the dialog re-hashes whatever they type and

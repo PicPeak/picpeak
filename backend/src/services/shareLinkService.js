@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { db } = require('../database/db');
 const { formatBoolean } = require('../utils/dbCompat');
 const { extractShareToken, isPotentialShareToken, buildSharePath } = require('../utils/shareLinkUtils');
@@ -100,6 +101,18 @@ const buildShareLinkVariants = async ({ slug, shareToken }) => {
   };
 };
 
+/**
+ * A new gallery's share token and link, the same for every way a gallery is
+ * made (the create form, duplicate, a quote or a contract conversion): a
+ * 32-hex token, and the path to store in share_link from
+ * buildShareLinkVariants. The gallery page and the token checks rely on
+ * that shape (issue 2707: conversions minted their own bare 64-hex token).
+ */
+const newShareLink = async ({ slug }) => {
+  const shareToken = crypto.randomBytes(16).toString('hex');
+  return { shareToken, ...(await buildShareLinkVariants({ slug, shareToken })) };
+};
+
 const getEventShareToken = (event) => {
   if (!event) {
     return null;
@@ -197,6 +210,7 @@ module.exports = {
   isShortGalleryUrlsEnabled,
   clearShareLinkSettingsCache,
   buildShareLinkVariants,
+  newShareLink,
   getEventShareToken,
   resolveShareIdentifier
 };

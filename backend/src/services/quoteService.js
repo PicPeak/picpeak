@@ -27,6 +27,8 @@
  */
 
 const crypto = require('crypto');
+const { newShareLink } = require('./shareLinkService');
+const { slugify } = require('../utils/slug');
 const { getStoragePath } = require('../config/storage');
 const { db, withRetry, logActivity } = require('../database/db');
 const logger = require('../utils/logger');
@@ -1816,6 +1818,23 @@ async function convertToInvoiceOnly(quoteId, adminId, options = {}) {
   return result;
 }
 
+/**
+ * A free slug for a gallery made from a quote or a contract:
+ * `<prefix>-<document number>-<random>`. The number goes through the same
+ * slugify as a gallery name: custom numbering such as Q/{YEAR}/{SEQ:04d}
+ * would otherwise put "/" into the slug and so into /gallery/<slug>/<token>,
+ * which the gallery route does not match (issue 2707). Drawn again while
+ * another gallery holds it, as eventCreationService does for its slugs.
+ */
+async function conversionSlug(prefix, documentNumber) {
+  for (let i = 0; i < 10; i += 1) {
+    const slug = [prefix, slugify(documentNumber), crypto.randomBytes(3).toString('hex')].filter(Boolean).join('-');
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await db('events').where({ slug }).first())) return slug;
+  }
+  throw new Error('No free gallery slug after 10 attempts');
+}
+
 async function convertToEvent(quoteId, adminId, options = {}) {
   const { quote, lineItems } = (await getQuoteById(quoteId)) || {};
   if (!quote) throw new AppError('Quote not found', 404);
@@ -1856,6 +1875,15 @@ async function convertToEvent(quoteId, adminId, options = {}) {
   // Lazy import to avoid the circular dep.
   const invoiceService = require('./invoiceService');
 
+  // The gallery's slug and share link, made like every other gallery's
+  // (shareLinkService.newShareLink): a 32-hex token and /gallery/<slug>/<token>,
+  // or /gallery/<token> with short URLs on. Before the transaction, because
+  // the short-URL setting is read through the global db handle. This used to
+  // be a bare 64-hex token, which the gallery page did not take for a token,
+  // so the gallery's link opened "Gallery not found" (issue 2707).
+  const slug = await conversionSlug('quote', quote.quote_number);
+  const { shareToken, shareLinkToStore } = await newShareLink({ slug });
+
   const result = await db.transaction(async (trx) => {
     // The events table schema has drifted across migrations:
     // installs that ran the original 060 series have
@@ -1867,7 +1895,6 @@ async function convertToEvent(quoteId, adminId, options = {}) {
     const oneYearAfterEvent = new Date(quote.event_date || quote.issue_date);
     oneYearAfterEvent.setFullYear(oneYearAfterEvent.getFullYear() + 1);
     const placeholder = crypto.randomBytes(32).toString('hex');
-    const shareLink = crypto.randomBytes(32).toString('hex');
     const fullName = [customer.first_name, customer.last_name].filter(Boolean).join(' ')
       || customer.display_name || customer.company_name || quote.quote_number;
     const customerEmail = customer.email || `${quote.quote_number.toLowerCase()}@picpeak.local`;
@@ -1887,7 +1914,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
     const { getImageSecurityDefaults, resolveImageSecurityColumns } = require('../routes/adminEvents/helpers');
     const imageSecurityColumns = resolveImageSecurityColumns({}, await getImageSecurityDefaults(trx));
     const candidate = {
-      slug: `quote-${quote.quote_number.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`,
+      slug,
       event_name: quote.event_name || `Event ${quote.quote_number}`,
       event_date: quote.event_date || quote.issue_date,
       host_name: fullName,
@@ -1898,16 +1925,18 @@ async function convertToEvent(quoteId, adminId, options = {}) {
       admin_email: adminEmail,
       event_type: eventType,
       password_hash: placeholder,
-      share_link: shareLink,
-      share_token: shareLink,
-      expires_at: oneYearAfterEvent,
+      share_link: shareLinkToStore,
+      share_token: shareToken,
+      // ISO strings like eventCreationService: a Date lands on SQLite as
+      // epoch ms, which the gallery page could not read (issue 2707).
+      expires_at: oneYearAfterEvent.toISOString(),
       is_active: true,
       is_archived: false,
       is_draft: true,
       created_by: adminId,
       quote_id: quote.id,
-      created_at: new Date(),
-      updated_at: new Date(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
       // #1296 — a converted quote produces a real gallery, so the global
       // Image Security defaults have to reach it too. Required lazily: this
       // is a service reaching into a route helper, and the lazy form keeps
@@ -2360,6 +2389,7 @@ async function deletePaymentTimingTemplate(id) {
 
 module.exports = {
   // Lifecycle
+  conversionSlug,
   listQuotes,
   getQuoteById,
   createQuote,

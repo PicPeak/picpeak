@@ -12,6 +12,7 @@ import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
 import { buildResourceUrl } from '../../utils/url';
 import { cmsService, type PublicCMSPage } from '../../services/cms.service';
 import type { HeaderStyleType } from '../../types/theme.types';
+import { parseDateValue } from '../../utils/parseDateValue';
 
 interface GalleryLayoutProps {
   event: {
@@ -38,6 +39,9 @@ interface GalleryLayoutProps {
   // brandingSettings.logo_size for the hero logo — so both render paths
   // (this layout and the hero-header) size the logo identically.
   heroLogoSize?: 'small' | 'medium' | 'large' | 'xlarge' | 'custom';
+  // The gallery's own logo (Event › Custom Event Logo). It overrides the
+  // branding logo for this gallery, in both colour modes (issue 2707).
+  eventLogoUrl?: string | null;
   brandingSettings?: {
     company_name?: string;
     company_tagline?: string;
@@ -124,6 +128,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   brandingSettings,
   heroLogoVisible,
   heroLogoSize,
+  eventLogoUrl,
   showLogout = false,
   onLogout,
   showDownloadAll = false,
@@ -141,9 +146,10 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   const { theme } = useTheme();
   // Dark-mode logo variant. Symmetric fallback: a single uploaded logo
   // serves both modes (dark → dark||light, light → light||dark).
-  const brandLogoUrl = theme.colorMode === 'dark'
+  // The gallery's own logo, when it has one, wins over both.
+  const brandLogoUrl = eventLogoUrl || (theme.colorMode === 'dark'
     ? (brandingSettings?.logo_url_dark || brandingSettings?.logo_url)
-    : (brandingSettings?.logo_url || brandingSettings?.logo_url_dark);
+    : (brandingSettings?.logo_url || brandingSettings?.logo_url_dark));
   const guestIdentity = useGuestIdentityOptional();
 
   // Footer legal-link config. Cached aggressively because the toggle state
@@ -401,7 +407,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                     {event.expires_at && (
                       <span className="flex items-center">
                         <Clock className="w-3 h-3 sm:w-4 sm:h-4 mr-1 flex-shrink-0" />
-                        <span>{t('gallery.expires')} {format(parseISO(event.expires_at), 'PP')}</span>
+                        <span>{t('gallery.expires')} {format(parseDateValue(event.expires_at), 'PP')}</span>
                       </span>
                     )}
                   </div>
@@ -469,7 +475,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 {event.expires_at && (
                   <span className="flex items-center">
                     <Clock className="w-3 h-3 mr-1 flex-shrink-0" />
-                    <span>{t('gallery.expires')} {format(parseISO(event.expires_at), 'PP')}</span>
+                    <span>{t('gallery.expires')} {format(parseDateValue(event.expires_at), 'PP')}</span>
                   </span>
                 )}
               </div>
@@ -700,7 +706,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                   {event.expires_at && (
                     <span className="flex items-center text-lg">
                       <Clock className="w-5 h-5 mr-2" />
-                      {t('gallery.expires')} {format(parseISO(event.expires_at), 'PP')}
+                      {t('gallery.expires')} {format(parseDateValue(event.expires_at), 'PP')}
                     </span>
                   )}
                 </div>

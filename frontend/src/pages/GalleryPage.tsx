@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { AlertCircle, Check, Clock, Copy } from 'lucide-react';
-import { differenceInDays, parseISO } from 'date-fns';
+import { differenceInDays } from 'date-fns';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedDate } from '../hooks/useLocalizedDate';
 import { usePublicSettings } from '../hooks/usePublicSettings';
@@ -19,6 +19,8 @@ import { buildResourceUrl } from '../utils/url';
 import { isGalleryPublic, normalizeRequirePassword } from '../utils/accessControl';
 import { detectInAppBrowser } from '../utils/inAppBrowser';
 import { isAdminSessionExpired, isPasswordChangeRequired } from '../utils/passwordChangeRequired';
+import { isShareToken } from '../utils/shareToken';
+import { parseDateValue } from '../utils/parseDateValue';
 
 export const GalleryPage: React.FC = () => {
   const { slug: rawSlug, token: rawToken } = useParams<{ slug: string; token?: string }>();
@@ -51,14 +53,14 @@ export const GalleryPage: React.FC = () => {
   const [linkCopied, setLinkCopied] = useState(false);
   const iabBlocked = iabDetection.app === 'instagram' && !iabOverride;
   const [resolvedSlug, setResolvedSlug] = useState<string | null>(() => {
-    if (rawSlug && !rawToken && /^[0-9a-fA-F]{32}$/.test(rawSlug)) {
+    if (rawSlug && !rawToken && isShareToken(rawSlug)) {
       return null;
     }
     return rawSlug || null;
   });
   const [resolvedToken, setResolvedToken] = useState<string | undefined>(rawToken);
   const [isResolvingIdentifier, setIsResolvingIdentifier] = useState<boolean>(() =>
-    Boolean(rawSlug && !rawToken && /^[0-9a-fA-F]{32}$/.test(rawSlug))
+    Boolean(rawSlug && !rawToken && isShareToken(rawSlug))
   );
   const [identifierError, setIdentifierError] = useState<string | null>(null);
   const [identifierNeedsPasswordChange, setIdentifierNeedsPasswordChange] = useState(false);
@@ -68,7 +70,7 @@ export const GalleryPage: React.FC = () => {
   React.useEffect(() => {
     let cancelled = false;
 
-    const looksLikeToken = Boolean(rawSlug && !rawToken && /^[0-9a-fA-F]{32}$/.test(rawSlug));
+    const looksLikeToken = Boolean(rawSlug && !rawToken && isShareToken(rawSlug));
 
     if (!rawSlug) {
       lastResolvedIdentifier.current = null;
@@ -212,7 +214,7 @@ export const GalleryPage: React.FC = () => {
 
   // Calculate days until expiration (null if no expiration set)
   const daysUntilExpiration = galleryInfo?.expires_at
-    ? differenceInDays(parseISO(galleryInfo.expires_at), new Date())
+    ? differenceInDays(parseDateValue(galleryInfo.expires_at), new Date())
     : null;
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -378,7 +380,7 @@ export const GalleryPage: React.FC = () => {
                 <h2 className="text-xl font-semibold mb-2">{t('gallery.expired')}</h2>
                 {galleryInfo.expires_at && (
                   <p className="text-neutral-600 mb-4">
-                    {t('gallery.expiredOn', { date: format(parseISO(galleryInfo.expires_at), 'PP') })}
+                    {t('gallery.expiredOn', { date: format(parseDateValue(galleryInfo.expires_at), 'PP') })}
                   </p>
                 )}
                 <p className="text-sm text-neutral-500">
@@ -485,6 +487,9 @@ export const GalleryPage: React.FC = () => {
     );
   }
 
+  // The gallery's own logo overrides the branding logo (issue 2707).
+  const loginLogoUrl = galleryInfo?.hero_logo_url || settingsData?.branding_logo_url;
+
   // Show login form
   return (
     <div className="min-h-screen" style={{ backgroundColor: 'var(--color-background, #fafafa)' }}>
@@ -494,8 +499,8 @@ export const GalleryPage: React.FC = () => {
           <div className="text-center mb-4 sm:mb-6">
             {galleryInfo?.login_logo_visible !== false && (
               <img
-                src={settingsData?.branding_logo_url ?
-                  buildResourceUrl(settingsData.branding_logo_url) :
+                src={loginLogoUrl ?
+                  buildResourceUrl(loginLogoUrl) :
                   '/picpeak-logo-transparent.png'
                 }
                 alt={settingsData?.branding_company_name || 'PicPeak'}
