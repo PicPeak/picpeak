@@ -486,6 +486,9 @@ export const GalleryPage: React.FC = () => {
     );
   }
 
+  // The gallery's own logo overrides the branding logo (issue 2707).
+  const loginLogoUrl = galleryInfo?.hero_logo_url || settingsData?.branding_logo_url;
+
   // Show login form
   return (
     <div className="min-h-screen" style={{ backgroundColor: 'var(--color-background, #fafafa)' }}>
@@ -495,8 +498,8 @@ export const GalleryPage: React.FC = () => {
           <div className="text-center mb-4 sm:mb-6">
             {galleryInfo?.login_logo_visible !== false && (
               <img
-                src={settingsData?.branding_logo_url ?
-                  buildResourceUrl(settingsData.branding_logo_url) :
+                src={loginLogoUrl ?
+                  buildResourceUrl(loginLogoUrl) :
                   '/picpeak-logo-transparent.png'
                 }
                 alt={settingsData?.branding_company_name || 'PicPeak'}

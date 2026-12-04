@@ -5,6 +5,8 @@
  *   64-hex share token, so its link is /gallery/<64 hex>. The page only took
  *   32 hex for a token, looked the 64-hex value up as a slug and showed
  *   "Gallery not found". It must resolve it like any other short link.
+ * - The gallery's own logo overrides the branding logo for this gallery, so
+ *   the password page shows it too.
  */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -97,5 +99,12 @@ describe('GalleryPage — gallery link of a gallery converted from a quote', () 
     expect(galleryService.resolveIdentifier).toHaveBeenCalledWith(LEGACY_TOKEN);
     expect(infoCalls).not.toContain(LEGACY_TOKEN);
     expect(screen.queryByTestId('cms-gallery-not-found')).toBeNull();
+  });
+
+  it("shows the gallery's own logo on the password page", async () => {
+    auth.isAuthenticated = false;
+    renderAt(`/gallery/${SLUG}`);
+    const logo = await screen.findByRole('img', { name: 'Studio' });
+    expect(logo.getAttribute('src')).toContain('/uploads/logos/events/event-5-logo-1.png');
   });
 });

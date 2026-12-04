@@ -1034,6 +1034,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           info_markdown: (data?.event as { info_markdown?: string | null })?.info_markdown,
         }}
         brandingSettings={brandingSettings}
+        eventLogoUrl={data?.event?.hero_logo_url}
       >
         <div className="max-w-xl mx-auto text-center py-16 px-4">
           <div className="mx-auto mb-5 w-16 h-16 rounded-full bg-surface flex items-center justify-center">
@@ -1393,6 +1394,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           info_markdown: (data?.event as { info_markdown?: string | null })?.info_markdown,
         }}
         brandingSettings={brandingSettings}
+        eventLogoUrl={data?.event?.hero_logo_url}
         heroLogoVisible={data?.event?.hero_logo_visible !== false}
         heroLogoSize={data?.event?.hero_logo_size || undefined}
         headerStyle={data?.event?.header_style || theme.headerStyle}
