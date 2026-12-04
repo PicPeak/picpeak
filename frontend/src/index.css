@@ -575,6 +575,37 @@
     color: var(--ui-text-heading);
   }
 
+  /* The welcome message's Markdown (issue 2701). The block sits centred
+     with a readable width; paragraphs keep their centred lines, as the
+     plain message always had, while a list is centred as a whole and its
+     items are left-aligned, so the bullets line up. Links take the text
+     colour and an underline, which holds on every gallery theme. */
+  .welcome-markdown {
+    max-width: 42rem;
+    margin-inline: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .welcome-markdown > * { margin: 0; }
+  .welcome-markdown > * + * { margin-top: 0.75em; }
+  .welcome-markdown ul,
+  .welcome-markdown ol {
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+    padding-left: 1.4em;
+    text-align: left;
+  }
+  .welcome-markdown ul { list-style: disc; }
+  .welcome-markdown ol { list-style: decimal; }
+  .welcome-markdown li + li { margin-top: 0.25em; }
+  .welcome-markdown strong { font-weight: 600; }
+  .welcome-markdown a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
   /* Tag/chip styles for admin dark mode */
   .dark .tag,
   .dark [class*="tag-"],

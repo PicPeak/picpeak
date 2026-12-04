@@ -1,6 +1,7 @@
 import { PhotoSalesCartButton } from '../../../features/photo-sales/PhotoSalesCartButton';
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { GallerySecondaryText, useGallerySecondaryText } from '../../../hooks/useGalleryText';
+import { WelcomeMessageContent } from '../../common/WelcomeMessageContent';
 import { GalleryEmptyMessage, LikedOnlyEmptyMessage } from '../GalleryEmptyMessage';
 import { Heart, LogOut, Download, CheckSquare, X, Package, ClipboardList, Upload, Shield } from 'lucide-react';
 import { BackToAccountLink } from '../BackToAccountLink';
@@ -815,16 +816,17 @@ export const GalleryStoryLayout: React.FC<GalleryStoryLayoutProps> = ({
 
       {/* Footer */}
       <footer className="story-footer">
-        {/* Rendered as text, never HTML. The footer's own text wins; without
-            it the welcome message closes the story, as it always has. */}
+        {/* The footer's own text is plain text, never HTML. It wins; without
+            it the welcome message closes the story, as it always has, with
+            its Markdown subset (issue 2701). */}
         <h2 className="story-footer-title">
           {footerString(storyFooterTitle, STORY_FOOTER_TITLE_MAX) || t('gallery.thankYou', 'Thank You')}
         </h2>
-        <p className="story-footer-text">
+        <div className="story-footer-text">
           {footerString(storyFooterText, STORY_FOOTER_TEXT_MAX)
-            || ((welcomeMessage || secondaryWelcome) && <>{welcomeMessage}<GallerySecondaryText kind="welcome" /></>)
+            || ((welcomeMessage || secondaryWelcome) && <><WelcomeMessageContent source={welcomeMessage} /><GallerySecondaryText kind="welcome" /></>)
             || t('gallery.thankYouMessage', 'For being part of our story and making our special day unforgettable.')}
-        </p>
+        </div>
         {canDownloadAll && (
           <button type="button" className="story-footer-btn" onClick={handleDownloadAll}>
             {t('common.downloadAll', 'Download All Photos')}

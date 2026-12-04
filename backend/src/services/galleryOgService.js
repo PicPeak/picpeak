@@ -201,7 +201,9 @@ async function buildOgMetadata(slug, requestPath) {
   const isPasswordFree = [false, 0, '0'].includes(event.require_password);
   const { isGalleryHidden } = require('../utils/revealMode');
   if (isPasswordFree && !isGalleryHidden(event) && event.welcome_message) {
-    description = String(event.welcome_message).replace(/\s+/g, ' ').trim().slice(0, 200);
+    // The welcome message's Markdown (issue 2701) as the plain text it reads as.
+    const { welcomeMarkdownToText } = require('../utils/welcomeMarkdown');
+    description = welcomeMarkdownToText(String(event.welcome_message)).slice(0, 200);
   } else if (eventDate) {
     description = ogText(language, 'galleryOn', { name: eventName, date: eventDate });
   } else {

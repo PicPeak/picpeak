@@ -2,6 +2,17 @@
 // Exports a register function; ./index.js calls the sub-routers in the original
 // registration order so Express route matching is unchanged.
 
+// The welcome message is rendered synchronously (gallery, e-mails, share
+// preview), so it is capped like its translations are (issue 2701).
+const { WELCOME_MESSAGE_MAX } = require('../../services/eventCreationValidation');
+const { codePointLength } = require('../../utils/textLength');
+// Counted in code points on every path, as a person counts characters.
+const welcomeWithinLimit = (value) => {
+  if (typeof value === 'string' && codePointLength(value) > WELCOME_MESSAGE_MAX) {
+    throw new Error(`welcome_message must be at most ${WELCOME_MESSAGE_MAX} characters`);
+  }
+  return true;
+};
 const { body, validationResult } = require('express-validator');
 const { db, logActivity } = require('../../database/db');
 const { livePhotos } = require('../../utils/photoVisibility');
@@ -289,7 +300,7 @@ module.exports = (router) => {
       return true;
     }),
     body('expiration_days').isInt({ min: 1, max: 365 }).optional(),
-    body('welcome_message').optional().trim(),
+    body('welcome_message').optional().trim().custom(welcomeWithinLimit),
     body('color_theme').optional().trim(),
     body('allow_user_uploads').optional().isBoolean().toBoolean(),
     body('upload_category_id').optional({ nullable: true, checkFalsy: true }).isInt(),
@@ -1255,7 +1266,7 @@ module.exports = (router) => {
       // only moves the instant).
       .custom((value) => parseExpiryInput(value, 'UTC') !== null)
       .withMessage('expires_at must be an ISO 8601 date-time such as 2026-10-06T12:00:00Z'),
-    body('welcome_message').optional({ nullable: true, checkFalsy: true }).trim(),
+    body('welcome_message').optional({ nullable: true, checkFalsy: true }).trim().custom(welcomeWithinLimit),
     body('color_theme').optional({ nullable: true }),
     body('allow_user_uploads').optional().isBoolean(),
     // Hold guest uploads until they are approved (issue 1733).

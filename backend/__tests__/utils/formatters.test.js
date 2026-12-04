@@ -63,4 +63,22 @@ describe('formatWelcomeMessage', () => {
     expect(formatWelcomeMessage('Tom & Jerry\'s "show"'))
       .toBe('Tom &amp; Jerry&#39;s &quot;show&quot;');
   });
+
+  // Issue 2701: the gallery renders the welcome message's Markdown subset;
+  // the e-mail renders the same. A single paragraph keeps the bare
+  // <br />-joined lines it always had, since the templates wrap it in
+  // <p><em>…</em></p> already.
+  it('renders bold, italic and links of a one-paragraph message inline', () => {
+    expect(formatWelcomeMessage('**Hi** *there*, see [us](https://example.com)'))
+      .toBe('<strong>Hi</strong> <em>there</em>, see <a href="https://example.com" target="_blank" rel="noopener noreferrer nofollow">us</a>');
+  });
+
+  it('renders lists and paragraphs as blocks', () => {
+    expect(formatWelcomeMessage('Rules:\n- private use\n- no resale\n\nThanks'))
+      .toBe('<p>Rules:</p><ul><li>private use</li><li>no resale</li></ul><p>Thanks</p>');
+  });
+
+  it('refuses a javascript: link', () => {
+    expect(formatWelcomeMessage('[x](javascript:alert(1))')).toBe('[x](javascript:alert(1))');
+  });
 });

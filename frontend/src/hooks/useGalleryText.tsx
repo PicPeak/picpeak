@@ -5,6 +5,7 @@
  * header or layout draws them.
  */
 import React, { createContext, useContext, useMemo } from 'react';
+import { WelcomeMessageContent } from '../components/common/WelcomeMessageContent';
 import { useTranslation } from 'react-i18next';
 import type { TextTranslations } from '../types';
 import {
@@ -72,6 +73,16 @@ export const GallerySecondaryText: React.FC<{
     );
   }
   const size = kind === 'title' ? 'text-[0.55em] mt-1 font-normal' : 'text-[0.92em] mt-1';
+  // The welcome message's Markdown (issue 2701), in the second language too.
+  if (kind === 'welcome') {
+    return (
+      <WelcomeMessageContent
+        source={text}
+        className={`gallery-text-secondary block opacity-75 ${size} ${className}`}
+        data-gallery-text="secondary"
+      />
+    );
+  }
   return (
     <span className={`gallery-text-secondary block opacity-75 ${size} ${className}`} data-gallery-text="secondary">
       {text}

@@ -851,6 +851,170 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplat
 </html>`;
 }
 
+// A web or mail link keeps its destination in the plain text: "venue
+// (https://…)". Not when the label already is the address (with or without
+// its scheme), when the mail prints the URL elsewhere anyway, or when the
+// link has no text (a logo); other schemes (tel:, #, javascript:) keep the
+// label only. One pass: the printed URLs are collected once, and each link
+// is found with indexOf from where the last one ended.
+const PRINTED_URL = /(?:https?:\/\/|mailto:)[^\s<>"']+/gi;
+function linksToText(html) {
+  const printed = new Set();
+  for (const [url] of html.replace(/<[^<>]*>/g, ' ').matchAll(PRINTED_URL)) {
+    printed.add(url);
+    // Without the sentence punctuation after it, scanned back by hand: a
+    // suffix regex restarts in every run of dots.
+    let end = url.length;
+    while (end > 0 && '.,;:!?)]'.includes(url[end - 1])) end -= 1;
+    printed.add(url.slice(0, end));
+  }
+  // Scheme and host compare case-insensitively, path and query as typed: a
+  // token in a query differs from one in another case.
+  const addressKey = (value) => {
+    const trimmed = value.trim();
+    // A bare address: something@something, no slash or space anywhere
+    // (checked without a backtracking pattern; labels are mail content).
+    const at = trimmed.indexOf('@', 1);
+    const bareAddress = at > 0 && at < trimmed.length - 1 && !/[/\s]/.test(trimmed);
+    if (/^mailto:/i.test(trimmed) || (!/^https?:\/\//i.test(trimmed) && bareAddress)) {
+      const address = trimmed.replace(/^mailto:/i, '');
+      const at = address.lastIndexOf('@');
+      return `mailto:${address.slice(0, at)}${address.slice(at).toLowerCase()}`;
+    }
+    const [, host, rest] = /^(?:https?:\/\/)?([^/?#]*)([\s\S]*)$/i.exec(trimmed);
+    return host.toLowerCase() + (rest === '/' ? '' : rest);
+  };
+  // ASCII-only folding keeps offsets equal to `html` ('İ'.toLowerCase() is two code units).
+  const lower = html.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const open = /<a\b([^<>]*)>/gi;
+  const parts = [];
+  let last = 0;
+  let match;
+  while ((match = open.exec(html)) !== null) {
+    const close = lower.indexOf('</a>', open.lastIndex);
+    if (close === -1) break;
+    const inner = html.slice(open.lastIndex, close);
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(match[1]);
+    const url = href ? (href[1] ?? href[2] ?? href[3] ?? '').trim() : '';
+    const label = inner.replace(/<[^<>]*>/g, '').trim();
+    parts.push(html.slice(last, match.index), inner);
+    if (/^(?:https?:|mailto:)/i.test(url) && label && addressKey(label) !== addressKey(url) && !printed.has(url)) {
+      parts.push(` (${url})`);
+    }
+    last = close + 4;
+    open.lastIndex = last;
+  }
+  parts.push(html.slice(last));
+  return parts.join('');
+}
+
+// Lists become one "- item" / "1. item" line per entry (issue 2701), nested
+// lists indented two spaces per level. Every text node is kept: text after a
+// nested list continues at its item's indent, text between items gets its
+// own line. Whitespace that only indents the HTML source is dropped. The
+// output is collected in chunks and the state of the current line is
+// tracked, so the walk stays linear in the size of the HTML.
+const MAX_LIST_INDENT_LEVELS = 8;
+function listsToText(html) {
+  // <p> too: inside an item (what the e-mail editor writes) a paragraph
+  // ends at the item's indent; outside a list it is passed through.
+  const tag = /<(\/?)(ul|ol|li|p)\b([^<>]*)>/gi;
+  // Two spaces per level, at most 8 levels: deeper items keep that indent,
+  // so deep nesting cannot multiply the text's size.
+  const indentFor = (depth) => '  '.repeat(Math.min(Math.max(depth, 0), MAX_LIST_INDENT_LEVELS));
+  const lists = [];
+  const parts = [];
+  let empty = true; // nothing written yet
+  let lineStart = true; // the current line holds no text yet
+  let indent = ''; // written before the next text on a fresh line
+  const breakLine = (nextIndent = '') => {
+    if (!empty && !lineStart) parts.push('\n');
+    lineStart = true;
+    indent = nextIndent;
+  };
+  const write = (text) => {
+    if (!text) return;
+    parts.push(lineStart ? indent + text : text);
+    empty = false;
+    const newline = text.lastIndexOf('\n');
+    lineStart = newline !== -1 && !text.slice(newline + 1).trim();
+    if (lineStart) indent = '';
+  };
+  const append = (text) => {
+    if (lists.length > 0) {
+      // Inside a list every chunk ends at a list tag, which starts a line
+      // of its own: the source's line breaks and indentation around it go.
+      if (!text.trim()) return;
+      write((lineStart ? text.trimStart() : text).trimEnd());
+    } else {
+      write(text);
+    }
+  };
+  let itemClosed = false;
+  let listJustEnded = false;
+  let last = 0;
+  let match;
+  while ((match = tag.exec(html)) !== null) {
+    const text = html.slice(last, match.index);
+    // Text between two items (after a </li>) gets a line of its own.
+    if (itemClosed && lists.length > 0 && text.trim()) breakLine(indentFor(lists.length - 1));
+    append(text);
+    if (text.trim()) listJustEnded = false;
+    last = tag.lastIndex;
+    const closing = match[1] === '/';
+    const name = match[2].toLowerCase();
+    if (name === 'p') {
+      if (lists.length === 0) write(match[0]);
+      else if (closing) breakLine(indentFor(lists.length));
+      continue;
+    }
+    itemClosed = closing && name === 'li';
+    if (name === 'li') {
+      listJustEnded = false;
+      if (!closing) {
+        const list = lists[lists.length - 1];
+        breakLine(indentFor(lists.length - 1));
+        write(list && list.ordered ? `${list.next++}. ` : '- ');
+      }
+    } else if (closing) {
+      if (lists.length > 0) lists.pop();
+      breakLine(indentFor(lists.length));
+      listJustEnded = lists.length === 0;
+    } else {
+      if (lists.length === 0) {
+        breakLine();
+        // Two lists in a row stay two lists: a blank line between them.
+        if (listJustEnded) parts.push('\n');
+      }
+      listJustEnded = false;
+      const start = /\bstart\s*=\s*["']?(\d+)/i.exec(match[3]);
+      lists.push({ ordered: name === 'ol', next: name === 'ol' && start ? parseInt(start[1], 10) : 1 });
+    }
+  }
+  append(html.slice(last));
+  return parts.join('');
+}
+
+// Drops every <name>…</name> block (style, script) with its content, in one
+// pass: each closing tag is looked up once from where the block opened, and
+// an opening tag with no closing one leaves the rest as it is.
+function stripBlocks(html, name) {
+  // ASCII-only folding keeps offsets equal to `html` ('İ' lower-cases to two units).
+  const lower = html.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const open = `<${name}`;
+  const close = `</${name}>`;
+  const parts = [];
+  let last = 0;
+  for (let start = lower.indexOf(open); start !== -1; start = lower.indexOf(open, last)) {
+    const end = lower.indexOf(close, start);
+    if (end === -1) break;
+    parts.push(html.slice(last, start));
+    last = end + close.length;
+  }
+  parts.push(html.slice(last));
+  return parts.join('');
+}
+
 // Convert an HTML body to a plain-text fallback. The naive
 // `html.replace(/<[^>]*>/g, '')` strips angle-bracket tags but leaves the
 // *contents* of <style> and <script> intact — so any HTML wrapped by
@@ -860,21 +1024,31 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplat
 // runs of whitespace so the result is presentable in a plain-text reader.
 function htmlToText(html) {
   if (typeof html !== 'string' || html.length === 0) return '';
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
+  const body = stripBlocks(stripBlocks(html, 'style'), 'script');
+  // Tag patterns stop at the next '<': a stray '<' is text, and many of
+  // them cannot make each match scan to the end of the mail.
+  return listsToText(linksToText(body))
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<\/p>\s*<p[^<>]*>/gi, '\n\n')
+    .replace(/<[^<>]*>/g, '')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, '\'')
-    .replace(/[ \t]+\n/g, '\n')
+    .split('\n').map(trimLineEnd).join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+// Spaces and tabs at the end of a line, dropped in one backward scan: a
+// regex like /[ \t]+\n/ restarts inside every run of spaces and grows with
+// the square of its length.
+function trimLineEnd(line) {
+  let end = line.length;
+  while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end -= 1;
+  return end === line.length ? line : line.slice(0, end);
 }
 
 // Keys whose values are already HTML or are server-generated URLs and so
@@ -882,7 +1056,7 @@ function htmlToText(html) {
 // else (event_name, host_name, customer_name, …) is admin-supplied free
 // text and gets escaped to prevent stored-HTML injection in customer mail.
 const HTML_PASSTHROUGH_KEYS = new Set([
-  'welcome_message',     // already HTML (formatWelcomeMessage escapes + nl2br)
+  'welcome_message',     // already HTML (formatWelcomeMessage escapes, renders the Markdown subset)
   'gallery_link',        // server-generated URL (adminEvents.js)
   'client_link',         // server-generated URL (adminEvents.js)
   // customer_gallery_assigned template (#354 follow-up): server-rendered
@@ -1076,13 +1250,20 @@ async function processTemplate(template, variables, language = 'en') {
   }
 
   // Format welcome message for HTML display (preserve line breaks)
+  // The welcome message's Markdown (issue 2701): HTML for the HTML body, the
+  // same text as plain text (list lines, links as 'label (url)', no
+  // markers) for the subject and the text body, which are not HTML.
+  let textVariables = processedVariables;
   if (processedVariables.welcome_message) {
-    processedVariables.welcome_message = formatWelcomeMessage(processedVariables.welcome_message);
+    const welcomeSource = processedVariables.welcome_message;
+    processedVariables.welcome_message = formatWelcomeMessage(welcomeSource);
+    const { renderWelcomeMarkdown } = require('../utils/welcomeMarkdown');
+    textVariables = { ...processedVariables, welcome_message: htmlToText(renderWelcomeMarkdown(welcomeSource)) };
   }
 
-  subject = safeTemplateReplace(subject, processedVariables);
+  subject = safeTemplateReplace(subject, textVariables);
   htmlBody = safeTemplateReplace(htmlBody, processedVariables, { escapeHtml: true });
-  textBody = safeTemplateReplace(textBody, processedVariables);
+  textBody = safeTemplateReplace(textBody, textVariables);
 
   // Inject client access section if client_link is provided (#172)
   if (processedVariables.client_link) {
@@ -2068,5 +2249,7 @@ module.exports = {
   safeTemplateReplace,
   getSupportEmail,
   getRecipientLanguage,
-  htmlToText
+  htmlToText,
+  // Internal, for tests only.
+  __test: { processTemplate },
 };

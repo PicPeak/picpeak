@@ -1230,7 +1230,6 @@
     "walkthroughEnabledHelp": "Clientes e invitados ven en su primera visita una breve guía de lo que ofrece esta galería. Pueden omitirla y volver a abrirla con el icono de ayuda.",
     "welcomeEditor": {
       "lineBreaksPreserved": "Los saltos de línea se conservan en los correos",
-      "tip": "Consejo: pulsa Intro para crear una nueva línea. Cada línea aparecerá como un párrafo independiente en los correos.",
       "preview": "Vista previa:"
     },
     "chapterMarkers": {
