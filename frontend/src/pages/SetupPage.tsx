@@ -11,6 +11,7 @@ import { useAdminAuth } from '../contexts';
 import { setupService } from '../services/setup.service';
 import { settingsService } from '../services/settings.service';
 import { featureFlagsService, type FeatureFlags, type FeatureKey } from '../services/featureFlags.service';
+import { FEATURE_FLAGS_QUERY_KEY } from '../contexts/FeatureFlagsContext';
 import { productUsageService } from '../services/productUsage.service';
 import { ProductUsageConsentDialog } from '../features/settings/components/ProductUsageConsentDialog';
 import { PicpeakRestoreCard } from '../components/admin/PicpeakBackupCard';
@@ -87,6 +88,19 @@ export const SetupPage: React.FC = () => {
   const [isSavingFeatures, setIsSavingFeatures] = useState(false);
   const [showUsageConsent, setShowUsageConsent] = useState(false);
   const [isEnablingUsageReporting, setIsEnablingUsageReporting] = useState(false);
+  // Features this build does not offer (beta-only on a stable build) are not
+  // offered here either. Read once the admin exists (the endpoint needs them).
+  const { data: flagsResponse, isFetched: flagsFetched } = useQuery({
+    queryKey: FEATURE_FLAGS_QUERY_KEY,
+    queryFn: () => featureFlagsService.get(),
+    enabled: step === 'usage',
+    retry: false,
+  });
+  const unavailableFeatures = flagsResponse?.unavailable ?? [];
+  // Nothing until the answer is in, so a stable build never flashes them.
+  const usageGroups = !flagsFetched ? [] : USAGE_GROUPS
+    .map((group) => ({ ...group, features: group.features.filter((key) => !unavailableFeatures.includes(key)) }))
+    .filter((group) => group.features.length > 0);
   const { data: usageStatus, isError: usageStatusError } = useQuery({
     queryKey: ['productUsage'],
     queryFn: productUsageService.status,
@@ -266,7 +280,9 @@ export const SetupPage: React.FC = () => {
     setIsSavingFeatures(true);
     try {
       const flags: Partial<FeatureFlags> = {};
-      for (const key of ALL_USAGE_FEATURES) flags[key] = selectedFeatures.has(key);
+      for (const key of ALL_USAGE_FEATURES) {
+        if (!unavailableFeatures.includes(key)) flags[key] = selectedFeatures.has(key);
+      }
       await featureFlagsService.update(flags);
     } catch {
       toast.warn(t('setup.featuresSaveFailed'));
@@ -515,7 +531,7 @@ export const SetupPage: React.FC = () => {
                 <span className="block text-xs text-muted">{t('setup.restoreEntryHint')}</span>
               </button>
 
-              {USAGE_GROUPS.map((group) => (
+              {usageGroups.map((group) => (
                 <div key={group.id}>
                   <h3 className="text-sm font-semibold text-heading mb-2">{t(group.titleKey)}</h3>
                   <div className="space-y-2">
