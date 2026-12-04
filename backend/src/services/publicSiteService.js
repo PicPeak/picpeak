@@ -277,6 +277,16 @@ async function getDefaultPublicSitePayload() {
   });
 }
 
+// The landing editor's preview: a draft, rendered like the stored page
+// (sanitised, brand tokens filled), never stored or cached.
+async function getPreviewPublicSitePayload({ html, css }) {
+  const branding = await fetchBrandingContext();
+  return buildCachedPayload({
+    publicSite: { general_public_site_enabled: true, general_public_site_html: html, general_public_site_custom_css: css },
+    branding,
+  });
+}
+
 async function getRawPublicSiteSettings() {
   return fetchPublicSiteSettings();
 }
@@ -307,6 +317,7 @@ module.exports = {
   getPublicSitePayload,
   clearPublicSiteCache,
   getDefaultPublicSitePayload,
+  getPreviewPublicSitePayload,
   getRawPublicSiteSettings,
   // The website builder (issue 2618) renders its custom-HTML block and its
   // theme from the same sanitiser and branding as the single page.

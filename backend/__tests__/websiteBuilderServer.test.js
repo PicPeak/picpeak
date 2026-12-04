@@ -496,6 +496,26 @@ describe('the single-page landing page editor on a stable build', () => {
     expect(await db('activity_logs').where({ activity_type: 'public_site_reset_to_default' }).first()).toBeTruthy();
   });
 
+  test('previews a draft exactly as the public page renders it, without storing it', async () => {
+    const draft = { html: '<h1>Draft only</h1><script>alert(1)</script>', css: '.draft{color:teal}' };
+    const preview = await request(app).post('/api/admin/settings/public-site/preview').set(admin).send(draft);
+    expect(preview.status).toBe(200);
+    const doc = preview.body.html;
+    expect(doc).toContain('Draft only');
+    expect(doc).not.toContain('<script>alert(1)');
+    expect(doc).toContain('.draft{color:teal}');
+    // The public page's own header and footer (legal links), not a copy of them.
+    expect(doc).toContain('class="footer-links"');
+    expect(doc).toContain('href="/datenschutz"');
+    expect(doc).toContain('href="/impressum"');
+    const live = (await request(app).get('/')).text;
+    const footerOf = (html) => html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
+    expect(footerOf(doc)).toBe(footerOf(live));
+    expect(await stored('general_public_site_html')).toBe('<h1>Legacy landing</h1>');
+    setBuildChannelOverride('beta');
+    expect((await request(app).post('/api/admin/settings/public-site/preview').set(admin).send(draft)).status).toBe(404);
+  });
+
   test('PUT /general answers with what it stored, sanitised', async () => {
     const res = await writeGeneral({ general_public_site_html: '  <h1>Stored</h1>  ', general_public_site_custom_css: '@import url(x.css); .a{color:red}' });
     expect(res.status).toBe(200);

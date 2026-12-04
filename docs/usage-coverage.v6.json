@@ -1425,6 +1425,7 @@
         "POST /favicon",
         "PUT /security/rate-limit",
         "GET /public-site/default",
+        "POST /public-site/preview",
         "POST /public-site/reset"
       ]
     },

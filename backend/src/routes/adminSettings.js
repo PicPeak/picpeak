@@ -2599,6 +2599,21 @@ router.get('/public-site/default', adminAuth, requirePermission('settings.view')
   }
 });
 
+// Preview a draft of the landing page as `/` renders it (the same document
+// builder, header and footer), without storing anything.
+router.post('/public-site/preview', adminAuth, requirePermission('settings.view'), landingPageEditor, async (req, res) => {
+  try {
+    const html = typeof req.body?.html === 'string' ? req.body.html : '';
+    const css = typeof req.body?.css === 'string' ? req.body.css : '';
+    const { buildPublicSiteDocument, readShowAgb } = require('../services/publicSiteDocument');
+    const payload = await require('../services/publicSiteService').getPreviewPublicSitePayload({ html, css });
+    payload.showAgb = await readShowAgb();
+    res.json({ html: buildPublicSiteDocument(payload) });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to render the preview');
+  }
+});
+
 // Reset public site template to defaults
 router.post('/public-site/reset', adminAuth, requirePermission('settings.edit'), landingPageEditor, async (req, res) => {
   try {
