@@ -8,12 +8,10 @@
  * died, pod restarted, etc.).
  *
  * Concurrency model: N independent worker loops per backend instance.
- * Multi-pod safe via:
- *   - Postgres: SELECT ... FOR UPDATE SKIP LOCKED — pods race for rows,
- *     only one wins, the others move on.
- *   - SQLite:   SELECT then UPDATE-with-status-guard — second writer
- *     loses the guard and tries again (single-pod typical; the guard
- *     is enough for the rare two-process case during dev).
+ * The claim lives in mediaAttemptService.claimNext, shared with the video
+ * queues: FOR UPDATE SKIP LOCKED on Postgres, and on both engines an
+ * UPDATE guarded on status = 'pending', so a writer that loses the race
+ * moves on.
  *
  * Tunables (env, all optional):
  *   UPLOAD_PROCESSOR_CONCURRENCY        default 2 on hosts with ≥3GB RAM,
@@ -33,6 +31,7 @@ const { createInterruptibleSleep } = require('../utils/interruptibleSleep');
 const { processPhoto } = require('./photoProcessor');
 const { isTransient } = require('./imageResourcePolicy');
 const mediaAttempts = require('./mediaAttemptService');
+const loadGovernor = require('./loadGovernor');
 // A photo is claimed at most this many times before it is recorded as failed:
 // claims that ended in a transient image-worker refusal (busy, unavailable,
 // deadline) and claims the janitor recovered from a process that died.
@@ -41,8 +40,9 @@ const RETRY_BACKOFF_MS = 15000;
 
 const POLL_INTERVAL_MS = parseInt(process.env.UPLOAD_PROCESSOR_POLL_MS || '1000', 10);
 
-// Soft default: two worker loops × sharp.concurrency(2) means up to four
-// libvips threads can decode full-resolution photos in parallel. Each decode
+// Soft default: two worker loops can decode two full-resolution photos in
+// parallel (each image runs in a sharp worker with one libvips thread, at
+// most imageResourcePolicy.configuration().workers of them). Each decode
 // holds the full uncompressed frame in RAM — a 24MP photo is ~96MB before
 // resize. On a 2GB VPS (the documented but barely-viable minimum) one busy
 // batch is enough to OOM-kill the backend and surface as 503s on thumbnails
@@ -72,6 +72,7 @@ function pickDefaultConcurrency() {
 const CONCURRENCY = Math.max(1, pickDefaultConcurrency());
 const STUCK_TIMEOUT_MS = Math.max(600000, parseInt(process.env.UPLOAD_PROCESSOR_STUCK_TIMEOUT_MS || '600000', 10) || 600000);
 const JANITOR_INTERVAL_MS = 60 * 1000;
+const GOVERNED_POLL_MS = 5000;
 
 let running = false;
 let workerHandles = [];
@@ -97,7 +98,7 @@ async function claimNextPhoto() {
 function releasePendingHold(photoId) {
   // A failed photo is no longer queued work: free its public-upload
   // pending hold (the lifetime charge for its original stays).
-  return require('./publicUploadQuota').releasePending(photoId).catch((releaseErr) => {
+  return require('./publicUploadQuota').processingComplete(photoId).catch((releaseErr) => {
     logger.warn(`backgroundProcessor: pending hold of photo ${photoId} not released`, { error: releaseErr.message });
   });
 }
@@ -110,6 +111,12 @@ function claim() {
 
 async function workerLoop(workerIdx) {
   while (running) {
+    // Busy server: this worker sits out, and the ones below the limit carry on.
+    if (workerIdx >= loadGovernor.workerLimit(CONCURRENCY)) {
+      await sleep(GOVERNED_POLL_MS);
+      continue;
+    }
+
     let claimed;
     try {
       claimed = await claimNextPhoto();
@@ -126,6 +133,23 @@ async function workerLoop(workerIdx) {
 
     try {
       await mediaAttempts.execute(claimed, 'photo', () => processPhoto(claimed.id));
+      // Photo sales: a photo that finished processing in a
+      // priced gallery gets its watermarked lightbox preview pre-generated
+      // right away, so no visitor has to wait for it later.
+      try {
+        const processed = await db('photos').where({ id: claimed.id }).first('event_id');
+        if (processed) {
+          const priced = await db('events').where({ id: processed.event_id }).first('is_priced');
+          if (priced && (priced.is_priced === true || priced.is_priced === 1)) {
+            require('../modules/photoSales/salesRenditions')
+              .generateSalesPreviewForPhoto(claimed.id)
+              .catch(() => {});
+          }
+        }
+      } catch (salesErr) {
+        // Pre-generation is an optimisation — never fail photo processing.
+        logger.warn(`backgroundProcessor[${workerIdx}]: sales preview queue failed for photo ${claimed.id}: ${salesErr.message}`);
+      }
     } catch (err) {
       // Every write below is fenced on this worker's own attempt: a row that
       // was replaced, retried or recovered meanwhile keeps its new state.
@@ -174,9 +198,12 @@ async function workerLoop(workerIdx) {
 async function janitorLoop() {
   while (running) {
     try {
-      // Claims write ISO text and this compares ISO text. A row still holding
-      // the numeric shape an earlier version bound (a Date, on SQLite) is from
-      // a process that is gone: it sorts below any text and is reset too.
+      // Written as ISO above, compared as ISO here: on SQLite the column is
+      // whatever text or number the writer bound, and a Date bound inside
+      // Jest arrives as "[object Object]" (CLAUDE.md), so both sides use the
+      // same string shape. A row still holding the old numeric shape from a
+      // process that died mid-flight sorts below any text and is reset too,
+      // which is the right outcome for it.
       const cutoff = new Date(Date.now() - STUCK_TIMEOUT_MS).toISOString();
       // By that age for a row without an attempt record; sooner where the
       // kernel shows the worker is gone, later while it is still at work.

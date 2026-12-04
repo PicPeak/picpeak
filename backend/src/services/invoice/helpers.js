@@ -1,12 +1,13 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const crypto = require('crypto');
 const { db } = require('../../database/db');
 const { getAppSetting } = require('../../utils/appSettings');
+const { issuerIntlLocale, languageIntlLocale } = require('../../utils/issuerIntlLocale');
 const { AppError } = require('../../utils/errors');
 const { nextDocumentNumber } = require('../../utils/documentSequences');
-const { ensureInt } = require('../../utils/numericHelpers');
+const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
+const { extendedLineColumns } = require('../../utils/lineItemTotals');
+const { cleanNetMinor } = require('../../utils/invoiceRounding');
+const { vatMinorFor } = require('../../utils/vatAmount');
 
 // Migration 119 line-item hierarchy helpers, shared with quoteService.
 // We import lazily inside the functions that use them to avoid a
@@ -15,6 +16,71 @@ const { ensureInt } = require('../../utils/numericHelpers');
 function getHierarchyHelpers() {
   // eslint-disable-next-line global-require
   return require('../quoteService')._internal;
+}
+
+/**
+ * Invoice totals from lines that already carry their raw line_total_minor
+ * (each caller keeps its own input coercion). Parent totals auto-resolve
+ * from priced sub-items (migration 119), the net sums top-level lines,
+ * and `roundTotal` (crm_invoice_round_total) swaps in the clean net.
+ * Deliberately not quoteService.computeTotals: invoices skip its line
+ * normalising and discount-line re-resolution.
+ */
+function computeInvoiceTotals(items, { vatRate, shippingMinor, roundTotal, roundVatDown }) {
+  getHierarchyHelpers().resolveParentTotalsFromSubItems(items);
+  let netMinor = 0;
+  for (const li of items) {
+    // '' is the preview's: an unsaved payload line has no parent yet.
+    if (li.parent_position == null || li.parent_position === '') netMinor += ensureInt(li.line_total_minor);
+  }
+  if (roundTotal) netMinor = cleanNetMinor(items, { parentKey: 'parent_position', positionKey: 'position' });
+  const vatMinor = vatMinorFor(netMinor, vatRate, { roundDown: roundVatDown });
+  return { items, netMinor, vatMinor, totalMinor: netMinor + vatMinor + shippingMinor };
+}
+
+/**
+ * A stored line (with `parent_position` from the self-join) as the insert
+ * shape for a copy on another invoice: Storno, instalment and quote clones.
+ * insertLineItemsHierarchical resolves parent_position to the new parent.
+ */
+function cloneInvoiceLine(li) {
+  return {
+    position: ensureInt(li.position),
+    quantity: li.quantity,
+    description: li.description,
+    unit_price_minor: ensureInt(li.unit_price_minor),
+    discount_percent: ensureNumber(li.discount_percent, 0),
+    line_total_minor: ensureInt(li.line_total_minor),
+    parent_position: li.parent_position == null ? null : ensureInt(li.parent_position),
+    details_text: li.details_text || null,
+    // Migration 220 — a discount line stays a discount line on the copy.
+    ...extendedLineColumns(li, { invoice: true }),
+  };
+}
+
+/**
+ * A JSON text column (payment-term snapshot, template installments): a
+ * string is parsed (null when it isn't JSON), anything else passes
+ * through, falsy as null.
+ */
+function parseJsonObject(value) {
+  if (typeof value !== 'string') return value || null;
+  try { return JSON.parse(value); } catch { return null; }
+}
+
+/**
+ * The payment-term snapshot stored on an invoice (migrations 113/124), as
+ * JSON text: net days + Skonto from `netDays`, the instalment plan from
+ * `timing`. A legacy single template passes itself as both.
+ */
+function composePaymentTermSnapshot(netDays, timing) {
+  return JSON.stringify({
+    description: timing.description || netDays.description || null,
+    net_days: netDays.net_days,
+    skonto_percent: netDays.skonto_percent,
+    skonto_within_days: netDays.skonto_within_days,
+    installments: parseJsonObject(timing.installments),
+  });
 }
 
 // Atomic gap-free invoice number generator. See utils/documentSequences.js
@@ -33,6 +99,26 @@ function ensureCustomerCanBill(customer) {
   }
   if (customer.feature_bills === false || customer.feature_bills === 0 || customer.feature_bills === '0') {
     throw new AppError('This customer has bills disabled', 409, 'CUSTOMER_FEATURE_DISABLED');
+  }
+}
+
+/**
+ * PR #603 review follow-up #1 — when an invoice is attached to an event,
+ * make sure that event actually belongs to the chosen customer. Without
+ * this, a typo'd/copy-pasted eventId silently links the invoice to an
+ * unrelated event, producing misleading reporting links. Only enforced
+ * when the event HAS customer assignments (an event with none — e.g. a
+ * legacy import — is allowed through, since we can't prove a mismatch).
+ * Used on create and when a scheduled invoice's linked event changes.
+ */
+async function ensureEventMatchesCustomer(eventId, customerAccountId, trx = db) {
+  if (!eventId) return;
+  const assignments = await trx('event_customer_assignments')
+    .where({ event_id: eventId })
+    .select('customer_account_id');
+  if (assignments.length > 0
+      && !assignments.some((a) => Number(a.customer_account_id) === Number(customerAccountId))) {
+    throw new AppError('The selected event is not assigned to this customer', 422, 'EVENT_CUSTOMER_MISMATCH');
   }
 }
 
@@ -114,9 +200,7 @@ async function resolveNetDays(payload, trx = db) {
  * date is stamped. Mirrors resolveNetDays' tail.
  */
 async function resolveNetDaysForRow(invoice) {
-  const snap = typeof invoice.payment_term_snapshot === 'string'
-    ? (() => { try { return JSON.parse(invoice.payment_term_snapshot); } catch { return null; } })()
-    : invoice.payment_term_snapshot;
+  const snap = parseJsonObject(invoice.payment_term_snapshot);
   if (snap && snap.net_days != null) {
     const n = ensureInt(snap.net_days);
     if (n) return n;
@@ -155,7 +239,7 @@ async function resolveDealUuid(trx, payload) {
 
 /**
  * Snap a baseline date to the next billing-cycle boundary for a
- * customer on a fixed cadence. Used by scheduleInvoicesForEvent so
+ * customer on a fixed cadence. Used by spawnInstallmentInvoices so
  * monthly / quarterly customers don't get billed immediately on quote
  * acceptance — instead the invoice fires on `billing_cycle_day` of the
  * next period.
@@ -233,14 +317,26 @@ function computeMonthlyCadenceDate(year, month /* 0-based */, cycleDay) {
   return new Date(year, month, target);
 }
 
-// ----------------------------------------------------------------------
-// updateInstallmentPlan — atomic post-spawn plan edit
-// ----------------------------------------------------------------------
-
-// Statuses that are still pre-customer (no PDF has gone out the door).
-// Both `scheduled` and `pending_delivery` are reshapable; anything else
+// Statuses that are still pre-customer: not sent, not in the portal, not in
+// the books, unless an older row carries a payment (isInvoiceEditable). These
+// can be edited, reshaped and cancelled without a Storno; anything else
 // belongs to the audit trail and can't be silently mutated.
-const EDITABLE_INSTALLMENT_STATUSES = new Set(['scheduled', 'pending_delivery']);
+const UNISSUED_INVOICE_STATUSES = new Set(['scheduled', 'pending_delivery']);
+
+// Rows from before recordPayment refused `pending_delivery` can carry a
+// payment. Those are corrected through Storno, as they always were.
+function isInvoiceEditable(invoice) {
+  return invoice.status === 'scheduled'
+    || (invoice.status === 'pending_delivery' && !(Number(invoice.paid_amount_minor) > 0));
+}
+
+// The same rule for queries: such an older row is issued, so it stays in the
+// portal and the books. Pass a builder already holding the status filter.
+function orPaidAwaitingDelivery(query) {
+  return query.orWhere((paid) => paid
+    .where('invoices.status', 'pending_delivery')
+    .where('invoices.paid_amount_minor', '>', 0));
+}
 
 const VALID_INSTALLMENT_TRIGGERS = new Set([
   'quote_accepted', 'before_event', 'after_event', 'after_delivery', 'fixed_date',
@@ -258,13 +354,14 @@ async function resolveIntlLocale(docLocale) {
   try {
     const businessProfileService = require('../businessProfileService');
     const profile = (await businessProfileService.getProfile()).profile || {};
-    const cc = (profile.country_code || '').toUpperCase();
-    if (['CH', 'LI', 'DE', 'AT'].includes(cc)) {
-      _cachedIntlLocale = 'de-CH';
+    // DACH businesses write 1'000.00, a US business $1,000.00.
+    const fixed = issuerIntlLocale(profile.country_code);
+    if (fixed) {
+      _cachedIntlLocale = fixed;
       return _cachedIntlLocale;
     }
   } catch (_) { /* fall through to per-locale default */ }
-  return docLocale === 'de' ? 'de-CH' : 'en-GB';
+  return languageIntlLocale(docLocale);
 }
 
 function formatMajor(minor, currency, locale) {
@@ -274,7 +371,7 @@ function formatMajor(minor, currency, locale) {
   // fall through to the legacy de-vs-en split; the cache fills after
   // the first send and every subsequent send uses the correct locale.
   const cached = _cachedIntlLocale;
-  const intlLocale = cached || (locale === 'de' ? 'de-CH' : 'en-GB');
+  const intlLocale = cached || languageIntlLocale(locale);
   // Best-effort warm-up — fire and forget; the next call hits cache.
   if (!cached) {
     resolveIntlLocale(locale).catch(() => { /* tolerate */ });
@@ -286,8 +383,13 @@ function formatMajor(minor, currency, locale) {
 
 module.exports = {
   getHierarchyHelpers,
+  computeInvoiceTotals,
+  cloneInvoiceLine,
+  parseJsonObject,
+  composePaymentTermSnapshot,
   nextInvoiceNumber,
   ensureCustomerCanBill,
+  ensureEventMatchesCustomer,
   computeScheduledSendAt,
   computeDueDate,
   resolveNetDays,
@@ -295,8 +397,9 @@ module.exports = {
   resolveDealUuid,
   snapToNextBillingCycle,
   computeMonthlyCadenceDate,
-  EDITABLE_INSTALLMENT_STATUSES,
+  UNISSUED_INVOICE_STATUSES,
+  isInvoiceEditable,
+  orPaidAwaitingDelivery,
   VALID_INSTALLMENT_TRIGGERS,
-  resolveIntlLocale,
   formatMajor,
 };

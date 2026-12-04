@@ -5,6 +5,7 @@
  * responses for PDFs via URL.createObjectURL.
  */
 import { api } from '../config/api';
+import type { AttachmentSelection, IncludedAttachment } from './documentAttachments.service';
 import {
   decodeBlobErrorBody,
   documentAccessHeaders,
@@ -25,9 +26,25 @@ export interface ContractIntegrityLeg {
   match: boolean;
 }
 
+/** One item of the integrity report (#1446). `ok: null` = not checkable. */
+export interface ContractIntegrityCheck {
+  check: 'unsigned_pdf' | 'signed_pdf' | 'certificate' | 'signature_image' | 'content'
+    | 'attachment' | 'manifest' | 'event_chain' | 'completed_artifact';
+  subject: string | null;
+  ok: boolean | null;
+  expected: string | null;
+  actual: string | null;
+  note: string | null;
+  brokenAt?: number | null;
+}
+
 export interface ContractIntegrityResult {
   unsigned: ContractIntegrityLeg;
   signed: ContractIntegrityLeg;
+  /** The itemised report (#1446). */
+  ok?: boolean;
+  generatedAt?: string;
+  checks?: ContractIntegrityCheck[];
 }
 
 /** Shape of one row from /admin/contracts/:id/audit-trail. */
@@ -47,7 +64,110 @@ export type ContractStatus =
   | 'signed_by_customer'
   | 'signed_by_admin'
   | 'fully_signed'
-  | 'cancelled';
+  | 'declined'
+  | 'cancelled'
+  | 'expired'
+  | 'awaiting_data';
+
+// ----- Signatures v2 (#1446): signers and the signing log -------------
+
+export type ContractSigningOrder = 'parallel' | 'sequential';
+export type ContractSignerRole = 'customer' | 'issuer';
+export type ContractSignerStatus = 'pending' | 'invited' | 'signed' | 'declined';
+
+export interface ContractSigner {
+  id: number;
+  position: number;
+  role: ContractSignerRole;
+  slotKey: string;
+  name: string | null;
+  email: string | null;
+  status: ContractSignerStatus;
+  invitedAt: string | null;
+  verifiedAt: string | null;
+  verifiedVia: 'otp' | 'portal' | 'admin' | null;
+  signedAt: string | null;
+  declinedAt: string | null;
+  signatureMode: 'drawn' | 'typed' | null;
+  /** Reminders sent so far (#1446). */
+  reminderCount?: number;
+  remindedAt?: string | null;
+  /** The customer takes no administrative emails (migration 300) and this
+   *  signer is them: their link is never mailed (no resend / reminder). */
+  noMail?: boolean;
+}
+
+/**
+ * A signer an uploaded paper copy has to account for (#1446): everyone who
+ * has neither signed in the browser nor declined.
+ */
+export interface PaperSignatureSigner {
+  id: number;
+  position: number;
+  name: string | null;
+  status: ContractSignerStatus;
+}
+
+export type ContractSigningEventType =
+  | 'sent' | 'invited' | 'invitation_resent' | 'code_sent' | 'verified' | 'signed'
+  | 'declined' | 'countersigned' | 'completed' | 'wet_upload' | 'revoked';
+
+export interface ContractSigningEvent {
+  seq: number;
+  /** One of ContractSigningEventType; unknown types render their raw name. */
+  type: string;
+  actorType: 'admin' | 'signer' | 'system' | string;
+  actorLabel: string | null;
+  signerId: number | null;
+  occurredAt: string;
+  eventHash: string;
+  artifactSha256: string | null;
+}
+
+/** Result of re-checking the hash chain of the signing log. */
+export interface ContractSigningChain {
+  ok: boolean;
+  count: number;
+  head: string | null;
+  brokenAt: number | null;
+  reason: string | null;
+}
+
+/** A follow-up step that failed: an invitation, a reminder, the freeze, or what follows a signature.
+ *  Only the step and a safe code: the error's text stays in the server log. */
+export interface ContractSigningFollowUp {
+  failedAt: string;
+  step: string | null;
+  code: string | null;
+}
+
+export interface ContractSignersOverview {
+  /** 2 for signatures v2; null for a contract sent before (single link). */
+  version: 2 | null;
+  order: ContractSigningOrder;
+  signers: ContractSigner[];
+  events: ContractSigningEvent[];
+  chain: ContractSigningChain | null;
+  /** Set while a step after a signature is still outstanding. */
+  followUp?: ContractSigningFollowUp | null;
+}
+
+export interface ContractSignersPayload {
+  order?: ContractSigningOrder;
+  /** 1–5 customer signers; the issuer is added automatically. */
+  signers: Array<{ name: string; email: string }>;
+}
+
+/** Decrypted evidence for one signer — every opening is logged. */
+export interface ContractSignerEvidence {
+  signerId: number;
+  name: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  declineReason: string | null;
+  signatureSha256: string | null;
+  documentSha256: string | null;
+}
 
 export type ContractSort =
   | 'newest' | 'oldest'
@@ -68,6 +188,51 @@ export type ContractBlockSection =
 export const CONTRACT_SECTIONS: ContractBlockSection[] = [
   'basics', 'scope', 'privacy', 'commercial', 'nda', 'closing',
 ];
+
+/** A text per language (#1445): clause overrides and free-text sections. */
+export type ContractLocaleText = Partial<Record<'de' | 'en' | 'fr' | 'nl' | 'pt' | 'ru', string>>;
+
+/** A free-text section on a contract (from its template). */
+export interface ContractTextSection {
+  id: number;
+  section: ContractBlockSection;
+  position: number;
+  heading: string | null;
+  body: ContractLocaleText;
+}
+
+/** A PDF generated for a contract: unsigned, signed, audit certificate… */
+/** One attachment as it went into a generated PDF, from its manifest (#1445). */
+export interface ContractDocumentAttachment {
+  attachmentId: number;
+  name: string;
+  sha256: string;
+  delivery: 'merged' | 'separate';
+  pages: number;
+  /** 1-based page the merged attachment starts on; absent when separate. */
+  firstPage?: number;
+}
+
+export interface ContractGeneratedDocument {
+  id: number;
+  kind: 'unsigned' | 'signed' | 'audit' | 'wet_upload' | string;
+  sha256: string;
+  bytes: number;
+  pages: number | null;
+  templateVersionId: number | null;
+  rendererVersion: string | null;
+  parentId: number | null;
+  /**
+   * What the PDF was made of: its attachments with their own checksums, and
+   * where the signature page sits. Null for documents recorded without one.
+   */
+  manifest: {
+    attachments?: ContractDocumentAttachment[];
+    signaturePage?: number | null;
+    slots?: Array<{ key: string; page: number }>;
+  } | null;
+  generatedAt: string;
+}
 
 export interface ContractBlock {
   id: number;
@@ -107,6 +272,9 @@ export interface ContractBlockInclusion {
   };
   bodyTextSnapshot: string | null;
   bodyTextDeSnapshot: string | null;
+  /** Every frozen language, and this contract's own text (#1445). */
+  snapshot?: ContractLocaleText;
+  bodyOverride?: ContractLocaleText;
 }
 
 export interface ContractSummary {
@@ -117,6 +285,9 @@ export interface ContractSummary {
   customerAccountId: number;
   /** Migration 121 — Project Overview link (null when unlinked). */
   projectId: number | null;
+  /** With `attachTo`: attaching it to that project takes something out of
+   *  another one (it, or a record of its deal, is in another project). */
+  attachMoves?: boolean;
   customer: {
     email: string | null;
     displayName: string | null;
@@ -124,6 +295,8 @@ export interface ContractSummary {
     lastName: string | null;
     companyName: string | null;
     preferredLanguage?: string | null;
+    /** No administrative emails (migration 300): send becomes Issue. */
+    noAdminEmails?: boolean;
   };
   status: ContractStatus;
   language: string;
@@ -173,6 +346,27 @@ export interface ContractSummary {
    *  haven't migrated yet. */
   sourceQuoteId?: number | null;
   convertedEventId?: number | null;
+  /** The template and version the contract was made from (#1445). */
+  templateId?: number | null;
+  templateVersionId?: number | null;
+  templateName?: string | null;
+  templateVersion?: number | null;
+  /** Optimistic lock: send it back on update. */
+  lockVersion?: number;
+  /** sha256 of the content frozen at send. */
+  renderedContentSha256?: string | null;
+  /** PDFs sent with the contract (#1445), in order. */
+  attachments?: IncludedAttachment[];
+  /** List rows only: how far the customer signers have got (#1446). */
+  signerProgress?: { signed: number; total: number } | null;
+  /** Drafts: whether {{customer_address}} would print empty (#1446). */
+  customerAddressMissing?: boolean;
+  /** When the customer supplied their details (collect-then-freeze, #1446). */
+  dataCollectedAt?: string | null;
+  /** Imported from a PDF (POST /contracts/import): the uploaded PDF is the
+   *  record, so the server refuses re-sign, upload, resend and re-stamp. */
+  importedAt?: string | null;
+  isImported?: boolean;
   createdAt: string;
   updatedAt: string;
   inclusions?: ContractBlockInclusion[];
@@ -180,6 +374,7 @@ export interface ContractSummary {
 
 export type ContractDetail = ContractSummary & {
   inclusions: ContractBlockInclusion[];
+  textSections?: ContractTextSection[];
 };
 
 export interface ContractListResponse {
@@ -205,8 +400,11 @@ export interface ContractCreatePayload {
   /** Migration 121 — optional link to a Project Overview project. */
   projectId?: number | null;
   /** Initial inclusions, written in the same transaction as the contract.
-   *  Omit to seed every active system block toggled on. */
+   *  Omit to start from a template version (the default one when
+   *  templateVersionId is omitted too). */
   blocks?: Array<{ blockId: number; included?: boolean; position?: number }>;
+  /** A published template version to start from (#1445). */
+  templateVersionId?: number;
 }
 
 export interface ContractUpdatePayload {
@@ -226,6 +424,10 @@ export interface ContractUpdatePayload {
   blocks?: Array<{ blockId: number; included?: boolean; position?: number }>;
   /** Migration 121 — optional Project Overview link. null clears it. */
   projectId?: number | null;
+  /** The lockVersion the editor loaded; a newer save gets 409 (#1445). */
+  lockVersion?: number;
+  /** The full attachment list; omit to leave it unchanged (#1445). */
+  attachments?: AttachmentSelection[];
 }
 
 export interface ContractBlockCreatePayload {
@@ -252,6 +454,8 @@ export const contractsService = {
     sort?: ContractSort;
     page?: number;
     pageSize?: number;
+    /** Adds `attachMoves` for this project to each row (the project page's add window). */
+    attachTo?: number;
   } = {}): Promise<ContractListResponse> {
     const { data } = await api.get('/admin/contracts', {
       params: { ...params, status: params.status?.join(',') },
@@ -286,8 +490,24 @@ export const contractsService = {
     return data.data || data;
   },
 
-  async send(id: number): Promise<{ token: string; pdfPath: string | null }> {
-    const { data } = await api.post(`/admin/contracts/${id}/send`);
+  /** What a send would freeze and deliver, and what stands in its way (read-only). */
+  async sendPreview(id: number): Promise<ContractSendPreview> {
+    const { data } = await api.get(`/admin/contracts/${id}/send-preview`);
+    return data.data || data;
+  },
+
+  /** `reviewToken`: the pre-send review's; the send is refused if the contract changed since.
+   *  `collectData` (#1446): ask the customer for their details first; the
+   *  contract is frozen and sent once they have. */
+  async send(
+    id: number,
+    options: { reviewToken?: string; collectData?: boolean } = {},
+  ): Promise<{ token: string; pdfPath: string | null; invitationFailed?: boolean }> {
+    const payload = {
+      ...(options.reviewToken ? { reviewToken: options.reviewToken } : {}),
+      ...(options.collectData ? { collectData: true } : {}),
+    };
+    const { data } = await api.post(`/admin/contracts/${id}/send`, Object.keys(payload).length ? payload : undefined);
     return data.data || data;
   },
 
@@ -332,21 +552,85 @@ export const contractsService = {
     return data.data || data;
   },
 
+  /** `mode` is read for signatures-v2 contracts (drawn or typed). */
   async countersign(
     id: number,
-    payload: { name: string; signatureDataUrl?: string | null },
+    payload: { name: string; signatureDataUrl?: string | null; mode?: 'drawn' | 'typed' },
   ): Promise<{ status: ContractStatus; signedAt: string }> {
     const { data } = await api.post(`/admin/contracts/${id}/countersign`, payload);
     return data.data || data;
   },
 
-  async uploadSignedPdf(id: number, file: File): Promise<{ status: 'fully_signed' }> {
+  /** Signers, the signing log and its chain check (#1446). */
+  async signers(id: number): Promise<ContractSignersOverview> {
+    const { data } = await api.get(`/admin/contracts/${id}/signers`);
+    return data.data || data;
+  },
+
+  /** Replace a draft's customer signers and signing order. */
+  async setSigners(id: number, payload: ContractSignersPayload): Promise<ContractSignersOverview> {
+    const { data } = await api.put(`/admin/contracts/${id}/signers`, payload);
+    return data.data || data;
+  },
+
+  /** A new link for one signer; the previous link stops working. */
+  async resendSignerLink(id: number, signerId: number): Promise<{ resent: true }> {
+    const { data } = await api.post(`/admin/contracts/${id}/signers/${signerId}/resend`);
+    return data.data || data;
+  },
+
+  /** A reminder with a new link (#1446) — the same path the reminder ladder takes. */
+  async remindSigner(id: number, signerId: number): Promise<{ reminded: true; step: number }> {
+    const { data } = await api.post(`/admin/contracts/${id}/signers/${signerId}/remind`);
+    return data.data || data;
+  },
+
+  /** IP address, user agent and decline reasons, decrypted. Logged on every call. */
+  async signingEvidence(id: number): Promise<{ evidence: ContractSignerEvidence[] }> {
+    const { data } = await api.get(`/admin/contracts/${id}/signing-evidence`);
+    return data.data || data;
+  },
+
+  /**
+   * The customer signers a paper copy would have to account for (#1446):
+   * everyone who has neither signed in the browser nor declined.
+   * `electronicSignaturePresent` means someone already signed in the browser,
+   * and the server refuses the upload (ELECTRONIC_SIGNATURE_PRESENT).
+   */
+  async paperSignatureCoverage(id: number): Promise<{ signers: PaperSignatureSigner[]; electronicSignaturePresent: boolean }> {
+    const { data } = await api.get(`/admin/contracts/${id}/paper-signature-coverage`);
+    return data.data || data;
+  },
+
+  /**
+   * `coversSignerIds` states which signers the paper copy carries. The upload
+   * completes the contract for all of them, so the server refuses it unless
+   * every signer still awaiting a signature is named.
+   */
+  async uploadSignedPdf(
+    id: number,
+    file: File,
+    coversSignerIds: number[] = [],
+  ): Promise<{ status: 'fully_signed' }> {
     const form = new FormData();
     form.append('file', file);
+    if (coversSignerIds.length) form.append('coversSignerIds', JSON.stringify(coversSignerIds));
     const { data } = await api.post(`/admin/contracts/${id}/upload-signed-pdf`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     return data.data || data;
+  },
+
+  /** The integrity report as a one-page PDF (#1446). */
+  async integrityReportUrl(id: number): Promise<string> {
+    const res = await api.get(`/admin/contracts/${id}/verify-integrity`, { params: { format: 'pdf' }, responseType: 'blob' });
+    return URL.createObjectURL(res.data);
+  },
+
+  /** The signing certificate, once the contract has one. */
+  async certificateUrl(id: number): Promise<string> {
+    const res = await api.get(`/admin/contracts/${id}/certificate`, { responseType: 'blob' });
+    return URL.createObjectURL(res.data);
   },
 
   async pdfUrl(id: number): Promise<string> {
@@ -384,7 +668,13 @@ export const contractsService = {
   },
 
   // ----- Block library -------------------------------------------------
-  async listBlocks(params: { section?: ContractBlockSection; includeInactive?: boolean } = {}): Promise<{ blocks: ContractBlock[] }> {
+  /** The PDFs generated for a contract (#1445): kind, checksum, size, pages. */
+  async documents(id: number): Promise<{ documents: ContractGeneratedDocument[] }> {
+    const { data } = await api.get(`/admin/contracts/${id}/documents`);
+    return data.data || data;
+  },
+
+  async listBlocks(params: { section?: ContractBlockSection; includeInactive?: boolean; forNewContract?: boolean; customerAccountId?: number } = {}): Promise<{ blocks: ContractBlock[] }> {
     const { data } = await api.get('/admin/contracts/blocks', { params });
     return data.data || data;
   },
@@ -446,10 +736,16 @@ export interface PublicContractView {
       body: string;
     }>;
   }>;
+  /**
+   * The account holder's block. On a signer session it is trimmed to the
+   * display name for anyone who is not that customer (#1446): the address a
+   * co-signer verifies with is their authentication data, not the other
+   * signers'.
+   */
   recipient: {
     displayName: string;
     companyName: string | null;
-    email: string;
+    email: string | null;
   } | null;
   issuer: {
     companyName: string | null;
@@ -466,6 +762,58 @@ export interface PublicContractView {
    *  Server re-enforces both — these only drive the UI. */
   allowPdfUpload?: boolean;
   requireDrawnSignature?: boolean;
+  /** Attachments (#1445): merged ones are inside the PDF, separate ones
+   *  download on their own. */
+  attachments?: Array<{ id: number; name: string; delivery: 'merged' | 'separate'; pages: number }>;
+  /**
+   * The line items and totals frozen into the contract when it was sent
+   * (#1445) — the figures the content hash covers, and so the ones the
+   * signature is bound to. Null for a contract sent before they were
+   * frozen, and for one with no source quote.
+   */
+  commercial?: {
+    sourceQuoteNumber: string | null;
+    currency: string;
+    lineItems: Array<{
+      position: number;
+      parentPosition: number | null;
+      kind: string;
+      description: string;
+      details: string | null;
+      unit: string | null;
+      quantity: number;
+      unitPriceMinor: number;
+      discountPercent: number;
+      lineTotalMinor: number;
+    }>;
+    totals: {
+      netMinor: number;
+      vatRatePercent: number;
+      vatMinor: number;
+      shippingMinor: number;
+      grossMinor: number;
+    };
+  } | null;
+}
+
+/** The parts of a contract the shared ContractBody shows (signing page, review, template preview). */
+export type ContractBodyContent = Pick<PublicContractView,
+  'title' | 'contractNumber' | 'language' | 'recipient' | 'introText' | 'outroText' | 'sections' | 'commercial'>;
+
+/** The pre-send review of a draft (#1445): GET /admin/contracts/:id/send-preview. */
+export interface ContractSendPreview {
+  content: ContractBodyContent;
+  signingOrder: 'parallel' | 'sequential';
+  signers: Array<{ position: number; role: 'customer' | 'issuer'; name: string | null; email: string | null }>;
+  attachments: Array<{
+    attachmentId: number; name: string; delivery: 'merged' | 'separate'; pages: number; sha256: string; ok: boolean;
+  }>;
+  totals: (NonNullable<PublicContractView['commercial']>['totals'] & { currency: string }) | null;
+  template: { id: number; name: string; version: number } | null;
+  problems: Array<{ code: string; severity: 'error' | 'warning'; message: string; attachmentId?: number; keys?: string[] }>;
+  /** What was reviewed; sending with it is refused if the contract changed since. */
+  reviewToken: string;
+  lockVersion: number;
 }
 
 /**

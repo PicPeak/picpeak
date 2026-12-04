@@ -9,8 +9,8 @@
  * and complete accepts it exactly as the multipart route does: the same type
  * and size rules, the same storage write and row, the same side effects.
  *
- * Covered here (stable): the admin deliverable upload and the public client
- * upload on a transfer's upload link — the stored bytes, ownership (an upload id is a 404
+ * Covered here: the admin deliverable upload into a send and the public
+ * file-request upload — the stored bytes, ownership (an upload id is a 404
  * from any other transfer, admin or link), type and size refusals, the link
  * checks on every chunk route, the public allowances and abort cleanup.
  */
@@ -26,6 +26,7 @@ jest.mock('../../src/services/emailProcessor', () => ({
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const express = require('express');
 const bcrypt = require('bcrypt');
 const request = require('supertest');
 const {
@@ -53,14 +54,12 @@ async function createAdmin(username, role) {
   return id;
 }
 
-async function createTransfer(_kind, createdBy, extra = {}) {
+async function createTransfer(kind, createdBy, extra = {}) {
   seq += 1;
-  // The public side is the short upload code (stable has no request kind).
-  const token = `UP${crypto.randomBytes(8).toString('hex').toUpperCase().slice(0, 10)}`;
+  const token = crypto.randomBytes(32).toString('hex');
   const id = unwrap(await db('transfers').insert({
-    token: crypto.randomBytes(32).toString('hex'), upload_token: token, title: `transfer ${seq}`,
-    expires_at: future(), upload_expires_at: future(), is_active: true, grace_days: 7,
-    allow_uploads: true, created_by: createdBy,
+    token, kind, title: `${kind} ${seq}`, expires_at: future(), is_active: true, grace_days: 7,
+    allow_uploads: kind === 'request', created_by: createdBy,
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...extra,
   }).returning('id'));
   return { id, token };
@@ -81,11 +80,8 @@ const admissionIds = async (transferId) => (await db('public_upload_requests').w
   .map((row) => row.id);
 
 // --- admin helpers ---
-// Stable checks the declared type against the allowed MIME list and its
-// extension, as the multipart routes do.
-const withMime = (body) => ({ mimeType: /\.pdf$/.test(body.filename) ? 'application/pdf' : undefined, ...body });
 const adminInit = (token, id, body) => request(admin).post(`/api/admin/transfers/${id}/chunked-upload/init`)
-  .set('Authorization', `Bearer ${token}`).send(withMime(body));
+  .set('Authorization', `Bearer ${token}`).send(body);
 const adminChunk = (token, id, uploadId, index, bytes) => request(admin)
   .post(`/api/admin/transfers/${id}/chunked-upload/${uploadId}/chunk/${index}`)
   .set('Authorization', `Bearer ${token}`).set('Content-Type', 'application/octet-stream').send(bytes);
@@ -95,8 +91,8 @@ const adminComplete = (token, id, uploadId) => request(admin)
 const adminAbort = (token, id, uploadId) => request(admin)
   .delete(`/api/admin/transfers/${id}/chunked-upload/${uploadId}`).set('Authorization', `Bearer ${token}`);
 
-async function adminUpload(token, id, bytes, name = 'film.pdf') {
-  const init = await adminInit(token, id, { filename: name, fileSize: bytes.length, mimeType: 'application/pdf' });
+async function adminUpload(token, id, bytes, name = 'film.zip') {
+  const init = await adminInit(token, id, { filename: name, fileSize: bytes.length, mimeType: 'application/zip' });
   expect(init.status).toBe(200);
   for (let i = 0; i < init.body.expectedChunks; i += 1) {
     const res = await adminChunk(token, id, init.body.uploadId, i, bytes.subarray(i * CHUNK, (i + 1) * CHUNK));
@@ -107,7 +103,7 @@ async function adminUpload(token, id, bytes, name = 'film.pdf') {
 
 // --- public helpers ---
 const pubInit = (token, body) => request(pub).post(`/api/public/transfer-upload/${token}/chunked-upload/init`)
-  .set('X-Forwarded-For', nextIp()).send(withMime(body));
+  .set('X-Forwarded-For', nextIp()).send(body);
 const pubChunk = (token, uploadId, index, bytes) => request(pub)
   .post(`/api/public/transfer-upload/${token}/chunked-upload/${uploadId}/chunk/${index}`)
   .set('Content-Type', 'application/octet-stream').send(bytes);
@@ -157,12 +153,12 @@ describe('admin deliverable upload in chunks', () => {
     const send = await createTransfer('send', ownerId);
     // Two chunks: a full 10 MB part and a remainder.
     const bytes = crypto.randomBytes(CHUNK + 4096);
-    const res = await adminUpload(ownerToken, send.id, bytes, 'Hochzeit Film.pdf');
+    const res = await adminUpload(ownerToken, send.id, bytes, 'Hochzeit Film.zip');
 
     expect(res.status).toBe(200);
     const rows = await db('transfer_extra_files').where({ transfer_id: send.id });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ original_filename: 'Hochzeit Film.pdf', mime_type: 'application/pdf' });
+    expect(rows[0]).toMatchObject({ original_filename: 'Hochzeit Film.zip', mime_type: 'application/zip' });
     expect(Number(rows[0].size_bytes)).toBe(bytes.length);
     expect(storedBytes(rows[0].stored_path).equals(bytes)).toBe(true);
     expect(res.body.transfer.extra_files).toHaveLength(1);
@@ -293,8 +289,8 @@ describe('admin deliverable upload in chunks', () => {
     const send = await createTransfer('send', ownerId);
     const second = await createTransfer('send', ownerId);
     const request_ = await createTransfer('request', ownerId);
-    const bytes = Buffer.from('%PDF deliverable bytes');
-    const init = await adminInit(ownerToken, send.id, { filename: 'a.pdf', fileSize: bytes.length });
+    const bytes = Buffer.from('PK deliverable bytes');
+    const init = await adminInit(ownerToken, send.id, { filename: 'a.zip', fileSize: bytes.length });
     const { uploadId } = init.body;
 
     // Another admin cannot reach the transfer at all.
@@ -320,24 +316,24 @@ describe('admin deliverable upload in chunks', () => {
     const send = await createTransfer('send', ownerId);
     const res = await adminInit(ownerToken, send.id, { filename: 'setup.exe', fileSize: 1024, mimeType: 'application/x-msdownload' });
     expect(res.status).toBe(400);
-    expect(res.body.code).toBe('UPLOAD_REJECTED');
+    expect(res.body).toMatchObject({ code: 'TYPE_REJECTED', rejected_files: ['setup.exe'] });
     expect(await activeAdmissions(send.id)).toBe(0);
   });
 
   it('holds the per-file cap on the declared size and on the bytes actually sent', async () => {
     await setSetting('transfer_max_upload_size_mb', 1);
     const send = await createTransfer('send', ownerId);
-    const tooBig = await adminInit(ownerToken, send.id, { filename: 'big.pdf', fileSize: 2 * 1024 * 1024 });
+    const tooBig = await adminInit(ownerToken, send.id, { filename: 'big.zip', fileSize: 2 * 1024 * 1024 });
     expect(tooBig.status).toBe(413);
 
     // Declared small, sent past the cap: refused, and the upload is over.
-    const liar = await adminInit(ownerToken, send.id, { filename: 'liar.pdf', fileSize: 100 });
+    const liar = await adminInit(ownerToken, send.id, { filename: 'liar.zip', fileSize: 100 });
     const over = await adminChunk(ownerToken, send.id, liar.body.uploadId, 0, crypto.randomBytes(2 * 1024 * 1024));
     expect(over.status).toBe(413);
     expect((await adminComplete(ownerToken, send.id, liar.body.uploadId)).status).toBe(404);
 
     // Declared small, sent larger but under the cap: refused at its size.
-    const init = await adminInit(ownerToken, send.id, { filename: 'short.pdf', fileSize: 100 });
+    const init = await adminInit(ownerToken, send.id, { filename: 'short.zip', fileSize: 100 });
     const res = await adminChunk(ownerToken, send.id, init.body.uploadId, 0, crypto.randomBytes(200));
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('INVALID_CHUNK');
@@ -347,10 +343,17 @@ describe('admin deliverable upload in chunks', () => {
     expect(await activeAdmissions(send.id)).toBe(0);
   });
 
+  it('refuses a file request, which sends nothing out', async () => {
+    const req = await createTransfer('request', ownerId);
+    const res = await adminInit(ownerToken, req.id, { filename: 'a.zip', fileSize: 10 });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('NOT_A_SEND');
+  });
+
   it('aborts: the staging and the admission go, and the id is gone', async () => {
     const send = await createTransfer('send', ownerId);
     const bytes = crypto.randomBytes(CHUNK + 10);
-    const init = await adminInit(ownerToken, send.id, { filename: 'a.pdf', fileSize: bytes.length });
+    const init = await adminInit(ownerToken, send.id, { filename: 'a.zip', fileSize: bytes.length });
     expect((await adminChunk(ownerToken, send.id, init.body.uploadId, 0, bytes.subarray(0, CHUNK))).status).toBe(200);
     const [held] = await admissionIds(send.id);
     expect(fs.existsSync(stagingDir(held))).toBe(true);
@@ -362,108 +365,95 @@ describe('admin deliverable upload in chunks', () => {
   });
 });
 
-describe('creating a transfer whose files follow in chunks', () => {
+describe('creating a send whose files follow in chunks', () => {
   const create = (fields) => {
     let req = request(admin).post('/api/admin/transfers').set('Authorization', `Bearer ${ownerToken}`)
-      .field('title', 'Wedding film');
+      .field('kind', 'send').field('title', 'Wedding film');
     for (const [key, value] of Object.entries(fields)) req = req.field(key, String(value));
     return req;
   };
-  const deliver = (token, id, emails) => request(admin).post(`/api/admin/transfers/${id}/deliver`)
-    .set('Authorization', `Bearer ${token}`).send({ recipientEmails: emails });
 
-  it('mails nothing on create, and once on deliver after the files landed', async () => {
+  it('creates a send with only pending files, and holds its mail until they landed', async () => {
     const res = await create({
       pendingFiles: 1, deliveryMethod: 'email', recipientEmails: JSON.stringify(['client@example.com']), photoIds: '[]',
     });
     expect(res.status).toBe(201);
     const { id } = res.body.transfer;
-    expect(res.body.transfer.delivery_method).toBe('link');
+    expect(mockSendTemplateEmail).not.toHaveBeenCalled();
+    expect(res.body.transfer.recipients).toEqual([expect.objectContaining({ email: 'client@example.com', held: true })]);
+
+    // The file lands: still no mail, and no automatic path (a photo of the
+    // send finishing processing ends up here) sends it either.
+    const done = await adminUpload(ownerToken, id, Buffer.from('PK film'), 'film.zip');
+    expect(done.status).toBe(200);
+    const transferService = require('../../src/services/transferService');
+    expect((await transferService.sendHeldReadyEmails(id)).sent).toBe(0);
     expect(mockSendTemplateEmail).not.toHaveBeenCalled();
 
-    expect((await adminUpload(ownerToken, id, Buffer.from('%PDF film'), 'film.pdf')).status).toBe(200);
-    expect(mockSendTemplateEmail).not.toHaveBeenCalled();
-
-    const sent = await deliver(ownerToken, id, ['client@example.com']);
-    expect(sent.status).toBe(200);
-    expect(sent.body).toMatchObject({ sent: 1, already_delivered: false });
-    expect(sent.body.transfer.delivery_method).toBe('email');
+    // The page sends it once everything is in, exactly once.
+    const resend = await request(admin).post(`/api/admin/transfers/${id}/resend`).set('Authorization', `Bearer ${ownerToken}`).send({});
+    expect(resend.status).toBe(200);
     expect(mockSendTemplateEmail).toHaveBeenCalledTimes(1);
+    expect(mockSendTemplateEmail.mock.calls[0][0]).toBe('client@example.com');
     expect(mockSendTemplateEmail.mock.calls[0][2]).toMatchObject({ file_count: '1' });
-  });
-
-  it('mails once however often deliver is called, even at the same time', async () => {
-    const { id } = (await create({
-      pendingFiles: 1, deliveryMethod: 'email', recipientEmails: JSON.stringify(['twice@example.com']), photoIds: '[]',
-    })).body.transfer;
-    const [a, b] = await Promise.all([deliver(ownerToken, id, ['twice@example.com']), deliver(ownerToken, id, ['twice@example.com'])]);
-    expect([a.status, b.status]).toEqual([200, 200]);
-    expect([a.body.already_delivered, b.body.already_delivered].sort()).toEqual([false, true]);
-    expect((await deliver(ownerToken, id, ['twice@example.com'])).body.already_delivered).toBe(true);
+    await transferService.sendHeldReadyEmails(id);
     expect(mockSendTemplateEmail).toHaveBeenCalledTimes(1);
+    expect((await db('transfers').where({ id }).first()).delivery_held_until).toBeNull();
   });
 
-  it('stays retryable when no mail could be sent', async () => {
-    const { id } = (await create({
-      pendingFiles: 1, deliveryMethod: 'email', recipientEmails: JSON.stringify(['retry@example.com']), photoIds: '[]',
-    })).body.transfer;
-    mockSendTemplateEmail.mockRejectedValueOnce(new Error('SMTP down'));
-    const failed = await deliver(ownerToken, id, ['retry@example.com']);
-    expect(failed.status).toBe(502);
-    expect(failed.body.code).toBe('DELIVERY_FAILED');
-
-    const again = await deliver(ownerToken, id, ['retry@example.com']);
-    expect(again.status).toBe(200);
-    expect(again.body).toMatchObject({ sent: 1, already_delivered: false });
-    expect((await deliver(ownerToken, id, ['retry@example.com'])).body.already_delivered).toBe(true);
-    expect(mockSendTemplateEmail).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps the claim when the delivery failed after a mail went out', async () => {
-    const { id } = (await create({
-      pendingFiles: 1, deliveryMethod: 'email', recipientEmails: JSON.stringify(['once@example.com']), photoIds: '[]',
-    })).body.transfer;
-    // The mail goes out, then recording the recipient fails.
-    mockSendTemplateEmail.mockImplementationOnce(async () => {
-      await db.raw('CREATE TRIGGER fail_recipient BEFORE INSERT ON transfer_recipients BEGIN SELECT RAISE(ABORT, \'disk gone\'); END');
-      return true;
-    });
-    let first;
+  it('puts the hold on before any held recipient exists', async () => {
+    // A photo finishing between the two writes would find a held recipient
+    // without a hold and mail it ahead of the files.
+    const order = [];
+    const listener = (query) => {
+      if (/insert into .transfer_recipients./i.test(query.sql)) order.push('recipient');
+      if (/update .transfers. set .delivery_held_until./i.test(query.sql)) order.push('hold');
+    };
+    db.on('query', listener);
     try {
-      first = await deliver(ownerToken, id, ['once@example.com']);
+      const res = await create({
+        pendingFiles: 1, deliveryMethod: 'email', recipientEmails: JSON.stringify(['first@example.com']), photoIds: '[]',
+      });
+      expect(res.status).toBe(201);
     } finally {
-      await db.raw('DROP TRIGGER IF EXISTS fail_recipient');
+      db.removeListener('query', listener);
     }
-    expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ sent: 1, partial: true });
-    expect((await deliver(ownerToken, id, ['once@example.com'])).body.already_delivered).toBe(true);
-    expect(mockSendTemplateEmail).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['hold', 'recipient']);
   });
 
-  it('answers partial when SMTP refused some recipients', async () => {
+  it('reads the recipients before it lifts the hold on resend', async () => {
+    // Lifted first, a photo finishing in between could claim and mail a held
+    // recipient, which the snapshot then shows as sent and mails again.
     const { id } = (await create({
-      pendingFiles: 1, deliveryMethod: 'email', recipientEmails: JSON.stringify(['a@example.com', 'b@example.com']), photoIds: '[]',
+      pendingFiles: 1, deliveryMethod: 'email', recipientEmails: JSON.stringify(['order@example.com']), photoIds: '[]',
     })).body.transfer;
-    mockSendTemplateEmail.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('mailbox refused'));
-    const res = await deliver(ownerToken, id, ['a@example.com', 'b@example.com']);
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ sent: 1, partial: true });
-    expect((await deliver(ownerToken, id, ['a@example.com', 'b@example.com'])).body.already_delivered).toBe(true);
-    expect(mockSendTemplateEmail).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps deliver to the transfer owner and refuses bad input', async () => {
-    const { id } = (await create({ pendingFiles: 1, deliveryMethod: 'email', recipientEmails: '[]', photoIds: '[]' })).body.transfer;
-    expect((await deliver(otherToken, id, ['x@example.com'])).status).toBe(404);
-    expect((await deliver(ownerToken, id, ['not-an-address'])).status).toBe(400);
-    expect((await deliver(ownerToken, id, [])).status).toBe(400);
-    expect(mockSendTemplateEmail).not.toHaveBeenCalled();
-  });
-
-  it('still mails on create when nothing is pending', async () => {
-    const res = await create({ deliveryMethod: 'email', recipientEmails: JSON.stringify(['now@example.com']), photoIds: '[]' });
-    expect(res.status).toBe(201);
+    await adminUpload(ownerToken, id, Buffer.from('PK film'));
+    const order = [];
+    const listener = (query) => {
+      if (/from .transfer_recipients. where .* .email. in/i.test(query.sql)) order.push('snapshot');
+      if (/update .transfers. set .delivery_held_until./i.test(query.sql)) order.push('lift');
+    };
+    db.on('query', listener);
+    try {
+      expect((await request(admin).post(`/api/admin/transfers/${id}/resend`).set('Authorization', `Bearer ${ownerToken}`).send({})).status).toBe(200);
+    } finally {
+      db.removeListener('query', listener);
+    }
+    expect(order.slice(0, 2)).toEqual(['snapshot', 'lift']);
     expect(mockSendTemplateEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a hold the page never finished lapse, so the recipients are not stranded', async () => {
+    const res = await create({
+      pendingFiles: 1, deliveryMethod: 'email', recipientEmails: JSON.stringify(['stranded@example.com']), photoIds: '[]',
+    });
+    const { id } = res.body.transfer;
+    await adminUpload(ownerToken, id, Buffer.from('PK film'));
+    expect(mockSendTemplateEmail).not.toHaveBeenCalled();
+    await db('transfers').where({ id }).update({ delivery_held_until: Date.now() - 1000 });
+
+    expect((await require('../../src/services/transferService').sendHeldReadyEmails(id)).sent).toBe(1);
+    expect(mockSendTemplateEmail).toHaveBeenCalledWith('stranded@example.com', 'transfer_ready', expect.anything());
   });
 
   it('answers a multipart write only once its admission is released', async () => {
@@ -478,17 +468,37 @@ describe('creating a transfer whose files follow in chunks', () => {
       released = true;
       return result;
     });
-    const res = await create({ photoIds: '[]' }).attach('files', Buffer.from('%PDF small'), 'small.pdf');
+    const res = await create({ photoIds: '[]' }).attach('files', Buffer.from('PK small'), 'small.zip');
     expect(res.status).toBe(201);
     expect(released).toBe(true);
   });
+
+  it('still refuses an empty send when nothing is pending', async () => {
+    const res = await create({ photoIds: '[]' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('NOTHING_TO_SEND');
+  });
+
+  it('still sends a mail held for want of files when a chunked file lands', async () => {
+    // Held because nothing was downloadable (issue 2061), not by a pending
+    // upload: the first file that lands sends it, as upload-files does.
+    const send = await createTransfer('send', ownerId);
+    await require('../../src/services/transferService').sendTransferEmails(send.id, ['late@example.com']);
+    expect(mockSendTemplateEmail).not.toHaveBeenCalled();
+    const done = await adminUpload(ownerToken, send.id, Buffer.from('PK film'));
+    expect(done.status).toBe(200);
+    expect(mockSendTemplateEmail).toHaveBeenCalledTimes(1);
+    expect(done.body.transfer.recipients[0].held).toBe(false);
+  });
 });
 
-describe('public transfer upload in chunks', () => {
-  it('stores the merged file as the transfer upload', async () => {
+describe('public file-request upload in chunks', () => {
+  it('stores the merged file as the request upload and notifies the admin once', async () => {
+    const transferService = require('../../src/services/transferService');
+    const notify = jest.spyOn(transferService, 'notifyFilesReceived');
     const req = await createTransfer('request', ownerId);
     const bytes = crypto.randomBytes(CHUNK + 77);
-    const init = await pubInit(req.token, { filename: 'RAW Export.pdf', fileSize: bytes.length, mimeType: 'application/pdf' });
+    const init = await pubInit(req.token, { filename: 'RAW Export.zip', fileSize: bytes.length, mimeType: 'application/zip' });
     expect(init.status).toBe(200);
     expect(init.body.expectedChunks).toBe(2);
     for (let i = 0; i < 2; i += 1) {
@@ -497,7 +507,7 @@ describe('public transfer upload in chunks', () => {
     const res = await pubComplete(req.token, init.body.uploadId);
 
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ uploaded: 1 });
+    expect(res.body).toMatchObject({ uploaded: 1, failed_files: [], rejected_files: [] });
     const rows = await db('transfer_uploads').where({ transfer_id: req.id });
     expect(rows).toHaveLength(1);
     expect(Number(rows[0].size_bytes)).toBe(bytes.length);
@@ -506,17 +516,19 @@ describe('public transfer upload in chunks', () => {
     const charge = await db('public_upload_objects').where({ reference_type: 'transfer', reference_id: rows[0].id }).first();
     expect(charge).toMatchObject({ transfer_id: req.id, state: 'stored' });
     expect(Number(charge.bytes)).toBe(bytes.length);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(req.id, 1);
     expect(await activeAdmissions(req.id)).toBe(0);
   });
 
   it.each([
-    ['expired', 410, 'UPLOAD_EXPIRED', { upload_expires_at: new Date(Date.now() - 1000).toISOString() }],
+    ['expired', 410, 'UPLOAD_EXPIRED', { expires_at: new Date(Date.now() - 1000).toISOString() }],
     ['closed', 403, 'UPLOADS_DISABLED', { is_active: false }],
     ['deleted', 404, 'NOT_FOUND', { deleted_at: new Date().toISOString() }],
   ])('refuses every chunk route on a link that was %s mid-upload', async (_what, status, code, change) => {
     const req = await createTransfer('request', ownerId);
     const bytes = crypto.randomBytes(CHUNK + 1);
-    const init = await pubInit(req.token, { filename: 'a.pdf', fileSize: bytes.length });
+    const init = await pubInit(req.token, { filename: 'a.zip', fileSize: bytes.length });
     expect((await pubChunk(req.token, init.body.uploadId, 0, bytes.subarray(0, CHUNK))).status).toBe(200);
 
     await db('transfers').where({ id: req.id }).update(change);
@@ -525,7 +537,7 @@ describe('public transfer upload in chunks', () => {
     expect(chunk.body.code).toBe(code);
     const complete = await pubComplete(req.token, init.body.uploadId);
     expect(complete.status).toBe(status);
-    expect((await pubInit(req.token, { filename: 'b.pdf', fileSize: 10 })).status).toBe(status);
+    expect((await pubInit(req.token, { filename: 'b.zip', fileSize: 10 })).status).toBe(status);
     expect(await db('transfer_uploads').where({ transfer_id: req.id })).toHaveLength(0);
 
     // Letting go still works on a closed link, and frees the admission.
@@ -543,9 +555,9 @@ describe('public transfer upload in chunks', () => {
     await pubChunk(req.token, init.body.uploadId, 0, bytes);
     // The guard of the complete request sees the live row; the re-read after
     // the merge sees it revoked.
-    const real = transferService.getTransferByUploadToken;
+    const real = transferService.getRequestByToken;
     let calls = 0;
-    jest.spyOn(transferService, 'getTransferByUploadToken').mockImplementation(async (token) => {
+    jest.spyOn(transferService, 'getRequestByToken').mockImplementation(async (token) => {
       calls += 1;
       if (calls === 2) await db('transfers').where({ id: req.id }).update({ is_active: false });
       return real(token);
@@ -578,13 +590,13 @@ describe('public transfer upload in chunks', () => {
     const req = await createTransfer('request', ownerId);
     const typed = await pubInit(req.token, { filename: 'run.exe', fileSize: 10, mimeType: 'application/x-msdownload' });
     expect(typed.status).toBe(400);
-    expect(typed.body.code).toBe('UPLOAD_REJECTED');
+    expect(typed.body.code).toBe('TYPE_REJECTED');
 
     await setSetting('transfer_max_upload_size_mb', 1);
-    expect((await pubInit(req.token, { filename: 'big.pdf', fileSize: 2 * 1024 * 1024 })).status).toBe(413);
-    const liar = await pubInit(req.token, { filename: 'liar.pdf', fileSize: 50 });
+    expect((await pubInit(req.token, { filename: 'big.zip', fileSize: 2 * 1024 * 1024 })).status).toBe(413);
+    const liar = await pubInit(req.token, { filename: 'liar.zip', fileSize: 50 });
     expect((await pubChunk(req.token, liar.body.uploadId, 0, crypto.randomBytes(1024 * 1024 + 1))).status).toBe(413);
-    const init = await pubInit(req.token, { filename: 'short.pdf', fileSize: 50 });
+    const init = await pubInit(req.token, { filename: 'short.zip', fileSize: 50 });
     const chunk = await pubChunk(req.token, init.body.uploadId, 0, crypto.randomBytes(51));
     expect(chunk.status).toBe(400);
     expect(chunk.body.code).toBe('INVALID_CHUNK');
@@ -614,7 +626,7 @@ describe('public transfer upload in chunks', () => {
   it('aborts: the staging and the admission go, and the id is gone', async () => {
     const req = await createTransfer('request', ownerId);
     const bytes = crypto.randomBytes(CHUNK + 3);
-    const init = await pubInit(req.token, { filename: 'a.pdf', fileSize: bytes.length });
+    const init = await pubInit(req.token, { filename: 'a.zip', fileSize: bytes.length });
     await pubChunk(req.token, init.body.uploadId, 0, bytes.subarray(0, CHUNK));
     expect(await activeAdmissions(req.id)).toBe(1);
     const [held] = await admissionIds(req.id);
@@ -634,7 +646,7 @@ describe('chunk count ceiling', () => {
 
   it('follows a transfer cap above 10 GB, so an allowed 11 GB file fits', async () => {
     const result = await chunkedUpload.initializeUpload({
-      filename: 'archive.pdf', fileSize: 11 * GiB, transferId: 1, adminId: 1, maxFileSizeBytes: 12000 * 1024 * 1024,
+      filename: 'archive.zip', fileSize: 11 * GiB, transferId: 1, adminId: 1, maxFileSizeBytes: 12000 * 1024 * 1024,
     });
     expect(result.expectedChunks).toBe(Math.ceil((11 * GiB) / CHUNK));
     await chunkedUpload.abortUpload(result.uploadId);
@@ -646,5 +658,18 @@ describe('chunk count ceiling', () => {
     await expect(chunkedUpload.initializeUpload({
       filename: 'a.mp4', fileSize: 11 * GiB, eventId: 1, adminId: 1, maxFileSizeBytes: 10 * GiB,
     })).rejects.toMatchObject({ code: 'INVALID_CHUNK' });
+  });
+});
+
+describe('chunk body type', () => {
+  it('guards both transfer chunk routes against a mislabelled body', async () => {
+    const { requireOctetStreamChunk, CHUNK_ROUTE_PREFIXES } = require('../../src/middleware/chunkBodyType');
+    const app = express();
+    app.use(CHUNK_ROUTE_PREFIXES, requireOctetStreamChunk);
+    app.use((req, res) => res.status(204).end());
+    for (const url of ['/api/admin/transfers/1/chunked-upload/u/chunk/0', '/api/public/transfer-upload/abc/chunked-upload/u/chunk/0']) {
+      const res = await request(app).post(url).set('Content-Type', 'application/json').send('{}');
+      expect(res.status).toBe(415);
+    }
   });
 });

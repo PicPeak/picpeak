@@ -70,6 +70,8 @@ const baseCampaign: Campaign = {
   status: 'draft',
   recipientMode: 'all_active',
   customerIds: [],
+  groupIds: [],
+  groupMatch: 'any',
   recipientCount: 0,
   sentCount: 0,
   failedCount: 0,
@@ -90,10 +92,11 @@ let resolution = {
 const queueSpy = vi.fn(async () => ({ queued: 42, skippedOptOut: 3, sendRatePerMinute: 20 }));
 const resolveSpy = vi.fn(async () => resolution);
 
+const updateSpy = vi.fn(async (..._a: unknown[]) => campaignFixture);
 vi.mock('../../../../services/newsletters.service', () => ({
   newslettersService: {
     get: vi.fn(async () => ({ campaign: campaignFixture, recipientSummary: {} })),
-    update: vi.fn(async () => campaignFixture),
+    update: (...a: unknown[]) => updateSpy(...a),
     preview: vi.fn(async () => ({
       subject: 'Our spring offers',
       html: '<html><body><p>Hi Alex</p></body></html>',
@@ -112,18 +115,24 @@ vi.mock('../../../../services/customerAdmin.service', () => ({
       { id: 1, email: 'a@example.com', displayName: 'Ada', isActive: true, createdAt: '', lastLogin: null,
         firstName: null, lastName: null, salutation: null, companyName: null },
     ]),
+    listGroups: vi.fn(async () => [
+      { id: 1, name: 'VIP', description: null, color: '#2563EB', sortOrder: 1, isArchived: false },
+      { id: 2, name: 'Press', description: null, color: '#15803D', sortOrder: 2, isArchived: false },
+      { id: 3, name: 'Retired', description: null, color: '#4B5563', sortOrder: 3, isArchived: true },
+    ]),
   },
 }));
 
-import { NewsletterComposerPage } from '../NewsletterComposerPage';
+import { NewsletterDetailPage } from '../NewsletterDetailPage';
 
 function renderComposer() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/admin/clients/newsletters/7/edit']}>
+      <MemoryRouter initialEntries={['/admin/clients/newsletters/7']}>
         <Routes>
-          <Route path="/admin/clients/newsletters/:id/edit" element={<NewsletterComposerPage />} />
+          {/* One page per campaign: a draft's page is the composer. */}
+          <Route path="/admin/clients/newsletters/:id" element={<NewsletterDetailPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -139,6 +148,7 @@ describe('newsletter composer', () => {
       sendRatePerMinute: 20, estimatedMinutes: 3,
     };
     confirmSpy.mockClear();
+    updateSpy.mockClear();
     queueSpy.mockClear();
     resolveSpy.mockClear();
   });
@@ -217,7 +227,7 @@ describe('newsletter composer', () => {
     await screen.findByTestId('recipient-summary');
     await waitFor(() => expect(resolveSpy).toHaveBeenCalled());
 
-    expect(screen.getByRole('button', { name: /Queue campaign/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Send campaign/i })).toBeDisabled();
   });
 
   it('disables the queue button when the body is empty', async () => {
@@ -228,7 +238,7 @@ describe('newsletter composer', () => {
     // missing bodyHtml, not by an empty recipient list.
     await waitFor(() => expect(summary).toHaveTextContent('42 recipients'));
 
-    expect(screen.getByRole('button', { name: /Queue campaign/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Send campaign/i })).toBeDisabled();
   });
 
   it('disables the queue button when the subject is empty', async () => {
@@ -239,14 +249,14 @@ describe('newsletter composer', () => {
     // missing subject, not by an empty recipient list.
     await waitFor(() => expect(summary).toHaveTextContent('42 recipients'));
 
-    expect(screen.getByRole('button', { name: /Queue campaign/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Send campaign/i })).toBeDisabled();
   });
 
   it('confirms with the recipient count and rate before queueing', async () => {
     renderComposer();
     await screen.findByTestId('recipient-summary');
 
-    await userEvent.click(screen.getByRole('button', { name: /Queue campaign/i }));
+    await userEvent.click(screen.getByRole('button', { name: /Send campaign/i }));
 
     await waitFor(() => expect(confirmSpy).toHaveBeenCalled());
     const opts = confirmSpy.mock.calls[0][0] as { message: string; confirmLabel: string };
@@ -262,7 +272,7 @@ describe('newsletter composer', () => {
     renderComposer();
     await screen.findByTestId('recipient-summary');
 
-    await userEvent.click(screen.getByRole('button', { name: /Queue campaign/i }));
+    await userEvent.click(screen.getByRole('button', { name: /Send campaign/i }));
 
     await waitFor(() => expect(confirmSpy).toHaveBeenCalled());
     expect(queueSpy).not.toHaveBeenCalled();
@@ -277,12 +287,13 @@ describe('newsletter composer', () => {
     expect(await screen.findByText('Ada')).toBeInTheDocument();
   });
 
-  it('refuses to edit a campaign that is already queued', async () => {
+  it('shows a queued campaign as its sending view, not the composer', async () => {
     campaignFixture = { ...baseCampaign, status: 'queued' };
     renderComposer();
 
-    expect(await screen.findByText(/can no longer be edited/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Queue campaign/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(baseCampaign.subject)).toBeInTheDocument();
+    expect(screen.queryByTestId('recipient-summary')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Send campaign|Queue campaign/i })).not.toBeInTheDocument();
   });
 
   it('hides manual mode from a role that cannot read customers', async () => {
@@ -295,5 +306,44 @@ describe('newsletter composer', () => {
 
     expect(screen.queryByRole('radio', { name: /Pick customers/i })).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /All active customers/i })).toBeInTheDocument();
+  });
+
+  it('targets customer groups: live groups, Any/All from two, saved with the campaign (#1443)', async () => {
+    renderComposer();
+    await screen.findByTestId('recipient-summary');
+
+    await userEvent.click(screen.getByRole('radio', { name: /Customers in groups/i }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: /VIP/ }));
+    expect(screen.queryByRole('checkbox', { name: /Retired/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'All of them' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: /Press/ }));
+    await userEvent.click(screen.getByRole('radio', { name: 'All of them' }));
+    expect(screen.getByText(/read when the campaign is sent/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Save/i }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalled());
+    expect(updateSpy.mock.calls.at(-1)?.[1]).toMatchObject({
+      recipientMode: 'groups', groupIds: [1, 2], groupMatch: 'all',
+    });
+  });
+
+  it('lists a group deleted after the draft was saved so it can be unticked (#1443)', async () => {
+    campaignFixture = { ...baseCampaign, recipientMode: 'groups', groupIds: [1, 99], groupMatch: 'any' };
+    renderComposer();
+    const deleted = await screen.findByRole('checkbox', { name: /Deleted group/ });
+    expect(deleted).toBeChecked();
+    await userEvent.click(deleted);
+    expect(screen.queryByRole('checkbox', { name: /Deleted group/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Save/i }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalled());
+    expect(updateSpy.mock.calls.at(-1)?.[1]).toMatchObject({ recipientMode: 'groups', groupIds: [1] });
+  });
+
+  it('hides the groups mode from a role that cannot read customers (#1443)', async () => {
+    grantedPermissions = ['newsletters.view', 'newsletters.send'];
+    renderComposer();
+    await screen.findByTestId('recipient-summary');
+    expect(screen.queryByRole('radio', { name: /Customers in groups/i })).not.toBeInTheDocument();
   });
 });

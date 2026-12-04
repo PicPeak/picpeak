@@ -40,17 +40,23 @@ const { db, withRetry } = require('../database/db');
 const pdfService = require('./pdfService');
 const businessProfileService = require('./businessProfileService');
 const { getAppSetting } = require('../utils/appSettings');
+// Null when never set: the report then treats VAT charged this period as registered.
+const { getVatRegisteredSetting } = require('../utils/vatRegistration');
 const { t } = require('./pdf-i18n');
+const { orPaidAwaitingDelivery } = require('./invoice/helpers');
 const { formatMinor, formatDate } = pdfService._internal;
 
 // Rows we WANT to surface in the tax report. `cancelled` is included
 // for audit visibility; the totals math filters it out separately.
-const REPORTABLE_STATUSES = ['sent', 'paid', 'overdue', 'pending_delivery', 'cancelled'];
+// An unpaid invoice awaiting delivery is not issued yet, so it reports once it is sent.
+const REPORTABLE_STATUSES = ['sent', 'paid', 'overdue', 'cancelled'];
 
 // D.2 — `ensureInt` consolidated into utils/numericHelpers.
 const { ensureInt } = require('../utils/numericHelpers');
+const { toTimestamp } = require('../utils/dateNormalize');
 const { neutralizeSpreadsheetFormula } = require('../utils/spreadsheetSafe');
 const logger = require('../utils/logger');
+const { languageIntlLocale } = require('../utils/issuerIntlLocale');
 
 function ensureRate(v) {
   if (v === null || v === undefined || v === '') return 0;
@@ -159,6 +165,16 @@ async function loadSkontoMap(invoiceIds) {
   return map;
 }
 
+// Chronological order for report and journal rows. On PostgreSQL `date` is a Date, and
+// String(Date) starts with the weekday name, so a string compare sorted the
+// PDF and CSV exports Fri, Mon, Thu (issue 2335). On SQLite it is text or
+// epoch ms; toTimestamp reads every shape. A row without a date sorts first.
+function byDate(a, b) {
+  const ta = toTimestamp(a.date);
+  const tb = toTimestamp(b.date);
+  return ((Number.isNaN(ta) ? -Infinity : ta) - (Number.isNaN(tb) ? -Infinity : tb)) || 0;
+}
+
 /**
  * Cost side of the Milchbüchlein view (Einnahmen-Ausgaben-Rechnung).
  *
@@ -205,7 +221,11 @@ async function loadCosts({ from, to, cur }) {
   // (no SQL date() function) so it's valid on both Postgres and SQLite — the
   // mocked unit tests can't catch a PG-only function error. invoice_date is a
   // DATE, created_at a TIMESTAMP; both compare correctly against ISO literals.
-  const toEnd = `${to} 23:59:59.999`;
+  // The bound is exclusive: 24:00 of the `to` day, with no zone. On SQLite,
+  // where created_at is text, every shape of the last day sorts below it
+  // ('YYYY-MM-DD HH:MM:SS', and ISO up to '…T23:59:59.999Z'); PostgreSQL
+  // reads 24:00 as the next midnight in the session time zone.
+  const beforeEnd = `${to}T24:00:00`;
 
   const push = (r) => {
     rows.push(r);
@@ -216,139 +236,122 @@ async function loadCosts({ from, to, cur }) {
   };
 
   // 1) Incoming invoices (external supplier payables).
-  if (await db.schema.hasTable('inbound_documents')) {
-    const inbound = await db('inbound_documents')
-      .leftJoin('events', 'inbound_documents.event_id', 'events.id')
-      // Date in range: invoice_date (a DATE) when set, else created_at (a
-      // TIMESTAMP). Split instead of COALESCE so we never compare mixed
-      // date/timestamp types (a Postgres error the mocked tests can't see).
-      .where((qb) => {
-        qb.whereBetween('inbound_documents.invoice_date', [from, to])
-          .orWhere((q2) => q2.whereNull('inbound_documents.invoice_date')
-            .andWhere('inbound_documents.created_at', '>=', from)
-            .andWhere('inbound_documents.created_at', '<=', toEnd));
-      })
-      // Currency match, but INCLUDE rows with no currency set — captured
-      // invoices (email/upload) often have a null currency; treat them as the
-      // report currency rather than silently dropping them from the cost side.
-      .where((qb) => { qb.where('inbound_documents.currency', cur).orWhereNull('inbound_documents.currency'); })
-      .whereNotIn('inbound_documents.status', ['declined', 'duplicate'])
-      .orderBy('inbound_documents.created_at', 'asc')
-      .select(
-        'inbound_documents.id',
-        'inbound_documents.invoice_date',
-        'inbound_documents.created_at',
-        'inbound_documents.supplier_name',
-        // inbound_documents has no free-text `description` column (that lives on
-        // `expenses`); use the supplier invoice number as the row descriptor so
-        // the cost side aligns with the expense rows without a phantom column.
-        'inbound_documents.invoice_number',
-        'inbound_documents.disposition',
-        'inbound_documents.tax_treatment',
-        'inbound_documents.status',
-        'inbound_documents.event_id',
-        'inbound_documents.net_amount_minor',
-        'inbound_documents.vat_amount_minor',
-        'inbound_documents.total_amount_minor',
-        'events.event_name as event_name',
-      );
-    for (const r of inbound) {
-      const vat = normMinor(r.vat_amount_minor);
-      let total = normMinor(r.total_amount_minor);
-      let net = normMinor(r.net_amount_minor);
-      if (!total && (net || vat)) total = net + vat;
-      if (!net && total) net = total - vat;
-      push({
-        id: r.id,
-        source: 'incoming',
-        date: r.invoice_date || r.created_at,
-        supplierLabel: (r.supplier_name && String(r.supplier_name).trim()) || '',
-        description: r.invoice_number || '',
-        eventName: r.event_id ? (r.event_name || '') : '',
-        disposition: r.disposition || '',
-        taxTreatment: r.tax_treatment || 'domestic',
-        status: r.status || '',
-        netMinor: net,
-        vatMinor: vat,
-        totalMinor: total,
-      });
-    }
+  const inbound = await db('inbound_documents')
+    .leftJoin('events', 'inbound_documents.event_id', 'events.id')
+    // Date in range: invoice_date (a DATE) when set, else created_at (a
+    // TIMESTAMP). Split instead of COALESCE so we never compare mixed
+    // date/timestamp types (a Postgres error the mocked tests can't see).
+    .where((qb) => {
+      qb.whereBetween('inbound_documents.invoice_date', [from, to])
+        .orWhere((q2) => q2.whereNull('inbound_documents.invoice_date')
+          .andWhere('inbound_documents.created_at', '>=', from)
+          .andWhere('inbound_documents.created_at', '<', beforeEnd));
+    })
+    // Currency match, but INCLUDE rows with no currency set — captured
+    // invoices (email/upload) often have a null currency; treat them as the
+    // report currency rather than silently dropping them from the cost side.
+    .where((qb) => { qb.where('inbound_documents.currency', cur).orWhereNull('inbound_documents.currency'); })
+    .whereNotIn('inbound_documents.status', ['declined', 'duplicate'])
+    .orderBy('inbound_documents.created_at', 'asc')
+    .select(
+      'inbound_documents.id',
+      'inbound_documents.invoice_date',
+      'inbound_documents.created_at',
+      'inbound_documents.supplier_name',
+      // inbound_documents has no free-text `description` column (that lives on
+      // `expenses`); use the supplier invoice number as the row descriptor so
+      // the cost side aligns with the expense rows without a phantom column.
+      'inbound_documents.invoice_number',
+      'inbound_documents.disposition',
+      'inbound_documents.tax_treatment',
+      'inbound_documents.status',
+      'inbound_documents.event_id',
+      'inbound_documents.net_amount_minor',
+      'inbound_documents.vat_amount_minor',
+      'inbound_documents.total_amount_minor',
+      'events.event_name as event_name',
+    );
+  for (const r of inbound) {
+    const vat = normMinor(r.vat_amount_minor);
+    let total = normMinor(r.total_amount_minor);
+    let net = normMinor(r.net_amount_minor);
+    if (!total && (net || vat)) total = net + vat;
+    if (!net && total) net = total - vat;
+    push({
+      id: r.id,
+      source: 'incoming',
+      date: r.invoice_date || r.created_at,
+      supplierLabel: (r.supplier_name && String(r.supplier_name).trim()) || '',
+      description: r.invoice_number || '',
+      eventName: r.event_id ? (r.event_name || '') : '',
+      disposition: r.disposition || '',
+      taxTreatment: r.tax_treatment || 'domestic',
+      status: r.status || '',
+      netMinor: net,
+      vatMinor: vat,
+      totalMinor: total,
+    });
   }
 
   // 2) Internal expenses (own-costs).
-  if (await db.schema.hasTable('expenses')) {
-    const isChf = cur === 'CHF';
-    const q = db('expenses')
-      .leftJoin('events', 'expenses.event_id', 'events.id')
-      .whereRaw('expenses.created_at >= ? AND expenses.created_at <= ?', [from, toEnd])
-      .whereNot('expenses.status', 'declined')
-      .whereNotIn('expenses.disposition', ['duplikat', 'abgelehnt']);
-    // CHF report includes every expense (all carry a CHF base). A
-    // foreign-currency report matches the expense's original currency.
-    if (!isChf) q.where('expenses.original_currency', cur);
-    const expenses = await q
-      .orderBy('expenses.created_at', 'asc')
-      .select(
-        'expenses.id',
-        'expenses.created_at',
-        'expenses.supplier_name',
-        'expenses.description',
-        'expenses.disposition',
-        'expenses.tax_treatment',
-        'expenses.status',
-        'expenses.event_id',
-        'expenses.original_currency',
-        'expenses.original_amount_minor',
-        'expenses.chf_amount_minor',
-        'expenses.net_amount_minor',
-        'expenses.vat_amount_minor',
-        'expenses.gross_amount_minor',
-        'events.event_name as event_name',
-      );
-    for (const r of expenses) {
-      const vat = normMinor(r.vat_amount_minor);
-      let net = normMinor(r.net_amount_minor);
-      let total = normMinor(r.gross_amount_minor);
-      // Fallback to the single stored amount when net/vat/gross are not
-      // broken out (internal mileage/per-diem expenses carry only a base
-      // amount, no VAT split).
-      const base = isChf ? normMinor(r.chf_amount_minor) : normMinor(r.original_amount_minor);
-      if (!total) total = (net || vat) ? net + vat : base;
-      if (!net) net = total - vat;
-      push({
-        id: r.id,
-        source: 'expense',
-        date: r.created_at,
-        supplierLabel: (r.supplier_name && String(r.supplier_name).trim()) || '',
-        description: r.description || '',
-        eventName: r.event_id ? (r.event_name || '') : '',
-        disposition: r.disposition || '',
-        taxTreatment: r.tax_treatment || 'domestic',
-        status: r.status || '',
-        netMinor: net,
-        vatMinor: vat,
-        totalMinor: total,
-      });
-    }
+  const isChf = cur === 'CHF';
+  const q = db('expenses')
+    .leftJoin('events', 'expenses.event_id', 'events.id')
+    .whereRaw('expenses.created_at >= ? AND expenses.created_at < ?', [from, beforeEnd])
+    .whereNot('expenses.status', 'declined')
+    .whereNotIn('expenses.disposition', ['duplikat', 'abgelehnt']);
+  // CHF report includes every expense (all carry a CHF base). A
+  // foreign-currency report matches the expense's original currency.
+  if (!isChf) q.where('expenses.original_currency', cur);
+  const expenses = await q
+    .orderBy('expenses.created_at', 'asc')
+    .select(
+      'expenses.id',
+      'expenses.created_at',
+      'expenses.supplier_name',
+      'expenses.description',
+      'expenses.disposition',
+      'expenses.tax_treatment',
+      'expenses.status',
+      'expenses.event_id',
+      'expenses.original_currency',
+      'expenses.original_amount_minor',
+      'expenses.chf_amount_minor',
+      'expenses.net_amount_minor',
+      'expenses.vat_amount_minor',
+      'expenses.gross_amount_minor',
+      'events.event_name as event_name',
+    );
+  for (const r of expenses) {
+    const vat = normMinor(r.vat_amount_minor);
+    let net = normMinor(r.net_amount_minor);
+    let total = normMinor(r.gross_amount_minor);
+    // Fallback to the single stored amount when net/vat/gross are not
+    // broken out (internal mileage/per-diem expenses carry only a base
+    // amount, no VAT split).
+    const base = isChf ? normMinor(r.chf_amount_minor) : normMinor(r.original_amount_minor);
+    if (!total) total = (net || vat) ? net + vat : base;
+    if (!net) net = total - vat;
+    push({
+      id: r.id,
+      source: 'expense',
+      date: r.created_at,
+      supplierLabel: (r.supplier_name && String(r.supplier_name).trim()) || '',
+      description: r.description || '',
+      eventName: r.event_id ? (r.event_name || '') : '',
+      disposition: r.disposition || '',
+      taxTreatment: r.tax_treatment || 'domestic',
+      status: r.status || '',
+      netMinor: net,
+      vatMinor: vat,
+      totalMinor: total,
+    });
   }
 
   // Stable chronological order across both sources.
-  rows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  rows.sort(byDate);
 
   return { rows, totalNet, totalVat, totalGross, reclaimableVat };
-}
-
-// Is the business VAT-registered? (Settings → Accounting). Returns null when the
-// setting was never set, so the caller can fall back to a behaviour-preserving
-// heuristic (charged output VAT this period ⇒ treat as registered).
-async function getVatRegisteredSetting() {
-  try {
-    const v = await getAppSetting('accounting_vat_registered');
-    if (v === undefined || v === null) return null;
-    return v === true || v === 1 || v === '1' || v === 'true';
-  } catch (_) {
-    return null;
-  }
 }
 
 /**
@@ -383,7 +386,7 @@ async function getTaxReport({ from, to, currency, includeCosts = true } = {}) {
       .leftJoin('events',            'invoices.event_id',            'events.id')
       .whereBetween('invoices.issue_date', [from, to])
       .where('invoices.currency', cur)
-      .whereIn('invoices.status', REPORTABLE_STATUSES)
+      .where((q) => orPaidAwaitingDelivery(q.whereIn('invoices.status', REPORTABLE_STATUSES)))
       .orderBy('invoices.invoice_number', 'asc')
       .select(
         'invoices.id',
@@ -586,7 +589,7 @@ async function getTaxReport({ from, to, currency, includeCosts = true } = {}) {
         totalMinor: -Math.abs(c.totalMinor),
       })),
     ];
-    ledger.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    ledger.sort(byDate);
 
     return {
       rows,
@@ -636,7 +639,6 @@ async function loadRenderContext(locale) {
     footerLine: profile.footer_line,
     vatId: profile.vat_id,
     logoPath: profile.logo_path,
-    pdfFontTtfPath: profile.pdf_font_ttf_path,
     pdfFontFamily: profile.pdf_font_family || null,
     showLogo: profile.pdf_show_logo == null ? true
       : (profile.pdf_show_logo === true || profile.pdf_show_logo === 1 || profile.pdf_show_logo === '1'),
@@ -700,7 +702,7 @@ function formatVatRate(rate, locale) {
   // 7.7 → "7.7 %" in en, "7,7 %" in de. Two decimals stripped for
   // tidiness when zero (8.10 → "8.1 %").
   const n = Number(rate || 0);
-  const intlLocale = locale === 'de' ? 'de-CH' : 'en-GB';
+  const intlLocale = languageIntlLocale(locale);
   const formatted = new Intl.NumberFormat(intlLocale, {
     minimumFractionDigits: 0, maximumFractionDigits: 2,
   }).format(n);
@@ -708,7 +710,7 @@ function formatVatRate(rate, locale) {
 }
 
 function rowCellValues(row, idx, locale, dateFormat, currency) {
-  const intlLocale = locale === 'de' ? 'de-CH' : 'en-GB';
+  const intlLocale = languageIntlLocale(locale);
   const typeLabel = t(
     locale,
     row.type === 'outgoing' ? 'tax_type_outgoing'
@@ -768,11 +770,16 @@ async function renderTaxReportPdf({ from, to, currency, locale, scope } = {}) {
   const showResult = xScope === 'all';
   const renderCtx = await loadRenderContext(locale);
   const useLocale = renderCtx.locale;
-  const intlLocale = useLocale === 'de' ? 'de-CH' : 'en-GB';
+  const intlLocale = languageIntlLocale(useLocale);
 
+  // The default PDF theme's font family (#1445). Its logo position is not
+  // taken: the report's title fills the top left, so the logo stays in the
+  // issuer column, the only place this layout draws it.
+  const theme = await require('./pdfThemeService').resolveTheme('default');
   const { doc, page, fonts } = pdfService.createBaseDocument({
     orientation: 'landscape',
     issuer: renderCtx.issuer,
+    theme: { ...theme, logo: { ...(theme && theme.logo), position: 'right' } },
     info: {
       Title: `${t(useLocale, 'tax_title')} ${report.period.from}–${report.period.to}`,
       Author: renderCtx.issuer.companyName || 'picpeak',
@@ -1129,5 +1136,5 @@ module.exports = {
   renderTaxReportPdf,
   renderTaxReportCsv,
   // Exposed for unit tests.
-  _internal: { grossUpLateFee, computeReportedAmounts, buildCustomerLabel, formatVatRate, loadCosts, scopeLedger, normalizeScope },
+  _internal: { grossUpLateFee, computeReportedAmounts, buildCustomerLabel, formatVatRate, loadCosts, scopeLedger, normalizeScope, byDate },
 };

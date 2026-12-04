@@ -52,13 +52,12 @@ const create = () => request(adminApp)
 describe('creating a transfer', () => {
   it('still accepts every documented field', async () => {
     const res = await create()
+      .field('kind', 'send')
       .field('title', 'Budget check')
       .field('message', 'hello')
       .field('expiresInDays', '7')
       .field('maxDownloads', '3')
       .field('graceDays', '1')
-      .field('allowUploads', 'false')
-      .field('uploadExpiresInDays', '7')
       .field('photoIds', JSON.stringify([]))
       .field('deliveryMethod', 'link')
       .field('recipientEmails', JSON.stringify([]))
@@ -68,7 +67,7 @@ describe('creating a transfer', () => {
 
   it('rejects more text fields than the handler reads', async () => {
     const before = await db('transfers').count('* as c').first();
-    let req = create();
+    let req = create().field('kind', 'send');
     for (let i = 0; i < 12; i++) req = req.field(`junk_${i}`, 'x');
     const res = await req.attach('files', Buffer.from('good'), { filename: 'album.pdf', contentType: 'application/pdf' });
     expect(res.status).toBe(400);
@@ -79,6 +78,7 @@ describe('creating a transfer', () => {
 
   it('rejects a text field far above what any documented field needs', async () => {
     const res = await create()
+      .field('kind', 'send')
       .field('message', 'a'.repeat(256 * 1024))
       .attach('files', Buffer.from('good'), { filename: 'album.pdf', contentType: 'application/pdf' });
     expect(res.status).toBe(400);
@@ -91,6 +91,7 @@ describe('adding files to an existing transfer', () => {
 
   beforeAll(async () => {
     const res = await create()
+      .field('kind', 'send')
       .attach('files', Buffer.from('good'), { filename: 'album.pdf', contentType: 'application/pdf' });
     transferId = res.body.transfer.id;
   });

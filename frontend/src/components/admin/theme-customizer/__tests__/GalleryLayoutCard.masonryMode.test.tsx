@@ -1,11 +1,11 @@
 /**
- * The Masonry mode select shows the mode the gallery renders (masonryModeOf):
- * a stored 'justified' as Rows, with the row settings, and an unknown value
- * as Columns, with the thumbnail scale.
+ * The Masonry mode picker shows the mode the gallery renders (masonryModeOf):
+ * a stored 'justified' as Rows, an unknown value as Columns with the column
+ * settings, never a picker with nothing selected.
  */
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 import { GalleryLayoutCard } from '../GalleryLayoutCard';
 import type { ThemeConfig } from '../../../../types/theme.types';
@@ -30,19 +30,19 @@ const renderCard = (theme: ThemeConfig) => render(
   />
 );
 
-const modeSelect = () => screen.getByDisplayValue(/Columns \(Pinterest-style\)|Rows \(Custom justified\)|Flickr/) as HTMLSelectElement;
+const checkedMode = () => within(screen.getByRole('radiogroup', { name: 'Layout Mode' })).getAllByRole('radio')
+  .filter((radio) => radio.getAttribute('aria-checked') === 'true')
+  .map((radio) => radio.textContent);
 
 describe('GalleryLayoutCard — Masonry mode', () => {
-  it('shows a stored justified as Rows, with the last-row alignment, and no longer offers it', () => {
-    renderCard({ galleryLayout: 'masonry', gallerySettings: { masonryMode: 'justified' } });
-    expect(modeSelect().value).toBe('rows');
-    expect(screen.queryByRole('option', { name: /Google Photos/ })).toBeNull();
-    expect(screen.getByText('Last Row Alignment')).toBeTruthy();
-  });
-
   it('shows an unknown stored mode as Columns, with the thumbnail scale', () => {
     renderCard({ galleryLayout: 'masonry', gallerySettings: { masonryMode: 'grid' as never } });
-    expect(modeSelect().value).toBe('columns');
+    expect(checkedMode()).toEqual([expect.stringContaining('branding.masonryModeNames.columns')]);
     expect(screen.getByText('Thumbnail Scale')).toBeTruthy();
+  });
+
+  it('shows a stored justified as Rows', () => {
+    renderCard({ galleryLayout: 'masonry', gallerySettings: { masonryMode: 'justified' } });
+    expect(checkedMode()).toEqual([expect.stringContaining('branding.masonryModeNames.rows')]);
   });
 });

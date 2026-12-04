@@ -26,6 +26,7 @@ const {
 } = require('../integration/helpers/crmDb');
 const svc = require('../../src/services/userManagementService');
 const { clearPermissionCache } = require('../../src/middleware/permissions');
+const { decodeSettingValue } = require('../helpers/settingValue');
 
 const STORED_URL = 'https://stored.example';
 
@@ -36,7 +37,7 @@ describe('settings protected-key boundary (/general)', () => {
   const auth = (req, tok) => req.set('Authorization', `Bearer ${tok}`);
   const readSiteUrl = async () => {
     const row = await db('app_settings').where({ setting_key: 'general_site_url' }).first();
-    return row ? JSON.parse(row.setting_value) : null;
+    return row ? decodeSettingValue(db, row.setting_value) : null;
   };
 
   beforeAll(async () => {
@@ -122,8 +123,7 @@ describe('settings protected-key boundary (/general)', () => {
 
   const readSetting = async (key) => {
     const row = await db('app_settings').where({ setting_key: key }).first();
-    if (!row) return undefined;
-    try { return JSON.parse(row.setting_value); } catch (_) { return row.setting_value; }
+    return row ? decodeSettingValue(db, row.setting_value) : undefined;
   };
 
   it('settings.edit role can save the Analytics tab unchanged on an install with no tracker settings yet', async () => {
@@ -208,6 +208,58 @@ describe('settings protected-key boundary (/general)', () => {
       .send({ analytics_umami_website_id: 'site-2', analytics_umami_share_url: 'https://share.example' });
     expect(res.status).toBe(200);
     expect(await readSetting('analytics_umami_website_id')).toBe('site-2');
+  });
+
+  // Whether visitors who sent Do Not Track are counted (issue 1921) is the
+  // same kind of decision as where the events go: super admin only, strictly
+  // boolean, and "on" while nothing is stored, so the tab's unchanged save
+  // passes for everyone.
+  it('only a super admin switches Do Not Track off, and only with a boolean', async () => {
+    const put = (tok, value) => auth(request(app).put('/api/admin/settings/analytics'), tok)
+      .send({ analytics_honor_do_not_track: value });
+    expect((await put(mgrTok, true)).status).toBe(200);
+    const denied = await put(mgrTok, false);
+    expect(denied.status).toBe(403);
+    expect(denied.body.keys.map((k) => k.key)).toEqual(['analytics_honor_do_not_track']);
+    expect(await readSetting('analytics_honor_do_not_track')).toBeUndefined();
+
+    // Every generic writer refuses a non-boolean, so the client (public
+    // settings) and the relay can never read the stored value differently.
+    for (const endpoint of ['analytics', 'general', 'seo', 'security']) {
+      for (const bad of ['false', 'true', 0, null]) {
+        const res = await auth(request(app).put(`/api/admin/settings/${endpoint}`), superTok)
+          .send({ analytics_honor_do_not_track: bad });
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('BAD_BOOLEAN');
+      }
+    }
+    expect(await readSetting('analytics_honor_do_not_track')).toBeUndefined();
+    expect((await put(superTok, false)).status).toBe(200);
+    expect(await readSetting('analytics_honor_do_not_track')).toBe(false);
+    // Unchanged for the delegated role again, now against the stored value.
+    expect((await put(mgrTok, false)).status).toBe(200);
+    expect((await put(superTok, true)).status).toBe(200);
+  });
+
+  // Sending the website's page views to the tracker (issue 2618) decides
+  // where visitor data goes, as the tracker itself does: super admin only,
+  // strictly boolean, and off while nothing is stored.
+  it('only a super admin sends the website\'s page views to the tracker, and only with a boolean', async () => {
+    const put = (tok, value) => auth(request(app).put('/api/admin/settings/analytics'), tok)
+      .send({ analytics_website_forward: value });
+    expect((await put(mgrTok, false)).status).toBe(200);
+    const denied = await put(mgrTok, true);
+    expect(denied.status).toBe(403);
+    expect(denied.body.keys.map((k) => k.key)).toEqual(['analytics_website_forward']);
+    for (const bad of ['true', 1, null]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await put(superTok, bad);
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('BAD_BOOLEAN');
+    }
+    expect((await put(superTok, true)).status).toBe(200);
+    expect(await readSetting('analytics_website_forward')).toBe(true);
+    expect((await put(superTok, false)).status).toBe(200);
   });
 
   it('super_admin can change the tracker URL', async () => {

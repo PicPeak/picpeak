@@ -36,6 +36,9 @@ const s3Config = {
   backup_s3_region: 'us-east-1',
 };
 
+// The approval request is a warning Notice titled privateEndpoint.title.
+const approvalBox = () => screen.queryByText('backup.configuration.privateEndpoint.title')?.closest('[role="status"]') ?? null;
+
 const renderForm = (config: Record<string, unknown> = s3Config, privateEndpointOrigin: string | null = null) => {
   const onSave = vi.fn();
   render(
@@ -50,7 +53,13 @@ const renderForm = (config: Record<string, unknown> = s3Config, privateEndpointO
 };
 
 const testButton = () => screen.getByRole('button', { name: /backup.actions.testConnection/ });
-const saveButton = () => screen.getByRole('button', { name: /backup.configuration.saveSettings/ });
+// The save bar's button is disabled while nothing changed, so flip a
+// checkbox that is not under test before saving.
+const touch = () => userEvent.click(screen.getByRole('checkbox', { name: /whatToBackup\.photos/ }));
+const save = async () => {
+  await touch();
+  await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+};
 
 describe('BackupConfiguration connection test', () => {
   beforeEach(() => {
@@ -93,7 +102,8 @@ describe('BackupConfiguration connection test', () => {
     const onSave = renderForm();
 
     await userEvent.click(testButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent('http://rustfs.lan:9000');
+    await screen.findByText('backup.configuration.privateEndpoint.title');
+    expect(approvalBox()).toHaveTextContent('http://rustfs.lan:9000');
     expect(toastApi.warning).toHaveBeenCalledWith('backup.errors.S3_PRIVATE_ENDPOINT');
 
     await userEvent.click(screen.getByRole('checkbox', { name: /privateEndpoint.approve/ }));
@@ -103,7 +113,7 @@ describe('BackupConfiguration connection test', () => {
       private_endpoint_approval: 'http://rustfs.lan:9000',
     }));
 
-    await userEvent.click(saveButton());
+    await save();
     expect(onSave.mock.calls[0][0]).toEqual(expect.objectContaining({
       backup_s3_private_endpoint_approval: 'http://rustfs.lan:9000',
     }));
@@ -111,16 +121,16 @@ describe('BackupConfiguration connection test', () => {
 
   it('shows the approval for a save the backend refused, and drops it when the endpoint changes', async () => {
     renderForm(s3Config, 'http://rustfs.lan:9000');
-    expect(screen.getByRole('alert')).toHaveTextContent('http://rustfs.lan:9000');
+    expect(approvalBox()).toHaveTextContent('http://rustfs.lan:9000');
 
     await userEvent.type(screen.getByDisplayValue('http://rustfs.lan:9000'), '1');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(approvalBox()).toBeNull();
   });
 
   it('does not echo a stored approval back unless it is approved again', async () => {
     const onSave = renderForm({ ...s3Config, backup_s3_private_endpoint_approval: 'http://rustfs.lan:9000' });
 
-    await userEvent.click(saveButton());
+    await save();
 
     expect(onSave.mock.calls[0][0]).not.toHaveProperty('backup_s3_private_endpoint_approval');
   });
@@ -158,10 +168,11 @@ describe('BackupConfiguration rsync connection test', () => {
 });
 
 describe('automatic-backup switch', () => {
-  it('colours the track with a defined token when on', () => {
+  it('colours the track with a defined token when on', async () => {
     renderForm();
-    const track = screen.getByRole('checkbox', { name: '' }).nextElementSibling as HTMLElement;
-    expect(track.className).toContain('peer-checked:bg-primary-600');
-    expect(track.className).not.toMatch(/peer-checked:bg-primary(\s|$)/);
+    const track = screen.getByRole('switch', { name: /enableBackup/ });
+    await userEvent.click(track);
+    expect(track).toBeChecked();
+    expect(track.className).toContain('bg-accent-strong');
   });
 });

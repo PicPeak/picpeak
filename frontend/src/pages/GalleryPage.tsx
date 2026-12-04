@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { isGalleryTemporarilyDisabled } from '../utils/galleryAvailability';
+import { GalleryUnavailableNotice } from '../components/gallery/GalleryUnavailableNotice';
 import { useParams, Link } from 'react-router-dom';
 import { AlertCircle, Check, Clock, Copy } from 'lucide-react';
 import { differenceInDays } from 'date-fns';
@@ -6,15 +8,18 @@ import { useTranslation } from 'react-i18next';
 import { useLocalizedDate } from '../hooks/useLocalizedDate';
 import { usePublicSettings } from '../hooks/usePublicSettings';
 
-import { Card, CardContent, Input, Button, ReCaptcha, CMSContentBlock, PoweredBy } from '../components/common';
+import { Input, Button, ReCaptcha, CMSContentBlock, PoweredBy } from '../components/common';
 import { useGalleryAuth, useTheme } from '../contexts';
 import { useGalleryInfo } from '../hooks/useGallery';
+import { useGalleryText } from '../hooks/useGalleryText';
+import { useFollowGalleryRename } from '../hooks/useFollowGalleryRename';
+import { useShowAgbLink } from '../hooks/useShowAgbLink';
 import { GalleryView } from '../components/gallery';
 import { GallerySkeleton } from '../components/gallery/GallerySkeleton';
 import { PasswordChangeRequiredNotice } from '../components/gallery/PasswordChangeRequiredNotice';
 import { analyticsService } from '../services/analytics.service';
 import { galleryService } from '../services';
-import { GALLERY_THEME_PRESETS } from '../types/theme.types';
+import { resolveEventTheme } from '../utils/resolveEventTheme';
 import { buildResourceUrl } from '../utils/url';
 import { isGalleryPublic, normalizeRequirePassword } from '../utils/accessControl';
 import { detectInAppBrowser } from '../utils/inAppBrowser';
@@ -24,9 +29,13 @@ import { parseDateValue } from '../utils/parseDateValue';
 
 export const GalleryPage: React.FC = () => {
   const { slug: rawSlug, token: rawToken } = useParams<{ slug: string; token?: string }>();
-  const { isAuthenticated, login, event } = useGalleryAuth();
+  // isLoading is the session-restore probe. Public auto-login must wait for
+  // it — otherwise an empty-password guest token can overwrite a real client
+  // cookie while isAuthenticated is still false (fork survey A3 / #1563).
+  const { isAuthenticated, isLoading: isRestoringSession, login, event, isClient, viaCustomer } = useGalleryAuth();
   const { t, i18n } = useTranslation();
-  const { format } = useLocalizedDate();
+  const showAgb = useShowAgbLink();
+  const { formatExpiry } = useLocalizedDate();
   const { setTheme } = useTheme();
   const [password, setPassword] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -65,6 +74,8 @@ export const GalleryPage: React.FC = () => {
   const [identifierError, setIdentifierError] = useState<string | null>(null);
   const [identifierNeedsPasswordChange, setIdentifierNeedsPasswordChange] = useState(false);
   const [identifierAdminSessionExpired, setIdentifierAdminSessionExpired] = useState(false);
+  const [identifierDisabled, setIdentifierDisabled] = useState(false);
+  const [loginUnavailable, setLoginUnavailable] = useState(false);
   const lastResolvedIdentifier = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -105,6 +116,7 @@ export const GalleryPage: React.FC = () => {
           setIdentifierError(message);
           setIdentifierNeedsPasswordChange(isPasswordChangeRequired(error));
           setIdentifierAdminSessionExpired(isAdminSessionExpired(error));
+          setIdentifierDisabled(isGalleryTemporarilyDisabled(error));
         })
         .finally(() => {
           if (!cancelled) {
@@ -126,55 +138,39 @@ export const GalleryPage: React.FC = () => {
     isLoading: isLoadingInfoQuery,
     error: infoError
   } = useGalleryInfo(canFetchGalleryInfo ? resolvedSlug ?? undefined : undefined, resolvedToken, canFetchGalleryInfo);
-  const isLoadingInfo = isLoadingInfoQuery || isResolvingIdentifier;
+  // An old slug of a renamed gallery answers 301 naming the new one.
+  const followingRename = useFollowGalleryRename(infoError, resolvedSlug);
+  const isLoadingInfo = isLoadingInfoQuery || isResolvingIdentifier || followingRename;
   const requiresPassword = normalizeRequirePassword(galleryInfo?.requires_password, true);
 
   React.useEffect(() => {
     setAutoLoginAttempted(false);
+    setLoginUnavailable(false);
   }, [resolvedSlug]);
   
   const { data: settingsData, isLoading: isLoadingSettings } = usePublicSettings();
   
-  // Set language from admin settings when on login page
+  // Set language from admin settings when on login page. Not for a gallery
+  // in visitor-language mode (issue 2550): it follows the language the
+  // visitor's browser asked for, so forcing the default here would show
+  // every guest the default language's texts. Waits for /info (or its
+  // failure) to know the mode.
+  const galleryInfoSettled = Boolean(galleryInfo) || Boolean(infoError);
+  const followsVisitorLanguage = galleryInfo?.text_language_mode === 'visitor';
   React.useEffect(() => {
-    if (!isAuthenticated && settingsData?.default_language) {
-      i18n.changeLanguage(settingsData.default_language);
-    }
-  }, [settingsData, isAuthenticated, i18n]);
+    if (isAuthenticated || !settingsData?.default_language || !galleryInfoSettled || followsVisitorLanguage) return;
+    i18n.changeLanguage(settingsData.default_language);
+  }, [settingsData, isAuthenticated, i18n, galleryInfoSettled, followsVisitorLanguage]);
+  const loginTitle = useGalleryText(galleryInfo).pair(galleryInfo?.event_name, galleryInfo?.translations?.event_name);
 
   // Apply theme for gallery (both login page and authenticated view)
   React.useEffect(() => {
     if (galleryInfo && settingsData) {
-      let themeToApply = null;
-
-      if (galleryInfo.color_theme) {
-        try {
-          // Check if it's a valid JSON string
-          if (galleryInfo.color_theme.startsWith('{')) {
-            themeToApply = JSON.parse(galleryInfo.color_theme);
-          } else {
-            // Handle legacy theme names - check if it's a preset
-            const preset = GALLERY_THEME_PRESETS[galleryInfo.color_theme];
-            if (preset) {
-              themeToApply = preset.config;
-            } else {
-              // Unknown theme name, fall back to global theme
-              if (settingsData.theme_config) {
-                themeToApply = settingsData.theme_config;
-              }
-            }
-          }
-        } catch (e) {
-          console.error('Failed to parse event theme:', e);
-          // Fall back to global theme
-          if (settingsData.theme_config) {
-            themeToApply = settingsData.theme_config;
-          }
-        }
-      } else if (settingsData.theme_config) {
-        // No event theme, use global theme
-        themeToApply = settingsData.theme_config;
-      }
+      const themeToApply = resolveEventTheme(
+        galleryInfo.color_theme,
+        settingsData.theme_config,
+        (e) => console.error('Failed to parse event theme:', e),
+      );
 
       // The hero photo ID is injected into gallerySettings by GalleryView,
       // which reads it off the /photos response. /info doesn't carry it.
@@ -193,7 +189,7 @@ export const GalleryPage: React.FC = () => {
       return;
     }
 
-    if (galleryInfo && !isAdminPreview && isGalleryPublic(galleryInfo.requires_password) && !isAuthenticated && !autoLoginAttempted && !isLoadingSettings) {
+    if (galleryInfo && !isAdminPreview && isGalleryPublic(galleryInfo.requires_password) && !isRestoringSession && !isAuthenticated && !autoLoginAttempted && !isLoadingSettings) {
       setAutoLoginAttempted(true);
       setIsLoggingIn(true);
       login(resolvedSlug, '')
@@ -201,6 +197,10 @@ export const GalleryPage: React.FC = () => {
           setLoginError(null);
         })
         .catch((error: any) => {
+          if (isGalleryTemporarilyDisabled(error)) {
+            setLoginUnavailable(true);
+            return;
+          }
           const message = error?.response?.data?.error;
           if (message) {
             setLoginError(message);
@@ -210,7 +210,7 @@ export const GalleryPage: React.FC = () => {
           setIsLoggingIn(false);
         });
     }
-  }, [galleryInfo, isAdminPreview, isAuthenticated, autoLoginAttempted, login, resolvedSlug, isResolvingIdentifier, isLoadingSettings]);
+  }, [galleryInfo, isAdminPreview, isAuthenticated, isRestoringSession, autoLoginAttempted, login, resolvedSlug, isResolvingIdentifier, isLoadingSettings]);
 
   // Calculate days until expiration (null if no expiration set)
   const daysUntilExpiration = galleryInfo?.expires_at
@@ -250,6 +250,10 @@ export const GalleryPage: React.FC = () => {
         });
       }
     } catch (error: any) {
+      if (isGalleryTemporarilyDisabled(error)) {
+        setLoginUnavailable(true);
+        return;
+      }
       console.error('Login error:', error);
       const errorMessage = error.response?.data?.error || '';
       const statusCode = error.response?.status;
@@ -345,6 +349,10 @@ export const GalleryPage: React.FC = () => {
     return <PasswordChangeRequiredNotice reason="session" />;
   }
 
+  if (loginUnavailable || (identifierError && identifierDisabled && !resolvedSlug && !isResolvingIdentifier) || isGalleryTemporarilyDisabled(infoError)) {
+    return <GalleryUnavailableNotice error={infoError} />;
+  }
+
   // Gallery missing / archived / expired-link / unresolvable identifier all
   // collapse into the customisable "gallery-not-found" CMS page (#324).
   // Admins can edit the title, body, and logo from the CMS Pages tab; the
@@ -374,20 +382,20 @@ export const GalleryPage: React.FC = () => {
           )}
           
           <div className="flex-1 flex items-center justify-center">
-            <Card className="max-w-md w-full mx-4">
-              <CardContent className="text-center py-12">
-                <Clock className="w-16 h-16 text-amber-500 mx-auto mb-4" />
+            <div className="card-themed text-theme p-6 max-w-md w-full mx-4">
+              <div className="text-center py-12">
+                <Clock className="w-16 h-16 text-status hue-warning mx-auto mb-4" />
                 <h2 className="text-xl font-semibold mb-2">{t('gallery.expired')}</h2>
                 {galleryInfo.expires_at && (
-                  <p className="text-neutral-600 mb-4">
-                    {t('gallery.expiredOn', { date: format(parseDateValue(galleryInfo.expires_at), 'PP') })}
+                  <p className="text-muted-theme mb-4">
+                    {t('gallery.expiredOn', { date: formatExpiry(galleryInfo.expires_at) })}
                   </p>
                 )}
-                <p className="text-sm text-neutral-500">
+                <p className="text-sm text-muted-theme">
                   {t('gallery.contactOrganizer')}
                 </p>
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           </div>
           
           {/* Legal Links */}
@@ -395,19 +403,30 @@ export const GalleryPage: React.FC = () => {
             <div className="flex items-center justify-center gap-4">
               <Link 
                 to="/impressum" 
-                className="text-xs text-neutral-500 hover:text-neutral-700 transition-colors"
+                className="text-xs text-muted-theme hover:text-theme transition-colors"
               >
                 {t('legal.impressum')}
               </Link>
-              <span className="text-xs text-neutral-400">|</span>
+              <span className="text-xs text-muted-theme">|</span>
+              {showAgb && (
+                <>
+                  <Link
+                    to="/agb"
+                    className="text-xs text-muted-theme hover:text-theme transition-colors"
+                  >
+                    {t('legal.agb')}
+                  </Link>
+                  <span className="text-xs text-muted-theme">|</span>
+                </>
+              )}
               <Link 
                 to="/datenschutz" 
-                className="text-xs text-neutral-500 hover:text-neutral-700 transition-colors"
+                className="text-xs text-muted-theme hover:text-theme transition-colors"
               >
                 {t('legal.datenschutz')}
               </Link>
             </div>
-            <PoweredBy className="text-xs mt-2 text-neutral-500" />
+            <PoweredBy className="text-xs mt-2 text-muted-theme" />
           </div>
         </div>
       </div>
@@ -440,7 +459,8 @@ export const GalleryPage: React.FC = () => {
 
   // Show gallery view if authenticated
   if (isAuthenticated && event) {
-    return <GalleryView slug={gallerySlugForView} event={event} requiresPassword={requiresPassword} />;
+    return <GalleryView key={`${gallerySlugForView}:${isClient ? 'client' : viaCustomer ? 'customer' : 'guest'}`}
+      slug={gallerySlugForView} event={event} requiresPassword={requiresPassword} />;
   }
 
   // Public gallery: auto-login is in flight (or about to fire). Show the
@@ -467,8 +487,8 @@ export const GalleryPage: React.FC = () => {
     return (
       <div className="min-h-screen flex items-center justify-center p-4"
         style={{ backgroundColor: 'var(--color-background, #fafafa)' }}>
-        <Card className="w-full max-w-md">
-          <CardContent className="p-6 text-center">
+        <div className="card-themed text-theme w-full max-w-md">
+          <div className="p-6 text-center">
             <AlertCircle className="w-10 h-10 mx-auto mb-3 text-muted-theme" />
             <p className="text-base mb-4">
               {loginError || t('gallery.failedToLoad', 'Failed to load gallery')}
@@ -481,8 +501,8 @@ export const GalleryPage: React.FC = () => {
             >
               {t('gallery.tryAgain', 'Try again')}
             </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </div>
     );
   }
@@ -507,21 +527,24 @@ export const GalleryPage: React.FC = () => {
                 className="h-12 sm:h-16 lg:h-20 w-auto object-contain mx-auto mb-3 sm:mb-4"
               />
             )}
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-2 px-2" style={{ color: 'var(--color-primary, #5C8762)' }}>
-              {galleryInfo?.event_name}
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-2 px-2" style={{ color: 'var(--color-accent-dark)' }}>
+              {loginTitle.primary}
+              {loginTitle.secondary && (
+                <span className="block mt-1 text-[0.55em] font-normal opacity-75" data-gallery-text="secondary">{loginTitle.secondary}</span>
+              )}
             </h1>
           </div>
 
           {/* Expiration Warning */}
           {daysUntilExpiration !== null && daysUntilExpiration <= 7 && (
-            <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+            <div className="mb-4 p-3 status-chip hue-warning rounded-lg">
               <div className="flex items-start">
-                <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-600 mt-0.5 mr-2 flex-shrink-0" />
+                <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5 mt-0.5 mr-2 flex-shrink-0" />
                 <div>
-                  <p className="text-xs sm:text-sm font-medium text-amber-800">
+                  <p className="text-xs sm:text-sm font-medium">
                     {t('gallery.expiresIn', { count: daysUntilExpiration })}
                   </p>
-                  <p className="text-xs text-amber-700 mt-1">
+                  <p className="text-xs mt-1">
                     {t('gallery.downloadBefore')}
                   </p>
                 </div>
@@ -529,8 +552,8 @@ export const GalleryPage: React.FC = () => {
             </div>
           )}
 
-          <Card>
-            <CardContent className="p-4 sm:p-6">
+          <div className="card-themed text-theme">
+            <div className="p-4 sm:p-6">
               <h2 className="text-base sm:text-lg lg:text-xl font-semibold mb-4">{t('auth.enterPassword')}</h2>
 
               {/* Instagram in-app browser blocker (#654). Field reports show
@@ -543,10 +566,10 @@ export const GalleryPage: React.FC = () => {
               {iabBlocked && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/40 p-4 text-sm text-red-900 dark:text-red-100"
+                  className="rounded-lg status-chip hue-danger p-4 text-sm"
                 >
                   <div className="flex items-start">
-                    <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 mt-0.5 mr-2 flex-shrink-0" />
+                    <AlertCircle className="w-5 h-5 mt-0.5 mr-2 flex-shrink-0" />
                     <div>
                       <p className="font-medium">
                         {t('auth.iab.instagram.blockedTitle', "Instagram's browser can't open this gallery")}
@@ -579,7 +602,7 @@ export const GalleryPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIabOverride(true)}
-                    className="mt-3 w-full text-center text-xs text-red-800 dark:text-red-200 underline"
+                    className="mt-3 w-full text-center text-xs underline"
                   >
                     {t('auth.iab.instagram.tryAnyway', 'Try entering the password here anyway')}
                   </button>
@@ -589,6 +612,7 @@ export const GalleryPage: React.FC = () => {
               {!iabBlocked && (
               <form onSubmit={handleLogin} className="space-y-4">
                 <Input
+                  themed
                   type="password"
                   label={t('auth.password')}
                   placeholder={t('auth.passwordPlaceholder')}
@@ -629,31 +653,42 @@ export const GalleryPage: React.FC = () => {
               )}
 
               {!iabBlocked && (
-                <p className="text-xs text-neutral-500 text-center mt-4 sm:mt-6">
+                <p className="text-xs text-muted-theme text-center mt-4 sm:mt-6">
                   {t('auth.passwordHint')}
                 </p>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </div>
 
           {/* Legal Links */}
           <div className="text-center mt-4 sm:mt-6">
             <div className="flex items-center justify-center gap-4">
               <Link 
                 to="/impressum" 
-                className="text-xs text-neutral-500 hover:text-neutral-700 transition-colors"
+                className="text-xs text-muted-theme hover:text-theme transition-colors"
               >
                 {t('legal.impressum')}
               </Link>
-              <span className="text-xs text-neutral-400">|</span>
+              <span className="text-xs text-muted-theme">|</span>
+              {showAgb && (
+                <>
+                  <Link
+                    to="/agb"
+                    className="text-xs text-muted-theme hover:text-theme transition-colors"
+                  >
+                    {t('legal.agb')}
+                  </Link>
+                  <span className="text-xs text-muted-theme">|</span>
+                </>
+              )}
               <Link 
                 to="/datenschutz" 
-                className="text-xs text-neutral-500 hover:text-neutral-700 transition-colors"
+                className="text-xs text-muted-theme hover:text-theme transition-colors"
               >
                 {t('legal.datenschutz')}
               </Link>
             </div>
-            <PoweredBy className="text-xs mt-2 text-neutral-500" />
+            <PoweredBy className="text-xs mt-2 text-muted-theme" />
           </div>
         </div>
       </div>

@@ -24,12 +24,14 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { rateLimitKey } = require('../utils/rateLimitKey');
-const { body } = require('express-validator');
+const { body, param } = require('express-validator');
 const { handleAsync, validateRequest, successResponse } = require('../utils/routeHelpers');
+const { pipeStreamToResponse } = require('../utils/streamResponse');
 const contractService = require('../services/contractService');
 const publicDocumentViews = require('../services/publicDocumentViews');
 const verification = require('../services/publicDocumentVerificationService');
 const { clientIpForAudit } = require('../utils/clientIp');
+const { requireFeatureFlag } = require('../middleware/requireFeatureFlag');
 const { loadActionToken, preMulterTokenGuard } = require('../utils/publicTokenGuards');
 const {
   signedPdfSingle,
@@ -49,6 +51,9 @@ const TABLE = 'contract_action_tokens';
 
 const router = express.Router();
 router.use(require('../database/crmAccess').crmCapabilityRouter('public contract action-token capability'));
+// With contracts switched off, every route here (the code steps included) is
+// refused with the same code the admin routes use.
+router.use(requireFeatureFlag('contracts', 'CONTRACTS_DISABLED'));
 
 const previewLimiter = rateLimit({
   windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: rateLimitKey,
@@ -93,6 +98,32 @@ router.get(
     return successResponse(res, { contract: { ...view, verificationRequired: false } });
   }),
 );
+
+// One of the contract's attachments (#1445), for the customer holding the
+// signing link. The attachment must belong to this contract, its bytes must
+// still match what the contract recorded, and the visitor must have
+// confirmed the emailed code — the same grant the view above needs.
+router.get(
+  '/:token/attachments/:attachmentId',
+  previewLimiter,
+  [tokenParam(), param('attachmentId').isInt({ min: 1 }).toInt()],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const tokenRow = await loadActionToken(req, res, { tableName: TABLE, token: req.params.token });
+    if (!tokenRow) return undefined;
+    if (!verification.hasValidGrant(req, KIND, tokenRow, req.params.token)) {
+      return sendVerificationRequired(res);
+    }
+    const attachments = require('../services/contract/attachments');
+    const file = await attachments.openContractAttachment(tokenRow.contract_id, req.params.attachmentId);
+    const { buildContentDisposition } = require('../utils/filenameSanitizer');
+    res.set('Referrer-Policy', 'no-referrer');
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', buildContentDisposition(attachments.downloadName(file.name), 'attachment'));
+    return res.send(file.buffer);
+  }),
+);
+
 
 router.post(
   '/:token/sign',
@@ -192,7 +223,9 @@ router.get(
     }
     res.set('Content-Type', 'application/pdf');
     res.set('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
-    return fs.createReadStream(filePath).pipe(res);
+    // Lazy open: a file removed after the path check errors outside
+    // handleAsync, so the helper answers it instead of the process dying.
+    return pipeStreamToResponse(fs.createReadStream(filePath), res, { context: `contract ${contract.id} PDF` });
   }),
 );
 

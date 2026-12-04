@@ -133,4 +133,7 @@ describe('hidden-photo access control (GHSA cluster)', () => {
       expect(res.status).toBe(200);
     });
   });
+
+  // A capability minted while a photo is visible must stop serving once the
+  // photo is hidden — unless minted by a client (clientBypass in the token).
 });

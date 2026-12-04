@@ -10,7 +10,7 @@ const { requirePermission } = require('../../middleware/permissions');
 const { archiveEvent } = require('../../services/archiveService');
 const logger = require('../../utils/logger');
 const { errorResponse, safeValidationErrors } = require('../../utils/routeHelpers');
-const { requireEventOwnership, filterOwnedEventIds } = require('../../middleware/ownership');
+const { requireEventOwner, filterOwnedEventIds } = require('../../middleware/ownership');
 const { deleteEventCascade } = require('./helpers');
 
 
@@ -33,7 +33,7 @@ module.exports = (router) => {
 
 
   // Archive event
-  router.post('/:id/archive', adminAuth, requirePermission('events.archive'), requireEventOwnership, async (req, res) => {
+  router.post('/:id/archive', adminAuth, requirePermission('events.archive'), requireEventOwner, async (req, res) => {
     try {
       const { id } = req.params;
 
@@ -58,6 +58,10 @@ module.exports = (router) => {
 
       res.json({ message: 'Event archived successfully' });
     } catch (error) {
+      // Another job holds the gallery (issue 2012), or finished it first.
+      if (error.code === 'ARCHIVE_IN_PROGRESS' || error.code === 'EVENT_ALREADY_ARCHIVED') {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       errorResponse(res, error, 500, 'Failed to archive event');
     }
   });
@@ -83,7 +87,7 @@ module.exports = (router) => {
       // Foreign/non-existent ids are dropped and reported as failures so this
       // route can't archive another admin's events (the single-event
       // /:id/archive route enforces the same via requireEventOwnership).
-      const { allowed: allowedIds, denied: deniedIds } = await filterOwnedEventIds(req.admin, eventIds);
+      const { allowed: allowedIds, denied: deniedIds } = await filterOwnedEventIds(req.admin, eventIds, { honourManageAll: true });
 
       const results = {
         successful: [],
@@ -125,6 +129,10 @@ module.exports = (router) => {
             name: event.event_name
           });
         } catch (error) {
+          if (error.code === 'ARCHIVE_IN_PROGRESS' || error.code === 'EVENT_ALREADY_ARCHIVED') {
+            results.failed.push({ id: event.id, name: event.event_name, error: error.message, code: error.code });
+            continue;
+          }
           logger.error(`Failed to archive event ${event.id}:`, error);
           results.failed.push({
             id: event.id,
@@ -171,7 +179,7 @@ module.exports = (router) => {
       // admin/editor scoped to their own events could cascade-delete any
       // event by id. Foreign/non-existent ids are dropped and reported as
       // failures (indistinguishable, to avoid an existence oracle).
-      const { allowed: allowedIds, denied: deniedIds } = await filterOwnedEventIds(req.admin, eventIds);
+      const { allowed: allowedIds, denied: deniedIds } = await filterOwnedEventIds(req.admin, eventIds, { honourManageAll: true });
 
       const results = {
         successful: [],
@@ -187,7 +195,8 @@ module.exports = (router) => {
           results.failed.push({
             id: eventId,
             name: null,
-            error: err.code === 'EVENT_NOT_FOUND' ? 'Event not found' : 'Failed to delete event'
+            error: err.code === 'EVENT_NOT_FOUND' ? 'Event not found'
+              : err.code === 'ARCHIVE_IN_PROGRESS' ? err.message : 'Failed to delete event'
           });
           logger.warn('Bulk-delete: per-event failure', { eventId, error: err.message });
         }

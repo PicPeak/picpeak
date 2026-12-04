@@ -256,6 +256,27 @@ describe('admin newsletters routes', () => {
     expect(res.body.html).toContain('Hi Robin');
   });
 
+  it('previews a named customer only for an admin who may view customers', async () => {
+    const [id] = await db('customer_accounts').insert({
+      email: 'private@example.com', first_name: 'Dora', is_active: 1,
+      marketing_opt_out: 1, created_at: new Date().toISOString(),
+    }).returning('id');
+    const customerId = typeof id === 'object' ? id.id : id;
+    const { body } = await createDraft();
+
+    // newsletters.view without customers.view
+    const named = await request(app)
+      .post(`${MOUNT}/${body.campaign.id}/preview`).set(auth(viewerToken))
+      .send({ customerId });
+    expect(named.status).toBe(403);
+    expect(JSON.stringify(named.body)).not.toContain('Dora');
+
+    const sample = await request(app)
+      .post(`${MOUNT}/${body.campaign.id}/preview`).set(auth(viewerToken)).send({});
+    expect(sample.status).toBe(200);
+    expect(sample.body.isSample).toBe(true);
+  });
+
   // ---- recipients listing ------------------------------------------------
 
   it('paginates the recipients list', async () => {
@@ -275,6 +296,25 @@ describe('admin newsletters routes', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(2);
     expect(res.body.pagination.total).toBe(5);
+  });
+
+  it('lists recipients only for an admin who may view customers', async () => {
+    await db('customer_accounts').insert({
+      email: 'listed@example.com', is_active: 1, marketing_opt_out: 0,
+      created_at: new Date().toISOString(),
+    });
+    const { body } = await createDraft();
+    const id = body.campaign.id;
+    await request(app).post(`${MOUNT}/${id}/queue`).set(auth(superToken));
+
+    // newsletters.view without customers.view
+    const res = await request(app).get(`${MOUNT}/${id}/recipients`).set(auth(viewerToken));
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(res.body)).not.toContain('listed@example.com');
+
+    const allowed = await request(app).get(`${MOUNT}/${id}/recipients`).set(auth(superToken));
+    expect(allowed.status).toBe(200);
+    expect(allowed.body.data).toHaveLength(1);
   });
 
   it('filters the recipients list by status', async () => {
@@ -304,5 +344,23 @@ describe('admin newsletters routes', () => {
 
   it('rejects an unknown status filter', async () => {
     expect((await request(app).get(`${MOUNT}?status=bogus`).set(auth(superToken))).status).toBe(400);
+  });
+
+  it('saves and answers a groups rule, and refuses one it cannot hold (#1443)', async () => {
+    const [inserted] = await db('customer_groups').insert({
+      name: 'Newsletter segment', name_key: 'newsletter segment', color: '#2563EB', sort_order: 1,
+      is_archived: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    }).returning('id');
+    const groupId = typeof inserted === 'object' ? inserted.id : inserted;
+
+    const { body } = await createDraft({ recipientMode: 'groups', groupIds: [groupId], groupMatch: 'all' });
+    expect(body.campaign).toMatchObject({ recipientMode: 'groups', groupIds: [groupId], groupMatch: 'all' });
+
+    const put = (payload) => request(app).put(`${MOUNT}/${body.campaign.id}`).set(auth(superToken)).send(payload);
+    expect((await put({ groupMatch: 'some' })).status).toBe(400);
+    expect((await put({ groupIds: Array.from({ length: 101 }, (_, i) => i + 1) })).status).toBe(400);
+    expect((await put({ groupIds: ['x'] })).status).toBe(400);
+
+    await db('customer_groups').where({ id: groupId }).del();
   });
 });

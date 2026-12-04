@@ -31,6 +31,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 
 const { bootCrmDb } = require('../integration/helpers/crmDb');
+const { decodeSettingValue } = require('../helpers/settingValue');
 
 describe('backup destinations, restores and portable import are Super Admin only', () => {
   let db;
@@ -65,7 +66,7 @@ describe('backup destinations, restores and portable import are Super Admin only
 
   const storedSetting = async (key) => {
     const row = await db('app_settings').where({ setting_key: key }).first();
-    return row ? JSON.parse(row.setting_value) : undefined;
+    return row ? decodeSettingValue(db, row.setting_value) : undefined;
   };
 
   const setBackupSettings = async (settings) => {
@@ -136,6 +137,33 @@ describe('backup destinations, restores and portable import are Super Admin only
 
     expect(res.status).toBe(403);
     expect(await storedSetting('backup_include_database')).toBe(false);
+  });
+
+  it('refuses the admin role changing where the backup manifest is written', async () => {
+    const res = await putConfig(adminToken, {
+      backup_manifest_path: '/data/db',
+      backup_manifest_format: 'json',
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('SUPER_ADMIN_REQUIRED');
+    expect(res.body.fields).toEqual(expect.arrayContaining(['backup_manifest_path']));
+    expect(await storedSetting('backup_manifest_path')).toBeUndefined();
+  });
+
+  it('refuses a manifest format other than json or yaml, even for a Super Admin', async () => {
+    const res = await putConfig(superToken, { backup_manifest_format: 'json/../jwt.secret' });
+
+    expect(res.status).toBe(400);
+    expect(await storedSetting('backup_manifest_format')).toBeUndefined();
+  });
+
+  it('lets a Super Admin set the manifest path and a known format', async () => {
+    const res = await putConfig(superToken, { backup_manifest_path: '/srv/backups/manifests', backup_manifest_format: 'yaml' });
+
+    expect(res.status).toBe(200);
+    expect(await storedSetting('backup_manifest_path')).toBe('/srv/backups/manifests');
+    expect(await storedSetting('backup_manifest_format')).toBe('yaml');
   });
 
   it('refuses database-inclusion values that are not true or false', async () => {

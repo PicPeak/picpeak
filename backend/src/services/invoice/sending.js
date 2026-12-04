@@ -1,24 +1,31 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const crypto = require('crypto');
-const { getStoragePath } = require('../../config/storage');
 const { db, logActivity } = require('../../database/db');
+const { adminActivityActor } = require('../../utils/activityActor');
 const logger = require('../../utils/logger');
 const { AppError } = require('../../utils/errors');
 const { formatShortDate } = require('../../utils/dateFormatter');
+const { toDateOnly } = require('../../utils/dateOnly');
+const { toStoredTimestamp } = require('../../utils/dateNormalize');
 const { resolveBillingRecipients } = require('../_billingRecipients');
+const customerContactsService = require('../customerContactsService');
 const pdfService = require('../pdfService');
 const emailProcessor = require('../emailProcessor');
-const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
+const { ensureInt } = require('../../utils/numericHelpers');
+const { extendedLineColumns } = require('../../utils/lineItemTotals');
 const { frozenPaymentTerm } = require('./paymentTerm');
-const { computeDueDate, ensureCustomerCanBill, formatMajor, getHierarchyHelpers, nextInvoiceNumber, resolveNetDaysForRow } = require('./helpers');
-const { getInvoiceById } = require('./queries');
+const { cloneInvoiceLine, computeDueDate, ensureCustomerCanBill, formatMajor, getHierarchyHelpers, nextInvoiceNumber, resolveNetDaysForRow, isInvoiceEditable } = require('./helpers');
+const { getInvoiceById, loadInvoiceLines } = require('./queries');
 const { createInvoice } = require('./create');
 const { buildInvoiceRenderContext } = require('./render');
 const { collectRebillProofAttachments } = require('./rebillProofs');
 const { auditedInsert, auditedUpdate } = require('../accountingHistory');
-const { toStoredPath } = require('../../utils/storedPath');
+const { hasColumnCached } = require('../../utils/schemaCache');
+const { assertGbpRateEntered } = require('../../utils/vatAmount');
+
+async function billingContactEmails(customer) {
+  const contacts = await customerContactsService.mailRecipients(customer?.id, 'bills');
+  return contacts.map((contact) => contact.email);
+}
 
 
 /**
@@ -30,7 +37,49 @@ const { toStoredPath } = require('../../utils/storedPath');
  *        (auto-send / scheduler) the resolved per-customer/global default
  *        decides all-or-none.
  */
+// In-progress sends in this process, by invoice id. The scheduler flush, a
+// workflow send_document and an admin click can reach the same scheduled row
+// at once; the conditional status flip below is what keeps a second one from
+// mailing, this just makes it wait for the first instead of rendering a second
+// PDF. When the send it waited for went out, a waiting caller reports that
+// send, a re-send included: two quick clicks on Send are one send, not two.
+// When it failed, the waiting caller runs the normal path and may send itself.
+const sendsInFlight = new Map();
+// Separate map: sendInvoice hands a storno row to sendStorno while it still
+// holds the id in sendsInFlight.
+const stornoSendsInFlight = new Map();
+
+/**
+ * Send (or, with options.allowResend, re-send) an invoice to the customer.
+ * Only the admin's own Send button passes allowResend: every automatic
+ * caller — scheduler, workflow, delivery release, monthly trigger — sends an
+ * invoice once, and an invoice that is already out comes back as
+ * { sent: false, alreadySent: true } with no email.
+ */
 async function sendInvoice(id, adminId, options = {}) {
+  while (sendsInFlight.has(id)) {
+    let other = null;
+    try { other = await sendsInFlight.get(id); } catch (_) { /* that send failed; this one may try */ }
+    if (other && other.sent) return { sent: false, alreadySent: true };
+  }
+  const attempt = sendInvoiceOnce(id, adminId, options);
+  sendsInFlight.set(id, attempt);
+  let result;
+  try {
+    result = await attempt;
+  } finally {
+    if (sendsInFlight.get(id) === attempt) sendsInFlight.delete(id);
+  }
+  // A first send of an invoice a waiting booking run prepared answers that
+  // run's review gate. After the in-flight entry is gone: the run continues
+  // from here and its own send_document must not wait on this very send.
+  if (result && result.firstSend) {
+    await require('../workflows').answerGatesForInvoice(id);
+  }
+  return result && result.sent ? { sent: true, pdfPath: result.pdfPath } : result;
+}
+
+async function sendInvoiceOnce(id, adminId, options = {}) {
   const data = await getInvoiceById(id);
   if (!data) throw new AppError('Invoice not found', 404);
   const { invoice, lineItems } = data;
@@ -43,6 +92,9 @@ async function sendInvoice(id, adminId, options = {}) {
   }
   if (!['scheduled', 'sent', 'overdue'].includes(invoice.status)) {
     throw new AppError(`Cannot send invoice with status '${invoice.status}'`, 409);
+  }
+  if (invoice.status !== 'scheduled' && !options.allowResend) {
+    return { sent: false, alreadySent: true };
   }
   // Monthly-draft guard (migration 128). Rows flagged
   // is_monthly_draft=true accumulate line items across the period
@@ -60,6 +112,11 @@ async function sendInvoice(id, adminId, options = {}) {
   }
   const customer = await db('customer_accounts').where({ id: invoice.customer_account_id }).first();
   ensureCustomerCanBill(customer);
+  // A UK VAT invoice in another currency states its VAT total in GBP too
+  // (VAT Notice 700/21 s.4.1), and a sent invoice can't be changed. So its
+  // first send waits for the rate: the invoice stays scheduled and editable,
+  // and a scheduled send goes out once the admin has entered it.
+  if (invoice.status === 'scheduled') await assertGbpRateEntered(invoice);
 
   // Re-sync the invoice's language from the customer's current
   // preferred_language at send time when the invoice has never been
@@ -106,7 +163,7 @@ async function sendInvoice(id, adminId, options = {}) {
     if (storedDue && storedDue === oldAutoDue) {
       updates.due_date = computeDueDate(new Date(sendDateIso), netDays).toISOString().slice(0, 10);
     }
-    await auditedUpdate(db, 'invoices', { id }, updates, { actor: adminId, source: 'invoice.send.issueDate' });
+    await auditedUpdate(db, 'invoices', { id, status: 'scheduled' }, updates, { actor: adminId, source: 'invoice.send.issueDate' });
     invoice.issue_date = updates.issue_date;
     if (updates.due_date) invoice.due_date = updates.due_date;
   }
@@ -114,21 +171,41 @@ async function sendInvoice(id, adminId, options = {}) {
   const ctx = await buildInvoiceRenderContext(invoice, lineItems);
   const buffer = await pdfService.renderInvoiceToBuffer(ctx);
 
-  // Persist PDF snapshot.
-  const fs = require('fs');
-  const path = require('path');
-  const year = new Date(invoice.issue_date).getFullYear();
-  const root = path.join(getStoragePath(), 'business-docs', 'invoice', String(year));
-  fs.mkdirSync(root, { recursive: true });
-  const pdfPath = path.join(root, `${invoice.invoice_number}.pdf`);
-  fs.writeFileSync(pdfPath, buffer);
+  // Persist the PDF snapshot and record it in generated_documents (#1445).
+  const { path: pdfPath, storedPath } = await require('../documentArtifactService').persist({
+    docType: 'invoice',
+    docId: invoice.id,
+    kind: 'sent',
+    buffer,
+    fileName: `${invoice.invoice_number}.pdf`,
+    year: new Date(invoice.issue_date).getFullYear(),
+    theme: ctx.theme,
+    issuer: ctx.issuer,
+  });
 
+  // Before the claim: a failed lookup must not leave it sent with no mail.
+  const contactEmails = await billingContactEmails(customer);
   const newStatus = invoice.status === 'overdue' ? 'overdue' : 'sent';
-  await auditedUpdate(db, 'invoices', { id }, {
-    status: newStatus, sent_at: new Date(), pdf_path: toStoredPath(pdfPath), updated_at: new Date(),
+  // Conditional on the status read above: when another process sent this
+  // scheduled invoice in the meantime, the row is no longer 'scheduled',
+  // nothing updates and no second email is queued.
+  // A gallery lock may append a product while the PDF is being rendered.
+  // The revision guards even zero-priced products without raw CRM queries.
+  const claimed = await auditedUpdate(db, 'invoices', { id, status: invoice.status, ...(invoice.product_items_revision == null ? {} : { product_items_revision: invoice.product_items_revision }) }, {
+    status: newStatus, sent_at: new Date(), pdf_path: storedPath, updated_at: new Date(),
+    // Sent, a held invoice (migration 358) is released.
+    ...(invoice.send_held_at ? { send_held_at: null } : {}),
   }, { actor: adminId, source: 'invoice.send' });
+  if (!claimed) {
+    const current = await db('invoices').where({ id }).first('status');
+    if (current?.status === 'scheduled') throw new AppError('Invoice items changed while preparing the PDF. Review the updated invoice and send it again.', 409, 'INVOICE_CHANGED_DURING_SEND');
+    logger.warn(`sendInvoice: ${invoice.invoice_number} was sent by another caller — not sending again`);
+    return { sent: false, alreadySent: true };
+  }
 
-  const { to: invoiceTo, cc: invoiceCc } = resolveBillingRecipients(customer, invoice.cc_pdf_email);
+  const { to: invoiceTo, cc: invoiceCc } = resolveBillingRecipients(
+    customer, invoice.cc_pdf_email, contactEmails,
+  );
 
   // Re-bill/passthrough proof attachments (#866). Separate attachments — the
   // invoice PDF above is never touched. Selection comes from the Send dialog on
@@ -151,7 +228,7 @@ async function sendInvoice(id, adminId, options = {}) {
     customer_name: customer.display_name || customer.first_name || customer.email.split('@')[0],
     event_name: invoice.event_name || '',
     total_amount: formatMajor(invoice.total_amount_minor, invoice.currency, ctx.locale),
-    due_date: formatShortDate(invoice.due_date),
+    due_date: toDateOnly(invoice.due_date),
     installment_label: invoice.installment_label || '',
     installment_index: invoice.installment_index + 1,
     installment_total: invoice.installment_total,
@@ -160,9 +237,9 @@ async function sendInvoice(id, adminId, options = {}) {
     __language: ctx.locale,
     cc: invoiceCc,
     attachments: invoiceAttachments,
-  });
+  }, { customerAccountId: customer.id });
 
-  try { await logActivity('invoice_sent', { invoiceId: id }, invoice.event_id || null, `admin:${adminId}`); } catch (_) { /* non-fatal */ }
+  try { await logActivity('invoice_sent', { invoiceId: id }, invoice.event_id || null, adminActivityActor(adminId)); } catch (_) { /* non-fatal */ }
 
   // Fire the workflow engine's invoice.sent trigger (after the row is updated +
   // the email queued). Idempotent per invoice id; no-op when the workflows flag
@@ -185,7 +262,7 @@ async function sendInvoice(id, adminId, options = {}) {
     });
   } catch (_) { /* non-fatal */ }
 
-  return { sent: true, pdfPath };
+  return { sent: true, pdfPath, firstSend: invoice.status === 'scheduled' };
 }
 
 /**
@@ -216,17 +293,35 @@ async function sendInvoice(id, adminId, options = {}) {
  * strand the supplier cost: the CRM panel shows it as Open but every billing
  * path filters on billed_invoice_id IS NULL, so it could never be re-billed.
  * Mirrors the categorise-time reset; returns the item to the billable pool.
- * Best-effort + schema-guarded (no-op on non-accounting installs).
+ * Best-effort.
  */
 async function releaseRebillsForCancelledInvoice(conn, invoiceId, adminId) {
   try {
-    if (!(await conn.schema.hasTable('inbound_documents'))) return;
     await auditedUpdate(conn, 'inbound_documents', { billed_invoice_id: invoiceId },
       { billed_invoice_id: null, billed_invoice_line_item_id: null, updated_at: new Date() },
       { actor: adminId, source: 'invoice.cancel.releaseRebills' });
   } catch (e) {
     logger.warn?.(`releaseRebillsForCancelledInvoice failed for invoice ${invoiceId}: ${e.message}`);
   }
+}
+
+/**
+ * When a draft is cancelled, return its hour entries to the unbilled pool.
+ * Entries linked to a draft that is no longer `scheduled` are locked
+ * (customerHoursService.isEntryLocked), so without this they could be
+ * neither edited nor billed again. Runs inside the caller's transaction;
+ * `hasHours` is the column check, resolved before it (hasColumnCached reads
+ * through the global db, which waits on the held connection on SQLite).
+ */
+async function releaseHoursForCancelledDraft(conn, invoiceId, adminId, hasHours) {
+  if (!hasHours) return;
+  await auditedUpdate(conn, 'customer_hour_entries', { invoice_id: invoiceId }, {
+    status: 'unbilled',
+    invoice_id: null,
+    invoice_line_item_id: null,
+    billed_at: null,
+    updated_at: new Date(),
+  }, { actor: adminId, source: 'invoice.cancel.releaseHours' });
 }
 
 /** The original row, locked for the rest of the transaction on PostgreSQL. */
@@ -249,7 +344,7 @@ async function createStorno(originalId, adminId, trx = db) {
   if (original.kind === 'storno') {
     throw new AppError('Cannot Storno a Storno', 409, 'IS_STORNO');
   }
-  if (original.status === 'scheduled') {
+  if (isInvoiceEditable(original)) {
     throw new AppError(
       'This invoice has not been sent yet — Storno only applies to issued documents.',
       409,
@@ -259,6 +354,12 @@ async function createStorno(originalId, adminId, trx = db) {
   if (original.status === 'cancelled') {
     throw new AppError('Invoice already cancelled', 409, 'ALREADY_CANCELLED');
   }
+  // Read through trx: SQLite has one connection, and this transaction holds it.
+  const canceller = !original.created_by_admin_id && adminId
+    ? await trx('admin_users').leftJoin('roles', 'roles.id', 'admin_users.role_id')
+      .where('admin_users.id', adminId).first('roles.name as role_name')
+    : null;
+  const stornoOwnerForUnownedInvoice = canceller && canceller.role_name !== 'super_admin' ? adminId : null;
 
   // Generate the Storno's sequence number from the same gap-free
   // series as regular invoices (single sequence — decision locked
@@ -299,6 +400,9 @@ async function createStorno(originalId, adminId, trx = db) {
     // both documents export the same code. Conditional spread = safe on pre-130
     // DBs (undefined → omitted).
     ...(original.vat_code ? { vat_code: original.vat_code } : {}),
+    // Migration 352 — the Storno states its (negative) VAT in GBP at the
+    // rate the invoice it cancels used.
+    ...(original.vat_gbp_rate != null ? { vat_gbp_rate: original.vat_gbp_rate } : {}),
     shipping_amount_minor: -ensureInt(original.shipping_amount_minor || 0),
     net_amount_minor: -ensureInt(original.net_amount_minor),
     vat_amount_minor: -ensureInt(original.vat_amount_minor),
@@ -306,7 +410,7 @@ async function createStorno(originalId, adminId, trx = db) {
     late_fee_amount_minor: 0,
     paid_amount_minor: 0,
     status: 'scheduled',
-    scheduled_send_at: now,
+    scheduled_send_at: toStoredTimestamp(now),
     issue_date: issueDate,
     // Storni have no payment due — mirror issue_date to satisfy the
     // schema's NOT NULL constraint on due_date. The field is dead data
@@ -328,32 +432,22 @@ async function createStorno(originalId, adminId, trx = db) {
     // Migration 140 — Storno belongs to the same deal as the invoice
     // it cancels; both render together in the lineage view.
     deal_uuid: original.deal_uuid || crypto.randomUUID(),
+    // The Storno belongs to whoever owns the invoice it cancels, so it stays
+    // in that admin's deal. An invoice without an owner keeps its Storno
+    // without one too, unless the admin cancelling it may only insert rows
+    // as themselves (the row policy; a super admin is not bound by it).
+    created_by_admin_id: original.created_by_admin_id || stornoOwnerForUnownedInvoice,
     created_at: now,
     updated_at: now,
   }, { actor: adminId, source: 'invoice.storno.create' });
-  const stornoId = Array.isArray(insertedRow)
-    ? (insertedRow[0]?.id ?? insertedRow[0])
-    : insertedRow;
+  const stornoId = insertedRow[0].id;
 
   // Snapshot the original's line items (positive amounts — the
   // Storno's sign convention lives on the row-level totals + the
   // renderer flip).
-  const lineItems = await trx('invoice_line_items as li')
-    .leftJoin('invoice_line_items as parent', 'parent.id', 'li.parent_line_item_id')
-    .where('li.invoice_id', originalId)
-    .orderBy('li.position', 'asc')
-    .select('li.*', 'parent.position as parent_position');
+  const lineItems = await loadInvoiceLines(trx, originalId);
   if (lineItems.length > 0) {
-    const cloned = lineItems.map((li) => ({
-      position: ensureInt(li.position),
-      quantity: li.quantity,
-      description: li.description,
-      unit_price_minor: ensureInt(li.unit_price_minor),
-      discount_percent: ensureNumber(li.discount_percent, 0),
-      line_total_minor: ensureInt(li.line_total_minor),
-      parent_position: li.parent_position == null ? null : ensureInt(li.parent_position),
-      details_text: li.details_text || null,
-    }));
+    const cloned = lineItems.map(cloneInvoiceLine);
     const { validateLineItemHierarchy, insertLineItemsHierarchical } = getHierarchyHelpers();
     validateLineItemHierarchy(cloned);
     await insertLineItemsHierarchical(trx, 'invoice_line_items', 'invoice_id', stornoId, cloned,
@@ -380,7 +474,7 @@ async function createStorno(originalId, adminId, trx = db) {
     // the global db here deadlocks the single-connection SQLite pool.
     await logActivity('invoice_cancelled_via_storno',
       { invoiceId: originalId, stornoId, stornoNumber },
-      original.event_id || null, `admin:${adminId}`, trx);
+      original.event_id || null, adminActivityActor(adminId), trx);
   } catch (_) { /* non-fatal */ }
 
   return stornoId;
@@ -398,6 +492,22 @@ async function createStorno(originalId, adminId, trx = db) {
  * template — the row stays in `sent` either way.
  */
 async function sendStorno(stornoId, adminId) {
+  // Same wait as sendInvoice: a caller that finds a send of this storno in
+  // flight waits for it, then reads the row again, so it never reports "sent"
+  // for a storno whose send then failed.
+  while (stornoSendsInFlight.has(stornoId)) {
+    try { await stornoSendsInFlight.get(stornoId); } catch (_) { /* that send failed; this one may try */ }
+  }
+  const attempt = sendStornoOnce(stornoId, adminId);
+  stornoSendsInFlight.set(stornoId, attempt);
+  try {
+    return await attempt;
+  } finally {
+    if (stornoSendsInFlight.get(stornoId) === attempt) stornoSendsInFlight.delete(stornoId);
+  }
+}
+
+async function sendStornoOnce(stornoId, adminId) {
   const data = await getInvoiceById(stornoId);
   if (!data) throw new AppError('Storno not found', 404);
   const { invoice: storno, lineItems } = data;
@@ -405,28 +515,34 @@ async function sendStorno(stornoId, adminId) {
     throw new AppError(`Expected kind='storno', got '${storno.kind}'`, 409);
   }
   if (storno.status === 'sent') return { status: 'sent' };
-
   const customer = await db('customer_accounts').where({ id: storno.customer_account_id }).first();
   ensureCustomerCanBill(customer);
 
   const ctx = await buildInvoiceRenderContext(storno, lineItems);
   const buffer = await pdfService.renderInvoiceToBuffer(ctx);
 
-  // Persist PDF snapshot alongside regular invoices.
-  const fs = require('fs');
-  const path = require('path');
-  const year = new Date(storno.issue_date).getFullYear();
-  const root = path.join(getStoragePath(), 'business-docs', 'invoice', String(year));
-  fs.mkdirSync(root, { recursive: true });
-  const pdfPath = path.join(root, `${storno.invoice_number}.pdf`);
-  fs.writeFileSync(pdfPath, buffer);
+  // Persist the PDF snapshot alongside regular invoices, recorded (#1445).
+  const { path: pdfPath, storedPath } = await require('../documentArtifactService').persist({
+    docType: 'invoice',
+    docId: storno.id,
+    kind: 'storno',
+    buffer,
+    fileName: `${storno.invoice_number}.pdf`,
+    year: new Date(storno.issue_date).getFullYear(),
+    theme: ctx.theme,
+    issuer: ctx.issuer,
+  });
 
-  await auditedUpdate(db, 'invoices', { id: stornoId }, {
+  const contactEmails = await billingContactEmails(customer);
+  // Same claim as sendInvoice: only the caller that flips the row mails it
+  // (cancelInvoice's inline send and the scheduler retry can overlap).
+  const claimed = await auditedUpdate(db, 'invoices', { id: stornoId, status: storno.status }, {
     status: 'sent',
     sent_at: new Date(),
-    pdf_path: toStoredPath(pdfPath),
+    pdf_path: storedPath,
     updated_at: new Date(),
   }, { actor: adminId, source: 'invoice.storno.send' });
+  if (!claimed) return { status: 'sent' };
 
   // Look up the original so we can include both numbers in the
   // email body — customers' bookkeepers expect to see the pair.
@@ -435,11 +551,13 @@ async function sendStorno(stornoId, adminId) {
       .select('invoice_number', 'issue_date').first()
     : null;
 
-  const { to: stornoTo, cc: stornoCc } = resolveBillingRecipients(customer, storno.cc_pdf_email);
+  const { to: stornoTo, cc: stornoCc } = resolveBillingRecipients(
+    customer, storno.cc_pdf_email, contactEmails,
+  );
   await emailProcessor.queueEmail(storno.event_id || null, stornoTo, 'storno_issued', {
     storno_number: storno.invoice_number,
     original_invoice_number: originalRow?.invoice_number || '',
-    original_issue_date: originalRow?.issue_date ? formatShortDate(originalRow.issue_date) : '',
+    original_issue_date: originalRow?.issue_date ? formatShortDate(originalRow.issue_date, ctx.issuer?.countryCode) : '',
     customer_name: customer.display_name || customer.first_name || customer.email.split('@')[0],
     total_amount: formatMajor(Math.abs(storno.total_amount_minor), storno.currency, ctx.locale),
     // Match the customer's language (as with the ctx.locale-formatted amount).
@@ -450,12 +568,12 @@ async function sendStorno(stornoId, adminId) {
       contentPath: pdfPath,
       contentType: 'application/pdf',
     }],
-  });
+  }, { customerAccountId: customer.id });
 
   try {
     await logActivity('storno_sent',
       { stornoId, stornoNumber: storno.invoice_number, originalInvoiceId: storno.cancels_invoice_id || null },
-      storno.event_id || null, `admin:${adminId || 'system'}`);
+      storno.event_id || null, adminActivityActor(adminId));
   } catch (_) { /* non-fatal */ }
 
   return { status: 'sent', stornoId };
@@ -485,7 +603,7 @@ async function reissueInvoice(id, adminId) {
   if (original.kind === 'storno') {
     throw new AppError('Cannot reissue a Storno document', 409, 'IS_STORNO');
   }
-  if (original.status === 'scheduled') {
+  if (isInvoiceEditable(original)) {
     throw new AppError(
       'This invoice has not been sent yet — use Edit instead of Cancel & reissue.',
       409,
@@ -531,11 +649,7 @@ async function reissueInvoice(id, adminId) {
         `This invoice was already reissued as ${existing.invoice_number}.`, 409, 'ALREADY_REISSUED',
       );
     }
-    const lineItems = await trx('invoice_line_items as li')
-      .leftJoin('invoice_line_items as parent', 'parent.id', 'li.parent_line_item_id')
-      .where('li.invoice_id', id)
-      .orderBy('li.position', 'asc')
-      .select('li.*', 'parent.position as parent_position');
+    const lineItems = await loadInvoiceLines(trx, id);
     const liPayload = lineItems.map((li) => ({
       position: li.position,
       quantity: Number(li.quantity),
@@ -544,6 +658,7 @@ async function reissueInvoice(id, adminId) {
       discount_percent: Number(li.discount_percent || 0),
       parent_position: li.parent_position == null ? null : Number(li.parent_position),
       details_text: li.details_text || null,
+      ...extendedLineColumns(li, { invoice: true }),
     }));
 
     const { invoiceIds: reissuedIds } = await createInvoice({
@@ -553,6 +668,8 @@ async function reissueInvoice(id, adminId) {
       language: original.language,
       currency: original.currency,
       vatRate: original.vat_rate,
+      // Migration 352 — the replacement states its VAT in GBP at the same rate.
+      vatGbpRate: original.vat_gbp_rate ?? undefined,
       shippingAmountMinor: original.shipping_amount_minor,
       ccPdfEmail: original.cc_pdf_email,
       businessBankAccountId: original.business_bank_account_id,
@@ -598,7 +715,7 @@ async function reissueInvoice(id, adminId) {
       // Pass `trx` so the audit insert rides the transaction's connection.
       await logActivity('invoice_reissued',
         { originalInvoiceId: id, newInvoiceId: newId, stornoId },
-        original.event_id || null, `admin:${adminId}`, trx);
+        original.event_id || null, adminActivityActor(adminId), trx);
     } catch (_) { /* non-fatal */ }
 
     return { id: newId, replaces: id, stornoId };
@@ -625,14 +742,25 @@ async function releaseForDelivery(id, adminId) {
       'NOT_PENDING_DELIVERY',
     );
   }
+  // Released, it is sent at once; without its GBP rate that send is refused,
+  // so the release is refused first and the invoice stays awaiting delivery.
+  await assertGbpRateEntered(invoice);
   const now = new Date();
-  await auditedUpdate(db, 'invoices', { id }, {
-    status: 'scheduled',
-    scheduled_send_at: now,
-    updated_at: now,
-  }, { actor: adminId, source: 'invoice.releaseForDelivery' });
+  const updates = { status: 'scheduled', scheduled_send_at: toStoredTimestamp(now), updated_at: now };
+  // Until now the dates assume delivery on event day + 14. Payment runs from
+  // the real delivery, unless an admin set the due date by hand. This has to
+  // happen here: sendInvoice compares against scheduled_send_at, which from
+  // this update on is today and would read the old date as a manual override.
+  const netDays = await resolveNetDaysForRow(invoice);
+  const assumedDue = computeDueDate(new Date(toDateOnly(invoice.issue_date)), netDays).toISOString().slice(0, 10);
+  if (toDateOnly(invoice.due_date) === assumedDue) {
+    updates.due_date = computeDueDate(now, netDays).toISOString().slice(0, 10);
+  }
+  const released = await auditedUpdate(db, 'invoices', { id, status: 'pending_delivery' }, updates,
+    { actor: adminId, source: 'invoice.releaseForDelivery' });
+  if (!released) throw new AppError('Invoice is no longer awaiting delivery', 409, 'NOT_PENDING_DELIVERY');
   try {
-    await logActivity('invoice_released_for_delivery', { invoiceId: id }, invoice.event_id || null, `admin:${adminId}`);
+    await logActivity('invoice_released_for_delivery', { invoiceId: id }, invoice.event_id || null, adminActivityActor(adminId));
   } catch (_) { /* non-fatal */ }
   // Fire immediately rather than waiting for the next scheduler
   // tick — admin clicked the button because they want it out now.
@@ -643,7 +771,7 @@ async function releaseForDelivery(id, adminId) {
  * Cancel an invoice. The behaviour depends on whether the document
  * was ever issued:
  *
- *   - `scheduled` (draft, no PDF emitted): soft cancel — status
+ *   - `scheduled` / `pending_delivery` (not issued, no PDF emitted): soft cancel — status
  *     flips to 'cancelled', nothing leaves the system. No Storno is
  *     generated because no document exists for the customer to
  *     reverse.
@@ -677,17 +805,30 @@ async function cancelInvoice(id, adminId) {
   }
 
   // Draft path: nothing was issued, soft cancel and we're done.
-  if (invoice.status === 'scheduled') {
-    await auditedUpdate(db, 'invoices', { id }, {
-      status: 'cancelled', updated_at: new Date(),
-    }, { actor: adminId, source: 'invoice.cancel' });
-    // Free any re-billed supplier invoices so the cost isn't stranded (#866 review).
-    await releaseRebillsForCancelledInvoice(db, id, adminId);
+  if (isInvoiceEditable(invoice)) {
+    // A cancelled monthly draft stops collecting items: the next one opens
+    // a fresh draft.
+    const hasHours = await hasColumnCached('customer_hour_entries', 'invoice_id');
+    const cancelled = await db.transaction(async (trx) => {
+      const changed = await auditedUpdate(trx, 'invoices', { id, status: invoice.status }, {
+        status: 'cancelled', is_monthly_draft: false, updated_at: new Date(),
+      }, { actor: adminId, source: 'invoice.cancel' });
+      if (!changed) return changed;
+      // Free any re-billed supplier invoices so the cost isn't stranded (#866 review).
+      await releaseRebillsForCancelledInvoice(trx, id, adminId);
+      // Hours on a cancelled draft are locked with it; unlink them so they
+      // can be edited and billed again.
+      await releaseHoursForCancelledDraft(trx, id, adminId, hasHours);
+      return changed;
+    });
+    if (!cancelled) throw new AppError('This invoice changed in the meantime. Reload it.', 409, 'INVOICE_STATUS_CHANGED');
     try {
       await logActivity('invoice_cancelled',
         { invoiceId: id, viaStorno: false },
-        invoice.event_id || null, `admin:${adminId}`);
+        invoice.event_id || null, adminActivityActor(adminId));
     } catch (_) { /* non-fatal */ }
+    // Still unsent until now: a booking run's review gate for it is answered.
+    await require('../workflows').answerGatesForInvoice(id);
     return { cancelled: true, stornoId: null };
   }
 
@@ -703,16 +844,28 @@ async function cancelInvoice(id, adminId) {
 }
 
 /**
- * Admin override — issue the customer's running monthly drafts NOW. A
- * customer has one open draft per currency and VAT rate (migration 256);
- * every one with items is issued, an empty one next to a filled one stays
- * open. Refuses with NO_MONTHLY_DRAFT when none is open and EMPTY_DRAFT
- * when every one is empty. Returns { invoiceId, invoiceNumber } of the
- * first issued draft (the route's toast) and `invoices`, every issued one.
+ * Admin override — issue the customer's running monthly drafts NOW,
+ * bypassing the cadence-day wait. A customer has one open draft per
+ * currency and VAT rate (migration 375); every one with items is issued.
+ * Mirrors the scheduler's monthly pass: clears is_monthly_draft, sets the
+ * issue date + scheduled_send_at to now, and fires sendInvoice inline so
+ * the email goes out on the next email-queue tick (~60s) instead of
+ * waiting for the next scheduler iteration.
+ *
+ * Refuses when:
+ *   - no draft exists (admin hasn't queued anything yet)
+ *   - every draft has zero line items (nothing to send — same as the
+ *     scheduler's empty-month skip path); an empty one next to a filled
+ *     one is left open
+ *   - a draft to issue still lacks its GBP rate (checked before any is
+ *     armed, so none goes out half way)
+ *
+ * Returns { invoiceId, invoiceNumber } of the first issued draft (the
+ * route's toast) and `invoices`, every issued one.
  */
 async function triggerMonthlyBillNow(customerId, adminId) {
   const drafts = await db('invoices')
-    .where({ customer_account_id: customerId, is_monthly_draft: true })
+    .where({ customer_account_id: customerId, is_monthly_draft: true, status: 'scheduled' })
     .orderBy('id', 'asc');
   if (!drafts.length) {
     throw new AppError('No pending monthly bill for this customer', 409, 'NO_MONTHLY_DRAFT');
@@ -726,6 +879,11 @@ async function triggerMonthlyBillNow(customerId, adminId) {
     throw new AppError('Monthly draft is empty — nothing to bill', 409, 'EMPTY_DRAFT');
   }
 
+  // The drafts are sent at once; without its GBP rate that send is refused
+  // and the scheduler leaves it out, so refuse before arming and the admin
+  // sees why (the drafts stay drafts, ready once the rate is entered).
+  for (const draft of filled) await assertGbpRateEntered(draft);
+
   const invoices = [];
   for (const draft of filled) {
     // Arm the draft: clear the discriminator, pin issue_date to today,
@@ -737,13 +895,13 @@ async function triggerMonthlyBillNow(customerId, adminId) {
     await auditedUpdate(db, 'invoices', { id: draft.id }, {
       is_monthly_draft: false,
       issue_date: issueDate,
-      scheduled_send_at: new Date(),
+      scheduled_send_at: toStoredTimestamp(new Date()),
       updated_at: new Date(),
     }, { actor: adminId, source: 'invoice.monthly.triggerNow' });
     try {
       await logActivity('monthly_bill_triggered_manually',
         { invoiceId: draft.id, customerId, periodEnd: draft.monthly_period_end },
-        null, `admin:${adminId}`);
+        null, adminActivityActor(adminId));
     } catch (_) { /* non-fatal */ }
 
     // Inline send so admin gets immediate feedback (PDF stored, status
@@ -767,4 +925,5 @@ module.exports = {
   releaseForDelivery,
   cancelInvoice,
   triggerMonthlyBillNow,
+  releaseHoursForCancelledDraft,
 };

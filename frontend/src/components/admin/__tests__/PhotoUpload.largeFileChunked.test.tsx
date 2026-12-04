@@ -15,13 +15,12 @@
  *  - with replace-by-name on, a large file is skipped into the report rather
  *    than uploaded as a second copy (the chunked complete has no replace flag)
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactElement } from 'react';
 
 import { PhotoUpload } from '../PhotoUpload';
+import { renderWithUploadSession as renderWithClient } from './uploadTestUtils';
 
 vi.mock('react-i18next', async () => {
   const actual = await vi.importActual<typeof import('react-i18next')>('react-i18next');
@@ -84,10 +83,6 @@ vi.mock('../../../services/settings.service', () => ({
   },
 }));
 
-const renderWithClient = (ui: ReactElement) => {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
-};
 
 const file = (name: string, type: string, mb: number) =>
   new File([new Uint8Array(Math.round(mb * 1024 * 1024))], name, { type });
@@ -188,6 +183,36 @@ describe('PhotoUpload large single files', () => {
     const report = await screen.findByTestId('upload-failure-report');
     expect(within(report).getByText(/upload\.adminCapacity\.storage/)).toBeInTheDocument();
     expect(within(report).queryByText('Raw capacity refusal')).not.toBeInTheDocument();
+  });
+
+  // Issue 2395: a photo over an image limit is refused on its own, with the limit named.
+  const pixelRefusal = { error: 'Image has 2 megapixels; this server processes images up to 1 megapixels (IMAGE_MAX_PIXELS)',
+    code: 'IMAGE_RESOURCE_LIMIT', imageLimit: 'pixels', imageMax: 1 };
+
+  it('names the image limit for a large file it refuses and still uploads the rest', async () => {
+    uploadLargeFile.mockRejectedValueOnce({ response: { status: 422, data: pixelRefusal } });
+    const { container } = renderWithClient(<PhotoUpload eventId={7} />);
+    await selectAndUpload(container, [file('huge.jpg', 'image/jpeg', 3), file('later.jpg', 'image/jpeg', 3), file('small.jpg', 'image/jpeg', 0.5)]);
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(uploadLargeFile).toHaveBeenCalledTimes(2);
+    const report = await screen.findByTestId('upload-failure-report');
+    expect(within(report).getByText('huge.jpg')).toBeInTheDocument();
+    expect(within(report).getByText(/upload\.capacity\.imagePixels/)).toBeInTheDocument();
+    expect(within(report).queryByText('later.jpg')).not.toBeInTheDocument();
+  });
+
+  it('names each refused file of a batch the server refused whole, and sends the next batch', async () => {
+    postMock.mockReset();
+    postMock.mockRejectedValueOnce({ response: { status: 422, data: { error: pixelRefusal.error,
+      errors: [{ filename: 'a.jpg', ...pixelRefusal }] } } });
+    postMock.mockResolvedValue({ data: { successCount: 1, count: 1, upload_id: 'u1', errors: [] } });
+    const { container } = renderWithClient(<PhotoUpload eventId={7} />);
+    await selectAndUpload(container, ['a.jpg', 'b.jpg'].map(name => file(name, 'image/jpeg', 1)));
+    const report = await screen.findByTestId('upload-failure-report');
+    expect(postMock).toHaveBeenCalledTimes(2);
+    expect(within(report).getByText('a.jpg')).toBeInTheDocument();
+    expect(within(report).getByText(/upload\.capacity\.imagePixels/)).toBeInTheDocument();
+    expect(within(report).queryByText('b.jpg')).not.toBeInTheDocument();
   });
 
   it('stops unsent large files and multipart batches after a refusal waiting cannot cure, reporting each filename', async () => {

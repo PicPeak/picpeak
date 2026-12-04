@@ -4,14 +4,79 @@ const express = require('express');
 const { body, validationResult } = require('express-validator');
 const { safeValidationErrors } = require('../utils/routeHelpers');
 const { db, logActivity } = require('../database/db');
+const { livePhotos } = require('../utils/photoVisibility');
 const { formatBoolean } = require('../utils/dbCompat');
 const { parseBooleanInput } = require('../utils/parsers');
 const { adminAuth } = require('../middleware/auth');
-const { requirePermission } = require('../middleware/permissions');
+const { requirePermission, userHasAllPermissions } = require('../middleware/permissions');
+const folderTree = require('../services/folderTreeService');
 const { requireEventOwnership, canAccessEvent } = require('../middleware/ownership');
 const { getEventCategoriesOrdered } = require('../utils/categoryOrder');
 const logger = require('../utils/logger');
+const { isUniqueViolation } = require('../utils/dbErrors');
+const chapters = require('../services/categoryChapters');
+const { deleteCategoryTranslations } = require('../services/contentTranslations');
 const router = express.Router();
+
+/**
+ * Folders (issue 1786) are edited with folders.manage, on top of the
+ * settings.edit these routes already require. Answers the refusal itself.
+ */
+async function refuseWithoutFolderPermission(req, res) {
+  if (await userHasAllPermissions(req.admin.id, ['folders.manage'])) return false;
+  res.status(403).json({ error: 'The folders.manage permission is required to change folders' });
+  return true;
+}
+
+// Every call below is behind an `instanceof FolderError` check, so none
+// reaches the helper's 500 fallback.
+const { sendFolderError } = require('../utils/folderErrorResponse');
+
+// A category's slug from its name: accents dropped, lower case, dashes.
+const slugFromName = (name) => name
+  .normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .toLowerCase()
+  .replace(/[^\w\s-]/g, '')
+  .replace(/\s+/g, '-')
+  .replace(/-+/g, '-')
+  .trim();
+
+// The categories a new one sits among: the global list, or one gallery's.
+const inCategoryScope = (isGlobal, eventId) => function () {
+  if (isGlobal) {
+    this.where('is_global', formatBoolean(true));
+  } else {
+    this.where('event_id', eventId);
+  }
+};
+
+/**
+ * A category becoming a top-level folder (create with is_folder, or the
+ * filter → folder flip) goes past folderTreeService.createFolder, so the
+ * tree's rules are applied here: the per-event folder cap and one name per
+ * sibling level (migration 285's index would otherwise turn a clash into a
+ * 500). Responds and returns true when refused.
+ */
+async function refuseNewTopLevelFolder(res, eventId, name, excludeId = null) {
+  try {
+    await folderTree.assertFolderCapacity(eventId);
+    if (await folderTree.findSiblingByName(eventId, null, name, db, { excludeId })) throw folderTree.folderExistsError();
+    return false;
+  } catch (err) {
+    if (!(err instanceof folderTree.FolderError)) throw err;
+    sendFolderError(res, err);
+    return true;
+  }
+}
+
+/** A unique violation that is the sibling-name index losing a race → 409. */
+async function siblingRaceError(err, eventId, name, excludeId = null) {
+  if (isUniqueViolation(err) && eventId
+    && await folderTree.findSiblingByName(eventId, null, name, db, { excludeId })) {
+    return folderTree.folderExistsError();
+  }
+  return null;
+}
 
 /**
  * A per-event category belongs to its event, so creating, editing or deleting
@@ -31,6 +96,21 @@ async function refuseForeignCategoryEvent(req, res, eventId) {
     return true;
   }
   return false;
+}
+
+/**
+ * A photo that may become this category's cover (GHSA-j2f4: it must belong to
+ * the category). For a folder that is any photo in the folder or below it.
+ */
+async function heroCandidate(category, photoId) {
+  if (parseBooleanInput(category.is_folder, false) && category.event_id) {
+    const ids = await folderTree.subtreeIds(category.event_id, category.id);
+    return livePhotos(db).where('id', photoId).whereIn('folder_id', ids)
+      .whereNull('moderation_status').first();
+  }
+  // A team upload still under review (issue 743) cannot be a hero yet.
+  return livePhotos(db).where({ id: photoId, category_id: category.id })
+    .whereNull('moderation_status').first();
 }
 
 // Get all global categories
@@ -54,7 +134,19 @@ router.get('/global', adminAuth, requirePermission('settings.view'), async (req,
 router.get('/event/:eventId', adminAuth, requirePermission('settings.view'), requireEventOwnership, async (req, res) => {
   try {
     const categories = await getEventCategoriesOrdered(req.params.eventId);
-    res.json(categories);
+    // Chapter markers (issue 2548): this event's text, the time suggested
+    // from the earliest capture in the category, and whether the category
+    // may carry one (the guest-upload category is not part of the story).
+    const event = await db('events').where('id', req.params.eventId).first('upload_category_id');
+    const rows = await chapters.chapterRowsForEvent(req.params.eventId);
+    const suggested = await chapters.suggestedChapterTimes(req.params.eventId);
+    res.json(categories.map((category) => ({
+      ...category,
+      ...chapters.chapterFieldsOf(rows.get(Number(category.id))),
+      chapter_time_suggestion: suggested.get(Number(category.id)) || null,
+      chapter_available: !(event && event.upload_category_id != null
+        && Number(event.upload_category_id) === Number(category.id)),
+    })));
   } catch (error) {
     logger.error('Error fetching event categories:', error);
     res.status(500).json({ error: 'Failed to fetch categories' });
@@ -79,28 +171,31 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
       return res.status(400).json({ errors: safeValidationErrors(errors) });
     }
     
-    const { name, slug, is_global = true, event_id = null, is_folder = false } = req.body;
-    if (!is_global && await refuseForeignCategoryEvent(req, res, event_id)) return;
+    const { slug, is_global = true, event_id = null, is_folder = false } = req.body;
+    let { name } = req.body;
+    // parseBooleanInput, like the other flags: the string "false" is truthy.
+    if (!parseBooleanInput(is_global, true) && await refuseForeignCategoryEvent(req, res, event_id)) return;
+    if (parseBooleanInput(is_folder, false)) {
+      // Folders belong to one gallery (issue 1160, option b); a global folder
+      // would restructure every gallery at once.
+      if (parseBooleanInput(is_global, true) || !event_id) {
+        return res.status(400).json({ error: 'Folders belong to one gallery; create them on the event' });
+      }
+      if (await refuseWithoutFolderPermission(req, res)) return;
+      // The same name rules as the folder tree (NFC, trimmed, no path
+      // characters), so the sibling check and the index see one spelling.
+      name = folderTree.normalizeSegment(name);
+      if (!name) return res.status(400).json({ error: 'Folder name is invalid' });
+      if (await refuseNewTopLevelFolder(res, event_id, name)) return;
+    }
     
     // Generate slug if not provided
-    const categorySlug = slug || name
-      .normalize('NFD').replace(/[̀-ͯ]/g, '')
-      .toLowerCase()
-      .replace(/[^\w\s-]/g, '')
-      .replace(/\s+/g, '-')
-      .replace(/-+/g, '-')
-      .trim();
-    
+    const categorySlug = slug || slugFromName(name);
+
     // Check if slug already exists for this scope
     const existing = await db('photo_categories')
       .where('slug', categorySlug)
-      .where(function() {
-        if (is_global) {
-          this.where('is_global', formatBoolean(true));
-        } else {
-          this.where('event_id', event_id);
-        }
-      })
+      .where(inCategoryScope(is_global, event_id))
       .first();
     
     if (existing) {
@@ -110,13 +205,7 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
     // Append to the end of its scope so a new category doesn't jump to the
     // top of an admin-defined order (#782).
     const maxRow = await db('photo_categories')
-      .where(function() {
-        if (is_global) {
-          this.where('is_global', formatBoolean(true));
-        } else {
-          this.where('event_id', event_id);
-        }
-      })
+      .where(inCategoryScope(is_global, event_id))
       .max('display_order as maxOrder')
       .first();
     const nextOrder = (maxRow?.maxOrder || 0) + 1;
@@ -133,7 +222,10 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
       // STRINGS "false" and "0", and `!!'false'` is true — a form-encoded caller
       // asking for a filter would silently get a folder.
       is_folder: formatBoolean(parseBooleanInput(is_folder, false))
-    }).returning('id');
+    }).returning('id').catch(async (err) => {
+      const raced = parseBooleanInput(is_folder, false) && await siblingRaceError(err, event_id, name);
+      throw raced || err;
+    });
     
     const categoryId = insertResult[0]?.id || insertResult[0];
     
@@ -149,6 +241,7 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
     capabilityEvidence(res, 'category_editing');
     res.json(category);
   } catch (error) {
+    if (error instanceof folderTree.FolderError) return sendFolderError(res, error);
     logger.error('Error creating category:', error);
     res.status(500).json({ error: 'Failed to create category' });
   }
@@ -172,23 +265,51 @@ router.put('/:id', adminAuth, requirePermission('settings.edit'), [
     }
 
     const { id } = req.params;
-    const { name, hero_photo_id } = req.body;
+    const { hero_photo_id } = req.body;
+    let { name } = req.body;
 
     const category = await db('photo_categories').where('id', id).first();
     if (!category) {
       return res.status(404).json({ error: 'Category not found' });
     }
     if (await refuseForeignCategoryEvent(req, res, category.event_id)) return;
+    const wasFolder = parseBooleanInput(category.is_folder, false);
+    const togglesFolder = Object.prototype.hasOwnProperty.call(req.body, 'is_folder')
+      && parseBooleanInput(req.body.is_folder, false) !== wasFolder;
+    if ((wasFolder || togglesFolder) && await refuseWithoutFolderPermission(req, res)) return;
+    if (togglesFolder && !wasFolder && (parseBooleanInput(category.is_global, false) || !category.event_id)) {
+      return res.status(400).json({ error: 'Folders belong to one gallery; global categories cannot become folders' });
+    }
+    if (togglesFolder && wasFolder) {
+      const child = await db('photo_categories').where('parent_id', id).first('id');
+      if (child) {
+        return res.status(400).json({ error: 'Move or delete the subfolders first; a filter category cannot contain folders' });
+      }
+    }
+    // Filter → folder: it becomes a top-level folder under its (new) name,
+    // spelled by the folder tree's rules.
+    if (togglesFolder && !wasFolder) {
+      name = folderTree.normalizeSegment(name);
+      if (!name) return res.status(400).json({ error: 'Folder name is invalid' });
+      if (await refuseNewTopLevelFolder(res, category.event_id, name, category.id)) return;
+    }
 
-    const updateData = {
+    // A folder (issue 1786) renames through the tree service: sibling-name
+    // clash as 409, path-joined slug. The generic slug below would collide
+    // for "Activity A" under two different parents.
+    const staysFolder = wasFolder && !togglesFolder && category.event_id;
+    if (staysFolder && name !== category.name) {
+      try {
+        await folderTree.renameFolder(category.event_id, category.id, name);
+      } catch (err) {
+        if (err instanceof folderTree.FolderError) return res.status(err.status).json({ error: err.message, code: err.code });
+        throw err;
+      }
+    }
+
+    const updateData = staysFolder ? {} : {
       name,
-      slug: name
-        .normalize('NFD').replace(/[̀-ͯ]/g, '')
-        .toLowerCase()
-        .replace(/[^\w\s-]/g, '')
-        .replace(/\s+/g, '-')
-        .replace(/-+/g, '-')
-        .trim()
+      slug: slugFromName(name)
     };
 
     // Update hero_photo_id if provided (including null to clear it). A
@@ -196,9 +317,7 @@ router.put('/:id', adminAuth, requirePermission('settings.edit'), [
     // update path previously wrote it with no membership check at all.
     if (Object.prototype.hasOwnProperty.call(req.body, 'hero_photo_id')) {
       if (hero_photo_id) {
-        const heroPhoto = await db('photos')
-          .where({ id: hero_photo_id, category_id: id })
-          .first();
+        const heroPhoto = await heroCandidate(category, hero_photo_id);
         if (!heroPhoto) {
           return res.status(404).json({ error: 'Photo not found in this category' });
         }
@@ -218,11 +337,34 @@ router.put('/:id', adminAuth, requirePermission('settings.edit'), [
       updateData.is_folder = formatBoolean(parseBooleanInput(req.body.is_folder, false));
     }
 
-    await db('photo_categories')
-      .where('id', id)
-      .update(updateData);
+    await db.transaction(async (trx) => {
+      if (Object.keys(updateData).length > 0) {
+        await trx('photo_categories')
+          .where('id', id)
+          .update(updateData);
+      }
+      // Since migration 265 a folder holds its photos in folder_id and a
+      // filter category in category_id, so the flip moves them across.
+      if (togglesFolder && !wasFolder) {
+        await trx('photos').where('category_id', id).update({ folder_id: Number(id), category_id: null });
+      } else if (togglesFolder && wasFolder) {
+        await trx('photos').where('folder_id', id).whereNull('category_id').update({ category_id: Number(id), folder_id: null });
+        await trx('photos').where('folder_id', id).update({ folder_id: null });
+        // A filter category is no tree node: without this the next upload of
+        // its old path collides on the source_path index and lands photos in
+        // a "folder" that is a filter category.
+        await trx('photo_categories').where('id', id).update({ parent_id: null, source_path: null });
+      }
+    }).catch(async (err) => {
+      const raced = togglesFolder && !wasFolder && await siblingRaceError(err, category.event_id, name, category.id);
+      throw raced || err;
+    });
 
     const updated = await db('photo_categories').where('id', id).first();
+    // Folder moves and download flags change what the guest ZIP may hold.
+    if (category.event_id && (togglesFolder || Object.prototype.hasOwnProperty.call(req.body, 'allow_downloads'))) {
+      require('../services/downloadZipService').invalidate(Number(category.event_id));
+    }
 
     // Log activity
     await logActivity('category_updated',
@@ -235,6 +377,7 @@ router.put('/:id', adminAuth, requirePermission('settings.edit'), [
       ['name', 'slug', 'hero_photo_id', 'allow_downloads', 'is_folder']);
     res.json(updated);
   } catch (error) {
+    if (error instanceof folderTree.FolderError) return sendFolderError(res, error);
     logger.error('Error updating category:', error);
     res.status(500).json({ error: 'Failed to update category' });
   }
@@ -267,9 +410,7 @@ router.put('/:id/hero', adminAuth, requirePermission('settings.edit'), [
     // category's hero at a photo from a different category or event
     // (GHSA-j2f4).
     if (hero_photo_id) {
-      const photo = await db('photos')
-        .where({ id: hero_photo_id, category_id: id })
-        .first();
+      const photo = await heroCandidate(category, hero_photo_id);
       if (!photo) {
         return res.status(404).json({ error: 'Photo not found in this category' });
       }
@@ -296,6 +437,69 @@ router.put('/:id/hero', adminAuth, requirePermission('settings.edit'), [
   }
 });
 
+// Chapter marker of a category in one gallery (issue 2548). Plain text,
+// capped server-side; an all-empty marker removes the row.
+router.put('/event/:eventId/:id/chapter', adminAuth, requirePermission('settings.edit'), requireEventOwnership, [
+  ...Object.entries(chapters.CHAPTER_TEXT_LIMITS).map(([field, max]) => body(field).optional({ nullable: true })
+    .isString().withMessage(`${field} must be text`)
+    .isLength({ max }).withMessage(`${field} must be at most ${max} characters`)),
+  body('chapter_time').optional({ nullable: true }).custom((value) => value === ''
+    || (typeof value === 'string' && chapters.CHAPTER_TIME_PATTERN.test(value)))
+    .withMessage('chapter_time must be HH:MM')
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: safeValidationErrors(errors) });
+    }
+    const eventId = Number(req.params.eventId);
+    const categoryId = Number(req.params.id);
+    if (!Number.isSafeInteger(categoryId) || categoryId < 1) {
+      return res.status(404).json({ error: 'Category not found' });
+    }
+    const category = await db('photo_categories').where('id', categoryId).first();
+    // A shared global or one of this event's own categories; nothing else.
+    if (!category || !(parseBooleanInput(category.is_global, false) || Number(category.event_id) === eventId)) {
+      return res.status(404).json({ error: 'Category not found' });
+    }
+    const event = await db('events').where('id', eventId).first('upload_category_id');
+    if (event.upload_category_id != null && Number(event.upload_category_id) === categoryId) {
+      return res.status(400).json({ error: 'Guest uploads are not part of the storyline; this category has no chapter marker' });
+    }
+
+    const before = (await chapters.chapterRowsForEvent(eventId)).get(categoryId);
+    const next = { ...chapters.chapterFieldsOf(before), ...chapters.chapterUpdateFrom(req.body) };
+    const empty = chapters.CHAPTER_FIELDS.every((field) => next[field] === null);
+    if (empty) {
+      // No marker, no texts for it: its translations (migration 373) go in
+      // the same transaction, so a removal never leaves them showing.
+      await db.transaction(async (trx) => {
+        await trx('event_category_chapters').where({ event_id: eventId, category_id: categoryId }).del();
+        await trx('content_translations')
+          .where({ event_id: eventId, entity_type: 'chapter', entity_id: categoryId }).del();
+      });
+    } else {
+      await db('event_category_chapters')
+        .insert({ event_id: eventId, category_id: categoryId, ...next, updated_at: new Date().toISOString() })
+        .onConflict(['event_id', 'category_id'])
+        .merge();
+    }
+
+    // Logged as a category edit: the activity feed already labels it.
+    await logActivity('category_updated',
+      { categoryName: category.name, chapter: true },
+      eventId,
+      { type: 'admin', id: req.admin.id, name: req.admin.username }
+    );
+
+    changedEvidence(res, 'category_editing', chapters.chapterFieldsOf(before), next, chapters.CHAPTER_FIELDS);
+    res.json({ category_id: categoryId, ...next });
+  } catch (error) {
+    logger.error('Error updating category chapter:', error);
+    res.status(500).json({ error: 'Failed to update chapter marker' });
+  }
+});
+
 // Delete a category
 router.delete('/:id', adminAuth, requirePermission('settings.edit'), async (req, res) => {
   try {
@@ -306,15 +510,33 @@ router.delete('/:id', adminAuth, requirePermission('settings.edit'), async (req,
       return res.status(404).json({ error: 'Category not found' });
     }
     if (await refuseForeignCategoryEvent(req, res, category.event_id)) return;
+
+    // A folder (issue 1786) is deleted without deleting anything in it: its
+    // photos and subfolders move up to its parent.
+    if (parseBooleanInput(category.is_folder, false) && category.event_id) {
+      if (await refuseWithoutFolderPermission(req, res)) return;
+      const moved = await folderTree.deleteFolder(category.event_id, category.id);
+      require('../services/downloadZipService').invalidate(Number(category.event_id));
+      await logActivity('folder_deleted', { name: category.name, movedPhotos: moved }, category.event_id,
+        { type: 'admin', id: req.admin.id, name: req.admin.username });
+      capabilityEvidence(res, 'category_editing');
+      return res.json({ message: 'Folder deleted successfully', moved_photos: moved });
+    }
     
     // Check if category has photos
-    const photoCount = await db('photos').where('category_id', id).count('id as count').first();
+    const photoCount = await livePhotos(db).where('category_id', id).count('id as count').first();
     if (photoCount.count > 0) {
       return res.status(400).json({ 
         error: 'Cannot delete category with photos. Please reassign photos first.' 
       });
     }
     
+    // Only photos in the trash are left in it: they come back uncategorised.
+    await db('photos').where('category_id', id).update({ category_id: null });
+    // Chapter markers in every event (migration 369): SQLite leaves the FK cascade inert.
+    await db('event_category_chapters').where('category_id', id).del();
+    // Its translated names and chapter texts (migration 373), the same reason.
+    await deleteCategoryTranslations(db, id);
     await db('photo_categories').where('id', id).delete();
     
     // Log activity
@@ -351,17 +573,15 @@ router.post('/reorder', adminAuth, requirePermission('settings.edit'), [
     const orderedIds = req.body.orderedIds.map((id) => parseInt(id, 10));
 
     // Event ownership (event_id comes from the body, so requireEventOwnership —
-    // which reads req.params — can't be used here). Mirror it: super_admins
-    // bypass; other admins may only reorder events they own (ownerless
-    // legacy/system events allowed).
-    if (req.admin.roleName !== 'super_admin') {
-      const event = await db('events').where('id', eventId).first();
-      if (!event) {
-        return res.status(404).json({ error: 'Event not found' });
-      }
-      if (event.created_by && event.created_by !== req.admin.id) {
-        return res.status(403).json({ error: 'Access denied' });
-      }
+    // which reads req.params — can't be used here). Same rule, same helper:
+    // super_admin bypasses; other admins may only reorder events they own
+    // (ownerless legacy/system events allowed).
+    const event = await db('events').where('id', eventId).first();
+    if (!event) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+    if (!canAccessEvent(req.admin, event)) {
+      return res.status(403).json({ error: 'Access denied' });
     }
 
     // Every id must be a category available to this event: a shared global OR

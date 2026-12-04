@@ -4,12 +4,6 @@ const { isGalleryAvailable, isGalleryExpired } = require('../utils/galleryLifecy
  *
  * Mounted at /api/customer (see server.js). Every endpoint here requires
  * a valid 'customer' JWT — see middleware/customerAuth.js.
- *
- * Endpoints:
- *   GET  /events                       list assigned events for dashboard
- *   GET  /events/:slug/access-token    mint a gallery JWT so the customer
- *                                      can browse the event without going
- *                                      through the per-event password gate
  */
 
 const express = require('express');
@@ -18,44 +12,83 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { body, param, validationResult } = require('express-validator');
 const { db, logActivity } = require('../database/db');
-const { getBcryptRounds, MAX_PASSWORD_LENGTH } = require('../utils/passwordValidation');
+const { getBcryptRounds, MAX_PASSWORD_LENGTH, rejectWeakCustomerPassword } = require('../utils/passwordValidation');
 const { resolveStoredPathStrict, contractPdfRoots } = require('../utils/safePath');
+const { buildContentDisposition } = require('../utils/filenameSanitizer');
+const { buildPdfFilename } = require('../utils/pdfFilename');
+const { pipeStreamToResponse, answerVanished } = require('../utils/streamResponse');
 const logger = require('../utils/logger');
 const { errorResponse, safeValidationErrors } = require('../utils/routeHelpers');
 const { getClientIp } = require('../utils/requestIp');
 const { customerAuth } = require('../middleware/customerAuth');
 const { setGalleryAuthCookies } = require('../utils/tokenUtils');
+const rateLimit = require('express-rate-limit');
+const { receiveDocumentUpload, discardTempFile, sendDocumentAttachment } = require('../middleware/customerDocumentUpload');
+const documentFormats = require('../services/documentFormats');
 const customerAccountsService = require('../services/customerAccountsService');
+const customerContactsService = require('../services/customerContactsService');
+const customerDocumentsService = require('../services/customerDocumentsService');
+const customerDocumentNotifications = require('../services/customerDocumentNotifications');
+const customerDocumentAbuse = require('../services/customerDocumentAbuse');
+const customerDocumentRequestsService = require('../services/customerDocumentRequestsService');
+const customerPortalService = require('../services/customerPortalService');
+const briefService = require('../services/briefService');
+const { isInvoiceEditable, orPaidAwaitingDelivery } = require('../services/invoice/helpers');
 const publicDocumentViews = require('../services/publicDocumentViews');
 const { clientIpForAudit } = require('../utils/clientIp');
 const contractSignedPdfUpload = require('../utils/contractSignedPdfUpload');
 const { auditedUpdate } = require('../services/accountingHistory');
+const { neverFrozen } = require('../services/contract/helpers');
+const { toDateOnly } = require('../utils/dateOnly');
 
-// Gate a customer-facing route on BOTH the global master flag AND the
-// per-customer override — getEffectiveFeaturesForCustomer combines them, so an
-// admin disabling e.g. Bills globally is honoured even when feature_bills=true
-// on the row. Sends the 403 and returns false on denial; true if allowed.
+// Gate a customer-facing route on the global master flag, the per-customer
+// override AND a contact's own right — getEffectiveFeaturesForSession combines
+// them, so an admin disabling e.g. Bills globally is honoured even when
+// feature_bills=true on the row. Sends the 403 and returns false on denial;
+// the session's features (truthy) if allowed.
 async function customerFeatureAllowed(req, res, featureKey, label) {
-  const eff = await customerAccountsService.getEffectiveFeaturesForCustomer(req.customer.id);
+  const eff = await customerAccountsService.getEffectiveFeaturesForSession(req.customer);
   if (!eff || !eff[featureKey]) {
     res.status(403).json({ error: `${label} are disabled for this account`, code: 'CUSTOMER_FEATURE_DISABLED' });
     return false;
   }
-  return true;
+  return eff;
 }
 
-/**
- * Customer-side password policy mirrors the one in customerAuth.js — kept
- * deliberately simple (8 chars, one uppercase, one digit) since a customer
- * account only sees galleries, never financial or admin surfaces.
- */
-function validateCustomerPassword(password) {
-  if (typeof password !== 'string' || password.length < 8) {
-    return 'Password must be at least 8 characters long.';
+// A contact's right to change something, on top of the read gate a route
+// already has. Sends the 403 and returns false on denial.
+function customerMayAct(req, res, area) {
+  if (customerContactsService.hasRight(req.customer.rights, area, 'act')) return true;
+  res.status(403).json({ error: 'Your login may not do this', code: 'CUSTOMER_RIGHT_MISSING' });
+  return false;
+}
+
+// A contact's view of a document or request: the gallery and contract it hangs
+// on are those areas', so the documents right alone does not show them.
+function linksForSession(req, dto) {
+  const { rights } = req.customer;
+  const out = { ...dto };
+  if (!customerContactsService.hasRight(rights, 'galleries')) {
+    out.eventId = null;
+    if ('eventName' in out) out.eventName = null;
+    if ('eventSlug' in out) out.eventSlug = null;
   }
-  if (!/[A-Z]/.test(password)) return 'Password must contain at least one uppercase letter.';
-  if (!/[0-9]/.test(password)) return 'Password must contain at least one number.';
-  return null;
+  if ('contractId' in out && !customerContactsService.hasRight(rights, 'contracts')) out.contractId = null;
+  return out;
+}
+
+// These two routes are the older signing flow, which takes any typed name and
+// has no signer row to match a contact against.
+function holderSigns(req, res) {
+  if (!req.customer.contactId) return true;
+  res.status(403).json({ error: 'You are not a signer of this contract.', code: 'SIGNER_NOT_FOUND' });
+  return false;
+}
+
+function customerMaySeeGalleries(req, res) {
+  if (customerContactsService.hasRight(req.customer.rights, 'galleries')) return true;
+  res.status(403).json({ error: 'Galleries are disabled for this login', code: 'CUSTOMER_RIGHT_MISSING' });
+  return false;
 }
 
 /**
@@ -79,6 +112,9 @@ const PROFILE_FIELD_MAP = {
   countryCode: 'country_code',
   preferredLanguage: 'preferred_language',
 };
+const CUSTOMER_NAME_FIELDS = new Set(['first_name', 'last_name', 'display_name', 'company_name']);
+// What a contact's own profile holds; the rest of the map is the company's.
+const CONTACT_PROFILE_FIELDS = new Set(['salutation', 'first_name', 'last_name', 'display_name', 'phone', 'preferred_language']);
 
 function shapeProfile(row) {
   if (!row) return null;
@@ -109,6 +145,33 @@ function shapeProfile(row) {
   };
 }
 
+// A contact sees their own person, and the company's data with the right for
+// it. Newsletter consent stays with the customer's own address.
+function shapeContactProfile(account, contact, rights) {
+  const company = customerContactsService.hasRight(rights, 'company') ? shapeProfile(account) : {};
+  return {
+    ...shapeProfile(contact),
+    id: account.id,
+    companyName: company.companyName ?? null,
+    vatId: company.vatId ?? null,
+    addressLine1: company.addressLine1 ?? null,
+    addressLine2: company.addressLine2 ?? null,
+    postalCode: company.postalCode ?? null,
+    city: company.city ?? null,
+    state: company.state ?? null,
+    countryCode: company.countryCode ?? null,
+    preferredLanguage: contact.preferred_language || account.preferred_language || 'en',
+    marketingOptOut: false,
+  };
+}
+
+async function loadProfile(req) {
+  const row = await db('customer_accounts').where('id', req.customer.id).first();
+  if (!row || !req.customer.contactId) return shapeProfile(row);
+  const contact = await db('customer_contacts').where('id', req.customer.contactId).first();
+  return shapeContactProfile(row, contact, req.customer.rights);
+}
+
 const router = express.Router();
 
 const GALLERY_TOKEN_TTL_SECONDS = 24 * 60 * 60;
@@ -117,19 +180,11 @@ const GALLERY_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 
 router.get('/events', customerAuth, async (req, res) => {
   try {
+    if (!customerMaySeeGalleries(req, res)) return;
     const events = await customerAccountsService.listEventsForCustomer(req.customer.id);
-    res.json({
-      events: events.map((e) => ({
-        id: e.id,
-        slug: e.slug,
-        eventName: e.event_name,
-        eventType: e.event_type,
-        eventDate: e.event_date,
-        expiresAt: e.expires_at,
-        isActive: e.is_active,
-        assignedAt: e.assigned_at,
-      })),
-    });
+    // shapeEvent adds `availability` (active | expired | unavailable), decided
+    // server-side so the portal never works out expiry from the browser clock.
+    res.json({ events: events.map(customerPortalService.shapeEvent) });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to load events');
   }
@@ -162,6 +217,7 @@ router.get('/events/:slug/access-token', [
     if (!errors.isEmpty()) {
       return res.status(400).json({ errors: safeValidationErrors(errors) });
     }
+    if (!customerMaySeeGalleries(req, res)) return undefined;
 
     const { slug } = req.params;
     const event = await db('events').where('slug', slug).first();
@@ -175,7 +231,15 @@ router.get('/events/:slug/access-token', [
       return res.status(410).json({ error: 'This gallery has expired' });
     }
 
-    if (!isGalleryAvailable(event)) return res.status(404).json({ error: 'Event not found' });
+    if (!isGalleryAvailable(event)) {
+      // Only an assigned customer may distinguish a live gallery's pause
+      // from a gallery they cannot access. No gallery token is minted.
+      if (isGalleryAvailable(event, { allowTemporarilyDisabled: true })
+          && await customerAccountsService.customerHasAccessToEvent(req.customer.id, event.id)) {
+        return res.status(403).json({ error: 'This gallery is temporarily unavailable.', code: 'GALLERY_TEMPORARILY_DISABLED' });
+      }
+      return res.status(404).json({ error: 'Event not found' });
+    }
 
     const hasAccess = await customerAccountsService.customerHasAccessToEvent(
       req.customer.id,
@@ -215,6 +279,7 @@ router.get('/events/:slug/access-token', [
       // Rechecked on each gallery/media request, including account status.
       via: 'customer',
       customerId: req.customer.id,
+      ...(req.customer.contactId && { contactId: req.customer.contactId }),
     }, process.env.JWT_SECRET, {
       expiresIn: galleryTtlSeconds,
       issuer: 'picpeak-auth',
@@ -268,11 +333,11 @@ router.get('/events/:slug/access-token', [
  */
 router.get('/profile', customerAuth, async (req, res) => {
   try {
-    const row = await db('customer_accounts').where('id', req.customer.id).first();
-    if (!row) {
+    const profile = await loadProfile(req);
+    if (!profile) {
       return res.status(404).json({ error: 'Profile not found' });
     }
-    res.json({ profile: shapeProfile(row) });
+    res.json({ profile });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to load profile');
   }
@@ -321,6 +386,8 @@ router.put('/profile', [
       if (!Object.prototype.hasOwnProperty.call(req.body, camel)) continue;
       let value = req.body[camel];
       if (typeof value === 'string') value = value.trim();
+      // One stored form per name (NFC), as the admin update path writes it.
+      if (typeof value === 'string' && CUSTOMER_NAME_FIELDS.has(snake)) value = value.normalize('NFC');
       if (value === '') value = null;
       if (snake === 'country_code' && value) {
         value = String(value).toUpperCase().slice(0, 2);
@@ -328,21 +395,39 @@ router.put('/profile', [
       updates[snake] = value;
     }
     updates.updated_at = new Date();
+    const changedFields = Object.keys(updates).filter((k) => k !== 'updated_at');
 
-    await auditedUpdate(db, 'customer_accounts', { id: req.customer.id }, updates, {
-      actor: { type: 'customer', id: req.customer.id, name: req.customer.displayName || null },
-      source: 'customer.portal.profile',
-    });
-
-    const row = await db('customer_accounts').where('id', req.customer.id).first();
+    // The holder's row is both person and company. A contact's person is their
+    // own row, and the company's fields take the company right.
+    if (req.customer.contactId) {
+      const company = {};
+      for (const [field, value] of Object.entries(updates)) {
+        if (field !== 'updated_at' && !CONTACT_PROFILE_FIELDS.has(field)) {
+          company[field] = value;
+          delete updates[field];
+        }
+      }
+      if (Object.keys(company).length > 0) {
+        if (!customerMayAct(req, res, 'company')) return undefined;
+        await auditedUpdate(db, 'customer_accounts', { id: req.customer.id },
+          { ...company, updated_at: new Date() },
+          { actor: portalActor(req), source: 'customer.portal.profile' });
+      }
+      await db('customer_contacts').where('id', req.customer.contactId).update(updates);
+    } else {
+      await auditedUpdate(db, 'customer_accounts', { id: req.customer.id }, updates, {
+        actor: { type: 'customer', id: req.customer.id, name: req.customer.displayName || null },
+        source: 'customer.portal.profile',
+      });
+    }
 
     await logActivity('customer_self_profile_update',
-      { customerId: req.customer.id, fields: Object.keys(updates).filter((k) => k !== 'updated_at') },
+      { customerId: req.customer.id, fields: changedFields },
       null,
       { type: 'customer', id: req.customer.id, name: req.customer.email }
     );
 
-    res.json({ profile: shapeProfile(row) });
+    res.json({ profile: await loadProfile(req) });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to update profile');
   }
@@ -361,6 +446,7 @@ router.put('/profile', [
  */
 router.get('/profile/marketing', customerAuth, async (req, res) => {
   try {
+    if (req.customer.contactId) return res.json({ marketingOptOut: false, marketingOptOutAt: null });
     const row = await db('customer_accounts')
       .where('id', req.customer.id)
       .select('marketing_opt_out', 'marketing_opt_out_at')
@@ -388,6 +474,11 @@ router.put('/profile/marketing', [
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({ errors: safeValidationErrors(errors) });
+    }
+    // The newsletter goes to the customer's own address, which is theirs to
+    // decide about.
+    if (req.customer.contactId) {
+      return res.status(403).json({ error: 'Your login may not do this', code: 'CUSTOMER_RIGHT_MISSING' });
     }
     const newsletterService = require('../services/newsletterService');
     await newsletterService.setMarketingOptOut(
@@ -425,15 +516,12 @@ router.post('/profile/password', [
 
     const { currentPassword, newPassword } = req.body;
 
-    const policyError = validateCustomerPassword(newPassword);
-    if (policyError) {
-      return res.status(400).json({
-        error: 'Password does not meet complexity requirements',
-        details: [policyError],
-      });
-    }
+    if (rejectWeakCustomerPassword(res, newPassword)) return;
 
-    const row = await db('customer_accounts').where('id', req.customer.id).first();
+    const contactId = req.customer.contactId;
+    const row = contactId
+      ? await customerContactsService.credentialFor(req.customer.email)
+      : await db('customer_accounts').where('id', req.customer.id).first();
     if (!row || !row.password_hash) {
       return res.status(400).json({ error: 'Password change unavailable' });
     }
@@ -443,12 +531,17 @@ router.post('/profile/password', [
     }
 
     const newHash = await bcrypt.hash(newPassword, getBcryptRounds());
-    // Not a billing field, so this leaves no history entry.
-    await auditedUpdate(db, 'customer_accounts', { id: req.customer.id }, {
-      password_hash: newHash,
-      password_changed_at: new Date(),
-      updated_at: new Date(),
-    }, { actor: { type: 'customer', id: req.customer.id }, source: 'customer.portal.password' });
+    if (contactId) {
+      const updated = await customerContactsService.setPassword(req.customer.email, newHash);
+      if (updated !== 1) return res.status(401).json({ error: 'Current password is incorrect' });
+    } else {
+      // Not a billing field, so this leaves no history entry.
+      await auditedUpdate(db, 'customer_accounts', { id: req.customer.id }, {
+        password_hash: newHash,
+        password_changed_at: new Date(),
+        updated_at: new Date(),
+      }, { actor: { type: 'customer', id: req.customer.id }, source: 'customer.portal.password' });
+    }
 
     await logActivity('customer_password_change',
       { customerId: req.customer.id },
@@ -473,10 +566,9 @@ router.post('/profile/password', [
 // direct API hit gets a 403 instead of leaking rows.
 router.get('/quotes', customerAuth, async (req, res) => {
   try {
-    const { db: dbi } = require('../database/db');
     // Customer-feature gate — master flag AND per-customer override.
     if (!(await customerFeatureAllowed(req, res, 'quotes', 'Quotes'))) return;
-    const rows = await dbi('quotes')
+    const rows = await db('quotes')
       .where({ customer_account_id: req.customer.id })
       // Hide drafts — they're admin scratch work; nothing has been
       // sent to the customer yet. Mirrors the invoice list above
@@ -493,9 +585,19 @@ router.get('/quotes', customerAuth, async (req, res) => {
         'net_amount_minor', 'vat_rate', 'vat_amount_minor',
         'shipping_amount_minor', 'total_amount_minor',
         'intro_text', 'outro_text',
+        // What intro / outro {{placeholders}} read (#1451); not returned.
+        'language', 'hours', 'days',
         'sent_at', 'responded_at', 'response_locked_at',
         'accepted_at', 'declined_at',
       );
+
+    // Intro / outro keep their {{placeholders}}; resolve them for display
+    // (texts without any return as they are, without a lookup).
+    const { resolveQuoteTexts } = require('../services/quoteTemplateService');
+    const textsByQuote = new Map();
+    for (const q of rows) {
+      textsByQuote.set(q.id, await resolveQuoteTexts({ ...q, customer_account_id: req.customer.id }));
+    }
 
     // Whether each quote can still be answered. The list used to carry the
     // live accept/decline token so the dashboard could link to the public
@@ -510,23 +612,24 @@ router.get('/quotes', customerAuth, async (req, res) => {
         quoteNumber: q.quote_number,
         status: q.status,
         currency: q.currency,
-        issueDate: q.issue_date,
-        validUntil: q.valid_until,
+        issueDate: toDateOnly(q.issue_date),
+        validUntil: toDateOnly(q.valid_until),
         eventName: q.event_name,
-        eventDate: q.event_date,
+        eventDate: toDateOnly(q.event_date),
         netAmountMinor: q.net_amount_minor,
         vatRate: q.vat_rate == null ? null : Number(q.vat_rate),
         vatAmountMinor: q.vat_amount_minor,
         shippingAmountMinor: q.shipping_amount_minor,
         totalAmountMinor: q.total_amount_minor,
-        introText: q.intro_text,
-        outroText: q.outro_text,
+        introText: textsByQuote.get(q.id).introText,
+        outroText: textsByQuote.get(q.id).outroText,
         sentAt: q.sent_at,
         respondedAt: q.responded_at,
         responseLockedAt: q.response_locked_at,
         acceptedAt: q.accepted_at,
         declinedAt: q.declined_at,
-        canRespond: publicDocumentViews.quoteAcceptsResponse(q) && usableTokens.has(q.id),
+        canRespond: customerContactsService.hasRight(req.customer.rights, 'quotes', 'act')
+          && publicDocumentViews.quoteAcceptsResponse(q) && usableTokens.has(q.id),
       })),
     });
   } catch (error) {
@@ -540,7 +643,6 @@ router.get('/quotes', customerAuth, async (req, res) => {
 // invoice from their dashboard.
 router.get('/invoices', customerAuth, async (req, res) => {
   try {
-    const { db: dbi } = require('../database/db');
     // Customer-feature gate — master flag AND per-customer override.
     if (!(await customerFeatureAllowed(req, res, 'bills', 'Invoices'))) return;
     // Visibility rules for the customer-facing list:
@@ -555,12 +657,11 @@ router.get('/invoices', customerAuth, async (req, res) => {
     //   - Show `kind='storno'` rows (status='sent' after sendStorno)
     //     unconditionally — they're the customer's legal proof of
     //     cancellation and the only document with the §14c reversal.
-    const rows = await dbi('invoices')
+    const rows = await db('invoices')
       .leftJoin('invoices as cancels_inv', 'invoices.cancels_invoice_id', 'cancels_inv.id')
       .leftJoin('invoices as cancellation_storno', 'invoices.cancellation_storno_id', 'cancellation_storno.id')
       .where({ 'invoices.customer_account_id': req.customer.id })
-      .whereNot('invoices.status', 'scheduled')
-      .whereNot('invoices.status', 'skipped')
+      .where((q) => orPaidAwaitingDelivery(q.whereNotIn('invoices.status', ['scheduled', 'pending_delivery', 'skipped'])))
       .andWhere(function () {
         this.whereNot('invoices.status', 'cancelled').orWhereNotNull('invoices.cancellation_storno_id');
       })
@@ -593,8 +694,8 @@ router.get('/invoices', customerAuth, async (req, res) => {
         invoiceNumber: i.invoice_number,
         status: i.status,
         currency: i.currency,
-        issueDate: i.issue_date,
-        dueDate: i.due_date,
+        issueDate: toDateOnly(i.issue_date),
+        dueDate: toDateOnly(i.due_date),
         installmentIndex: i.installment_index,
         installmentTotal: i.installment_total,
         installmentLabel: i.installment_label,
@@ -613,13 +714,23 @@ router.get('/invoices', customerAuth, async (req, res) => {
         cancellationStornoId: i.cancellation_storno_id || null,
         cancellationStornoNumber: i.cancellation_storno_number || null,
         eventName: i.event_name || null,
-        eventDate: i.event_date || null,
+        eventDate: toDateOnly(i.event_date),
       })),
     });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to load invoices');
   }
 });
+
+// A rendered or stored document PDF, inline, named after its number and
+// the customer (utils/pdfFilename).
+async function sendPdf(req, res, buf, docNumber, fallback) {
+  const customer = await db('customer_accounts').where({ id: req.customer.id }).first();
+  const filename = buildPdfFilename({ docNumber, customer, fallback });
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', buildContentDisposition(filename, 'inline'));
+  res.send(buf);
+}
 
 /**
  * Customer-side quote PDF — mirrors the invoice PDF endpoint above.
@@ -629,10 +740,9 @@ router.get('/invoices', customerAuth, async (req, res) => {
  */
 router.get('/quotes/:id/pdf', customerAuth, async (req, res) => {
   try {
-    const { db: dbi } = require('../database/db');
     // Feature-gate — master flag AND per-customer override.
     if (!(await customerFeatureAllowed(req, res, 'quotes', 'Quotes'))) return;
-    const quote = await dbi('quotes')
+    const quote = await db('quotes')
       .where({ id: parseInt(req.params.id, 10), customer_account_id: req.customer.id })
       .first();
     if (!quote) return res.status(404).json({ error: 'Quote not found' });
@@ -641,18 +751,9 @@ router.get('/quotes/:id/pdf', customerAuth, async (req, res) => {
       return res.status(404).json({ error: 'Quote not found' });
     }
     const quoteService = require('../services/quoteService');
-    const buf = await quoteService.renderQuotePdfBuffer(quote.id);
-    const { buildPdfFilename } = require('../utils/pdfFilename');
-    const { buildContentDisposition } = require('../utils/filenameSanitizer');
-    const customer = await dbi('customer_accounts').where({ id: req.customer.id }).first();
-    const filename = buildPdfFilename({
-      docNumber: quote.quote_number,
-      customer,
-      fallback: `quote-${quote.id}`,
-    });
-    res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', buildContentDisposition(filename, 'inline'));
-    res.send(buf);
+    // The file the customer was sent, not a re-render from today's data.
+    const buf = await quoteService.getQuotePdfBuffer(quote.id);
+    await sendPdf(req, res, buf, quote.quote_number, `quote-${quote.id}`);
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to render quote PDF');
   }
@@ -660,31 +761,21 @@ router.get('/quotes/:id/pdf', customerAuth, async (req, res) => {
 
 router.get('/invoices/:id/pdf', customerAuth, async (req, res) => {
   try {
-    const { db: dbi } = require('../database/db');
     // Feature-gate — master flag AND per-customer override.
     if (!(await customerFeatureAllowed(req, res, 'bills', 'Invoices'))) return;
-    const invoice = await dbi('invoices')
+    const invoice = await db('invoices')
       .where({ id: parseInt(req.params.id, 10), customer_account_id: req.customer.id })
       .first();
     if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
-    if (['scheduled', 'cancelled', 'skipped'].includes(invoice.status)) {
-      // Don't expose scheduled drafts, cancelled docs, or
-      // skipped empty-monthly placeholders.
+    if (isInvoiceEditable(invoice) || ['cancelled', 'skipped'].includes(invoice.status)) {
+      // Don't expose scheduled drafts, invoices awaiting delivery,
+      // cancelled docs, or skipped empty-monthly placeholders.
       return res.status(404).json({ error: 'Invoice not found' });
     }
     const invoiceService = require('../services/invoiceService');
-    const buf = await invoiceService.renderInvoicePdfBuffer(invoice.id);
-    const { buildPdfFilename } = require('../utils/pdfFilename');
-    const { buildContentDisposition } = require('../utils/filenameSanitizer');
-    const customer = await dbi('customer_accounts').where({ id: req.customer.id }).first();
-    const filename = buildPdfFilename({
-      docNumber: invoice.invoice_number,
-      customer,
-      fallback: `invoice-${invoice.id}`,
-    });
-    res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', buildContentDisposition(filename, 'inline'));
-    res.send(buf);
+    // The file the customer was sent, not a re-render from today's data.
+    const buf = await invoiceService.getInvoicePdfBuffer(invoice.id);
+    await sendPdf(req, res, buf, invoice.invoice_number, `invoice-${invoice.id}`);
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to render invoice PDF');
   }
@@ -697,14 +788,13 @@ router.get('/invoices/:id/pdf', customerAuth, async (req, res) => {
 // the authoritative copy customers want after both parties sign.
 router.get('/contracts', customerAuth, async (req, res) => {
   try {
-    const { db: dbi } = require('../database/db');
-    if (!(await dbi.schema.hasTable('contracts'))) {
+    if (!(await db.schema.hasTable('contracts'))) {
       // Feature not migrated on this install yet.
       return res.json({ contracts: [] });
     }
     // Contracts gate — master flag AND per-customer override (migration 131).
     if (!(await customerFeatureAllowed(req, res, 'contracts', 'Contracts'))) return;
-    const rows = await dbi('contracts')
+    const rows = await db('contracts')
       .where({ customer_account_id: req.customer.id })
       .whereNotIn('status', ['draft'])
       .orderBy('issue_date', 'desc')
@@ -714,7 +804,7 @@ router.get('/contracts', customerAuth, async (req, res) => {
         'issue_date', 'valid_until', 'title',
         'sent_at', 'signed_by_customer_at', 'signed_by_admin_at',
         'signed_customer_name', 'signed_admin_name',
-        'pdf_path', 'signed_pdf_path',
+        'pdf_path', 'signed_pdf_path', 'signing_version', 'signing_order', 'data_request',
       );
 
     // Whether each contract can still be signed. The list used to carry the
@@ -723,15 +813,38 @@ router.get('/contracts', customerAuth, async (req, res) => {
     // token never leaves the server.
     const liveTokens = await publicDocumentViews.liveContractTokens(rows.map((r) => r.id));
 
+    // Which of them have a signing certificate to download (#1446). One
+    // grouped read rather than a probe per row, and the button is only
+    // offered for a contract that actually has one.
+    const certified = new Set();
+    if (rows.length) {
+      const certificates = await db('generated_documents')
+        .where({ doc_type: 'contract', kind: 'audit' })
+        .whereIn('doc_id', rows.map((r) => r.id))
+        .distinct('doc_id');
+      for (const row of certificates) certified.add(Number(row.doc_id));
+    }
+
+    // For the derived "partly signed (1 of 2)" label (#1446).
+    const progress = await require('../services/contract/signers').customerSignerProgress(rows.map((r) => r.id));
+    // Whether THIS customer may sign a v2 contract now: not once they have
+    // signed, and not before their turn in a sequential one (#1446).
+    const mine = await require('../services/contract/signingV2').portalSignerStates(portalSigner(req), rows);
+    const mayAct = customerContactsService.hasRight(req.customer.rights, 'contracts', 'act');
+    const detailsFor = req.customer.contactId
+      ? await require('../services/contract/signingV2').portalDetailsContracts(req.customer, rows)
+      : null;
+
     res.json({
       contracts: rows.map((c) => ({
         id: c.id,
         contractNumber: c.contract_number,
         status: c.status,
         language: c.language,
-        issueDate: c.issue_date,
-        validUntil: c.valid_until,
-        title: c.title,
+        issueDate: toDateOnly(c.issue_date),
+        validUntil: toDateOnly(c.valid_until),
+        // Before the freeze (#1446) the number is all that is shown.
+        title: neverFrozen(c) ? null : c.title,
         sentAt: c.sent_at,
         signedByCustomerAt: c.signed_by_customer_at,
         signedByAdminAt: c.signed_by_admin_at,
@@ -740,7 +853,18 @@ router.get('/contracts', customerAuth, async (req, res) => {
         // Surface flags only — no paths leaked to the customer.
         hasPdf: !!c.pdf_path,
         hasSignedPdf: !!c.signed_pdf_path,
-        canSign: c.status === 'sent' && liveTokens.has(c.id),
+        hasCertificate: certified.has(Number(c.id)),
+        // A signatures-v2 contract signs through a signer session, so it has
+        // no action token to look for; one sent before still needs a live one.
+        canSign: mayAct && c.status === 'sent' && (Number(c.signing_version) === 2
+          ? !!(mine.get(c.id) || {}).canSign
+          : !req.customer.contactId && liveTokens.has(c.id)),
+        signerState: (mine.get(c.id) || {}).state || null,
+        waitingFor: (mine.get(c.id) || {}).waitingFor || null,
+        // Collect-then-freeze (#1446): the customer's details come first.
+        canCompleteDetails: mayAct && c.status === 'awaiting_data' && Number(c.signing_version) === 2
+          && (!detailsFor || detailsFor.has(Number(c.id))),
+        signerProgress: progress.get(Number(c.id)) || null,
       })),
     });
   } catch (error) {
@@ -748,21 +872,42 @@ router.get('/contracts', customerAuth, async (req, res) => {
   }
 });
 
+// Signing from the portal (#1446): a signing session for the signer with
+// this customer's email — no code needed, they are signed in — or a
+// one-hour link for a contract sent before signatures v2. The list above
+// hands out nothing that opens a contract.
+router.post('/contracts/:id/signing-access', customerAuth, async (req, res) => {
+  try {
+    if (!(await customerFeatureAllowed(req, res, 'contracts', 'Contracts'))) return;
+    if (!customerMayAct(req, res, 'contracts')) return;
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid contract id' });
+    const result = await require('../services/contract/signingV2').portalSigningAccess(req.customer, id);
+    return res.json(result);
+  } catch (error) {
+    const status = error.statusCode || error.status;
+    if (status) return res.status(status).json({ error: error.message, code: error.code });
+    return errorResponse(res, error, 500, 'Failed to open the contract for signing');
+  }
+});
+
 router.get('/contracts/:id/pdf', customerAuth, async (req, res) => {
   try {
-    const { db: dbi } = require('../database/db');
-    if (!(await dbi.schema.hasTable('contracts'))) {
+    if (!(await db.schema.hasTable('contracts'))) {
       return res.status(404).json({ error: 'Contract not found' });
     }
     // Contracts gate — master flag AND per-customer override.
     if (!(await customerFeatureAllowed(req, res, 'contracts', 'Contracts'))) return;
-    const contract = await dbi('contracts')
+    const contract = await db('contracts')
       .where({ id: parseInt(req.params.id, 10), customer_account_id: req.customer.id })
       .first();
     if (!contract) return res.status(404).json({ error: 'Contract not found' });
     if (contract.status === 'draft') {
       return res.status(404).json({ error: 'Contract not found' });
     }
+    // Collecting the customer's details first (#1446): nothing is frozen, and
+    // rendering on demand would hand out the unfrozen contract.
+    if (neverFrozen(contract)) return sendUnfrozen(res, contract);
     // Prefer the wet-signed PDF when present, otherwise the system-
     // generated PDF (signed in-browser, stamped, or unsigned).
     const path = require('path');
@@ -783,10 +928,38 @@ router.get('/contracts/:id/pdf', customerAuth, async (req, res) => {
     }
     res.set('Content-Type', 'application/pdf');
     res.set('Content-Disposition', `inline; filename="${path.basename(filePath)}"`);
-    fs.createReadStream(filePath).pipe(res);
+    // The read stream opens lazily: a file removed after the check above
+    // errors after this handler returned, outside the try/catch.
+    pipeStreamToResponse(fs.createReadStream(filePath), res, { context: `contract ${contract.id} PDF` });
   } catch (error) {
     if (error && error.statusCode === 403) return res.status(403).json({ error: error.message, code: error.code });
     errorResponse(res, error, 500, 'Failed to render contract PDF');
+  }
+});
+
+// The signing certificate (#1446): the evidence record issued when the
+// contract was completed. Scoped exactly like the PDF route above — the
+// customer's own contract, never a draft.
+router.get('/contracts/:id/certificate', customerAuth, async (req, res) => {
+  try {
+    if (!(await db.schema.hasTable('contracts'))) {
+      return res.status(404).json({ error: 'Contract not found' });
+    }
+    if (!(await customerFeatureAllowed(req, res, 'contracts', 'Contracts'))) return;
+    const contract = await db('contracts')
+      .where({ id: parseInt(req.params.id, 10), customer_account_id: req.customer.id })
+      .first();
+    if (!contract || contract.status === 'draft') return res.status(404).json({ error: 'Contract not found' });
+    if (neverFrozen(contract)) return sendUnfrozen(res, contract);
+    const { readCertificate } = require('../services/contract/signatureAssets');
+    const { fileName, buffer } = await readCertificate(contract.id);
+    res.set('Content-Type', 'application/pdf');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Content-Disposition', buildContentDisposition(fileName, 'attachment'));
+    return res.send(buffer);
+  } catch (error) {
+    if (sendServiceRefusal(res, error)) return;
+    return errorResponse(res, error, 500, 'Failed to load the signing certificate');
   }
 });
 
@@ -809,7 +982,21 @@ async function ownedDocument(req, res, { table, featureKey, label, notFound }) {
     res.status(404).json({ error: notFound });
     return null;
   }
+  // A contract still collecting the customer's details (#1446) has no
+  // frozen content yet: its clauses and price are not shown anywhere.
+  // Nor once it expired or was cancelled before the details came in.
+  if (table === 'contracts' && neverFrozen(row)) {
+    sendUnfrozen(res, row);
+    return null;
+  }
   return row;
+}
+
+function sendUnfrozen(res, contract) {
+  if (contract.status !== 'awaiting_data') return res.status(404).json({ error: 'Contract not found' });
+  return res.status(409).json({
+    error: 'This contract is being prepared. Complete your details first.', code: 'CONTRACT_NOT_READY',
+  });
 }
 
 // Whether a quote ownedDocument returned is still this customer's after a
@@ -826,7 +1013,19 @@ const QUOTE = { table: 'quotes', featureKey: 'quotes', label: 'Quotes', notFound
 // The signed-in customer, as the actor the accounting change history records
 // for a portal signature, upload or response.
 function portalActor(req) {
-  return { type: 'customer', id: req.customer.id, name: req.customer.displayName || null };
+  return {
+    type: 'customer',
+    id: req.customer.id,
+    name: req.customer.displayName || (req.customer.contactId ? req.customer.email : null),
+  };
+}
+
+// Who signs through this session: the logged-in person, and only a login with
+// the right to sign counts. Without it, no signer row matches.
+function portalSigner(req) {
+  return customerContactsService.hasRight(req.customer.rights, 'contracts', 'act')
+    ? { email: req.customer.email }
+    : {};
 }
 
 function sendValidationErrors(req, res) {
@@ -855,7 +1054,17 @@ router.get('/contracts/:id', customerAuth, async (req, res) => {
     const view = await publicDocumentViews.buildContractView(contract.id);
     if (!view) return res.status(404).json({ error: CONTRACT.notFound });
     const liveTokens = await publicDocumentViews.liveContractTokens([contract.id]);
-    res.json({ contract: view, canSign: contract.status === 'sent' && liveTokens.has(contract.id) });
+    // Same rule as the list: a signatures-v2 contract signs through a signer
+    // session — when it is this customer's turn and they haven't answered.
+    const mine = (await require('../services/contract/signingV2').portalSignerStates(portalSigner(req), [contract])).get(contract.id) || {};
+    res.json({
+      contract: view,
+      canSign: contract.status === 'sent'
+        && customerContactsService.hasRight(req.customer.rights, 'contracts', 'act')
+        && (Number(contract.signing_version) === 2 ? !!mine.canSign : !req.customer.contactId && liveTokens.has(contract.id)),
+      signerState: mine.state || null,
+      waitingFor: mine.waitingFor || null,
+    });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to load contract');
   }
@@ -872,6 +1081,7 @@ router.post(
   async (req, res) => {
     try {
       if (sendValidationErrors(req, res)) return;
+      if (!customerMayAct(req, res, 'contracts') || !holderSigns(req, res)) return;
       const contract = await ownedDocument(req, res, CONTRACT);
       if (!contract) return;
       const token = (await publicDocumentViews.liveContractTokens([contract.id])).get(contract.id);
@@ -904,6 +1114,7 @@ router.post(
   contractSignedPdfUpload.uploadSignedPdfSettingGuard,
   async (req, res, next) => {
     try {
+      if (!customerMayAct(req, res, 'contracts') || !holderSigns(req, res)) return undefined;
       const contract = await ownedDocument(req, res, CONTRACT);
       if (!contract) return undefined;
       const token = (await publicDocumentViews.liveContractTokens([contract.id])).get(contract.id);
@@ -936,11 +1147,31 @@ router.get('/quotes/:id', customerAuth, async (req, res) => {
     const usableTokens = await publicDocumentViews.usableQuoteTokens([quote.id]);
     res.json({
       quote: view,
-      canRespond: publicDocumentViews.quoteAcceptsResponse(quote) && usableTokens.has(quote.id),
+      canRespond: customerContactsService.hasRight(req.customer.rights, 'quotes', 'act')
+        && publicDocumentViews.quoteAcceptsResponse(quote) && usableTokens.has(quote.id),
     });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to load quote');
   }
+});
+
+router.get('/quotes/:id/product-images/:imageId', customerAuth, async (req, res) => {
+  try { const quote = await ownedDocument(req, res, QUOTE); if (!quote) return;
+    const image = await require('../services/albumProducts/crm').quoteImage(db, quote.id, req.params.imageId);
+    if (!(await stillOwnedQuote(req, quote.id))) return res.status(404).json({ error: QUOTE.notFound });
+    res.set('Cache-Control', 'private, no-store').type('png');
+    return pipeStreamToResponse(await require('../services/storage').getStorage().get(image.storage_key), res, { context: 'portal quote product image' });
+  } catch (error) { if (sendServiceRefusal(res, error)) return; errorResponse(res, error, 500, 'Failed to load product image'); }
+});
+
+router.post('/quotes/:id/totals', customerAuth, [body('selectedOptional').isArray({ max: 200 }), body('configurations').optional().isArray({ max: 200 }), body('configurations.*').isObject()], async (req, res) => {
+  try {
+    if (sendValidationErrors(req, res)) return;
+    const quote = await ownedDocument(req, res, QUOTE); if (!quote) return;
+    const totals = await require('../services/quoteService').previewOptionalSelection(quote.id, req.body.selectedOptional, req.body.configurations);
+    if (!(await stillOwnedQuote(req, quote.id))) return res.status(404).json({ error: QUOTE.notFound });
+    return res.json(totals);
+  } catch (error) { if (sendServiceRefusal(res, error)) return; errorResponse(res, error, 500, 'Failed to calculate product choices'); }
 });
 
 router.post(
@@ -949,10 +1180,16 @@ router.post(
   [
     body('action').isIn(['accept', 'decline']),
     body('tosAccepted').optional().isBoolean(),
+    // The total the page showed. A quote offering add-ons is accepted with
+    // its stored choice, and the service refuses a stale total.
+    body('expectedTotalMinor').optional({ nullable: true }).isInt({ min: 0 }).toInt(),
+    body('configurations').optional().isArray({ max: 200 }), body('configurations.*').isObject(),
+    body('selectedOptional').optional().isArray({ max: 200 }),
   ],
   async (req, res) => {
     try {
       if (sendValidationErrors(req, res)) return;
+      if (!customerMayAct(req, res, 'quotes')) return;
       const quote = await ownedDocument(req, res, QUOTE);
       if (!quote) return;
       const token = (await publicDocumentViews.usableQuoteTokens([quote.id])).get(quote.id);
@@ -965,6 +1202,9 @@ router.post(
         action: req.body.action,
         ip: clientIpForAudit(req),
         tosAccepted: req.body.tosAccepted === true,
+        expectedTotalMinor: req.body.expectedTotalMinor,
+        configurations: req.body.configurations,
+        selectedOptional: req.body.selectedOptional,
         actor: portalActor(req),
         // The token is looked up after the ownership check, so it may be one
         // sent to a customer the quote moved to meanwhile: the answer counts
@@ -986,5 +1226,320 @@ router.post(
     }
   },
 );
+
+
+// ---- dashboard + per-event page (#1444) --------------------------------
+
+/**
+ * GET /dashboard
+ *
+ * What needs the customer's attention (quotes awaiting a response, contracts
+ * awaiting their signature, invoices due or overdue) and their galleries,
+ * split into active and expired. Each section follows the customer's
+ * effective features. customerPortalService builds this and the event page
+ * below from the same queries.
+ */
+router.get('/dashboard', customerAuth, async (req, res) => {
+  try {
+    res.json(await customerPortalService.getDashboard(req.customer.id, req.customer));
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load dashboard');
+  }
+});
+
+/**
+ * GET /activity
+ *
+ * The dashboard's Recent feed at full length, for the portal's activity page.
+ */
+router.get('/activity', customerAuth, async (req, res) => {
+  try {
+    res.json(await customerPortalService.getActivity(req.customer.id, req.customer));
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load activity');
+  }
+});
+
+/**
+ * GET /agreements
+ *
+ * The project briefs the studio sent to this customer (issue 2678), as sent:
+ * only the fields marked visible and the shared arrangements, plus price and
+ * deposit from the project's quote and invoice where the session may see
+ * quotes and invoices. Behind the projects flag.
+ */
+router.get('/agreements', customerAuth, async (req, res) => {
+  try {
+    const features = await customerFeatureAllowed(req, res, 'agreements', 'Agreements');
+    if (!features) return;
+    res.json({ agreements: await briefService.listForCustomer(req.customer.id, features) });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load agreements');
+  }
+});
+
+/**
+ * GET /events/:slug/overview
+ *
+ * One event: gallery state, quotes, contracts, invoices and documents.
+ * 404 when the event is unknown, archived or not assigned to this customer —
+ * the three look the same from outside.
+ */
+router.get('/events/:slug/overview', [
+  customerAuth,
+  param('slug').isString().isLength({ min: 1, max: 255 }),
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: safeValidationErrors(errors) });
+    }
+    if (!customerMaySeeGalleries(req, res)) return undefined;
+    const overview = await customerPortalService.getEventOverview(req.customer.id, req.params.slug, req.customer);
+    if (!overview) return res.status(404).json({ error: 'Event not found' });
+    res.json({ ...overview, documents: overview.documents.map((doc) => linksForSession(req, doc)) });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load event');
+  }
+});
+
+// ---- documents (#1444) ---------------------------------------------------
+// PDFs shared by the studio plus the customer's own uploads. Every query in
+// customerDocumentsService is scoped to req.customer.id.
+
+// Global `documents` flag AND the per-customer override, like the other
+// customer features.
+async function requireDocumentsFeature(req, res, next) {
+  try {
+    if (await customerFeatureAllowed(req, res, 'documents', 'Documents')) next();
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to check document access');
+  }
+}
+
+// Uploads get their own bucket per customer account. Otherwise customers only
+// share the global per-IP limit, which everyone behind one address uses up
+// together.
+const documentUploadLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `customer-documents:${req.customer.id}`,
+  message: { error: 'Too many uploads. Please wait a few minutes and try again.', code: 'UPLOAD_RATE_LIMITED' },
+  // Counted as an abuse signal (per customer per hour), then answered as usual.
+  handler: (req, res, _next, options) => {
+    customerDocumentAbuse.record(req.customer.id, 'rate_limited')
+      .finally(() => res.status(options.statusCode).json(options.message));
+  },
+});
+
+// A 4xx AppError carries a message written for the customer; anything else is
+// logged and answered generically.
+function sendDocumentError(res, error, fallback) {
+  if (error && error.statusCode && error.statusCode < 500) {
+    return res.status(error.statusCode).json({ error: error.message, code: error.code });
+  }
+  return errorResponse(res, error, 500, fallback);
+}
+
+router.get('/documents', customerAuth, requireDocumentsFeature, async (req, res) => {
+  try {
+    const mayAct = customerContactsService.hasRight(req.customer.rights, 'documents', 'act');
+    const documents = (await customerDocumentsService.listForCustomer(req.customer.id))
+      .map((doc) => linksForSession(req, mayAct ? doc : { ...doc, canDelete: false }));
+    const limits = await customerDocumentsService.getLimits();
+    const usedBytes = await customerDocumentsService.getUsageBytes(req.customer.id);
+    // Drives the upload control's accept list and copy, so it can't drift
+    // from what the server accepts.
+    const allowedFormats = await documentFormats.getAllowedFormats();
+    res.json({ documents, limits: { ...limits, usedBytes }, allowedFormats });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load documents');
+  }
+});
+
+/**
+ * POST /documents  multipart: file (PDF), eventId?, contractId?, requestId?
+ *
+ * The file stays `pending` — not downloadable — until the studio has
+ * reviewed it. Quota is checked before multer (no bytes written when it is
+ * already used up) and again with the real size.
+ */
+router.post('/documents', customerAuth, requireDocumentsFeature, documentUploadLimiter, async (req, res) => {
+  let file = null;
+  try {
+    if (!customerMayAct(req, res, 'documents')) return undefined;
+    const limits = await customerDocumentsService.getLimits();
+    const usedBytes = await customerDocumentsService.getUsageBytes(req.customer.id);
+    if (usedBytes >= limits.quotaBytes) {
+      await customerDocumentAbuse.record(req.customer.id, 'quota_exceeded');
+      return res.status(413).json({ error: 'Your document storage is full.', code: 'QUOTA_EXCEEDED' });
+    }
+    file = await receiveDocumentUpload(req, res, {
+      maxBytes: limits.maxUploadBytes,
+      allowedFormats: await documentFormats.getAllowedFormats(),
+    });
+    if (!file) return res.status(400).json({ error: 'No file was uploaded.', code: 'NO_FILE' });
+    // Attaching reaches into that area, and a contract's file cannot be deleted
+    // afterwards. Refused rather than dropped, so nobody thinks it is attached.
+    if ((req.body.eventId && !customerContactsService.hasRight(req.customer.rights, 'galleries'))
+      || (req.body.contractId && !customerContactsService.hasRight(req.customer.rights, 'contracts'))) {
+      return res.status(403).json({ error: 'Your login may not do this', code: 'CUSTOMER_RIGHT_MISSING' });
+    }
+    // The quota is counted again where the row is written, in the same
+    // transaction: the check above runs before the body arrives, so uploads
+    // landing together would otherwise all measure the same "before".
+    // requestId answers a document request (slice 10): anything that isn't
+    // an open request of this customer is the request's 404.
+    let requestId = null;
+    if (req.body.requestId !== undefined && req.body.requestId !== '') {
+      requestId = /^\d{1,10}$/.test(String(req.body.requestId)) ? Number(req.body.requestId) : -1;
+      if (requestId < 1 || requestId > 2147483647) {
+        return res.status(404).json({ error: 'Document request not found', code: 'DOCUMENT_REQUEST_NOT_FOUND' });
+      }
+    }
+    const row = await customerDocumentsService.createDocument({
+      customerId: req.customer.id,
+      uploaderType: 'customer',
+      uploaderId: req.customer.id,
+      file,
+      requestId,
+      links: { eventId: req.body.eventId, contractId: req.body.contractId },
+      actor: { type: 'customer', id: req.customer.id, name: req.customer.email },
+      quotaBytes: limits.quotaBytes,
+      maxUploadBytes: limits.maxUploadBytes,
+    });
+    // After the row is written; neither can fail the upload.
+    await customerDocumentNotifications.notifyUploaded(row);
+    await customerDocumentNotifications.emitDocumentWorkflow('document.uploaded', row);
+    res.status(201).json({ document: linksForSession(req, customerDocumentsService.toCustomerDto(row)) });
+  } catch (error) {
+    if (error && error.code === 'QUOTA_EXCEEDED') await customerDocumentAbuse.record(req.customer.id, 'quota_exceeded');
+    sendDocumentError(res, error, 'Failed to upload document');
+  } finally {
+    discardTempFile(file);
+  }
+});
+
+// One answer per state, shared by the document page and the download. A 410
+// is only ever given for a document this customer once saw (see
+// getStateForCustomer); everything else — including another customer's id —
+// is the same 404 body.
+const DOCUMENT_GONE = {
+  unshared: { error: 'This document is no longer shared with you.', code: 'DOCUMENT_UNSHARED' },
+  removed: { error: 'This document has been removed.', code: 'DOCUMENT_REMOVED' },
+};
+
+function documentIdParam(req) {
+  const id = Number(req.params.id);
+  return Number.isInteger(id) && id > 0 && id <= 2147483647 ? id : null;
+}
+
+/** The row when visible; otherwise sends the 404/410 and returns null. */
+async function loadCustomerDocument(req, res) {
+  const id = documentIdParam(req);
+  const found = id ? await customerDocumentsService.getStateForCustomer(req.customer.id, id) : null;
+  if (found && found.state === 'visible') return found.row;
+  if (found) {
+    res.status(410).json(DOCUMENT_GONE[found.state]);
+  } else {
+    res.status(404).json({ error: 'Document not found', code: 'DOCUMENT_NOT_FOUND' });
+    // Counted only when the id exists and is someone else's (never for an
+    // id that doesn't exist). After the answer and not awaited: the extra
+    // queries a foreign id costs must not show in the response time, or the
+    // latency would tell which ids exist.
+    if (id) customerDocumentAbuse.recordIfForeignLater(req.customer.id, id);
+  }
+  return null;
+}
+
+/**
+ * GET /document-requests — what the studio has asked this customer for and
+ * is still waiting on (slice 10).
+ */
+router.get('/document-requests', customerAuth, requireDocumentsFeature, async (req, res) => {
+  try {
+    const requests = await customerDocumentRequestsService.listOpenForCustomer(req.customer.id);
+    res.json({ requests: requests.map((request) => linksForSession(req, request)) });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load document requests');
+  }
+});
+
+/**
+ * GET /documents/:id — one document's details, for the document page and
+ * the deep link in a notification. Pending and rejected own uploads answer
+ * 200 with their status (no download); unshared and removed ones a 410 with
+ * their own code, so the page can say which.
+ */
+router.get('/documents/:id', customerAuth, requireDocumentsFeature, async (req, res) => {
+  try {
+    const row = await loadCustomerDocument(req, res);
+    if (!row) return undefined;
+    const document = linksForSession(req, customerDocumentsService.toCustomerDto(row));
+    const mayAct = customerContactsService.hasRight(req.customer.rights, 'documents', 'act');
+    return res.json({ document: mayAct ? document : { ...document, canDelete: false } });
+  } catch (error) {
+    return sendDocumentError(res, error, 'Failed to load document');
+  }
+});
+
+/**
+ * DELETE /documents/:id — the customer deletes their own upload. Only their
+ * own uploads (anything else is the portal's usual 404), and not while it is
+ * linked to a contract (409 DOCUMENT_CONTRACT_LINKED). Shares the upload
+ * rate limit.
+ */
+router.delete('/documents/:id', customerAuth, requireDocumentsFeature, documentUploadLimiter, async (req, res) => {
+  try {
+    if (!customerMayAct(req, res, 'documents')) return undefined;
+    const id = documentIdParam(req);
+    if (!id) return res.status(404).json({ error: 'Document not found', code: 'DOCUMENT_NOT_FOUND' });
+    await customerDocumentsService.softDeleteByCustomer(req.customer.id, id,
+      { type: 'customer', id: req.customer.id, name: req.customer.email });
+    return res.json({ deleted: true });
+  } catch (error) {
+    if (error && error.code === 'DOCUMENT_NOT_FOUND') {
+      // Answered first, recorded after (see loadCustomerDocument).
+      sendDocumentError(res, error, 'Failed to delete document');
+      const id = documentIdParam(req);
+      if (id) customerDocumentAbuse.recordIfForeignLater(req.customer.id, id);
+      return undefined;
+    }
+    return sendDocumentError(res, error, 'Failed to delete document');
+  }
+});
+
+router.get('/documents/:id/download', customerAuth, requireDocumentsFeature, async (req, res) => {
+  try {
+    const row = await loadCustomerDocument(req, res);
+    if (!row) return undefined;
+    if (row.status === 'pending') {
+      return res.status(409).json({ error: 'This document is still being reviewed.', code: 'DOCUMENT_PENDING_REVIEW' });
+    }
+    if (row.status !== 'clean') {
+      return res.status(409).json({ error: 'This document was rejected and cannot be downloaded.', code: 'DOCUMENT_REJECTED' });
+    }
+    const stream = await customerDocumentsService.openStream(row);
+    try {
+      await customerDocumentsService.recordView(row.id, 'customer', req.customer.id);
+      await logActivity('customer_document_downloaded',
+        { documentId: row.id, customerId: req.customer.id },
+        row.event_id || null,
+        { type: 'customer', id: req.customer.id, name: req.customer.email }
+      );
+    } catch (error) {
+      // Nothing will read it now; on S3 it holds a pooled socket.
+      stream.destroy();
+      throw error;
+    }
+    sendDocumentAttachment(res, stream, row);
+  } catch (error) {
+    // Removed after the lookup: answered as a missing file, not a 500.
+    if (answerVanished(res, error, 'Document file not found')) return;
+    sendDocumentError(res, error, 'Failed to download document');
+  }
+});
 
 module.exports = router;

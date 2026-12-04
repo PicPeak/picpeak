@@ -1,7 +1,7 @@
 /**
- * refundRateLimit (issue 2315): a request the route has authorised itself
- * gives its slot back, so the many chunk requests of one guest upload do not
- * use up the address's API budget. Everything the route refuses stays
+ * refundRateLimit (issue 1733): a request the route has authorised itself
+ * gives its slot back, so the many segment requests of one video playback do
+ * not use up the address's API budget. Everything the route refuses stays
  * counted, and an address over its budget is stopped before the route.
  */
 const express = require('express');
@@ -21,16 +21,16 @@ jest.mock('../../src/services/sessionAccessService', () => ({ admin: async () =>
 const { createRateLimiter, clearSettingsCache, refundRateLimit } = require('../../src/services/rateLimitService');
 
 const MAX = 3;
-const CHUNK = '/api/gallery/7/chunked-upload/abc/chunk/0';
+const SEGMENT = '/api/gallery/open-gallery/hls/7/720p/seg_00000.m4s';
 
 async function buildApp() {
   mockSettings = { rate_limit_max_requests: MAX };
   clearSettingsCache();
   const app = express();
   app.use(await createRateLimiter());
-  // Stands in for the chunk route: `?ok` is a request its access chain let through.
-  app.get('/api/gallery/:eventId/chunked-upload/:uploadId/chunk/:chunkIndex', (req, res) => {
-    if (req.query.ok === undefined) return res.status(403).json({ error: 'Access denied' });
+  // Stands in for the stream route: `?ok` is a request its access chain let through.
+  app.get('/api/gallery/:slug/hls/:id/:rung/:file', (req, res) => {
+    if (req.query.ok === undefined) return res.status(403).json({ error: 'Photo not available' });
     refundRateLimit(req);
     refundRateLimit(req);
     return res.json({ ok: true });
@@ -45,22 +45,22 @@ const statuses = async (app, count, path) => {
 };
 
 describe('refundRateLimit', () => {
-  it('lets a token-less guest send far more authorised chunks than the budget', async () => {
+  it('lets a token-less viewer fetch far more authorised segments than the budget', async () => {
     const app = await buildApp();
-    expect(await statuses(app, MAX * 10, `${CHUNK}?ok`)).toEqual(Array(MAX * 10).fill(200));
+    expect(await statuses(app, MAX * 10, `${SEGMENT}?ok`)).toEqual(Array(MAX * 10).fill(200));
     // And the budget is still whole for everything else, not below zero or above the limit.
     expect(await statuses(app, MAX + 1, '/api/public/settings')).toEqual([200, 200, 200, 429]);
   });
 
   it('gives nothing back for a request the route refuses', async () => {
     const app = await buildApp();
-    expect(await statuses(app, MAX + 2, CHUNK)).toEqual([403, 403, 403, 429, 429]);
+    expect(await statuses(app, MAX + 2, SEGMENT)).toEqual([403, 403, 403, 429, 429]);
   });
 
   it('does not open the route to an address that is already over its budget', async () => {
     const app = await buildApp();
     expect(await statuses(app, MAX + 1, '/api/public/settings')).toEqual([200, 200, 200, 429]);
-    expect(await statuses(app, 2, `${CHUNK}?ok`)).toEqual([429, 429]);
+    expect(await statuses(app, 2, `${SEGMENT}?ok`)).toEqual([429, 429]);
   });
 
   it('is a no-op for a request no limiter counted', () => {

@@ -1,6 +1,8 @@
 import React from 'react';
+import { GallerySecondaryText } from '../../../../hooks/useGalleryText';
 import { motion } from 'framer-motion';
 import { parseISO } from 'date-fns';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown } from 'lucide-react';
 import { AuthenticatedImage } from '../../../common';
 import type { Photo } from '../../../../types';
@@ -11,8 +13,6 @@ interface StoryHeroProps {
   stats: string;
   photo?: Photo | null;
   slug: string;
-  allowDownloads?: boolean;
-  useEnhancedProtection?: boolean;
 }
 
 export const StoryHero: React.FC<StoryHeroProps> = ({
@@ -22,10 +22,12 @@ export const StoryHero: React.FC<StoryHeroProps> = ({
   photo,
   slug,
 }) => {
-  // parseISO: a bare yyyy-MM-dd read by `new Date` is UTC midnight, the day
-  // before west of UTC.
+  // Long form on purpose (the hero's look), in the gallery's language rather
+  // than always US English. parseISO: a bare yyyy-MM-dd read by `new Date`
+  // is UTC midnight, the day before west of UTC.
+  const { t, i18n } = useTranslation();
   const formattedDate = date
-    ? parseISO(date).toLocaleDateString('en-US', {
+    ? parseISO(date).toLocaleDateString(i18n.language, {
         year: 'numeric',
         month: 'long',
         day: 'numeric'
@@ -44,7 +46,7 @@ export const StoryHero: React.FC<StoryHeroProps> = ({
             // of every Story gallery. Emitted unconditionally for every photo
             // (gallery.js:1139), so the fallbacks below are belt-and-braces.
             src={photo.hero_url || photo.url || photo.thumbnail_url || ''}
-            alt="Hero"
+            alt={t('gallery.heroImage', 'Hero image')}
             className="w-full h-full object-cover"
             isGallery={true}
             slug={slug}
@@ -61,12 +63,14 @@ export const StoryHero: React.FC<StoryHeroProps> = ({
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, ease: 'easeOut' }}
-          className="space-y-6"
+          // Issue 1708: the scrim behind the copy is what keeps the title
+          // legible; the title no longer relies on a blend mode.
+          className="story-hero-copy space-y-6"
         >
           {formattedDate && (
             <p className="story-hero-date">{formattedDate}</p>
           )}
-          <h1 className="story-hero-title">{title}</h1>
+          <h1 className="story-hero-title">{title}<GallerySecondaryText kind="title" /></h1>
           <div className="story-hero-stats">
             <span className="story-hero-stats-divider" />
             <span>{stats}</span>

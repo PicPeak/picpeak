@@ -3,7 +3,8 @@ const fs = require('fs').promises;
 const { db } = require('../database/db');
 const { parseBoolean } = require('../utils/dbCompat');
 const { safePathJoin, assertRealpathUnder } = require('../utils/fileSecurityUtils');
-const { canAccessEvent } = require('../middleware/ownership');
+const ownership = require('../middleware/ownership');
+const { roleEventScope } = require('../middleware/permissions');
 
 class ExternalMediaAccessError extends Error {
   constructor(message = 'External media access denied', statusCode = 403) {
@@ -133,6 +134,18 @@ async function authorizeStoredBinding(event) {
   return { relativePath, target, sourceRoot: target, sourceId: null, storedBinding: true };
 }
 
+// The rule the event routes enforce (requireEventOwnership), on a principal
+// read from the database.
+async function mayManageEvent(admin, event) {
+  return ownership.canAccessEvent({
+    id: admin.id,
+    roleName: admin.roleName,
+    eventScope: await roleEventScope(admin.roleName),
+    // Gallery team assignments (PR 1858), where that helper exists.
+    assignedEventIds: await ownership.loadAssignedEventIds?.(admin.id),
+  }, event);
+}
+
 async function authorizeImport(eventId, value, { actor = null, automatic = false, permission = 'photos.upload' } = {}) {
   const event = await db('events').where('id', eventId).first();
   if (!event) throw new ExternalMediaAccessError('Event not found', 404);
@@ -144,9 +157,7 @@ async function authorizeImport(eventId, value, { actor = null, automatic = false
     if (!bound) admin = await principal(event.created_by, permission);
   } else {
     admin = await principal(actor?.type === 'admin' ? actor.id : null, permission);
-    // The rule the event routes enforce (requireEventOwnership), on a principal
-    // read from the database.
-    if (!canAccessEvent(admin, event)) throw new ExternalMediaAccessError();
+    if (!(await mayManageEvent(admin, event))) throw new ExternalMediaAccessError();
   }
   if (bound) return { ...(await authorizeStoredBinding(event)), admin, event };
   const access = await authorizeSource(admin.id, value, permission);
@@ -180,10 +191,21 @@ async function assignSource(adminId, value, ownerId) {
   const target = safePathJoin(root, relativePath);
   await assertRealpathUnder(root, target);
   // A symlink alias must not turn the same physical folder into two owners.
-  const realRoot = await fs.realpath(root);
-  const realTarget = await fs.realpath(target);
-  if (path.relative(realRoot, realTarget).split(path.sep).join('/') !== relativePath
-    || !(await fs.stat(target)).isDirectory()) {
+  let realRoot;
+  let realTarget;
+  let isDirectory;
+  try {
+    realRoot = await fs.realpath(root);
+    realTarget = await fs.realpath(target);
+    isDirectory = (await fs.stat(target)).isDirectory();
+  } catch (error) {
+    // A folder that is not there is a bad request, not a server fault.
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+      throw new ExternalMediaAccessError('Source folder does not exist', 400);
+    }
+    throw error;
+  }
+  if (path.relative(realRoot, realTarget).split(path.sep).join('/') !== relativePath || !isDirectory) {
     throw new ExternalMediaAccessError('Source must be a real directory, not a symlink alias', 400);
   }
   return db.transaction(async (trx) => {

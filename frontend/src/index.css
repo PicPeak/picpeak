@@ -1,4 +1,10 @@
 /*
+ * CSS @import must precede every other rule, or the browser drops it, so the
+ * design tokens (frontend/STYLING.md) are imported before the @font-face block.
+ */
+@import './styles/tokens.css';
+
+/*
  * Self-hosted Inter is bootstrapped here so the very first paint —
  * before React mounts and runs the dynamic @font-face injector — has
  * the default body font available. Replaces the previous Google Fonts
@@ -10,7 +16,11 @@
 @font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/Inter/600.woff2') format('woff2'); }
 @font-face { font-family: 'Inter'; font-style: normal; font-weight: 700; font-display: swap; src: url('/fonts/Inter/700.woff2') format('woff2'); }
 
-/* Import image protection styles */
+/* Import image protection styles.
+   NOTE: an @import below @font-face is dropped by CSS (Vite warns on every
+   build), so this stylesheet has not been applied since the self-hosted fonts
+   landed. Moving it up restores gallery protection overlays, which is a
+   visible change for guests and is therefore left for its own PR. */
 @import './styles/image-protection.css';
 
 @tailwind base;
@@ -18,61 +28,6 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    /*
-     * Theme CSS Variables — 8-token CI palette.
-     * Token names are kept aligned with frontend/src/types/theme.types.ts
-     * (ThemeConfig). ThemeContext.applyTheme() writes these from the active
-     * theme/branding settings; values here are the "Classic Grid" defaults.
-     */
-    --color-background: #fafafa;        /* page base */
-    --color-surface: #ffffff;           /* cards, nav, alternating sections */
-    --color-elevated: #f5f5f5;          /* raised panels */
-    --color-surface-border: #e5e5e5;    /* dividers, borders (a.k.a. border token) */
-    --color-text: #171717;              /* primary text */
-    --color-muted-text: #737373;        /* secondary text */
-    --color-accent: #22c55e;            /* links, focus rings, hover */
-    --color-accent-dark: #5C8762;       /* primary CTA fill */
-
-    /* Legacy aliases — kept for any consumer that still reads --color-primary.
-     * Both resolve to the accent-dark token (the previous "primary" CTA color). */
-    --color-primary: #5C8762;
-    --color-primary-light: #7aa583;
-    --color-primary-dark: #4a6f4f;
-
-    --font-family: 'Inter', 'Noto Sans', system-ui, -apple-system, sans-serif;
-    --heading-font-family: 'Inter', 'Noto Sans', system-ui, -apple-system, sans-serif;
-    --border-radius: 0.5rem;
-    --font-size-base: 16px;
-    --shadow-default: 0 4px 6px rgba(0,0,0,0.1);
-
-    /* Tailwind RGB values for primary color (legacy, used by primary-* utilities) */
-    --tw-color-primary: 92 135 98;
-    --radius: 0.5rem;
-  }
-
-  /*
-   * Admin dark mode unification.
-   * AdminDarkModeContext toggles `.dark` on <html> without going through
-   * applyTheme(). Previously this only flipped the components that had
-   * explicit `.dark .x` overrides; everything else (cards/inputs/buttons
-   * that now read CSS variables) stayed light. We re-declare the 8-token
-   * defaults under `.dark` so the same variables resolve to a dark palette
-   * whenever the class is present. Gallery applyTheme() still wins because
-   * it writes inline `--color-*` styles on the html element, which beat the
-   * .dark stylesheet rule in the cascade.
-   */
-  .dark {
-    --color-background: #0a0a0a;
-    --color-surface: #171717;
-    --color-elevated: #1f1f1f;
-    --color-surface-border: #262626;
-    --color-text: #f5f5f5;
-    --color-muted-text: #a3a3a3;
-    --color-accent: #22c55e;
-    --color-accent-dark: #5C8762;
-  }
-
   * {
     font-family: var(--font-family);
   }
@@ -105,28 +60,17 @@
     height: 10px;
   }
 
-  ::-webkit-scrollbar-track {
-    @apply bg-neutral-100;
+    ::-webkit-scrollbar-track {
+    background-color: var(--ui-inset);
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-neutral-300 rounded-full;
+    background-color: var(--ui-fill-strong);
+    @apply rounded-full;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-neutral-400;
-  }
-
-  .dark ::-webkit-scrollbar-track {
-    @apply bg-neutral-800;
-  }
-
-  .dark ::-webkit-scrollbar-thumb {
-    @apply bg-neutral-600;
-  }
-
-  .dark ::-webkit-scrollbar-thumb:hover {
-    @apply bg-neutral-500;
+    background-color: var(--ui-text-faint);
   }
 }
 
@@ -134,16 +78,9 @@
   /*
    * Button styles.
    *
-   * Migration note: .btn-primary now binds to --color-accent-dark instead
-   * of --color-primary. The two tokens are kept in lockstep by the
-   * customizer (handleChange syncs primaryColor → accentDarkColor) and by
-   * the migration helper (legacy themes get accentDarkColor = primaryColor),
-   * so existing instances render identically after upgrade — but new themes
-   * that set only accentDarkColor (the 8-token CI flow) now drive primary
-   * buttons correctly. White text + accent-dark fill matches the rest of
-   * the selected-state visual language (sidebar, tile-selected, segmented
-   * buttons). Hover stays on --color-primary-dark for the auto-darkened
-   * legacy behaviour.
+   * .btn-primary is the studio's filled accent (tokens.css › Accent) with
+   * the label colour applyTheme() picks for it; .btn-danger the danger
+   * status. Hover darkens either a step.
    */
   .btn {
     @apply inline-flex items-center justify-center font-medium whitespace-nowrap transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
@@ -153,13 +90,23 @@
   }
 
   .btn-primary {
-    background-color: var(--color-accent-dark);
-    color: white;
-    @apply hover:opacity-90;
+    background-color: var(--ui-accent-strong);
+    color: var(--ui-accent-fg);
   }
 
   .btn-primary:hover {
-    background-color: var(--color-primary-dark);
+    background-color: color-mix(in srgb, var(--ui-accent-strong) 88%, #000);
+  }
+
+  /* Destructive: delete, revoke, cancel for good. Never the page's only
+     primary action; confirm first (UX.md § 5). */
+  .btn-danger {
+    background-color: var(--ui-danger);
+    color: #ffffff;
+  }
+
+  .btn-danger:hover {
+    background-color: color-mix(in srgb, var(--ui-danger) 85%, #000);
   }
 
   .btn-alt {
@@ -186,6 +133,19 @@
     @apply border hover:opacity-80;
   }
 
+  /* Ghost: no fill, text in the surface's own colour. Outside the admin it
+   * follows the operator's gallery theme (a fixed admin grey would vanish on
+   * a dark gallery); `:where(.admin-ui)` below keeps it on the UI tokens in
+   * the admin without outranking a colour utility passed in className. */
+  .btn-ghost {
+    background-color: transparent;
+    color: var(--color-text);
+  }
+
+  .btn-ghost:hover {
+    background-color: color-mix(in srgb, var(--color-text) 8%, transparent);
+  }
+
   .btn-sm {
     @apply h-9 px-3 text-sm;
   }
@@ -198,25 +158,33 @@
     @apply h-11 px-8 text-lg;
   }
 
+  /* Icon-only: square, same heights as the text sizes. Needs aria-label. */
+  .btn-icon-sm {
+    @apply h-9 w-9 p-0;
+  }
+
+  .btn-icon-md {
+    @apply h-10 w-10 p-0;
+  }
+
   /*
-   * Input styles - Admin inputs keep explicit Tailwind colors so the visual
-   * contract is byte-for-byte identical to pre-migration (border-neutral-300
-   * vs the lighter neutral-200/surface-border). Dark mode is handled by the
-   * .dark .input override below. Gallery inputs use .input-themed which
-   * binds to the 8-token palette via CSS variables.
+   * Input styles. `.input` reads the UI tokens: the admin's greys, and the
+   * operator's palette on the portal and public pages (.public-ui in
+   * tokens.css). `.input-themed` reads the theme tokens directly, wherever it
+   * sits: the gallery, and the raw <input>/<select>/<textarea> of the portal
+   * and public pages (`<Input themed>` uses it too).
    */
   .input {
-    @apply flex h-10 w-full rounded-lg border px-3 py-2 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50;
-    @apply bg-white border-neutral-300 text-neutral-900;
+    @apply flex h-10 w-full rounded-lg border px-3 py-2 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50;
+        @apply bg-panel border-line-strong text-heading;
   }
 
   .input::placeholder {
-    @apply text-neutral-500;
+    @apply text-muted;
   }
 
-  /* Gallery-specific input that uses theme variables */
   .input-themed {
-    @apply flex h-10 w-full rounded-lg border px-3 py-2 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply flex h-10 w-full rounded-lg border px-3 py-2 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50;
     background-color: var(--color-surface);
     border-color: var(--color-surface-border);
     color: var(--color-text);
@@ -230,9 +198,11 @@
    * migration safety (visible border lightness change otherwise); the
    * .dark .card override below handles admin dark mode. Gallery uses
    * .card-themed which binds to the 8-token palette. */
+  /* Border only: the drop shadow doubled up with the border on every admin
+     card (discussion 1541). The gallery's .card-themed below keeps the
+     operator-configurable --shadow-default. */
   .card {
-    @apply rounded-xl border bg-white border-neutral-200;
-    box-shadow: var(--shadow-default);
+    @apply rounded-xl border bg-panel border-line;
   }
 
   .card-hover {
@@ -297,7 +267,8 @@
   }
 
   .text-accent {
-    color: var(--color-accent);
+    /* The accent, made readable as text where it is not (tokens.css). */
+    color: var(--accent-text, var(--color-accent));
   }
 
   .text-accent-dark {
@@ -324,33 +295,19 @@
    * back to the var(--color-accent-dark) below.
    */
   .bg-accent-soft {
-    background-color: var(--color-accent-dark);
-    background-color: color-mix(in srgb, var(--color-accent-dark) 18%, transparent);
-  }
-  .dark .bg-accent-soft {
-    background-color: var(--color-accent-dark);
-    background-color: color-mix(in srgb, var(--color-accent-dark) 55%, transparent);
+    background-color: var(--ui-accent-soft);
   }
   .border-accent-soft {
-    border-color: var(--color-accent-dark);
-    border-color: color-mix(in srgb, var(--color-accent-dark) 45%, transparent);
-  }
-  .dark .border-accent-soft {
-    border-color: color-mix(in srgb, var(--color-accent-dark) 70%, transparent);
+    border-color: var(--ui-accent-line);
   }
 
   /*
-   * Foreground for content sitting on .bg-accent-soft. Uses the
-   * theme's text token (already high-contrast against both light
-   * backgrounds and dark surfaces) instead of the accent itself —
-   * accent-on-accent-soft was the reason the Sidebar Preview pills
-   * read as "barely visible".
+   * Foreground for content sitting on .bg-accent-soft. Not the accent
+   * itself: accent on accent-soft is what made the Sidebar Preview pills
+   * read as "barely visible". Values in tokens.css › Accent.
    */
   .text-on-accent-soft {
-    color: var(--color-accent-dark);
-  }
-  .dark .text-on-accent-soft {
-    color: #ffffff;
+    color: var(--ui-accent-on-soft);
   }
 
   /*
@@ -362,14 +319,14 @@
    * follows the user's CI palette.
    */
   .tile-selected {
-    background-color: var(--color-accent-dark) !important;
-    border-color: var(--color-accent-dark) !important;
-    color: #ffffff !important;
+    background-color: var(--ui-accent-strong) !important;
+    border-color: var(--ui-accent-strong) !important;
+    color: var(--ui-accent-fg) !important;
   }
 
   .tile-selected *,
   .tile-selected svg {
-    color: #ffffff !important;
+    color: var(--ui-accent-fg) !important;
   }
 
   /*
@@ -420,6 +377,42 @@
     color: #171717;
   }
 
+  /* A tooltip on a status pill (DraftPill). Out of layout while closed:
+     an absolutely placed bubble still widens its scroll container, so even
+     at opacity 0 it made a phone page scroll sideways. Opens on hover, on
+     keyboard focus, or with `.is-open` (click or tap, set by the component).
+     The bubble starts at the trigger's left edge; on a phone it anchors to
+     the nearest positioned ancestor instead (give the row `relative`), so it
+     starts at the content edge wherever the pill wrapped to. */
+  .info-tooltip-start::after {
+    left: 0;
+    transform: none;
+    display: none;
+    max-width: min(320px, calc(100vw - 2rem));
+  }
+  .info-tooltip-start:focus-visible::after,
+  .info-tooltip-start.is-open::after {
+    display: block;
+    opacity: 1;
+  }
+  /* Hover only where there is one: on touch a sticky :hover would keep the
+     bubble after the tap that closed it. */
+  @media (hover: hover) {
+    .info-tooltip-start:hover::after {
+      display: block;
+      opacity: 1;
+    }
+  }
+  /* Escape on a hovered or focused trigger (set by the component). */
+  .info-tooltip-start.is-dismissed::after {
+    display: none;
+  }
+  @media (max-width: 639px) {
+    .info-tooltip-start {
+      position: static;
+    }
+  }
+
   /* Image loading skeleton */
   .skeleton {
     @apply animate-pulse rounded-lg bg-neutral-200;
@@ -452,69 +445,47 @@
     @apply bg-red-100 text-red-800;
   }
 
-  /* Admin dark mode overrides (via Tailwind dark: class on html) */
-  .dark .card {
-    @apply bg-neutral-800 border-neutral-700;
-  }
-
-  .dark .card-themed {
-    @apply bg-neutral-800 border-neutral-700;
-  }
-
-  .dark .input {
-    @apply bg-neutral-800 border-neutral-700 text-neutral-100;
-  }
-
-  .dark .input::placeholder {
-    @apply text-neutral-500;
-  }
-
   /*
-   * Customer-surface scope (#354): the default .input and .card classes
-   * hard-code bg-white, and the customer surface uses theme variables
-   * rather than the admin's `.dark` class trigger. Overriding here so
-   * every <Input> and <Card> rendered inside the customer surface picks
-   * up var(--color-surface) / var(--color-text) automatically — no
-   * per-page wrapper needed. Same treatment for native <select>
-   * elements which share the .input mental model on the profile and
-   * accept-invite forms.
+   * Status colours for the customer portal and the public pages.
    *
-   * The .customer-surface marker is set on the root <div> of every
-   * customer page (CustomerLayout, CustomerLoginPage, CustomerAcceptInvitePage,
-   * CustomerResetPasswordPage). Pages outside this scope (admin, public
-   * gallery) keep their original styling.
+   * Never a `dark:` variant there: `.dark` follows the operator's palette
+   * (usePublicDarkMode), but the variants carry PicPeak's neutral greys, not
+   * the studio's colours. And never `.dark` on an element below <html>:
+   * `.dark` re-declares `--color-surface` and the rest with PicPeak's generic
+   * palette, so a studio's own colours would be lost below that element.
+   *
+   * So these derive from the surface instead. A `hue-*` class names the
+   * meaning; `.status-chip` washes that hue over whatever surface it lands
+   * on, and `.text-status` pulls it toward the surface's own text colour.
+   * One rule, readable on a white portal and on a near-black one, and it
+   * follows the operator's palette rather than replacing it.
    */
-  .customer-surface .card,
-  .customer-surface .card-hover {
-    background-color: var(--color-surface);
-    border-color: var(--color-surface-border);
+  .status-chip {
+    background-color: color-mix(in srgb, var(--chip-hue) 18%, var(--color-surface, #ffffff));
+    color: color-mix(in srgb, var(--chip-hue) 72%, var(--color-text, #171717));
   }
 
-  .customer-surface .input,
-  .customer-surface select.input,
-  .customer-surface input.input {
-    background-color: var(--color-surface);
-    border-color: var(--color-surface-border);
-    color: var(--color-text);
+  /* The same hue as text, for a line that is not a chip. */
+  .text-status {
+    color: color-mix(in srgb, var(--chip-hue) 72%, var(--color-text, #171717));
   }
 
-  .customer-surface .input::placeholder {
-    color: var(--color-muted-text);
-    opacity: 0.7;
+  /* Same hues as the admin (tokens.css › Status, Branding › Colours). */
+  .hue-success { --chip-hue: var(--status-success); }
+  .hue-warning { --chip-hue: var(--status-warning); }
+  .hue-danger { --chip-hue: var(--status-danger); }
+  .hue-info { --chip-hue: var(--status-info); }
+  .hue-storno { --chip-hue: var(--status-storno); }
+  .hue-neutral { --chip-hue: var(--color-muted-text, #737373); }
+
+  /* A row that is cancelled or reversed: dimmed against its own surface. */
+  .row-muted {
+    background-color: color-mix(in srgb, var(--color-muted-text, #737373) 8%, transparent);
   }
 
-  .customer-surface .input:disabled {
-    background-color: var(--color-elevated, var(--color-surface));
-    color: var(--color-muted-text);
-    opacity: 0.7;
-  }
-
-  .dark .input-themed {
-    @apply bg-neutral-800 border-neutral-700 text-neutral-100;
-  }
-
-  .dark .input-themed::placeholder {
-    @apply text-neutral-500;
+  /* Hover for a list row or icon button, in the surface's own direction. */
+  .hover-surface:hover {
+    background-color: color-mix(in srgb, var(--color-text, #171717) 6%, transparent);
   }
 
   .dark .skeleton {
@@ -533,48 +504,106 @@
     @apply bg-red-900/40 text-red-300;
   }
 
-  /* Secondary and outline buttons for admin dark mode — restore explicit
-   * neutral overrides so existing admin pages render exactly as before. */
-  .dark .btn-secondary {
-    @apply bg-neutral-700 border-neutral-600 text-neutral-100;
+  /* Secondary and outline buttons in the admin read the UI tokens, not the
+   * operator's gallery theme. `.admin-ui` sits on <html> while the admin is
+   * mounted (AdminDarkModeProvider), so dialogs portalled to <body> get it
+   * too. The customer portal, gallery and public pages keep the themed
+   * rules above. */
+  .admin-ui .btn {
+    --tw-ring-offset-color: var(--ui-canvas);
   }
 
-  .dark .btn-outline {
-    @apply border-neutral-600 text-neutral-300;
+  .admin-ui .btn-secondary {
+    background-color: var(--ui-fill);
+    color: var(--ui-text-heading);
   }
 
-  .dark .btn-outline:hover {
-    @apply bg-neutral-800;
+  .admin-ui .btn-outline {
+    border-color: var(--ui-line-strong);
+    color: var(--ui-text-body);
+    opacity: 1;
   }
 
-  /* Table styles for admin dark mode */
-  .dark table {
-    @apply bg-neutral-800;
+  :where(.admin-ui) .btn-ghost {
+    color: var(--ui-text-body);
   }
 
-  .dark thead {
-    @apply bg-neutral-900/50;
+  :where(.admin-ui) .btn-ghost:hover {
+    background-color: var(--ui-hover);
   }
 
-  .dark th {
-    @apply text-neutral-300 border-neutral-700;
+  .admin-ui .btn-outline:hover {
+    background-color: var(--ui-hover-soft);
   }
 
-  .dark td {
-    @apply text-neutral-200 border-neutral-700;
+  /* Table and select defaults in dark mode. `:where()` keeps them at
+     single-class specificity so a token utility on the element (bg-subtle,
+     text-muted, ...) wins, as the old dark: variants did; a bare element with
+     no colour class still gets these. They read the UI tokens (the admin's
+     dark greys, exactly as before), so on the portal and public pages, where
+     .public-ui maps those tokens onto the operator's palette, a bare select
+     or table follows the studio's colours instead of PicPeak's greys. */
+  .dark :where(table) {
+    background-color: var(--ui-panel);
   }
 
-  .dark tbody tr {
-    @apply border-neutral-700;
+  .dark :where(thead) {
+    background-color: color-mix(in srgb, var(--ui-shell) 50%, transparent);
   }
 
-  .dark tbody tr:hover {
-    @apply bg-neutral-700/50;
+  .dark :where(th) {
+    color: var(--ui-text-body);
+    border-color: var(--ui-line);
   }
 
-  /* Select/dropdown for admin dark mode */
-  .dark select {
-    @apply bg-neutral-800 border-neutral-700 text-neutral-100;
+  .dark :where(td) {
+    color: color-mix(in srgb, var(--ui-text-heading) 50%, var(--ui-text-body));
+    border-color: var(--ui-line);
+  }
+
+  .dark :where(tbody tr) {
+    border-color: var(--ui-line);
+  }
+
+  .dark :where(tbody tr):hover {
+    background-color: color-mix(in srgb, var(--ui-hover) 50%, transparent);
+  }
+
+  .dark :where(select) {
+    background-color: var(--ui-panel);
+    border-color: var(--ui-line);
+    color: var(--ui-text-heading);
+  }
+
+  /* The welcome message's Markdown (issue 2701). The block sits centred
+     with a readable width; paragraphs keep their centred lines, as the
+     plain message always had, while a list is centred as a whole and its
+     items are left-aligned, so the bullets line up. Links take the text
+     colour and an underline, which holds on every gallery theme. */
+  .welcome-markdown {
+    max-width: 42rem;
+    margin-inline: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .welcome-markdown > * { margin: 0; }
+  .welcome-markdown > * + * { margin-top: 0.75em; }
+  .welcome-markdown ul,
+  .welcome-markdown ol {
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+    padding-left: 1.4em;
+    text-align: left;
+  }
+  .welcome-markdown ul { list-style: disc; }
+  .welcome-markdown ol { list-style: decimal; }
+  .welcome-markdown li + li { margin-top: 0.25em; }
+  .welcome-markdown strong { font-weight: 600; }
+  .welcome-markdown a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   /* Tag/chip styles for admin dark mode */
@@ -582,23 +611,6 @@
   .dark [class*="tag-"],
   .dark .chip {
     @apply bg-neutral-700 text-neutral-200 border-neutral-600;
-  }
-
-  /* Alert/info boxes for admin dark mode */
-  .dark .alert-info {
-    @apply bg-blue-900/30 border-blue-800 text-blue-200;
-  }
-
-  .dark .alert-warning {
-    @apply bg-amber-900/30 border-amber-800 text-amber-200;
-  }
-
-  .dark .alert-success {
-    @apply bg-green-900/30 border-green-800 text-green-200;
-  }
-
-  .dark .alert-danger {
-    @apply bg-red-900/30 border-red-800 text-red-200;
   }
 }
 
@@ -614,9 +626,22 @@
     scrollbar-width: none;
   }
 
-  /* Text gradient */
-  .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-primary-600 to-primary-800;
+  /*
+   * A scroll area inside a bordered panel: the admin's scrollbar thumb on a
+   * clear track, so the panel's own surface shows behind it, and a stable
+   * gutter so content does not shift when it appears.
+   */
+  .panel-scroll {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-fill-strong) transparent;
+  }
+  .panel-scroll::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+  .panel-scroll::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    background-clip: padding-box;
   }
 
   /* Smooth scroll */
@@ -631,7 +656,7 @@
     appearance: none;
     width: 100%;
     height: 8px;
-    background: #d4d4d4 !important;
+    background: var(--shared-fill) !important;
     border-radius: 4px;
     outline: none;
     cursor: pointer;
@@ -642,7 +667,7 @@
   input[type="range"].slider::-webkit-slider-track {
     width: 100%;
     height: 8px;
-    background: #d4d4d4 !important;
+    background: var(--shared-fill) !important;
     border-radius: 4px;
     border: none;
   }
@@ -652,7 +677,7 @@
     appearance: none;
     width: 20px;
     height: 20px;
-    background: var(--color-primary);
+    background: var(--ui-accent-strong);
     border-radius: 50%;
     cursor: pointer;
     margin-top: -6px; /* Center the thumb vertically */
@@ -660,7 +685,7 @@
   }
 
   input[type="range"].slider::-webkit-slider-thumb:hover {
-    background: var(--color-primary-dark);
+    background: color-mix(in srgb, var(--ui-accent-strong) 85%, #000);
     transform: scale(1.1);
   }
 
@@ -668,7 +693,7 @@
   input[type="range"].slider::-moz-range-track {
     width: 100%;
     height: 8px;
-    background: #d4d4d4 !important;
+    background: var(--shared-fill) !important;
     border-radius: 4px;
     border: none;
   }
@@ -677,14 +702,14 @@
     border: none;
     width: 20px;
     height: 20px;
-    background: var(--color-primary);
+    background: var(--ui-accent-strong);
     border-radius: 50%;
     cursor: pointer;
     transition: all 0.2s ease;
   }
 
   input[type="range"].slider::-moz-range-thumb:hover {
-    background: var(--color-primary-dark);
+    background: color-mix(in srgb, var(--ui-accent-strong) 85%, #000);
     transform: scale(1.1);
   }
 
@@ -698,19 +723,19 @@
   }
 
   input[type="range"].slider::-ms-fill-lower {
-    background: #d4d4d4;
+    background: var(--shared-fill);
     border-radius: 4px;
   }
 
   input[type="range"].slider::-ms-fill-upper {
-    background: #d4d4d4;
+    background: var(--shared-fill);
     border-radius: 4px;
   }
 
   input[type="range"].slider::-ms-thumb {
     width: 20px;
     height: 20px;
-    background: var(--color-primary);
+    background: var(--ui-accent-strong);
     border-radius: 50%;
     cursor: pointer;
     margin-top: 0;
@@ -768,4 +793,49 @@
   textarea:not([hidden]) {
     font-size: max(16px, 1em, 1rem);
   }
+}
+
+/* Photo sales: the tile price chip sits on the photo itself, so it carries
+   its own dark backing to stay legible on light and dark pictures. In the
+   cart it takes the gallery accent. */
+.photo-sales-chip {
+  color: #fff;
+  background-color: rgb(0 0 0 / 0.62);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 1px 3px rgb(0 0 0 / 0.25);
+  backdrop-filter: blur(6px);
+  transition: background-color 150ms ease;
+}
+.photo-sales-chip:hover { background-color: rgb(0 0 0 / 0.78); }
+.photo-sales-chip[data-in-cart] {
+  color: var(--color-accent-fg, #fff);
+  background-color: var(--color-accent);
+}
+.photo-sales-chip[data-in-cart]:hover {
+  background-color: color-mix(in srgb, var(--color-accent) 85%, #000);
+}
+
+/* Header cart count: a light chip on the accent button. */
+.photo-sales-cart-count {
+  color: var(--color-accent);
+  background-color: var(--color-accent-fg, #fff);
+}
+
+/* The one-time promo code above the grid: a quiet card tinted with the
+   accent, the code as the one control. */
+.photo-sales-promo {
+  background-color: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface, #fff));
+  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, transparent);
+}
+.photo-sales-promo-icon {
+  color: var(--color-accent);
+  background-color: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+.photo-sales-promo-code {
+  color: var(--color-accent);
+  background-color: var(--color-surface, #fff);
+  border: 1px dashed color-mix(in srgb, var(--color-accent) 55%, transparent);
+  transition: background-color 150ms ease;
+}
+.photo-sales-promo-code:hover {
+  background-color: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface, #fff));
 }

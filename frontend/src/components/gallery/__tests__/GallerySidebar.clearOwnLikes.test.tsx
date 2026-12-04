@@ -1,6 +1,6 @@
 /**
  * "Remove my likes" in the sidebar (issue 2561): galleries with
- * controlsStyle 'sidebar' have no toolbar filter bar, so the sidebar's
+ * controlsStyle 'sidebar' have no toolbar filter panel, so the sidebar's
  * feedback section offers the same step while the viewer has a like.
  */
 import React from 'react';
@@ -12,7 +12,7 @@ import { GallerySidebar } from '../GallerySidebar';
 vi.mock('react-i18next', async () => ({
   ...(await vi.importActual<typeof import('react-i18next')>('react-i18next')),
   useTranslation: () => ({
-    t: (key: string, opts?: unknown) => (opts && typeof opts === 'object' && 'count' in opts ? `${key}:${(opts as { count: number }).count}` : key),
+    t: (key: string, opts?: Record<string, unknown>) => (opts && typeof opts === 'object' && 'count' in opts ? `${key}:${opts.count}` : key),
     i18n: { language: 'en' },
   }),
 }));
@@ -31,6 +31,9 @@ const renderSidebar = (clearOwnLikes?: { count: number; onClick: () => void }) =
     isSelectionMode={false}
     onToggleSelectionMode={() => {}}
     selectedCount={0}
+    onSelectAll={() => {}}
+    onDeselectAll={() => {}}
+    visibleCount={3}
     onDownloadAll={() => {}}
     onDownloadSelected={() => {}}
     isDownloading={false}

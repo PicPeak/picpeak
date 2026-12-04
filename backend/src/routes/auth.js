@@ -1,4 +1,5 @@
-const { isGalleryAvailable } = require('../utils/galleryLifecycle');
+const { isGalleryAvailable, assertGalleryEnabled } = require('../utils/galleryLifecycle');
+const { publicThemeFields } = require('../services/galleryTheme');
 const express = require('express');
 const { toDateOnly } = require('../utils/dateOnly');
 const bcrypt = require('bcrypt');
@@ -10,6 +11,7 @@ const { db, logActivity } = require('../database/db');
 const { formatBoolean } = require('../utils/dbCompat');
 const { verifyRecaptcha } = require('../services/recaptcha');
 const mfaService = require('../services/mfaService');
+const passkeyService = require('../services/passkeyService');
 const { 
   trackFailedAttempt,
   trackSuccessfulLogin,
@@ -20,6 +22,7 @@ const {
 const { endSession } = require('../middleware/sessionTimeout');
 const { revokeToken } = require('../utils/tokenRevocation');
 const { timingSafeEqualStr } = require('../utils/timingSafe');
+const { fullLinkClaim } = require('../utils/galleryCredentialCutoff');
 // Well-formed bcrypt hash that matches nothing; compared against when there is
 // no account so the unknown-user path costs the same as a wrong password.
 const DUMMY_BCRYPT_HASH = '$2b$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234';
@@ -40,10 +43,13 @@ const { getClientIp } = require('../utils/requestIp');
 const { sanitizePasswordInput } = require('../utils/passwordInput');
 const {
   validatePasswordInContext,
-  MAX_PASSWORD_LENGTH,
-  getBcryptRounds,
-  logPasswordValidationFailure
+  MAX_PASSWORD_LENGTH
 } = require('../utils/passwordValidation');
+// A gallery closed for now, with the visitor's access intact: paused by the
+// studio, or (issue 2440) waiting for the booking's invoices to be paid. The
+// code is passed through so the page keeps the session and shows a notice.
+const GALLERY_CLOSED_CODES = new Set(['GALLERY_TEMPORARILY_DISABLED', 'GALLERY_AWAITING_PAYMENT']);
+
 const router = express.Router();
 
 /**
@@ -113,7 +119,26 @@ async function establishAdminSession(res, admin, ipAddress, userAgent, lockoutKe
   };
 }
 
-async function completeAdminLogin(req, res, admin, ipAddress, userAgent, lockoutKey, { rememberMe = false } = {}) {
+/** An admin row with its role's name and display name, for a login. */
+function adminWithRole() {
+  return db('admin_users')
+    .leftJoin('roles', 'roles.id', 'admin_users.role_id')
+    .select('admin_users.*', 'roles.name as role_name', 'roles.display_name as role_display_name');
+}
+
+const LOCAL_LOGIN_DISABLED = { error: 'Local login is disabled — sign in through SSO', code: 'LOCAL_LOGIN_DISABLED' };
+
+const MFA_SESSION_EXPIRED = {
+  error: 'Your verification session expired. Please sign in again.',
+  code: 'MFA_SESSION_EXPIRED'
+};
+
+/** The 423 body of a locked account or code. */
+function lockedBody(error, lockoutStatus) {
+  return { error, retryAfter: lockoutStatus.remainingTime };
+}
+
+async function completeAdminLogin(res, admin, ipAddress, userAgent, lockoutKey, { rememberMe = false } = {}) {
   const user = await establishAdminSession(res, admin, ipAddress, userAgent, lockoutKey, { rememberMe });
   return res.json({ user });
 }
@@ -146,7 +171,7 @@ router.post('/admin/login', [
     // OIDC_BREAK_GLASS=true (checked inside) always re-opens local login.
     if (await require('../services/oidcService').isLocalLoginDisabled()) {
       logger.warn('Local admin login refused — disabled by SSO policy', { username, ipAddress });
-      return res.status(403).json({ error: 'Local login is disabled — sign in through SSO', code: 'LOCAL_LOGIN_DISABLED' });
+      return res.status(403).json(LOCAL_LOGIN_DISABLED);
     }
 
     // Check account lockout first. Scoped to identifier + source IP like the
@@ -155,10 +180,7 @@ router.post('/admin/login', [
     const lockoutStatus = await checkAccountLockout(username, ipAddress);
     if (lockoutStatus.isLocked) {
       logger.warn('Login attempt on locked account', { username, ipAddress });
-      return res.status(423).json({ 
-        error: 'Account temporarily locked due to too many failed attempts',
-        retryAfter: lockoutStatus.remainingTime
-      });
+      return res.status(423).json(lockedBody('Account temporarily locked due to too many failed attempts', lockoutStatus));
     }
     
     // Verify reCAPTCHA
@@ -176,15 +198,9 @@ router.post('/admin/login', [
     }
     
     // Fetch admin with role information
-    const admin = await db('admin_users')
-      .leftJoin('roles', 'roles.id', 'admin_users.role_id')
+    const admin = await adminWithRole()
       .where('admin_users.username', username)
       .orWhere('admin_users.email', username)
-      .select(
-        'admin_users.*',
-        'roles.name as role_name',
-        'roles.display_name as role_display_name'
-      )
       .first();
 
     // Use generic error to prevent user enumeration. OIDC-owned accounts
@@ -229,10 +245,14 @@ router.post('/admin/login', [
         expiresIn: '5m',
         issuer: 'picpeak-auth'
       });
-      return res.json({ mfaRequired: true, mfaToken });
+      // Whether the second step may offer a passkey instead of a code. Only
+      // told to a caller who has just proven the password.
+      const passkeyAvailable = (await passkeyService.getRelyingParty(req)).available
+        && (await passkeyService.countForAdmin(admin.id)) > 0;
+      return res.json({ mfaRequired: true, mfaToken, passkeyAvailable });
     }
 
-    return await completeAdminLogin(req, res, admin, ipAddress, userAgent, username, { rememberMe });
+    return await completeAdminLogin(res, admin, ipAddress, userAgent, username, { rememberMe });
   } catch (error) {
     errorResponse(res, error, 500, 'Login failed');
   }
@@ -259,7 +279,7 @@ router.post('/admin/login/mfa', [
     // a local session through this second step.
     if (await require('../services/oidcService').isLocalLoginDisabled()) {
       logger.warn('Local admin MFA completion refused — disabled by SSO policy', { ipAddress });
-      return res.status(403).json({ error: 'Local login is disabled — sign in through SSO', code: 'LOCAL_LOGIN_DISABLED' });
+      return res.status(403).json(LOCAL_LOGIN_DISABLED);
     }
 
     let decoded;
@@ -269,10 +289,7 @@ router.post('/admin/login/mfa', [
         issuer: 'picpeak-auth'
       });
     } catch (err) {
-      return res.status(401).json({
-        error: 'Your verification session expired. Please sign in again.',
-        code: 'MFA_SESSION_EXPIRED'
-      });
+      return res.status(401).json(MFA_SESSION_EXPIRED);
     }
 
     if (decoded.type !== 'mfa_pending') {
@@ -289,21 +306,10 @@ router.post('/admin/login/mfa', [
     const mfaLockoutKey = `mfa:${decoded.id}`;
     const lockoutStatus = await checkAccountLockout(mfaLockoutKey);
     if (lockoutStatus.isLocked) {
-      return res.status(423).json({
-        error: 'Account temporarily locked due to too many failed attempts',
-        retryAfter: lockoutStatus.remainingTime
-      });
+      return res.status(423).json(lockedBody('Account temporarily locked due to too many failed attempts', lockoutStatus));
     }
 
-    const admin = await db('admin_users')
-      .leftJoin('roles', 'roles.id', 'admin_users.role_id')
-      .where('admin_users.id', decoded.id)
-      .select(
-        'admin_users.*',
-        'roles.name as role_name',
-        'roles.display_name as role_display_name'
-      )
-      .first();
+    const admin = await adminWithRole().where('admin_users.id', decoded.id).first();
 
     if (!admin || !admin.is_active || !mfaService.isEnrolled(admin)) {
       return res.status(401).json({ error: getGenericAuthError() });
@@ -378,12 +384,176 @@ router.post('/admin/login/mfa', [
     // Taken from the signed mfa_pending token, not from this request: the
     // choice belongs to the password step, and reading it back out of the
     // token stops the verify leg asking for a longer session than was agreed.
-    return await completeAdminLogin(req, res, admin, ipAddress, userAgent, lockoutKey, {
+    return await completeAdminLogin(res, admin, ipAddress, userAgent, lockoutKey, {
       rememberMe: decoded.rememberMe === true,
     });
   } catch (error) {
     logger.error('MFA verification error:', error);
     res.status(500).json({ error: 'Verification failed' });
+  }
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+// Passkey login (WebAuthn), issue 1733.
+//
+// Two uses of the same pair of routes:
+//   - primary: no body. The browser offers the passkeys it holds for this
+//     address (discoverable credentials), so no username is ever sent and the
+//     options cannot depend on whether an account exists. User verification
+//     is required, which makes one gesture both factors.
+//   - second factor: with the mfa_pending token from /admin/login, as an
+//     alternative to the TOTP code.
+// Both end in completeAdminLogin, like every other admin login.
+//
+// A failed verify always answers with the same 401, whatever went wrong
+// (unknown credential, inactive account, bad signature, counter).
+// ──────────────────────────────────────────────────────────────────────────
+
+const PASSKEY_LOGIN_FAILED = { error: 'Passkey sign-in failed', code: 'PASSKEY_INVALID' };
+
+function readMfaPendingToken(mfaToken) {
+  try {
+    const decoded = jwt.verify(mfaToken, process.env.JWT_SECRET, { algorithms: ['HS256'], issuer: 'picpeak-auth' });
+    return decoded.type === 'mfa_pending' ? decoded : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+router.post('/admin/passkey/options', [
+  body('mfaToken').optional().isString().isLength({ max: 2048 }),
+  body('remember_me').optional().isBoolean().toBoolean()
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: safeValidationErrors(errors) });
+    }
+    // SSO-only mode disables every local login, this one included.
+    if (await require('../services/oidcService').isLocalLoginDisabled()) {
+      return res.status(403).json(LOCAL_LOGIN_DISABLED);
+    }
+
+    let admin = null;
+    let rememberMe = req.body.remember_me === true;
+    if (req.body.mfaToken) {
+      const decoded = readMfaPendingToken(req.body.mfaToken);
+      if (!decoded) return res.status(401).json(MFA_SESSION_EXPIRED);
+      admin = await db('admin_users').where('id', decoded.id).first();
+      if (!admin || !admin.is_active || (await passkeyService.countForAdmin(admin.id)) === 0) {
+        return res.status(401).json({ error: getGenericAuthError() });
+      }
+      // The session length was chosen at the password step.
+      rememberMe = decoded.rememberMe === true;
+    }
+
+    const options = await passkeyService.beginAuthentication(req, res, { admin, rememberMe });
+    return res.json({ options });
+  } catch (error) {
+    if (error instanceof passkeyService.PasskeyError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    logger.error('Passkey login options error:', error);
+    return res.status(500).json({ error: 'Passkey sign-in failed' });
+  }
+});
+
+router.post('/admin/passkey/verify', [
+  body('response').isObject(),
+  body('mfaToken').optional().isString().isLength({ max: 2048 })
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: safeValidationErrors(errors) });
+    }
+    const { response, mfaToken } = req.body;
+    const ipAddress = getClientIp(req);
+    const userAgent = req.headers['user-agent'] || '';
+
+    if (await require('../services/oidcService').isLocalLoginDisabled()) {
+      logger.warn('Passkey login refused — disabled by SSO policy', { ipAddress });
+      return res.status(403).json(LOCAL_LOGIN_DISABLED);
+    }
+
+    let pending = null;
+    if (mfaToken) {
+      pending = readMfaPendingToken(mfaToken);
+      if (!pending) return res.status(401).json(MFA_SESSION_EXPIRED);
+    }
+
+    // Consumed before anything else is looked at: a challenge is spent by the
+    // first verify that presents it, successful or not.
+    let challenge;
+    try {
+      challenge = await passkeyService.takeChallenge(req, res, pending ? 'mfa' : 'login');
+    } catch (error) {
+      if (!(error instanceof passkeyService.PasskeyError)) throw error;
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    if (pending && challenge.adminId !== pending.id) {
+      return res.status(401).json(PASSKEY_LOGIN_FAILED);
+    }
+
+    const credential = await passkeyService.findCredential(response.id);
+    const admin = credential
+      ? await adminWithRole().where('admin_users.id', credential.admin_user_id).first() : null;
+
+    // Same buckets as the steps this replaces: the password step's
+    // identifier + address bucket for a primary login, the account-wide
+    // second-factor bucket at the MFA step.
+    const failureKey = pending ? `mfa:${pending.id}` : (admin ? admin.username : 'passkey:unknown');
+    const fail = async (reason, detail) => {
+      await trackFailedAttempt(failureKey, ipAddress, userAgent);
+      logger.warn('Passkey login rejected', { reason, detail, adminId: admin?.id, ipAddress });
+      return res.status(401).json(PASSKEY_LOGIN_FAILED);
+    };
+
+    if (pending || admin) {
+      const lockoutStatus = pending
+        ? await checkAccountLockout(failureKey)
+        : await checkAccountLockout(failureKey, ipAddress);
+      if (lockoutStatus.isLocked) {
+        return res.status(423).json(lockedBody('Account temporarily locked due to too many failed attempts', lockoutStatus));
+      }
+    }
+
+    if (!credential || !admin) return await fail('unknown_credential');
+    // An account the identity provider owns never signs in locally (#798).
+    if (!admin.is_active || admin.auth_provider === 'oidc') return await fail('account_not_eligible');
+    if (pending && (admin.id !== pending.id || !mfaService.isEnrolled(admin))) {
+      return await fail('wrong_account');
+    }
+
+    const result = await passkeyService.verifyAssertion(req, credential, response, challenge.challenge);
+    if (!result.ok) {
+      if (result.reason === 'counter_regression') {
+        // A counter that went backwards means a cloned authenticator or a
+        // replayed assertion: worth more than a log line.
+        logger.error('Passkey signature counter did not advance', {
+          adminId: admin.id, passkeyId: credential.id, detail: result.detail, ipAddress
+        });
+        await logActivity('admin_passkey_counter_regression',
+          { admin_id: admin.id, passkey_id: credential.id },
+          null,
+          { type: 'admin', id: admin.id, name: admin.username }
+        );
+      }
+      return await fail(result.reason, result.detail);
+    }
+
+    await logActivity(pending ? 'admin_mfa_login' : 'admin_passkey_login',
+      { admin_id: admin.id, method: 'passkey' },
+      null,
+      { type: 'admin', id: admin.id, name: admin.username }
+    );
+
+    return await completeAdminLogin(res, admin, ipAddress, userAgent,
+      pending ? (pending.loginId || pending.username) : admin.username,
+      { rememberMe: challenge.rememberMe });
+  } catch (error) {
+    logger.error('Passkey login error:', error);
+    res.status(500).json({ error: 'Passkey sign-in failed' });
   }
 });
 
@@ -402,7 +572,7 @@ router.post('/logout', async (req, res) => {
       endSession(token);
 
       try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'], issuer: 'picpeak-auth' });
         logger.info('User logged out', { 
           userId: decoded.id,
           username: decoded.username,
@@ -451,7 +621,10 @@ router.post('/logout', async (req, res) => {
 // Gallery password verification with enhanced security
 router.post('/gallery/verify', [
   body('slug').isString().trim().notEmpty().isLength({ max: 255 }),
-  body('password').optional().isString().isLength({ max: MAX_PASSWORD_LENGTH })
+  body('password').optional().isString().isLength({ max: MAX_PASSWORD_LENGTH }),
+  // The full link (issue 2356): opens the session with every photo of the
+  // source, not just the selection. The password is checked as for anyone.
+  body('full_token').optional().isString().isLength({ max: 128 }),
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -466,7 +639,7 @@ router.post('/gallery/verify', [
       .where({ slug, is_active: formatBoolean(true), is_archived: formatBoolean(false) })
       .first();
 
-    if (!isGalleryAvailable(event)) {
+    if (!isGalleryAvailable(event, { allowTemporarilyDisabled: true })) {
       // Perform a dummy bcrypt compare to prevent timing-based slug enumeration
       await bcrypt.compare(password || '', DUMMY_BCRYPT_HASH);
       await trackFailedAttempt(`gallery:${slug}`, ipAddress, userAgent);
@@ -479,10 +652,7 @@ router.post('/gallery/verify', [
       const lockoutStatus = await checkAccountLockout(`gallery:${slug}`, ipAddress);
       if (lockoutStatus.isLocked) {
         logger.warn('Gallery access attempt on locked gallery', { slug, ipAddress });
-        return res.status(423).json({ 
-          error: 'Too many failed attempts. Please try again later.',
-          retryAfter: lockoutStatus.remainingTime
-        });
+        return res.status(423).json(lockedBody('Too many failed attempts. Please try again later.', lockoutStatus));
       }
 
       const recaptchaValid = await verifyRecaptcha(recaptchaToken);
@@ -520,23 +690,21 @@ router.post('/gallery/verify', [
         return res.status(401).json({ error: 'Invalid gallery or password' });
       }
 
-      await trackSuccessfulLogin(`gallery:${slug}`, ipAddress, userAgent);
-      await db('access_logs').insert({
-        event_id: event.id,
-        ip_address: ipAddress,
-        user_agent: userAgent,
-        action: 'login_success'
-      });
-    } else {
-      logger.info('Public gallery access granted without password', { slug, ipAddress });
-      await trackSuccessfulLogin(`gallery:${slug}`, ipAddress, userAgent);
-      await db('access_logs').insert({
-        event_id: event.id,
-        ip_address: ipAddress,
-        user_agent: userAgent,
-        action: 'login_success'
-      });
     }
+    assertGalleryEnabled(event);
+    let fullView = {};
+    if (req.body.full_token !== undefined) {
+      if (!event.full_share_token || !timingSafeEqualStr(req.body.full_token, event.full_share_token)) {
+        await trackFailedAttempt(`gallery:${slug}:full`, ipAddress, userAgent);
+        return res.status(401).json({ error: 'This gallery link is no longer valid', code: 'FULL_LINK_INVALID' });
+      }
+      fullView = fullLinkClaim(event);
+    }
+    if (!requiresPassword) logger.info('Public gallery access granted without password', { slug, ipAddress });
+    await trackSuccessfulLogin(`gallery:${slug}`, ipAddress, userAgent);
+    await db('access_logs').insert({
+      event_id: event.id, ip_address: ipAddress, user_agent: userAgent, action: 'login_success',
+    });
 
     const token = jwt.sign({ 
       eventId: event.id, 
@@ -546,7 +714,8 @@ router.post('/gallery/verify', [
       // so one guest's logout would revoke every same-second login (#1357).
       jti: crypto.randomUUID(),
       ip: ipAddress,
-      loginTime: Date.now()
+      loginTime: Date.now(),
+      ...fullView,
     }, process.env.JWT_SECRET, { 
       expiresIn: '24h',
       issuer: 'picpeak-auth'
@@ -562,18 +731,26 @@ router.post('/gallery/verify', [
         event_type: event.event_type,
         event_date: toDateOnly(event.event_date),
         welcome_message: event.welcome_message,
-        color_theme: event.color_theme,
+        color_theme: (await publicThemeFields(event)).color_theme,
         expires_at: event.expires_at,
         allow_user_uploads: event.allow_user_uploads,
         upload_category_id: event.upload_category_id,
         require_password: requiresPassword,
         photo_cap: event.photo_cap
-      }
+      },
+      ...(fullView.view ? { full_view: true } : {}),
     });
   } catch (error) {
+    if (GALLERY_CLOSED_CODES.has(error.code)) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.code });
+    }
     errorResponse(res, error, 500, 'Verification failed');
   }
 });
+
+// Session-based PIN entry is separate: private client links still require both
+// the current link token and PIN below.
+router.use('/gallery', require('./galleryClientAccess'));
 
 // Client access login (PIN-based)
 router.post('/gallery/:slug/client-login', [
@@ -594,17 +771,14 @@ router.post('/gallery/:slug/client-login', [
       .where({ slug, is_active: formatBoolean(true), is_archived: formatBoolean(false) })
       .first();
 
-    if (!isGalleryAvailable(event) || !event.client_access_enabled || !event.client_password_hash) {
+    if (!isGalleryAvailable(event, { allowTemporarilyDisabled: true }) || !event.client_access_enabled || !event.client_password_hash) {
       await trackFailedAttempt(`client:${slug}`, ipAddress, userAgent);
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     const lockoutStatus = await checkAccountLockout(`client:${slug}`, ipAddress);
     if (lockoutStatus.isLocked) {
-      return res.status(423).json({
-        error: 'Too many failed attempts. Please try again later.',
-        retryAfter: lockoutStatus.remainingTime
-      });
+      return res.status(423).json(lockedBody('Too many failed attempts. Please try again later.', lockoutStatus));
     }
 
     const validLinkToken = typeof clientShareToken === 'string'
@@ -621,6 +795,7 @@ router.post('/gallery/:slug/client-login', [
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
+    assertGalleryEnabled(event);
     await trackSuccessfulLogin(`client:${slug}`, ipAddress, userAgent);
 
     const token = jwt.sign({
@@ -648,7 +823,7 @@ router.post('/gallery/:slug/client-login', [
         event_type: event.event_type,
         event_date: toDateOnly(event.event_date),
         welcome_message: event.welcome_message,
-        color_theme: event.color_theme,
+        color_theme: (await publicThemeFields(event)).color_theme,
         expires_at: event.expires_at,
         allow_user_uploads: event.allow_user_uploads,
         upload_category_id: event.upload_category_id,
@@ -657,6 +832,9 @@ router.post('/gallery/:slug/client-login', [
       accessLevel: 'client'
     });
   } catch (error) {
+    if (GALLERY_CLOSED_CODES.has(error.code)) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.code });
+    }
     errorResponse(res, error, 500, 'Authentication failed');
   }
 });
@@ -681,24 +859,21 @@ router.post('/gallery/share-login', [
     const lockoutStatus = await checkAccountLockout(shareIdentifier, ipAddress);
     if (lockoutStatus.isLocked) {
       logger.warn('Share link login attempt on locked gallery', { slug, ipAddress });
-      return res.status(423).json({
-        error: 'Too many failed attempts. Please try again later.',
-        retryAfter: lockoutStatus.remainingTime
-      });
+      return res.status(423).json(lockedBody('Too many failed attempts. Please try again later.', lockoutStatus));
     }
 
     let event = await db('events')
       .where({ slug, is_active: formatBoolean(true), is_archived: formatBoolean(false) })
       .first();
 
-    if (!isGalleryAvailable(event)) {
+    if (!isGalleryAvailable(event, { allowTemporarilyDisabled: true })) {
       const resolved = await resolveShareIdentifier(slug);
       if (resolved?.event) {
         event = resolved.event;
       }
     }
 
-    if (!isGalleryAvailable(event)) {
+    if (!isGalleryAvailable(event, { allowTemporarilyDisabled: true })) {
       await trackFailedAttempt(shareIdentifier, ipAddress, userAgent);
       return res.status(404).json({ error: 'Gallery not found' });
     }
@@ -722,6 +897,7 @@ router.post('/gallery/share-login', [
       return res.json({ requires_password: true });
     }
 
+    assertGalleryEnabled(event);
     const jwtToken = jwt.sign({
       eventId: event.id,
       eventSlug: event.slug,
@@ -747,7 +923,7 @@ router.post('/gallery/share-login', [
         event_type: event.event_type,
         event_date: toDateOnly(event.event_date),
         welcome_message: event.welcome_message,
-        color_theme: event.color_theme,
+        color_theme: (await publicThemeFields(event)).color_theme,
         expires_at: event.expires_at,
         allow_user_uploads: event.allow_user_uploads,
         upload_category_id: event.upload_category_id,
@@ -756,6 +932,9 @@ router.post('/gallery/share-login', [
       }
     });
   } catch (error) {
+    if (GALLERY_CLOSED_CODES.has(error.code)) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.code });
+    }
     errorResponse(res, error, 500, 'Share link login failed');
   }
 });
@@ -791,9 +970,16 @@ router.get('/session', async (req, res) => {
     // through to the per-event password prompt — even though the
     // gallery_token_<slug> cookie was correctly set on the prior
     // /api/customer/events/:slug/access-token response.
-    const token = slug
+    let token = slug
       ? (getGalleryTokenFromRequest(req, slug) || getAdminTokenFromRequest(req))
       : (getAdminTokenFromRequest(req) || getGalleryTokenFromRequest(req, slug));
+    // A session opened before the gallery was renamed names the old slug.
+    let carried = null;
+    if (slug) {
+      const { carryRenamedGallerySession } = require('../services/galleryRenameSession');
+      carried = await carryRenamedGallerySession(req, res, slug, token);
+      token = carried || token;
+    }
 
     if (!token) {
       return res.status(401).json({ error: 'No token provided' });
@@ -806,6 +992,7 @@ router.get('/session', async (req, res) => {
       // every protected endpoint rejected them with 401, producing a
       // /admin/login → /admin/dashboard → /admin/login redirect loop).
       const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+        algorithms: ['HS256'],
         issuer: 'picpeak-auth'
       });
 
@@ -864,12 +1051,26 @@ router.get('/session', async (req, res) => {
         // it does not look like one.
         accessLevel: decoded.type === 'gallery' ? (decoded.accessLevel || 'guest') : undefined,
         viaCustomer: decoded.type === 'gallery' ? decoded.via === 'customer' : undefined,
+        viaClientPin: decoded.type === 'gallery' ? Boolean(decoded.clientPinEntry) : undefined,
+        // Opened with the full link (issue 2356): sees past the selection.
+        fullView: decoded.type === 'gallery' ? decoded.view === 'full' : undefined,
         // Full admin payload (or null) — lets the SPA hydrate its user
         // state after a redirect-established session (SSO, #798) where no
         // login JSON response ever reached it.
-        adminUser
+        adminUser,
+        // The features this build does not offer (beta-only on a stable
+        // build, utils/releaseChannel.js). Not a secret, and every admin
+        // page reads it here, whatever the admin's permissions.
+        unavailableFeatures: decoded.type === 'admin' ? require('../utils/releaseChannel').unavailableFlags() : undefined,
+        // A session found in a cookie other than the one the page would
+        // send (renamed gallery): handed back so the page can replace a
+        // stale token it keeps for this slug, which would win as a Bearer.
+        ...(carried && { token: carried }),
       });
     } catch (err) {
+      if (GALLERY_CLOSED_CODES.has(err.code)) {
+        return res.status(err.statusCode).json({ valid: false, error: err.message, code: err.code });
+      }
       res.json({
         valid: false,
         error: 'Invalid or expired token'
@@ -877,87 +1078,6 @@ router.get('/session', async (req, res) => {
     }
   } catch (error) {
     res.status(500).json({ error: 'Session check failed' });
-  }
-});
-
-// Admin password change with validation
-router.post('/admin/change-password', [
-  body('currentPassword').notEmpty(),
-  body('newPassword').notEmpty(),
-  body('confirmPassword').notEmpty()
-    .custom((value, { req }) => value === req.body.newPassword)
-    .withMessage('Passwords do not match')
-], async (req, res) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: safeValidationErrors(errors) });
-    }
-
-    const { currentPassword, newPassword } = req.body;
-    const ipAddress = getClientIp(req);
-
-    // Get admin from request (should be set by auth middleware)
-    if (!req.admin) {
-      return res.status(401).json({ error: 'Authentication required' });
-    }
-    const adminId = req.admin.id;
-
-    // Get admin user
-    const admin = await db('admin_users').where({ id: adminId }).first();
-    if (!admin) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    // Verify current password
-    const validPassword = await bcrypt.compare(currentPassword, admin.password_hash);
-    if (!validPassword) {
-      return res.status(401).json({ error: 'Current password is incorrect' });
-    }
-
-    // Validate new password
-    const passwordValidation = validatePasswordInContext(newPassword, 'admin', {
-      username: admin.username,
-      email: admin.email
-    });
-
-    if (!passwordValidation.valid) {
-      logPasswordValidationFailure('admin_password_change', passwordValidation.errors, {
-        userId: adminId,
-        username: admin.username
-      });
-
-      return res.status(400).json({
-        error: 'Password does not meet security requirements',
-        details: passwordValidation.errors,
-        score: passwordValidation.score,
-        feedback: passwordValidation.feedback
-      });
-    }
-
-    // Hash new password with configurable rounds
-    const hashedPassword = await bcrypt.hash(newPassword, getBcryptRounds());
-
-    // Update password and track change time
-    await db('admin_users').where('id', adminId).update({
-      password_hash: hashedPassword,
-      password_changed_at: new Date(),
-      must_change_password: false
-    });
-
-    // Log password change
-    logger.info('Admin password changed', {
-      userId: adminId,
-      username: admin.username,
-      ip: ipAddress
-    });
-
-    res.json({
-      message: 'Password changed successfully',
-      score: passwordValidation.score
-    });
-  } catch (error) {
-    errorResponse(res, error, 500, 'Failed to change password');
   }
 });
 
@@ -985,16 +1105,10 @@ router.post('/password-strength', [
 
     const { password, context = 'gallery' } = req.body;
 
-    // Get user data if available (for context-aware validation)
-    const userData = {};
-    if (context === 'admin' && req.admin) {
-      userData.username = req.admin.username;
-      userData.email = req.admin.email;
-    }
-
-    // validatePasswordInContext is async; unawaited this resolved to a Promise
-    // and every field below came back undefined.
-    const validation = await validatePasswordInContext(password, context, userData);
+    // Public route: no admin session is attached here, so there is no user
+    // data for the context-aware checks. validatePasswordInContext is async;
+    // unawaited this resolved to a Promise and every field came back undefined.
+    const validation = await validatePasswordInContext(password, context, {});
 
     res.json({
       valid: validation.valid,
@@ -1098,7 +1212,7 @@ router.get('/admin/sso/callback', async (req, res) => {
 
   let stash;
   try {
-    stash = jwt.verify(stashCookie, process.env.JWT_SECRET, { issuer: 'picpeak-auth' });
+    stash = jwt.verify(stashCookie, process.env.JWT_SECRET, { algorithms: ['HS256'], issuer: 'picpeak-auth' });
     if (stash.type !== 'oidc_state') throw new Error('wrong token type');
   } catch (_) {
     return fail('state');
@@ -1118,11 +1232,7 @@ router.get('/admin/sso/callback', async (req, res) => {
     const resolved = await oidcService.resolveAdminFromClaims(claims);
 
     // Reload with role info so the session payload matches a local login.
-    const admin = await db('admin_users')
-      .leftJoin('roles', 'roles.id', 'admin_users.role_id')
-      .where('admin_users.id', resolved.id)
-      .select('admin_users.*', 'roles.name as role_name', 'roles.display_name as role_display_name')
-      .first();
+    const admin = await adminWithRole().where('admin_users.id', resolved.id).first();
 
     const ipAddress = getClientIp(req);
     const userAgent = req.headers['user-agent'] || '';
@@ -1158,6 +1268,8 @@ router.get('/admin/sso/callback', async (req, res) => {
       OIDC_NOT_PROVISIONED: 'not_provisioned',
       OIDC_NO_EMAIL: 'no_email',
       OIDC_NO_ROLE: 'no_role',
+      OIDC_EMAIL_UNVERIFIED: 'email_unverified',
+      OIDC_EMAIL_AMBIGUOUS: 'email_ambiguous',
       OIDC_BAD_CLAIMS: 'idp',
     };
     const key = codeMap[error.code] || 'idp';

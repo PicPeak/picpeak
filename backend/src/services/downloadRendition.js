@@ -16,12 +16,16 @@
 
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
 const {
-  withLocalCopy, resizeToBox, withProcessableImage, orientedDimensions, isRawFilename,
+  withLocalCopy, resizeToBox, ensurePreviewImage, withProcessableImage, orientedDimensions,
+  withRawContainerTags,
 } = require('./imageProcessor');
 const sharp = require('./isolatedSharp');
+const { isRawFilename } = require('../utils/rawFormats');
 const watermarkService = require('./watermarkService');
-const { getStorage } = require('./storage');
+const { isGalleryPriced, resolvePhotoSalesWatermarkSettings } = require('../modules/photoSales/priceRules');
+const { eventWatermarksDownloads } = require('../utils/watermarkDownloads');
 const fs = require('fs');
+const { isPresentationRenditionKey } = require('./galleryAssetPolicy');
 const { resolvePhotoContentType } = require('../utils/photoContentType');
 const { sniffImageType, ALLOWED_IMAGE_TYPES } = require('../utils/fileSecurityUtils');
 
@@ -58,7 +62,7 @@ async function fitsBox(buffer, box) {
  */
 async function capToBox(localPath, box, sourceName) {
   if (!isRawFilename(sourceName)) {
-    const resized = await resizeToBox(await fs.promises.readFile(localPath), box);
+    const resized = await resizeToBox(await fs.promises.readFile(localPath), box, { sourceName });
     if (await fitsBox(resized, box)) return resized;
   }
   const proc = await withProcessableImage(localPath, sourceName);
@@ -97,7 +101,7 @@ async function renderPhotoForDownload(event, photo, box, watermarkSettings) {
   // in its place.
   const mark = (input) => watermarkService.applyWatermark(input, watermarkSettings, { keepMetadata: true, failClosed: true });
 
-  const transform = async (localPath) => {
+  const render = async (localPath) => {
     if (!wantsResize) {
       // A RAW cannot be marked as stored: the mark goes on its embedded
       // preview, which ships as a JPEG. As a Buffer, so the temp file's
@@ -120,12 +124,47 @@ async function renderPhotoForDownload(event, photo, box, watermarkSettings) {
     const buffer = await capToBox(localPath, box, sourceName);
     return wantsWatermark ? mark(buffer) : buffer;
   };
+  // A RAW ships as a JPEG of its embedded preview, which carries no metadata
+  // of its own: the container's goes onto the finished bytes, after the mark.
+  const transform = async (localPath) => {
+    const rendition = await render(localPath);
+    return isRawFilename(sourceName) ? withRawContainerTags(localPath, rendition) : rendition;
+  };
 
   // Managed photos live behind the storage abstraction (possibly S3); external
   // / reference photos are already on a local mount.
   return storageKey
     ? withLocalCopy(storageKey, transform)
     : transform(resolvePhotoFilePath(event, photo));
+}
+
+/**
+ * The preview-size copy of a photo as a download (issue 1560): what a guest
+ * of a gallery with a download limit gets instead of the original. The same
+ * rendition the lightbox shows them, watermarked like any other download.
+ *
+ * @returns {Promise<{buffer: Buffer, contentType: string, extension: string}|null>}
+ *          null for a video (no preview tier) or when no preview can be made
+ */
+async function renderPreviewForDownload(photo, watermarkSettings) {
+  if (isVideo(photo)) return null;
+  // Not the picture a failing crop or turn is meant to change.
+  if (await require('./photoEdits').withheldFromGuests(photo)) {
+    throw Object.assign(new Error('This photo is being updated'), { status: 503, code: 'EDIT_PENDING' });
+  }
+  const previewKey = await ensurePreviewImage(photo);
+  if (!isPresentationRenditionKey(previewKey, 'preview')) return null;
+  const wantsWatermark = !!(watermarkSettings && watermarkSettings.enabled);
+  const buffer = await withLocalCopy(previewKey, (localPath) => (wantsWatermark
+    ? watermarkService.applyWatermark(localPath, watermarkSettings, { failClosed: true })
+    : fs.promises.readFile(localPath)));
+  const webp = previewKey.endsWith('.webp');
+  return { buffer, contentType: webp ? 'image/webp' : 'image/jpeg', extension: webp ? '.webp' : '.jpg' };
+}
+
+/** A download name with the preview's extension in place of the original's. */
+function previewDownloadName(name, extension) {
+  return `${String(name).replace(/\.[^./\\]*$/, '')}${extension}`;
 }
 
 /**
@@ -141,34 +180,54 @@ function renderedDownloadType(buffer, photo, name) {
     contentType,
     name: contentType === storedType
       ? name
-      : `${String(name).replace(/\.[^./\\]*$/, '')}${ALLOWED_IMAGE_TYPES[contentType].extensions[0]}`,
+      : previewDownloadName(name, ALLOWED_IMAGE_TYPES[contentType].extensions[0]),
   };
 }
 
 /**
  * Resolve the effective watermark settings for an event, or null when no
  * watermark applies. Same global-OR-event rule the download routes already
- * used, lifted here so the job builder can't drift from it.
+ * used, lifted here so the job builder can't drift from it. Deliberately
+ * does NOT include the per-photo photo-sales forcing — that needs the photo
+ * and lives in resolveWatermarkSettingsForPhoto below.
  */
 async function resolveWatermarkSettings(event) {
   const settings = await watermarkService.getWatermarkSettings();
   // null is a failed lookup, not "no watermark": whether one applies, and
   // what it draws, is unknown, so the download is refused.
   if (settings === null) throw new Error('The watermark settings could not be read');
-  const eventEnabled = event.watermark_downloads === true || event.watermark_downloads === 1;
+  // The same test as the photo route and the photo-sales rules: true, 1 or '1'.
+  const eventEnabled = eventWatermarksDownloads(event);
   const shouldApply = (settings && settings.enabled) || eventEnabled;
   if (!shouldApply) return null;
   return {
-    ...settings,
+    ...watermarkService.forEvent(settings, event),
     enabled: true,
-    text: event.watermark_text || settings?.text || 'Protected',
   };
+}
+
+/**
+ * Photo sales: per-photo watermark settings.
+ *
+ * Priced galleries resolve through the photo-sales rules: a paid photo
+ * (outside the free quota) is watermarked FORCEDLY even when the global /
+ * gallery watermark is off; a free photo keeps the original global-OR-event
+ * rule. Non-priced galleries go through the unchanged event-level resolver,
+ * so their bytes never drift from upstream PicPeak.
+ */
+async function resolveWatermarkSettingsForPhoto(event, photo) {
+  if (isGalleryPriced(event)) {
+    return resolvePhotoSalesWatermarkSettings(event, photo);
+  }
+  return resolveWatermarkSettings(event);
 }
 
 module.exports = {
   renderPhotoForDownload,
+  renderPreviewForDownload,
+  previewDownloadName,
   renderedDownloadType,
   resolveWatermarkSettings,
+  resolveWatermarkSettingsForPhoto,
   isVideo,
-  getStorage,
 };

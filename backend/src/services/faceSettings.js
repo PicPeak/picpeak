@@ -17,10 +17,7 @@
  */
 
 const { db } = require('../database/db');
-const {
-  isFeatureEnabled: isFlagEnabled,
-  invalidateFeatureFlagCache,
-} = require('../middleware/requireFeatureFlag');
+const { isFeatureEnabled: isFlagEnabled } = require('../middleware/requireFeatureFlag');
 const logger = require('../utils/logger');
 
 // Canonical flag key. Must match the entry in adminFeatureFlags KNOWN_FLAGS
@@ -59,6 +56,11 @@ const DEFAULTS = {
   face_quality_min_score: 0.7,
   face_quality_min_px: 40,
   face_auto_categorize_enabled: false,
+  // Selfie search (issue 2355): one guest selfie against single faces, not
+  // against a cluster centroid, so it gets its own, lower bar. A false
+  // positive costs a guest one photo of someone else that they could see
+  // in the gallery anyway; a miss costs them their own photo.
+  face_selfie_match_threshold: 0.50,
 };
 
 const SETTING_KEYS = Object.keys(DEFAULTS);
@@ -95,7 +97,7 @@ async function isFeatureEnabled() {
   try {
     return await isFlagEnabled(FLAG_KEY);
   } catch (e) {
-    // A missing table (pre-migration install) means off, not a crash.
+    // A failed flag read means off, not a crash.
     logger.debug?.('faceSettings: feature flag read failed', { error: e.message });
     return false;
   }
@@ -139,8 +141,12 @@ async function getThresholds() {
  */
 async function isEnabledForEvent(event) {
   if (!(await isFeatureEnabled())) return false;
-  if (!event) return false;
-  return event.face_recognition_enabled === true || event.face_recognition_enabled === 1;
+  return isSwitchedOnForEvent(event);
+}
+
+/** The gallery's own detection switch, without the global flag. */
+function isSwitchedOnForEvent(event) {
+  return !!event && (event.face_recognition_enabled === true || event.face_recognition_enabled === 1);
 }
 
 /**
@@ -156,15 +162,28 @@ function areFacesVisibleToGuests(event) {
   return event.faces_visible_to_guests !== false && event.faces_visible_to_guests !== 0;
 }
 
+/**
+ * May a viewer of this event search it with a selfie (issue 2355)? Needs the
+ * people feature for this viewer (flag, per-event detection and, for a
+ * guest, the people bar left visible) plus the event's own opt-in.
+ */
+async function isSelfieSearchEnabled(event, { isClient = false } = {}) {
+  if (!event) return false;
+  if (event.face_selfie_search_enabled !== true && event.face_selfie_search_enabled !== 1) return false;
+  if (!isClient && !areFacesVisibleToGuests(event)) return false;
+  return isEnabledForEvent(event);
+}
+
 module.exports = {
   DEFAULTS,
   FLAG_KEY,
   isSingleContainerImage,
   isFeatureEnabled,
-  invalidateFeatureFlagCache,
   getSidecarUrl,
   getSidecarToken,
   getThresholds,
   isEnabledForEvent,
+  isSwitchedOnForEvent,
   areFacesVisibleToGuests,
+  isSelfieSearchEnabled,
 };

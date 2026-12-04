@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
+  Tag,
   Plus,
   Edit,
   Trash2,
@@ -9,15 +10,14 @@ import {
   GripVertical,
   Eye,
   EyeOff,
-  X,
-  AlertTriangle,
-  Tags
+  AlertTriangle
 } from 'lucide-react';
 
-import { Button, Input, Card, Loading } from '../../components/common';
+import { Badge, Button, Input, Card, EmptyState, ErrorState, Loading, Modal, Notice, Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell } from '../../components/common';
 import { useModal, useMutationWithToast } from '../../hooks';
 import { eventTypesService, EventType, CreateEventTypeData, UpdateEventTypeData } from '../../services/eventTypes.service';
 import { GALLERY_THEME_PRESETS } from '../../types/theme.types';
+import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
 
 // Common emoji options for event types
 const EMOJI_OPTIONS = [
@@ -95,40 +95,33 @@ export const EventTypesPage: React.FC = () => {
   }
 
   // Error state
-  if (error) {
+  if (error && !eventTypes) {
     return (
-      <div className="text-center py-12">
-        <p className="text-red-600">{t('eventTypes.loadError', 'Failed to load event types')}</p>
-        <Button onClick={() => refetch()} className="mt-4">
-          {t('common.tryAgain', 'Try Again')}
-        </Button>
-      </div>
+      <ErrorState
+        title={t('eventTypes.loadError', 'Failed to load event types')}
+        onRetry={() => refetch()}
+      />
     );
   }
 
   return (
-    <div className="max-w-4xl mx-auto">
-      {/* Header */}
-      <div className="mb-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-              <Tags className="w-6 h-6" />
-              {t('eventTypes.title', 'Event Types')}
-            </h1>
-            <p className="text-neutral-600 dark:text-neutral-400 mt-1">
-              {t('eventTypes.subtitle', 'Customize event types and their default themes')}
-            </p>
-          </div>
-          <Button
-            variant="primary"
-            leftIcon={<Plus className="w-4 h-4" />}
-            onClick={() => createModal.open()}
-          >
-            {t('eventTypes.createNew', 'New Event Type')}
-          </Button>
-        </div>
-      </div>
+    <div>
+      <SectionPageHeader
+        icon={Tag}
+        title={t('eventTypes.title', 'Event Types')}
+        description={t('eventTypes.subtitle', 'Customize event types and their default themes')}
+        actions={(
+          <>
+            <Button
+              variant="primary"
+              leftIcon={<Plus className="w-4 h-4" />}
+              onClick={() => createModal.open()}
+            >
+              {t('eventTypes.createNew', 'New Event Type')}
+            </Button>
+          </>
+        )}
+      />
 
       {/* Filters */}
       <Card className="mb-6">
@@ -146,9 +139,9 @@ export const EventTypesPage: React.FC = () => {
               type="checkbox"
               checked={showInactive}
               onChange={(e) => setShowInactive(e.target.checked)}
-              className="rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-primary-500"
+              className="rounded border-line-strong text-accent focus:ring-accent"
             />
-            <span className="text-sm text-neutral-700 dark:text-neutral-300">
+            <span className="text-sm text-body">
               {t('eventTypes.showInactive', 'Show inactive')}
             </span>
           </label>
@@ -156,115 +149,113 @@ export const EventTypesPage: React.FC = () => {
       </Card>
 
       {/* Event Types List */}
-      <Card>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-neutral-50 dark:bg-neutral-800 border-b border-neutral-200 dark:border-neutral-700">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase w-10">
-                  {/* Drag handle column */}
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase">
-                  {t('eventTypes.table.type', 'Type')}
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase">
-                  {t('eventTypes.table.slugPrefix', 'URL Prefix')}
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase">
-                  {t('eventTypes.table.theme', 'Default Theme')}
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase">
-                  {t('eventTypes.table.status', 'Status')}
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase">
-                  {t('eventTypes.table.actions', 'Actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white dark:bg-neutral-800 divide-y divide-neutral-200 dark:divide-neutral-700">
-              {filteredTypes.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-neutral-500 dark:text-neutral-400">
-                    {searchTerm
-                      ? t('eventTypes.noResults', 'No event types found')
-                      : t('eventTypes.empty', 'No event types yet')}
-                  </td>
-                </tr>
-              ) : (
-                filteredTypes.map((type) => (
-                  <tr key={type.id} className={`hover:bg-neutral-50 dark:hover:bg-neutral-700/50 ${!type.is_active ? 'opacity-60' : ''}`}>
-                    <td className="px-4 py-4">
-                      <GripVertical className="w-4 h-4 text-neutral-400 cursor-grab" />
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="flex items-center gap-3">
-                        <span className="text-2xl">{type.emoji}</span>
-                        <div>
-                          <div className="font-medium text-neutral-900 dark:text-neutral-100">{type.name}</div>
-                          {type.is_system && (
-                            <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                              {t('eventTypes.system', 'System')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <code className="px-2 py-1 bg-neutral-100 dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 rounded text-sm">
-                        {type.slug_prefix}
-                      </code>
-                    </td>
-                    <td className="px-4 py-4 text-sm text-neutral-600 dark:text-neutral-300">
-                      {GALLERY_THEME_PRESETS[type.theme_preset]?.name || type.theme_preset || '-'}
-                    </td>
-                    <td className="px-4 py-4">
-                      {type.is_active ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 rounded-full text-xs">
-                          <Eye className="w-3 h-3" />
-                          {t('common.active', 'Active')}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-1 bg-neutral-100 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-400 rounded-full text-xs">
-                          <EyeOff className="w-3 h-3" />
-                          {t('common.inactive', 'Inactive')}
+      <Table>
+        <TableHead>
+          <tr>
+            <TableHeaderCell className="w-10">
+              {/* Drag handle column */}
+            </TableHeaderCell>
+            <TableHeaderCell>
+              {t('eventTypes.table.type', 'Type')}
+            </TableHeaderCell>
+            <TableHeaderCell>
+              {t('eventTypes.table.slugPrefix', 'URL Prefix')}
+            </TableHeaderCell>
+            <TableHeaderCell>
+              {t('eventTypes.table.theme', 'Default Theme')}
+            </TableHeaderCell>
+            <TableHeaderCell>
+              {t('eventTypes.table.status', 'Status')}
+            </TableHeaderCell>
+            <TableHeaderCell align="right">
+              {t('eventTypes.table.actions', 'Actions')}
+            </TableHeaderCell>
+          </tr>
+        </TableHead>
+        <TableBody>
+          {filteredTypes.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={6}>
+                <EmptyState
+                  size="inline"
+                  icon={<Tag />}
+                  title={searchTerm
+                    ? t('eventTypes.noResults', 'No event types found')
+                    : t('eventTypes.empty', 'No event types yet')}
+                />
+              </TableCell>
+            </TableRow>
+          ) : (
+            filteredTypes.map((type) => (
+              <TableRow key={type.id} className={`hover:bg-hover-soft ${!type.is_active ? 'opacity-60' : ''}`}>
+                <TableCell>
+                  <GripVertical className="w-4 h-4 text-faint cursor-grab" />
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-3">
+                    <span className="text-2xl">{type.emoji}</span>
+                    <div>
+                      <div className="font-medium text-heading">{type.name}</div>
+                      {type.is_system && (
+                        <span className="text-xs text-muted">
+                          {t('eventTypes.system', 'System')}
                         </span>
                       )}
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => setEditingType(type)}
-                          className="p-2 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-lg text-neutral-600 dark:text-neutral-400 hover:text-accent"
-                          title={t('common.edit', 'Edit')}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </button>
-                        {!type.is_system && (
-                          <button
-                            onClick={() => setDeleteConfirm(type)}
-                            className="p-2 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg text-neutral-600 dark:text-neutral-400 hover:text-red-600"
-                            title={t('common.delete', 'Delete')}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+                    </div>
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <code className="px-2 py-1 bg-inset text-heading rounded text-sm">
+                    {type.slug_prefix}
+                  </code>
+                </TableCell>
+                <TableCell>
+                  {GALLERY_THEME_PRESETS[type.theme_preset]?.name || type.theme_preset || '-'}
+                </TableCell>
+                <TableCell>
+                  {type.is_active ? (
+                    <Badge tone="success" icon={<Eye />}>
+                      {t('common.active', 'Active')}
+                    </Badge>
+                  ) : (
+                    <Badge icon={<EyeOff />}>
+                      {t('common.inactive', 'Inactive')}
+                    </Badge>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      onClick={() => setEditingType(type)}
+                      className="p-2 hover:bg-hover rounded-lg text-soft hover:text-accent"
+                      title={t('common.edit', 'Edit')}
+                      aria-label={t('common.edit', 'Edit')}
+                    >
+                      <Edit className="w-4 h-4" />
+                    </button>
+                    {!type.is_system && (
+                      <button
+                        onClick={() => setDeleteConfirm(type)}
+                        className="p-2 hover:bg-danger-soft rounded-lg text-soft hover:text-danger-text"
+                        title={t('common.delete', 'Delete')}
+                        aria-label={t('common.delete', 'Delete')}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
 
       {/* Slug Preview Info */}
-      <div className="mt-4 p-4 bg-blue-50 dark:bg-blue-900/30 rounded-lg border border-blue-200 dark:border-blue-800">
-        <p className="text-sm text-blue-800 dark:text-blue-200">
-          <strong>{t('eventTypes.slugInfo.title', 'URL Prefix Info:')}</strong>{' '}
-          {t('eventTypes.slugInfo.description', 'The URL prefix is used to generate gallery URLs. For example, an event type with prefix "family" will create URLs like: family-smith-family-2025-01-22')}
-        </p>
-      </div>
+      <Notice tone="info" className="mt-4">
+        <strong>{t('eventTypes.slugInfo.title', 'URL Prefix Info:')}</strong>{' '}
+        {t('eventTypes.slugInfo.description', 'The URL prefix is used to generate gallery URLs. For example, an event type with prefix "family" will create URLs like: family-smith-family-2025-01-22')}
+      </Notice>
 
       {/* Create Modal */}
       {createModal.isOpen && (
@@ -357,25 +348,25 @@ const EventTypeModal: React.FC<EventTypeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-      <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto">
-        <div className="p-6">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">
-              {isEditing
-                ? t('eventTypes.edit', 'Edit Event Type')
-                : t('eventTypes.createNew', 'New Event Type')}
-            </h2>
-            <button
-              onClick={onClose}
-              className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-lg"
-              disabled={isLoading}
-            >
-              <X className="w-5 h-5 text-neutral-500 dark:text-neutral-400" />
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit}>
+    <Modal
+      open
+      onClose={() => { if (!isLoading) onClose(); }}
+      size="md"
+      title={isEditing
+        ? t('eventTypes.edit', 'Edit Event Type')
+        : t('eventTypes.createNew', 'New Event Type')}
+      footer={(
+        <>
+          <Button variant="outline" onClick={onClose} disabled={isLoading}>
+            {t('common.cancel', 'Cancel')}
+          </Button>
+          <Button variant="primary" type="submit" form="event-type-form" isLoading={isLoading}>
+            {isEditing ? t('common.save', 'Save') : t('common.create', 'Create')}
+          </Button>
+        </>
+      )}
+    >
+          <form id="event-type-form" onSubmit={handleSubmit}>
             <div className="space-y-4">
               {/* Name */}
               <Input
@@ -403,9 +394,9 @@ const EventTypeModal: React.FC<EventTypeModalProps> = ({
                   error={errors.slug_prefix}
                 />
                 {form.slug_prefix && (
-                  <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-1 text-xs text-muted">
                     {t('eventTypes.form.slugPreview', 'Example URL:')}{' '}
-                    <code className="bg-neutral-100 dark:bg-neutral-700 px-1 rounded">
+                    <code className="bg-inset px-1 rounded">
                       {form.slug_prefix}-event-name-2025-01-22
                     </code>
                   </p>
@@ -414,7 +405,7 @@ const EventTypeModal: React.FC<EventTypeModalProps> = ({
 
               {/* Emoji */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('eventTypes.form.emoji', 'Icon')}
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -426,7 +417,7 @@ const EventTypeModal: React.FC<EventTypeModalProps> = ({
                       className={`p-2 text-xl rounded-lg border-2 transition-all ${
                         form.emoji === emoji
                           ? 'tile-selected'
-                          : 'border-neutral-200 dark:border-neutral-600 hover:border-neutral-300 dark:hover:border-neutral-500'
+                          : 'border-line hover:border-line-strong'
                       }`}
                     >
                       {emoji}
@@ -437,13 +428,13 @@ const EventTypeModal: React.FC<EventTypeModalProps> = ({
 
               {/* Theme Preset */}
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('eventTypes.form.themePreset', 'Default Theme')}
                 </label>
                 <select
                   value={form.theme_preset}
                   onChange={(e) => setForm({ ...form, theme_preset: e.target.value })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-accent-dark"
+                  className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent focus:border-accent-dark"
                 >
                   {Object.entries(GALLERY_THEME_PRESETS).map(([key, preset]) => (
                     <option key={key} value={key}>
@@ -460,27 +451,16 @@ const EventTypeModal: React.FC<EventTypeModalProps> = ({
                     type="checkbox"
                     checked={eventType?.is_active}
                     onChange={(e) => onSubmit({ is_active: e.target.checked })}
-                    className="rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-primary-500"
+                    className="rounded border-line-strong text-accent focus:ring-accent"
                   />
-                  <span className="text-sm text-neutral-700 dark:text-neutral-300">
-                    {t('eventTypes.form.isActive', 'Active (visible in event creation)')}
+                  <span className="text-sm text-body">
+                    {t('eventTypes.form.isActive', 'Active (offered when creating a gallery)')}
                   </span>
                 </label>
               )}
             </div>
-
-            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-neutral-200 dark:border-neutral-700">
-              <Button variant="outline" onClick={onClose} disabled={isLoading}>
-                {t('common.cancel', 'Cancel')}
-              </Button>
-              <Button variant="primary" type="submit" isLoading={isLoading}>
-                {isEditing ? t('common.save', 'Save') : t('common.create', 'Create')}
-              </Button>
-            </div>
           </form>
-        </div>
-      </Card>
-    </div>
+    </Modal>
   );
 };
 
@@ -500,43 +480,41 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
 }) => {
   const { t } = useTranslation();
 
+  // Stays open while the delete runs and on a failure; the page closes it
+  // on success.
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-      <Card className="w-full max-w-md">
-        <div className="p-6">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="p-2 bg-red-100 dark:bg-red-900/40 rounded-full">
-              <AlertTriangle className="w-6 h-6 text-red-600 dark:text-red-400" />
-            </div>
-            <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">
-              {t('eventTypes.deleteConfirm.title', 'Delete Event Type')}
-            </h2>
-          </div>
-
-          <p className="text-neutral-600 dark:text-neutral-400 mb-4">
+    <Modal
+      open
+      onClose={() => { if (!isLoading) onClose(); }}
+      size="sm"
+      title={t('eventTypes.deleteConfirm.title', 'Delete Event Type')}
+      footer={(
+        <>
+          <Button variant="outline" onClick={onClose} disabled={isLoading}>
+            {t('common.cancel', 'Cancel')}
+          </Button>
+          <Button
+            variant="danger"
+            onClick={onConfirm}
+            isLoading={isLoading}
+          >
+            {t('eventTypes.deleteConfirm.action', 'Delete event type')}
+          </Button>
+        </>
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="w-5 h-5 flex-shrink-0 text-danger-text" aria-hidden="true" />
+        <div className="space-y-3">
+          <p className="text-soft">
             {t('eventTypes.deleteConfirm.message', 'Are you sure you want to delete')} "{eventType.name}"?
           </p>
-
-          <p className="text-sm text-neutral-500 dark:text-neutral-400 bg-neutral-50 dark:bg-neutral-700 p-3 rounded-lg mb-6">
-            {t('eventTypes.deleteConfirm.warning', 'This action cannot be undone. Make sure no events are using this type.')}
+          <p className="text-sm text-muted">
+            {t('eventTypes.deleteConfirm.warning', 'This action cannot be undone. Make sure no galleries use this type.')}
           </p>
-
-          <div className="flex justify-end gap-3">
-            <Button variant="outline" onClick={onClose} disabled={isLoading}>
-              {t('common.cancel', 'Cancel')}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={onConfirm}
-              isLoading={isLoading}
-              className="bg-red-600 hover:bg-red-700"
-            >
-              {t('common.delete', 'Delete')}
-            </Button>
-          </div>
         </div>
-      </Card>
-    </div>
+      </div>
+    </Modal>
   );
 };
 

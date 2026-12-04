@@ -6,11 +6,9 @@
  * a caller cannot gain access by changing the JSON context stored on the run.
  */
 const { db } = require('../../database/db');
-const { canAccessEvent, seesAllEvents } = require('../../middleware/ownership');
-
-function managesAllEvents(admin) {
-  return admin?.roleName === 'super_admin' || admin?.eventScope?.manageAll === true;
-}
+const {
+  canAccessEvent, managesAllEvents, seesAllEvents, ownedProjectsSubquery,
+} = require('../../middleware/ownership');
 
 function hasGlobalAccess(admin, mode) {
   return mode === 'manage' ? managesAllEvents(admin) : seesAllEvents(admin);
@@ -71,6 +69,11 @@ function customerOwnedExists(customerIdColumn, admin, alias) {
     .where(`${alias}.created_by_admin_id`, admin.id);
 }
 
+function accessibleProjectExists(projectIdColumn, admin) {
+  const query = ownedProjectsSubquery(admin);
+  return query.clone().whereColumn('projects.id', projectIdColumn);
+}
+
 function accessibleInvoiceExists(invoiceIdColumn, admin) {
   const query = db('invoices as we_invoice').select(db.raw('1'))
     .whereColumn('we_invoice.id', invoiceIdColumn);
@@ -104,6 +107,75 @@ function accessibleInvoiceExists(invoiceIdColumn, admin) {
           'we_invoice.source_quote_id', 'we_invoice_owner_quote',
         ))
         .where('we_invoice.created_by_admin_id', admin.id);
+    });
+  });
+  return query;
+}
+
+function accessibleDocumentExists(documentIdColumn, admin) {
+  const query = db('customer_documents as we_document').select(db.raw('1'))
+    .whereColumn('we_document.id', documentIdColumn);
+  query.andWhere((source) => {
+    source.where((event) => {
+      event.whereNotNull('we_document.event_id')
+        .whereExists(ownedEventExists('we_document.event_id', admin, 'we_document_event'));
+    });
+    source.orWhere((contract) => {
+      contract.whereNull('we_document.event_id')
+        .whereExists(accessibleContractEventExists(
+          'we_document.contract_id', admin, 'we_document_contract',
+          'we_document_contract_quote', 'we_document_contract_event',
+        ));
+    });
+    source.orWhere((owner) => {
+      owner.whereNull('we_document.event_id')
+        .whereNotExists(contractWithResolvedEventExists(
+          'we_document.contract_id', 'we_document_any_contract', 'we_document_any_contract_quote',
+        ))
+        .whereNotNull('we_document.project_id')
+        .whereExists(accessibleProjectExists('we_document.project_id', admin));
+    });
+    source.orWhere((owner) => {
+      owner.whereNull('we_document.event_id')
+        .whereNotExists(contractWithResolvedEventExists(
+          'we_document.contract_id', 'we_document_owner_contract', 'we_document_owner_contract_quote',
+        ))
+        .whereNull('we_document.project_id')
+        .whereExists(customerOwnedExists(
+          'we_document.customer_account_id', admin, 'we_document_customer',
+        ));
+    });
+  });
+  return query;
+}
+
+function accessibleDocumentRequestExists(requestIdColumn, admin) {
+  const query = db('customer_document_requests as we_request').select(db.raw('1'))
+    .whereColumn('we_request.id', requestIdColumn);
+  query.andWhere((source) => {
+    source.where((event) => {
+      event.whereNotNull('we_request.event_id')
+        .whereExists(ownedEventExists('we_request.event_id', admin, 'we_request_event'));
+    });
+    source.orWhere((contract) => {
+      contract.whereNull('we_request.event_id')
+        .whereExists(accessibleContractEventExists(
+          'we_request.contract_id', admin, 'we_request_contract',
+          'we_request_contract_quote', 'we_request_contract_event',
+        ));
+    });
+    source.orWhere((owner) => {
+      owner.whereNull('we_request.event_id')
+        .whereNotExists(contractWithResolvedEventExists(
+          'we_request.contract_id', 'we_request_any_contract', 'we_request_any_contract_quote',
+        ))
+        .andWhere((fallback) => {
+          fallback.where('we_request.created_by_admin_id', admin.id)
+            .orWhere((customer) => customer.whereNull('we_request.created_by_admin_id')
+              .whereExists(customerOwnedExists(
+                'we_request.customer_account_id', admin, 'we_request_customer',
+              )));
+        });
     });
   });
   return query;
@@ -159,7 +231,13 @@ function scopeWorkflowRunsQuery(query, admin, { alias = 'workflow_runs', mode = 
               .where('we_contract.created_by_admin_id', admin.id)))))
       .orWhere((branch) => branch
         .where(`${alias}.entity_type`, 'customer')
-        .whereExists(customerOwnedExists(`${alias}.entity_id`, admin, 'we_customer')));
+        .whereExists(customerOwnedExists(`${alias}.entity_id`, admin, 'we_customer')))
+      .orWhere((branch) => branch
+        .where(`${alias}.entity_type`, 'customer_document')
+        .whereExists(accessibleDocumentExists(`${alias}.entity_id`, admin)))
+      .orWhere((branch) => branch
+        .where(`${alias}.entity_type`, 'customer_document_request')
+        .whereExists(accessibleDocumentRequestExists(`${alias}.entity_id`, admin)));
   });
 }
 
@@ -230,6 +308,32 @@ async function canAccessWorkflowEntity(admin, entityType, entityId, { mode = 'vi
   if (entityType === 'customer') {
     const row = await db('customer_accounts').where({ id: entityId }).first('created_by_admin_id');
     return Number(row?.created_by_admin_id) === Number(admin.id);
+  }
+  if (entityType === 'customer_document' || entityType === 'customer_document_request') {
+    const table = entityType === 'customer_document' ? 'customer_documents' : 'customer_document_requests';
+    const columns = ['event_id', 'contract_id', 'customer_account_id'];
+    if (entityType === 'customer_document') columns.push('project_id');
+    if (entityType === 'customer_document_request') columns.push('created_by_admin_id');
+    const row = await db(table).where({ id: entityId }).first(...columns);
+    if (!row) return false;
+    if (row.event_id != null) return resolveCrmEventAccess(admin, row.event_id);
+    if (row.contract_id != null) {
+      const contract = await db('contracts').where({ id: row.contract_id })
+        .first('converted_event_id', 'source_quote_id');
+      const eventId = contract ? await resolveContractEvent(contract) : null;
+      if (eventId != null) return resolveCrmEventAccess(admin, eventId);
+    }
+    if (row.project_id != null) {
+      const project = await ownedProjectsSubquery(admin).clone()
+        .where('projects.id', row.project_id).first('projects.id');
+      return Boolean(project);
+    }
+    if (row.created_by_admin_id != null) {
+      return Number(row.created_by_admin_id) === Number(admin.id);
+    }
+    const customer = await db('customer_accounts').where({ id: row.customer_account_id })
+      .first('created_by_admin_id');
+    return Number(customer?.created_by_admin_id) === Number(admin.id);
   }
   return false;
 }

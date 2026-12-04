@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
-import { ShieldCheck, ShieldOff, Copy, Download, Check, KeyRound, AlertTriangle } from 'lucide-react';
+import { ShieldCheck, ShieldOff, Copy, Download, Check, KeyRound } from 'lucide-react';
 
-import { Button, Card, Input, Loading, useConfirm } from '../../../components/common';
+import { Button, Card, Input, Loading, Notice, useConfirm } from '../../../components/common';
 import { mfaService } from '../../../services/mfa.service';
 
 // Per-user admin TOTP MFA management (issue #738). Lives on the admin's own
@@ -47,12 +47,9 @@ const RecoveryCodesPanel: React.FC<RecoveryCodesPanelProps> = ({ codes, onConfir
 
   return (
     <div className="space-y-4">
-      <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 flex items-start gap-3">
-        <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-        <p className="text-sm text-amber-800 dark:text-amber-200">{t('settings.mfa.recoveryCodesWarning')}</p>
-      </div>
+      <Notice tone="warning">{t('settings.mfa.recoveryCodesWarning')}</Notice>
 
-      <div className="grid grid-cols-2 gap-2 p-4 rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 font-mono text-sm text-neutral-900 dark:text-neutral-100">
+      <div className="grid grid-cols-2 gap-2 p-4 rounded-lg bg-subtle border border-line font-mono text-sm text-heading">
         {codes.map((code) => (
           <span key={code} className="select-all">{code}</span>
         ))}
@@ -72,9 +69,9 @@ const RecoveryCodesPanel: React.FC<RecoveryCodesPanelProps> = ({ codes, onConfir
           type="checkbox"
           checked={acknowledged}
           onChange={(e) => setAcknowledged(e.target.checked)}
-          className="mt-1 w-4 h-4 text-primary-600 rounded focus:ring-primary-500"
+          className="mt-1 w-4 h-4 text-accent rounded focus:ring-accent"
         />
-        <span className="text-sm text-neutral-700 dark:text-neutral-300">{t('settings.mfa.recoveryCodesAck')}</span>
+        <span className="text-sm text-body">{t('settings.mfa.recoveryCodesAck')}</span>
       </label>
 
       <Button variant="primary" disabled={!acknowledged} onClick={onConfirm}>
@@ -107,7 +104,11 @@ export const MfaSettingsCard: React.FC = () => {
   const [regenerateCode, setRegenerateCode] = useState('');
   const [regenerateError, setRegenerateError] = useState<string | null>(null);
 
-  const invalidateStatus = () => queryClient.invalidateQueries({ queryKey: ['admin-mfa-status'] });
+  const invalidateStatus = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-mfa-status'] });
+    // The Passkeys card asks for a code only while this is on.
+    queryClient.invalidateQueries({ queryKey: ['admin-passkeys'] });
+  };
 
   const errorMessage = (error: any, fallbackKey: string): string =>
     error?.response?.data?.error || t(fallbackKey);
@@ -175,10 +176,10 @@ export const MfaSettingsCard: React.FC = () => {
   return (
     <Card padding="md">
       <div className="flex items-center gap-2 mb-1">
-        <ShieldCheck className="w-5 h-5 text-neutral-700 dark:text-neutral-300" />
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">{t('settings.mfa.title')}</h2>
+        <ShieldCheck className="w-5 h-5 text-body" />
+        <h2 className="text-lg font-semibold text-heading">{t('settings.mfa.title')}</h2>
       </div>
-      <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-4">{t('settings.mfa.description')}</p>
+      <p className="text-sm text-soft mb-4">{t('settings.mfa.description')}</p>
 
       {isLoading ? (
         <div className="py-8 flex justify-center">
@@ -189,18 +190,17 @@ export const MfaSettingsCard: React.FC = () => {
       ) : status?.enabled ? (
         /* ---------------- Enrolled ---------------- */
         <div className="space-y-4">
-          <div className="p-3 rounded-lg bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-green-600 dark:text-green-400 flex-shrink-0" />
-            <span className="text-sm text-green-800 dark:text-green-200">{t('settings.mfa.enabledBadge')}</span>
-          </div>
+          <Notice tone="success" icon={<ShieldCheck className="w-5 h-5" />}>
+            {t('settings.mfa.enabledBadge')}
+          </Notice>
 
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="text-sm text-soft">
             {t('settings.mfa.recoveryCodesRemaining', { count: status.recoveryCodesRemaining })}
           </p>
 
           {showRegenerate ? (
-            <div className="space-y-3 p-4 rounded-lg border border-neutral-200 dark:border-neutral-700">
-              <p className="text-sm text-neutral-700 dark:text-neutral-300">{t('settings.mfa.regenerateHelp')}</p>
+            <div className="space-y-3 p-4 rounded-lg border border-line">
+              <p className="text-sm text-body">{t('settings.mfa.regenerateHelp')}</p>
               <Input
                 type="text"
                 value={regenerateCode}
@@ -209,7 +209,7 @@ export const MfaSettingsCard: React.FC = () => {
                   if (regenerateError) setRegenerateError(null);
                 }}
                 placeholder={t('settings.mfa.codePlaceholder')}
-                leftIcon={<KeyRound className="w-5 h-5 text-neutral-400" />}
+                leftIcon={<KeyRound className="w-5 h-5 text-faint" />}
                 error={regenerateError || undefined}
                 autoComplete="one-time-code"
               />
@@ -249,23 +249,23 @@ export const MfaSettingsCard: React.FC = () => {
       ) : setupData ? (
         /* ---------------- Setup in progress ---------------- */
         <div className="space-y-4">
-          <p className="text-sm text-neutral-700 dark:text-neutral-300">{t('settings.mfa.setupScanInstruction')}</p>
+          <p className="text-sm text-body">{t('settings.mfa.setupScanInstruction')}</p>
           <div className="flex flex-col sm:flex-row gap-4 items-start">
             <img
               src={setupData.qr}
               alt={t('settings.mfa.qrAlt')}
-              className="w-44 h-44 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white p-2"
+              className="w-44 h-44 rounded-lg border border-line bg-panel p-2"
             />
             <div className="space-y-2">
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('settings.mfa.manualEntry')}</p>
-              <code className="block px-3 py-2 rounded bg-neutral-100 dark:bg-neutral-800 text-sm font-mono text-neutral-900 dark:text-neutral-100 break-all select-all">
+              <p className="text-sm text-soft">{t('settings.mfa.manualEntry')}</p>
+              <code className="block px-3 py-2 rounded bg-subtle text-sm font-mono text-heading break-all select-all">
                 {setupData.secret}
               </code>
             </div>
           </div>
 
           <div>
-            <label htmlFor="mfa-enable-code" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+            <label htmlFor="mfa-enable-code" className="block text-sm font-medium text-body mb-1">
               {t('settings.mfa.enterCodeLabel')}
             </label>
             <Input
@@ -277,7 +277,7 @@ export const MfaSettingsCard: React.FC = () => {
                 if (enableError) setEnableError(null);
               }}
               placeholder={t('settings.mfa.codePlaceholder')}
-              leftIcon={<KeyRound className="w-5 h-5 text-neutral-400" />}
+              leftIcon={<KeyRound className="w-5 h-5 text-faint" />}
               error={enableError || undefined}
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -304,7 +304,7 @@ export const MfaSettingsCard: React.FC = () => {
       ) : (
         /* ---------------- Not enrolled ---------------- */
         <div className="space-y-3">
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">{t('settings.mfa.notEnrolled')}</p>
+          <p className="text-sm text-soft">{t('settings.mfa.notEnrolled')}</p>
           <Button
             variant="primary"
             leftIcon={<ShieldCheck className="w-5 h-5" />}

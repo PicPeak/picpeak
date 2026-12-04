@@ -1,28 +1,246 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, X, Loader2, Image as ImageIcon, Check, Download, DownloadCloud, ArrowUp, ArrowDown, RotateCcw, Folder, FolderOpen } from 'lucide-react';
-import { categoriesService, type PhotoCategory } from '../../services/categories.service';
+import { Plus, X, Loader2, Image as ImageIcon, Check, Download, DownloadCloud, ArrowUp, ArrowDown, RotateCcw, Folder, FolderOpen, BookOpen, Languages } from 'lucide-react';
+import { categoriesService, type CategoryChapterData, type PhotoCategory } from '../../services/categories.service';
 import { photosService } from '../../services/photos.service';
-import { Button, Card, AuthenticatedImage } from '../common';
+import { folderQueryKey } from '../../services/folders.service';
+import { Button, Card, AuthenticatedImage, useConfirm } from '../common';
 import { useTranslation } from 'react-i18next';
 import { useMutationWithToast, useModal } from '../../hooks';
+import { useEscapeClose } from '../common/useEscapeClose';
+import { isImeComposing } from '../../utils/imeComposition';
+import {
+  translationsOf, translationsQueryKey, translationsService,
+  type ContentTranslation, type TranslationChange, type TranslationEntity,
+} from '../../services/translations.service';
+import { LanguageTabs, TranslatableField, translationLanguages } from './TranslatableField';
 
 interface EventCategoryManagerProps {
   eventId: number;
 }
 
+const EMPTY_CHAPTER: CategoryChapterData = {
+  chapter_heading: null,
+  chapter_subheading: null,
+  chapter_time: null,
+  chapter_location: null,
+};
+
+const hasChapter = (category: PhotoCategory) => Boolean(
+  category.chapter_heading || category.chapter_subheading || category.chapter_time || category.chapter_location
+);
+
+const chapterInputClass = 'w-full px-3 py-1.5 text-sm border border-line-strong rounded-md bg-panel text-heading focus:ring-2 focus:ring-accent';
+
+/** Chapter texts that take a translation (issue 2550); the time does not. */
+const CHAPTER_TEXT_FIELDS = [
+  { field: 'heading', column: 'chapter_heading', max: 100 },
+  { field: 'subheading', column: 'chapter_subheading', max: 200 },
+  { field: 'location', column: 'chapter_location', max: 120 },
+] as const;
+
+/** `${field}:${language}` → text for one entity of the event. */
+type TextsDraft = Record<string, string>;
+
+function textsFor(rows: ContentTranslation[] | undefined, entityType: TranslationEntity, entityId: number, fields: readonly string[]): TextsDraft {
+  const out: TextsDraft = {};
+  for (const field of fields) {
+    for (const [language, text] of Object.entries(translationsOf(rows, entityType, entityId, field))) {
+      if (text) out[`${field}:${language}`] = text;
+    }
+  }
+  return out;
+}
+
+/**
+ * The writes for the texts the admin edited. `edits` holds only the keys
+ * typed into; every other translation is left as it is on the server, so a
+ * draft opened before the translations arrived cannot delete them.
+ */
+function textChanges(entityType: TranslationEntity, entityId: number, edits: TextsDraft, base: TextsDraft): TranslationChange[] {
+  const changes: TranslationChange[] = [];
+  for (const key of Object.keys(edits)) {
+    const next = (edits[key] ?? '').trim();
+    if (next === (base[key] ?? '').trim()) continue;
+    const [field, language] = key.split(':');
+    changes.push({ entity_type: entityType, entity_id: entityId, field, language, text: next === '' ? null : next });
+  }
+  return changes;
+}
+
+interface ChapterEditorProps {
+  category: PhotoCategory;
+  draft: CategoryChapterData;
+  onChange: (draft: CategoryChapterData) => void;
+  /** Multilingual texts (issue 2550): the gallery's other languages; empty while the mode is off. */
+  languages: string[];
+  primary: string | null;
+  /** What the server has with the admin's edits on top. */
+  texts: TextsDraft;
+  onTextChange: (key: string, text: string) => void;
+  onSave: () => void;
+  onClear: () => void;
+  onCancel: () => void;
+  saving: boolean;
+}
+
+/** Heading, time, location and subheading of one category's chapter marker (issue 2548). */
+const ChapterEditor: React.FC<ChapterEditorProps> = ({
+  category, draft, onChange, onSave, onClear, onCancel, saving, languages, primary, texts, onTextChange,
+}) => {
+  const { t } = useTranslation();
+  const [language, setLanguage] = useState<string | null>(null);
+  const active = language !== null && languages.includes(language) ? language : null;
+  const field = (key: keyof CategoryChapterData) => ({
+    id: `chapter-${category.id}-${key}`,
+    value: draft[key] ?? '',
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...draft, [key]: e.target.value }),
+    className: chapterInputClass,
+  });
+  const labelClass = 'block text-xs font-medium text-soft mb-1';
+  const suggestion = category.chapter_time_suggestion;
+  const translated = (field: typeof CHAPTER_TEXT_FIELDS[number]) => ({
+    id: `chapter-${category.id}-${field.column}`,
+    value: active ? texts[`${field.field}:${active}`] ?? '' : '',
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => onTextChange(`${field.field}:${active}`, e.target.value),
+    className: chapterInputClass,
+    maxLength: field.max,
+    lang: active ?? undefined,
+    placeholder: (field.column === 'chapter_heading' ? draft.chapter_heading || category.name : draft[field.column]) || undefined,
+  });
+  const fieldLabel = (field: typeof CHAPTER_TEXT_FIELDS[number]) => ({
+    heading: t('categories.chapter.heading', 'Heading'),
+    subheading: t('categories.chapter.subheading', 'Subheading'),
+    location: t('categories.chapter.location', 'Location'),
+  }[field.field]);
+  return (
+    <div className="basis-full mt-2 pt-1 space-y-3 border-t border-line">
+      {languages.length > 0 && (
+        <div className="pt-2">
+          <LanguageTabs
+            primary={primary}
+            languages={languages}
+            active={active}
+            onChange={setLanguage}
+            filled={(code) => (code === null
+              ? Boolean(draft.chapter_heading || draft.chapter_subheading || draft.chapter_location)
+              : CHAPTER_TEXT_FIELDS.some((field) => (texts[`${field.field}:${code}`] ?? '').trim() !== ''))}
+          />
+        </div>
+      )}
+      {active ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {CHAPTER_TEXT_FIELDS.map((field) => (
+            <div key={field.field} className={field.field === 'location' ? '' : 'sm:col-span-2'}>
+              <label htmlFor={`chapter-${category.id}-${field.column}`} className={labelClass}>{fieldLabel(field)}</label>
+              <input type="text" {...translated(field)} />
+            </div>
+          ))}
+        </div>
+      ) : (
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+        <div className="sm:col-span-2">
+          <label htmlFor={`chapter-${category.id}-chapter_heading`} className={labelClass}>
+            {t('categories.chapter.heading', 'Heading')}
+          </label>
+          <input type="text" maxLength={100} placeholder={category.name} {...field('chapter_heading')} />
+        </div>
+        <div>
+          <label htmlFor={`chapter-${category.id}-chapter_time`} className={labelClass}>
+            {t('categories.chapter.time', 'Time')}
+          </label>
+          <input type="time" {...field('chapter_time')} />
+          {suggestion && suggestion !== draft.chapter_time && (
+            <button
+              type="button"
+              onClick={() => onChange({ ...draft, chapter_time: suggestion })}
+              className="mt-1 text-xs text-accent hover:text-accent-dark"
+            >
+              {t('categories.chapter.useSuggestion', 'Use {{time}} (first photo)', { time: suggestion })}
+            </button>
+          )}
+        </div>
+        <div>
+          <label htmlFor={`chapter-${category.id}-chapter_location`} className={labelClass}>
+            {t('categories.chapter.location', 'Location')}
+          </label>
+          <input type="text" maxLength={120} {...field('chapter_location')} />
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor={`chapter-${category.id}-chapter_subheading`} className={labelClass}>
+            {t('categories.chapter.subheading', 'Subheading')}
+          </label>
+          <input type="text" maxLength={200} {...field('chapter_subheading')} />
+        </div>
+      </div>
+      )}
+      <p className="text-xs text-muted italic">
+        {t('categories.chapter.hint', 'Shown above this category when the gallery shows chapter markers (Settings → Appearance). Only in this gallery.')}
+      </p>
+      <div className="flex flex-wrap gap-2 justify-end">
+        {hasChapter(category) && (
+          <Button variant="outline" size="sm" onClick={onClear} disabled={saving}>
+            {t('categories.chapter.clear', 'Remove marker')}
+          </Button>
+        )}
+        <Button variant="outline" size="sm" onClick={onCancel}>
+          {t('common.cancel')}
+        </Button>
+        <Button variant="primary" size="sm" onClick={onSave} disabled={saving}>
+          {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : t('common.save')}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ eventId }) => {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   const addingModal = useModal();
   const [newCategoryName, setNewCategoryName] = useState('');
   const [heroPickerCategoryId, setHeroPickerCategoryId] = useState<number | null>(null);
+  useEscapeClose(heroPickerCategoryId !== null, () => setHeroPickerCategoryId(null));
+
+  // Chapter marker editor (issue 2548): one category at a time.
+  const [chapterEditId, setChapterEditId] = useState<number | null>(null);
+  const [chapterDraft, setChapterDraft] = useState<CategoryChapterData>(EMPTY_CHAPTER);
+
+  // Multilingual texts (issue 2550): the gallery's languages, and the
+  // translated names and chapter texts of its categories, per gallery.
+  const { data: textState } = useQuery({
+    queryKey: translationsQueryKey(eventId),
+    queryFn: () => translationsService.get(eventId),
+  });
+  const textPrimary = textState?.text_primary_language ?? null;
+  const textLanguages = translationLanguages(textState?.text_language_mode, textPrimary, textState?.text_secondary_language);
+  // Only the texts the admin typed into; what the server has fills the rest.
+  const [chapterEdits, setChapterEdits] = useState<TextsDraft>({});
+  const [nameEditId, setNameEditId] = useState<number | null>(null);
+  const [nameEdits, setNameEdits] = useState<TextsDraft>({});
+  const CHAPTER_FIELD_NAMES = CHAPTER_TEXT_FIELDS.map((f) => f.field);
+  const chapterBase = (categoryId: number) => textsFor(textState?.translations, 'chapter', categoryId, CHAPTER_FIELD_NAMES);
 
   // Fetch this event's categories (globals + event-specific), already resolved
   // to the event's effective order by the backend (#782).
-  const { data: categories = [], isLoading } = useQuery({
+  const { data: allCategories = [], isLoading } = useQuery({
     queryKey: ['event-categories', eventId],
     queryFn: () => categoriesService.getEventCategories(eventId),
   });
+  // Nested folders (issue 1786) are created, moved and deleted in the Photos
+  // tab's folder bar; this list orders what the gallery shows side by side:
+  // filter categories and top-level folders. Its "Show as folder" toggle
+  // stays (#1160) — the server moves the photos between category and folder.
+  const categories = React.useMemo(
+    () => allCategories.filter((c) => !(c.is_folder && c.parent_id != null)),
+    [allCategories]
+  );
+  const hasNestedFolders = categories.length !== allCategories.length;
+  // Folder changes move photos and reshape the folder bar.
+  const folderViewKeys = [
+    folderQueryKey(eventId),
+    ['admin-event-photos', String(eventId)],
+  ];
 
   // Fetch photos for hero selection
   const { data: photos = [] } = useQuery({
@@ -58,7 +276,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
   // Delete category mutation
   const deleteMutation = useMutationWithToast({
     mutationFn: categoriesService.deleteCategory,
-    invalidateKeys: [['event-categories', eventId]],
+    invalidateKeys: [['event-categories', eventId], ['admin-event-categories', String(eventId)], ...folderViewKeys],
     successMessage: t('categories.categoryDeletedSuccess'),
     errorMessage: t('categories.failedToDeleteCategory'),
   });
@@ -97,7 +315,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
     // EventDetailsPage caches the same rows under a DIFFERENT key and feeds them
     // to the Photos tab's move dialog, so invalidating only this one left that
     // dialog labelling a fresh folder as a plain category (#1160).
-    invalidateKeys: [['event-categories', eventId], ['admin-event-categories', String(eventId)]],
+    invalidateKeys: [['event-categories', eventId], ['admin-event-categories', String(eventId)], ...folderViewKeys],
     successMessage: (_data, variables) =>
       variables.isFolder
         ? t('categories.folderEnabled', 'Photos in this category now sit inside a folder')
@@ -122,13 +340,85 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
     errorMessage: t('categories.failedToReorder', 'Failed to update category order'),
   });
 
+  // Chapter marker (issue 2548), stored per event: a shared category can
+  // carry a different time and place in every gallery.
+  const chapterMutation = useMutationWithToast({
+    mutationFn: async ({ categoryId, data, edits }: { categoryId: number; data: CategoryChapterData; edits: TextsDraft }) => {
+      // Removing the marker removes its translations on the server, in the
+      // same transaction; a save writes the admin's edits only.
+      const saved = await categoriesService.updateChapter(eventId, categoryId, data);
+      const changes = textChanges('chapter', categoryId, edits, chapterBase(categoryId));
+      if (changes.length > 0) await translationsService.save(eventId, changes);
+      return saved;
+    },
+    invalidateKeys: [['event-categories', eventId], [...translationsQueryKey(eventId)]],
+    successMessage: t('categories.chapter.saved', 'Chapter marker saved'),
+    onSuccess: () => setChapterEditId(null),
+    errorMessage: t('categories.chapter.saveFailed', 'Failed to save the chapter marker'),
+  });
+
+  const openChapterEditor = (category: PhotoCategory) => {
+    if (chapterEditId === category.id) {
+      setChapterEditId(null);
+      return;
+    }
+    setChapterDraft({
+      chapter_heading: category.chapter_heading ?? '',
+      chapter_subheading: category.chapter_subheading ?? '',
+      // A new marker starts from the first photo's capture time.
+      chapter_time: hasChapter(category) ? category.chapter_time ?? '' : category.chapter_time_suggestion ?? '',
+      chapter_location: category.chapter_location ?? '',
+    });
+    setChapterEdits({});
+    setChapterEditId(category.id);
+  };
+
+  const saveChapter = (categoryId: number, data: CategoryChapterData, edits: TextsDraft) => {
+    const trimmed = (v: string | null) => (v && v.trim() ? v.trim() : null);
+    chapterMutation.mutate({
+      categoryId,
+      edits,
+      data: {
+        chapter_heading: trimmed(data.chapter_heading),
+        chapter_subheading: trimmed(data.chapter_subheading),
+        chapter_time: trimmed(data.chapter_time),
+        chapter_location: trimmed(data.chapter_location),
+      },
+    });
+  };
+
+  // Translated category names (issue 2550), for this gallery only.
+  const nameMutation = useMutationWithToast({
+    mutationFn: ({ categoryId, edits }: { categoryId: number; edits: TextsDraft }) => {
+      const changes = textChanges('category', categoryId, edits, textsFor(textState?.translations, 'category', categoryId, ['name']));
+      return changes.length > 0 ? translationsService.save(eventId, changes) : Promise.resolve(null);
+    },
+    invalidateKeys: [[...translationsQueryKey(eventId)]],
+    successMessage: t('categories.translations.saved', 'Category name translations saved'),
+    onSuccess: () => setNameEditId(null),
+    errorMessage: t('categories.translations.saveFailed', 'Failed to save the category name translations'),
+  });
+
+  const openNameEditor = (category: PhotoCategory) => {
+    if (nameEditId === category.id) {
+      setNameEditId(null);
+      return;
+    }
+    setNameEdits({});
+    setNameEditId(category.id);
+  };
+
   const handleMove = (index: number, dir: -1 | 1) => {
     const target = index + dir;
     if (target < 0 || target >= ordered.length) return;
     const next = [...ordered];
     [next[index], next[target]] = [next[target], next[index]];
     setOrdered(next); // optimistic — instant feedback
-    reorderMutation.mutate(next.map((c) => c.id));
+    // The override replaces the event's whole order: keep the nested folders
+    // this list hides, after the rest and in their current order.
+    const shown = new Set(next.map((c) => c.id));
+    const hidden = allCategories.filter((c) => !shown.has(c.id)).map((c) => c.id);
+    reorderMutation.mutate([...next.map((c) => c.id), ...hidden]);
   };
 
   const handleCreate = () => {
@@ -137,10 +427,13 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
     }
   };
 
-  const handleDelete = (category: PhotoCategory) => {
-    if (window.confirm(t('categories.deleteConfirm', { name: category.name }))) {
-      deleteMutation.mutate(category.id);
-    }
+  const handleDelete = async (category: PhotoCategory) => {
+    const ok = await confirm({
+      message: t('categories.deleteConfirm', 'Delete the category "{{name}}"? A category that still holds photos cannot be deleted; move them first. This cannot be undone.', { name: category.name }),
+      variant: 'danger',
+      confirmLabel: t('categories.deleteCategoryTitle', 'Delete category'),
+    });
+    if (ok) deleteMutation.mutate(category.id);
   };
 
   const handleSelectHeroPhoto = (categoryId: number, photoId: number) => {
@@ -164,7 +457,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
   return (
     <div className="space-y-3">
       <div className="flex justify-between items-center gap-2">
-        <h3 className="text-sm font-medium text-neutral-700 dark:text-neutral-300">{t('categories.galleryOrder', 'Gallery order')}</h3>
+        <h3 className="text-sm font-medium text-body">{t('categories.galleryOrder', 'Gallery order')}</h3>
         <div className="flex items-center gap-2">
           {isCustomised && (
             <Button
@@ -191,7 +484,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
       </div>
 
       {/* Explain the two ordering layers */}
-      <p className="text-xs text-neutral-500 dark:text-neutral-400 italic">
+      <p className="text-xs text-muted italic">
         {isCustomised
           ? t('categories.orderCustomisedHint', 'This gallery uses a custom order. Reset to follow the global default (Settings → Photo Categories).')
           : t('categories.orderDefaultHint', 'Use the arrows to set the order for this gallery. Otherwise it follows the global default (Settings → Photo Categories).')}
@@ -204,10 +497,10 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
             type="text"
             value={newCategoryName}
             onChange={(e) => setNewCategoryName(e.target.value)}
-            onKeyPress={(e) => e.key === 'Enter' && handleCreate()}
+            onKeyPress={(e) => e.key === 'Enter' && !isImeComposing(e) && handleCreate()}
             placeholder={t('categories.categoryName')}
             maxLength={100}
-            className="flex-1 px-3 py-1.5 text-sm border border-neutral-300 dark:border-neutral-600 rounded-md bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:ring-2 focus:ring-primary-500"
+            className="flex-1 px-3 py-1.5 text-sm border border-line-strong rounded-md bg-panel text-heading focus:ring-2 focus:ring-accent"
             autoFocus
           />
           <Button
@@ -233,7 +526,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
 
       {/* Combined, reorderable category list (globals + event-specific) */}
       {ordered.length === 0 ? (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400 italic">
+        <p className="text-sm text-muted italic">
           {t('categories.noEventSpecificCategories')}
         </p>
       ) : (
@@ -245,7 +538,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
             return (
               <div
                 key={category.id}
-                className="flex items-center justify-between px-3 py-2 bg-neutral-50 dark:bg-neutral-800 rounded-md"
+                className="flex flex-wrap items-center justify-between px-3 py-2 bg-subtle rounded-md"
               >
                 <div className="flex items-center gap-2 flex-1 min-w-0">
                   {/* Reorder controls (#782). The gallery renders categories in
@@ -255,7 +548,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                     <button
                       onClick={() => handleMove(index, -1)}
                       disabled={index === 0 || busy}
-                      className="p-0.5 text-neutral-400 dark:text-neutral-500 hover:text-accent-dark disabled:opacity-30 disabled:hover:text-neutral-400 transition-colors"
+                      className="p-0.5 text-faint hover:text-accent-dark disabled:opacity-30 disabled:hover:text-faint transition-colors"
                       title={t('categories.moveUp', 'Move up')}
                       aria-label={t('categories.moveUp', 'Move up')}
                     >
@@ -264,7 +557,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                     <button
                       onClick={() => handleMove(index, 1)}
                       disabled={index === ordered.length - 1 || busy}
-                      className="p-0.5 text-neutral-400 dark:text-neutral-500 hover:text-accent-dark disabled:opacity-30 disabled:hover:text-neutral-400 transition-colors"
+                      className="p-0.5 text-faint hover:text-accent-dark disabled:opacity-30 disabled:hover:text-faint transition-colors"
                       title={t('categories.moveDown', 'Move down')}
                       aria-label={t('categories.moveDown', 'Move down')}
                     >
@@ -274,7 +567,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                   {/* Hero photo thumbnail */}
                   <button
                     onClick={() => setHeroPickerCategoryId(category.id)}
-                    className="flex-shrink-0 w-10 h-10 rounded border border-neutral-200 dark:border-neutral-700 overflow-hidden bg-neutral-100 dark:bg-neutral-700 hover:border-accent-dark transition-colors flex items-center justify-center"
+                    className="flex-shrink-0 w-10 h-10 rounded border border-line overflow-hidden bg-inset hover:border-accent-dark transition-colors flex items-center justify-center"
                     title={t('categories.setCoverPhoto')}
                   >
                     {heroPhoto ? (
@@ -289,14 +582,44 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                       <ImageIcon className="w-4 h-4 text-neutral-300" />
                     )}
                   </button>
-                  <span className="text-sm text-neutral-700 dark:text-neutral-300 truncate">{category.name}</span>
+                  <span className="text-sm text-body truncate">{category.name}</span>
                   {category.is_global && (
-                    <span className="flex-shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400">
+                    <span className="flex-shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-fill text-muted">
                       {t('categories.sharedBadge', 'Shared')}
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-1">
+                  {/* Translated names (issue 2550): while the gallery has more than one language. */}
+                  {textLanguages.length > 0 && (
+                    <button
+                      onClick={() => openNameEditor(category)}
+                      className={`p-1 transition-colors ${
+                        Object.keys(translationsOf(textState?.translations, 'category', category.id, 'name')).length > 0
+                          ? 'text-accent hover:text-faint' : 'text-faint hover:text-accent'
+                      }`}
+                      title={t('categories.translations.edit', 'Name in other languages')}
+                      aria-label={t('categories.translations.edit', 'Name in other languages')}
+                      aria-expanded={nameEditId === category.id}
+                    >
+                      <Languages className="w-3 h-3" />
+                    </button>
+                  )}
+                  {/* Chapter marker (issue 2548): any category in the story,
+                      shared ones too; not folders, not guest uploads. */}
+                  {!category.is_folder && category.chapter_available !== false && (
+                    <button
+                      onClick={() => openChapterEditor(category)}
+                      className={`p-1 transition-colors ${
+                        hasChapter(category) ? 'text-accent hover:text-faint' : 'text-faint hover:text-accent'
+                      }`}
+                      title={t('categories.chapter.edit', 'Chapter marker')}
+                      aria-label={t('categories.chapter.edit', 'Chapter marker')}
+                      aria-expanded={chapterEditId === category.id}
+                    >
+                      <BookOpen className="w-3 h-3" />
+                    </button>
+                  )}
                   {/* Download toggle + delete apply to event-specific categories
                       only. Global categories are managed in Settings. */}
                   {!category.is_global && (
@@ -308,8 +631,8 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                         })}
                         className={`p-1 transition-colors ${
                           category.is_folder
-                            ? 'text-primary-600 dark:text-primary-400 hover:text-neutral-400'
-                            : 'text-neutral-400 dark:text-neutral-500 hover:text-primary-600 dark:hover:text-primary-400'
+                            ? 'text-accent hover:text-faint'
+                            : 'text-faint hover:text-accent'
                         }`}
                         title={
                           category.is_folder
@@ -333,8 +656,8 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                         })}
                         className={`p-1 transition-colors ${
                           category.allow_downloads === false
-                            ? 'text-neutral-400 dark:text-neutral-500 hover:text-green-600 dark:hover:text-green-400'
-                            : 'text-green-600 dark:text-green-400 hover:text-neutral-400'
+                            ? 'text-faint hover:text-success-text'
+                            : 'text-success-text hover:text-faint'
                         }`}
                         title={
                           category.allow_downloads === false
@@ -353,7 +676,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                       </button>
                       <button
                         onClick={() => handleDelete(category)}
-                        className="p-1 text-neutral-400 dark:text-neutral-500 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                        className="p-1 text-faint hover:text-danger-text transition-colors"
                         title={t('categories.deleteCategoryTitle')}
                         disabled={deleteMutation.isPending}
                       >
@@ -366,14 +689,69 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                     </>
                   )}
                 </div>
+                {nameEditId === category.id && textLanguages.length > 0 && (
+                  <div className="basis-full mt-2 pt-3 space-y-3 border-t border-line">
+                    <TranslatableField
+                      id={`category-${category.id}-name`}
+                      label={t('categories.translations.label', 'Category name')}
+                      primary={textPrimary}
+                      languages={textLanguages}
+                      value={category.name}
+                      defaultHint={category.is_global
+                        ? t('categories.translations.sharedHint', 'A shared category: its name is changed in Settings. The translations here are for this gallery only.')
+                        : t('categories.translations.defaultHint', 'The name as you created it. The translations are for this gallery only.')}
+                      translations={Object.fromEntries(Object.entries({ ...textsFor(textState?.translations, 'category', category.id, ['name']), ...nameEdits })
+                        .map(([key, value]) => [key.slice(5), value]))}
+                      onTranslationChange={(language, text) => setNameEdits((prev) => ({ ...prev, [`name:${language}`]: text }))}
+                      maxLength={100}
+                      inputClassName={chapterInputClass}
+                      labelClassName="block text-xs font-medium text-soft mb-1"
+                    />
+                    <div className="flex flex-wrap gap-2 justify-end">
+                      <Button variant="outline" size="sm" onClick={() => setNameEditId(null)}>
+                        {t('common.cancel')}
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => nameMutation.mutate({ categoryId: category.id, edits: nameEdits })}
+                        disabled={nameMutation.isPending}
+                      >
+                        {nameMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : t('common.save')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {chapterEditId === category.id && (
+                  <ChapterEditor
+                    category={category}
+                    draft={chapterDraft}
+                    onChange={setChapterDraft}
+                    onSave={() => saveChapter(category.id, chapterDraft, chapterEdits)}
+                    // Removing the marker removes its translations too (server-side).
+                    onClear={() => saveChapter(category.id, EMPTY_CHAPTER, {})}
+                    languages={textLanguages}
+                    primary={textPrimary}
+                    texts={{ ...chapterBase(category.id), ...chapterEdits }}
+                    onTextChange={(key, text) => setChapterEdits((prev) => ({ ...prev, [key]: text }))}
+                    onCancel={() => setChapterEditId(null)}
+                    saving={chapterMutation.isPending}
+                  />
+                )}
               </div>
             );
           })}
         </div>
       )}
 
+      {hasNestedFolders && (
+        <p className="text-xs text-muted italic">
+          {t('categories.nestedFoldersHint', 'Folders inside folders are managed in the folder bar of the Photos tab.')}
+        </p>
+      )}
+
       {/* Hint about hero photo fallback */}
-      <p className="text-xs text-neutral-500 dark:text-neutral-400 italic">
+      <p className="text-xs text-muted italic">
         {t('categories.categoryHeroHint')}
       </p>
 
@@ -381,12 +759,12 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
       {heroPickerCategoryId !== null && (
         <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
           <Card className="max-w-4xl w-full max-h-[90vh] overflow-hidden">
-            <div className="p-6 border-b border-neutral-200 dark:border-neutral-700">
+            <div className="p-6 border-b border-line">
               <div className="flex items-center justify-between">
-                <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">{t('categories.setCoverPhoto')}</h2>
+                <h2 className="text-xl font-semibold text-heading">{t('categories.setCoverPhoto')}</h2>
                 <button
                   onClick={() => setHeroPickerCategoryId(null)}
-                  className="p-2 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-lg transition-colors"
+                  className="p-2 hover:bg-hover rounded-lg transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -395,7 +773,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
 
             <div className="p-6 overflow-y-auto max-h-[calc(90vh-180px)]">
               {photos.length === 0 ? (
-                <p className="text-center text-neutral-500 dark:text-neutral-400 py-8">
+                <p className="text-center text-muted py-8">
                   {t('events.noPhotosAvailable')}
                 </p>
               ) : (
@@ -409,11 +787,11 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                         onClick={() => handleSelectHeroPhoto(heroPickerCategoryId, photo.id)}
                         className={`relative cursor-pointer rounded-lg overflow-hidden border-2 transition-all ${
                           isSelected
-                            ? 'border-accent-dark ring-2 ring-primary-500 ring-offset-2'
-                            : 'border-transparent hover:border-neutral-300'
+                            ? 'border-accent-dark ring-2 ring-accent ring-offset-2'
+                            : 'border-transparent hover:border-line-strong'
                         }`}
                       >
-                        <div className="aspect-square bg-neutral-100 dark:bg-neutral-700">
+                        <div className="aspect-square bg-inset">
                           <AuthenticatedImage
                             src={photo.thumbnail_url || photo.url}
                             alt={photo.filename}
@@ -435,7 +813,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
               )}
             </div>
 
-            <div className="p-6 border-t border-neutral-200 dark:border-neutral-700 flex justify-between gap-3">
+            <div className="p-6 border-t border-line flex justify-between gap-3">
               {ordered.find(c => c.id === heroPickerCategoryId)?.hero_photo_id && (
                 <Button
                   variant="outline"

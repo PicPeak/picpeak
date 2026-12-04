@@ -1,5 +1,7 @@
 const { db } = require('../database/db');
 const logger = require('./logger');
+const { isUnitedStates, isUnitedKingdom } = require('./postalAddress');
+const { parseCalendarDate } = require('./dateNormalize');
 
 // Default date format settings
 const DEFAULT_FORMAT = {
@@ -33,23 +35,8 @@ async function formatDate(date, language = 'en', { monthNames = false } = {}) {
       }
     }
     
-    // Ensure proper date parsing
-    let dateObj;
-    if (date instanceof Date) {
-      dateObj = date;
-    } else if (typeof date === 'string') {
-      // For date strings like "2025-07-16", parse as local date to avoid timezone issues
-      if (date.match(/^\d{4}-\d{2}-\d{2}$/)) {
-        // Parse YYYY-MM-DD format as local date
-        const [year, month, day] = date.split('-').map(num => parseInt(num, 10));
-        dateObj = new Date(year, month - 1, day);
-      } else {
-        dateObj = new Date(date);
-      }
-    } else {
-      dateObj = new Date(date);
-    }
-    
+    const dateObj = parseCalendarDate(date);
+
     // Check if date is valid
     if (isNaN(dateObj.getTime())) {
       logger.error('Invalid date provided to formatDate:', date);
@@ -80,7 +67,12 @@ async function formatDate(date, language = 'en', { monthNames = false } = {}) {
         year: 'numeric'
       });
     case 'YYYY-MM-DD':
-      return dateObj.toISOString().split('T')[0];
+      // A date-only string is already that day; its local midnight in UTC
+      // would be the day before east of Greenwich.
+      if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+      // The server's local day, like every other format here: a Postgres
+      // DATE arrives as local midnight, the day before in UTC east of it.
+      return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
     case 'DD.MM.YYYY':
       return dateObj.toLocaleDateString('de-DE', {
         day: '2-digit',
@@ -113,13 +105,17 @@ async function formatDate(date, language = 'en', { monthNames = false } = {}) {
  * - falsy input → empty string (template's {{#if ...}} block hides)
  * - invalid date → the original value coerced to String (defensive
  *   passthrough; matches the prior behaviour of the three local copies)
+ * - a US business (`issuerCountryCode` 'US') gets MM/DD/YYYY, the order
+ *   its customers read, and a UK business DD/MM/YYYY
  */
-function formatShortDate(value) {
+function formatShortDate(value, issuerCountryCode = null) {
   if (!value) return '';
-  const d = value instanceof Date ? value : new Date(value);
+  const d = parseCalendarDate(value);
   if (Number.isNaN(d.getTime())) return String(value);
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
+  if (isUnitedStates(issuerCountryCode)) return `${mm}/${dd}/${d.getFullYear()}`;
+  if (isUnitedKingdom(issuerCountryCode)) return `${dd}/${mm}/${d.getFullYear()}`;
   return `${dd}.${mm}.${d.getFullYear()}`;
 }
 

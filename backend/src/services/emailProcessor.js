@@ -1,14 +1,15 @@
 const { secretValues, redactEmailData, redactRenderedHtml, replaceMaskedSecrets, isSecretKey, redactRecoveryLinks, redactRecoveryLinksInData, hasMaskedRecoveryLink } = require('../utils/emailSecretRedaction');
+const { queueTimestamp, toMillis } = require('../utils/queueTimestamps');
 const nodemailer = require('nodemailer');
 const { smtpConnectionOptions } = require('../utils/mailConnection');
 const { db } = require('../database/db');
+const { EMAIL_MAX_ATTEMPTS } = require('../utils/emailQueueRetry');
 const logger = require('../utils/logger');
 const { getFrontendBaseUrl } = require('../utils/frontendUrl');
 const {
   snapToBusinessHours,
   normaliseSchedule,
 } = require('../utils/businessHours');
-const { hasColumnCached } = require('../utils/schemaCache');
 const {
   decryptEmailData,
   encryptEmailData,
@@ -53,6 +54,20 @@ function attachmentFile(file, filename) {
     throw missing;
   }
   return placed;
+}
+
+/** Queue-side attachment descriptors as nodemailer attachments. */
+function mailAttachments(list) {
+  return Array.isArray(list)
+    ? list
+      .filter((a) => a && (a.contentPath || a.path || a.content))
+      .map((a) => ({
+        filename: a.filename,
+        path: attachmentFile(a.contentPath || a.path, a.filename),
+        content: a.content,
+        contentType: a.contentType,
+      }))
+    : undefined;
 }
 
 /**
@@ -309,10 +324,22 @@ function darkenColor(hex, amount = 0.15) {
 // being touched. Returns '' when the admin has not enabled it, which keeps
 // the footer byte-identical to what pre-198 installs render.
 
-// VAT is the one value that needs a label to mean anything. en/de only;
-// every other locale falls back to the English label, same as the rest of
-// the wrapper chrome ("All rights reserved").
-const SIGNATURE_VAT_LABELS = { en: 'VAT ID', de: 'USt-IdNr.' };
+// VAT is the one value that needs a label to mean anything. Any other
+// locale falls back to the English label. A US business's signature
+// carries its own label (EIN), which wins over these.
+const SIGNATURE_VAT_LABELS = { en: 'VAT ID', de: 'USt-IdNr.', pt: 'Inscrição fiscal' };
+
+// Footer copyright line, per email language (falls back to English).
+const ALL_RIGHTS_RESERVED = {
+  en: 'All rights reserved.',
+  de: 'Alle Rechte vorbehalten.',
+  pt: 'Todos os direitos reservados.',
+  es: 'Todos los derechos reservados.',
+  fr: 'Tous droits réservés.',
+  nl: 'Alle rechten voorbehouden.',
+  ru: 'Все права защищены.',
+  sl: 'Vse pravice pridržane.',
+};
 
 // tel: hrefs take digits and a leading +; strip everything else so a pasted
 // "+41 79 123 45 67 (mobile only)" can't smuggle a scheme or a quote into
@@ -340,7 +367,7 @@ function renderSignatureLink(href, text, color) {
  * @param {object} opts  { mutedTextColor, brandingCompanyName, language }
  * @returns {string} HTML rows for the footer <td>, or '' when disabled.
  */
-function renderEmailSignature(signature, { mutedTextColor, brandingCompanyName, language }) {
+function renderEmailSignature(signature, { mutedTextColor, brandingCompanyName, language, dividerColor = '#eeeeee' }) {
   if (!signature) return '';
 
   const lineStyle = `color:${mutedTextColor};font-size:12px;line-height:18px;margin:4px 0;`;
@@ -375,7 +402,7 @@ function renderEmailSignature(signature, { mutedTextColor, brandingCompanyName, 
   }
 
   if (signature.vatId) {
-    const label = SIGNATURE_VAT_LABELS[language] || SIGNATURE_VAT_LABELS.en;
+    const label = signature.vatIdLabel || SIGNATURE_VAT_LABELS[language] || SIGNATURE_VAT_LABELS.en;
     rows.push(`<p style="${lineStyle}">${escapeHtml(label)}: ${escapeHtml(signature.vatId)}</p>`);
   }
 
@@ -390,7 +417,7 @@ function renderEmailSignature(signature, { mutedTextColor, brandingCompanyName, 
   if (!rows.length) return '';
 
   return `
-              <div style="margin:15px 0 5px;padding-top:15px;border-top:1px solid #eeeeee;">
+              <div style="margin:15px 0 5px;padding-top:15px;border-top:1px solid ${dividerColor};">
                 ${rows.join('\n                ')}
               </div>`;
 }
@@ -422,7 +449,7 @@ function renderEmailSignatureText(signature, { brandingCompanyName, language } =
     .filter(Boolean);
   if (contact.length) lines.push(contact.join(' \u00b7 '));
   if (signature.vatId) {
-    const label = SIGNATURE_VAT_LABELS[language] || SIGNATURE_VAT_LABELS.en;
+    const label = signature.vatIdLabel || SIGNATURE_VAT_LABELS[language] || SIGNATURE_VAT_LABELS.en;
     lines.push(`${label}: ${signature.vatId}`);
   }
   if (signature.extra) lines.push(signature.extra);
@@ -439,6 +466,103 @@ function renderEmailSignatureText(signature, { brandingCompanyName, language } =
 // scheme other than http(s), and each colour has to match a colour grammar
 // before it is interpolated into <style>, style="" and bgcolor="".
 const { sanitizeCssColor } = require('../utils/cssSanitizer');
+const { readableTextOn, dividerOn, contrastRatio, parseColor } = require('../utils/colorContrast');
+const { loadBrandingTheme } = require('./galleryTheme');
+
+// The green every seeded template and the old defaults used. A template that
+// still carries it gets the email accent instead (wrapEmailHtml).
+const LEGACY_EMAIL_GREEN = '#5C8762';
+
+/**
+ * The email accent: Settings → Email → Primary when set, else the brand's
+ * filled accent from Branding › Colours, else the legacy green.
+ *
+ * The button label is the configured one. Unset, it stays the white every
+ * install has always sent on the legacy green or on a Primary colour the
+ * admin chose (white on the green is ~4.1:1, under the 4.5 floor
+ * readableTextOn applies, so deriving it there would turn every upgraded
+ * install's CTAs dark). Only an accent taken from Branding gets a label
+ * derived to read on it: that colour was never paired with white before.
+ */
+async function resolveEmailAccent(configuredPrimary, configuredButtonText) {
+  let primary = sanitizeCssColor(configuredPrimary || '') || null;
+  let fromBranding = false;
+  if (!primary) {
+    try {
+      const brand = await loadBrandingTheme();
+      const brandAccent = sanitizeCssColor((brand && (brand.accentDarkColor || brand.primaryColor)) || '') || null;
+      // Same floor as the PDF accent (services/pdf/theme.js brandColors): a
+      // brand colour too pale for a white email card keeps the legacy green.
+      // A colour whose contrast can't be computed (a named colour, hsl())
+      // fails it too — it could be just as pale.
+      const ratio = brandAccent ? contrastRatio(brandAccent, '#ffffff') : null;
+      if (ratio !== null && ratio >= 3) {
+        primary = brandAccent;
+        fromBranding = true;
+      }
+    } catch (error) {
+      // The mail still goes out, in the legacy green.
+      logger.warn('Could not read the Branding accent for emails', { error: error.message });
+    }
+  }
+  primary = primary || LEGACY_EMAIL_GREEN;
+  const buttonText = sanitizeCssColor(configuredButtonText || '')
+    || (fromBranding ? readableTextOn(primary, '#ffffff') : '#ffffff');
+  return { primary, buttonText };
+}
+
+/**
+ * The colour the seeded templates' inline green turns into. It is link text
+ * as well as border and box colour, so it has to read on the email card at
+ * 4.5:1: the accent itself when it does, else the accent darkened step by
+ * step until it does — or, on a dark card no darker shade reads on,
+ * lightened step by step. A lightened accent must also read on the info
+ * panel at the 3:1 its links get (listLinkColor): seeded links sit in that
+ * panel too, and a light panel on a dark card would turn them near-white on
+ * near-white. null when no shade works or the contrast can't be computed (a
+ * named or hsl() colour) — the template then keeps its green.
+ */
+function templateAccentOn(accent, card, panel) {
+  const rgb = parseColor(accent);
+  const ratio = contrastRatio(accent, card);
+  if (!rgb || ratio === null) return null;
+  if (ratio >= 4.5) return accent;
+  const hex = (c) => Math.round(c).toString(16).padStart(2, '0');
+  const shade = (f) => `#${hex(rgb.r * f)}${hex(rgb.g * f)}${hex(rgb.b * f)}`;
+  const tint = (f) => `#${hex(rgb.r + (255 - rgb.r) * f)}${hex(rgb.g + (255 - rgb.g) * f)}${hex(rgb.b + (255 - rgb.b) * f)}`;
+  for (let step = 1; step <= 20; step += 1) {
+    if (contrastRatio(shade(1 - step * 0.05), card) >= 4.5) return shade(1 - step * 0.05);
+  }
+  // Black did not read, so the card is dark: white, the last tint, does.
+  for (let step = 1; step <= 20; step += 1) {
+    const candidate = tint(step * 0.05);
+    if (contrastRatio(candidate, card) >= 4.5) {
+      return (contrastRatio(candidate, panel) ?? 0) >= 3 ? candidate : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Seeded templates draw their CTA as an anchor with the green as an inline
+ * background-color (no `class="button"`, so the wrapper's button style never
+ * reached it). That fill is the button, not link text: it takes the accent
+ * as is, like the header and every `class="button"` CTA, and the label in
+ * the same style attribute takes the button text colour — added when the
+ * style has none, or the label would inherit the wrapper's `a` colour, which
+ * is the fill.
+ */
+function themeInlineButtons(html, fill, label) {
+  return String(html).replace(/style="([^"]*)"/gi, (match, css) => {
+    if (!/background-color:\s*#5c8762\b/i.test(css)) return match;
+    let themed = css.replace(/background-color:\s*#5c8762\b/gi, `background-color: ${fill}`);
+    const labelled = /(^|;)\s*color:/i.test(themed);
+    themed = labelled
+      ? themed.replace(/(^|;)\s*color:\s*[^;]*/i, `$1 color: ${label}`)
+      : `${themed.replace(/;?\s*$/, ';')} color: ${label};`;
+    return `style="${themed}"`;
+  });
+}
 
 function isUsableLogoUrl(value) {
   if (typeof value !== 'string' || !value.trim()) return false;
@@ -446,8 +570,11 @@ function isUsableLogoUrl(value) {
   return !scheme || ['http', 'https'].includes(scheme[1].toLowerCase());
 }
 
-// Wrap HTML body in the styled email template with header, footer, and logo
-async function wrapEmailHtml(htmlBody, subject, language = 'en') {
+// Wrap HTML body in the styled email template with header, footer, and logo.
+// `seededTemplate` marks a body that comes from an email template (sends and
+// the template preview): only those carry the legacy green as the accent.
+// Newsletters, test mails and other hand-written bodies keep their colours.
+async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplate = false } = {}) {
   // Email colour palette. The two original settings (email_primary_color and
   // email_secondary_color) keep their existing semantics so emails sent by
   // upgraded instances render byte-for-byte identically until an admin
@@ -456,14 +583,14 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
   // and default to the previously hard-coded literals when absent.
   let logoUrl = '';
   let companyName = 'PicPeak';
-  let primaryColor = '#5C8762';
+  let primaryColor = null;            // unset: the brand accent (resolveEmailAccent)
   let secondaryColor = '#f9f9f9';
   let bodyBgColor = '#f5f5f5';        // outer wrapper + body background
   let containerBgColor = '#ffffff';    // email card
   let listBgColor = '#f9f9f9';         // <ul> info panel inside content
   let bodyTextColor = '#333333';       // paragraph text + <strong>
   let mutedTextColor = '#666666';      // footer text
-  let buttonTextColor = '#ffffff';     // CTA text on primary button
+  let buttonTextColor = null;          // CTA text on primary button; unset: readable on it
   try {
     const brandingSettings = await db('app_settings')
       .whereIn('setting_key', [
@@ -501,8 +628,33 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
   } catch (error) {
     logger.error('Error fetching branding settings:', error);
   }
+  ({ primary: primaryColor, buttonText: buttonTextColor } = await resolveEmailAccent(primaryColor, buttonTextColor));
+  // Seeded templates carry the legacy green inline (boxes, links, a few
+  // buttons); it is the email accent, so it follows it — darkened where the
+  // accent is too light to read as link text on the card. Template bodies
+  // only: an edited template can't be told apart from a seeded one, but a
+  // newsletter or a hand-written mail never meant the accent by it.
+  if (seededTemplate) htmlBody = themeInlineButtons(htmlBody, primaryColor, buttonTextColor);
+  if (seededTemplate && primaryColor.toLowerCase() !== LEGACY_EMAIL_GREEN.toLowerCase()) {
+    const inlineAccent = templateAccentOn(primaryColor, containerBgColor, listBgColor);
+    if (inlineAccent) htmlBody = String(htmlBody).replace(/#5c8762\b/gi, inlineAccent);
+  }
 
   const hoverColor = darkenColor(primaryColor, 0.15);
+  // The info panel only had a background colour, so its text inherited the
+  // body text colour: a dark palette with the default light panel (or a
+  // Branding sync that filled a light panel in) put near-white text on a
+  // near-white box. Keep the body text colour when it reads on the panel,
+  // otherwise switch to a neutral that does (utils/colorContrast). Links in
+  // the panel get the same check against the primary colour, at 3:1: they
+  // are underlined, and the default green on the default panel is ~4:1 —
+  // 4.5:1 would turn every default install's list links grey.
+  const listTextColor = readableTextOn(listBgColor, bodyTextColor);
+  const listLinkColor = readableTextOn(listBgColor, primaryColor, 3);
+  // The footer's top border and the signature rule were a fixed #eeeeee —
+  // a bright stripe across any dark palette. Derive them from the footer
+  // background instead; light footers keep #eeeeee.
+  const dividerColor = dividerOn(secondaryColor);
 
   // Build full logo URL - ensure logoUrl is a valid non-empty string
   const frontendUrl = (await getFrontendBaseUrl()) || 'http://localhost:3000';
@@ -519,7 +671,7 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
   // reads the row once. Never throws; returns null when disabled.
   const signatureHtml = renderEmailSignature(
     await businessProfileService.getEmailSignature(),
-    { mutedTextColor, brandingCompanyName: companyName, language }
+    { mutedTextColor, brandingCompanyName: companyName, language, dividerColor }
   );
 
   const year = new Date().getFullYear();
@@ -532,8 +684,19 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
   // below is rebuilt as inline-styled tables with bgcolor attrs for the same
   // reason. The <style> block stays as progressive enhancement.
   const buttonInlineStyle = `background-color:${primaryColor};color:${buttonTextColor};display:inline-block;padding:12px 30px;text-decoration:none;border-radius:5px;font-weight:500;`;
-  const inlinedBody = (typeof htmlBody === 'string' ? htmlBody : '')
+  // Same for the info panel: inline its look on every <ul> the template did
+  // not style itself, so clients that strip <style> keep text and panel in
+  // one readable pair. A body that brings its own <style> (an admin-edited
+  // template, a newsletter's body_css) styles its lists there, and an inline
+  // style would beat every rule in it — those keep the panel in the wrapper's
+  // <style> only.
+  const listInlineStyle = `background-color:${listBgColor};color:${listTextColor};padding:20px 20px 20px 40px;border-radius:5px;margin:20px 0;`;
+  let inlinedBody = (typeof htmlBody === 'string' ? htmlBody : '')
     .replace(/class="button"/g, `class="button" style="${buttonInlineStyle}"`);
+  if (!/<style[\s>]/i.test(inlinedBody)) {
+    inlinedBody = inlinedBody
+      .replace(/<ul(?![^>]*[\s"']style\s*=)(\s[^>]*)?>/gi, (match, attrs = '') => `<ul style="${listInlineStyle}"${attrs}>`);
+  }
 
   return `
 <!DOCTYPE html>
@@ -587,6 +750,7 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
     }
     .email-content ul {
       background-color: ${listBgColor};
+      color: ${listTextColor};
       padding: 20px 20px 20px 40px;
       border-radius: 5px;
       margin: 20px 0;
@@ -611,7 +775,7 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
       background-color: ${secondaryColor};
       padding: 30px;
       text-align: center;
-      border-top: 1px solid #eee;
+      border-top: 1px solid ${dividerColor};
     }
     .email-footer img {
       max-width: 120px;
@@ -633,6 +797,13 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
     }
     strong {
       color: ${bodyTextColor};
+    }
+    .email-content ul strong {
+      color: ${listTextColor};
+    }
+    .email-content ul a,
+    .email-content ul a:hover {
+      color: ${listLinkColor};
     }
     @media only screen and (max-width: 600px) {
       .email-wrapper {
@@ -666,10 +837,10 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
             </td>
           </tr>
           <tr>
-            <td align="center" bgcolor="${secondaryColor}" class="email-footer" style="background-color:${secondaryColor};padding:30px;text-align:center;border-top:1px solid #eeeeee;">
+            <td align="center" bgcolor="${secondaryColor}" class="email-footer" style="background-color:${secondaryColor};padding:30px;text-align:center;border-top:1px solid ${dividerColor};">
               <img src="${logoSrc}" alt="${companyNameHtml}" width="120" style="max-width:120px;height:auto;opacity:0.8;margin-bottom:15px;border:0;">
               <p style="color:${mutedTextColor};font-size:14px;margin:5px 0;">${companyNameHtml}</p>${signatureHtml}
-              <p style="font-size:12px;color:#999999;margin:5px 0;">© ${year} ${companyNameHtml}. All rights reserved.</p>
+              <p style="font-size:12px;color:#999999;margin:5px 0;">© ${year} ${companyNameHtml}. ${ALL_RIGHTS_RESERVED[language] || ALL_RIGHTS_RESERVED.en}</p>
             </td>
           </tr>
         </table>
@@ -678,6 +849,170 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
   </table>
 </body>
 </html>`;
+}
+
+// A web or mail link keeps its destination in the plain text: "venue
+// (https://…)". Not when the label already is the address (with or without
+// its scheme), when the mail prints the URL elsewhere anyway, or when the
+// link has no text (a logo); other schemes (tel:, #, javascript:) keep the
+// label only. One pass: the printed URLs are collected once, and each link
+// is found with indexOf from where the last one ended.
+const PRINTED_URL = /(?:https?:\/\/|mailto:)[^\s<>"']+/gi;
+function linksToText(html) {
+  const printed = new Set();
+  for (const [url] of html.replace(/<[^<>]*>/g, ' ').matchAll(PRINTED_URL)) {
+    printed.add(url);
+    // Without the sentence punctuation after it, scanned back by hand: a
+    // suffix regex restarts in every run of dots.
+    let end = url.length;
+    while (end > 0 && '.,;:!?)]'.includes(url[end - 1])) end -= 1;
+    printed.add(url.slice(0, end));
+  }
+  // Scheme and host compare case-insensitively, path and query as typed: a
+  // token in a query differs from one in another case.
+  const addressKey = (value) => {
+    const trimmed = value.trim();
+    // A bare address: something@something, no slash or space anywhere
+    // (checked without a backtracking pattern; labels are mail content).
+    const at = trimmed.indexOf('@', 1);
+    const bareAddress = at > 0 && at < trimmed.length - 1 && !/[/\s]/.test(trimmed);
+    if (/^mailto:/i.test(trimmed) || (!/^https?:\/\//i.test(trimmed) && bareAddress)) {
+      const address = trimmed.replace(/^mailto:/i, '');
+      const at = address.lastIndexOf('@');
+      return `mailto:${address.slice(0, at)}${address.slice(at).toLowerCase()}`;
+    }
+    const [, host, rest] = /^(?:https?:\/\/)?([^/?#]*)([\s\S]*)$/i.exec(trimmed);
+    return host.toLowerCase() + (rest === '/' ? '' : rest);
+  };
+  // ASCII-only folding keeps offsets equal to `html` ('İ'.toLowerCase() is two code units).
+  const lower = html.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const open = /<a\b([^<>]*)>/gi;
+  const parts = [];
+  let last = 0;
+  let match;
+  while ((match = open.exec(html)) !== null) {
+    const close = lower.indexOf('</a>', open.lastIndex);
+    if (close === -1) break;
+    const inner = html.slice(open.lastIndex, close);
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(match[1]);
+    const url = href ? (href[1] ?? href[2] ?? href[3] ?? '').trim() : '';
+    const label = inner.replace(/<[^<>]*>/g, '').trim();
+    parts.push(html.slice(last, match.index), inner);
+    if (/^(?:https?:|mailto:)/i.test(url) && label && addressKey(label) !== addressKey(url) && !printed.has(url)) {
+      parts.push(` (${url})`);
+    }
+    last = close + 4;
+    open.lastIndex = last;
+  }
+  parts.push(html.slice(last));
+  return parts.join('');
+}
+
+// Lists become one "- item" / "1. item" line per entry (issue 2701), nested
+// lists indented two spaces per level. Every text node is kept: text after a
+// nested list continues at its item's indent, text between items gets its
+// own line. Whitespace that only indents the HTML source is dropped. The
+// output is collected in chunks and the state of the current line is
+// tracked, so the walk stays linear in the size of the HTML.
+const MAX_LIST_INDENT_LEVELS = 8;
+function listsToText(html) {
+  // <p> too: inside an item (what the e-mail editor writes) a paragraph
+  // ends at the item's indent; outside a list it is passed through.
+  const tag = /<(\/?)(ul|ol|li|p)\b([^<>]*)>/gi;
+  // Two spaces per level, at most 8 levels: deeper items keep that indent,
+  // so deep nesting cannot multiply the text's size.
+  const indentFor = (depth) => '  '.repeat(Math.min(Math.max(depth, 0), MAX_LIST_INDENT_LEVELS));
+  const lists = [];
+  const parts = [];
+  let empty = true; // nothing written yet
+  let lineStart = true; // the current line holds no text yet
+  let indent = ''; // written before the next text on a fresh line
+  const breakLine = (nextIndent = '') => {
+    if (!empty && !lineStart) parts.push('\n');
+    lineStart = true;
+    indent = nextIndent;
+  };
+  const write = (text) => {
+    if (!text) return;
+    parts.push(lineStart ? indent + text : text);
+    empty = false;
+    const newline = text.lastIndexOf('\n');
+    lineStart = newline !== -1 && !text.slice(newline + 1).trim();
+    if (lineStart) indent = '';
+  };
+  const append = (text) => {
+    if (lists.length > 0) {
+      // Inside a list every chunk ends at a list tag, which starts a line
+      // of its own: the source's line breaks and indentation around it go.
+      if (!text.trim()) return;
+      write((lineStart ? text.trimStart() : text).trimEnd());
+    } else {
+      write(text);
+    }
+  };
+  let itemClosed = false;
+  let listJustEnded = false;
+  let last = 0;
+  let match;
+  while ((match = tag.exec(html)) !== null) {
+    const text = html.slice(last, match.index);
+    // Text between two items (after a </li>) gets a line of its own.
+    if (itemClosed && lists.length > 0 && text.trim()) breakLine(indentFor(lists.length - 1));
+    append(text);
+    if (text.trim()) listJustEnded = false;
+    last = tag.lastIndex;
+    const closing = match[1] === '/';
+    const name = match[2].toLowerCase();
+    if (name === 'p') {
+      if (lists.length === 0) write(match[0]);
+      else if (closing) breakLine(indentFor(lists.length));
+      continue;
+    }
+    itemClosed = closing && name === 'li';
+    if (name === 'li') {
+      listJustEnded = false;
+      if (!closing) {
+        const list = lists[lists.length - 1];
+        breakLine(indentFor(lists.length - 1));
+        write(list && list.ordered ? `${list.next++}. ` : '- ');
+      }
+    } else if (closing) {
+      if (lists.length > 0) lists.pop();
+      breakLine(indentFor(lists.length));
+      listJustEnded = lists.length === 0;
+    } else {
+      if (lists.length === 0) {
+        breakLine();
+        // Two lists in a row stay two lists: a blank line between them.
+        if (listJustEnded) parts.push('\n');
+      }
+      listJustEnded = false;
+      const start = /\bstart\s*=\s*["']?(\d+)/i.exec(match[3]);
+      lists.push({ ordered: name === 'ol', next: name === 'ol' && start ? parseInt(start[1], 10) : 1 });
+    }
+  }
+  append(html.slice(last));
+  return parts.join('');
+}
+
+// Drops every <name>…</name> block (style, script) with its content, in one
+// pass: each closing tag is looked up once from where the block opened, and
+// an opening tag with no closing one leaves the rest as it is.
+function stripBlocks(html, name) {
+  // ASCII-only folding keeps offsets equal to `html` ('İ' lower-cases to two units).
+  const lower = html.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const open = `<${name}`;
+  const close = `</${name}>`;
+  const parts = [];
+  let last = 0;
+  for (let start = lower.indexOf(open); start !== -1; start = lower.indexOf(open, last)) {
+    const end = lower.indexOf(close, start);
+    if (end === -1) break;
+    parts.push(html.slice(last, start));
+    last = end + close.length;
+  }
+  parts.push(html.slice(last));
+  return parts.join('');
 }
 
 // Convert an HTML body to a plain-text fallback. The naive
@@ -689,21 +1024,31 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en') {
 // runs of whitespace so the result is presentable in a plain-text reader.
 function htmlToText(html) {
   if (typeof html !== 'string' || html.length === 0) return '';
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
+  const body = stripBlocks(stripBlocks(html, 'style'), 'script');
+  // Tag patterns stop at the next '<': a stray '<' is text, and many of
+  // them cannot make each match scan to the end of the mail.
+  return listsToText(linksToText(body))
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<\/p>\s*<p[^<>]*>/gi, '\n\n')
+    .replace(/<[^<>]*>/g, '')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, '\'')
-    .replace(/[ \t]+\n/g, '\n')
+    .split('\n').map(trimLineEnd).join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+// Spaces and tabs at the end of a line, dropped in one backward scan: a
+// regex like /[ \t]+\n/ restarts inside every run of spaces and grows with
+// the square of its length.
+function trimLineEnd(line) {
+  let end = line.length;
+  while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end -= 1;
+  return end === line.length ? line : line.slice(0, end);
 }
 
 // Keys whose values are already HTML or are server-generated URLs and so
@@ -711,7 +1056,7 @@ function htmlToText(html) {
 // else (event_name, host_name, customer_name, …) is admin-supplied free
 // text and gets escaped to prevent stored-HTML injection in customer mail.
 const HTML_PASSTHROUGH_KEYS = new Set([
-  'welcome_message',     // already HTML (formatWelcomeMessage escapes + nl2br)
+  'welcome_message',     // already HTML (formatWelcomeMessage escapes, renders the Markdown subset)
   'gallery_link',        // server-generated URL (adminEvents.js)
   'client_link',         // server-generated URL (adminEvents.js)
   // customer_gallery_assigned template (#354 follow-up): server-rendered
@@ -719,6 +1064,9 @@ const HTML_PASSTHROUGH_KEYS = new Set([
   // trusted DB rows (event_name comes from admin-owned events; the date
   // is server-rendered) — escaping it here would double-escape the markup.
   'gallery_list_html',
+  // project_brief_updated (issue 2678): server-rendered <ul> of the changed
+  // brief fields; briefService.renderChanges escapes every label and value.
+  'brief_changes_html',
 ]);
 
 const { escapeHtml } = require('../utils/formatters');
@@ -754,7 +1102,11 @@ function safeTemplateReplace(template, variables, options = {}) {
     if (!variables || !Object.prototype.hasOwnProperty.call(variables, key)) {
       return match;
     }
-    const raw = String(variables[key]);
+    // A variable the sender passed as null (no expiry date, no promised
+    // date) has no value to print; String(null) put a literal "null" in the
+    // mail.
+    const value = variables[key];
+    const raw = value === null || value === undefined ? '' : String(value);
     if (escapeOnSubstitute && !HTML_PASSTHROUGH_KEYS.has(key)) {
       return escapeHtml(raw);
     }
@@ -767,6 +1119,16 @@ async function processTemplate(template, variables, language = 'en') {
   // Import date formatter and text formatters
   const { formatDate } = require('../utils/dateFormatter');
   const { formatWelcomeMessage } = require('../utils/formatters');
+  const { getInstanceTimeZone, expiryCalendarDate } = require('../utils/galleryExpiry');
+  // An expiry instant prints as its day in the instance time zone, not the
+  // server's: a gallery open through the end of 24 Dec in New York is 05:00
+  // UTC on the 25th. A bare date, or text that is no timestamp, passes as is.
+  let expiryTimeZone = null;
+  const expiryDay = async (value) => {
+    if (!(value instanceof Date || typeof value === 'number' || /^\d{4}-\d{2}-\d{2}T|^\d{10,}$/.test(String(value)))) return value;
+    expiryTimeZone = expiryTimeZone || await getInstanceTimeZone();
+    return expiryCalendarDate(value, expiryTimeZone) || value;
+  };
 
   // Get translation from email_template_translations table with fallback chain
   let subject = '';
@@ -786,9 +1148,18 @@ async function processTemplate(template, variables, language = 'en') {
     }
 
     if (!translation) {
+      // Any other row, unordered as it always was: the engine decides
+      // (SQLite walks the (template_id, language) index). A pt row only when
+      // there is no other: pt sorts ahead of ru and sl, so the pt text added
+      // in issue 2617 would otherwise take over every recipient without a
+      // row of their own on a template that has neither en nor their language.
       translation = await db('email_template_translations')
         .where({ template_id: template.id })
-        .first();
+        .whereNot({ language: 'pt' })
+        .first()
+        || await db('email_template_translations')
+          .where({ template_id: template.id })
+          .first();
     }
 
     if (translation) {
@@ -865,23 +1236,34 @@ async function processTemplate(template, variables, language = 'en') {
     processedVariables.event_date = await formatDate(processedVariables.event_date, language);
   }
   if (processedVariables.expiry_date) {
-    processedVariables.expiry_date = await formatDate(processedVariables.expiry_date, language);
+    processedVariables.expiry_date = await formatDate(await expiryDay(processedVariables.expiry_date), language);
   }
   if (processedVariables.archive_date) {
     processedVariables.archive_date = await formatDate(processedVariables.archive_date, language);
   }
   if (processedVariables.expires_at) {
-    processedVariables.expires_at = await formatDate(processedVariables.expires_at, language);
+    processedVariables.expires_at = await formatDate(await expiryDay(processedVariables.expires_at), language);
+  }
+  // Promised completion date of a two-stage delivery (delivery_due_reminder).
+  if (processedVariables.due_date) {
+    processedVariables.due_date = await formatDate(processedVariables.due_date, language);
   }
 
   // Format welcome message for HTML display (preserve line breaks)
+  // The welcome message's Markdown (issue 2701): HTML for the HTML body, the
+  // same text as plain text (list lines, links as 'label (url)', no
+  // markers) for the subject and the text body, which are not HTML.
+  let textVariables = processedVariables;
   if (processedVariables.welcome_message) {
-    processedVariables.welcome_message = formatWelcomeMessage(processedVariables.welcome_message);
+    const welcomeSource = processedVariables.welcome_message;
+    processedVariables.welcome_message = formatWelcomeMessage(welcomeSource);
+    const { renderWelcomeMarkdown } = require('../utils/welcomeMarkdown');
+    textVariables = { ...processedVariables, welcome_message: htmlToText(renderWelcomeMarkdown(welcomeSource)) };
   }
 
-  subject = safeTemplateReplace(subject, processedVariables);
+  subject = safeTemplateReplace(subject, textVariables);
   htmlBody = safeTemplateReplace(htmlBody, processedVariables, { escapeHtml: true });
-  textBody = safeTemplateReplace(textBody, processedVariables);
+  textBody = safeTemplateReplace(textBody, textVariables);
 
   // Inject client access section if client_link is provided (#172)
   if (processedVariables.client_link) {
@@ -924,23 +1306,21 @@ async function processTemplate(template, variables, language = 'en') {
     };
     const ci18n = clientAccessI18n[language] || clientAccessI18n.en;
 
-    // The client-access CTA used to be a hard-coded #5C8762 fill; now it
-    // mirrors the configurable email_primary_color so the brand colour is
-    // consistent across every button in the email. Defaults match the
-    // historical literal so unchanged installs render identically.
-    let cli_primary = '#5C8762';
+    // The client-access CTA uses the email accent like every other button
+    // (resolveEmailAccent: Settings → Email, else Branding › Colours).
+    let cli_primary = LEGACY_EMAIL_GREEN;
     let cli_buttonText = '#ffffff';
     try {
       const rows = await db('app_settings')
         .whereIn('setting_key', ['email_primary_color', 'email_button_text_color'])
         .select('setting_key', 'setting_value');
-      rows.forEach((row) => {
-        if (!row.setting_value) return;
-        let parsed;
-        try { parsed = JSON.parse(row.setting_value); } catch (e) { parsed = row.setting_value; }
-        if (row.setting_key === 'email_primary_color') cli_primary = parsed || cli_primary;
-        if (row.setting_key === 'email_button_text_color') cli_buttonText = parsed || cli_buttonText;
-      });
+      const read = (key) => {
+        const row = rows.find((r) => r.setting_key === key);
+        if (!row || !row.setting_value) return null;
+        try { return JSON.parse(row.setting_value); } catch (e) { return row.setting_value; }
+      };
+      ({ primary: cli_primary, buttonText: cli_buttonText } = await resolveEmailAccent(
+        read('email_primary_color'), read('email_button_text_color')));
     } catch (e) {
       // Non-fatal — fall back to literals so the email still renders.
       logger.warn('Failed to read email colours for client-access block', { error: e.message });
@@ -965,7 +1345,7 @@ async function processTemplate(template, variables, language = 'en') {
   }
 
   // Wrap HTML body in styled template
-  const styledHtmlBody = await wrapEmailHtml(htmlBody, subject, language);
+  const styledHtmlBody = await wrapEmailHtml(htmlBody, subject, language, { seededTemplate: true });
 
   return { subject, htmlBody: styledHtmlBody, textBody };
 }
@@ -1044,16 +1424,7 @@ async function sendTemplateEmail(to, templateKey, variables, { usageEligible = t
       : (typeof variables.cc === 'string' && variables.cc.trim())
         ? variables.cc.split(/[,;]+/).map((s) => s.trim()).filter(Boolean)
         : undefined;
-    const attachments = Array.isArray(variables.attachments)
-      ? variables.attachments
-        .filter((a) => a && (a.contentPath || a.path || a.content))
-        .map((a) => ({
-          filename: a.filename,
-          path: attachmentFile(a.contentPath || a.path, a.filename),
-          content: a.content,
-          contentType: a.contentType,
-        }))
-      : undefined;
+    const attachments = mailAttachments(variables.attachments);
 
     // Send email
     const mail = {
@@ -1070,9 +1441,7 @@ async function sendTemplateEmail(to, templateKey, variables, { usageEligible = t
         : htmlToText(htmlBody),
       attachments,
     };
-    const info = viaWebhook
-      ? await emailWebhookTransport.send(mail)
-      : await transporter.sendMail(mail);
+    const info = await deliver(() => (viaWebhook ? emailWebhookTransport.send(mail) : transporter.sendMail(mail)));
 
     // Transport acceptance is the measured event, not rendering or inbox
     // delivery. The service accepts only the fixed bit under confirmed v5
@@ -1178,10 +1547,7 @@ async function sendRawEmail({ to, cc, subject, html, text, attachments, accountK
   }
 
   const ccList = Array.isArray(cc) ? cc.filter(Boolean) : (cc ? [cc] : undefined);
-  const atts = Array.isArray(attachments)
-    ? attachments.filter((a) => a && (a.contentPath || a.path || a.content))
-      .map((a) => ({ filename: a.filename, path: attachmentFile(a.contentPath || a.path, a.filename), content: a.content, contentType: a.contentType }))
-    : undefined;
+  const atts = mailAttachments(attachments);
   const mail = {
     from: `${fromName || 'picpeak'} <${fromEmail}>`,
     to,
@@ -1191,9 +1557,7 @@ async function sendRawEmail({ to, cc, subject, html, text, attachments, accountK
     text: text || htmlToText(html),
     attachments: atts,
   };
-  const info = viaWebhook
-    ? await emailWebhookTransport.send(mail)
-    : await tx.sendMail(mail);
+  const info = await deliver(() => (viaWebhook ? emailWebhookTransport.send(mail) : tx.sendMail(mail)));
   logger.info(`Manual email sent: ${info.messageId}`);
   return { messageId: info.messageId, html, transport: viaWebhook ? 'webhook' : 'smtp' };
 }
@@ -1212,6 +1576,51 @@ async function renderQueuedEmail(templateKey, variables = {}, to = '') {
   const language = variables.__language || await getRecipientLanguage(to, variables.eventId || null);
   const { subject, htmlBody } = await processTemplate(template, variables, language);
   return { subject, html: htmlBody };
+}
+
+// Customer document notification types (customerDocumentNotifications.js,
+// #1591). Queued as soon as the triggering write commits, so the document or
+// request they report on can change state before the queue reaches the row
+// — a share undone, an upload deleted, a rejection reversed by a later
+// acceptance, a request fulfilled or cancelled. staleDocumentNotificationReason
+// re-checks the row right before send and returns why it no longer applies,
+// or null when it's still good to send. Scoped to just these types — not a
+// generic "verify relevance" hook for every email.
+const DOCUMENT_NOTIFICATION_TYPES = new Set([
+  'customer_document_shared',
+  'customer_document_uploaded_admin',
+  'customer_document_reviewed',
+  'customer_document_requested',
+  'customer_document_request_reminder',
+]);
+
+async function staleDocumentNotificationReason(emailType, emailData) {
+  if (!DOCUMENT_NOTIFICATION_TYPES.has(emailType)) return null;
+
+  if (emailType === 'customer_document_requested' || emailType === 'customer_document_request_reminder') {
+    const requestId = emailData.__requestId;
+    if (requestId == null) return null; // queued before this check existed
+    const request = await db('customer_document_requests').where({ id: requestId }).first('status');
+    if (!request || request.status !== 'open') {
+      return 'The document request was fulfilled or cancelled after this mail was queued';
+    }
+    return null;
+  }
+
+  const documentId = emailData.__documentId;
+  if (documentId == null) return null; // queued before this check existed
+  const doc = await db('customer_documents').where({ id: documentId })
+    .first('status', 'shared_at', 'unshared_at', 'deleted_at');
+  if (!doc || doc.deleted_at) {
+    return 'The document was deleted after this mail was queued';
+  }
+  if (emailType === 'customer_document_shared' && !(doc.shared_at && !doc.unshared_at)) {
+    return 'The document was unshared after this mail was queued';
+  }
+  if (emailType === 'customer_document_reviewed' && doc.status !== 'rejected') {
+    return 'The document was reviewed again after this mail was queued';
+  }
+  return null;
 }
 
 // Process email queue.
@@ -1246,19 +1655,98 @@ const processorStatus = {
 // refusal reaches System Health instead of a generic "check the settings".
 let transporterError = null;
 
+// What proves a send never reached the server. nodemailer reports a connection
+// lost after the body went out as ETIMEDOUT, ESOCKET or ECONNECTION with command
+// CONN, the same codes as a dead server, so the code alone must not decide: a
+// retry that skips the attempt cap could then deliver one mail every 5 minutes.
+// syscall and timeoutType tell the two apart. The shapes come from running real
+// nodemailer against a failing server at each stage.
+const MAIL_NEVER_CONNECTED_SYSCALLS = new Set(['connect', 'getaddrinfo']);
+// CONNECT_TIMEOUT is a host that drops packets: a firewall or a dead machine.
+const MAIL_NEVER_GREETED_TIMEOUTS = new Set(['CONNECT_TIMEOUT', 'GREETING_TIMEOUT']);
+// Set by emailWebhookTransport only when nothing can have been delivered.
+const MAIL_UNDELIVERED_CODES = new Set([
+  'EDNS', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'EWEBHOOK_UNAVAILABLE',
+]);
+// A connection lost at an unknown stage. The mail may have arrived.
+const MAIL_UNCERTAIN_CODES = new Set(['ETIMEDOUT', 'ESOCKET', 'ECONNECTION', 'ECONNRESET']);
+const MAIL_OUTAGE_RETRY_MS = 5 * 60 * 1000;
+// Deferred mail is due again every 5 minutes, so a real outage fails more often
+// than this. A longer silence means it ended without a send to prove it, for
+// example because the waiting mail was cancelled.
+const MAIL_OUTAGE_GAP_MS = 15 * 60 * 1000;
+// After this long mail goes back to the cap, so a server that never returns
+// ends in failed mail an admin can see, not in retries for ever. Counted per
+// mail from its first deferral (email_queue.deferred_since), not from when it
+// was queued: a mail queued weeks ahead is just as new to the outage. On the
+// row, so neither a restart nor another mail getting through starts it again.
+const MAIL_OUTAGE_MAX_MS = 3 * 24 * 60 * 60 * 1000;
+// What System Health shows. In memory: it only reports.
+let mailOutage = null;
+
+// Set on failures of the transport call alone. A database or template error
+// can carry the same shape (a refused database connection also has syscall
+// 'connect'), and deferring it could send a delivered mail again.
+const TRANSPORT_FAILURE = Symbol('mailTransportFailure');
+
+async function deliver(send) {
+  try {
+    return await send();
+  } catch (error) {
+    if (error && typeof error === 'object') error[TRANSPORT_FAILURE] = true;
+    throw error;
+  }
+}
+
+function isTemporaryAnswer(error) {
+  return error?.responseCode >= 400 && error?.responseCode < 500;
+}
+
+// The server or the webhook receiver answered this mail. A connection lost at
+// an unknown stage (MAIL_UNCERTAIN_CODES) carries no answer, so it does not
+// count, and neither does any other failure the transport could not reach.
+function serverAnswered(error) {
+  if (!error?.[TRANSPORT_FAILURE]) return false;
+  return Number.isFinite(error.responseCode) || Number.isFinite(error.responseStatus);
+}
+
+// A 4xx at MAIL FROM says the server is not taking mail at all.
+function isMailOutage(error) {
+  if (!error?.[TRANSPORT_FAILURE]) return false;
+  if (error.code === 'EENVELOPE') return error.command === 'MAIL FROM' && isTemporaryAnswer(error);
+  return MAIL_UNDELIVERED_CODES.has(error?.code)
+    || MAIL_NEVER_CONNECTED_SYSCALLS.has(error?.syscall)
+    || MAIL_NEVER_GREETED_TIMEOUTS.has(error?.timeoutType);
+}
+
+// These spend an attempt, but wait first. Three tries a minute apart would all
+// land inside a greylist, and an uncertain send must stay capped at three.
+function waitsBeforeRetry(error) {
+  if (!error?.[TRANSPORT_FAILURE]) return false;
+  return (error.code === 'EENVELOPE' && error.command === 'RCPT TO' && isTemporaryAnswer(error))
+    || MAIL_UNCERTAIN_CODES.has(error?.code);
+}
+
+function currentMailOutage(now = Date.now()) {
+  return mailOutage && now - mailOutage.lastFailureAt < MAIL_OUTAGE_GAP_MS ? mailOutage : null;
+}
+
 function getQueueProcessorStatus() {
   return {
     started: processorStatus.started,
     lastRunAt: processorStatus.lastRunAt,
     lastResult: processorStatus.lastResult,
-    lastError: processorStatus.lastError,
+    // Each pass clears lastError, and a deferred row is not due for 5 minutes,
+    // so the passes in between would read clear while mail is held back.
+    lastError: processorStatus.lastError ?? currentMailOutage()?.error ?? null,
     lastErrorCode: processorStatus.lastErrorCode,
+    outage: currentMailOutage(),
   };
 }
 
 // The queue is a system job: it sends what was already authorised when it was
-// queued. It never runs under the CRM scope of the admin who triggered it (the
-// flush route, "send now"), where another owner's document would be invisible.
+// queued. Run under an admin's own CRM scope (the flush route, "send now"), it
+// could not see another owner's document and cancelled that mail as deleted.
 function processEmailQueue(options) {
   return require('../database/crmAccess').withTrustedCrmAccess('email queue processor', () => processEmailQueueInternal(options));
 }
@@ -1306,7 +1794,7 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
       if (!ignoreSchedule) {
         // Automatic runs: respect the retry cap (don't hammer a failing
         // address) AND the schedule (business-hours floor / future send).
-        query.where('retry_count', '<', 3).andWhere(function() {
+        query.where('retry_count', '<', EMAIL_MAX_ATTEMPTS).andWhere(function() {
           this.whereNull('scheduled_at').orWhere('scheduled_at', '<=', now);
         });
       }
@@ -1340,9 +1828,10 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
     }
 
     logger.info(`Processing ${pendingEmails.length} emails from queue`);
-    result.processed = pendingEmails.length;
-
     for (const email of pendingEmails) {
+      // Counted as each row is tried: a pass that stops on an outage leaves
+      // the rest of the batch untouched.
+      result.processed += 1;
       // Declared outside the try: the failure branch redacts the variables
       // once the row is out of retries, so it needs them too.
       let emailData = {};
@@ -1382,25 +1871,52 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
           emailData.eventId = email.event_id;
         }
 
+        // Customer document notifications (#1591) re-check the document/
+        // request they report on right before sending: a share can be
+        // undone, an upload deleted, a rejection reversed, or a request
+        // fulfilled/cancelled between queueing and the processor reaching
+        // this row. Cancelled here, the same way a newsletter opt-out is
+        // below — not an error, so it neither counts against retries nor
+        // logs at error level.
+        // The "your download is ready" mail (issue 1733) gets the same
+        // re-check: the archive can be gone by the time the queue is here.
+        // A brief update (issue 2678) likewise: its brief can be gone, or its
+        // project with another customer by now.
+        const staleDocumentReason = await staleDocumentNotificationReason(email.email_type, emailData)
+          || (email.email_type === 'download_ready'
+            ? await require('./downloadJobNotifier').staleMailReason(emailData, email.recipient_email) : null)
+          || (email.email_type === 'project_brief_updated'
+            ? await require('./briefService').staleMailReason(emailData) : null);
+        if (staleDocumentReason) {
+          await db('email_queue').where('id', email.id).update({
+            status: 'cancelled',
+            error_message: staleDocumentReason,
+          });
+          logger.info(`Email ${email.id} skipped — ${staleDocumentReason}`);
+          continue;
+        }
+
         // Newsletter campaigns (#1264) have no `email_templates` row — the
         // body lives on the campaign. They also get the send-time opt-out
         // re-check: a customer who unsubscribed after the campaign was
         // queued is skipped here, not mailed.
+        // The batch above was materialised before this loop started. A cancel
+        // that lands in between (a newsletter campaign cancelled, its rows
+        // deleted) or a redact (a customer erasure, #1593) would otherwise go
+        // out anyway, and the send below would write the row back to 'sent'
+        // with the pre-erasure, unredacted data. Re-check the row still
+        // exists and is still pending immediately before sending.
+        const stillPending = await db('email_queue')
+          .where({ id: email.id, status: email.status })
+          .first('id');
+        if (!stillPending) {
+          logger.info(`Email ${email.id} skipped — cancelled after the batch was fetched`);
+          continue;
+        }
+
         let sendResult;
         if (email.email_type === 'newsletter' && email.campaign_id) {
           const newsletterService = require('./newsletterService');
-          // The batch above was materialised before this loop started. A
-          // cancel that lands in between deletes the pending rows, but this
-          // worker still holds them in memory — so without re-reading, up to
-          // a full batch goes out after the UI says the campaign is
-          // cancelled. Re-check the row still exists and is still pending.
-          const stillPending = await db('email_queue')
-            .where({ id: email.id, status: email.status })
-            .first('id');
-          if (!stillPending) {
-            logger.info(`Email ${email.id} skipped — cancelled after the batch was fetched`);
-            continue;
-          }
           if (await newsletterService.shouldSkipForOptOut(emailData.customerId, email.recipient_email)) {
             await newsletterService.markSkippedOptOut(email);
             logger.info(`Email ${email.id} skipped — recipient opted out after queueing`);
@@ -1408,19 +1924,6 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
           }
           sendResult = await sendCampaignEmail(email, emailData);
         } else {
-          // Same race as the newsletter branch above: the batch was
-          // materialised before this loop started, so a cancel/redact that
-          // lands in the gap (e.g. a customer erasure, #1593) would
-          // otherwise be silently overwritten below by this send re-writing
-          // the row back to 'sent' with the pre-erasure, unredacted data.
-          // Re-check the row is still pending immediately before sending.
-          const stillPending = await db('email_queue')
-            .where({ id: email.id, status: email.status })
-            .first('id');
-          if (!stillPending) {
-            logger.info(`Email ${email.id} skipped — cancelled after the batch was fetched`);
-            continue;
-          }
           sendResult = await sendTemplateEmail(
             email.recipient_email,
             email.email_type,
@@ -1430,8 +1933,7 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
         }
 
         // Mark as sent, persisting the actual rendered HTML for the Project
-        // Overview email preview (guarded — older installs without migration
-        // 119 just skip it).
+        // Overview email preview.
         const sentUpdate = { status: 'sent', sent_at: new Date().toISOString() };
         // The mail is out: this is the last moment the variables were needed
         // in the clear. Gallery passwords and client PINs are bcrypt-hashed
@@ -1442,7 +1944,7 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
         const secrets = secretValues(emailData);
         sentUpdate.email_data = JSON.stringify(redactRecoveryLinksInData(redactEmailData(emailData)));
         try {
-          if (sendResult && sendResult.html && await hasColumnCached('email_queue', 'rendered_html')) {
+          if (sendResult && sendResult.html) {
             sentUpdate.rendered_html = redactRecoveryLinks(redactRenderedHtml(sendResult.html, secrets));
           }
         } catch (_) { /* best-effort — never block the send on the preview */ }
@@ -1471,6 +1973,7 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
           }
         }
 
+        mailOutage = null;
         result.sent += 1;
         logger.info(`Email ${email.id} sent successfully`);
       } catch (error) {
@@ -1486,6 +1989,32 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
           logger.error(`Email ${email.id} not sent: ${error.message}`);
           continue;
         }
+        // The server could not be reached, so this says nothing about the
+        // mail and must not spend one of its three attempts: at one pass a
+        // minute, a short outage would strand everything queued. It waits and
+        // the pass ends, since the next row would only hit the same server.
+        const now = Date.now();
+        const outage = isMailOutage(error);
+        if (outage) {
+          mailOutage = { since: currentMailOutage(now)?.since ?? now, lastFailureAt: now, error: error.message };
+        }
+        const deferredSince = email.deferred_since == null ? now : toMillis(email.deferred_since);
+        if (outage && now - deferredSince < MAIL_OUTAGE_MAX_MS) {
+          result.failed -= 1;
+          result.deferred = (result.deferred || 0) + 1;
+          logger.warn(`Mail server unavailable, email ${email.id} deferred: ${error.message}`);
+          try {
+            await db('email_queue').where({ id: email.id, status: email.status }).update({
+              error_message: error.message,
+              scheduled_at: queueTimestamp(now + MAIL_OUTAGE_RETRY_MS),
+              ...(email.deferred_since == null ? { deferred_since: queueTimestamp(now) } : {}),
+            });
+          } catch (updateError) {
+            logger.error(`Failed to defer email ${email.id}:`, updateError);
+          }
+          break;
+        }
+
         // Increment retry count without rewriting email_data. Protected
         // account-recovery rows therefore remain encrypted, and so do the
         // password fields of ordinary rows; those keep their variables
@@ -1496,18 +2025,14 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
             .where('id', email.id)
             .update({
               retry_count: email.retry_count + 1,
-              error_message: error.message
+              error_message: error.message,
+              ...(waitsBeforeRetry(error) ? { scheduled_at: queueTimestamp(Date.now() + MAIL_OUTAGE_RETRY_MS) } : {}),
+              // The server answered, so any outage this mail waited out is over,
+              // and a later one gets the full allowance again.
+              ...(email.deferred_since != null && serverAnswered(error) ? { deferred_since: null } : {}),
             });
         } catch (updateError) {
           logger.error(`Failed to update email retry count for ${email.id}:`, updateError);
-          // If update fails due to column issue, try without any potential auto-added fields
-          if (updateError.message && updateError.message.includes('updated_at')) {
-            logger.warn('Detected updated_at column issue, attempting raw query...');
-            await db.raw(
-              'UPDATE email_queue SET retry_count = ?, error_message = ? WHERE id = ?',
-              [email.retry_count + 1, error.message, email.id]
-            );
-          }
         }
           
         // Campaign bookkeeping (#1264). Only record a FAILURE once the row
@@ -1515,7 +2040,7 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
         // Recording it on attempt 1 would mark the recipient failed while
         // the queue is still going to retry them, and could flip the whole
         // campaign terminal on a transient SMTP blip.
-        if (email.campaign_id && email.retry_count + 1 >= 3) {
+        if (email.campaign_id && email.retry_count + 1 >= EMAIL_MAX_ATTEMPTS) {
           try {
             await require('./newsletterService')
               .recordRecipientResult(email, { status: 'failed', errorMessage: error.message });
@@ -1541,25 +2066,18 @@ async function processEmailQueueInternal({ ignoreSchedule = false, limit = 10, o
 //   business_hours                 JSON, per-ISO-weekday opening blocks
 //   scheduled_email_floor_enabled  master on/off switch
 //   timezone                       IANA zone the blocks are read in
-// Any failure (column missing on a half-migrated install, bad data) or an
-// unconfigured schedule degrades to `enabled: false` so a queued email is
-// never lost — it just sends at its original time.
+// Any failure (bad data) or an unconfigured schedule degrades to
+// `enabled: false` so a queued email is never lost — it just sends at its
+// original time.
 async function getScheduledEmailConfig() {
   try {
-    if (!(await hasColumnCached('business_profile', 'business_hours'))) {
-      return { enabled: false };
-    }
-    const hasToggle = await hasColumnCached('business_profile', 'scheduled_email_floor_enabled');
-    const cols = ['business_hours', 'timezone'];
-    if (hasToggle) cols.push('scheduled_email_floor_enabled');
-    const profile = await db('business_profile').where({ id: 1 }).first(cols);
+    const profile = await db('business_profile').where({ id: 1 })
+      .first('business_hours', 'timezone', 'scheduled_email_floor_enabled');
     if (!profile) return { enabled: false };
 
-    const enabled = hasToggle
-      ? (profile.scheduled_email_floor_enabled === true
-        || profile.scheduled_email_floor_enabled === 1
-        || profile.scheduled_email_floor_enabled === '1')
-      : true;
+    const enabled = profile.scheduled_email_floor_enabled === true
+      || profile.scheduled_email_floor_enabled === 1
+      || profile.scheduled_email_floor_enabled === '1';
     if (!enabled) return { enabled: false };
 
     const schedule = normaliseSchedule(profile.business_hours);
@@ -1620,6 +2138,9 @@ async function queueEmail(eventId, recipientEmail, emailType, emailData, options
     // An explicit test message (dev tools' send-test-email) must not count as
     // template delivery when the queue processor sends it later.
     if (options.usageEligible === false) emailData.__usageEligible = false;
+    // The document's customer, for the "no administrative emails" decision
+    // (migration 300). Kept on the row so a resend / retry can ask again.
+    if (options.customerAccountId != null) emailData.__customerAccountId = Number(options.customerAccountId);
     const row = {
       event_id: eventId,
       recipient_email: recipientEmail,
@@ -1635,6 +2156,22 @@ async function queueEmail(eventId, recipientEmail, emailType, emailData, options
       // (issue 1670). NULL is what the processor's whereNull() looks for.
       scheduled_at: null,
     };
+    // Customer opted out of administrative mail (migration 300): keep the row
+    // in the email log as `suppressed` so the admin can see what was held
+    // back, but never hand it to the processor (it only picks up pending).
+    // Decided here, once, for the document's customer: the caller's Issue
+    // button and the late fee read the same customer flag. Returns
+    // 'suppressed' (truthy, so `if (queued)` callers carry on) for callers
+    // that report what happened.
+    // Read and written on the caller's transaction when there is one: on
+    // SQLite a second connection would wait for it forever.
+    const conn = options.trx || db;
+    if (await require('./_adminEmailOptOut').isSuppressedForRecipient(recipientEmail, emailType, options.customerAccountId, conn)) {
+      row.status = 'suppressed';
+      await conn('email_queue').insert(row);
+      logger.info(`Email suppressed: ${emailType} (customer opted out of administrative emails)`);
+      return 'suppressed';
+    }
     let snappedFrom = null;
     // Base time to schedule from:
     //   - explicit options.scheduledAt (CRM split-payment invoices), OR
@@ -1659,7 +2196,17 @@ async function queueEmail(eventId, recipientEmail, emailType, emailData, options
       // time forward (inside hours → stays null → processor sends at once).
       if (options.scheduledAt || snappedFrom) row.scheduled_at = snapped;
     }
-    await db('email_queue').insert(row);
+    // options.trx: the caller's transaction, when the row must commit or roll
+    // back together with its own write (downloadJobNotifier's claim).
+    // options.onQueued: gets the row's id, for a caller that may have to
+    // withdraw the mail while it is still pending (album shipments).
+    const insert = conn('email_queue').insert(row);
+    if (options.onQueued) {
+      const inserted = await insert.returning('id');
+      options.onQueued(inserted[0]?.id ?? inserted[0]);
+    } else {
+      await insert;
+    }
 
     logger.info(`Email queued: ${emailType} to ${recipientEmail}${
       row.scheduled_at ? ` (scheduled ${row.scheduled_at.toISOString()}${
@@ -1673,23 +2220,6 @@ async function queueEmail(eventId, recipientEmail, emailType, emailData, options
   }
 }
 
-// Test email connection
-async function testEmailConnection() {
-  try {
-    if (!transporter) {
-      await initializeTransporter();
-    }
-    if (!transporter) {
-      return false;
-    }
-    await transporter.verify();
-    return true;
-  } catch (error) {
-    logger.error('Email connection test failed:', error);
-    return false;
-  }
-}
-
 const emailTask = require('./scheduledTask').scheduledTask(processEmailQueue, { interval: 60000, initialDelay: 0 });
 function startEmailQueueProcessor() {
   emailTask.start(); processorStatus.started = true;
@@ -1699,14 +2229,10 @@ async function stopEmailQueueProcessor() {
   transporter?.close?.(); transporter = null;
 }
 
-// Initialize on module load - DISABLED for production startup
-// This will be called from server.js after database is ready
-// initializeTransporter().then(() => {
-//   startEmailQueueProcessor();
-// });
-
 module.exports = {
   initializeTransporter,
+  // Exposed so tests can render a stored template exactly as a send would.
+  processTemplate,
   resolveFromIdentity,
   mailIdentities,
   startEmailQueueProcessor,
@@ -1717,11 +2243,13 @@ module.exports = {
   getQueueProcessorStatus,
   queueEmail,
   stopEmailQueueProcessor,
-  testEmailConnection,
   wrapEmailHtml,
   renderEmailSignatureText,
   buildSignatureTextFor,
   safeTemplateReplace,
   getSupportEmail,
-  htmlToText
+  getRecipientLanguage,
+  htmlToText,
+  // Internal, for tests only.
+  __test: { processTemplate },
 };

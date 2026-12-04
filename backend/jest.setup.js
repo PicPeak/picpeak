@@ -1,3 +1,9 @@
+// Set the test environment at module scope so it lands before any test file
+// requires knexfile (which calls dotenv.config() at load). A local .env with
+// DATABASE_CLIENT=pg would otherwise point the suite at the developer's real
+// Postgres — dotenv does not override vars already set here (fork survey A5).
+// Only a default: an explicit `DATABASE_CLIENT=pg npx jest …` from the shell
+// is how engine-sensitive changes are checked on Postgres, and must win.
 process.env.NODE_ENV = 'test';
 if (!process.env.DATABASE_CLIENT) process.env.DATABASE_CLIENT = 'sqlite3';
 require('./src/database/crmAccess').enterTrustedCrmFixtureContext();
@@ -23,6 +29,11 @@ jest.mock('supertest/lib/test', () => {
   return Test;
 });
 
+// PDFs render in this process under test, so spies on the renderers (and on
+// PDFKit) see the calls; the render worker has its own suite
+// (__tests__/services/pdfRenderIsolation.test.js).
+if (!process.env.PDF_RENDER_ISOLATION) process.env.PDF_RENDER_ISOLATION = 'off';
+
 beforeAll(() => {
   process.env.NODE_ENV = 'test';
   process.env.JWT_SECRET = 'test-secret';
@@ -41,3 +52,8 @@ afterAll(async () => {
   const loadedDb = require.cache[require.resolve('./src/database/db')];
   if (typeof loadedDb?.exports.db?.destroy === 'function') await loadedDb.exports.db.destroy();
 });
+
+// Beta-only features (src/utils/releaseChannel.js) follow the version in
+// package.json, which differs between main (beta) and stable. Suites run as
+// the beta channel on both branches; the gate's own tests pin 'stable'.
+require('./src/utils/releaseChannel').setBuildChannelOverride('beta');

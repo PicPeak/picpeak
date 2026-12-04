@@ -16,20 +16,14 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Receipt, Download } from 'lucide-react';
 import { customerService, type CustomerInvoice } from '../../services/customer.service';
-import { Card, Loading } from '../../components/common';
+import { Card, EmptyState, Loading } from '../../components/common';
 import { toast } from 'react-toastify';
 import { formatMoney } from '../../utils/money';
 import { formatShortDate } from '../../utils/dateShort';
+import { FilterSortBar, PortalLoadError, sortPortalRows, type SortKey } from './PortalListControls';
 
-type SortKey = 'newest' | 'oldest' | 'price_desc' | 'price_asc';
 type StatusFilter = 'all' | 'sent' | 'paid' | 'overdue' | 'outstanding';
 
-const SORT_OPTIONS: { value: SortKey; key: string; fallback: string }[] = [
-  { value: 'newest',     key: 'customer.sort.newest',    fallback: 'Newest first' },
-  { value: 'oldest',     key: 'customer.sort.oldest',    fallback: 'Oldest first' },
-  { value: 'price_desc', key: 'customer.sort.priceDesc', fallback: 'Price (high to low)' },
-  { value: 'price_asc',  key: 'customer.sort.priceAsc',  fallback: 'Price (low to high)' },
-];
 const STATUS_OPTIONS: { value: StatusFilter; key: string; fallback: string }[] = [
   { value: 'all',         key: 'customer.filter.all',           fallback: 'All' },
   { value: 'sent',        key: 'bills.status.sent',             fallback: 'Open / sent' },
@@ -40,7 +34,7 @@ const STATUS_OPTIONS: { value: StatusFilter; key: string; fallback: string }[] =
 
 export const CustomerBillsPage: React.FC = () => {
   const { t } = useTranslation();
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['customer-invoices'],
     queryFn: () => customerService.listInvoices(),
   });
@@ -57,40 +51,21 @@ export const CustomerBillsPage: React.FC = () => {
       }
       return inv.status === statusFilter;
     });
-    const sorted = [...filtered].sort((a, b) => {
-      switch (sort) {
-      case 'oldest':
-        return new Date(a.issueDate).getTime() - new Date(b.issueDate).getTime();
-      case 'price_desc':
-        return Number(b.totalAmountMinor || 0) - Number(a.totalAmountMinor || 0);
-      case 'price_asc':
-        return Number(a.totalAmountMinor || 0) - Number(b.totalAmountMinor || 0);
-      case 'newest':
-      default:
-        return new Date(b.issueDate).getTime() - new Date(a.issueDate).getTime();
-      }
-    });
-    return sorted;
+    return sortPortalRows(filtered, sort);
   }, [data, sort, statusFilter]);
 
   if (isLoading) return <Loading />;
   if (isError) {
-    const status = (error as any)?.response?.status;
-    if (status === 403) {
-      return (
-        <div className="container py-8">
-          <h1 className="text-2xl font-bold mb-2">{t('customer.bills.title', 'Invoices')}</h1>
-          <p className="text-muted-theme">
-            {t('customer.bills.disabled',
-              'This feature is currently disabled for your account. Please contact your photographer if you expected to see invoices here.')}
-          </p>
-        </div>
-      );
-    }
     return (
-      <div className="container py-8">
-        <p className="text-red-600">{t('customer.bills.loadError', 'Could not load invoices.')}</p>
-      </div>
+      <PortalLoadError
+        error={error}
+        title={t('customer.bills.title', 'Invoices')}
+        disabledText={t('customer.bills.disabled',
+          'This feature is currently disabled for your account. Please contact your photographer if you expected to see invoices here.')}
+        loadErrorTitle={t('customer.bills.loadError', 'Could not load invoices.')}
+        onRetry={() => { void refetch(); }}
+        retrying={isFetching}
+      />
     );
   }
   const invoices = data || [];
@@ -127,9 +102,7 @@ export const CustomerBillsPage: React.FC = () => {
 
       {invoices.length === 0 ? (
         <Card padding="lg">
-          <p className="text-center text-muted-theme py-8">
-            {t('customer.bills.empty', 'No invoices yet.')}
-          </p>
+          <EmptyState size="inline" title={t('customer.bills.empty', 'No invoices yet.')} />
         </Card>
       ) : (
         <>
@@ -141,7 +114,7 @@ export const CustomerBillsPage: React.FC = () => {
             visibleRowCount={visible.length}
           />
           <Card padding="none">
-            <ul className="divide-y" style={{ borderColor: 'var(--color-surface-border)' }}>
+            <ul className="divide-y divide-border-token">
               {visible.map((inv) => (
                 <InvoiceRow key={inv.id} inv={inv} onViewPdf={() => handleViewPdf(inv)} />
               ))}
@@ -152,67 +125,6 @@ export const CustomerBillsPage: React.FC = () => {
     </div>
   );
 };
-
-interface FilterSortBarProps<S extends string> {
-  sort: SortKey;
-  onSortChange: (v: SortKey) => void;
-  statusFilter: S;
-  onStatusChange: (v: S) => void;
-  statusOptions: { value: S; key: string; fallback: string }[];
-  totalRowCount: number;
-  visibleRowCount: number;
-}
-function FilterSortBar<S extends string>({
-  sort, onSortChange, statusFilter, onStatusChange, statusOptions,
-  totalRowCount, visibleRowCount,
-}: FilterSortBarProps<S>) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="text-xs text-muted-theme uppercase tracking-wider">
-          {t('customer.filter.label', 'Filter')}
-        </label>
-        <select
-          value={statusFilter}
-          onChange={(e) => onStatusChange(e.target.value as S)}
-          className="text-sm px-2 py-1 rounded border"
-          style={{
-            backgroundColor: 'var(--color-surface)',
-            borderColor: 'var(--color-surface-border)',
-            color: 'var(--color-text)',
-          }}
-        >
-          {statusOptions.map((o) => (
-            <option key={o.value} value={o.value}>{t(o.key, o.fallback)}</option>
-          ))}
-        </select>
-        <label className="text-xs text-muted-theme uppercase tracking-wider ml-2">
-          {t('customer.sort.label', 'Sort')}
-        </label>
-        <select
-          value={sort}
-          onChange={(e) => onSortChange(e.target.value as SortKey)}
-          className="text-sm px-2 py-1 rounded border"
-          style={{
-            backgroundColor: 'var(--color-surface)',
-            borderColor: 'var(--color-surface-border)',
-            color: 'var(--color-text)',
-          }}
-        >
-          {SORT_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>{t(o.key, o.fallback)}</option>
-          ))}
-        </select>
-      </div>
-      <div className="text-xs text-muted-theme">
-        {visibleRowCount === totalRowCount
-          ? t('customer.filter.countAll', '{{count}} total', { count: totalRowCount })
-          : t('customer.filter.countFiltered', '{{visible}} of {{total}}', { visible: visibleRowCount, total: totalRowCount })}
-      </div>
-    </div>
-  );
-}
 
 const InvoiceRow: React.FC<{ inv: CustomerInvoice; onViewPdf: () => void }> = ({ inv, onViewPdf }) => {
   const { t } = useTranslation();
@@ -236,12 +148,14 @@ const InvoiceRow: React.FC<{ inv: CustomerInvoice; onViewPdf: () => void }> = ({
   // pair.
   const showOutstanding = !isStorno && !isCancelled && outstanding > 0;
 
+  // Token-derived: the chip follows the studio palette in light and dark
+  // (see .status-chip in index.css).
   const statusClass = isStorno
-    ? 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300'
-    : inv.status === 'paid' ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'
-      : inv.status === 'overdue' ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300'
-        : inv.status === 'cancelled' ? 'bg-neutral-200 text-neutral-700 dark:bg-neutral-700 dark:text-neutral-300'
-          : 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300';
+    ? 'status-chip hue-storno'
+    : inv.status === 'paid' ? 'status-chip hue-success'
+      : inv.status === 'overdue' ? 'status-chip hue-danger'
+        : inv.status === 'cancelled' ? 'status-chip hue-neutral'
+          : 'status-chip hue-info';
 
   // Cancelled invoices and Storni display the absolute total. The
   // row-level totals on Storno rows are stored negative in the DB,
@@ -251,7 +165,7 @@ const InvoiceRow: React.FC<{ inv: CustomerInvoice; onViewPdf: () => void }> = ({
   const displayTotal = Math.abs(total);
 
   return (
-    <li className={`px-4 py-3 ${isStorno || isCancelled ? 'bg-neutral-50/50 dark:bg-neutral-800/30' : ''}`}>
+    <li className={`px-4 py-3 ${isStorno || isCancelled ? 'row-muted' : ''}`}>
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
@@ -293,34 +207,34 @@ const InvoiceRow: React.FC<{ inv: CustomerInvoice; onViewPdf: () => void }> = ({
               (matching the PDF's reference line so the customer's
               bookkeeper can find both documents). */}
           {isStorno && inv.cancelsInvoiceId && (
-            <div className="text-xs text-purple-700 dark:text-purple-300 mt-1">
+            <div className="text-xs text-status hue-storno mt-1">
               {t('customer.bills.cancelsLabel', 'Cancels invoice')}{' '}
               {inv.cancelsInvoiceNumber || `#${inv.cancelsInvoiceId}`}
             </div>
           )}
           {!isStorno && isCancelled && inv.cancellationStornoId && (
-            <div className="text-xs text-neutral-600 dark:text-neutral-400 mt-1">
+            <div className="text-xs text-muted-theme mt-1">
               {t('customer.bills.cancelledByLabel', 'Cancelled by cancellation invoice')}{' '}
               {inv.cancellationStornoNumber || `#${inv.cancellationStornoId}`}
             </div>
           )}
         </div>
         <div className="text-right">
-          <div className={`font-medium tabular-nums ${isStorno ? 'text-purple-700 dark:text-purple-300' : ''}`}>
+          <div className={`font-medium tabular-nums ${isStorno ? 'text-status hue-storno' : ''}`}>
             {isStorno ? '-' : ''}{formatMoney(displayTotal, inv.currency)}
           </div>
           {showOutstanding && (
-            <div className="text-xs text-red-700 dark:text-red-400 mt-0.5">
+            <div className="text-xs text-status hue-danger mt-0.5">
               {t('customer.bills.field.outstanding', 'Outstanding')}: {formatMoney(outstanding, inv.currency)}
             </div>
           )}
           {lateFee > 0 && !isStorno && (
-            <div className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+            <div className="text-xs text-status hue-warning mt-0.5">
               {t('customer.bills.field.lateFee', 'Late fee')}: {formatMoney(lateFee, inv.currency)}
             </div>
           )}
           <button type="button" onClick={onViewPdf}
-            className="text-xs text-primary-600 dark:text-primary-400 mt-1 inline-flex items-center gap-1 hover:underline">
+            className="text-xs text-accent mt-1 inline-flex items-center gap-1 hover:underline">
             <Download className="w-3 h-3" />
             {t('customer.bills.viewPdf', 'View PDF')}
           </button>

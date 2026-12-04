@@ -3,7 +3,7 @@
  * query skipped scopeEventsListQuery, so a restricted role read every studio
  * event by name, date and customer, and the quote and contract sections
  * carried no quotes.view / contracts.view check and no feature-flag check.
- * The restricted role holds customers.view and quotes.view but not
+ * The team_photographer preset holds customers.view and quotes.view but not
  * contracts.view, and does not see all events (security review 2026-09-29).
  */
 const path = require('path');
@@ -33,21 +33,6 @@ describe('admin calendar — scoped to what the role may see', () => {
   const as = (who) => request(app).get(`/api/admin/calendar/items?from=${FROM}&to=${TO}`)
     .set('Authorization', `Bearer ${tok[who]}`);
   const now = () => new Date().toISOString();
-
-  // stable has no team_photographer preset (main's migration 175), so the
-  // restricted role is created here: sees its own events, may read customers
-  // and quotes, may not read contracts.
-  async function createRole(name, permissionNames) {
-    const rows = await db('roles').insert({
-      name, display_name: name, description: 'test role', is_system: false, priority: 10,
-    }).returning('id');
-    const roleId = rows[0]?.id ?? rows[0];
-    const permissions = await db('permissions').whereIn('name', permissionNames).select('id');
-    expect(permissions).toHaveLength(permissionNames.length);
-    for (const permission of permissions) {
-      await db('role_permissions').insert({ role_id: roleId, permission_id: permission.id });
-    }
-  }
 
   async function mkAdmin(name, roleName) {
     const rows = await db('admin_users').insert({
@@ -79,9 +64,8 @@ describe('admin calendar — scoped to what the role may see', () => {
     customerId = seeded.customerId;
     await assignAdminRole(db, seeded.adminId, 'super_admin');
     tok.super = mintAdminToken(seeded.adminId);
-    await createRole('cal-photographer', ['events.view', 'customers.view', 'quotes.view']);
-    const ownerId = await mkAdmin('owner', 'cal-photographer');
-    const otherId = await mkAdmin('other', 'cal-photographer');
+    const ownerId = await mkAdmin('owner', 'team_photographer');
+    const otherId = await mkAdmin('other', 'team_photographer');
     clearPermissionCache();
 
     await mkEvent('mine', ownerId);

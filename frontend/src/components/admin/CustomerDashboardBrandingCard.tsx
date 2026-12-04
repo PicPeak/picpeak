@@ -16,7 +16,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Save, Image as ImageIcon, Type, UserCog } from 'lucide-react';
-import { Button, Card, Loading } from '../common';
+import { Button, Card, Loading, Switch } from '../common';
 import { api } from '../../config/api';
 import { useMutationWithToast } from '../../hooks';
 
@@ -49,27 +49,10 @@ interface ToggleProps {
 }
 
 const Toggle: React.FC<ToggleProps> = ({ enabled, onChange, label, hint, icon: Icon }) => (
-  <label className="flex items-start justify-between gap-4 py-3 cursor-pointer">
-    <div className="flex items-start gap-3 min-w-0">
-      <Icon className="w-5 h-5 mt-0.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-      <div className="min-w-0">
-        <div className="text-sm font-medium text-neutral-900 dark:text-neutral-100">{label}</div>
-        {hint && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{hint}</p>}
-      </div>
-    </div>
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      onClick={onChange}
-      className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${enabled ? '' : 'bg-neutral-300 dark:bg-neutral-600'}`}
-      style={enabled ? { backgroundColor: 'var(--color-accent, #5C8762)' } : undefined}
-    >
-      <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${enabled ? 'translate-x-6' : 'translate-x-1'}`}
-      />
-    </button>
-  </label>
+  <div className="flex items-start gap-3 py-3">
+    <Icon className="w-5 h-5 mt-0.5 text-muted flex-shrink-0" />
+    <Switch className="flex-1 min-w-0" checked={enabled} onChange={() => onChange()} label={label} description={hint} />
+  </div>
 );
 
 export const CustomerDashboardBrandingCard: React.FC = () => {
@@ -120,10 +103,10 @@ export const CustomerDashboardBrandingCard: React.FC = () => {
           <UserCog className="w-5 h-5" />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+          <h2 className="text-lg font-semibold text-heading">
             {t('settings.customerSurface.brandingTitle', 'Customer dashboard header')}
           </h2>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-0.5">
+          <p className="text-sm text-muted mt-0.5">
             {t(
               'settings.customerSurface.brandingHint',
               'Controls what shows in the header of /customer/dashboard. Public galleries and admin surfaces are not affected.',
@@ -132,7 +115,7 @@ export const CustomerDashboardBrandingCard: React.FC = () => {
         </div>
       </div>
 
-      <div className="divide-y divide-neutral-200 dark:divide-neutral-700">
+      <div className="divide-y divide-line">
         <Toggle
           enabled={form.customer_show_logo}
           onChange={() => toggle('customer_show_logo')}
@@ -149,7 +132,7 @@ export const CustomerDashboardBrandingCard: React.FC = () => {
         />
       </div>
 
-      <div className="flex justify-end mt-4 pt-4 border-t border-neutral-200 dark:border-neutral-700">
+      <div className="flex justify-end mt-4 pt-4 border-t border-line">
         <Button
           variant="primary"
           leftIcon={<Save className="w-4 h-4" />}
@@ -157,7 +140,11 @@ export const CustomerDashboardBrandingCard: React.FC = () => {
           disabled={!isDirty || saveMutation.isPending}
           onClick={() => saveMutation.mutate()}
         >
-          {t('settings.customerSurface.save', 'Save changes')}
+          {/* Names what it saves. "Save changes" collided with the page's own
+              header button: two buttons on /admin/branding with the same
+              accessible name, which a screen reader reads out identically and
+              which no selector can tell apart. */}
+          {t('settings.customerSurface.save', 'Save header settings')}
         </Button>
       </div>
     </Card>

@@ -26,6 +26,9 @@ const logger = require('../utils/logger');
 const { PICPEAK_FORMAT_VERSION } = require('./picpeakExportService');
 const { normaliseSqliteEmailQueue } = require('../utils/queueTimestamps');
 const { canonicaliseSqliteExpiresAt } = require('../utils/expiresAtText');
+const { isoSqliteCostTimestamps, COST_TIMESTAMP_TABLES } = require('../utils/costTimestamps');
+const { isoSqliteInvoiceSendAt, holdPassedPgSendDates, markHeldInvoices } = require('../utils/invoiceSendAt');
+const { pgDateColumnsByTable } = require('../utils/dateOnly');
 const { migrationOrder, latestMigration, shippedMigration, classifyLedger } = require('../utils/schemaLevel');
 const { rowBatches } = require('./portableImportRows');
 const {
@@ -34,6 +37,13 @@ const {
   dropExternalRelpathIndex,
 } = require('./externalPhotoDedupe');
 const {
+  ratingIndexesSupported,
+  dedupeRatings,
+  createRatingIndexes,
+  dropRatingIndexes,
+  backfillCommentCounts,
+} = require('./feedbackIntegrity');
+const {
   hardenAccountRecoveryStorage,
   installAccountRecoveryWriteGuards,
   protectQueuedPasswords,
@@ -41,6 +51,11 @@ const {
 } = require('./accountRecoveryStorageHardening');
 
 const isPostgres = () => knexConfig.client === 'pg';
+
+function archivePredates(latestMigration, number) {
+  const order = migrationOrder(latestMigration);
+  return order < 0 || order < number;
+}
 
 function archiveLimitError(message, statusCode) {
   const err = new Error(message);
@@ -54,20 +69,25 @@ function archiveLimitError(message, statusCode) {
 // was not produced by PicPeak and is refused before any live state changes:
 // the import copies files/ into STORAGE_PATH as-is, and some of that tree is
 // served publicly (fonts/, uploads/logos, uploads/favicons).
-const IMPORT_FILE_ROOTS = ['business-docs', 'uploads', 'transfers', 'events/active', 'events/archived',
-  'thumbnails', 'previews', 'heroes', 'videos', 'watermarks'];
+const IMPORT_FILE_ROOTS = ['.print-sales', 'album-products', 'business-docs', 'uploads', 'transfers', 'events/active', 'events/archived',
+  'thumbnails', 'previews', 'heroes', 'videos', 'watermarks', 'website', 'fonts'];
 // The storage subtrees (inside the roots above) that the app serves as
 // static web content, without authentication:
 //   uploads/logos     backend/server.js `app.use('/uploads/logos', secureStatic(...))`
 //   uploads/favicons  backend/server.js `app.use('/uploads/favicons', secureStatic(...))`,
 //                     and the /favicon.ico handler, which streams from both
-// frontend/nginx.conf proxies `location ^~ /uploads` to those mounts and
-// serves no storage path itself. fonts/ is served too but is not an import
-// root; /photos and /thumbnails are no longer mounted. Everything else under
+// frontend/nginx.conf proxies `location ^~ /uploads/` to those mounts and
+// serves no storage path itself. fonts/ is served too (the /fonts mounts):
+// an import root since uploaded fonts travel in an export (issue 2618), and
+// held to exactly what the uploads write there (IMPORT_FONT_FILE);
+// /photos and /thumbnails are no longer mounted. Everything else under
 // the roots — transfer attachments (uploads/transfers/<id>/...), signed
 // contracts, business documents, event media — is handed out by authorised
 // routes as an attachment under its stored name, never as a page.
 const IMPORT_PUBLICLY_SERVED_PREFIXES = ['uploads/logos', 'uploads/favicons'];
+// fonts/: a family's font files, meta.json and licence texts, nothing else;
+// the export takes exactly what this accepts (utils/portableFontFiles).
+const { portableFontPath } = require('../utils/portableFontFiles');
 // Active web content must never land in a served subtree through an archive.
 // SVG is deliberately not here: it is a supported logo format and
 // secureStatic serves it under a script-blocking CSP. Outside the served
@@ -84,27 +104,13 @@ function importFilePathProblem(rel) {
   if (parts.some((p) => !p || p === '.' || p === '..')) return 'malformed path';
   const root = IMPORT_FILE_ROOTS.find((r) => rel === r || rel.startsWith(`${r}/`));
   if (!root || rel === root) return `not under an exported storage folder (${IMPORT_FILE_ROOTS.join(', ')})`;
+  if (root === 'fonts' && !portableFontPath(rel)) return 'not a font file';
   // Compared case-insensitively: a case-insensitive filesystem would land
   // `uploads/Logos/x.html` in the served directory all the same.
   const lower = rel.toLowerCase();
   const served = IMPORT_PUBLICLY_SERVED_PREFIXES.some((prefix) => lower.startsWith(`${prefix}/`));
   if (served && IMPORT_FORBIDDEN_EXTENSIONS.has(path.posix.extname(lower))) return 'active web content';
   return null;
-}
-
-/** Refuse an archive whose files/ entries the exporter could not have written. */
-function assertFilesEntriesAllowed(entries) {
-  for (const entry of entries || []) {
-    if (!entry || !entry.name || entry.isDirectory) continue;
-    const name = String(entry.name).replace(/\\/g, '/');
-    if (!name.startsWith('files/')) continue;
-    const problem = importFilePathProblem(name.slice('files/'.length));
-    if (problem) {
-      const err = archiveLimitError(`Archive contains a file PicPeak would not have exported (${problem}): ${name}`, 400);
-      err.code = 'UNSUPPORTED_ARCHIVE_FILE';
-      throw err;
-    }
-  }
 }
 
 // Compatibility exports share the exact bounded archive boundary used by the
@@ -299,6 +305,37 @@ async function reinjectCurrentAdmin(trx, currentAdmin) {
   }
 }
 
+// The operator's passkeys (migration 295) are login credentials like the
+// password and the TOTP secret above, but live in their own table, which the
+// restore replaces with the archive's rows. Left alone, the operator would lose
+// their own keys, and any archived key attached to the account the operator
+// ends up on could sign in as them without the password or the second factor.
+// captureOperatorPasskeys() reads the rows before the wipe;
+// preserveOperatorPasskeys() makes them the only keys of the operator's row.
+const PASSKEY_TABLE = 'admin_webauthn_credentials';
+
+async function captureOperatorPasskeys(executor, adminId) {
+  if (!adminId || !(await executor.schema.hasTable(PASSKEY_TABLE))) return [];
+  return executor(PASSKEY_TABLE).where({ admin_user_id: adminId }).orderBy('id');
+}
+
+async function preserveOperatorPasskeys(trx, operatorId, passkeys) {
+  if (!operatorId || !(await trx.schema.hasTable(PASSKEY_TABLE))) return;
+  // Every archived key on the operator's row goes, whether the row came from
+  // the archive or is new: FK checks are suspended during the load, so the
+  // archive can carry keys for an id it holds no account for.
+  await trx(PASSKEY_TABLE).where({ admin_user_id: operatorId }).del();
+  if (!passkeys || !passkeys.length) return;
+  // credential_id is unique. An archived row claiming one of the operator's
+  // credential ids for another account loses to the operator's own.
+  await trx(PASSKEY_TABLE).whereIn('credential_id', passkeys.map((row) => row.credential_id)).del();
+  // Explicit ids, for the reason reinjectCurrentAdmin gives: batchInsert left
+  // the Postgres sequence unadvanced.
+  const maxRow = await trx(PASSKEY_TABLE).max({ m: 'id' }).first();
+  let nextId = Number(maxRow && maxRow.m) || 0;
+  await trx(PASSKEY_TABLE).insert(passkeys.map((row) => ({ ...row, id: ++nextId, admin_user_id: operatorId })));
+}
+
 // Capture the operator's role and its granted permission NAMES before the wipe,
 // so preserveOperatorRole() can re-establish the operator's authorization after
 // the RBAC tables are replaced. Permission NAMES (not ids) are captured because
@@ -377,12 +414,29 @@ async function resyncSequences(tables, { executor = db, strict = false } = {}) {
   }
 }
 
+// Move a restored table's sequence up to its MAX(id) inside the restore, for
+// a table the restore itself writes to after loading it (the history rows of
+// the invoice holds and the mail ledger backfill). Without it the next id can
+// be one the archive's rows already took, and the duplicate key rolls the
+// whole restore back. setval survives a rollback, so this only ever raises
+// the sequence: a rolled-back restore leaves a gap, never a value below an
+// existing row. resyncSequences still sets the exact value after commit.
+async function advanceSequence(trx, table) {
+  if (!isPostgres()) return;
+  await trx.raw(`SELECT setval(s, m) FROM (
+      SELECT pg_get_serial_sequence(?, 'id')::regclass AS s, (SELECT MAX(id) FROM ??) AS m) x
+    WHERE m IS NOT NULL AND m > COALESCE(pg_sequence_last_value(s), 0)`, [table, table]);
+}
+
 // AUTH-critical admin_users columns preserved when overwriting a restored row
 // that shares the operator's email. Deliberately excludes relationship/audit
 // FKs (role_id, created_by) — see reinjectCurrentAdmin for why.
 const PRESERVED_AUTH_FIELDS = [
   'username', 'email', 'password_hash', 'is_active', 'must_change_password',
   'two_factor_enabled', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_enrolled_at',
+  // Whether SSO may link to this row by email (migration 227) — auth state,
+  // so a backup must not set it for the operator either.
+  'email_link_eligible',
 ];
 
 // The json/jsonb columns of a table (Postgres only). The pg driver returns
@@ -460,6 +514,79 @@ function coerceForTargetEngine(rows, { timestamps, booleans }) {
   });
 }
 
+// PostgreSQL `date` columns of the target, by table (see repairDateOnly).
+async function dateOnlyColumnsByTable(trx) {
+  return isPostgres() ? pgDateColumnsByTable(trx) : new Map();
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const QUARTER_HOUR_MS = 15 * 60 * 1000;
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+// The calendar day a `date` value in an archive stands for. Until the export
+// wrote pg `date` columns as YYYY-MM-DD, it wrote them as the UTC instant of
+// LOCAL midnight on the source ("2024-08-10T22:00:00.000Z" for 2024-08-11 in
+// Berlin, "2024-08-11T04:00:00.000Z" in New York), and Postgres, casting that
+// in a UTC session, kept the UTC day: one day early east of UTC. A SQLite
+// source's epoch values for a local-midnight Date have the same shape once
+// epochToIso has made them ISO. The source day is the nearest UTC midnight,
+// which holds for every source zone from UTC-11:59 to UTC+12 (a value exactly
+// at 12:00Z counts as east of UTC, so a UTC-12 source would gain a day; no
+// inhabited zone uses that offset). Zones east of UTC+12 (Chatham at +12:45,
+// Tonga, New Zealand summer time) cannot be told apart from the day before
+// west of UTC-12 and stay one day early, as before. Only instants on a
+// quarter hour are treated as shifted midnights, since every zone offset in
+// use is one; any other instant is left for Postgres to cast as before. Two
+// edges follow from that: an instant that is on a quarter hour to the
+// millisecond but was not a midnight is rounded to the nearest day too, and a
+// day before about 1900, when zones still used local mean time (Berlin
+// +0:53:28), is not on a quarter hour and stays as it was. Plain dates pass
+// through unchanged.
+function repairDateOnly(value) {
+  if (typeof value !== 'string' || !ISO_INSTANT.test(value)) return value;
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return value;
+  const timeOfDay = ((ms % DAY_MS) + DAY_MS) % DAY_MS;
+  if (timeOfDay % QUARTER_HOUR_MS !== 0) return value;
+  return new Date(Math.round(ms / DAY_MS) * DAY_MS).toISOString().slice(0, 10);
+}
+
+// Same-engine (pg → pg) archives: an ISO instant in a `date` column is the
+// shifted midnight the export used to write, so repairDateOnly applies.
+// Cross-engine (SQLite → pg): only an epoch number came from a Date the app
+// wrote at local midnight, and that is repaired. A string was stored as the
+// writer sent it, and SQLite showed its first ten characters (toDateOnly);
+// Postgres keeps that day for a plain date or a Z instant cast in a UTC
+// session, so it is left alone. Runs before coerceForTargetEngine, which then
+// sees a plain date and leaves it as it is.
+const EPOCH = /^-?\d+$/;
+function repairDateOnlyColumns(rows, columns, { crossEngine = false } = {}) {
+  if (!columns.length) return rows;
+  const repair = crossEngine
+    ? (value) => ((typeof value === 'number' || (typeof value === 'string' && EPOCH.test(value)))
+      ? repairDateOnly(epochToIso(value)) : value)
+    : repairDateOnly;
+  return rows.map((row) => {
+    let out = row;
+    for (const col of columns) {
+      const repaired = repair(row[col]);
+      if (repaired !== row[col]) {
+        if (out === row) out = { ...row };
+        out[col] = repaired;
+      }
+    }
+    return out;
+  });
+}
+
+// The engine-dependent part of preparing archive rows for the load: the date
+// repair, then (SQLite → pg) the epoch and boolean coercion. replaceAllTables
+// and the zone probe in the tests both go through this.
+function prepareEngineRows(rows, { crossEngine = false, types = null, dateOnlyColumns = [] } = {}) {
+  const repaired = repairDateOnlyColumns(rows, dateOnlyColumns, { crossEngine });
+  return crossEngine ? coerceForTargetEngine(repaired, types) : repaired;
+}
+
 // Columns that name a file by a key relative to a root this install joins it
 // onto: the storage root for archives, photos and their derived files, the
 // external media root for referenced photos. Readers contain most of them
@@ -470,8 +597,10 @@ function coerceForTargetEngine(rows, { timestamps, booleans }) {
 // these columns, so the whole import is refused rather than the row skipped:
 // a backup that was tampered with is not one to restore in part.
 const CONTAINED_PATH_COLUMNS = {
+  album_product_images: ['storage_key'],
+  print_sales_assets: ['storage_key'],
   events: ['archive_path'],
-  photos: ['path', 'thumbnail_path', 'watermark_path', 'external_relpath'],
+  photos: ['path', 'thumbnail_path', 'watermark_path', 'external_relpath', 'edit_render_path', 'edit_applied_render_path'],
 };
 
 function assertContainedPaths(table, rows) {
@@ -511,11 +640,52 @@ function relocateStoredPaths(table, rows, filesDir) {
   });
 }
 
+// Tables a migration seeds with mandatory system/lookup rows ONLY at table-
+// creation time (inside its `hasTable` guard, or — product_usage_state — a
+// one-time row-existence check that behaves the same way once the migration
+// has run), with no runtime re-seed path anywhere else in the app. Unlike
+// genuine user-data tables, clearing these to empty on a restore whose
+// archive predates the seeding migration is wrong: the row(s) are gone for
+// good (migrations never re-run once applied) and either crash a live
+// endpoint (product_usage_state) or silently break a feature with no
+// recovery UI (accounting chart of accounts/VAT codes/categories, CRM
+// payment-term templates, the contract block library). Verified by reading
+// each migration + its consuming service; other seed-in-guard tables such as
+// `business_profile`, `roles`/`permissions`, `backup_paths` and the various
+// email templates already self-heal at runtime (see businessProfileService
+// .getProfile(), _permissionsBoot.js, _backupPathsBoot.js, etc.) and are
+// deliberately NOT listed here.
+//
+// Guarded contract (seedOnlyTablesContract.test.js): after running every core
+// migration on a fresh DB, the set of exported tables that hold rows must
+// equal SEED_ONLY_TABLES plus that test's commented exemption list. A new
+// migration that seeds rows therefore fails the test until its table is
+// classified: add it HERE when an archive can predate the table and nothing
+// reseeds it at runtime; add it to the test's exemption list (with the reason)
+// otherwise. Never list a table that holds user data: a listed table the
+// archive lacks keeps its LOCAL rows across the restore, which is the #1586
+// leak shape this clear exists to close.
+const SEED_ONLY_TABLES = new Set([
+  'public_upload_lock',          // 276 — id=1 serialization singleton, no user data; old archives must not erase it
+  'product_usage_state',        // migrations/core/201_product_usage.js — id=1 singleton; UsageService.status() dereferences it unguarded
+  'ledger_accounts',             // migrations/core/129_create_ledger_accounts_and_vat_codes.js — Swiss/LI chart of accounts
+  'vat_codes',                   // migrations/core/129_create_ledger_accounts_and_vat_codes.js — MWST codes, FK to ledger_accounts
+  'expense_categories',          // migrations/core/124_create_inbound_documents_and_expenses.js — default expense category labels
+  'payment_term_templates',      // migrations/core/107_crm_consolidated.js — legacy system payment-term templates
+  'payment_net_days_templates',  // migrations/core/107_crm_consolidated.js — split net-days templates
+  'payment_timing_templates',    // migrations/core/107_crm_consolidated.js — split timing templates
+  'contract_blocks',             // migrations/core/107_crm_consolidated.js (orig. 130) — system contract clause library
+]);
+
 // Whole-DB replace in one transaction with FK enforcement suspended (pg:
 // session_replication_role=replica on the trx connection, reset before commit;
-// sqlite: defer_foreign_keys so checks run at commit). knex_migrations is never
-// in the data set, so the target's schema/migration state is left intact.
-async function replaceAllTables(tables, dataDir, currentAdmin, roleSnapshot, { crossEngine = false, executor } = {}) {
+// sqlite: defer_foreign_keys so checks run at commit). The schema stays the
+// target's, but the runner's ledger (`migrations`) is in the data set, so the
+// archive's ledger replaces the target's. That is deliberate: on the next
+// start the runner re-runs every migration above the archive's level, which is
+// how an older archive receives the data repairs (permission rows, templates,
+// security scrubs …) that have no import hook (issue 2458).
+async function replaceAllTables(tables, dataDir, currentAdmin, roleSnapshot, { crossEngine = false, allTables, executor, archiveLatestMigration = null } = {}) {
   await require('./portableRestoreWorker').assertWorkerAuthority(executor);
   const replace = async trx => {
     if (isPostgres()) {
@@ -553,19 +723,47 @@ async function replaceAllTables(tables, dataDir, currentAdmin, roleSnapshot, { c
       hadRelpathIndex = true;
       await dropExternalRelpathIndex(trx);
     }
+    // Same for the one-rating-per-guest indexes (issue 2075): a backup taken
+    // before migration 309 can carry the duplicate ratings it collapses.
+    const hadRatingIndexes = await ratingIndexesSupported(trx);
+    if (hadRatingIndexes) await dropRatingIndexes(trx);
 
-    // An archive made before accounting history existed must also replace
-    // the local history. Keeping it would attach later/foreign changes to
-    // restored documents whose numeric IDs happen to match.
-    const hasAccountingHistory = await trx.schema.hasTable('accounting_change_history');
-    const tablesToClear = new Set(tables);
-    if (hasAccountingHistory) tablesToClear.add('accounting_change_history');
+    // Clear every table the CURRENT schema exports (`allTables`), not just
+    // the tables this archive's manifest lists (`tables`, a subset of it).
+    // An archive made before a table existed carries no rows for it, so
+    // clearing only `tables` would leave that table's LOCAL rows in place —
+    // attached to whatever restored row happens to reuse the same id (#1586:
+    // an archive predating customer_groups left local group memberships
+    // pointing at the wrong restored customers after the restore). For a
+    // feature absent from the archive, empty is the correct restored state.
+    //
+    // This subsumes the one-off fix this used to be (clearing
+    // accounting_change_history when the archive predated it): `allTables`
+    // already includes that table whenever this instance has it, which is
+    // the same condition that fix checked for explicitly.
+    //
+    // Exception: a SEED_ONLY_TABLES table whose rows the archive does NOT
+    // carry (the archive predates the migration that seeds it) is skipped
+    // here rather than cleared — see SEED_ONLY_TABLES above. When the
+    // archive DOES carry the table (it's in `tables`), clear it as normal:
+    // the reinsert loop below replaces it with the archive's rows, and
+    // skipping the clear would leave stale local rows colliding with the
+    // reinserted ones on unique constraints (e.g. ledger_accounts.number).
+    const operatorPasskeys = await captureOperatorPasskeys(trx, currentAdmin && currentAdmin.id);
+
+    const manifestTableSet = new Set(tables);
+    const tablesToClear = new Set(allTables || tables);
+    // Download limit grants (issue 1560) too: an archive made before they
+    // existed would leave local grants on restored photos whose ids happen
+    // to match, using up those galleries' quotas.
+    if (await trx.schema.hasTable('event_download_grants')) tablesToClear.add('event_download_grants');
     // Mail ledgers contain installation-specific runtime state, not lookup
-    // seeds. Clear local copies even when a pre-244 archive cannot list them.
+    // seeds. Clear local copies even when a pre-275 archive cannot list them.
     for (const table of ['mail_intake_state', 'mail_intake_files']) {
       if (await trx.schema.hasTable(table)) tablesToClear.add(table);
     }
     for (const table of tablesToClear) {
+      if (SEED_ONLY_TABLES.has(table) && !manifestTableSet.has(table)) continue;
       await trx(table).del();
     }
 
@@ -583,27 +781,88 @@ async function replaceAllTables(tables, dataDir, currentAdmin, roleSnapshot, { c
       }
     }
 
+    // An archive made before migration 311 carries no rendition_version, and
+    // its photos would take the column default (1, "already stripped") while
+    // the renditions restored with them still carry the source's EXIF (issue
+    // 2096). Such rows come back as 0, so the background refresh cleans them.
+    const markLegacyRenditions = tables.includes('photos') && await trx.schema.hasColumn('photos', 'rendition_version');
+    // Migrations 349 and 259 return early when their column exists, so the
+    // ledger re-run skips their backfills for an older archive's rows (issue
+    // 2481). Photos without focal_checked and without a point come back as 0,
+    // as 349 sets them, so focalPointBackfill looks at them; events without
+    // custom_theme_enabled get 259's rule once Branding is loaded (below).
+    const markLegacyFocal = tables.includes('photos') && await trx.schema.hasColumn('photos', 'focal_checked');
+    const markLegacyThemes = tables.includes('events') && await trx.schema.hasColumn('events', 'custom_theme_enabled');
+    const legacyThemeEventIds = [];
+
+    const dateColumnsByTable = await dateOnlyColumnsByTable(trx);
     for (const table of tables) {
       const jsonCols = await jsonColumnsFor(trx, table);
       const types = crossEngine ? await typedColumnsFor(trx, table) : null;
+      const dateOnlyColumns = dateColumnsByTable.get(table) || [];
       for await (const rows of rowBatches(path.join(dataDir, `${table}.ndjson`), { allowMissing: true })) {
-        let prepared = rows;
-        if (crossEngine) prepared = coerceForTargetEngine(prepared, types);
+        let prepared = prepareEngineRows(rows, { crossEngine, types, dateOnlyColumns });
         // SQLite JSON is already serialized; PG JSON values need serialization.
         prepared = serialiseJsonColumns(prepared, crossEngine ? new Set() : jsonCols);
         prepared = relocateStoredPaths(table, prepared, path.join(path.dirname(dataDir), 'files'));
         assertContainedPaths(table, prepared);
+        if (table === 'photos' && markLegacyRenditions) {
+          prepared = prepared.map((row) => (row.rendition_version === undefined ? { ...row, rendition_version: 0 } : row));
+        }
+        if (table === 'photos' && markLegacyFocal) {
+          // Set on every row of the batch: a multi-row insert writes NULL, not
+          // the column default, for a key only some rows carry.
+          prepared = prepared.map((row) => (row.focal_checked === undefined ? { ...row, focal_checked: row.focal_source == null ? 0 : 1 } : row));
+        }
+        if (table === 'events' && markLegacyThemes) {
+          // Off for now on every row without the flag (a multi-row insert
+          // writes NULL for a key only some rows carry); 259's rule turns it
+          // on below once Branding is loaded.
+          prepared = prepared.map((row) => {
+            if (row.custom_theme_enabled !== undefined) return row;
+            legacyThemeEventIds.push(row.id);
+            return { ...row, custom_theme_enabled: 0 };
+          });
+        }
         await trx.batchInsert(table, prepared, prepared.length);
       }
-      // Archived queue rows come back as they were, text timestamps included,
-      // and migration 236 will not run again on this target (issue 1670).
+      // The invoice holds below and backfillMailIntake write history rows.
+      if (table === 'accounting_change_history') await advanceSequence(trx, table);
+      // Archived queue rows come back as they were, text timestamps included.
+      // Migration 256 re-runs on the next start only for an archive below it,
+      // and the scheduler may read the queue before that (issue 1670).
       if (table === 'email_queue') await normaliseSqliteEmailQueue(trx);
       // Likewise events.expires_at text that julianday() cannot read, which
-      // migration 238 rewrote once on this target (issue 1733).
+      // migration 263 rewrote once on this target (issue 1733).
       if (table === 'events') await canonicaliseSqliteExpiresAt(trx);
+      // And cost timestamps stored as epoch ms, which migration 337 rewrote.
+      if (COST_TIMESTAMP_TABLES.includes(table)) await isoSqliteCostTimestamps(trx, [table]);
+      // And invoice send dates in the shapes migration 356 rewrote, for an
+      // archive made before it (an unknown level counts as before). A newer
+      // archive's rows are already canonical, and its scheduled invoices
+      // restore as they were. Its hold writes history rows, so
+      // accounting_change_history must load before invoices: it does because
+      // the export lists tables by name (picpeakExportService listDataTables).
+      if (table === 'invoices' && archivePredates(archiveLatestMigration, 356)) {
+        await isoSqliteInvoiceSendAt(trx, { actor: 'import', markHeld: true });
+        // A SQLite archive on PostgreSQL: the coercion above already made its
+        // send dates timestamps, so only the hold is left (issue 2459).
+        if (crossEngine) await holdPassedPgSendDates(trx, { actor: 'import' });
+      }
+      // An archive made before 358 has no hold marker; mark its held invoices
+      // from their history, as migration 358 did here.
+      if (table === 'invoices' && archivePredates(archiveLatestMigration, 358)) {
+        await markHeldInvoices(trx, { actor: 'import' });
+      }
     }
 
     if (tables.includes('migrations')) await reconcileRestoredLedger(trx);
+
+    // After every table, so the comparison runs against the restored Branding
+    // theme (app_settings), not the one this instance had.
+    if (legacyThemeEventIds.length > 0) {
+      await require('../../migrations/core/259_gallery_admin_cleanup').markCustomThemes(trx, legacyThemeEventIds);
+    }
 
     // Rebuild only missing legacy accounting from the RESTORED rows in this
     // same transaction. Modern archives keep their rate/audit reservations.
@@ -620,11 +879,23 @@ async function replaceAllTables(tables, dataDir, currentAdmin, roleSnapshot, { c
       }
       await createExternalRelpathIndex(trx);
     }
+    if (hadRatingIndexes) {
+      const removed = await dedupeRatings(trx);
+      if (removed) {
+        logger.info(`picpeakImport: removed ${removed} duplicate rating row(s) from the archive (issue 2075)`);
+      }
+      await createRatingIndexes(trx);
+    }
+    // An archive taken before migration 309 carries the comment_count zeros
+    // that migration backfills (issue 2071); a newer one's counts recount to
+    // the same values.
+    await backfillCommentCounts(trx);
 
     const operatorId = await reinjectCurrentAdmin(trx, currentAdmin);
     if (operatorId && roleSnapshot) {
       await preserveOperatorRole(trx, operatorId, roleSnapshot);
     }
+    await preserveOperatorPasskeys(trx, operatorId, operatorPasskeys);
 
     await hardenAccountRecoveryStorage(trx);
     await protectQueuedPasswords(trx);
@@ -638,6 +909,7 @@ async function replaceAllTables(tables, dataDir, currentAdmin, roleSnapshot, { c
     await replace(executor);
   } else await db.transaction(replace);
 }
+
 
 // Does the restored data reference an external-media library? If so the caller
 // shows a banner telling the admin to (re)configure the external-media mount on
@@ -686,11 +958,11 @@ module.exports = {
   importInMaintenanceWorker,
   recoverInMaintenanceWorker,
   replaceAllTables,
+  archivePredates,
   detectExternalMedia,
   jsonColumnsFor,
   serialiseJsonColumns,
   assertContainedPaths,
-  assertFilesEntriesAllowed,
   importFilePathProblem,
   importFromPicpeak,
   readManifestFromZip,
@@ -704,9 +976,16 @@ module.exports = {
   epochToIso,
   coerceForTargetEngine,
   typedColumnsFor,
+  repairDateOnly,
+  repairDateOnlyColumns,
+  prepareEngineRows,
+  dateOnlyColumnsByTable,
   relocateStoredPaths,
   reinjectCurrentAdmin,
   captureOperatorRole,
   preserveOperatorRole,
+  captureOperatorPasskeys,
+  preserveOperatorPasskeys,
   resyncSequences,
+  SEED_ONLY_TABLES,
 };

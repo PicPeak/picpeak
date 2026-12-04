@@ -1,11 +1,6 @@
 const { getAppSetting } = require('../../utils/appSettings');
 const { ensureInt } = require('../../utils/numericHelpers');
-
-/** A JSON text column: a string is parsed (null when it isn't JSON), anything else passes through, falsy as null. */
-function parseJsonObject(value) {
-  if (typeof value !== 'string') return value || null;
-  try { return JSON.parse(value); } catch { return null; }
-}
+const { parseJsonObject } = require('./helpers');
 
 /**
  * Every invoice owns its payment term. When it is created, the term it
@@ -13,7 +8,7 @@ function parseJsonObject(value) {
  * the global Skonto defaults) and stored on `payment_term_snapshot` with
  * `frozen: true`. Rendering and the Skonto checks read that snapshot as it
  * is, so a quote resent or accepted later, or a changed default, no longer
- * changes an invoice that already exists. Migration 255 froze the invoices
+ * changes an invoice that already exists. Migration 374 froze the invoices
  * from before.
  *
  * A snapshot without the marker (an invoice written between the migration

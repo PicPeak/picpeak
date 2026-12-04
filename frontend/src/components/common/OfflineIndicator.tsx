@@ -51,8 +51,8 @@ export const OfflineIndicator: React.FC = () => {
         className={cn(
           'flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg',
           isOnline
-            ? 'bg-green-50 border border-green-200 text-green-900'
-            : 'bg-red-50 border border-red-200 text-red-900'
+            ? 'bg-success-soft border border-success-line text-success-text'
+            : 'bg-danger-soft border border-danger-line text-danger-text'
         )}
       >
         {isOnline ? (
@@ -69,25 +69,4 @@ export const OfflineIndicator: React.FC = () => {
       </div>
     </div>
   );
-};
-
-// Hook to monitor online status
-export const useOnlineStatus = () => {
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
-
-  useEffect(() => {
-    const handleStatusChange = () => {
-      setIsOnline(navigator.onLine);
-    };
-
-    window.addEventListener('online', handleStatusChange);
-    window.addEventListener('offline', handleStatusChange);
-
-    return () => {
-      window.removeEventListener('online', handleStatusChange);
-      window.removeEventListener('offline', handleStatusChange);
-    };
-  }, []);
-
-  return isOnline;
 };

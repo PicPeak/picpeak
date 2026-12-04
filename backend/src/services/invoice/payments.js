@@ -1,6 +1,3 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const crypto = require('crypto');
 const { db, logActivity } = require('../../database/db');
 const logger = require('../../utils/logger');
@@ -12,8 +9,11 @@ const emailProcessor = require('../emailProcessor');
 const { ensureInt } = require('../../utils/numericHelpers');
 const { toMillis } = require('../../utils/queueTimestamps');
 const { formatMajor } = require('./helpers');
-const { auditedInsert, auditedUpdate } = require('../accountingHistory');
-const { applyReminder, resolveAdminEmailForInvoice, resolvePerReminderFeeMinor, resolveSkontoPercentForInvoice } = require('./reminders');
+const { auditedInsert, auditedUpdate, normalizeActor } = require('../accountingHistory');
+const {
+  applyReminder, paymentCheckLinkStillValid, resolveAdminEmailForInvoice, resolvePerReminderFeeMinor, resolveSkontoPercentForInvoice,
+} = require('./reminders');
+const { toDateOnly } = require('../../utils/dateOnly');
 
 // Payment-check token lifetime (GHSA-wg94-f86h-vq68 hardening). This
 // unauthenticated magic link is the only gate on a write to the
@@ -64,9 +64,30 @@ async function revokePendingPaymentCheckTokens(conn, invoiceId, nowIso, reason) 
 }
 
 /**
+ * Refuse, and withdraw, a link that went to an admin who may no longer
+ * record payments on the invoice (see paymentCheckLinkStillValid). Read
+ * before any transaction: the permission lookup goes through the global
+ * connection.
+ */
+async function refuseLinkOfDisqualifiedRecipient(row, invoice) {
+  if (await paymentCheckLinkStillValid(row, invoice)) return;
+  await db('invoice_payment_check_tokens').where({ id: row.id }).whereNull('used_at')
+    .update({ used_at: new Date().toISOString(), used_action: 'revoked' });
+  const err = new AppError('This link has already been used', 410, 'TOKEN_ALREADY_USED');
+  err.usedAction = 'revoked';
+  throw err;
+}
+
+/**
  * Record a payment against an invoice. Supports partial payments
  * (multiple rows accumulate into `paid_amount_minor`). Status flips
  * to `paid` once the running total meets or exceeds total_amount_minor.
+ *
+ * `capToOpen` (opt-in): book at most what is still open, read under the
+ * invoice lock, and refuse a settled invoice (409 INVOICE_ALREADY_PAID).
+ * For a caller that books money it holds elsewhere (a booking deposit),
+ * so a payment recorded meanwhile cannot make it overpay. The result's
+ * `bookedMinor` says what was booked.
  */
 async function markPaid(id, payment, adminId) {
   return recordPayment(id, payment, adminId, adminId);
@@ -75,8 +96,8 @@ async function markPaid(id, payment, adminId) {
 // markPaid with the change-history actor kept apart from
 // recorded_by_admin_id: the payment-check link records the payment on
 // behalf of the invoice's admin, but the history names the link.
-async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference, notes, skontoApplied }, adminId, actor) {
-  const amount = ensureInt(amountMinor);
+async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference, notes, skontoApplied, capToOpen = false }, adminId, actor) {
+  let amount = ensureInt(amountMinor);
   if (amount <= 0) {
     throw new AppError('amount must be > 0', 400);
   }
@@ -98,8 +119,27 @@ async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference
     if (trx.client.config.client === 'pg') invoiceQuery.forNoKeyUpdate();
     invoice = await invoiceQuery.first();
     if (!invoice) throw new AppError('Invoice not found', 404);
+    // A Storno cancels an invoice; nothing is owed on it.
+    if (invoice.kind === 'storno') {
+      throw new AppError('A Storno is not a payment instrument; record payments on the invoice instead.', 409, 'IS_STORNO');
+    }
     if (invoice.status === 'cancelled') {
       throw new AppError('Cannot mark a cancelled invoice as paid', 409);
+    }
+    // A running monthly bill still collects items and has not been issued;
+    // it is paid once it went out.
+    if (invoice.is_monthly_draft === true || invoice.is_monthly_draft === 1) {
+      throw new AppError('This is the running monthly bill. Send it before recording a payment.', 409, 'MONTHLY_DRAFT_NOT_PAYABLE');
+    }
+    // Not issued yet, and a paid invoice can no longer be marked delivered,
+    // so it would never reach the customer.
+    if (invoice.status === 'pending_delivery') {
+      throw new AppError('This invoice is awaiting delivery. Mark it delivered before recording a payment.', 409, 'INVOICE_AWAITING_DELIVERY');
+    }
+    if (capToOpen) {
+      const open = ensureInt(invoice.total_amount_minor) - ensureInt(invoice.paid_amount_minor || 0);
+      if (open <= 0 || invoice.status === 'paid') throw new AppError('This invoice is already paid', 409, 'INVOICE_ALREADY_PAID');
+      amount = Math.min(amount, open);
     }
     skontoAmountMinor = skontoFlag
       ? Math.max(0, ensureInt(invoice.total_amount_minor) - amount)
@@ -153,11 +193,13 @@ async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference
 
     // Pass trx: through the global db this insert waits on the single-
     // connection SQLite pool for the connection this transaction holds.
+    // The actor is the change-history one (an admin id, or the public
+    // payment-check link, which pays as the invoice's creator: `adminId`).
     try { await logActivity(isFull ? 'invoice_paid' : 'invoice_partial_payment',
       { invoiceId: id, amountMinor: amount, totalPaidMinor: total },
-      invoice.event_id || null, `admin:${adminId}`, trx); } catch (_) { /* non-fatal */ }
+      invoice.event_id || null, normalizeActor(actor), trx); } catch (_) { /* non-fatal */ }
 
-    return { paidTotalMinor: total, status: isFull ? 'paid' : invoice.status };
+    return { paidTotalMinor: total, status: isFull ? 'paid' : invoice.status, bookedMinor: amount };
   });
 
   // Migration 127 — admin payment-received notification. Fires only
@@ -205,6 +247,20 @@ async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference
         },
       });
     } catch (_) { /* non-fatal */ }
+    // Paid before it was ever sent: a booking run's review gate in front of
+    // its send is answered. Only from 'scheduled' — an invoice that was already
+    // out is not what such a gate asks about, and a gate after the run's own
+    // send ("Payment received?") must stay with the admin.
+    if (invoice.status === 'scheduled') {
+      await require('../workflows').answerGatesForInvoice(id);
+    }
+    // A gallery from a booking that waits for full payment opens now (#2440).
+    // Best effort: the gallery re-checks when a client opens it.
+    try {
+      await require('../bookingDeposits').onInvoicePaid(id);
+    } catch (err) {
+      logger.warn('Could not re-check booking gallery locks', { invoiceId: id, error: err.message });
+    }
   }
   return markResult;
 }
@@ -262,7 +318,7 @@ async function queueInvoicePaidAdminNotification({
       paid_amount: formatMajor(paidTotalMinor, invoice.currency, locale),
       payment_method: paymentMethod || '',
       payment_reference: paymentReference || '',
-      paid_at: formatShortDate(paidAt),
+      paid_at: formatShortDate(paidAt, profile?.country_code),
       skonto_applied: !!skontoApplied,
       skonto_percent: skontoApplied && skontoPercent ? skontoPercent : '',
       skonto_discount_amount: skontoApplied
@@ -272,7 +328,7 @@ async function queueInvoicePaidAdminNotification({
 
   try {
     await logActivity('invoice_paid_admin_notified', { invoiceId: invoice.id },
-      invoice.event_id || null, 'system');
+      invoice.event_id || null, { type: 'system' });
   } catch (_) { /* non-fatal */ }
 }
 
@@ -319,6 +375,7 @@ function queuePaymentCheckEmail(invoiceId, options = {}) {
 async function issuePaymentCheckEmail(invoiceId, { skipThrottle = false, actor = null } = {}) {
   const invoice = await db('invoices').where({ id: invoiceId }).first();
   if (!invoice) return { sent: false, reason: 'not_found' };
+  if (invoice.kind === 'storno') return { sent: false, reason: 'storno' };
   if (!['sent', 'overdue'].includes(invoice.status)) {
     return { sent: false, reason: `wrong_status_${invoice.status}` };
   }
@@ -363,6 +420,9 @@ async function issuePaymentCheckEmail(invoiceId, { skipThrottle = false, actor =
     // "[object Object]", which no reader can parse back into a time.
     expires_at: expiresAt.toISOString(),
     created_at: nowIso,
+    // Who the link goes to, so it stops working once they may no longer
+    // record payments here (none for the business address).
+    recipient_admin_id: adminContact.adminId ?? null,
   });
   // ISO here too: the throttle above reads last_payment_check_at back, and a
   // bare Date is the one shape that can't be read (see the note there).
@@ -380,7 +440,10 @@ async function issuePaymentCheckEmail(invoiceId, { skipThrottle = false, actor =
   // email so the admin sees the consequence before clicking.
   const reminderFeeMinor = await resolvePerReminderFeeMinor(invoice);
   const nextLevel = (invoice.reminder_level || 0) + 1;
-  const willChargeFee = reminderFeeMinor > 0 && nextLevel >= 2;
+  // No fee for a customer who takes no administrative emails (migration
+  // 300): applyReminder adds none, so the admin mail must not announce one.
+  const willChargeFee = reminderFeeMinor > 0 && nextLevel >= 2
+    && !(await require('../_adminEmailOptOut').customerTakesNoAdminEmails(customer));
 
   // FRONTEND_URL -> general_site_url (the setup wizard's answer) -> the
   // legacy app_frontend_url key -> localhost. Was defaulting to
@@ -428,7 +491,7 @@ async function issuePaymentCheckEmail(invoiceId, { skipThrottle = false, actor =
         // Keep the body language consistent with the locale the amounts are
         // formatted in, instead of event-first resolution (admin-facing gate).
         __language: locale,
-        due_date: formatShortDate(invoice.due_date),
+        due_date: toDateOnly(invoice.due_date),
         total_amount: formatMajor(invoice.total_amount_minor, invoice.currency, locale),
         paid_amount: formatMajor(paidMinor, invoice.currency, locale),
         outstanding_amount: formatMajor(outstandingMinor, invoice.currency, locale),
@@ -461,7 +524,7 @@ async function issuePaymentCheckEmail(invoiceId, { skipThrottle = false, actor =
 
   try {
     await logActivity('invoice_payment_check_sent', { invoiceId, token: token.slice(0, 8) },
-      invoice.event_id || null, 'scheduler');
+      invoice.event_id || null, normalizeActor(actor));
   } catch (_) { /* non-fatal */ }
 
   return { token, sent: true };
@@ -484,8 +547,9 @@ async function getPaymentCheckByToken(token) {
   assertNotExpired(row);
   const invoice = await db('invoices').where({ id: row.invoice_id }).first();
   if (!invoice) throw new AppError('Invoice not found', 404);
+  await refuseLinkOfDisqualifiedRecipient(row, invoice);
   // The page offers the decisions, so it refuses what recording them would.
-  if (!PAYMENT_CHECK_STATUSES.includes(invoice.status)) {
+  if (invoice.kind === 'storno' || !PAYMENT_CHECK_STATUSES.includes(invoice.status)) {
     throw new AppError(
       `This invoice is no longer awaiting a payment check (status '${invoice.status}').`,
       409, 'INVOICE_NOT_ACTIONABLE',
@@ -516,8 +580,8 @@ async function getPaymentCheckByToken(token) {
         || customer?.display_name || customer?.email || '',
       email: customer?.email,
     },
-    issueDate: invoice.issue_date,
-    dueDate: invoice.due_date,
+    issueDate: toDateOnly(invoice.issue_date),
+    dueDate: toDateOnly(invoice.due_date),
     totalMinor: invoice.total_amount_minor,
     paidMinor: invoice.paid_amount_minor,
     lateFeeMinor: invoice.late_fee_amount_minor,
@@ -554,21 +618,26 @@ async function notifyAdminOfPaymentCheckAction({ invoice, action, amountMinor, i
   const locale = invoice.language || profile?.default_locale || 'de';
   const customer = await db('customer_accounts').where({ id: invoice.customer_account_id }).first();
 
-  await emailProcessor.queueEmail(invoice.event_id || null, adminContact.email,
-    'invoice_payment_check_action_recorded', {
-      invoice_number: invoice.invoice_number,
-      customer_name: customer?.company_name
-        || customer?.display_name
-        || [customer?.first_name, customer?.last_name].filter(Boolean).join(' ')
-        || customer?.email || '',
-      event_name: invoice.event_name || '',
-      __language: locale,
-      action,
-      amount: amountMinor ? formatMajor(ensureInt(amountMinor), invoice.currency, locale) : '',
-      has_amount: !!amountMinor,
-      ip: ip || 'unknown',
-      recorded_at: formatShortDate(new Date()),
-    });
+  const variables = {
+    invoice_number: invoice.invoice_number,
+    customer_name: customer?.company_name
+      || customer?.display_name
+      || [customer?.first_name, customer?.last_name].filter(Boolean).join(' ')
+      || customer?.email || '',
+    event_name: invoice.event_name || '',
+    __language: locale,
+    action,
+    amount: amountMinor ? formatMajor(ensureInt(amountMinor), invoice.currency, locale) : '',
+    has_amount: !!amountMinor,
+    ip: ip || 'unknown',
+    recorded_at: formatShortDate(new Date(), profile?.country_code),
+  };
+  // The business address hears of it too, not only the link's recipient.
+  const recipients = [adminContact.email];
+  if (profile?.email && profile.email.toLowerCase() !== adminContact.email.toLowerCase()) recipients.push(profile.email);
+  for (const recipient of recipients) {
+    await emailProcessor.queueEmail(invoice.event_id || null, recipient, 'invoice_payment_check_action_recorded', variables);
+  }
 }
 
 /**
@@ -594,6 +663,12 @@ async function recordPaymentCheckAction({ token, action, amountMinor, ip, adminI
     throw new AppError('Invalid action', 400);
   }
 
+  // A link mailed to an admin who may no longer record payments here is
+  // refused before anything is claimed.
+  const pending = await db('invoice_payment_check_tokens').where({ token }).whereNull('used_at').first();
+  const pendingInvoice = pending && await db('invoices').where({ id: pending.invoice_id }).first();
+  if (pendingInvoice) await refuseLinkOfDisqualifiedRecipient(pending, pendingInvoice);
+
   // One transaction decides: the invoice row is locked (PostgreSQL; SQLite
   // serialises transactions), it must still be waiting on the customer, the
   // outstanding amount is read under that lock, this link is spent as a
@@ -614,7 +689,8 @@ async function recordPaymentCheckAction({ token, action, amountMinor, ip, adminI
     if (trx.client.config.client === 'pg') invoiceQuery.forNoKeyUpdate();
     const locked = await invoiceQuery.first();
     if (!locked) throw new AppError('Invoice not found', 404);
-    if (!PAYMENT_CHECK_STATUSES.includes(locked.status)) {
+    // A Storno is never paid or dunned (see recordPayment / applyReminder).
+    if (locked.kind === 'storno' || !PAYMENT_CHECK_STATUSES.includes(locked.status)) {
       throw new AppError(
         `This invoice is no longer awaiting a payment check (status '${locked.status}').`,
         409, 'INVOICE_NOT_ACTIONABLE',
@@ -675,7 +751,7 @@ async function recordPaymentCheckAction({ token, action, amountMinor, ip, adminI
     await logActivity('invoice_payment_check_recorded',
       { invoiceId: invoice.id, action, amountMinor: amountMinor || null },
       invoice.event_id || null,
-      adminId ? `admin:${adminId}` : 'public:payment-check');
+      normalizeActor(adminId || 'public:payment-check'));
   } catch (_) { /* non-fatal */ }
 
   // Notify the admin this write happened. Best-effort / non-blocking
@@ -781,7 +857,6 @@ async function applyPaymentCheckAction({ invoice, outstandingMinor, action, amou
 }
 module.exports = {
   markPaid,
-  queueInvoicePaidAdminNotification,
   queuePaymentCheckEmail,
   getPaymentCheckByToken,
   recordPaymentCheckAction,

@@ -1,6 +1,8 @@
 import { api } from '../config/api';
 
 export type FeatureKey =
+  | 'albumProducts'
+  | 'printSales'
   | 'galleries'
   | 'reminderEmails'
   | 'calendar'
@@ -86,21 +88,53 @@ export type FeatureKey =
   // on is only the first of two deliberate actions, since detection is still
   // enabled per event.
   | 'faces'
+  // Automatic scene tags (migration 297, issue 1733). Runs in the same
+  // optional picpeak-ml sidecar as `faces` but is its own switch: scene tags
+  // are not biometric data. Tagging is still enabled per gallery.
+  | 'autoTagging'
   // Newsletter campaigns (migration 199, #1264). Child of `clients` —
   // mass marketing mail to customer accounts, with per-customer opt-out
   // and an unsubscribe link on every send. Strictly opt-in.
-  | 'newsletters';
+  | 'newsletters'
+  // Customer documents (migration 225, #1444) — PDF exchange in the customer
+  // portal and the Documents card on the customer record. Strictly opt-in;
+  // the backend refuses every documents route while it is off.
+  | 'documents'
+  // Customer gifts (migration 343) - milestone suggestions, gift stock and the
+  // gift history. Child of `clients`; the backend refuses /admin/gifts while off.
+  | 'customerGifts'
+  // Backup restore test - every backup is verified (manifest signature, dump
+  // checksum, file hashes) and test-restored into a throwaway database, plus a
+  // weekly re-check of retained backups. Background only; the backend refuses
+  // /admin/backup/verifications while off.
+  | 'backupRestoreTest'
+  // Website embed (migration 363, issue 1112) - an <iframe> of a gallery
+  // without a password on another site. Every embed link 404s while off.
+  | 'embed'
+  // Photo editor (migration 380) - quick non-destructive edits in
+  // the admin photo viewer. Edits already saved keep applying while it is off.
+  | 'photoEditor'
+  // Website builder (migration 379, issue 2618) - pages built from blocks at
+  // `/`. While off, `/` stays the single-page public site.
+  | 'websiteBuilder';
 
 export type FeatureFlags = Record<FeatureKey, boolean>;
 
+/**
+ * What the server answers: the flags, plus the features this build does not
+ * offer (beta-only features on a stable build). Those read off and must not
+ * be shown or sent back.
+ */
+export type FeatureFlagsResponse = FeatureFlags & { unavailable?: FeatureKey[] };
+
 export const featureFlagsService = {
-  async get(): Promise<FeatureFlags> {
-    const response = await api.get<FeatureFlags>('/admin/feature-flags');
+  async get(): Promise<FeatureFlagsResponse> {
+    const response = await api.get<FeatureFlagsResponse>('/admin/feature-flags');
     return response.data;
   },
 
-  async update(flags: Partial<FeatureFlags>): Promise<FeatureFlags> {
-    const response = await api.put<FeatureFlags>('/admin/feature-flags', flags);
+  async update(flags: Partial<FeatureFlags>): Promise<FeatureFlagsResponse> {
+    const response = await api.put<FeatureFlagsResponse>('/admin/feature-flags', flags);
     return response.data;
   },
 };

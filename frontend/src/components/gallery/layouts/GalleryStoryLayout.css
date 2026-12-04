@@ -57,13 +57,15 @@
   right: 0;
   z-index: 50;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 1rem 1.5rem;
   transition: all 0.3s ease;
 }
 
-.story-nav.scrolled {
+.story-nav.scrolled,
+.story-nav--selecting {
   background-color: rgba(13, 13, 13, 0.8);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -77,47 +79,19 @@
   letter-spacing: 0.25em;
 }
 
+/* Tighter on phones: at 375px a 1.5rem gap pushed five or more buttons
+   (upload, select, download, copy filenames, favourites, logout) onto a
+   second row of the fixed nav; 0.5rem keeps all six beside the logo. */
 .story-nav-actions {
   display: flex;
   align-items: center;
-  gap: 1.5rem;
-}
-
-.story-nav-search {
-  display: none;
-  align-items: center;
   gap: 0.5rem;
-  background-color: rgba(255, 255, 255, 0.05);
-  border-radius: 9999px;
-  padding: 0.375rem 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 @media (min-width: 768px) {
-  .story-nav-search {
-    display: flex;
+  .story-nav-actions {
+    gap: 1.5rem;
   }
-}
-
-/* 13rem collapsed so the placeholder still fits in the longest locale —
-   "Rechercher des souvenirs..." (fr) measures ~11rem at 0.875rem, and the
-   old 8rem clipped even the German string. */
-.story-nav-search input {
-  background: transparent;
-  border: none;
-  outline: none;
-  font-size: 0.875rem;
-  width: 13rem;
-  color: var(--story-foreground);
-  transition: width 0.2s ease;
-}
-
-.story-nav-search input:focus {
-  width: 17rem;
-}
-
-.story-nav-search input::placeholder {
-  color: var(--story-muted-foreground);
 }
 
 .story-nav-btn {
@@ -134,6 +108,136 @@
   color: var(--story-primary);
 }
 
+.story-nav-btn:focus-visible {
+  outline: 2px solid var(--story-primary);
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+
+.story-nav-btn.active {
+  color: var(--story-primary);
+}
+
+/* Selection bar (issue 1716): the fixed nav's second row while selecting.
+   It lives inside the nav rather than at a fixed offset below it, so the
+   nav's height (which changes with the search field and wrapping) can never
+   cover it. */
+.story-selection-bar {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.story-selection-count {
+  font-size: 0.875rem;
+  letter-spacing: 0.05em;
+  color: var(--story-foreground);
+}
+
+.story-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.story-selection-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.8125rem;
+  letter-spacing: 0.03em;
+  color: var(--story-foreground);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.story-selection-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.story-selection-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.story-selection-btn--primary {
+  background: var(--story-primary);
+  border-color: var(--story-primary);
+  color: var(--story-primary-foreground);
+  font-weight: 500;
+}
+
+.story-selection-btn--primary:hover:not(:disabled) {
+  background: white;
+  border-color: white;
+}
+
+.story-selection-btn:focus-visible {
+  outline: 2px solid var(--story-primary);
+  outline-offset: 2px;
+}
+
+/* Rate selected (issue 1985): the panel hangs under the selection bar. On a
+   phone it spans the fixed nav, its containing block; from sm up it sits
+   under its pill. The shared control's colours follow the Story palette. */
+.story-rate {
+  position: static;
+}
+
+.story-rate-popover {
+  position: absolute;
+  top: 100%;
+  left: 1rem;
+  right: 1rem;
+  z-index: 51;
+  display: flex;
+  justify-content: center;
+  margin-top: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  background-color: rgba(13, 13, 13, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.story-rate-popover .gallery-bulk-rating span,
+.story-rate-popover .gallery-bulk-rating button {
+  color: var(--story-muted-foreground);
+}
+
+.story-rate-popover .gallery-bulk-rating button:hover:not(:disabled) {
+  color: var(--story-primary);
+}
+
+.story-rate-popover .gallery-bulk-rating button:focus-visible {
+  outline: 2px solid var(--story-primary);
+  outline-offset: 1px;
+  border-radius: 9999px;
+}
+
+@media (min-width: 640px) {
+  .story-rate {
+    position: relative;
+  }
+
+  .story-rate-popover {
+    left: auto;
+    right: 0;
+    width: max-content;
+  }
+}
+
 .story-nav-favorites-count {
   position: absolute;
   top: -0.25rem;
@@ -144,7 +248,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
-  background-color: #ef4444;
+  background-color: var(--status-danger);
   font-size: 0.5rem;
   font-weight: 700;
   color: white;
@@ -187,11 +291,104 @@
   padding: 1rem;
 }
 
+/* Issue 1708: the title used `mix-blend-mode: overlay`, so its contrast came
+   entirely from the pixels behind it and it vanished over mid-toned hero
+   images. The copy now sits on a localised radial scrim that only darkens the
+   pixels behind the text, and the text itself carries a shadow, so the title
+   is legible over light, dark and mixed images without covering the hero. */
+.story-hero-copy {
+  position: relative;
+  /* Keeps the scrim's z-index: -1 behind the copy, not behind the hero. */
+  isolation: isolate;
+  padding: 2.5rem 2rem;
+}
+
+/* Issue 2254: the scrim used to be the copy box's own background, so it was
+   cut off where the box ended. Halfway along each side it was still about 15%
+   black there, which showed as a hard edge on detailed images. The same
+   gradient now sits on a layer 2rem larger than the box, and a mask fades
+   that layer out over its outer 4rem: from 2rem inside the box (the copy's
+   padding) to fully transparent 2rem outside it. The eased stops leave no
+   visible line. The hero's overflow: hidden clips whatever reaches past the
+   viewport, so nothing scrolls sideways. */
+.story-hero-copy::before {
+  content: '';
+  position: absolute;
+  inset: -2rem;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.55) 0%,
+    rgba(0, 0, 0, 0.35) 50%,
+    rgba(0, 0, 0, 0.12) 80%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  /* Both ramps multiply, so the corners round off softly as well. */
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent 0,
+      rgba(0, 0, 0, 0.16) 1rem,
+      rgba(0, 0, 0, 0.5) 2rem,
+      rgba(0, 0, 0, 0.84) 3rem,
+      #000 4rem,
+      #000 calc(100% - 4rem),
+      rgba(0, 0, 0, 0.84) calc(100% - 3rem),
+      rgba(0, 0, 0, 0.5) calc(100% - 2rem),
+      rgba(0, 0, 0, 0.16) calc(100% - 1rem),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0,
+      rgba(0, 0, 0, 0.16) 1rem,
+      rgba(0, 0, 0, 0.5) 2rem,
+      rgba(0, 0, 0, 0.84) 3rem,
+      #000 4rem,
+      #000 calc(100% - 4rem),
+      rgba(0, 0, 0, 0.84) calc(100% - 3rem),
+      rgba(0, 0, 0, 0.5) calc(100% - 2rem),
+      rgba(0, 0, 0, 0.16) calc(100% - 1rem),
+      transparent 100%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 0,
+      rgba(0, 0, 0, 0.16) 1rem,
+      rgba(0, 0, 0, 0.5) 2rem,
+      rgba(0, 0, 0, 0.84) 3rem,
+      #000 4rem,
+      #000 calc(100% - 4rem),
+      rgba(0, 0, 0, 0.84) calc(100% - 3rem),
+      rgba(0, 0, 0, 0.5) calc(100% - 2rem),
+      rgba(0, 0, 0, 0.16) calc(100% - 1rem),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0,
+      rgba(0, 0, 0, 0.16) 1rem,
+      rgba(0, 0, 0, 0.5) 2rem,
+      rgba(0, 0, 0, 0.84) 3rem,
+      #000 4rem,
+      #000 calc(100% - 4rem),
+      rgba(0, 0, 0, 0.84) calc(100% - 3rem),
+      rgba(0, 0, 0, 0.5) calc(100% - 2rem),
+      rgba(0, 0, 0, 0.16) calc(100% - 1rem),
+      transparent 100%
+    );
+  mask-composite: intersect;
+}
+
 .story-hero-date {
   font-size: 0.875rem;
   text-transform: uppercase;
   letter-spacing: 0.2em;
-  opacity: 0.8;
+  opacity: 0.9;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
 .story-hero-title {
@@ -199,7 +396,8 @@
   font-size: 3.75rem;
   font-style: italic;
   line-height: 1.1;
-  mix-blend-mode: overlay;
+  color: #ffffff;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6), 0 8px 32px rgba(0, 0, 0, 0.55);
 }
 
 @media (min-width: 768px) {
@@ -221,7 +419,8 @@
   gap: 1rem;
   font-size: 0.875rem;
   font-weight: 500;
-  opacity: 0.7;
+  opacity: 0.85;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
 .story-hero-stats-divider {
@@ -280,6 +479,122 @@
   letter-spacing: 0.05em;
 }
 
+/* Chapter markers (issue 2548): heading, "time · location", subheading. */
+.story-chapter {
+  margin-bottom: 3rem;
+}
+
+.story-chapter-heading {
+  /* Clears the fixed nav when a #chapter-… link jumps here. */
+  scroll-margin-top: 6rem;
+  font-size: 2.25rem;
+  line-height: 1.15;
+  color: var(--story-primary);
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+  .story-chapter-heading {
+    font-size: 3rem;
+  }
+}
+
+.story-chapter-meta {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--story-foreground);
+  overflow-wrap: anywhere;
+}
+
+.story-chapter-subheading {
+  margin-top: 0.5rem;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-style: italic;
+  font-size: 1.125rem;
+  color: var(--story-muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+/* Bilingual mode (issue 2550): the secondary language below, smaller and
+   quieter, in the colour of the text it belongs to. */
+.story-chapter-secondary {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.5em;
+  line-height: 1.3;
+  opacity: 0.75;
+}
+
+.story-chapter-subheading .story-chapter-secondary {
+  font-size: 0.9em;
+  margin-top: 0.125rem;
+}
+
+.story-chapter-divider {
+  padding: 1.5rem 0;
+  border-top: 1px solid var(--story-border);
+  border-bottom: 1px solid var(--story-border);
+}
+
+/* A carousel scene is full-bleed; keep its marker on the page gutter. */
+.story-scene.full-width .story-chapter-divider {
+  margin-left: 1rem;
+  margin-right: 1rem;
+}
+
+@media (min-width: 768px) {
+  .story-scene.full-width .story-chapter-divider {
+    margin-left: 2rem;
+    margin-right: 2rem;
+  }
+}
+
+.story-chapter-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: 22rem;
+  overflow: hidden;
+  background-color: var(--story-muted);
+}
+
+@media (min-width: 768px) {
+  .story-chapter-hero {
+    min-height: 28rem;
+  }
+}
+
+.story-chapter-bg {
+  position: absolute;
+  inset: 0;
+}
+
+.story-chapter-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.75));
+}
+
+.story-chapter-hero .story-chapter-text {
+  position: relative;
+  padding: 2rem 1.5rem;
+}
+
+@media (min-width: 768px) {
+  .story-chapter-hero .story-chapter-text {
+    padding: 3rem;
+  }
+}
+
+.story-chapter-hero .story-chapter-heading,
+.story-chapter-hero .story-chapter-meta,
+.story-chapter-hero .story-chapter-subheading {
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
 /* Gallery Grid */
 .story-gallery-grid {
   display: grid;
@@ -294,6 +609,24 @@
     gap: 1rem;
     grid-auto-rows: 400px;
   }
+}
+
+/* Issue 1709: `storyGridMode: 'natural'`. Rows are laid out from the stored
+   photo dimensions (justified-layout), so every box has the photo's own
+   aspect ratio and object-cover has nothing to crop. Boxes are positioned
+   before the images arrive, so nothing shifts while they load. */
+.story-gallery-justified {
+  position: relative;
+  width: 100%;
+}
+
+.story-gallery-justified-box {
+  position: absolute;
+}
+
+.story-gallery-justified-box .story-photo-card {
+  width: 100%;
+  height: 100%;
 }
 
 .story-gallery-grid-featured {
@@ -334,12 +667,80 @@
   transform: scale(1.05);
 }
 
+/* Issue 1709: a natural-grid box that could not take the photo's ratio
+   (justified-layout clamped the row) shows the whole photo on the card
+   background instead of cropping. Same specificity as the cover rule above
+   plus the modifier, so it wins. */
+.story-photo-card.story-photo-card--contain img {
+  object-fit: contain;
+}
+
 .story-photo-card-overlay {
   position: absolute;
   inset: 0;
   background-color: transparent;
   transition: background-color 0.3s ease;
   pointer-events: none;
+}
+
+/* Selection (issue 1716). The checkbox follows the Premium layout's: hidden
+   until hover, always shown while selecting or once selected. */
+.story-photo-card-check {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 10;
+  display: flex;
+  height: 1.75rem;
+  width: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  background-color: rgba(0, 0, 0, 0.35);
+  color: white;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
+}
+
+.story-photo-card:hover .story-photo-card-check,
+.story-photo-card-check.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.story-photo-card-check:hover {
+  transform: scale(1.1);
+  background-color: rgba(0, 0, 0, 0.55);
+}
+
+.story-photo-card-check.selected {
+  background-color: var(--story-primary);
+  border-color: var(--story-primary);
+  color: var(--story-primary-foreground);
+}
+
+.story-photo-card-check:focus-visible {
+  outline: 2px solid var(--story-primary);
+  outline-offset: 2px;
+  opacity: 1;
+}
+
+.story-photo-card.selected {
+  outline: 3px solid var(--story-primary);
+  outline-offset: -3px;
+}
+
+.story-photo-card.selected img {
+  transform: scale(0.94);
+}
+
+.story-photo-card--selecting .story-photo-card-actions {
+  display: none;
 }
 
 .story-photo-card:hover .story-photo-card-overlay {
@@ -355,11 +756,21 @@
   opacity: 0;
   transform: translateY(0.5rem);
   transition: all 0.3s ease;
+  /* Opacity 0 still hit-tests: on a touchscreen, with no hover to reveal it,
+     the top-right corner of every card liked the photo instead of opening
+     it. Hit-testing follows visibility, as on Premium (#1263). */
+  pointer-events: none;
 }
 
-.story-photo-card:hover .story-photo-card-actions {
+/* Revealed by hover, by keyboard focus on the heart (an invisible focused
+   control is a focus ring on nothing), and outright for a finger, which never
+   hovers. The attribute is set by the layout from useInputMode (#1275). */
+.story-photo-card:hover .story-photo-card-actions,
+.story-photo-card-actions:focus-within,
+[data-input-mode='touch'] .story-photo-card-actions {
   opacity: 1;
   transform: translateY(0);
+  pointer-events: auto;
 }
 
 .story-photo-card-btn {
@@ -381,8 +792,8 @@
 }
 
 .story-photo-card-btn.favorite {
-  background-color: rgba(239, 68, 68, 0.2);
-  color: #ef4444;
+  background-color: color-mix(in srgb, var(--status-danger) 20%, transparent);
+  color: var(--status-danger);
 }
 
 .story-photo-card-caption {
@@ -429,15 +840,24 @@
 }
 
 .story-carousel-item {
+  --story-carousel-height: 400px;
   width: 300px;
-  height: 400px;
+  height: var(--story-carousel-height);
 }
 
 @media (min-width: 768px) {
   .story-carousel-item {
+    --story-carousel-height: 500px;
     width: 400px;
-    height: 500px;
   }
+}
+
+/* Issue 1709: in natural mode a slide is as wide as the photo's aspect ratio
+   makes it at the row height, capped so a panorama cannot outgrow the
+   viewport. */
+.story-carousel-item--natural {
+  width: calc(var(--story-carousel-height) * var(--story-ratio, 0.75));
+  max-width: calc(100vw - 2rem);
 }
 
 /* Scroll to Top */
@@ -483,6 +903,8 @@
   color: var(--story-muted-foreground);
   max-width: 28rem;
   margin: 0 auto 3rem auto;
+  /* Line breaks typed into the footer text or welcome message. */
+  white-space: pre-line;
 }
 
 .story-footer-btn {
@@ -499,4 +921,78 @@
 
 .story-footer-btn:hover {
   background-color: white;
+}
+
+.story-footer-btn:focus-visible {
+  outline: 2px solid var(--story-primary);
+  outline-offset: 3px;
+}
+
+/* The row above the scenes that states and controls what they show: the
+   gallery's feature toolbox (issues 2355, 2543). Same width and side padding
+   as .story-scene; the first scene's own top padding gives the space below
+   it. */
+.story-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  max-width: 1800px;
+  margin: 0 auto;
+  padding: 2rem 1rem 0;
+}
+
+@media (min-width: 768px) {
+  .story-toolbar {
+    padding: 2rem 2rem 0;
+  }
+}
+
+/* Story's own palette: the gallery theme's colours are meant for a light
+   page and disappear on this dark one. The toolbox reads them from these
+   tokens, so they are redefined for the row and everything in it (its filter
+   panel and sort menu included). Only inside the layout: the empty-result
+   view renders the row on the gallery's own page. */
+.gallery-story-layout .story-toolbar {
+  --color-background: var(--story-background);
+  --color-surface: var(--story-muted);
+  --color-elevated: var(--story-border);
+  --color-text: var(--story-foreground);
+  --color-muted-text: var(--story-muted-foreground);
+  --color-surface-border: rgba(255, 255, 255, 0.25);
+  --color-accent: var(--story-primary);
+  --accent-text: var(--story-primary);
+  --ui-accent-strong: var(--story-primary);
+  --ui-accent-fg: var(--story-primary-foreground);
+  --ui-accent-soft: color-mix(in srgb, var(--story-primary) 25%, transparent);
+}
+
+.gallery-story-layout .story-toolbar .gallery-toolbar-chip {
+  background-color: var(--story-primary);
+  color: var(--story-primary-foreground);
+}
+
+/* The toolbox spans the row. Its bar is not sticky here: the fixed nav above
+   is this layout's sticky chrome, and the bar would slide under it. */
+.story-toolbar .gallery-toolbox {
+  width: 100%;
+}
+
+.story-toolbar .gallery-toolbar {
+  position: relative;
+  top: auto !important;
+  margin: 0;
+  padding-left: 0;
+  padding-right: 0;
+  background: transparent;
+}
+
+.story-toolbar--empty {
+  justify-content: center;
+  padding: 0 0 1rem;
+}
+
+/* Directly below the row, the first scene needs less of its usual lead-in. */
+.story-toolbar + main > .story-scene:first-child {
+  padding-top: 3rem;
 }

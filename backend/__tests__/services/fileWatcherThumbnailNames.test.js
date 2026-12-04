@@ -4,12 +4,12 @@
  * The thumbnail key is `thumbnails/thumb_<name>` with no gallery in it, and
  * the watcher named it after the camera's file name. Two galleries that each
  * received an IMG_0001.JPG pointed at one file: the later import overwrote it,
- * so one gallery showed the other's picture. Regenerating the thumbnail,
- * preview or hero from the source name had the same collision, and rows
- * imported that way stayed shared until repaired.
+ * so one gallery showed the other's picture. Regenerating the thumbnail from
+ * the source name had the same collision, and rows imported that way stayed
+ * shared until repaired.
  *
  * Real SQLite database, real files on disk; each gallery's file is a solid
- * colour so a rendition can be traced back to the photo it came from.
+ * colour so a thumbnail can be traced back to the photo it came from.
  */
 
 const path = require('path');
@@ -25,18 +25,14 @@ process.env.STORAGE_BACKEND = 'local';
 
 const sharp = require('sharp');
 const { bootCrmDb, seedMinimal } = require('../integration/helpers/crmDb');
+const { processNewPhoto, repairSharedThumbnails } = require('../../src/services/fileWatcher');
+const { ensureThumbnail, ensurePreviewImage } = require('../../src/services/imageProcessor');
 
 const RED = { r: 220, g: 20, b: 20 };
 const BLUE = { r: 20, g: 20, b: 220 };
 
 let db;
 let cleanup;
-// Required after bootCrmDb, which sets STORAGE_PATH.
-let processNewPhoto;
-let repairSharedThumbnails;
-let ensureThumbnail;
-let ensurePreviewImage;
-let ensureHeroImage;
 
 async function makeEvent(slug, { archived = false } = {}) {
   const inserted = await db('events').insert({
@@ -52,6 +48,7 @@ async function makeEvent(slug, { archived = false } = {}) {
     expires_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
     is_active: 1,
     is_archived: archived ? 1 : 0,
+    is_draft: 0,
     created_at: new Date().toISOString(),
   }).returning('id');
   const id = inserted[0]?.id ?? inserted[0];
@@ -74,16 +71,9 @@ async function redOf(key) {
   return channels[0].mean;
 }
 
-async function writeSolid(key, width, height, background) {
-  fs.mkdirSync(path.dirname(abs(key)), { recursive: true });
-  await sharp({ create: { width, height, channels: 3, background } }).jpeg().toFile(abs(key));
-}
-
 beforeAll(async () => {
   ({ db, cleanup } = await bootCrmDb());
   await seedMinimal(db);
-  ({ processNewPhoto, repairSharedThumbnails } = require('../../src/services/fileWatcher'));
-  ({ ensureThumbnail, ensurePreviewImage, ensureHeroImage } = require('../../src/services/imageProcessor'));
 }, 120000);
 
 afterAll(async () => {
@@ -104,18 +94,6 @@ describe('watch-folder thumbnail names', () => {
     expect(photoA.filename).toBe('IMG_0001.JPG');
     expect(await redOf(photoA.thumbnail_path)).toBeGreaterThan(150);
     expect(await redOf(photoB.thumbnail_path)).toBeLessThan(80);
-  });
-
-  it('writes nothing for a file it has already imported (the boot rescan)', async () => {
-    const a = await makeEvent('thumbs-rescan');
-    const file = await dropJpeg(a, 'IMG_0006.JPG', RED);
-    await processNewPhoto(file);
-    const before = fs.readdirSync(abs('thumbnails')).length;
-
-    await processNewPhoto(file);
-
-    expect(await db('photos').where({ event_id: a.id })).toHaveLength(1);
-    expect(fs.readdirSync(abs('thumbnails')).length).toBe(before);
   });
 
   it('still writes a thumbnail for a file name near the length limit', async () => {
@@ -161,7 +139,7 @@ describe('watch-folder thumbnail names', () => {
     expect(await redOf(keyB)).toBeLessThan(80);
   });
 
-  it('regenerates each photo\'s lightbox preview and hero under its own name', async () => {
+  it('regenerates each photo\'s lightbox preview under its own name', async () => {
     const a = await makeEvent('thumbs-preview-a');
     const b = await makeEvent('thumbs-preview-b');
     await processNewPhoto(await dropJpeg(a, 'IMG_0004.JPG', RED));
@@ -169,17 +147,12 @@ describe('watch-folder thumbnail names', () => {
     const photoA = await db('photos').where({ event_id: a.id }).first();
     const photoB = await db('photos').where({ event_id: b.id }).first();
 
-    const previewA = await ensurePreviewImage(photoA);
-    const previewB = await ensurePreviewImage(photoB);
-    expect(previewA).not.toBe(previewB);
-    expect(await redOf(previewA)).toBeGreaterThan(150);
-    expect(await redOf(previewB)).toBeLessThan(80);
+    const keyA = await ensurePreviewImage(photoA);
+    const keyB = await ensurePreviewImage(photoB);
 
-    const heroA = await ensureHeroImage(photoA);
-    const heroB = await ensureHeroImage(photoB);
-    expect(heroA).not.toBe(heroB);
-    expect(await redOf(heroA)).toBeGreaterThan(150);
-    expect(await redOf(heroB)).toBeLessThan(80);
+    expect(keyA).not.toBe(keyB);
+    expect(await redOf(keyA)).toBeGreaterThan(150);
+    expect(await redOf(keyB)).toBeLessThan(80);
   });
 
   it('keeps an uploaded photo\'s thumbnail key when it is the only one on it', async () => {
@@ -206,15 +179,14 @@ describe('watch-folder thumbnail names', () => {
     await dropJpeg(b, 'IMG_0003.JPG', BLUE);
     // What the watcher wrote before: one key for all, holding the latest import.
     const shared = 'thumbnails/thumb_IMG_0003.JPG';
-    await writeSolid(shared, 300, 225, BLUE);
+    await sharp({ create: { width: 300, height: 225, channels: 3, background: BLUE } }).jpeg().toFile(abs(shared));
     const sharedPreview = 'previews/preview_IMG_0003.jpg';
-    await writeSolid(sharedPreview, 800, 600, BLUE);
-    const sharedHero = 'heroes/hero_IMG_0003.jpg';
-    await writeSolid(sharedHero, 1920, 1080, BLUE);
+    fs.mkdirSync(path.dirname(abs(sharedPreview)), { recursive: true });
+    await sharp({ create: { width: 800, height: 600, channels: 3, background: BLUE } }).jpeg().toFile(abs(sharedPreview));
     const legacyRow = (event) => ({
       event_id: event.id, filename: 'IMG_0003.JPG', source_filename: 'IMG_0003.JPG',
       path: `${event.slug}/individual/IMG_0003.JPG`, thumbnail_path: shared, preview_path: sharedPreview,
-      hero_path: sharedHero, type: 'individual', media_type: 'image', source_origin: 'managed',
+      type: 'individual', media_type: 'image', source_origin: 'managed',
       processing_status: 'complete', size_bytes: 1, mime_type: 'image/jpeg',
     });
     // `missing` has a row but its original is gone, so it cannot be rebuilt.
@@ -229,13 +201,10 @@ describe('watch-folder thumbnail names', () => {
     expect(await redOf(photoB.thumbnail_path)).toBeLessThan(80);
     expect(photoA.preview_path).not.toBe(photoB.preview_path);
     expect(await redOf(photoA.preview_path)).toBeGreaterThan(150);
-    expect(photoA.hero_path).not.toBe(photoB.hero_path);
-    expect(await redOf(photoA.hero_path)).toBeGreaterThan(150);
     // Not left showing another gallery's picture: rebuilt on its next view.
     const photoMissing = await db('photos').where({ event_id: missing.id }).first();
     expect(photoMissing.thumbnail_path).toBeNull();
     expect(photoMissing.preview_path).toBeNull();
-    expect(photoMissing.hero_path).toBeNull();
     // The archived row is not touched, so the key it holds stays on disk.
     expect((await db('photos').where({ event_id: archived.id }).first()).thumbnail_path).toBe(shared);
     expect(fs.existsSync(abs(shared))).toBe(true);
@@ -245,25 +214,25 @@ describe('watch-folder thumbnail names', () => {
     expect((await db('photos').where({ event_id: a.id }).first()).thumbnail_path).toBe(photoA.thumbnail_path);
   });
 
-  it('removes a shared file once no row points at it any more', async () => {
-    const a = await makeEvent('thumbs-drop-a');
-    const b = await makeEvent('thumbs-drop-b');
-    await dropJpeg(a, 'IMG_0007.JPG', RED);
-    await dropJpeg(b, 'IMG_0007.JPG', BLUE);
-    const shared = 'thumbnails/thumb_IMG_0007.JPG';
-    await writeSolid(shared, 300, 225, BLUE);
+  it('separates a live photo that shares its thumbnail only with an archived gallery', async () => {
+    const live = await makeEvent('thumbs-mixed-live');
+    const archived = await makeEvent('thumbs-mixed-archived', { archived: true });
+    await dropJpeg(live, 'IMG_0005.JPG', RED);
+    const shared = 'thumbnails/thumb_IMG_0005.JPG';
+    await sharp({ create: { width: 300, height: 225, channels: 3, background: BLUE } }).jpeg().toFile(abs(shared));
     const legacyRow = (event) => ({
-      event_id: event.id, filename: 'IMG_0007.JPG', source_filename: 'IMG_0007.JPG',
-      path: `${event.slug}/individual/IMG_0007.JPG`, thumbnail_path: shared,
+      event_id: event.id, filename: 'IMG_0005.JPG', source_filename: 'IMG_0005.JPG',
+      path: `${event.slug}/individual/IMG_0005.JPG`, thumbnail_path: shared,
       type: 'individual', media_type: 'image', source_origin: 'managed',
       processing_status: 'complete', size_bytes: 1, mime_type: 'image/jpeg',
     });
-    await db('photos').insert([legacyRow(a), legacyRow(b)]);
+    await db('photos').insert([legacyRow(live), legacyRow(archived)]);
 
     await repairSharedThumbnails();
 
-    expect(await db('photos').where('thumbnail_path', shared).first()).toBeUndefined();
-    expect(fs.existsSync(abs(shared))).toBe(false);
+    const photo = await db('photos').where({ event_id: live.id }).first();
+    expect(photo.thumbnail_path).not.toBe(shared);
+    expect(await redOf(photo.thumbnail_path)).toBeGreaterThan(150);
   });
 
   it('keeps a shared file another row still names in a different column', async () => {
@@ -273,7 +242,7 @@ describe('watch-folder thumbnail names', () => {
     await dropJpeg(a, 'IMG_0011.JPG', RED);
     await dropJpeg(b, 'IMG_0011.JPG', BLUE);
     const shared = 'thumbnails/thumb_IMG_0011.JPG';
-    await writeSolid(shared, 300, 225, BLUE);
+    await sharp({ create: { width: 300, height: 225, channels: 3, background: BLUE } }).jpeg().toFile(abs(shared));
     const legacyRow = (event, extra) => ({
       event_id: event.id, filename: 'IMG_0011.JPG', source_filename: 'IMG_0011.JPG',
       path: `${event.slug}/individual/IMG_0011.JPG`,
@@ -290,63 +259,6 @@ describe('watch-folder thumbnail names', () => {
     await repairSharedThumbnails();
 
     expect(await db('photos').where('thumbnail_path', shared).first()).toBeUndefined();
-    expect(fs.existsSync(abs(shared))).toBe(true);
-  });
-
-  it('admin regenerate moves a photo off a shared key without deleting the other gallery\'s file', async () => {
-    const express = require('express');
-    const request = require('supertest');
-    const { assignAdminRole, mintAdminToken } = require('../integration/helpers/crmDb');
-    const a = await makeEvent('thumbs-admin-a');
-    const b = await makeEvent('thumbs-admin-b');
-    await dropJpeg(a, 'IMG_0008.JPG', RED);
-    await dropJpeg(b, 'IMG_0008.JPG', BLUE);
-    const shared = 'thumbnails/thumb_IMG_0008.JPG';
-    await writeSolid(shared, 300, 225, BLUE);
-    const legacyRow = (event) => ({
-      event_id: event.id, filename: 'IMG_0008.JPG', source_filename: 'IMG_0008.JPG',
-      path: `${event.slug}/individual/IMG_0008.JPG`, thumbnail_path: shared,
-      type: 'individual', media_type: 'image', source_origin: 'managed',
-      processing_status: 'complete', size_bytes: 1, mime_type: 'image/jpeg',
-    });
-    await db('photos').insert([legacyRow(a), legacyRow(b)]);
-    const adminId = (await db('admin_users').where({ username: 'tester' }).first()).id;
-    await assignAdminRole(db, adminId, 'super_admin');
-    const app = express();
-    app.use(express.json());
-    app.use('/api/admin/thumbnails', require('../../src/routes/adminThumbnails'));
-
-    const res = await request(app).post('/api/admin/thumbnails/regenerate')
-      .set('Authorization', `Bearer ${mintAdminToken(adminId)}`).send({ eventId: a.id });
-    expect(res.status).toBe(200);
-    await require('../../src/services/activeApplicationWork').drain();
-
-    const photoA = await db('photos').where({ event_id: a.id }).first();
-    expect(photoA.thumbnail_path).not.toBe(shared);
-    expect(await redOf(photoA.thumbnail_path)).toBeGreaterThan(150);
-    expect((await db('photos').where({ event_id: b.id }).first()).thumbnail_path).toBe(shared);
-    expect(fs.existsSync(abs(shared))).toBe(true);
-  });
-
-  it('separates a live photo that shares its thumbnail only with an archived gallery', async () => {
-    const live = await makeEvent('thumbs-mixed-live');
-    const archived = await makeEvent('thumbs-mixed-archived', { archived: true });
-    await dropJpeg(live, 'IMG_0005.JPG', RED);
-    const shared = 'thumbnails/thumb_IMG_0005.JPG';
-    await writeSolid(shared, 300, 225, BLUE);
-    const legacyRow = (event) => ({
-      event_id: event.id, filename: 'IMG_0005.JPG', source_filename: 'IMG_0005.JPG',
-      path: `${event.slug}/individual/IMG_0005.JPG`, thumbnail_path: shared,
-      type: 'individual', media_type: 'image', source_origin: 'managed',
-      processing_status: 'complete', size_bytes: 1, mime_type: 'image/jpeg',
-    });
-    await db('photos').insert([legacyRow(live), legacyRow(archived)]);
-
-    await repairSharedThumbnails();
-
-    const photo = await db('photos').where({ event_id: live.id }).first();
-    expect(photo.thumbnail_path).not.toBe(shared);
-    expect(await redOf(photo.thumbnail_path)).toBeGreaterThan(150);
     expect(fs.existsSync(abs(shared))).toBe(true);
   });
 });

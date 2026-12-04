@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { getApiBaseUrl, buildResourceUrl, buildShareLinkUrl, buildPublicUrl, resolvePublicBaseUrl } from '../url';
+import { getApiBaseUrl, buildResourceUrl, buildAdminPreviewUrl, buildShareLinkUrl, buildPublicUrl, resolvePublicBaseUrl } from '../url';
 const originalLocation = window.location;
 
 const setLocation = (origin: string) => {
@@ -82,6 +82,7 @@ describe('url utilities', () => {
       const base = resolvePublicBaseUrl('https://galerie.example.com');
       expect(buildShareLinkUrl('/gallery/wed/tok', base)).toBe('https://galerie.example.com/gallery/wed/tok');
       expect(buildShareLinkUrl('wed/tok', base)).toBe('https://galerie.example.com/gallery/wed/tok');
+      expect(buildShareLinkUrl('/code', base)).toBe('https://galerie.example.com/code');
       expect(buildShareLinkUrl(null, base)).toBe('#');
     });
 
@@ -98,6 +99,29 @@ describe('url utilities', () => {
     it('builds other public links on the base', () => {
       expect(buildPublicUrl('/s/short', 'https://galerie.example.com/')).toBe('https://galerie.example.com/s/short');
       expect(buildPublicUrl('book', 'https://galerie.example.com')).toBe('https://galerie.example.com/book');
+    });
+
+    it('leaves the admin preview link on the browser origin', () => {
+      expect(buildAdminPreviewUrl('/gallery/wed/tok')).toBe('https://galerie.int.example.com/gallery/wed/tok?admin_preview=1');
+    });
+  });
+
+  describe('buildAdminPreviewUrl', () => {
+    it('adds the admin preview flag to a slug share link', () => {
+      expect(buildAdminPreviewUrl('wedding-2026/abc123')).toBe('https://example.com/gallery/wedding-2026/abc123?admin_preview=1');
+    });
+
+    it('appends with & when the share link already has a query', () => {
+      expect(buildAdminPreviewUrl('/gallery/wed?token=abc')).toBe('https://example.com/gallery/wed?token=abc&admin_preview=1');
+    });
+
+    it('keeps a hash after the flag', () => {
+      expect(buildAdminPreviewUrl('https://example.com/gallery/wed#top')).toBe('https://example.com/gallery/wed?admin_preview=1#top');
+    });
+
+    it('returns # for a missing share link', () => {
+      expect(buildAdminPreviewUrl(null)).toBe('#');
+      expect(buildAdminPreviewUrl('')).toBe('#');
     });
   });
 });

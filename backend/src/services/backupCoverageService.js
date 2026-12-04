@@ -66,10 +66,22 @@ const STORAGE_ROOT = () => getStoragePath();
  * `tmp`        — short-lived scratch space (e.g. PDF render staging,
  *                S3 multipart uploads). Re-created on demand, never
  *                holds the only copy of anything.
+ *
+ * `hls`        — adaptive streaming ladders (issue 1733). Transcoded from
+ *                the originals, as large again as the videos, and rebuilt
+ *                by the queue when a restore leaves a row without one.
+ *
+ * `edits`      — the photo editor's full-size renders and RAW develop
+ *                previews (issue 2619). Caches of what the database holds
+ *                (the edit parameters, the filters' LUTs): a restore
+ *                without them renders them again, and guests are never
+ *                served the original meanwhile (photoEditRender.js).
  */
 const EXPECTED_NON_BACKUP_DIRS = new Set([
   'backups',
   'tmp',
+  'hls',
+  'edits',
 ]);
 
 /**
@@ -108,7 +120,6 @@ async function readBackupConfig() {
 
 async function listConfiguredPaths() {
   try {
-    if (!(await db.schema.hasTable('backup_paths'))) return null;
     return await db('backup_paths')
       .orderBy('display_order', 'asc')
       .select('path', 'include_in_default', 'feature_flag', 'display_order', 'description');
@@ -155,12 +166,10 @@ async function buildDatabaseStatus(config) {
 
   let recent = null;
   try {
-    if (await db.schema.hasTable('database_backup_runs')) {
-      recent = await db('database_backup_runs')
-        .where('status', 'completed')
-        .orderBy('completed_at', 'desc')
-        .first();
-    }
+    recent = await db('database_backup_runs')
+      .where('status', 'completed')
+      .orderBy('completed_at', 'desc')
+      .first();
   } catch (err) {
     logger.warn(`backup-coverage: could not read database_backup_runs — ${err.message}`);
   }
@@ -295,12 +304,16 @@ async function getCoverageReport() {
   const configuredRows = await listConfiguredPaths();
   const diskDirs = await listTopLevelStorageDirs();
 
-  // Fallback when the table doesn't exist yet (migration 108 hasn't
+  // Fallback when the table doesn't exist yet (migration 109 hasn't
   // run for some reason). Mirrors the walker's LEGACY_BACKUP_PATHS
   // contract — every other layer of this system uses the same
   // belt-and-suspenders fallback.
   const fallback = configuredRows === null;
   const effectiveRows = configuredRows || [
+    { path: 'album-products', include_in_default: true, feature_flag: null, display_order: 110, description: 'Private product option images' },
+    { path: '.print-sales', include_in_default: true, feature_flag: null, display_order: 115, description: 'Retained print order originals and production artwork' },
+    { path: 'website', include_in_default: true, feature_flag: null, display_order: 120, description: 'Website builder images and hero videos' },
+    { path: 'fonts', include_in_default: true, feature_flag: null, display_order: 125, description: 'Uploaded fonts' },
     { path: 'events/active',    include_in_default: true,  feature_flag: null,                       display_order: 10, description: 'Legacy fallback (backup_paths missing)' },
     { path: 'events/archived',  include_in_default: true,  feature_flag: 'backup_include_archived', display_order: 20, description: 'Legacy fallback (backup_paths missing)' },
     { path: 'thumbnails',       include_in_default: true,  feature_flag: null,                       display_order: 30, description: 'Legacy fallback (backup_paths missing)' },
@@ -308,6 +321,7 @@ async function getCoverageReport() {
     { path: 'heroes',           include_in_default: true,  feature_flag: null,                       display_order: 50, description: 'Legacy fallback (backup_paths missing)' },
     { path: 'uploads',          include_in_default: true,  feature_flag: null,                       display_order: 60, description: 'Legacy fallback (backup_paths missing)' },
     { path: 'business-docs',    include_in_default: true,  feature_flag: null,                       display_order: 70, description: 'Legacy fallback (backup_paths missing)' },
+    { path: 'videos',           include_in_default: true,  feature_flag: null,                       display_order: 80, description: 'Legacy fallback (backup_paths missing)' },
   ];
 
   const [database, paths] = await Promise.all([
@@ -354,8 +368,3 @@ module.exports = {
   EXPECTED_NON_BACKUP_DIRS,
   DB_DUMP_STALE_AFTER_MS,
 };
-
-// Silence unused import lint warning — backupService is required so
-// the module-graph cache primes (some tests jest.mock it before
-// requiring this service).
-void backupService;

@@ -3,7 +3,7 @@ import i18n from '../config';
 import en from '../locales/en.json';
 import de from '../locales/de.json';
 
-describe('bundled translations with the patched HTTP backend', () => {
+describe('bundled translations', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -25,5 +25,13 @@ describe('bundled translations with the patched HTTP backend', () => {
     } finally {
       await i18n.changeLanguage(previousLanguage || 'en');
     }
+  });
+  it('bundles a nonempty German translation for every print-sales label', () => {
+    const labels = (value: Record<string, unknown>, prefix = ''): string[] => Object.entries(value).flatMap(([key, item]) => {
+      if (typeof item !== 'string') return labels(item as Record<string, unknown>, `${prefix}${key}.`);
+      expect(item.trim()).not.toBe('');
+      return [`${prefix}${key}`];
+    });
+    expect(labels(de.printSales).sort()).toEqual(labels(en.printSales).sort());
   });
 });

@@ -1,20 +1,28 @@
 /**
  * Small helper to read app_settings rows.
  *
- * The picpeak codebase has TWO settings services:
- *   - `src/services/settingsService.js` queries a `settings` table that
- *     doesn't actually exist on most deployments (legacy SQLite-era
- *     name). Calling getSetting() from there raises
- *     "relation \"settings\" does not exist" on Postgres.
- *   - The canonical store is `app_settings`, accessed inline by every
- *     other service (shareLinkService, customerAccountsService,
- *     authSecurity, dateFormatter, …).
- *
- * The CRM services use this helper instead of settingsService so the
- * crm_* keys seeded by migration 102 are actually readable.
+ * `app_settings` is the settings store, also read inline by other services
+ * (shareLinkService, customerAccountsService, authSecurity, dateFormatter,
+ * …). The CRM services read the crm_* keys seeded by migration 102 through
+ * this helper.
  */
 
 const { db } = require('../database/db');
+
+/**
+ * A stored app_settings value: JSON when it parses, the raw string when it
+ * does not (hand-edited plain strings), null when absent. For callers that
+ * read several keys in one query instead of one getAppSetting per key.
+ */
+function parseSettingValue(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch (_) {
+    return value;
+  }
+}
 
 /**
  * Read a single app_settings row by key. Returns the parsed value or
@@ -31,11 +39,18 @@ async function getAppSetting(key, defaultValue = null, conn = db) {
   // the single-connection SQLite pool while the trx holds it → deadlock.
   const row = await conn('app_settings').where({ setting_key: key }).first();
   if (!row || row.setting_value == null) return defaultValue;
-  try {
-    return JSON.parse(row.setting_value);
-  } catch (_) {
-    return row.setting_value;
-  }
+  return parseSettingValue(row.setting_value);
+}
+
+/**
+ * Several settings at once: { key: parsed value } for the keys that are
+ * stored (a key with no row is absent, so the caller's default applies).
+ */
+async function getAppSettings(keys, conn = db) {
+  const rows = await conn('app_settings').whereIn('setting_key', keys);
+  const out = {};
+  rows.forEach((row) => { out[row.setting_key] = parseSettingValue(row.setting_value); });
+  return out;
 }
 
 /**
@@ -56,4 +71,4 @@ async function upsertAppSetting(setting_key, setting_value, setting_type, conn =
   }
 }
 
-module.exports = { getAppSetting, upsertAppSetting };
+module.exports = { getAppSetting, getAppSettings, parseSettingValue, upsertAppSetting };

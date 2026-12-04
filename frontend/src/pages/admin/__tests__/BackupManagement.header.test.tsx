@@ -30,26 +30,23 @@ vi.mock('../../../hooks/useLocalizedDate', () => ({
 vi.mock('../../../components/admin/BackupDashboard', () => ({ BackupDashboard: () => null }));
 vi.mock('../../../components/admin/BackupConfiguration', () => ({ BackupConfiguration: () => null }));
 vi.mock('../../../components/admin/BackupHistory', () => ({ BackupHistory: () => null }));
-vi.mock('../../../components/admin/RestoreWizard', () => ({ RestoreWizard: () => <div>restore-wizard</div> }));
+vi.mock('../../../components/admin/RestoreWizard', () => ({ RestoreWizard: () => null }));
 vi.mock('../../../components/admin/PicpeakBackupCard', () => ({ PicpeakExportCard: () => null }));
 vi.mock('../../../components/admin/BackupIntegrityCard', () => ({ BackupIntegrityCard: () => null }));
 vi.mock('../../../components/admin/BackupCoverageCard', () => ({ BackupCoverageCard: () => null }));
+vi.mock('../../../components/admin/RestoreTestCard', () => ({ RestoreTestCard: () => null }));
+vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureFlags: () => ({ flags: { backupRestoreTest: false } }) }));
 
 const completed = { id: 1, status: 'completed', created_at: '2026-09-23T03:00:00Z' };
 const failed = { id: 2, status: 'failed', created_at: '2026-09-24T08:38:00Z' };
 const running = { id: 3, status: 'running', created_at: '2026-09-24T09:00:00Z' };
 
-const renderWithStatus = async (status: Record<string, unknown>, url = '/admin/settings?tab=backup') => {
+const renderWithStatus = async (status: Record<string, unknown>) => {
   get.mockImplementation(async (url: string) => ({
     data: url.endsWith('/status') ? { isRunning: false, ...status } : { backup_enabled: true },
   }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  window.history.replaceState(null, '', url);
-  render(
-    <MemoryRouter initialEntries={[url]}>
-      <QueryClientProvider client={client}><BackupManagement /></QueryClientProvider>
-    </MemoryRouter>,
-  );
+  render(<MemoryRouter><QueryClientProvider client={client}><BackupManagement /></QueryClientProvider></MemoryRouter>);
   await screen.findByText('backup.title');
 };
 
@@ -58,7 +55,7 @@ describe('BackupManagement header', () => {
     await renderWithStatus({ lastBackup: failed, lastSuccessfulBackup: completed });
 
     const label = screen.getByText(/backup.status.latestAttemptFailed/);
-    expect(label).toHaveClass('text-red-700');
+    expect(label).toHaveClass('text-danger-text');
     expect(label).toHaveTextContent(`at ${failed.created_at}`);
     expect(screen.getByText(/backup.status.lastSuccessfulBackup/)).toHaveTextContent(`at ${completed.created_at}`);
     expect(screen.queryByText(/backup.status.lastBackup:/)).not.toBeInTheDocument();
@@ -66,13 +63,25 @@ describe('BackupManagement header', () => {
 
   it('shows a running newest attempt in blue', async () => {
     await renderWithStatus({ lastBackup: running, lastSuccessfulBackup: completed });
-    expect(screen.getByText(/backup.status.latestAttemptRunning/)).toHaveClass('text-blue-600');
+    expect(screen.getByText(/backup.status.latestAttemptRunning/)).toHaveClass('text-info-text');
   });
 
   it('shows a completed newest attempt as the last backup, in green', async () => {
     await renderWithStatus({ lastBackup: completed, lastSuccessfulBackup: completed });
     const label = screen.getByText(/backup.status.lastBackup:/);
-    expect(label.previousElementSibling).toHaveClass('text-green-500');
+    expect(label.previousElementSibling).toHaveClass('text-success');
+  });
+
+  it('warns before a backup is started that an unusable signing key will fail it, with the reason', async () => {
+    const reason = 'The backup manifest key file /data/backup-manifest.key is group- or world-writable (mode 0666)';
+    await renderWithStatus({ lastBackup: completed, signingKey: { ready: false, source: 'invalid', keyId: null, reason } });
+    expect(screen.getByText('backup.status.signingKeyInvalid')).toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+  });
+
+  it('shows no key warning while the signing key is usable or not yet created', async () => {
+    await renderWithStatus({ lastBackup: completed, signingKey: { ready: false, source: 'missing', keyId: null } });
+    expect(screen.queryByText('backup.status.signingKeyInvalid')).not.toBeInTheDocument();
   });
 });
 
@@ -96,20 +105,5 @@ describe('BackupManagement and the restore re-login marker', () => {
     setMarker();
     await renderWithStatus({ lastBackup: completed });
     expect(sessionStorage.getItem(MARKER)).not.toBeNull();
-  });
-});
-
-// The sign-in after a restore links to /admin/settings?tab=backup&backupTab=restore.
-describe('BackupManagement ?backupTab=', () => {
-  afterEach(() => { window.history.replaceState(null, '', '/'); });
-
-  it('opens the restore tab the link names', async () => {
-    await renderWithStatus({ lastBackup: completed }, '/admin/settings?tab=backup&backupTab=restore');
-    expect(screen.getByText('restore-wizard')).toBeInTheDocument();
-  });
-
-  it('opens the dashboard tab without it', async () => {
-    await renderWithStatus({ lastBackup: completed });
-    expect(screen.queryByText('restore-wizard')).not.toBeInTheDocument();
   });
 });

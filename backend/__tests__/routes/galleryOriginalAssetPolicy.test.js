@@ -30,6 +30,18 @@ describe('gallery original-asset authority', () => {
     { issuer: 'picpeak-auth', expiresIn: '1h' });
   const get = (route, id = imageId, headers = {}) => request(app).get(`/api/gallery/${SLUG}/${route}/${id}`)
     .set({ Authorization: `Bearer ${token()}`, ...headers }).buffer().parse(binary);
+  // A reserved download grant settles on the response's 'close', which can
+  // come after the client already has the body. Until then the row is
+  // pending; a settlement that lands after a test deleted its grants
+  // re-inserts the delivered one and uses up a later test's download limit.
+  const grantsSettled = async () => {
+    for (let i = 0; i < 500; i++) {
+      const pending = await db('event_download_grants').where({ event_id: eventId }).where('pending_holders', '>', 0).first();
+      if (!pending) return;
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+    throw new Error('Download grants did not settle');
+  };
 
   beforeAll(async () => {
     ({ db, cleanup } = await bootCrmDb());
@@ -200,6 +212,9 @@ describe('gallery original-asset authority', () => {
       await db('photos').where({ id: imageId }).update({ preview_path: key, thumbnail_path: key });
     };
     try {
+      await db('events').where({ id: eventId }).update({ allow_downloads: 1, download_limit: 1 });
+      expect((await get('download')).status).toBe(404);
+      await db('events').where({ id: eventId }).update({ allow_downloads: 0, download_limit: null });
       await expectRebuilt();
       // A hero fallback may redirect, but following it never returns source.
       const hero = await get('hero');
@@ -231,6 +246,146 @@ describe('gallery original-asset authority', () => {
       expect(marked.body).not.toEqual(plain.body);
       expect((await sharp(marked.body).metadata()).width).toBeLessThanOrEqual(1920);
     } finally { spy.mockRestore(); }
+  });
+  test('restricted playback prefers the web copy and otherwise streams the source inline', async () => {
+    const copy = Buffer.from('bounded-transcoded-video-preview');
+    const copyKey = `videos/web_${videoId}_source.mp4`;
+    const sourceKey = `events/active/${SLUG}/individual/source.mp4`;
+    await storage.put(copyKey, copy);
+    await db('photos').where({ id: videoId }).update({ web_path: copyKey, web_status: 'complete' });
+    await db('events').where({ id: eventId }).update({ allow_downloads: 0 });
+    try {
+      const whole = await get('photo', videoId);
+      expect(whole.body).toEqual(copy);
+      expect(whole.headers['content-disposition']).toBe('inline');
+      const range = await get('photo', videoId, { Range: 'bytes=1-6' });
+      expect(range.status).toBe(206);
+      expect(range.body).toEqual(copy.subarray(1, 7));
+      // A pointer that is not this video's own web copy is never read as one,
+      // traversal out of the namespace included; playback goes on from the
+      // source instead.
+      await storage.put(`videos/web_${videoId + 1}_other.mp4`, copy);
+      const traversal = `videos/web_${videoId}_x/../../events/active/${SLUG}/individual/source.mp4`;
+      for (const pointer of [traversal, sourceKey, `videos/web_${videoId + 1}_other.mp4`, `videos\\web_${videoId}_source.mp4`]) {
+        await db('photos').where({ id: videoId }).update({ web_path: pointer, web_status: 'complete' });
+        const statSpy = jest.spyOn(storage, 'stat');
+        try {
+          const res = await get('photo', videoId);
+          expect(res.status).toBe(200);
+          expect(res.body).toEqual(VIDEO);
+          expect(res.headers['content-type']).toBe('video/mp4');
+          expect(res.headers['content-disposition']).toBe('inline');
+          // The source key is stat'ed once, as the source it is.
+          expect(statSpy.mock.calls.filter(([k]) => k === pointer)).toHaveLength(pointer === sourceKey ? 1 : 0);
+        } finally { statSpy.mockRestore(); }
+      }
+      // The copy is gone from storage: still playing, from the source.
+      await db('photos').where({ id: videoId }).update({ web_path: copyKey, web_status: 'complete' });
+      await storage.delete(copyKey);
+      const fallback = await get('photo', videoId, { Range: 'bytes=0-5' });
+      expect(fallback.status).toBe(206);
+      expect(fallback.body).toEqual(VIDEO.subarray(0, 6));
+      expect(fallback.headers['content-disposition']).toBe('inline');
+    } finally {
+      await db('photos').where({ id: videoId }).update({ web_path: null, web_status: null });
+    }
+  });
+  test('the web copy plays free for client and guest; only source bytes take a download slot', async () => {
+    const copy = Buffer.from('bounded-transcoded-video-preview');
+    const copyKey = `videos/web_${videoId}_source.mp4`;
+    await storage.put(copyKey, copy);
+    await db('photos').where({ id: videoId }).update({ web_path: copyKey, web_status: 'complete' });
+    await db('events').where({ id: eventId }).update({ download_limit: 5 });
+    const client = { Authorization: `Bearer ${token({ accessLevel: 'client' })}` };
+    const grants = () => db('event_download_grants').where({ event_id: eventId, photo_id: videoId });
+    try {
+      for (const headers of [{}, client]) {
+        const res = await get('photo', videoId, headers);
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual(copy);
+      }
+      expect(await grants()).toHaveLength(0);
+      // Without a copy it is the source again: the guest is refused and the
+      // client's play is counted, as before.
+      await db('photos').where({ id: videoId }).update({ web_path: null, web_status: null });
+      expect((await get('photo', videoId)).status).toBe(403);
+      expect(await grants()).toHaveLength(0);
+      const counted = await get('photo', videoId, client);
+      expect(counted.status).toBe(200);
+      expect(counted.body).toEqual(VIDEO);
+      expect(await grants()).toHaveLength(1);
+    } finally {
+      await grantsSettled();
+      await grants().del();
+      await storage.delete(copyKey).catch(() => {});
+      await db('photos').where({ id: videoId }).update({ web_path: null, web_status: null });
+      await db('events').where({ id: eventId }).update({ download_limit: null });
+    }
+  });
+  test('a metadata-free remux plays in place of the original and counts like it (issue 2102)', async () => {
+    const remux = Buffer.from('remuxed-original-without-metadata');
+    const remuxKey = `videos/web_${videoId}_remux_11111111-1111-4111-8111-111111111111_source.mp4`;
+    await storage.put(remuxKey, remux);
+    await db('photos').where({ id: videoId }).update({ web_path: remuxKey, web_status: 'complete' });
+    await db('events').where({ id: eventId }).update({ download_limit: 5 });
+    const client = { Authorization: `Bearer ${token({ accessLevel: 'client' })}` };
+    const grants = () => db('event_download_grants').where({ event_id: eventId, photo_id: videoId });
+    try {
+      // The guest may not draw on the quota: refused, as for the original.
+      expect((await get('photo', videoId)).status).toBe(403);
+      expect(await grants()).toHaveLength(0);
+      // The client plays the remux, never the original's bytes, and the play is counted.
+      const counted = await get('photo', videoId, client);
+      expect(counted.status).toBe(200);
+      expect(counted.body).toEqual(remux);
+      expect(await grants()).toHaveLength(1);
+    } finally {
+      await grantsSettled();
+      await grants().del();
+      await storage.delete(remuxKey).catch(() => {});
+      await db('photos').where({ id: videoId }).update({ web_path: null, web_status: null });
+      await db('events').where({ id: eventId }).update({ download_limit: null });
+    }
+  });
+  test('a video storage fails to return takes no download slot, whole or by range', async () => {
+    await db('events').where({ id: eventId }).update({ download_limit: 5 });
+    const client = { Authorization: `Bearer ${token({ accessLevel: 'client' })}` };
+    const grants = () => db('event_download_grants').where({ event_id: eventId, photo_id: videoId });
+    const videoKey = `events/active/${SLUG}/individual/source.mp4`;
+    // The slot is reserved before storage is read: record it there, so the
+    // wait below is for a release that has something to release.
+    let heldAtFailure;
+    const fail = (method) => {
+      const real = storage[method].bind(storage);
+      return jest.spyOn(storage, method).mockImplementation(async (key, ...rest) => {
+        if (key !== videoKey) return real(key, ...rest);
+        heldAtFailure = Array.from(await grants(), (row) => Number(row.pending_holders));
+        throw new Error('storage unreachable');
+      });
+    };
+    try {
+      for (const [method, headers] of [['get', client], ['getRange', { ...client, Range: 'bytes=0-5' }]]) {
+        const spy = fail(method);
+        heldAtFailure = null;
+        try {
+          const res = await get('photo', videoId, headers);
+          expect(res.status).toBeGreaterThanOrEqual(500);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(heldAtFailure).toEqual([1]);
+        // The reservation settles on close: once it has, nothing may remain.
+        await grantsSettled();
+        expect(await grants()).toHaveLength(0);
+      }
+      const counted = await get('photo', videoId, client);
+      expect(counted.status).toBe(200);
+      expect(counted.body).toEqual(VIDEO);
+    } finally {
+      await grantsSettled();
+      await grants().del();
+      await db('events').where({ id: eventId }).update({ download_limit: null });
+    }
   });
   test('a legacy-shaped rendition pointer is rebuilt instead of answering 404', async () => {
     expect((await get('thumbnail')).status).toBe(200);
@@ -310,5 +465,30 @@ describe('gallery original-asset authority', () => {
       await db('events').where({ id: eventId }).update({ og_image_share_enabled: 0, hero_photo_id: null });
       await db('photos').whereIn('id', [imageId, brokenId]).update({ thumbnail_path: null });
     }
+  });
+  test('numeric grants cannot override event/category switches and inherited folders withhold originals', async () => {
+    await db('events').where({ id: eventId }).update({ download_limit: 1 });
+    expect((await get('photo')).status).toBe(302);
+    const client = { Authorization: `Bearer ${token({ accessLevel: 'client' })}` };
+    const download = await get('download', imageId, client);
+    // The refusal body names which check refused (limit, category, hidden).
+    expect({ status: download.status, body: download.status === 200 ? null : download.body.toString() })
+      .toEqual({ status: 200, body: null });
+    // The original is only released once the grant is delivered, not pending.
+    await grantsSettled();
+    expect((await get('photo')).body).toEqual(source);
+    await db('photo_categories').where({ id: categoryId }).update({ allow_downloads: 0 });
+    expect((await get('photo')).status).toBe(302);
+    await db('events').where({ id: eventId }).update({ download_limit: null });
+    await db('photo_categories').where({ id: categoryId }).update({ allow_downloads: 1 });
+    const parent = unwrap(await db('photo_categories').insert({ name: 'Parent', slug: 'parent', event_id: eventId,
+      is_global: 0, is_folder: 1, allow_downloads: 0 }).returning('id'));
+    const child = unwrap(await db('photo_categories').insert({ name: 'Child', slug: 'child', event_id: eventId,
+      is_global: 0, is_folder: 1, parent_id: parent, allow_downloads: 1 }).returning('id'));
+    await db('photos').where({ id: imageId }).update({ folder_id: child });
+    try {
+      expect((await get('photo')).status).toBe(302);
+      expect((await get('download')).status).toBe(403);
+    } finally { await db('photos').where({ id: imageId }).update({ folder_id: null }); }
   });
 });

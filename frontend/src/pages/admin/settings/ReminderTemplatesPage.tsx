@@ -32,8 +32,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Save, AlertTriangle, Workflow as WorkflowIcon } from 'lucide-react';
-import { Button, Card, Loading, Input } from '../../../components/common';
+import { Mail, Workflow as WorkflowIcon } from 'lucide-react';
+import { Card, Loading, Input, Badge, Notice } from '../../../components/common';
 import { SUPPORTED_LANGUAGES } from '../../../components/common/LanguageSelector';
 import { EmailTemplateEditor } from '../../../components/admin/EmailTemplateEditor';
 import { eventTypesService } from '../../../services/eventTypes.service';
@@ -41,6 +41,9 @@ import { emailService, type EmailTemplateTranslation } from '../../../services/e
 import { settingsService } from '../../../services/settings.service';
 import { useFeatureFlags } from '../../../contexts/FeatureFlagsContext';
 import { useMutationWithToast } from '../../../hooks';
+import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
+import { useConfirm } from '../../../components/common/ConfirmDialog';
+import { SectionPageHeader } from '../../../components/admin/SectionPageHeader';
 
 const TEMPLATE_KEY_DEFAULT = 'event_reminder_default';
 const TEMPLATE_KEY_PREFIX = 'event_reminder_';
@@ -78,12 +81,16 @@ export const ReminderTemplatesPage: React.FC = () => {
   });
   const [enabled, setEnabled] = useState<boolean>(false);
   const [daysBefore, setDaysBefore] = useState<number>(2);
+  // What the server last sent, so the save bar can tell dirty from clean.
+  const [loadedSettings, setLoadedSettings] = useState<{ enabled: boolean; daysBefore: number } | null>(null);
   useEffect(() => {
     if (!settings) return;
     const e = settings.crm_event_reminders_enabled;
-    setEnabled(e === true || e === 'true' || e === 1 || e === '1');
     const d = Number(settings.crm_event_reminders_days_before);
-    setDaysBefore(Number.isFinite(d) ? d : 2);
+    const next = { enabled: e === true || e === 'true' || e === 1 || e === '1', daysBefore: Number.isFinite(d) ? d : 2 };
+    setEnabled(next.enabled);
+    setDaysBefore(next.daysBefore);
+    setLoadedSettings(next);
   }, [settings]);
   const saveSettingsMutation = useMutationWithToast({
     mutationFn: () => settingsService.updateSettings({
@@ -166,6 +173,7 @@ export const ReminderTemplatesPage: React.FC = () => {
     return out;
   };
   const [translations, setTranslations] = useState<Record<string, EmailTemplateTranslation>>(blankAllLangs);
+  const [loadedTranslations, setLoadedTranslations] = useState<Record<string, EmailTemplateTranslation>>(blankAllLangs);
 
   useEffect(() => {
     // Repopulate form from the resolved source:
@@ -187,9 +195,36 @@ export const ReminderTemplatesPage: React.FC = () => {
       }
     }
     setTranslations(next);
+    setLoadedTranslations(next);
     setEditingLang('en');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey, selectedTemplate, defaultTemplate]);
+
+  // ---- Dirty state for the shared save bar ------------------------------
+  // One bar saves whatever is dirty: the global settings, the open template,
+  // or both. Switching templates with unsaved edits asks first.
+  const confirm = useConfirm();
+  const settingsDirty = !!loadedSettings && (enabled !== loadedSettings.enabled || daysBefore !== loadedSettings.daysBefore);
+  const templateDirty = JSON.stringify(translations) !== JSON.stringify(loadedTranslations);
+  const isDirty = settingsDirty || templateDirty;
+  const discardAll = () => {
+    if (loadedSettings) { setEnabled(loadedSettings.enabled); setDaysBefore(loadedSettings.daysBefore); }
+    setTranslations(loadedTranslations);
+  };
+  const selectTemplate = async (key: string) => {
+    if (key === selectedKey) return;
+    if (templateDirty) {
+      const ok = await confirm({
+        title: t('settings.saveBar.leaveTitle', 'Discard unsaved changes?'),
+        message: t('settings.saveBar.leaveMessage', 'You have unsaved changes on this page. Leaving now discards them.'),
+        confirmLabel: t('settings.saveBar.leaveConfirm', 'Discard and leave'),
+        cancelLabel: t('settings.saveBar.leaveCancel', 'Stay'),
+        variant: 'warning',
+      });
+      if (!ok) return;
+    }
+    setSelectedKey(key);
+  };
 
   // ---- Save -------------------------------------------------------------
   const saveMutation = useMutationWithToast({
@@ -246,65 +281,47 @@ export const ReminderTemplatesPage: React.FC = () => {
 
   return (
     <div>
-      <div className="mb-4 flex items-center gap-3">
-        {/* Settings has no child path routes — its tabs are selected with
-            ?tab= — so "/admin/settings/crm" matched nothing, fell through
-            to the global catch-all and rendered the public not-found page
-            outside the admin chrome (main PR 1730). */}
-        <Link to="/admin/settings?tab=crm" className="p-2 -ml-2 rounded hover:bg-neutral-100 dark:hover:bg-neutral-700">
-          <ArrowLeft className="w-4 h-4" />
-        </Link>
-        {/* Explicit neutral colours (not `text-theme` / `text-muted-theme`):
-            those resolve to the gallery branding theme's --color-text, which
-            is applied globally on <html> and renders near-white inside the
-            light admin chrome (QA S13). */}
-        <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
-          {t('reminderTemplates.title', 'Pre-event reminder emails')}
-        </h1>
-      </div>
+      <SectionPageHeader
+        feature="reminderEmails"
+        icon={Mail}
+        title={t('reminderTemplates.title', 'Pre-event reminder emails')}
+      />
 
       {/* Schedule (on/off + lead time): in Workflows when the engine is live,
           else the legacy global controls. */}
       <Card className="mb-4">
         {workflowsLive ? (
-          <div className="flex items-start gap-2 text-sm text-blue-800 dark:text-blue-200">
+          <div className="flex items-start gap-2 text-sm text-info-text">
             <WorkflowIcon className="w-4 h-4 mt-0.5 shrink-0" />
             <div>
               <p className="font-medium">{t('reminderTemplates.scheduleMoved.title', 'The reminder schedule is now in Workflows')}</p>
-              <p className="mt-1 text-neutral-600 dark:text-neutral-400">
-                {t('reminderTemplates.scheduleMoved.body', 'Whether pre-event reminders are sent, and how many days before the event, is configured in the “Pre-event reminder” workflow. This page edits the email templates; per-event overrides stay on each event’s detail page.')}{' '}
-                <Link to="/admin/workflows" className="underline font-medium">{t('reminderTemplates.scheduleMoved.link', 'Open Workflows')}</Link>
+              <p className="mt-1 text-soft">
+                {t('reminderTemplates.scheduleMoved.body', 'Whether pre-event reminders are sent, and how many days before the event, is configured in the “Pre-event reminder” workflow. This page edits the email templates; per-gallery overrides stay on each gallery’s detail page.')}{' '}
+                <Link to="/admin/automation/workflows" className="underline font-medium">{t('reminderTemplates.scheduleMoved.link', 'Open Workflows')}</Link>
               </p>
             </div>
           </div>
         ) : (
           <>
-            <h3 className="font-semibold text-sm text-neutral-900 dark:text-neutral-100 mb-2">
+            <h3 className="font-semibold text-sm text-heading mb-2">
               {t('reminderTemplates.globalSection', 'Global behaviour')}
             </h3>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-3">
+            <p className="text-xs text-muted mb-3">
               {t('reminderTemplates.globalHelp',
-                'Off by default — turn on to start sending pre-event reminders. The offset below is the default; each event can override on its detail page.')}
+                'Off by default — turn on to start sending pre-event reminders. The offset below is the default; each gallery can override it on its detail page.')}
             </p>
             <div className="flex items-center gap-6 flex-wrap">
-              <label className="inline-flex items-center gap-2 text-sm text-neutral-800 dark:text-neutral-200 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-sm text-body cursor-pointer">
                 <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
                 {t('reminderTemplates.enableLabel', 'Send pre-event reminder emails')}
               </label>
               <div className="flex items-center gap-2">
-                <label htmlFor="reminder-days-before" className="text-sm text-neutral-700 dark:text-neutral-300">
+                <label htmlFor="reminder-days-before" className="text-sm text-body">
                   {t('reminderTemplates.daysBeforeLabel', 'Days before the event')}
                 </label>
                 <Input id="reminder-days-before" type="number" min={0} max={365}
                   value={daysBefore} onChange={(e) => setDaysBefore(Number(e.target.value))} className="w-24" />
               </div>
-              <Button variant="outline" size="sm"
-                onClick={() => saveSettingsMutation.mutate()}
-                isLoading={saveSettingsMutation.isPending}
-                disabled={saveSettingsMutation.isPending}
-                leftIcon={<Save className="w-4 h-4" />}>
-                {t('reminderTemplates.saveSettings', 'Save global settings')}
-              </Button>
             </div>
           </>
         )}
@@ -314,7 +331,7 @@ export const ReminderTemplatesPage: React.FC = () => {
         {/* Sidebar — same shape as EmailConfigPage + BlockLibraryPage. */}
         <Card padding="sm">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+            <h3 className="text-lg font-semibold text-heading">
               {t('reminderTemplates.sidebarHeading', 'Templates')}
             </h3>
           </div>
@@ -325,7 +342,7 @@ export const ReminderTemplatesPage: React.FC = () => {
                 one uppercase header and let the rows speak for the
                 taxonomy via the "Default" pill. */}
             <div>
-              <h4 className="px-1 mb-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              <h4 className="px-1 mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
                 {t('reminderTemplates.sectionTemplates', 'Templates')}
               </h4>
               <div className="space-y-2">
@@ -335,34 +352,35 @@ export const ReminderTemplatesPage: React.FC = () => {
                   return (
                     <button
                       key={row.key}
-                      onClick={() => setSelectedKey(row.key)}
+                      onClick={() => { void selectTemplate(row.key); }}
                       className={`w-full text-left p-3 rounded-lg transition-colors ${
                         isSelected
                           ? 'tile-selected'
-                          : 'bg-neutral-50 dark:bg-neutral-700 border-2 border-transparent hover:bg-neutral-100 dark:hover:bg-neutral-600'
+                          : 'bg-inset border-2 border-transparent hover:bg-hover'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="text-base shrink-0">{row.emoji}</span>
-                          <p className="font-medium text-neutral-900 dark:text-neutral-100 truncate">
+                          <p className="font-medium text-heading truncate">
                             {row.label}
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           {!row.hasTemplate && !row.isDefault && (
-                            <span
-                              className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                            <Badge
+                              tone="warning"
+                              caps
                               title={t('reminderTemplates.usesDefaultTooltip',
                                 'No dedicated template yet — this event type falls back to the default. Edit + save here to create one.') as string}
                             >
                               {t('reminderTemplates.usesDefault', 'Default')}
-                            </span>
+                            </Badge>
                           )}
                           {row.hasTemplate && (
-                            <span className="text-xs px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-600 text-neutral-600 dark:text-neutral-300">
+                            <Badge>
                               {count}/{totalLangs}
-                            </span>
+                            </Badge>
                           )}
                         </div>
                       </div>
@@ -381,25 +399,15 @@ export const ReminderTemplatesPage: React.FC = () => {
             {selectedLoading ? <Loading /> : (
               <>
                 <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-                  <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+                  <h3 className="text-lg font-semibold text-heading">
                     {sidebarRows.find((r) => r.key === selectedKey)?.label || selectedKey}
                   </h3>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => saveMutation.mutate()}
-                    isLoading={saveMutation.isPending}
-                    disabled={saveMutation.isPending}
-                    leftIcon={<Save className="w-4 h-4" />}
-                  >
-                    {t('reminderTemplates.saveTemplate', 'Save template')}
-                  </Button>
                 </div>
 
                 {/* Language tabs — full SUPPORTED_LANGUAGES row with
                     flags and an amber bullet on locales the admin
                     hasn't filled. */}
-                <div className="flex flex-wrap gap-1 mb-4 p-1 bg-neutral-100 dark:bg-neutral-700 rounded-lg">
+                <div className="flex flex-wrap gap-1 mb-4 p-1 bg-inset rounded-lg">
                   {SUPPORTED_LANGUAGES.map((lang) => {
                     const tr = translations[lang.code];
                     const filled = !!(tr && ((tr.subject || '').trim() || (tr.body_html || '').trim()));
@@ -409,15 +417,15 @@ export const ReminderTemplatesPage: React.FC = () => {
                         onClick={() => setEditingLang(lang.code)}
                         className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-1.5 ${
                           editingLang === lang.code
-                            ? 'bg-white dark:bg-neutral-800 text-accent-dark shadow-sm'
-                            : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'
+                            ? 'bg-panel text-accent-dark shadow-sm'
+                            : 'text-soft hover:text-body'
                         }`}
                       >
                         <lang.Flag />
                         <span>{lang.name}</span>
                         {!filled && lang.code !== 'en' && (
                           <span
-                            className="w-1.5 h-1.5 rounded-full bg-amber-400"
+                            className="w-1.5 h-1.5 rounded-full bg-warning"
                             title={t('reminderTemplates.noTranslation', 'No translation yet') as string}
                           />
                         )}
@@ -427,18 +435,15 @@ export const ReminderTemplatesPage: React.FC = () => {
                 </div>
 
                 {isNewPerType && (
-                  <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-700 p-3 mb-3 flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-300 mt-0.5 shrink-0" />
-                    <p className="text-sm text-amber-800 dark:text-amber-200">
-                      {t('reminderTemplates.willCreateOnSave',
-                        'This event type uses the default template. The fields below are pre-filled from the default; saving will create a dedicated template for this event type.')}
-                    </p>
-                  </div>
+                  <Notice tone="warning" className="mb-3">
+                    {t('reminderTemplates.willCreateOnSave',
+                      'This event type uses the default template. The fields below are pre-filled from the default; saving will create a dedicated template for this event type.')}
+                  </Notice>
                 )}
 
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                    <label className="block text-sm font-medium text-body mb-1">
                       {t('reminderTemplates.subjectLabel', 'Subject')} ({SUPPORTED_LANGUAGES.find((l) => l.code === editingLang)?.name || editingLang})
                     </label>
                     <Input
@@ -450,7 +455,7 @@ export const ReminderTemplatesPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                    <label className="block text-sm font-medium text-body mb-1">
                       {t('reminderTemplates.bodyLabel', 'Body')} ({SUPPORTED_LANGUAGES.find((l) => l.code === editingLang)?.name || editingLang})
                     </label>
                     <EmailTemplateEditor
@@ -460,7 +465,7 @@ export const ReminderTemplatesPage: React.FC = () => {
                     />
                   </div>
 
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  <p className="text-xs text-muted">
                     {t('reminderTemplates.variablesHint',
                       'Available variables: {{customer_name}}, {{event_name}}, {{event_date}}, {{event_type}}, {{days_before}}, {{business_name}} — substituted when the email is rendered.')}
                   </p>
@@ -470,6 +475,20 @@ export const ReminderTemplatesPage: React.FC = () => {
           </Card>
         </div>
       </div>
+
+      <SettingsSaveBar
+        isDirty={isDirty}
+        // An event type on the default template is seeded from it, so the
+        // draft reads clean — but saving it is how the dedicated copy is
+        // created, as the page says above the fields.
+        saveClean={isNewPerType}
+        isSaving={saveSettingsMutation.isPending || saveMutation.isPending}
+        onSave={() => {
+          if (settingsDirty) saveSettingsMutation.mutate();
+          if (templateDirty || isNewPerType) saveMutation.mutate();
+        }}
+        onDiscard={discardAll}
+      />
     </div>
   );
 };

@@ -25,9 +25,7 @@ afterAll(async () => {
   if (owner) { await owner.schema.dropSchema(schema, true); await owner.destroy(); }
 });
 
-// This release has no generated_documents table; inbound_documents.file_path
-// carries the several-values cases instead.
-const doc = (p) => ({ file_path: p });
+const doc = (p) => ({ doc_type: 'contract', doc_id: 1, kind: 'signed', path: p, sha256: 'a'.repeat(64), bytes: 1, generated_at: new Date().toISOString() });
 
 test('absolute paths under the storage root become relative; everything else stays; down restores them', async () => {
   const under = path.join(root, 'business-docs', 'contract', '2026', 'C-1.pdf');
@@ -41,7 +39,7 @@ test('absolute paths under the storage root become relative; everything else sta
   };
   const ids = {};
   for (const [key, value] of Object.entries(values)) {
-    const [row] = await db('inbound_documents').insert(doc(value)).returning('id');
+    const [row] = await db('generated_documents').insert(doc(value)).returning('id');
     ids[key] = row.id ?? row;
   }
   const [contract] = await db('contracts').insert({
@@ -53,7 +51,7 @@ test('absolute paths under the storage root become relative; everything else sta
   }).returning('id');
   const contractId = contract.id ?? contract;
   const read = async () => ({
-    docs: Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([k, id]) => [k, (await db('inbound_documents').where({ id }).first()).file_path]))),
+    docs: Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([k, id]) => [k, (await db('generated_documents').where({ id }).first()).path]))),
     contract: await db('contracts').where({ id: contractId }).first('pdf_path', 'signed_pdf_path', 'signed_admin_signature_path', 'pdf_sha256'),
   });
 

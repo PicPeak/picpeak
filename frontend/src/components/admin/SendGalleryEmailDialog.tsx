@@ -1,11 +1,20 @@
 import React, { useState } from 'react';
-import { X, Mail, Lock, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, Input } from '../common';
+import { Button, Input, Modal } from '../common';
+import { GalleryRecipientsList } from './GalleryRecipientsList';
 
 interface SendGalleryEmailDialogProps {
   eventName: string;
-  recipient: string;
+  /** Gets the standard gallery email — null when there is none, or it is also an assigned account. */
+  inlineEmail: string | null;
+  /** Assigned customer accounts — each gets its portal email. */
+  accountNames: string[];
+  /** Portal-email accounts when their names are not visible. */
+  accountCount?: number;
+  /** Accounts this admin may not mail (customers.events). */
+  skippedAccountCount?: number;
+  /** Ask for the password: only when the standard gallery email, which carries it, goes out. */
   requirePassword: boolean;
   isSending: boolean;
   onConfirm: (password?: string) => void;
@@ -28,7 +37,10 @@ interface SendGalleryEmailDialogProps {
  */
 export const SendGalleryEmailDialog: React.FC<SendGalleryEmailDialogProps> = ({
   eventName,
-  recipient,
+  inlineEmail,
+  accountNames,
+  accountCount,
+  skippedAccountCount,
   requirePassword,
   isSending,
   onConfirm,
@@ -51,28 +63,42 @@ export const SendGalleryEmailDialog: React.FC<SendGalleryEmailDialogProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <Card className="max-w-md w-full">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">
-            {t('events.sendGalleryEmail.title', 'Send gallery email')}
-          </h2>
-          <button
-            onClick={onClose}
-            className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300"
-            aria-label={t('common.close', 'Close')}
+    <Modal
+      open
+      onClose={onClose}
+      title={t('events.sendGalleryEmail.title', 'Send gallery email')}
+      size="sm"
+      closeOnBackdrop={false}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={isSending}>
+            {t('common.cancel', 'Cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={handleSubmit}
+            disabled={isSending}
+            isLoading={isSending}
+            leftIcon={<Mail className="w-4 h-4" />}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <p className="text-neutral-600 dark:text-neutral-400 mb-4">
-          {t('events.sendGalleryEmail.description', {
+            {t('events.sendGalleryEmail.button', 'Send gallery email')}
+          </Button>
+        </>
+      }
+    >
+        <p className="text-soft mb-2">
+          {t('events.sendGalleryEmail.descriptionList', {
             eventName,
-            recipient,
-            defaultValue: 'Sends the gallery link for "{{eventName}}" to {{recipient}}.',
+            defaultValue: 'Sends the gallery link for "{{eventName}}" to:',
           })}
         </p>
+        <GalleryRecipientsList
+          inlineEmail={inlineEmail}
+          accountNames={accountNames}
+          accountCount={accountCount}
+          skippedAccountCount={skippedAccountCount}
+          className="mb-4"
+        />
 
         {requirePassword && (
           <div className="space-y-3 mb-4">
@@ -105,21 +131,6 @@ export const SendGalleryEmailDialog: React.FC<SendGalleryEmailDialogProps> = ({
           </div>
         )}
 
-        <div className="flex flex-col-reverse gap-3">
-          <Button variant="outline" onClick={onClose} disabled={isSending}>
-            {t('common.cancel', 'Cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={handleSubmit}
-            disabled={isSending}
-            isLoading={isSending}
-            leftIcon={<Mail className="w-4 h-4" />}
-          >
-            {t('events.sendGalleryEmail.button', 'Send gallery email')}
-          </Button>
-        </div>
-      </Card>
-    </div>
+    </Modal>
   );
 };

@@ -203,6 +203,85 @@ describe('workflow engine', () => {
     expect(await cond({ run: { entity_type: 'event', entity_id: 1 }, db: () => { throw new Error('unexpected lookup'); } })).toBe(false);
   });
 
+  test('customer_in_group reads the run customer\'s groups when it is evaluated (#1443)', async () => {
+    const ts = new Date().toISOString();
+    const idOf = (rows) => (typeof rows[0] === 'object' ? rows[0].id : rows[0]);
+    const customer = idOf(await db('customer_accounts').insert({ email: 'wf-group@example.com', is_active: true, created_at: ts }).returning('id'));
+    const [vip, press] = [
+      idOf(await db('customer_groups').insert({ name: 'WF VIP', name_key: 'wf vip', color: '#2563EB', sort_order: 1, is_archived: false, created_at: ts, updated_at: ts }).returning('id')),
+      idOf(await db('customer_groups').insert({ name: 'WF Press', name_key: 'wf press', color: '#2563EB', sort_order: 2, is_archived: false, created_at: ts, updated_at: ts }).returning('id')),
+    ];
+    await db('customer_group_members').insert({ group_id: vip, customer_account_id: customer });
+
+    const cond = require('../../src/services/workflows/registry').getCondition('customer_in_group');
+    const ctx = (config, vars = { customerAccountId: customer }) => ({ run: {}, node: { config }, vars, db });
+    expect(await cond(ctx({ groupIds: [vip] }))).toBe(true);
+    expect(await cond(ctx({ groupIds: [vip, press] }))).toBe(true);
+    expect(await cond(ctx({ groupIds: [vip, press], match: 'all' }))).toBe(false);
+    expect(await cond(ctx({ groupIds: [press] }))).toBe(false);
+    expect(await cond(ctx({ groupIds: [] }))).toBe(false);
+    // No customer on the run (a gallery trigger): false, not an error.
+    expect(await cond(ctx({ groupIds: [vip] }, {}))).toBe(false);
+
+    // Through the engine: membership is read when the node runs, not when the
+    // run started, and a dry run takes the same branch.
+    const groupFlow = await makeWorkflow({
+      trigger: 'group.event',
+      nodes: [
+        { key: 'g1', type: 'trigger' },
+        { key: 'g2', type: 'wait', config: { delayMinutes: 0 } },
+        { key: 'g3', type: 'condition', config: { condition: 'customer_in_group', groupIds: [vip, press], match: 'all' } },
+        { key: 'g4', type: 'action', config: { action: 'noop' } },
+        { key: 'g5', type: 'action', config: { action: 'noop' } },
+      ],
+      edges: [
+        { from: 'g1', to: 'g2' },
+        { from: 'g2', to: 'g3' },
+        { from: 'g3', handle: 'yes', to: 'g4' },
+        { from: 'g3', handle: 'no', to: 'g5' },
+      ],
+    });
+    const [runId] = await engine.emitWorkflowEvent('group.event', { entityType: 'customer', entityId: customer, payload: { customerAccountId: customer } });
+    expect((await db('workflow_runs').where({ id: runId }).first()).status).toBe('waiting');
+    await db('customer_group_members').insert({ group_id: press, customer_account_id: customer });
+    await engine.resumeRun(runId);
+    const taken = await db('workflow_run_steps').where({ run_id: runId }).pluck('node_key');
+    expect(taken).toContain('g4');
+    expect(taken).not.toContain('g5');
+
+    const dryRunId = await engine.testRun(groupFlow, { payload: { customerAccountId: customer }, dryRun: true });
+    const dryTaken = await db('workflow_run_steps').where({ run_id: dryRunId }).pluck('node_key');
+    expect(dryTaken).toContain('g4');
+    expect(dryTaken).not.toContain('g5');
+  });
+
+  test('customer_in_group ignores an archived group, like a newsletter group rule (#1443)', async () => {
+    const ts = new Date().toISOString();
+    const idOf = (rows) => (typeof rows[0] === 'object' ? rows[0].id : rows[0]);
+    const customer = idOf(await db('customer_accounts').insert({ email: 'wf-archived@example.com', is_active: true, created_at: ts }).returning('id'));
+    const [live, retired] = [
+      idOf(await db('customer_groups').insert({ name: 'WF Live', name_key: 'wf live', color: '#2563EB', sort_order: 3, is_archived: false, created_at: ts, updated_at: ts }).returning('id')),
+      idOf(await db('customer_groups').insert({ name: 'WF Retired', name_key: 'wf retired', color: '#2563EB', sort_order: 4, is_archived: false, created_at: ts, updated_at: ts }).returning('id')),
+    ];
+    await db('customer_group_members').insert([
+      { group_id: live, customer_account_id: customer },
+      { group_id: retired, customer_account_id: customer },
+    ]);
+
+    const cond = require('../../src/services/workflows/registry').getCondition('customer_in_group');
+    const ctx = (config) => ({ run: {}, node: { config }, vars: { customerAccountId: customer }, db });
+    expect(await cond(ctx({ groupIds: [retired] }))).toBe(true);
+    expect(await cond(ctx({ groupIds: [live, retired], match: 'all' }))).toBe(true);
+
+    await db('customer_groups').where({ id: retired }).update({ is_archived: true });
+    // any: the archived group alone matches nobody; a live one still matches.
+    expect(await cond(ctx({ groupIds: [retired] }))).toBe(false);
+    expect(await cond(ctx({ groupIds: [live, retired] }))).toBe(true);
+    // all: the archived group can't be satisfied any more.
+    expect(await cond(ctx({ groupIds: [retired], match: 'all' }))).toBe(false);
+    expect(await cond(ctx({ groupIds: [live, retired], match: 'all' }))).toBe(false);
+  });
+
   test('gate creates a pending approval + admin email, token confirm resumes the run', async () => {
     await makeWorkflow({
       trigger: 'approval.event',
@@ -559,7 +638,7 @@ describe('workflow engine', () => {
     });
     const [runId] = await engine.emitWorkflowEvent('noedge.event', { entityType: 'x', entityId: 1 });
     const approval = await db('workflow_approvals').where({ run_id: runId, status: 'pending' }).first();
-    await engine.actById(approval.id, 'deny'); // deny has no edge
+    await engine.actByIdForAdmin(approval.id, 'deny', { roleName: 'super_admin' }); // deny has no edge
     const run = await db('workflow_runs').where({ id: runId }).first();
     expect(run.status).toBe('failed'); // loud failure, not a green 'done'
     expect(run.error).toMatch(/deny.*no matching edge/i);
@@ -590,7 +669,7 @@ describe('workflow engine', () => {
 
     // Admin confirms EARLY (before the wait date).
     const approval = await db('workflow_approvals').where({ run_id: runId, status: 'pending' }).first();
-    await engine.actById(approval.id, 'confirm');
+    await engine.actByIdForAdmin(approval.id, 'confirm', { roleName: 'super_admin' });
     run = await db('workflow_runs').where({ id: runId }).first();
     expect(run.status).toBe('waiting');
     expect(run.current_node).toBe('g2'); // now holding at the wait, not yet dispatched
@@ -636,6 +715,64 @@ describe('workflow engine', () => {
     await engine.recoverStaleRuns({ staleMs: 1000 });
     const run = await db('workflow_runs').where({ id: run0.id }).first();
     expect(run.status).toBe('failed');
+  });
+
+  // Cancels the run the moment the engine issues the first query matching
+  // `match` — i.e. after the engine has read the run's status, before it
+  // writes 'running'. Stands in for a customer erasure committing there.
+  function cancelWhen(runId, match) {
+    let pending = null;
+    const listener = (q) => {
+      if (pending || !match(String(q.sql))) return;
+      pending = db('workflow_runs').where({ id: runId }).update({ status: 'cancelled' });
+      pending.then(() => {}, () => {});
+    };
+    db.on('query', listener);
+    return async () => {
+      db.removeListener('query', listener);
+      await pending;
+      return pending !== null;
+    };
+  }
+
+  test('startRun leaves a run cancelled between its status read and the start', async () => {
+    const wfId = await makeWorkflow({
+      trigger: 'cancel-start.event',
+      nodes: [{ key: 's1', type: 'trigger' }, { key: 's2', type: 'action', config: { action: 'noop' } }],
+      edges: [{ from: 's1', to: 's2' }],
+    });
+    await db('workflow_runs').insert({
+      workflow_id: wfId, version: 1, trigger_event: 'cancel-start.event', status: 'pending',
+      context: JSON.stringify({ vars: {} }), dedup_key: 'cancel-start-1',
+    });
+    const run0 = await db('workflow_runs').where({ dedup_key: 'cancel-start-1' }).first();
+    const fired = cancelWhen(run0.id, sql => /from [`"]?workflow_nodes/i.test(sql));
+    await engine.startRun(run0.id);
+    expect(await fired()).toBe(true);
+    const run = await db('workflow_runs').where({ id: run0.id }).first();
+    expect(run.status).toBe('cancelled');
+    expect(await db('workflow_run_steps').where({ run_id: run0.id })).toHaveLength(0);
+  });
+
+  test('recoverStaleRuns leaves a run cancelled after the sweep read it', async () => {
+    const wfId = await makeWorkflow({
+      trigger: 'cancel-recover.event',
+      nodes: [{ key: 'q1', type: 'trigger' }, { key: 'q2', type: 'action', config: { action: 'noop' } }],
+      edges: [{ from: 'q1', to: 'q2' }],
+    });
+    await db('workflow_runs').insert({
+      workflow_id: wfId, version: 1, trigger_event: 'cancel-recover.event', status: 'running', current_node: 'q2',
+      context: JSON.stringify({ vars: {} }), dedup_key: 'cancel-recover-1',
+      updated_at: new Date(Date.now() - 3600000).toISOString(),
+    });
+    const run0 = await db('workflow_runs').where({ dedup_key: 'cancel-recover-1' }).first();
+    // The sweep bumps `attempts` before it marks the run running again.
+    const fired = cancelWhen(run0.id, sql => /^update [`"]?workflow_runs[`"]? set [`"]?attempts/i.test(sql));
+    await engine.recoverStaleRuns({ staleMs: 1000 });
+    expect(await fired()).toBe(true);
+    const run = await db('workflow_runs').where({ id: run0.id }).first();
+    expect(run.status).toBe('cancelled');
+    expect(await db('workflow_run_steps').where({ run_id: run0.id, node_key: 'q2' })).toHaveLength(0);
   });
 
   test('testRun dry-run walks the whole flow (waits skipped, gate auto-confirmed, actions mocked)', async () => {

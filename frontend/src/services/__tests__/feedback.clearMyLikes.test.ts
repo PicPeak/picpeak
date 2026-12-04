@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../../config/api';
 import { feedbackService } from '../feedback.service';
-import { LIKES_CLEARED_EVENT } from '../../utils/feedbackEvents';
+import { FEEDBACK_SUBMITTED_EVENT, LIKES_CLEARED_EVENT } from '../../utils/feedbackEvents';
 
 vi.mock('../../config/api', () => ({ api: { delete: vi.fn() } }));
 
@@ -14,20 +14,23 @@ const listen = (name: string) => {
 };
 afterEach(() => { listeners.splice(0).forEach(([name, fn]) => window.removeEventListener(name, fn)); });
 
-// Issue 2561: taking back all likes reaches the tiles' held clicks, for this
-// gallery only.
-it('announces the cleared likes with the gallery once the server confirmed them', async () => {
+// Issue 2561: taking back all likes reaches the tiles (their held clicks) and
+// the selection bar (its cached state) like any other like write.
+it('announces the cleared likes and a like change once the server confirmed them', async () => {
   vi.mocked(api.delete).mockResolvedValue({ data: { success: true, removed: 2, photo_ids: [7, 9] } });
   const cleared = listen(LIKES_CLEARED_EVENT);
+  const submitted = listen(FEEDBACK_SUBMITTED_EVENT);
   await expect(feedbackService.clearMyLikes('wedding')).resolves.toMatchObject({ removed: 2 });
   expect(api.delete).toHaveBeenCalledWith('/gallery/wedding/my-feedback/likes');
   expect(cleared).toHaveBeenCalledTimes(1);
-  expect((cleared.mock.calls[0][0] as CustomEvent).detail).toEqual({ slug: 'wedding' });
+  expect((submitted.mock.calls[0][0] as CustomEvent).detail).toEqual({ slug: 'wedding', feedback_type: 'like' });
 });
 
 it('announces nothing when the server refused', async () => {
-  vi.mocked(api.delete).mockRejectedValue(new Error('refused'));
+  vi.mocked(api.delete).mockRejectedValue(new Error('locked'));
   const cleared = listen(LIKES_CLEARED_EVENT);
-  await expect(feedbackService.clearMyLikes('wedding')).rejects.toThrow('refused');
+  const submitted = listen(FEEDBACK_SUBMITTED_EVENT);
+  await expect(feedbackService.clearMyLikes('wedding')).rejects.toThrow('locked');
   expect(cleared).not.toHaveBeenCalled();
+  expect(submitted).not.toHaveBeenCalled();
 });

@@ -77,12 +77,12 @@ const event = { id: 1, event_name: 'Hoa Wedding', event_type: 'wedding', event_d
 function show(withLoosePhoto: boolean) {
   const photo = (id: number, folder: number | null) => ({
     id, filename: `${id}.jpg`, url: `/${id}.jpg`, thumbnail_url: `/${id}-t.jpg`, type: 'photo', size: 1,
-    uploaded_at: '2026-09-19T10:00:00Z', category_id: folder,
+    uploaded_at: '2026-09-19T10:00:00Z', category_id: null, folder_id: folder,
   });
   photos = {
     data: {
       event,
-      categories: [{ id: 3, name: 'Ceremony', slug: 'ceremony', is_folder: true }],
+      categories: [{ id: 3, name: 'Ceremony', slug: 'ceremony', is_folder: true, parent_id: null }],
       photos: [photo(7, 3), photo(8, 3), ...(withLoosePhoto ? [photo(9, null)] : [])],
     },
     isLoading: false,

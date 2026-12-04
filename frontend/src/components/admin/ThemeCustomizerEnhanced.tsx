@@ -1,17 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { Palette, RotateCcw } from 'lucide-react';
-import { Button } from '../common';
 import { ThemeConfig, GALLERY_THEME_PRESETS, GalleryLayoutType } from '../../types/theme.types';
 import type { EnabledTemplate } from '../../services/cssTemplates.service';
 import { settingsService } from '../../services/settings.service';
-import { fontsService, type FontDefinition } from '../../services/fonts.service';
+import { useFonts } from '../../hooks/useFonts';
 import { useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { ThemePresetsCard } from './theme-customizer/ThemePresetsCard';
 import { GalleryLayoutCard } from './theme-customizer/GalleryLayoutCard';
+import { BETA_LAYOUTS } from './theme-customizer/layoutWireframes';
+import { DARK_SURFACE_DEFAULTS, LIGHT_SURFACE_DEFAULTS } from '../../utils/themeMigration';
 import { HeaderStyleCard } from './theme-customizer/HeaderStyleCard';
 import { ControlsStyleCard } from './theme-customizer/ControlsStyleCard';
 import { ColorCustomizationCard } from './theme-customizer/ColorCustomizationCard';
+import type { ColorKey } from './theme-customizer/ThemeColorPreview';
+import type { StatusColors } from '../../utils/statusColors';
 import { TypographyStyleCard } from './theme-customizer/TypographyStyleCard';
 import { CssTemplateCard } from './theme-customizer/CssTemplateCard';
 import { CustomCssCard } from './theme-customizer/CustomCssCard';
@@ -21,10 +22,6 @@ interface ThemeCustomizerEnhancedProps {
   onChange: (theme: ThemeConfig) => void;
   presetName?: string;
   onPresetChange?: (presetName: string) => void;
-  showGalleryLayouts?: boolean;
-  hideActions?: boolean;
-  onApply?: (theme: ThemeConfig, metadata: { presetName: string }) => Promise<void> | void;
-  isApplying?: boolean;
   // CSS Template props
   cssTemplates?: EnabledTemplate[];
   cssTemplateId?: number | null;
@@ -47,6 +44,13 @@ interface ThemeCustomizerEnhancedProps {
   // so they live with the other typography choices rather than after
   // the always-bulky Custom CSS editor.
   slotBeforeCustomCss?: React.ReactNode;
+  // Branding only: site-wide status colours, edited in the Colours card.
+  statusColors?: StatusColors;
+  onStatusColorsChange?: (next: StatusColors) => void;
+  // The colour picker being hovered or edited, for a preview next to it.
+  onColorFocus?: (key: ColorKey | null) => void;
+  // Rendered right after the Colours card (Branding: the PDF theme).
+  slotAfterColors?: React.ReactNode;
 }
 
 // Layout descriptions will use translation keys
@@ -56,19 +60,18 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
   onChange,
   presetName = 'default',
   onPresetChange,
-  showGalleryLayouts = true,
-  hideActions = false,
-  onApply,
-  isApplying = false,
   cssTemplates,
   cssTemplateId,
   onCssTemplateChange,
   forceColorMode,
   onForceColorModeChange,
   onSyncFromBranding,
-  slotBeforeCustomCss
+  slotBeforeCustomCss,
+  statusColors,
+  onStatusColorsChange,
+  onColorFocus,
+  slotAfterColors,
 }) => {
-  const { t } = useTranslation();
   // A force lock (instance-wide light/dark) overrides the per-theme color
   // mode. On the Branding page (where the Force control lives —
   // onForceColorModeChange is provided) we hide only the now-redundant
@@ -82,7 +85,6 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
   const [selectedPreset, setSelectedPreset] = useState(presetName);
   const [customCss, setCustomCss] = useState(value.customCss || '');
 
-  const BETA_LAYOUTS: GalleryLayoutType[] = ['gallery-premium', 'gallery-story'];
   const MIN_RECOMMENDED_THUMBNAIL_SIZE = 500;
 
   // Fetch thumbnail settings to warn about low resolution with beta themes
@@ -92,14 +94,8 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
     staleTime: 60000,
   });
 
-  // Fetch the list of self-hosted font families discovered by the backend
-  // scanner. Used to populate the body / heading font dropdowns. Cached
-  // 5 minutes — fonts rarely change without a backend restart.
-  const { data: availableFonts } = useQuery<FontDefinition[]>({
-    queryKey: ['fonts'],
-    queryFn: () => fontsService.list(),
-    staleTime: 5 * 60 * 1000,
-  });
+  // The self-hosted font families, for the body / heading font dropdowns.
+  const { data: availableFonts } = useFonts();
 
   const thumbnailWidth = parseInt(allSettings?.thumbnail_width) || 300;
   const thumbnailHeight = parseInt(allSettings?.thumbnail_height) || 300;
@@ -158,42 +154,6 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
     }
   };
 
-  const handleApply = async () => {
-    const themeWithCss = { ...localTheme, customCss };
-    onChange(themeWithCss);
-
-    if (onApply) {
-      await onApply(themeWithCss, { presetName: selectedPreset });
-    }
-  };
-
-  const handleReset = () => {
-    const defaultPreset = GALLERY_THEME_PRESETS['default'];
-    if (defaultPreset) {
-      setSelectedPreset('default');
-      setLocalTheme(defaultPreset.config);
-      setCustomCss('');
-      onChange(defaultPreset.config);
-      if (onPresetChange) {
-        onPresetChange('default');
-      }
-    }
-  };
-
-  // const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-  //   const file = e.target.files?.[0];
-  //   if (file) {
-  //     try {
-  //       const logoUrl = await settingsService.uploadLogo(file);
-  //       handleChange('logoUrl', logoUrl);
-  //       toast.success('Logo uploaded successfully');
-  //     } catch (error) {
-  //       console.error('Failed to upload logo:', error);
-  //       toast.error('Failed to upload logo');
-  //     }
-  //   }
-  // };
-
   const updateGallerySettings = (key: string, value: any) => {
     const updatedSettings = {
       ...localTheme.gallerySettings,
@@ -209,12 +169,7 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
       const updated: ThemeConfig = {
         ...localTheme,
         colorMode: mode,
-        backgroundColor: '#0f0f0f',
-        surfaceColor: '#1a1a1a',
-        elevatedColor: '#242424',
-        surfaceBorderColor: '#2e2e2e',
-        textColor: '#e5e5e5',
-        mutedTextColor: '#a3a3a3',
+        ...DARK_SURFACE_DEFAULTS,
       };
       setLocalTheme(updated);
       onChange({ ...updated, customCss });
@@ -222,12 +177,7 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
       const updated: ThemeConfig = {
         ...localTheme,
         colorMode: mode,
-        backgroundColor: '#fafafa',
-        surfaceColor: '#ffffff',
-        elevatedColor: '#f5f5f5',
-        surfaceBorderColor: '#e5e5e5',
-        textColor: '#171717',
-        mutedTextColor: '#737373',
+        ...LIGHT_SURFACE_DEFAULTS,
       };
       setLocalTheme(updated);
       onChange({ ...updated, customCss });
@@ -251,7 +201,13 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
       <ThemePresetsCard
         selectedPreset={selectedPreset}
         handlePresetSelect={handlePresetSelect}
-        showGalleryLayouts={showGalleryLayouts}
+      />
+
+      {/* Gallery Layout */}
+      <GalleryLayoutCard
+        localTheme={localTheme}
+        handleChange={handleChange}
+        updateGallerySettings={updateGallerySettings}
         isBetaLayout={isBetaLayout}
         isThumbnailTooSmall={isThumbnailTooSmall}
         thumbnailWidth={thumbnailWidth}
@@ -259,29 +215,11 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
         minRecommendedThumbnailSize={MIN_RECOMMENDED_THUMBNAIL_SIZE}
       />
 
-      {/* Gallery Layout */}
-      {showGalleryLayouts && (
-        <GalleryLayoutCard
-          localTheme={localTheme}
-          handleChange={handleChange}
-          updateGallerySettings={updateGallerySettings}
-          isBetaLayout={isBetaLayout}
-          isThumbnailTooSmall={isThumbnailTooSmall}
-          thumbnailWidth={thumbnailWidth}
-          thumbnailHeight={thumbnailHeight}
-          minRecommendedThumbnailSize={MIN_RECOMMENDED_THUMBNAIL_SIZE}
-        />
-      )}
-
       {/* Header Style - Decoupled from Layout */}
-      {showGalleryLayouts && (
-        <HeaderStyleCard localTheme={localTheme} handleChange={handleChange} />
-      )}
+      <HeaderStyleCard localTheme={localTheme} handleChange={handleChange} />
 
       {/* Controls Style */}
-      {showGalleryLayouts && (
-        <ControlsStyleCard localTheme={localTheme} handleChange={handleChange} />
-      )}
+      <ControlsStyleCard localTheme={localTheme} handleChange={handleChange} />
 
       {/* Color Customization */}
       <ColorCustomizationCard
@@ -294,7 +232,12 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
         forceColorMode={forceColorMode}
         onForceColorModeChange={onForceColorModeChange}
         onSyncFromBranding={onSyncFromBranding}
+        statusColors={statusColors}
+        onStatusColorsChange={onStatusColorsChange}
+        onColorFocus={onColorFocus}
       />
+
+      {slotAfterColors}
 
       {/* Typography & Style */}
       <TypographyStyleCard
@@ -323,27 +266,6 @@ export const ThemeCustomizerEnhanced: React.FC<ThemeCustomizerEnhancedProps> = (
         customCss={customCss}
         onCustomCssChange={handleCustomCssChange}
       />
-
-      {/* Actions */}
-      {!hideActions && (
-        <div className="flex items-center justify-end gap-3">
-          <Button
-            variant="outline"
-            leftIcon={<RotateCcw className="w-4 h-4" />}
-            onClick={handleReset}
-          >
-            {t('branding.resetToDefault')}
-          </Button>
-          <Button
-            variant="primary"
-            leftIcon={<Palette className="w-4 h-4" />}
-            onClick={handleApply}
-            disabled={isApplying}
-          >
-            {isApplying ? t('common.applying', 'Applying...') : t('branding.applyTheme')}
-          </Button>
-        </div>
-      )}
     </div>
   );
 };

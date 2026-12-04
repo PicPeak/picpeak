@@ -26,6 +26,10 @@ vi.mock('react-i18next', async () => {
   };
 });
 vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock('../../../../hooks/usePermission', () => ({ usePermission: () => true }));
+vi.mock('../../../../hooks/useUkBusiness', () => ({ useUkBusiness: () => false }));
+vi.mock('../../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => true }));
+vi.mock('../../../../components/admin/SectionPageHeader', () => ({ SectionPageHeader: () => null }));
 vi.mock('../../../../hooks/useLocalizedDate', () => ({
   useLocalizedDate: () => ({ format: (d: string) => String(d) }),
 }));

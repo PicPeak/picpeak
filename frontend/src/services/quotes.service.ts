@@ -1,8 +1,16 @@
+import type { Product, Choice } from '../features/album-products/model';
+import type { PricingFactorsSnapshot } from './quoteCatalog.service';
+import type { ConfigurationValues } from '../features/album-products/ConfigurationPicker';
+export interface ProductConfiguration { position: number; definitionVersion: string; values: ConfigurationValues }
+export interface ConfigurationDefinition { schemaVersion: number; version: string; product: Product; baseUnitPriceMinor: number; surcharges: { attributeId: string; optionId: string; amountMinor: number }[] }
 /**
  * Admin → Quotes API client. Hits /api/admin/quotes/* (admin auth) and
  * /api/public/quotes/:token for the customer-facing accept/decline page.
  */
 import { api } from '../config/api';
+import type {
+  BoundTo, LineKind, LineUnit, PriceMode, PromotionSnapshot, RateSource,
+} from '../utils/lineItemTotals';
 import { documentAccessHeaders, type DocumentAccessGrant, type DocumentVerificationSent } from '../utils/documentAccess';
 
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'declined' | 'expired' | 'converted';
@@ -13,6 +21,8 @@ export type QuoteSort =
   | 'value_asc' | 'value_desc';
 
 export interface QuoteLineItem {
+  cataloguePresetId?: number | null;
+  configurationDefinition?: ConfigurationDefinition | null; configurationSnapshot?: Choice | null; configurationBaseDetails?: string | null; configurationLocked?: boolean;
   id?: number;
   position: number;
   quantity: number;
@@ -34,6 +44,24 @@ export interface QuoteLineItem {
    * PDF and customer view. Smaller, italic. Max 2000 chars.
    */
   detailsText?: string | null;
+  // Migration 220 (#1451).
+  lineKind?: LineKind;
+  unit?: LineUnit | null;
+  /** Optional add-on; unselected ones stay out of totals, PDF and conversion. */
+  isOptional?: boolean;
+  selected?: boolean;
+  /** 'hour' | 'day' when the price comes from a rate. */
+  priceMode?: PriceMode | null;
+  rateSource?: RateSource | null;
+  /** Quantity follows the quote-wide hours / days. */
+  boundTo?: BoundTo | null;
+  promotionSnapshot?: PromotionSnapshot | null;
+  /** Wire-only: a promotion ticked in the editor; the server resolves it. */
+  promotionId?: number | null;
+  /** Pricing-factor snapshot on a factor-priced service's parent line (#2440). */
+  pricingFactors?: PricingFactorsSnapshot | null;
+  /** An option sub-line: adds its amount to the parent's own price (migration 371). */
+  addsToParent?: boolean;
 }
 
 export interface QuoteSummary {
@@ -46,6 +74,18 @@ export interface QuoteSummary {
   customerAccountId: number;
   /** Migration 121 — Project Overview link (null when unlinked). */
   projectId: number | null;
+  /** With `attachTo`: attaching it to that project takes something out of
+   *  another one (it, or a record of its deal, is in another project). */
+  attachMoves?: boolean;
+  /** Migration 220 — quote-wide hours / days that bound lines follow. */
+  hours?: number | null;
+  days?: number | null;
+  /** The template (and version) this quote was created from, if any. */
+  sourceTemplateId?: number | null;
+  sourceTemplateVersion?: number | null;
+  /** #1451 phase 2 — the add-on choice fixed at acceptance. */
+  selectionAcceptedAt?: string | null;
+  optionalSelection?: QuoteOptionalSelection | null;
   customer: {
     email: string | null;
     displayName: string | null;
@@ -56,6 +96,8 @@ export interface QuoteSummary {
      *  customer (no portal access). Drives the Passive badge in the
      *  editor pill + the quotes list. */
     isPassive?: boolean;
+    /** No administrative emails (migration 300): send becomes Issue. */
+    noAdminEmails?: boolean;
   };
   status: QuoteStatus;
   language: string;
@@ -93,6 +135,8 @@ export interface QuoteDetail extends QuoteSummary {
    *  quotes authored before the split. */
   paymentNetDaysTemplateId: number | null;
   paymentTimingTemplateId: number | null;
+  /** Per-quote installment plan (migration 142); null = the timing template's. */
+  installmentsOverride?: PaymentTermInstallment[] | null;
   netAmountMinor: number;
   vatRate: number | null;
   vatAmountMinor: number;
@@ -109,6 +153,34 @@ export interface QuoteDetail extends QuoteSummary {
   declineReason: string | null;
   pdfPath: string | null;
   businessBankAccountId: number | null;
+  /** #1451 — what the customer wrote with their acceptance. */
+  customerMessage?: string | null;
+  /** #1451 — every add-on change after the first acceptance, oldest first. */
+  selectionChanges?: QuoteSelectionChange[];
+  /** #1451 — accepted and no contract / event yet: the add-ons can still be changed here. */
+  addOnsEditable?: boolean;
+  /** #1451 — a reissued quote names the quote it replaces, and the other way round. */
+  replacesQuoteId?: number | null;
+  replacesQuoteNumber?: string | null;
+  replacedByQuoteId?: number | null;
+  replacedByQuoteNumber?: string | null;
+}
+
+/** One change of an accepted quote's add-ons (#1451). */
+export interface QuoteSelectionChange {
+  at: string;
+  by: 'customer' | 'admin';
+  adminId: number | null;
+  /** Descriptions of the add-ons booked / removed by this change. */
+  booked: string[];
+  removed: string[];
+  totalBeforeMinor: number;
+  totalAfterMinor: number;
+}
+
+export interface QuoteAddOnsChangeResult extends QuoteWithLineItems {
+  changed: boolean;
+  totalAmountMinor: number;
 }
 
 export interface QuoteWithLineItems {
@@ -163,6 +235,7 @@ export interface PaymentTimingTemplate {
 }
 
 export interface LineItemPreset {
+  productId?: string | null; productSurcharges?: { attributeId: string; optionId: string; amountMinor: number }[];
   id: number;
   name: string;
   description: string;
@@ -171,6 +244,29 @@ export interface LineItemPreset {
   quantityDefault: number;
   displayOrder: number;
   isActive: boolean;
+  // Migration 220 — the presets are the service catalogue.
+  unit?: LineUnit | null;
+  detailsText?: string | null;
+  category?: string | null;
+  vatCode?: string | null;
+  priceMode?: PriceMode;
+  /** Own rate for per-hour / per-day items; null = customer / default rate. */
+  pinnedRateMinor?: number | null;
+  /** Pricing factors attached to the item, in order (#2440). */
+  factorIds?: number[];
+  /** Client booking (#2440): shown on the public page; slot length. */
+  bookable?: boolean;
+  bookingDurationMinutes?: number | null;
+  bookingDurationFactorId?: number | null;
+  /** Deposit at booking and when a gallery from a booking opens (#2440, part 3). */
+  bookingDepositType?: 'none' | 'percent' | 'fixed';
+  bookingDepositPercent?: number | null;
+  bookingDepositMinor?: number | null;
+  galleryUnlock?: 'full_payment' | 'deposit' | 'off';
+  /** Services offered as options under this one (migration 371). */
+  optionPresetIds?: number[];
+  /** Write-only: the option list the form loaded; the save is refused if it changed since. */
+  expectedOptionPresetIds?: number[];
 }
 
 export interface QuoteCreatePayload {
@@ -179,13 +275,14 @@ export interface QuoteCreatePayload {
   currency?: string;
   issueDate?: string;
   validUntil?: string;
-  eventName?: string;
-  eventDate?: string;
+  // null clears the field on save (the editor sends a cleared field as null).
+  eventName?: string | null;
+  eventDate?: string | null;
   eventType?: string | null;
   bookingWorkflowId?: number | null;
-  eventTimeStart?: string;
-  eventTimeEnd?: string;
-  expectedDurationHours?: number;
+  eventTimeStart?: string | null;
+  eventTimeEnd?: string | null;
+  expectedDurationHours?: number | null;
   paymentTermTemplateId?: number;
   /** Migration 124 — split payment-term picker. Both must be set
    *  together for the new path to engage on the backend. */
@@ -199,20 +296,50 @@ export interface QuoteCreatePayload {
   /** Migration 130 — snapshot of the chosen output VAT code (null = custom rate). */
   vatCode?: string | null;
   shippingAmountMinor?: number;
-  introText?: string;
-  outroText?: string;
-  internalNotes?: string;
-  ccPdfEmail?: string;
+  introText?: string | null;
+  outroText?: string | null;
+  internalNotes?: string | null;
+  ccPdfEmail?: string | null;
   businessBankAccountId?: number;
   /** Migration 121 — optional link to a Project Overview project.
    *  null clears the link; undefined leaves it unchanged. */
   projectId?: number | null;
+  /** Migration 220 — quote-wide hours / days that bound lines follow. */
+  hours?: number | null;
+  days?: number | null;
   lineItems: QuoteLineItem[];
 }
 
 export interface QuoteListResponse {
   quotes: QuoteSummary[];
   pagination: { total: number; page: number; pageSize: number; totalPages: number };
+}
+
+/** What a stored quote version offered, kept with its file at send time. */
+export interface QuoteVersionSummary {
+  currency: string | null;
+  netAmountMinor: number;
+  totalAmountMinor: number;
+  lines: Array<{
+    description: string;
+    quantity: number;
+    unit: string | null;
+    lineTotalMinor: number;
+    lineKind: string | null;
+    /** An offered add-on; absent on summaries stored before it was kept. */
+    isOptional?: boolean;
+    notIncluded: boolean;
+  }>;
+}
+
+export interface QuoteStoredVersion {
+  id: number;
+  kind: 'sent' | 'accepted';
+  generatedAt: string;
+  pages: number | null;
+  bytes: number;
+  /** Null for files stored before the summary was kept. */
+  summary: QuoteVersionSummary | null;
 }
 
 export const quotesService = {
@@ -225,6 +352,8 @@ export const quotesService = {
     sort?: QuoteSort;
     page?: number;
     pageSize?: number;
+    /** Adds `attachMoves` for this project to each row (the project page's add window). */
+    attachTo?: number;
   } = {}): Promise<QuoteListResponse> {
     const { data } = await api.get('/admin/quotes', {
       params: {
@@ -276,6 +405,22 @@ export const quotesService = {
     return data.data || data;
   },
 
+  /** Reissue an accepted quote (#1451): the server declines it (the customer's
+   *  link stops working) and returns the draft copy that replaces it. */
+  async reissue(id: number, reason?: string): Promise<{ quoteId: number }> {
+    const { data } = await api.post(`/admin/quotes/${id}/reissue`, reason ? { reason } : {});
+    return data.data || data;
+  },
+
+  /** Change the add-ons of an accepted quote (#1451): the top-level positions
+   *  to have booked. The server stores a new PDF and emails the customer. */
+  async changeAddOns(id: number, selectedOptional: number[], configurations?: ProductConfiguration[]): Promise<QuoteAddOnsChangeResult> {
+    const { data } = await api.post(`/admin/quotes/${id}/add-ons`, {
+      selectedOptional, ...(configurations ? { configurations } : {}),
+    });
+    return data.data || data;
+  },
+
   async convert(id: number): Promise<{ eventId: number; alreadyConverted: boolean }> {
     const { data } = await api.post(`/admin/quotes/${id}/convert`);
     return data.data || data;
@@ -293,8 +438,8 @@ export const quotesService = {
    *  contract detail page exposes its own convert-to-event /
    *  convert-to-invoice buttons that re-enter the quote conversion
    *  path via the contract's source_quote_id. */
-  async convertToContract(id: number): Promise<{ contractId: number; alreadyConverted: boolean }> {
-    const { data } = await api.post(`/admin/quotes/${id}/convert-to-contract`);
+  async convertToContract(id: number, contractTemplateId?: number | null): Promise<{ contractId: number; alreadyConverted: boolean }> {
+    const { data } = await api.post(`/admin/quotes/${id}/convert-to-contract`, contractTemplateId ? { contractTemplateId } : {});
     return data.data || data;
   },
 
@@ -304,13 +449,28 @@ export const quotesService = {
     return URL.createObjectURL(res.data);
   },
 
+  /** Every PDF the quote went out as (sent, accepted), newest first. */
+  async documents(id: number): Promise<{ documents: QuoteStoredVersion[] }> {
+    const { data } = await api.get(`/admin/quotes/${id}/documents`);
+    return data.data || data;
+  },
+
+  /** A blob URL for one stored version, the bytes exactly as they went out. */
+  async documentPdfUrl(id: number, documentId: number): Promise<string> {
+    const res = await api.get(`/admin/quotes/${id}/documents/${documentId}/pdf`, { responseType: 'blob' });
+    return URL.createObjectURL(res.data);
+  },
+
   async previewPdfUrl(payload: QuoteCreatePayload): Promise<string> {
     const res = await api.post('/admin/quotes/preview', payload, { responseType: 'blob' });
     return URL.createObjectURL(res.data);
   },
 
-  async listLineItemPresets(): Promise<{ presets: LineItemPreset[] }> {
-    const { data } = await api.get('/admin/quotes/presets/line-items');
+  /** The editor's picker wants active items; the catalogue page lists archived ones too. */
+  async listLineItemPresets(opts: { includeInactive?: boolean } = {}): Promise<{ presets: LineItemPreset[] }> {
+    const { data } = await api.get('/admin/quotes/presets/line-items', {
+      params: opts.includeInactive ? { includeInactive: 'true' } : undefined,
+    });
     return data.data || data;
   },
 
@@ -319,23 +479,24 @@ export const quotesService = {
     return data.data || data;
   },
 
+  async updateLineItemPreset(id: number, payload: Partial<LineItemPreset>): Promise<{ preset: LineItemPreset }> {
+    const { data } = await api.put(`/admin/quotes/presets/line-items/${id}`, payload);
+    return data.data || data;
+  },
+
+  /** Archives the item (it stays on quotes and templates that use it). */
+  async archiveLineItemPreset(id: number): Promise<void> {
+    await api.delete(`/admin/quotes/presets/line-items/${id}`);
+  },
+
+  /** Re-apply today's customer / default rates to a draft's rate-priced lines. */
+  async recalculateRates(id: number): Promise<{ quote: QuoteDetail; lineItems: QuoteLineItem[] }> {
+    const { data } = await api.post(`/admin/quotes/${id}/recalculate-rates`);
+    return data.data || data;
+  },
+
   async listPaymentTermTemplates(): Promise<{ templates: PaymentTermTemplate[] }> {
     const { data } = await api.get('/admin/quotes/presets/payment-terms');
-    return data.data || data;
-  },
-
-  async createPaymentTermTemplate(payload: Omit<PaymentTermTemplate, 'id' | 'isSystem'>): Promise<{ template: PaymentTermTemplate }> {
-    const { data } = await api.post('/admin/quotes/presets/payment-terms', payload);
-    return data.data || data;
-  },
-
-  async updatePaymentTermTemplate(id: number, payload: Partial<PaymentTermTemplate>): Promise<{ template: PaymentTermTemplate }> {
-    const { data } = await api.put(`/admin/quotes/presets/payment-terms/${id}`, payload);
-    return data.data || data;
-  },
-
-  async deletePaymentTermTemplate(id: number): Promise<{ deleted: true }> {
-    const { data } = await api.delete(`/admin/quotes/presets/payment-terms/${id}`);
     return data.data || data;
   },
 
@@ -379,6 +540,7 @@ export interface PublicQuoteView {
   responseLockedAt: string | null;
   canRespond: boolean;
   lineItems: Array<{
+    configurationDefinition?: ConfigurationDefinition | null; configurationSnapshot?: Choice | null; configurationBaseDetails?: string | null; configurationLocked?: boolean;
     position: number;
     quantity: number;
     description: string;
@@ -389,7 +551,18 @@ export interface PublicQuoteView {
     parentLineItemId: number | null;
     parentPosition: number | null;
     detailsText: string | null;
+    /** Migration 220 — discount lines and units, as on the PDF. */
+    lineKind?: LineKind;
+    unit?: LineUnit | null;
+    promotionName?: string | null;
+    /** #1451 phase 2 — an optional add-on and whether it's selected. */
+    isOptional?: boolean;
+    selected?: boolean;
   }>;
+  /** The add-ons can no longer be changed: accepted and the response window has closed. */
+  selectionLocked?: boolean;
+  /** #1451 — the message the customer sent with their acceptance. */
+  customerMessage?: string | null;
   /** Terms of Service block driven by the global `crm_quotes_tos_*`
    *  settings. When `required` is true, the public page must show a
    *  checkbox the customer ticks before Accept can fire. The text +
@@ -448,16 +621,52 @@ export const publicQuotesService = {
     const { data } = await api.post(`/public/quotes/${token}/verification/confirm`, { code });
     return data.data || data;
   },
+  /** Totals for a choice of optional add-ons (positions), computed server-side. */
+  async totals(token: string, selected: number[], grant?: string | null, configurations?: ProductConfiguration[]): Promise<PublicSelectionTotals> {
+    const { data } = configurations ? await api.post(`/public/quotes/${token}/totals`, { selectedOptional: selected, configurations }, { headers: documentAccessHeaders(grant) }) : await api.get(`/public/quotes/${token}/totals`, { params: selected.length ? { selected: selected.join(',') } : {}, headers: documentAccessHeaders(grant) });
+    return data.data || data;
+  },
   async respond(
     token: string,
     action: 'accept' | 'decline',
-    options: { tosAccepted?: boolean } = {},
+    options: {
+      tosAccepted?: boolean;
+      configurations?: ProductConfiguration[];
+      selectedOptional?: number[];
+      expectedTotalMinor?: number;
+      /** A message to the business with the acceptance (max 2000 chars). */
+      customerMessage?: string;
+    } = {},
     grant?: string | null,
   ): Promise<{ status: QuoteStatus; lockedAt: string }> {
     const { data } = await api.post(`/public/quotes/${token}/respond`, {
       action,
       tosAccepted: options.tosAccepted,
+      configurations: options.configurations,
+      selectedOptional: options.selectedOptional,
+      expectedTotalMinor: options.expectedTotalMinor,
+      customerMessage: options.customerMessage,
     }, { headers: documentAccessHeaders(grant) });
     return data.data || data;
   },
 };
+
+/** Server totals for an add-on choice on the public quote page (#1451 phase 2). */
+export interface PublicSelectionTotals {
+  selectedOptional: number[];
+  netAmountMinor: number;
+  vatAmountMinor: number;
+  shippingAmountMinor: number;
+  totalAmountMinor: number;
+  lines: Array<{ position: number; lineTotalMinor: number }>;
+}
+
+/** What was chosen when a quote with add-ons was accepted. */
+export interface QuoteOptionalSelection {
+  by: 'customer' | 'admin';
+  selectedOptional: number[];
+  addOns: Array<{ position: number; description: string; selected: boolean }>;
+  netAmountMinor: number;
+  vatAmountMinor: number;
+  totalAmountMinor: number;
+}

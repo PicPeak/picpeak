@@ -9,59 +9,64 @@ const applicationWork = require('../services/activeApplicationWork');
 
 const { resolvePhotoFilePath } = require('../services/photoResolver');
 const maintenanceJobs = require('../services/maintenanceJobState');
+const { photoWallClock } = require('../utils/dateNormalize');
 
-// Run state for both sweeps lives in the database, not in this process
-// (#1181). It used to be a module-level object per job, which is correct on a
-// single replica and wrong behind a load balancer: the status poll answers
-// from whichever process it reaches, so an idle replica reports isRunning
-// false while another is mid-run, the UI re-enables the button, and the next
-// POST starts a duplicate pass over the entire library.
+// Run state for every sweep lives in the database, not in this process
+// (#1181): the status poll answers from whichever replica it reaches, so a
+// per-process flag would let an idle replica report isRunning false while
+// another is mid-run, and the next POST would start a duplicate pass over the
+// entire library.
 //
-// Two separate rows, for the same reason the two objects were separate: the
-// jobs walk the same photos but read different things out of them, and one
-// running must not block or report for the other.
-const { JOB_DIMENSION_REPAIR, JOB_CAPTURE_DATE_BACKFILL, JOB_ORIENTATION_BACKFILL } = maintenanceJobs;
+// One row per job: the jobs walk the same photos but read different things
+// out of them, and one running must not block or report for another.
+const { JOB_DIMENSION_REPAIR, JOB_CAPTURE_DATE_BACKFILL, JOB_ORIENTATION_BACKFILL, JOB_CREDIT_BACKFILL, JOB_THUMB_HASH_BACKFILL } = maintenanceJobs;
 
-const { HEARTBEAT_INTERVAL_MS } = maintenanceJobs;
+const { startLeaseKeeper } = maintenanceJobs;
 
-/**
- * Renew the lease on a timer for as long as the run holds it.
- *
- * On a timer, not between photos: a single hung read on a stalled NAS mount or
- * a slow S3 object can outlast the whole stale window inside one iteration, and
- * a renewal that only fires between photos never gets to run. The lease would
- * expire while the job was demonstrably alive, another replica would take it
- * over, and the two would walk the same rows — precisely the case the lease
- * exists to prevent. The timer also covers the candidate query, which on a
- * large library is itself slow.
- *
- * `lost()` reports whether the claim has since been taken over. The loops check
- * it between photos and stop: mid-photo interruption is not possible, so the
- * worst case is one extra row written by the old runner, and its release is
- * fenced on the token anyway.
- */
-function startLeaseKeeper(jobName, token) {
-  let lost = false;
-  const timer = setInterval(async () => {
+// The prebuilt Download All archive dates its entries by capture time (issue
+// 2617), so a pass that wrote capture dates leaves it stale in those galleries.
+async function invalidateDownloadArchives(eventIds) {
+  const downloadZipService = require('../services/downloadZipService');
+  for (const eventId of eventIds) {
     try {
-      if (!(await maintenanceJobs.heartbeat(jobName, token))) {
-        lost = true;
-        clearInterval(timer);
-      }
+      await downloadZipService.invalidateIfBuilt(eventId);
     } catch (err) {
-      // heartbeat() already swallows query errors and reports the claim as
-      // held; this is belt-and-braces so an unexpected throw cannot kill the
-      // timer callback and silently stop all renewals.
-      logger.warn(`Lease renewal error for ${jobName}: ${err.message}`);
+      logger.warn(`Download zip invalidation failed for event ${eventId}: ${err.message}`);
     }
-  }, HEARTBEAT_INTERVAL_MS);
-  // Do not hold the event loop open on account of a maintenance sweep.
-  if (typeof timer.unref === 'function') timer.unref();
+  }
+}
 
-  return {
-    lost: () => lost,
-    stop: () => clearInterval(timer),
-  };
+// Query modifiers (`.modify(...)`) shared by the jobs below.
+
+// Not a video, by all three markers, because no single one is reliable.
+// fileWatcher's auto-import sets type='video' and a video/* mime but never
+// media_type, so those rows keep the 'image' default from migration 048.
+function whereNotVideo(q) {
+  q.where(function () {
+    this.where('photos.media_type', '!=', 'video').orWhereNull('photos.media_type');
+  })
+    .where(function () {
+      this.where('photos.type', '!=', 'video').orWhereNull('photos.type');
+    })
+    .where(function () {
+      this.whereNull('photos.mime_type').orWhere('photos.mime_type', 'not like', 'video/%');
+    });
+}
+
+// A video, by any of the same three markers.
+function whereVideo(q) {
+  q.where(function () {
+    this.where('photos.media_type', 'video').orWhere('photos.type', 'video')
+      .orWhere('photos.mime_type', 'like', 'video/%');
+  });
+}
+
+// The photo's event is not archived (needs the `events` join). Archiving
+// deletes the originals from storage but keeps the photos rows.
+function whereEventNotArchived(q) {
+  q.where(function () {
+    this.where('events.is_archived', false).orWhereNull('events.is_archived');
+  });
 }
 
 // Repair photo dimensions (background job)
@@ -69,7 +74,7 @@ function startLeaseKeeper(jobName, token) {
 // system.manage, not photos.edit: the query below is unscoped, so this walks
 // every event in the install, reads every original off S3 or the NAS mount, and
 // rewrites their metadata. photos.edit is held by the team_photographer preset
-// (175_granular_permissions_and_presets.js:106), which exists for a contributing
+// (migration 175_granular_permissions_and_presets.js), which exists for a contributing
 // second shooter — someone who should be able to edit the photos they work on,
 // not start a whole-library scan or touch another owner's events.
 router.post('/repair-dimensions', adminAuth, requirePermission('system.manage'), async (req, res) => {
@@ -225,7 +230,7 @@ router.post('/repair-dimensions', adminAuth, requirePermission('system.manage'),
 // The same permission as the POST, not the read-only system.view. The two are
 // independent grants, and StatusTab has no permission gate of its own — a
 // successful status payload is what renders the card and its enabled button
-// (StatusTab.tsx:558). system.view alone would therefore show a live Repair
+// (StatusTab.tsx). system.view alone would therefore show a live Repair
 // button whose every click 403s with no error surfaced.
 router.get('/repair-dimensions/status', adminAuth, requirePermission('system.manage'), async (req, res) => {
   try {
@@ -282,7 +287,7 @@ router.get('/repair-dimensions/status', adminAuth, requirePermission('system.man
  */
 // system.manage, not photos.edit: this walks every event in the install and
 // rewrites their metadata. photos.edit is held by the team_photographer preset
-// (175_granular_permissions_and_presets.js:106), which exists precisely for a
+// (migration 175_granular_permissions_and_presets.js), which exists precisely for a
 // contributing shooter who should not be able to start a whole-library S3/NAS
 // scan or touch another owner's photos. The dimension repair above had the same
 // exposure and predates this; it is brought in line separately in #1182.
@@ -305,32 +310,42 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
     try {
       photos = await db('photos')
         .join('events', 'photos.event_id', 'events.id')
-        .whereNull('photos.captured_at')
+        // Also every photo whose camera details were never read (issue 1733,
+        // D1). exif_json is written even when a file carries none ('{}'), so
+        // a photo is read for them once and never again.
+        // And every photo whose camera clock was never read (issue 2305):
+        // '' marks a file read without one, so it is not read again.
         // Three markers, because no single one is reliable. fileWatcher's
         // auto-import sets type='video' and a video/* mime but never
         // media_type (fileWatcher.js:128-130), so those rows keep the 'image'
         // default from migration 048 and a media_type-only filter queues them
         // forever: extractCaptureDate returns null for a video, captured_at
         // stays null, and every run picks it up again.
+        // A video is read for its recording clock instead (issue 2705), and
+        // only while that was never read: '' marks one read without it, and
+        // its date comes with the same read.
         .where(function () {
-          this.where('photos.media_type', '!=', 'video').orWhereNull('photos.media_type');
-        })
-        .where(function () {
-          this.where('photos.type', '!=', 'video').orWhereNull('photos.type');
-        })
-        .where(function () {
-          this.whereNull('photos.mime_type').orWhere('photos.mime_type', 'not like', 'video/%');
+          this.where(function () {
+            this.modify(whereNotVideo).where(function () {
+              this.whereNull('photos.captured_at').orWhereNull('photos.exif_json')
+                .orWhereNull('photos.captured_at_wall');
+            });
+          }).orWhere(function () {
+            this.modify(whereVideo).whereNull('photos.captured_at_wall');
+          });
         })
         // Archiving deletes the originals from storage but keeps the photos
         // rows (archiveService.js:166,199). Those files are inside the zip and
         // nothing here can read them, so including them would fail every row
         // on every run and leave the button permanently lit.
-        .where(function () {
-          this.where('events.is_archived', false).orWhereNull('events.is_archived');
-        })
+        .modify(whereEventNotArchived)
         .select(
           'photos.id', 'photos.path', 'photos.filename',
           'photos.source_origin', 'photos.external_relpath', 'photos.event_id',
+          'photos.captured_at', 'photos.exif_json', 'photos.captured_at_wall',
+          'photos.media_type', 'photos.type', 'photos.mime_type',
+          // An imported file's version, which every write is fenced on.
+          'photos.size_bytes', 'photos.source_mtime_ms',
           'events.source_mode', 'events.external_path', 'events.slug'
         );
     } catch (err) {
@@ -351,14 +366,19 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
       count: photos.length
     });
 
-    applicationWork.defer('dimension repair', async () => {
-      const { extractCaptureDate, withLocalCopy } = require('../services/imageProcessor');
+    applicationWork.defer('capture date backfill', async () => {
+      const { extractCapture, withLocalCopy } = require('../services/imageProcessor');
+      const { extractPhotoExif } = require('../services/photoExif');
       const { resolvePhotoStorageKey } = require('../services/photoResolver');
+      const { extractVideoMetadata } = require('../services/videoProcessor');
+      let exifCount = 0;
+      let wallCount = 0;
       let successCount = 0;
       let missingCount = 0;
       let errorCount = 0;
       let skippedCount = 0;
       let lostClaim = false;
+      const datedEvents = new Set();
 
       // Same reasoning as the dimension repair: detached from the request, so
       // an unexpected throw must not leave the claim held.
@@ -370,6 +390,14 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
           try {
             const event = { source_mode: photo.source_mode, external_path: photo.external_path, slug: photo.slug };
             const isExternal = photo.source_origin === 'external' || photo.source_origin === 'reference';
+            // Every write below is fenced on the file that was read: id, path
+            // and name, and for an imported file its size and mtime, since a
+            // rescan that replaces it in place keeps the path and name and
+            // its own read decides then.
+            const fence = {
+              id: photo.id, path: photo.path, filename: photo.filename,
+              ...(isExternal ? { size_bytes: photo.size_bytes, source_mtime_ms: photo.source_mtime_ms } : {}),
+            };
 
             // Two source shapes, same split the thumbnail regenerator uses
             // (imageProcessor.js:391-420). External rows live on a local mount
@@ -377,7 +405,30 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // backend, which on an S3 install is not a filesystem at all — going
             // through resolvePhotoFilePath there would build a STORAGE_PATH that
             // holds nothing and fail every managed photo.
-            let captured;
+            // One open of the original serves both reads; each is skipped
+            // when the row already has its value.
+            const needsDate = !photo.captured_at;
+            const needsWall = photo.captured_at_wall == null;
+            // '{}' is a final "no camera details", except where the date is
+            // missing too: both sit in the EXIF segment, and a reader that
+            // did not reach it (issue 2617) left exactly this pair behind.
+            // A file this run finds a date in has its details read again.
+            const emptyExif = photo.exif_json === '{}';
+            const isVideo = photo.media_type === 'video' || photo.type === 'video'
+              || String(photo.mime_type || '').startsWith('video/');
+            const readFile = async (localPath) => {
+              if (isVideo) {
+                // ffprobe throws on a file it cannot read: a failure, as for
+                // a photo, and the row stays for the next run.
+                const probed = await extractVideoMetadata(localPath);
+                return { capture: { capturedAt: probed.capturedAt ? new Date(probed.capturedAt) : null, wall: probed.capturedWall }, exif: null };
+              }
+              const capture = needsDate || needsWall ? await extractCapture(localPath) : null;
+              const rereadExif = emptyExif && needsDate && Boolean(capture && capture.capturedAt);
+              return { capture, exif: !photo.exif_json || rereadExif ? await extractPhotoExif(localPath) : null };
+            };
+            let capture;
+            let exif;
             if (isExternal) {
               let fullPath;
               try {
@@ -396,7 +447,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
                 continue;
               }
 
-              captured = await extractCaptureDate(fullPath);
+              ({ capture, exif } = await readFile(fullPath));
             } else {
               let sourceKey;
               try {
@@ -412,11 +463,67 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
               // mode a missing object throws out of getToFile and lands in the
               // outer catch — both end up counted as failures, which is what a
               // missing original is.
-              captured = await withLocalCopy(sourceKey, async (localPath) => {
+              ({ capture, exif } = await withLocalCopy(sourceKey, async (localPath) => {
                 await fs.access(localPath);
-                return extractCaptureDate(localPath);
-              });
+                return readFile(localPath);
+              }));
             }
+
+            // A video's clock, and its date where it had none, in one write,
+            // fenced like the photo's below. Its archive goes whenever a date or a clock is
+            // stored: whether a clock moves the entry depends on the studio
+            // zone, which can change while this runs.
+            if (isVideo) {
+              const values = { captured_at_wall: capture.wall || '' };
+              const row = db('photos').where(fence).whereNull('captured_at_wall');
+              if (needsDate && capture.capturedAt) {
+                values.captured_at = capture.capturedAt.toISOString();
+                row.whereNull('captured_at');
+              }
+              if (!await row.update(values)) {
+                skippedCount++;
+                continue;
+              }
+              if (values.captured_at) successCount++;
+              else if (needsDate) missingCount++;
+              else wallCount++;
+              if (values.captured_at || values.captured_at_wall) datedEvents.add(photo.event_id);
+              continue;
+            }
+
+            // Same fence as the date below, and whereNull for the same
+            // reason. A null read (the file could not be read) writes nothing
+            // and stays for the next run. Details read again replace '{}'
+            // only, and only when the file has some after all.
+            if (exif && (!emptyExif || Object.keys(exif).length)) {
+              const row = db('photos').where(fence);
+              exifCount += await (emptyExif ? row.where('exif_json', '{}') : row.whereNull('exif_json'))
+                .update({ exif_json: JSON.stringify(exif) });
+            }
+
+            // The camera clock of a photo that already has its date (issue
+            // 2305), same fence; '' when the file carries none. A null
+            // capture (the file could not be read) writes nothing. A photo
+            // still without a date gets it with the date below.
+            // Its archive goes only when the clock moves an entry date: the
+            // entry showed captured_at in the server's zone (photoWallClock),
+            // which '' and a clock reading the same leave as it was.
+            if (!needsDate && needsWall && capture) {
+              const walled = await db('photos')
+                .where(fence)
+                .whereNull('captured_at_wall')
+                .update({ captured_at_wall: capture.wall || '' });
+              wallCount += walled;
+              const shown = photoWallClock({ captured_at: photo.captured_at });
+              if (walled && photoWallClock({ captured_at_wall: capture.wall, captured_at: photo.captured_at }) !== shown) {
+                datedEvents.add(photo.event_id);
+              }
+            }
+
+            // The counters below are about capture dates; a photo that was
+            // only missing its camera details is done here.
+            if (!needsDate) continue;
+            const captured = capture ? capture.capturedAt : null;
 
             if (!captured) {
             // No date recovered. Usually genuine — plenty of sources carry no
@@ -442,9 +549,9 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // land on it. Matching the identity that was actually read means the
             // update affects no rows and the row is simply skipped.
             const updated = await db('photos')
-              .where({ id: photo.id, path: photo.path, filename: photo.filename })
+              .where(fence)
               .whereNull('captured_at')
-              .update({ captured_at: captured.toISOString() });
+              .update({ captured_at: captured.toISOString(), captured_at_wall: capture.wall || '' });
             // Counted, not dropped: without this a candidate that was read but
             // not written falls out of the run's arithmetic entirely, and
             // success + noExif + failed silently stops adding up to the count
@@ -454,7 +561,12 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
             // Neither is an error and neither needs a retry: captured_at is
             // still NULL for the fenced case, so the status endpoint keeps
             // reporting it as backlog and the next run picks it up.
-            if (updated) successCount++; else skippedCount++;
+            if (updated) {
+              successCount++;
+              datedEvents.add(photo.event_id);
+            } else {
+              skippedCount++;
+            }
 
             if (successCount % 50 === 0 && successCount > 0) {
               logger.info(`Capture date backfill progress: ${successCount} updated...`);
@@ -469,18 +581,21 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
           logger.warn(`Capture date backfill stopped: claim taken over after ${successCount} updated, ${errorCount} errors`);
           return;
         }
-        await maintenanceJobs.release(JOB_CAPTURE_DATE_BACKFILL, token, { success: successCount, noExif: missingCount, failed: errorCount, skipped: skippedCount });
+        await maintenanceJobs.release(JOB_CAPTURE_DATE_BACKFILL, token, { success: successCount, noExif: missingCount, failed: errorCount, skipped: skippedCount, exif: exifCount, wallClock: wallCount });
         logger.info(
           `Capture date backfill complete: ${successCount} updated, ${missingCount} without EXIF, `
-          + `${errorCount} errors, ${skippedCount} skipped (dated or replaced mid-run)`
+          + `${errorCount} errors, ${skippedCount} skipped (dated or replaced mid-run), `
+          + `${exifCount} with camera details read, ${wallCount} with the camera clock read`
         );
       } catch (err) {
         logger.error('Capture date backfill aborted:', err);
         await maintenanceJobs
-          .release(JOB_CAPTURE_DATE_BACKFILL, token, { success: successCount, noExif: missingCount, failed: errorCount, skipped: skippedCount, error: err.message })
+          .release(JOB_CAPTURE_DATE_BACKFILL, token, { success: successCount, noExif: missingCount, failed: errorCount, skipped: skippedCount, exif: exifCount, wallClock: wallCount, error: err.message })
           .catch(() => {});
       } finally {
         lease.stop();
+        // However the run ended: the dates it wrote are in the database.
+        await invalidateDownloadArchives(datedEvents);
       }
     });
   } catch (error) {
@@ -492,7 +607,7 @@ router.post('/repair-capture-dates', adminAuth, requirePermission('system.manage
 // The same permission as the POST, not the read-only system.view. system.view
 // and system.manage are independent grants, and StatusTab has no permission
 // gate of its own — a successful status payload is what renders the card and
-// its enabled button (StatusTab.tsx:637). Gating this on system.view therefore
+// its enabled button (StatusTab.tsx). Gating this on system.view therefore
 // handed a system.view-only role a live button whose every click 403s with no
 // error surfaced. Requiring system.manage makes the card appear only for
 // someone who can actually run it, which is what this comment always claimed.
@@ -502,18 +617,8 @@ router.get('/repair-capture-dates/status', adminAuth, requirePermission('system.
     // a permanent backlog the button can never clear.
     const scoped = () => db('photos')
       .join('events', 'photos.event_id', 'events.id')
-      .where(function () {
-        this.where('photos.media_type', '!=', 'video').orWhereNull('photos.media_type');
-      })
-      .where(function () {
-        this.where('photos.type', '!=', 'video').orWhereNull('photos.type');
-      })
-      .where(function () {
-        this.whereNull('photos.mime_type').orWhere('photos.mime_type', 'not like', 'video/%');
-      })
-      .where(function () {
-        this.where('events.is_archived', false).orWhereNull('events.is_archived');
-      });
+      .modify(whereNotVideo)
+      .modify(whereEventNotArchived);
 
     // One query, two aggregates. As two separate counts an import committing a
     // dated photo between them could be counted by the second and not the
@@ -522,6 +627,17 @@ router.get('/repair-capture-dates/status', adminAuth, requirePermission('system.
     const counts = await scoped()
       .count('photos.id as total')
       .count({ dated: db.raw('CASE WHEN photos.captured_at IS NOT NULL THEN 1 END') })
+      .count({ pending: db.raw('CASE WHEN photos.captured_at IS NULL OR photos.exif_json IS NULL OR photos.captured_at_wall IS NULL THEN 1 END') })
+      .first();
+
+    // Videos whose recording clock was never read (issue 2705). Not in the
+    // totals above: those count photo capture dates.
+    const videos = await db('photos')
+      .join('events', 'photos.event_id', 'events.id')
+      .modify(whereVideo)
+      .modify(whereEventNotArchived)
+      .whereNull('photos.captured_at_wall')
+      .count('photos.id as pending')
       .first();
 
     const total = Number(counts.total);
@@ -533,6 +649,9 @@ router.get('/repair-capture-dates/status', adminAuth, requirePermission('system.
       total,
       withCaptureDate,
       withoutCaptureDate: total - withCaptureDate,
+      // What a run would read: no capture date, or camera details never read
+      // (issue 1733, D1).
+      pending: Number(counts.pending) + Number(videos.pending),
       isRunning: state.isRunning,
       lastResult: state.lastResult
     });
@@ -580,21 +699,11 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
     try {
       photos = await db('photos')
         .join('events', 'photos.event_id', 'events.id')
-        .where(function () {
-          this.where('photos.media_type', '!=', 'video').orWhereNull('photos.media_type');
-        })
-        .where(function () {
-          this.where('photos.type', '!=', 'video').orWhereNull('photos.type');
-        })
-        .where(function () {
-          this.whereNull('photos.mime_type').orWhere('photos.mime_type', 'not like', 'video/%');
-        })
+        // Videos too (issue 2263): see repairVideo below.
         // Archiving deletes the originals and keeps the rows, so every archived
         // photo would fail its read and add nothing but noise to a run that
         // already walks the whole library.
-        .where(function () {
-          this.where('events.is_archived', false).orWhereNull('events.is_archived');
-        })
+        .modify(whereEventNotArchived)
         .modify((q) => {
           if (!force) q.whereNull('photos.orientation_checked_at');
         })
@@ -607,6 +716,16 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
           // database pointers were cleared while the objects stayed in storage.
           'photos.preview_path', 'photos.thumbnail_path', 'photos.hero_path',
           'photos.watermark_path',
+          // An external row's tier keys carry its size and mtime
+          // (imageProcessor's sourceVersion); the survivor check below
+          // derives them.
+          'photos.size_bytes', 'photos.source_mtime_ms',
+          // A RAW row's tier keys are scoped by its processing attempt.
+          'photos.processing_attempt_id',
+          // A thumbnail tier's key names the focal point (issue 2377).
+          'photos.focal_x', 'photos.focal_y', 'photos.focal_source',
+          // The video branch: which rows are videos, and the date it fills.
+          'photos.media_type', 'photos.type', 'photos.mime_type', 'photos.captured_at',
           'events.source_mode', 'events.external_path', 'events.slug'
         );
     } catch (err) {
@@ -636,8 +755,14 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
       // — reachable from the replace_by_name upload path (adminPhotos.js) —
       // swaps a new file under an existing row and rewrites path/filename, so a
       // replacement landing mid-run would otherwise be given the previous
-      // file's dimensions and have its fresh renditions cleared.
-      const fenceOf = (photo) => ({ id: photo.id, path: photo.path, filename: photo.filename });
+      // file's dimensions and have its fresh renditions cleared. An external
+      // file edited in place keeps its path and filename; the size and
+      // mtime the import pass records for it are what change.
+      const fenceOf = (photo) => ({
+        id: photo.id, path: photo.path, filename: photo.filename,
+        ...((photo.source_origin === 'external' || photo.source_origin === 'reference')
+          ? { size_bytes: photo.size_bytes, source_mtime_ms: photo.source_mtime_ms } : {}),
+      });
       const nowIso = () => new Date().toISOString();
 
       let checked = 0;
@@ -646,6 +771,77 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
       let staleTiers = 0;
       let errorCount = 0;
       let lostClaim = false;
+      let videoDated = 0;
+      let videoPosters = 0;
+      const datedEvents = new Set();
+
+      // A video stored before issue 2263 was fixed: dimensions as coded, not
+      // as displayed (a portrait phone clip reads as landscape), no capture
+      // date, and a poster squashed into a square. One probe of the original
+      // answers the first two; the poster is rebuilt when it is square and
+      // the video is not, which no poster built since can be. Returns false
+      // when the poster could not be rebuilt, so the row stays a candidate.
+      const repairVideo = async (photo, event, isExternal) => {
+        const { extractVideoMetadata } = require('../services/videoProcessor');
+        const { ensureThumbnail } = require('../services/imageProcessor');
+        const probed = isExternal
+          ? await (async () => {
+            const fullPath = resolvePhotoFilePath(event, photo);
+            await fs.access(fullPath);
+            return extractVideoMetadata(fullPath);
+          })()
+          : await withLocalCopy(resolvePhotoStorageKey(event, photo), async (localPath) => {
+            await fs.access(localPath);
+            return extractVideoMetadata(localPath);
+          });
+        checked++;
+
+        const fence = fenceOf(photo);
+        const values = {};
+        if (probed.width && probed.height && (photo.width !== probed.width || photo.height !== probed.height)) {
+          values.width = probed.width;
+          values.height = probed.height;
+        }
+        if (!photo.captured_at && probed.capturedAt) values.captured_at = probed.capturedAt;
+        if (Object.keys(values).length) {
+          // Dated only while still undated, as in the capture-date backfill.
+          if (values.captured_at && await db('photos').where(fence).whereNull('captured_at')
+            .update({ captured_at: values.captured_at })) {
+            videoDated++;
+            datedEvents.add(photo.event_id);
+          }
+          delete values.captured_at;
+          if (Object.keys(values).length && await db('photos').where(fence).update(values)) corrected++;
+        }
+
+        const portraitOrLandscape = probed.width && probed.height && probed.width !== probed.height;
+        let posterSquare = !photo.thumbnail_path;
+        if (photo.thumbnail_path && portraitOrLandscape) {
+          const poster = await withLocalCopy(photo.thumbnail_path, localPath => sharp(localPath).metadata())
+            .catch(() => null);
+          posterSquare = !poster || poster.width === poster.height;
+        }
+        if (portraitOrLandscape && posterSquare) {
+          // The whole row, as ensureThumbnail checks the source against it;
+          // gone or replaced since the probe, it is left for the next run.
+          const row = await db('photos').where(fence).first();
+          if (!row) return true;
+          // Unbounded like the admin regenerate job: an admin asked, and
+          // this runs one video at a time. Strict: a frame that cannot be
+          // taken is a failed repair, retried on the next run, not the
+          // placeholder counted as a fixed poster.
+          const key = await ensureThumbnail(row, { force: true, boundVideoSource: false, strictVideoFrame: true });
+          if (!key) return false;
+          videoPosters++;
+          // A video's poster key is attempt-scoped, so the rebuild wrote a
+          // new one; the squashed one is dropped unless another row has it.
+          if (row.thumbnail_path && row.thumbnail_path !== key
+            && !(await db('photos').where('thumbnail_path', row.thumbnail_path).first('id'))) {
+            await getStorage().delete(row.thumbnail_path).catch(() => {});
+          }
+        }
+        return true;
+      };
 
       try {
         for (const photo of photos) {
@@ -658,6 +854,16 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
               slug: photo.slug,
             };
             const isExternal = photo.source_origin === 'external' || photo.source_origin === 'reference';
+
+            // The same three video markers as the capture-date backfill.
+            if (photo.media_type === 'video' || photo.type === 'video' || String(photo.mime_type || '').startsWith('video/')) {
+              if (await repairVideo(photo, event, isExternal)) {
+                await db('photos').where(fenceOf(photo)).update({ orientation_checked_at: nowIso() });
+              } else {
+                errorCount++;
+              }
+              continue;
+            }
 
             // Read the metadata the same way every other maintenance path
             // does. The dimension repair reads with resolvePhotoFilePath and
@@ -770,7 +976,8 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
                   .where(fence)
                   .whereNotNull('face_status')
                   .whereNot('face_status', 'pending')
-                  .update({ face_status: 'pending' });
+                  // Voids a scan in flight on the old dimensions (issue 2069).
+                  .update({ face_status: 'pending', face_attempt_id: null });
               }
 
               // Same transaction as the work it records: a marker written
@@ -852,7 +1059,7 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
           return;
         }
         await maintenanceJobs.release(JOB_ORIENTATION_BACKFILL, token, {
-          checked, corrected, requeuedFaces, staleTiers, failed: errorCount,
+          checked, corrected, requeuedFaces, staleTiers, failed: errorCount, videoDated, videoPosters,
         });
         logger.info(
           `Orientation backfill complete: ${checked} checked, ${corrected} corrected, `
@@ -862,11 +1069,13 @@ router.post('/repair-orientation', adminAuth, requirePermission('system.manage')
         logger.error('Orientation backfill aborted:', err);
         await maintenanceJobs
           .release(JOB_ORIENTATION_BACKFILL, token, {
-            checked, corrected, requeuedFaces, staleTiers, failed: errorCount, error: err.message,
+            checked, corrected, requeuedFaces, staleTiers, failed: errorCount, videoDated, videoPosters, error: err.message,
           })
           .catch(() => {});
       } finally {
         lease.stop();
+        // However the run ended: the dates it wrote are in the database.
+        await invalidateDownloadArchives(datedEvents);
       }
     });
   } catch (error) {
@@ -882,6 +1091,387 @@ router.get('/repair-orientation/status', adminAuth, requirePermission('system.ma
   } catch (error) {
     logger.error('Error fetching orientation backfill status:', error);
     res.status(500).json({ error: 'Failed to fetch orientation backfill status' });
+  }
+});
+
+/**
+ * Backfill photo credits from EXIF (#1561).
+ *
+ * New photos get their credit at ingest (services/photoCredit.js). A library
+ * that predates the feature has none, and — same reasoning as the capture-date
+ * backfill above — this is an endpoint rather than a migration: the originals
+ * may sit on a mount that is unavailable at upgrade time, and a run that found
+ * nothing must be repeatable once it is back. Same claim + lease shape too.
+ *
+ * Candidates are rows whose credit nobody has decided yet: credit_source IS
+ * NULL, or 'account' (the uploader's fallback name, issue 743, which a name
+ * in the file replaces). That skips `manual` (the admin's call is final), `guest` (a guest
+ * upload credits the guest, never EXIF) and `exif` (already read). Guest
+ * uploads without a name are skipped on uploaded_by — their EXIF is phone
+ * noise the resolver deliberately ignores. Guest photos queued before #1561
+ * were recorded as 'admin' and cannot be told apart; they are read like any
+ * admin upload.
+ */
+function creditCandidates() {
+  return db('photos')
+    .join('events', 'photos.event_id', 'events.id')
+    .where((q) => q.whereNull('photos.credit_source').orWhere('photos.credit_source', 'account'))
+    .where(function () {
+      this.where('photos.uploaded_by', '!=', 'guest').orWhereNull('photos.uploaded_by');
+    })
+    // Same three video markers as the capture-date backfill: EXIF credits are
+    // read from images only.
+    .modify(whereNotVideo)
+    // Archived originals are inside the zip, not on storage.
+    .modify(whereEventNotArchived);
+}
+
+router.post('/repair-credits', adminAuth, requirePermission('system.manage'), async (req, res) => {
+  try {
+    const token = await maintenanceJobs.claim(JOB_CREDIT_BACKFILL);
+    if (!token) {
+      return res.status(409).json({ error: 'Credit backfill is already running' });
+    }
+    const lease = startLeaseKeeper(JOB_CREDIT_BACKFILL, token);
+
+    let photos;
+    try {
+      photos = await creditCandidates().select(
+        'photos.id', 'photos.path', 'photos.filename',
+        'photos.source_origin', 'photos.external_relpath', 'photos.event_id',
+        'events.source_mode', 'events.external_path', 'events.slug'
+      );
+    } catch (err) {
+      lease.stop();
+      await maintenanceJobs.release(JOB_CREDIT_BACKFILL, token);
+      throw err;
+    }
+
+    if (photos.length === 0) {
+      lease.stop();
+      await maintenanceJobs.release(JOB_CREDIT_BACKFILL, token);
+      return res.json({ message: 'No photos need a credit', count: 0 });
+    }
+
+    res.json({
+      message: `Started reading credits for ${photos.length} photos`,
+      count: photos.length
+    });
+
+    applicationWork.defer('photo rendition repair', async () => {
+      const { withLocalCopy } = require('../services/imageProcessor');
+      const { resolvePhotoStorageKey } = require('../services/photoResolver');
+      const { extractExifCredit } = require('../services/photoCredit');
+      let successCount = 0;
+      let missingCount = 0;
+      let errorCount = 0;
+      let skippedCount = 0;
+      let lostClaim = false;
+
+      try {
+        for (const photo of photos) {
+          if (lease.lost()) { lostClaim = true; break; }
+
+          try {
+            const event = { source_mode: photo.source_mode, external_path: photo.external_path, slug: photo.slug };
+            const isExternal = photo.source_origin === 'external' || photo.source_origin === 'reference';
+
+            // Two source shapes, the same split as the capture-date backfill.
+            let name;
+            if (isExternal) {
+              let fullPath;
+              try {
+                fullPath = resolvePhotoFilePath(event, photo);
+                await fs.access(fullPath);
+              } catch (err) {
+                logger.warn(`Credit backfill: no readable file for photo ${photo.id}: ${err.message}`);
+                errorCount++;
+                continue;
+              }
+              name = await extractExifCredit(fullPath);
+            } else {
+              let sourceKey;
+              try {
+                sourceKey = resolvePhotoStorageKey(event, photo);
+              } catch (err) {
+                logger.warn(`Credit backfill: no storage key for photo ${photo.id}: ${err.message}`);
+                errorCount++;
+                continue;
+              }
+              name = await withLocalCopy(sourceKey, async (localPath) => {
+                await fs.access(localPath);
+                return extractExifCredit(localPath);
+              });
+            }
+
+            if (!name) {
+              missingCount++;
+              continue;
+            }
+
+            // Fenced on the identity that was read (a replacement mid-run
+            // swaps the file under the row, see the capture-date backfill) and
+            // on credit_source still being NULL (or the account fallback), so
+            // an admin correction or a guest credit written meanwhile is never
+            // overwritten.
+            const updated = await db('photos')
+              .where({ id: photo.id, path: photo.path, filename: photo.filename })
+              .where((q) => q.whereNull('credit_source').orWhere('credit_source', 'account'))
+              .update({ credit_name: name, credit_source: 'exif' });
+            if (updated) successCount++; else skippedCount++;
+          } catch (error) {
+            logger.error(`Error backfilling credit for photo ${photo.id}:`, error);
+            errorCount++;
+          }
+        }
+
+        if (lostClaim) {
+          logger.warn(`Credit backfill stopped: claim taken over after ${successCount} updated, ${errorCount} errors`);
+          return;
+        }
+        await maintenanceJobs.release(JOB_CREDIT_BACKFILL, token, { success: successCount, noCredit: missingCount, failed: errorCount, skipped: skippedCount });
+        logger.info(
+          `Credit backfill complete: ${successCount} updated, ${missingCount} without a credit, `
+          + `${errorCount} errors, ${skippedCount} skipped (decided or replaced mid-run)`
+        );
+      } catch (err) {
+        logger.error('Credit backfill aborted:', err);
+        await maintenanceJobs
+          .release(JOB_CREDIT_BACKFILL, token, { success: successCount, noCredit: missingCount, failed: errorCount, skipped: skippedCount, error: err.message })
+          .catch(() => {});
+      } finally {
+        lease.stop();
+      }
+    });
+  } catch (error) {
+    logger.error('Error starting credit backfill:', error);
+    res.status(500).json({ error: 'Failed to start credit backfill' });
+  }
+});
+
+// system.manage for the same reason as the capture-date status above.
+router.get('/repair-credits/status', adminAuth, requirePermission('system.manage'), async (req, res) => {
+  try {
+    const counts = await db('photos')
+      .count('photos.id as total')
+      .count({ credited: db.raw('CASE WHEN photos.credit_name IS NOT NULL THEN 1 END') })
+      .first();
+    // Undecided rows are what a run would read. Rows without EXIF stay
+    // undecided, so this is "what the button would look at", not a backlog
+    // that a finished run always clears.
+    const pending = await creditCandidates().count('photos.id as count').first();
+    const state = await maintenanceJobs.read(JOB_CREDIT_BACKFILL);
+    res.json({
+      total: Number(counts.total),
+      withCredit: Number(counts.credited),
+      undecided: Number(pending.count),
+      isRunning: state.isRunning,
+      lastResult: state.lastResult
+    });
+  } catch (error) {
+    logger.error('Error fetching credit backfill status:', error);
+    res.status(500).json({ error: 'Failed to fetch credit backfill status' });
+  }
+});
+
+/**
+ * Backfill tile placeholders (issue 1733, B1).
+ *
+ * New thumbnails get their ThumbHash when they are generated
+ * (services/thumbHash.js). A library that predates the column has none, and
+ * its tiles simply keep the plain loading state until this has run. Opt-in
+ * and an endpoint rather than a migration, like the backfills above: it reads
+ * through the storage backend, which may be unreachable at upgrade time.
+ *
+ * It reads THUMBNAILS, never originals: a few kilobytes per photo, on S3 and
+ * for external libraries alike (their thumbnails are managed objects too).
+ *
+ * Resumable by construction. A candidate is a row with a thumbnail and no
+ * hash, so a run that was interrupted leaves the rest as candidates and the
+ * next run picks up there. Rows are fetched in id order, a batch at a time,
+ * so memory stays flat however large the library is, and a thumbnail that
+ * cannot be read is passed over for this run instead of being retried in a
+ * loop.
+ */
+const THUMB_HASH_BATCH = 200;
+
+function thumbHashCandidates() {
+  return db('photos')
+    .join('events', 'photos.event_id', 'events.id')
+    .whereNotNull('photos.thumbnail_path')
+    // An archived event's renditions are gone with the archive.
+    .modify(whereEventNotArchived);
+}
+
+router.post('/repair-thumb-hashes', adminAuth, requirePermission('system.manage'), async (req, res) => {
+  try {
+    const token = await maintenanceJobs.claim(JOB_THUMB_HASH_BACKFILL);
+    if (!token) {
+      return res.status(409).json({ error: 'Placeholder backfill is already running' });
+    }
+    const lease = startLeaseKeeper(JOB_THUMB_HASH_BACKFILL, token);
+
+    let count;
+    try {
+      const pending = await thumbHashCandidates().whereNull('photos.thumb_hash').count('photos.id as count').first();
+      count = Number(pending.count);
+    } catch (err) {
+      lease.stop();
+      await maintenanceJobs.release(JOB_THUMB_HASH_BACKFILL, token);
+      throw err;
+    }
+
+    if (count === 0) {
+      lease.stop();
+      await maintenanceJobs.release(JOB_THUMB_HASH_BACKFILL, token);
+      return res.json({ message: 'No photos need a placeholder', count: 0 });
+    }
+
+    res.json({ message: `Started computing placeholders for ${count} photos`, count });
+
+    applicationWork.defer('photo rendition repair', async () => {
+      const { withLocalCopy } = require('../services/imageProcessor');
+      const { computeThumbHash } = require('../services/thumbHash');
+      let successCount = 0;
+      let errorCount = 0;
+      let skippedCount = 0;
+      let lostClaim = false;
+      let lastId = 0;
+
+      try {
+        for (;;) {
+          const batch = await thumbHashCandidates()
+            .whereNull('photos.thumb_hash')
+            .where('photos.id', '>', lastId)
+            .orderBy('photos.id')
+            .limit(THUMB_HASH_BATCH)
+            .select('photos.id', 'photos.thumbnail_path');
+          if (batch.length === 0) break;
+
+          for (const photo of batch) {
+            if (lease.lost()) { lostClaim = true; break; }
+            lastId = photo.id;
+
+            try {
+              const hash = await withLocalCopy(photo.thumbnail_path, (localPath) => computeThumbHash(localPath));
+              if (!hash) {
+                errorCount++;
+                continue;
+              }
+              // Fenced on the thumbnail that was read: a replacement or a
+              // regeneration mid-run writes its own hash with its own key.
+              const updated = await db('photos')
+                .where({ id: photo.id, thumbnail_path: photo.thumbnail_path })
+                .whereNull('thumb_hash')
+                .update({ thumb_hash: hash });
+              if (updated) successCount++; else skippedCount++;
+            } catch (error) {
+              logger.warn(`Placeholder backfill: thumbnail of photo ${photo.id} could not be read: ${error.message}`);
+              errorCount++;
+            }
+          }
+          if (lostClaim) break;
+        }
+
+        if (lostClaim) {
+          logger.warn(`Placeholder backfill stopped: claim taken over after ${successCount} updated, ${errorCount} errors`);
+          return;
+        }
+        await maintenanceJobs.release(JOB_THUMB_HASH_BACKFILL, token, { success: successCount, failed: errorCount, skipped: skippedCount });
+        logger.info(
+          `Placeholder backfill complete: ${successCount} updated, ${errorCount} unreadable, `
+          + `${skippedCount} skipped (changed mid-run)`
+        );
+      } catch (err) {
+        logger.error('Placeholder backfill aborted:', err);
+        await maintenanceJobs
+          .release(JOB_THUMB_HASH_BACKFILL, token, { success: successCount, failed: errorCount, skipped: skippedCount, error: err.message })
+          .catch(() => {});
+      } finally {
+        lease.stop();
+      }
+    });
+  } catch (error) {
+    logger.error('Error starting placeholder backfill:', error);
+    res.status(500).json({ error: 'Failed to start placeholder backfill' });
+  }
+});
+
+// system.manage for the same reason as the capture-date status above.
+router.get('/repair-thumb-hashes/status', adminAuth, requirePermission('system.manage'), async (req, res) => {
+  try {
+    const counts = await thumbHashCandidates()
+      .count('photos.id as total')
+      .count({ hashed: db.raw('CASE WHEN photos.thumb_hash IS NOT NULL THEN 1 END') })
+      .first();
+    const total = Number(counts.total);
+    const withPlaceholder = Number(counts.hashed);
+    const state = await maintenanceJobs.read(JOB_THUMB_HASH_BACKFILL);
+    res.json({
+      total,
+      withPlaceholder,
+      withoutPlaceholder: total - withPlaceholder,
+      isRunning: state.isRunning,
+      lastResult: state.lastResult
+    });
+  } catch (error) {
+    logger.error('Error fetching placeholder backfill status:', error);
+    res.status(500).json({ error: 'Failed to fetch placeholder backfill status' });
+  }
+});
+
+// Content-hash backfill (issue 2194): see services/contentHashBackfill.js.
+// Reads every original without a hash once, so it starts from this button
+// only, and can be paused; a later start resumes where it stopped.
+// system.manage for the same reason as the other sweeps.
+router.post('/repair-content-hashes', adminAuth, requirePermission('system.manage'), async (req, res) => {
+  try {
+    const backfill = require('../services/contentHashBackfill');
+    const started = await backfill.start({ retryUnreadable: req.body?.retryUnreadable === true });
+    if (!started) {
+      return res.status(409).json({ error: 'Content-hash backfill is already running' });
+    }
+    if (!started.run) {
+      return res.json({ message: 'No photos need a content hash', count: 0 });
+    }
+    res.json({ message: `Started hashing ${started.count} originals`, count: started.count });
+    applicationWork.defer('photo content hash backfill', started.run);
+  } catch (error) {
+    logger.error('Error starting content-hash backfill:', error);
+    res.status(500).json({ error: 'Failed to start content-hash backfill' });
+  }
+});
+
+router.post('/repair-content-hashes/pause', adminAuth, requirePermission('system.manage'), async (req, res) => {
+  try {
+    if (!(await require('../services/contentHashBackfill').pause())) {
+      return res.status(409).json({ error: 'Content-hash backfill is not running' });
+    }
+    res.json({ message: 'Pausing after the current file' });
+  } catch (error) {
+    logger.error('Error pausing content-hash backfill:', error);
+    res.status(500).json({ error: 'Failed to pause content-hash backfill' });
+  }
+});
+
+router.get('/repair-content-hashes/status', adminAuth, requirePermission('system.manage'), async (req, res) => {
+  try {
+    res.json(await require('../services/contentHashBackfill').status());
+  } catch (error) {
+    logger.error('Error fetching content-hash backfill status:', error);
+    res.status(500).json({ error: 'Failed to fetch content-hash backfill status' });
+  }
+});
+
+// Progress of the background pass that regenerates renditions written before
+// EXIF stripping (issue 2096). It starts by itself at boot, so there is no
+// POST; system.manage like the other maintenance status endpoints.
+router.get('/refresh-renditions/status', adminAuth, requirePermission('system.manage'), async (req, res) => {
+  try {
+    res.json(await require('../services/renditionRefresh').status());
+  } catch (error) {
+    logger.error('Error fetching rendition refresh status:', error);
+    res.status(500).json({ error: 'Failed to fetch rendition refresh status' });
   }
 });
 

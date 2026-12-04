@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../config/api';
 import { authService, galleryService } from '../services';
 import { cleanupOldGalleryAuth } from '../utils/cleanupGalleryAuth';
@@ -13,8 +14,10 @@ import {
 } from '../utils/galleryAuthStorage';
 import { clearGuestIdentity } from '../utils/guestIdentityStorage';
 import { safeGetItem, safeRemoveItem, safeSetItem } from '../utils/safeStorage';
+import { clearFullLinkToken } from '../utils/galleryFullLink';
 import type { GalleryAccessLevel } from '../types';
 import { isShareToken } from '../utils/shareToken';
+import { isGalleryTemporarilyDisabled } from '../utils/galleryAvailability';
 
 interface GalleryEvent {
   id: number;
@@ -45,8 +48,16 @@ interface GalleryAuthContextType {
   isClient: boolean;
   /** Session was minted by the customer portal — credentialed, bypasses reveal. */
   viaCustomer: boolean;
+  /** This session entered the client role from the regular gallery PIN form. */
+  viaClientPin: boolean;
+  // A session opened with the full link (issue 2356): sees the photos outside
+  // the curated selection too.
+  fullView: boolean;
   login: (slug: string, password?: string, recaptchaToken?: string | null) => Promise<void>;
   clientLogin: (slug: string, password: string, token: string) => Promise<void>;
+  enterClientMode: (slug: string, password: string) => Promise<void>;
+  leaveClientMode: (slug: string) => Promise<void>;
+  isSwitchingClientMode: boolean;
   logout: () => void;
   /**
    * End a gallery session the server has rejected (expired, password
@@ -72,14 +83,21 @@ interface GalleryAuthProviderProps {
 }
 
 export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ children }) => {
+  const queryClient = useQueryClient();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [event, setEvent] = useState<GalleryEvent | null>(null);
   const [accessLevel, setAccessLevel] = useState<GalleryAccessLevel>('guest');
   const [viaCustomer, setViaCustomer] = useState(false);
+  const [viaClientPin, setViaClientPin] = useState(false);
+  const [fullView, setFullView] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isSwitchingClientMode, setIsSwitchingClientMode] = useState(false);
+  const switchingClientMode = useRef(false);
   const [routeError, setRouteError] = useState<string | null>(null);
   const location = useLocation();
+  const currentPath = useRef(location.pathname);
+  currentPath.current = location.pathname;
   const [routeInfo, setRouteInfo] = useState<{ slug: string | null; token?: string; identifier: string | null; ready: boolean }>({
     slug: null,
     token: undefined,
@@ -87,6 +105,11 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
     ready: false,
   });
   const lastResolvedIdentifier = useRef<string | null>(null);
+  // The pathname the latest route parse was for, and the pathname whose
+  // session probe has settled. Until they match the current location the
+  // context reports loading (see `isLoading` below).
+  const parsedPathRef = useRef<string | null>(null);
+  const [settledPath, setSettledPath] = useState<string | null>(null);
 
   useEffect(() => {
     cleanupOldGalleryAuth();
@@ -164,6 +187,7 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
       }
     };
 
+    parsedPathRef.current = location.pathname;
     setRouteInfo(prev => ({ ...prev, ready: false }));
     parseRoute();
 
@@ -176,12 +200,15 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
     if (!routeInfo.ready) {
       return;
     }
+    // A parse only reaches ready: true uncancelled, so this is its path.
+    const probedPath = parsedPathRef.current;
 
     if (!routeInfo.slug) {
       clearActiveGallerySlug();
       setIsAuthenticated(false);
       setEvent(null);
       setIsLoading(false);
+      setSettledPath(probedPath);
       return;
     }
 
@@ -217,7 +244,7 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
         setIsLoading(true);
         const sessionResponse = await api.get<{
           valid: boolean; type: string; eventSlug?: string;
-          accessLevel?: GalleryAccessLevel | 'slideshow'; viaCustomer?: boolean;
+          accessLevel?: GalleryAccessLevel | 'slideshow'; viaCustomer?: boolean; viaClientPin?: boolean; fullView?: boolean; token?: string;
         }>(
           '/auth/session',
           { params: { slug: currentSlug } }
@@ -230,6 +257,12 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
         const isSlideshowSession = sessionResponse.data?.accessLevel === 'slideshow';
 
         if (sessionResponse.data?.valid && !isSlideshowSession && sessionResponse.data.type === 'gallery' && sessionResponse.data.eventSlug === currentSlug) {
+          // A session carried over from the gallery's old slug: replace any
+          // stale token kept for this slug, which would be sent as a Bearer
+          // and win over the cookie.
+          if (sessionResponse.data.token) {
+            storeGalleryToken(currentSlug, sessionResponse.data.token);
+          }
           setIsAuthenticated(true);
           // The SERVER's view of this session, not the per-tab sessionStorage
           // guess above (#1149). A second tab has no sessionStorage but the
@@ -238,8 +271,15 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
           if (sessionResponse.data.accessLevel === 'client') {
             setAccessLevel('client');
             safeSetItem('session', `gallery_access_level_${currentSlug}`, 'client');
+          } else if (sessionResponse.data.accessLevel === 'guest') {
+            // And the other way: a dead client token replaced by a live
+            // guest session must not keep the client controls on screen.
+            setAccessLevel('guest');
+            safeRemoveItem('session', `gallery_access_level_${currentSlug}`);
           }
           setViaCustomer(Boolean(sessionResponse.data.viaCustomer));
+          setViaClientPin(sessionResponse.data.accessLevel === 'client' && sessionResponse.data.viaClientPin === true);
+          setFullView(sessionResponse.data.fullView === true);
 
           // Always refresh from the server — the stored event from sessionStorage
           // is shown above as an instant placeholder for perceived perf, but it
@@ -289,6 +329,7 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
                 storeGalleryToken(currentSlug, response.token);
               }
               setActiveGallerySlug(currentSlug);
+              setFullView(false);
               const normalizedEvent = normalizeEvent(response.event);
               setEvent(normalizedEvent);
               if (normalizedEvent) {
@@ -308,12 +349,15 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
         setIsAuthenticated(false);
         safeRemoveItem('session', `gallery_event_${currentSlug}`);
         setEvent(null);
-        clearGalleryToken(currentSlug);
+        // A pause withdraws access without revoking a still-valid session.
+        // The server will recheck it, including revocation, after re-enabling.
+        if (!isGalleryTemporarilyDisabled(initialiseError)) clearGalleryToken(currentSlug);
         if (initialiseError?.response?.data?.error) {
           setError(initialiseError.response.data.error);
         }
       } finally {
         setIsLoading(false);
+        setSettledPath(probedPath);
       }
     };
 
@@ -330,6 +374,10 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
       setError(null);
       setIsLoading(true);
       const response = await authService.verifyGalleryPassword(slug, password, recaptchaToken);
+      setViaClientPin(false);
+      setViaCustomer(false);
+      setFullView(response.full_view === true);
+      setAccessLevel('guest');
       // Store token and slug BEFORE setting authenticated state to avoid
       // race condition where photo queries fire before token is available
       if (response.token) {
@@ -356,6 +404,9 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
       setError(null);
       setIsLoading(true);
       const response = await authService.clientLogin(slug, password, token);
+      setViaClientPin(false);
+      setViaCustomer(false);
+      setFullView(false);
       if (response.token) {
         storeGalleryToken(slug, response.token);
       }
@@ -376,6 +427,43 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
     }
   };
 
+  const changeClientMode = async (slug: string, password?: string) => {
+    if (switchingClientMode.current) return;
+    switchingClientMode.current = true;
+    setIsSwitchingClientMode(true);
+    try {
+      const pathAtStart = currentPath.current;
+      const response = password === undefined
+        ? await authService.leaveClientMode(slug)
+        : await authService.enterClientMode(slug, password);
+      // A response from a gallery the visitor has left must not replace the
+      // newly opened gallery's session or token.
+      if (currentPath.current !== pathAtStart) return;
+      // Cancellation stops a late client response from repopulating the guest
+      // cache. Both roles get a fresh view after a visibility-management visit.
+      const predicate = (query: { queryKey: readonly unknown[] }) => query.queryKey[1] === slug
+        && (String(query.queryKey[0]).startsWith('gallery-') || query.queryKey[0] === 'my-feedback');
+      await queryClient.cancelQueries({ predicate });
+      queryClient.removeQueries({ predicate });
+      storeGalleryToken(slug, response.token);
+      setActiveGallerySlug(slug);
+      const normalizedEvent = normalizeEvent(response.event);
+      setEvent(normalizedEvent);
+      safeSetItem('session', `gallery_event_${slug}`, JSON.stringify(normalizedEvent));
+      const nextLevel = response.accessLevel || 'guest';
+      setAccessLevel(nextLevel);
+      setViaCustomer(response.viaCustomer === true);
+      setViaClientPin(nextLevel === 'client' && response.viaClientPin === true);
+      if (nextLevel === 'client') safeSetItem('session', `gallery_access_level_${slug}`, 'client');
+      else safeRemoveItem('session', `gallery_access_level_${slug}`);
+      setError(null);
+      setIsAuthenticated(true);
+    } finally {
+      switchingClientMode.current = false;
+      setIsSwitchingClientMode(false);
+    }
+  };
+
   const closeSession = (keepGuestIdentity: boolean) => {
     const currentSlug = routeInfo.slug;
     if (currentSlug) {
@@ -393,13 +481,28 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
       // clearing it here left a returning guest unidentified, with their
       // single-use invite already spent (issue 2209). Closing the tab keeps
       // the identity too, so this is no weaker than that.
-      if (!keepGuestIdentity) clearGuestIdentity(currentSlug);
+      if (!keepGuestIdentity) {
+        clearGuestIdentity(currentSlug);
+        // The full link (issue 2356) is a credential too: the next login in
+        // this tab would send it along and see every photo.
+        clearFullLinkToken(currentSlug);
+      }
     }
     authService.galleryLogout(currentSlug || undefined);
+    if (currentSlug) {
+      // A full-link session's photo list (issue 2356) must not be what the
+      // next, ordinary session in this tab is shown from the cache.
+      const predicate = (query: { queryKey: readonly unknown[] }) => query.queryKey[1] === currentSlug
+        && (String(query.queryKey[0]).startsWith('gallery-') || query.queryKey[0] === 'my-feedback');
+      void queryClient.cancelQueries({ predicate });
+      queryClient.removeQueries({ predicate });
+    }
+    setFullView(false);
     setIsAuthenticated(false);
     setEvent(null);
     setAccessLevel('guest');
     setViaCustomer(false);
+    setViaClientPin(false);
     clearActiveGallerySlug();
   };
   const logout = () => closeSession(false);
@@ -413,11 +516,23 @@ export const GalleryAuthProvider: React.FC<GalleryAuthProviderProps> = ({ childr
         accessLevel,
         isClient: accessLevel === 'client',
         viaCustomer,
+        viaClientPin,
+        fullView,
         login,
         clientLogin: clientLoginFn,
+        enterClientMode: (slug, password) => changeClientMode(slug, password),
+        leaveClientMode: (slug) => changeClientMode(slug),
+        isSwitchingClientMode,
         logout,
         endSession,
-        isLoading,
+        // Derived during render, not only set from an effect: on a move from
+        // one gallery to another, the first render of the new route still
+        // carries the old gallery's settled state, and GalleryPage's public
+        // auto-login effect runs before this provider's effects do (children
+        // first). Loading until the probe for this very path has settled
+        // keeps a guest login from overwriting a session the probe would
+        // have restored (fork survey A3).
+        isLoading: isLoading || settledPath !== location.pathname,
         error: routeError ?? error,
       }}
     >

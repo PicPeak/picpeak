@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { db } = require('../database/db');
-const { formatBoolean } = require('../utils/dbCompat');
+const { publishedEventFilter } = require('../utils/galleryLifecycle');
 const { extractShareToken, isPotentialShareToken, buildSharePath } = require('../utils/shareLinkUtils');
 const { getFrontendBaseUrl } = require('../utils/frontendUrl');
 const logger = require('../utils/logger');
@@ -45,14 +45,7 @@ const parseSettingValue = (rawValue) => {
     }
   }
 
-  if (typeof rawValue === 'object') {
-    try {
-      return parseSettingValue(JSON.parse(JSON.stringify(rawValue)));
-    } catch {
-      return null;
-    }
-  }
-
+  // Objects and arrays are not a setting value.
   return null;
 };
 
@@ -106,7 +99,7 @@ const buildShareLinkVariants = async ({ slug, shareToken }) => {
  * made (the create form, duplicate, a quote or a contract conversion): a
  * 32-hex token, and the path to store in share_link from
  * buildShareLinkVariants. The gallery page and the token checks rely on
- * that shape (issue 2707: conversions minted their own bare 64-hex token).
+ * that shape (issue 2707: conversions once minted their own bare 64-hex token).
  */
 const newShareLink = async ({ slug }) => {
   const shareToken = crypto.randomBytes(16).toString('hex');
@@ -125,19 +118,6 @@ const getEventShareToken = (event) => {
   return extractShareToken(event.share_link);
 };
 
-const ACTIVE_EVENT_FILTER = {
-  is_active: formatBoolean(true),
-  is_archived: formatBoolean(false),
-  is_draft: formatBoolean(false)
-};
-
-// Same filter minus the draft gate, for admin preview only (#1386). Callers
-// MUST authorize before returning anything it matched — see the /resolve
-// route, which only reaches for it after a verified admin preview.
-const UNPUBLISHED_EVENT_FILTER = {
-  is_active: formatBoolean(true),
-  is_archived: formatBoolean(false)
-};
 
 const resolveShareIdentifier = async (identifier, { includeDrafts = false } = {}) => {
   if (!identifier) {
@@ -162,9 +142,12 @@ const resolveShareIdentifier = async (identifier, { includeDrafts = false } = {}
       'expires_at',
       'is_active',
       'is_archived',
+      'temporarily_disabled',
       'is_draft'
     )
-    .where(includeDrafts ? UNPUBLISHED_EVENT_FILTER : ACTIVE_EVENT_FILTER);
+    // With drafts for admin preview only (#1386): the /resolve route reaches
+    // for it only after a verified admin preview.
+    .where(publishedEventFilter({ includeDrafts }));
 
   let event = await baseQuery.clone().where({ slug: trimmed }).first();
   if (event) {

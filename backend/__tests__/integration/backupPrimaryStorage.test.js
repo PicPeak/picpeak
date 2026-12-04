@@ -10,7 +10,7 @@ const { Readable } = require('stream');
 const StreamZip = require('node-stream-zip');
 const { bootCrmDb, seedMinimal } = require('./helpers/crmDb');
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-let db; let cleanup; let tmpDir; let storageModule; let files; let backup; let exporter; let RestoreService;
+let db; let cleanup; let tmpDir; let customerId; let storageModule; let files; let backup; let exporter; let RestoreService;
 let objects; let adapter; let listed; let readFault; let putFault;
 const original = 'events/active/managed/individual/original.jpg';
 const archived = 'events/archived/old.zip';
@@ -55,11 +55,18 @@ async function seedEstate() {
   const external = await event('external', { source_mode: 'reference' });
   await db('photos').insert({ event_id: external, filename: 'external.jpg', path: 'external/absent.jpg',
     type: 'individual', source_origin: 'external', external_relpath: 'library/absent.jpg' });
+  await db('customer_documents').insert([
+    { customer_account_id: customerId, uploader_type: 'admin', original_name: 'customer.pdf', storage_key: document,
+      size_bytes: 3, sha256: '00'.repeat(32), status: 'clean', deleted_at: '2026-10-06' },
+    { customer_account_id: customerId, uploader_type: 'admin', original_name: 'purged.pdf',
+      storage_key: 'business-docs/customer-documents/1/purged.pdf', size_bytes: 3, sha256: '00'.repeat(32),
+      status: 'clean', purged_at: '2026-10-06' },
+  ]);
   await db('transfers').insert({ id: 1, token: 'ab'.repeat(32), title: 'fixture', expires_at: '2027-10-07' });
   await db('transfer_extra_files').insert({ transfer_id: 1, original_filename: 'extra.html', stored_path: extra });
   await db('transfer_uploads').insert({ transfer_id: 1, original_filename: 'upload.js', stored_path: upload });
   for (const key of [original, archived, document, extra, upload, 'thumbnails/original.jpg',
-    'previews/original.jpg', 'heroes/original.jpg', 'watermarks/original.jpg']) {
+    'previews/original.jpg', 'heroes/original.jpg', 'videos/original.mp4', 'watermarks/original.jpg']) {
     store(key, Buffer.from(key), key === extra || key === upload
       ? { contentType: 'application/octet-stream', contentDisposition: 'attachment', metadata: { fixture: 'kept' } } : metadata);
   }
@@ -70,7 +77,7 @@ async function seedEstate() {
 
 beforeAll(async () => {
   ({ db, cleanup, tmpDir } = await bootCrmDb());
-  await seedMinimal(db);
+  ({ customerId } = await seedMinimal(db));
   storageModule = require('../../src/services/storage');
   files = require('../../src/services/recoveryFiles');
   backup = require('../../src/services/backupService');
@@ -78,7 +85,7 @@ beforeAll(async () => {
   ({ RestoreService } = require('../../src/services/restoreService'));
 }, 120000);
 beforeEach(async () => {
-  await db('photos').del(); await db('events').del();
+  await db('photos').del(); await db('events').del(); await db('customer_documents').del();
   await db('transfer_uploads').del(); await db('transfer_extra_files').del(); await db('transfers').del();
   await db('backup_file_states').del(); await db('backup_runs').del();
   await db('database_backup_runs').del();
@@ -119,7 +126,7 @@ it('honors archive/photo/thumb toggles and explicit path/exclusion policy for re
   expect(inventory.some(file => [original, archived, document, 'thumbnails/original.jpg'].includes(file.relativePath))).toBe(false);
 });
 
-it.each([original, archived, extra, upload])('refuses a missing required object %s even with a local decoy', async key => {
+it.each([original, archived, document, extra, upload])('refuses a missing required object %s even with a local decoy', async key => {
   await seedEstate(); objects.delete(key); await local(key);
   await expect(backup.getFilesToBackup({ backup_include_archived: true })).rejects.toThrow(/Required primary-storage object/);
 });
@@ -208,6 +215,40 @@ it('standard local backup actually copies captured S3 bytes and records object m
   expect(manifest.metadata.restore_point).toBe('standalone-v1');
   const dump = await fs.readFile(path.join(snapshot, manifest.database.backup_file));
   expect(sha(dump)).toBe(manifest.database.checksum);
+});
+
+it('fails a backup before the dump or any copy when the signing key file cannot be kept private', async () => {
+  await seedEstate();
+  await configure();
+  const keyPath = path.join(tmpDir, 'manifest-key', 'backup-manifest.key');
+  await fs.mkdir(path.dirname(keyPath), { recursive: true });
+  await fs.writeFile(keyPath, 'c4'.repeat(32));
+  await fs.chmod(keyPath, 0o666);
+  const syncFs = require('fs');
+  // A filesystem that ignores chmod: the mode stays 0666.
+  const fchmod = jest.spyOn(syncFs, 'fchmodSync').mockImplementation(() => {});
+  const saved = { key: process.env.BACKUP_MANIFEST_KEY, file: process.env.BACKUP_MANIFEST_KEY_FILE };
+  delete process.env.BACKUP_MANIFEST_KEY;
+  process.env.BACKUP_MANIFEST_KEY_FILE = keyPath;
+  adapter.list.mockClear(); adapter.get.mockClear();
+  const dumps = path.join(tmpDir, 'dumps');
+  const dumpsBefore = await fs.readdir(dumps).catch(() => []);
+  try {
+    await backup.runBackup(true);
+  } finally {
+    fchmod.mockRestore();
+    process.env.BACKUP_MANIFEST_KEY = saved.key;
+    if (saved.file === undefined) delete process.env.BACKUP_MANIFEST_KEY_FILE; else process.env.BACKUP_MANIFEST_KEY_FILE = saved.file;
+  }
+  const run = await db('backup_runs').orderBy('id', 'desc').first();
+  expect(run.status).toBe('failed');
+  expect(run.error_message).toContain(keyPath);
+  expect(run.error_message).toContain('mode 0666');
+  expect(run.error_message).toMatch(/BACKUP_MANIFEST_KEY/);
+  expect(adapter.list).not.toHaveBeenCalled();
+  expect(adapter.get).not.toHaveBeenCalled();
+  await expect(fs.readdir(path.join(tmpDir, 'backups'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await fs.readdir(dumps).catch(() => [])).toEqual(dumpsBefore);
 });
 
 it('S3 backup destination receives actual primary bytes/metadata and does not skip metadata-only updates', async () => {
@@ -375,7 +416,7 @@ it('records the union of references, and still completes, when they never settle
   expect((await backup.getDatabaseBackupInfo()).storageReferences).toEqual([0, 1, 2, 3].map(n => `events/active/moving/${n}.jpg`));
 });
 
-it.each([['transfer_uploads', 'stored_path'], ['transfer_extra_files', 'stored_path']])(
+it.each([['customer_documents', 'storage_key'], ['transfer_uploads', 'stored_path'], ['transfer_extra_files', 'stored_path']])(
   'rejects a selected %s reference without a storage key', async (table, column) => {
     await seedEstate(); const row = await db(table).first(); await db(table).where('id', row.id).update({ [column]: '' });
     await expect(exporter.collectFiles(true)).rejects.toThrow(/has no primary-storage key/);

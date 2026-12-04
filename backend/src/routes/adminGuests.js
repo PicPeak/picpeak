@@ -3,15 +3,21 @@ const crypto = require('crypto');
 const archiver = require('archiver');
 const router = express.Router();
 const { db, logActivity } = require('../database/db');
+const { joinLivePhotos, livePhotos } = require('../utils/photoVisibility');
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
 const { requireEventOwnership } = require('../middleware/ownership');
 const feedbackService = require('../services/feedbackService');
+const { reassignGuestCredits } = require('../services/photoCredit');
+const { removeGuest } = require('../services/guestRemoval');
 const logger = require('../utils/logger');
 const { errorResponse } = require('../utils/routeHelpers');
 const { ValidationError } = require('../utils/errors');
 const { formatBoolean } = require('../utils/dbCompat');
 const { getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
+const { toTimestamp, toStoredTimestamp } = require('../utils/dateNormalize');
+const { adminThumbnailUrl, ADMIN_THUMBNAIL_COLUMNS } = require('../utils/adminThumbnailUrl');
+const favoriteLists = require('../services/favoriteLists');
 
 // ----------------------------------------------------------------------------
 // Helpers
@@ -40,17 +46,193 @@ function serializeGuest(row) {
   };
 }
 
-const { neutralizeSpreadsheetFormula } = require('../utils/spreadsheetSafe');
+const { csvCell } = require('../utils/spreadsheetSafe');
+const { sanitizeName } = require('../utils/personName');
 
-function escapeCsvCell(value) {
-  // Neutralize spreadsheet formulas FIRST (a `=cmd()` guest name executes on
-  // open — RFC-4180 quoting doesn't stop it), then quote-wrap (GHSA-wc99 /
-  // GHSA-f4fp).
-  const str = neutralizeSpreadsheetFormula(value);
-  if (/[,"\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+// Neutralize spreadsheet formulas FIRST (a `=cmd()` guest name executes on
+// open — RFC-4180 quoting doesn't stop it), then quote-wrap any value holding
+// a separator, quote or line break. The shared helper is the single place
+// that decides which characters count as separators.
+const escapeCsvCell = csvCell;
+
+/**
+ * A guest's likes and favourites for the per-guest exports, each favourite
+ * with the name of its list (issue 2303; the default list is
+ * favoriteLists.DEFAULT_LIST_EXPORT_NAME, a like has none).
+ */
+async function guestSelectionsForExport(eventId, guestId, listNames) {
+  const rows = await db('photo_feedback')
+    .modify(joinLivePhotos, 'photo_feedback.photo_id', 'photos.id')
+    .where('photo_feedback.guest_id', guestId)
+    .whereIn('photo_feedback.feedback_type', ['like', 'favorite'])
+    .select('photos.filename', 'photos.original_filename', 'photo_feedback.feedback_type', 'photo_feedback.favorite_list_id');
+  return rows.map(({ favorite_list_id: listId, ...row }) => ({
+    ...row,
+    list: row.feedback_type === 'favorite' ? favoriteLists.exportName(listNames, listId) : '',
+  }));
+}
+
+function selectionsCsv(selections) {
+  const header = 'filename,original_filename,feedback_type,list';
+  const rows = selections.map(
+    (s) =>
+      `${escapeCsvCell(s.filename)},${escapeCsvCell(s.original_filename)},${escapeCsvCell(s.feedback_type)},${escapeCsvCell(s.list)}`
+  );
+  return [header, ...rows].join('\n');
+}
+
+// One name per photo: a photo liked and saved, or saved in two lists, is one
+// file to find in Lightroom.
+function selectionsTxt(selections) {
+  return [...new Set(selections.map((s) => s.original_filename || s.filename))].join('\n');
+}
+
+/**
+ * Views and downloads per guest (issue 2503), from the access_logs rows that
+ * carry a guest_id: only galleries that ask guests who they are before
+ * downloading write one. A photo download counts its photo once however
+ * often it was fetched; every archive (whole gallery, selection, prepared
+ * download) counts as one zip. Map of guest id -> stats; `guestId` narrows it
+ * to one guest.
+ */
+const ZIP_DOWNLOAD_SQL = 'access_logs.action IN (\'download_all\', \'download_selected\') '
+  + 'OR (access_logs.action = \'download\' AND access_logs.photo_id IS NULL)';
+
+async function guestActivityStats(eventId, guestId = null) {
+  const rows = await db('access_logs')
+    .where('access_logs.event_id', eventId)
+    .whereNotNull('access_logs.guest_id')
+    .modify((q) => { if (guestId != null) q.where('access_logs.guest_id', guestId); })
+    .groupBy('access_logs.guest_id')
+    .select(
+      'access_logs.guest_id',
+      db.raw('COUNT(CASE WHEN access_logs.action = \'view\' THEN 1 END) AS views'),
+      db.raw('COUNT(DISTINCT CASE WHEN access_logs.action = \'download\' AND access_logs.photo_id IS NOT NULL '
+        + 'THEN access_logs.photo_id END) AS photo_downloads'),
+      db.raw(`COUNT(CASE WHEN ${ZIP_DOWNLOAD_SQL} THEN 1 END) AS zip_downloads`),
+      db.raw('MAX(??) AS last_activity_at', ['access_logs.timestamp'])
+    );
+  const byGuest = new Map();
+  for (const r of rows) {
+    // COUNT comes back as a string on PostgreSQL.
+    byGuest.set(Number(r.guest_id), {
+      views: Number(r.views) || 0,
+      photo_downloads: Number(r.photo_downloads) || 0,
+      zip_downloads: Number(r.zip_downloads) || 0,
+      last_activity_at: toStoredTimestamp(r.last_activity_at),
+    });
   }
-  return str;
+  return byGuest;
+}
+
+const NO_ACTIVITY = { views: 0, photo_downloads: 0, zip_downloads: 0, last_activity_at: null };
+
+/**
+ * One guest's downloads, newest first (issue 2503): each photo with its file
+ * name, each archive as one entry. Capped; the counts above stay exact.
+ */
+const GUEST_DOWNLOADS_SHOWN = 500;
+const ZIP_KIND = { download_all: 'all', download_selected: 'selected', download: 'archive' };
+
+async function guestDownloads(eventId, guestId) {
+  const rows = await db('access_logs')
+    .where({ event_id: eventId, guest_id: guestId })
+    .whereIn('action', ['download', 'download_all', 'download_selected'])
+    .orderBy('timestamp', 'desc')
+    .orderBy('id', 'desc')
+    .limit(GUEST_DOWNLOADS_SHOWN)
+    .select('action', 'photo_id', 'timestamp');
+  // access_logs.photo_id is text; joined in JS so PostgreSQL never compares
+  // it to the integer photos.id.
+  const photoIds = [...new Set(rows.map((r) => Number(r.photo_id)).filter((id) => Number.isInteger(id) && id > 0))];
+  const photos = new Map();
+  for (let i = 0; i < photoIds.length; i += 500) {
+    const found = await db('photos')
+      .whereIn('id', photoIds.slice(i, i + 500))
+      .where('event_id', eventId)
+      .select('id', 'filename', 'original_filename');
+    for (const p of found) photos.set(Number(p.id), p);
+  }
+  return rows.map((r) => {
+    const at = toStoredTimestamp(r.timestamp);
+    if (r.action === 'download' && r.photo_id != null) {
+      const photo = photos.get(Number(r.photo_id));
+      return {
+        kind: 'photo',
+        photo_id: Number(r.photo_id),
+        // A photo deleted since keeps its entry, without a name.
+        filename: photo ? (photo.original_filename || photo.filename) : null,
+        at,
+      };
+    }
+    return { kind: ZIP_KIND[r.action], photo_id: null, filename: null, at };
+  });
+}
+
+/** The later of two instants, either of which may be missing. */
+function latestOf(a, b) {
+  const ta = toTimestamp(a);
+  const tb = toTimestamp(b);
+  if (!Number.isFinite(ta)) return Number.isFinite(tb) ? b : null;
+  if (!Number.isFinite(tb)) return a;
+  return tb > ta ? b : a;
+}
+
+/**
+ * The guests of an event with their feedback counts, newest first. Shared by
+ * the list and the activity summary in the export.
+ */
+function loadGuestRows(eventId) {
+  return db('gallery_guests')
+    .leftJoin('photo_feedback', function () {
+      // Feedback on photos in the trash is not counted, as in the guest's
+      // own list and exports below; the guest stays listed with zeros.
+      this.on('photo_feedback.guest_id', '=', 'gallery_guests.id')
+        .andOn(db.raw('NOT EXISTS (SELECT 1 FROM photos WHERE photos.id = photo_feedback.photo_id AND photos.deleted_at IS NOT NULL)'));
+    })
+    .where('gallery_guests.event_id', eventId)
+    .where('gallery_guests.is_deleted', false)
+    .groupBy('gallery_guests.id')
+    .select(
+      'gallery_guests.id',
+      'gallery_guests.name',
+      'gallery_guests.email',
+      'gallery_guests.created_at',
+      'gallery_guests.last_seen_at',
+      'gallery_guests.email_verified_at',
+      db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'like\' THEN 1 END) AS likes'),
+      // Photos, not rows: one photo may sit in several of the guest's
+      // favourite lists (issue 2303).
+      db.raw('COUNT(DISTINCT CASE WHEN photo_feedback.feedback_type = \'favorite\' THEN photo_feedback.photo_id END) AS favorites'),
+      db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'comment\' THEN 1 END) AS comments'),
+      db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'rating\' THEN 1 END) AS ratings'),
+      db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'reaction\' THEN 1 END) AS reactions'),
+      db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'color_label\' THEN 1 END) AS color_labels'),
+      db.raw('COUNT(DISTINCT photo_feedback.photo_id) AS distinct_photos')
+    )
+    .orderBy('gallery_guests.created_at', 'desc');
+}
+
+/** One row per guest: who they are, what they viewed, downloaded and picked. */
+// The dot keeps it apart from the guests' own files: their names keep only
+// letters, digits, _ and - before the extension.
+const GUEST_ACTIVITY_CSV = 'guest-activity.summary.csv';
+function activitySummaryCsv(rows, activity) {
+  const header = 'name,email,views,photo_downloads,zip_downloads,likes,favorites,last_active';
+  const lines = rows.map((r) => {
+    const a = activity.get(Number(r.id)) || NO_ACTIVITY;
+    return [
+      escapeCsvCell(r.name),
+      escapeCsvCell(r.email || ''),
+      a.views,
+      a.photo_downloads,
+      a.zip_downloads,
+      parseInt(r.likes, 10) || 0,
+      parseInt(r.favorites, 10) || 0,
+      escapeCsvCell(toStoredTimestamp(latestOf(r.last_seen_at, a.last_activity_at)) || ''),
+    ].join(',');
+  });
+  return [header, ...lines].join('\n');
 }
 
 // ----------------------------------------------------------------------------
@@ -66,29 +248,8 @@ router.get(
     try {
       const { eventId } = req.params;
 
-      const rows = await db('gallery_guests')
-        .leftJoin('photo_feedback', function () {
-          this.on('photo_feedback.guest_id', '=', 'gallery_guests.id');
-        })
-        .where('gallery_guests.event_id', eventId)
-        .where('gallery_guests.is_deleted', false)
-        .groupBy('gallery_guests.id')
-        .select(
-          'gallery_guests.id',
-          'gallery_guests.name',
-          'gallery_guests.email',
-          'gallery_guests.created_at',
-          'gallery_guests.last_seen_at',
-          'gallery_guests.email_verified_at',
-          db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'like\' THEN 1 END) AS likes'),
-          db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'favorite\' THEN 1 END) AS favorites'),
-          db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'comment\' THEN 1 END) AS comments'),
-          db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'rating\' THEN 1 END) AS ratings'),
-          db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'reaction\' THEN 1 END) AS reactions'),
-          db.raw('COUNT(CASE WHEN photo_feedback.feedback_type = \'color_label\' THEN 1 END) AS color_labels'),
-          db.raw('COUNT(DISTINCT photo_feedback.photo_id) AS distinct_photos')
-        )
-        .orderBy('gallery_guests.created_at', 'desc');
+      const rows = await loadGuestRows(eventId);
+      const activity = await guestActivityStats(eventId);
 
       // Which rows are the same person registered more than once (#1210).
       //
@@ -114,6 +275,7 @@ router.get(
       }
 
       const guests = rows.map((r) => {
+        const seen = activity.get(Number(r.id)) || NO_ACTIVITY;
         const key = (r.email || '').trim().toLowerCase();
         const sharing = key ? byEmail.get(key) || [] : [];
         return {
@@ -133,7 +295,13 @@ router.get(
             ratings: parseInt(r.ratings, 10) || 0,
             reactions: parseInt(r.reactions, 10) || 0,
             distinct_photos: parseInt(r.distinct_photos, 10) || 0,
+            // Views and downloads (issue 2503); zero for a gallery that does
+            // not ask guests who they are before downloading.
+            views: seen.views,
+            downloads: seen.photo_downloads,
+            zip_downloads: seen.zip_downloads,
           },
+          last_activity_at: seen.last_activity_at,
         };
       });
 
@@ -168,7 +336,7 @@ router.get(
     try {
       const { eventId } = req.params;
 
-      const photos = await db('photos')
+      const photos = await livePhotos(db)
         .leftJoin('photo_feedback', function () {
           this.on('photo_feedback.photo_id', '=', 'photos.id')
             .andOn(db.raw('photo_feedback.feedback_type IN (\'like\',\'favorite\')'))
@@ -180,6 +348,7 @@ router.get(
           'photos.id',
           'photos.filename',
           'photos.original_filename',
+          ...ADMIN_THUMBNAIL_COLUMNS,
           db.raw('COUNT(DISTINCT photo_feedback.guest_id) AS picker_count')
         )
         .orderBy('picker_count', 'desc')
@@ -193,7 +362,7 @@ router.get(
             filename: p.filename,
             original_filename: p.original_filename,
             url: `/api/admin/photos/${eventId}/photo/${p.id}`,
-            thumbnail_url: `/api/admin/photos/${eventId}/thumbnail/${p.id}`,
+            thumbnail_url: `/api${adminThumbnailUrl(eventId, p)}`,
             picker_count: parseInt(p.picker_count, 10),
           })),
       });
@@ -263,12 +432,14 @@ router.get(
 router.post(
   '/events/:eventId/guests/invites',
   adminAuth,
-  requirePermission('events.edit'),
+  requirePermission(['events.edit', 'events.support']),
   requireEventOwnership,
   async (req, res) => {
     try {
       const { eventId } = req.params;
-      const name = String(req.body?.name || '').trim().slice(0, 100);
+      // The same sanitiser as the guest's own registration and the photo
+      // credit made from this name, so all three store the same string.
+      const name = sanitizeName(req.body?.name);
       const email = String(req.body?.email || '').trim().slice(0, 255).toLowerCase();
       if (!name) {
         return res.status(400).json({ error: 'Name is required' });
@@ -332,7 +503,7 @@ router.post(
 router.delete(
   '/events/:eventId/guests/invites/:inviteId',
   adminAuth,
-  requirePermission('events.edit'),
+  requirePermission(['events.edit', 'events.support']),
   requireEventOwnership,
   async (req, res) => {
     try {
@@ -396,31 +567,36 @@ router.get(
       });
       archive.pipe(res);
 
+      const listNames = await favoriteLists.namesForEvent(eventId);
+      const activity = await guestActivityStats(eventId);
       for (const g of guests) {
-        const selections = await db('photo_feedback')
-          .join('photos', 'photo_feedback.photo_id', 'photos.id')
-          .where('photo_feedback.guest_id', g.id)
-          .whereIn('photo_feedback.feedback_type', ['like', 'favorite'])
-          .select('photos.filename', 'photos.original_filename', 'photo_feedback.feedback_type');
+        const selections = await guestSelectionsForExport(eventId, g.id, listNames);
 
         const safeName = g.name.replace(/[^a-zA-Z0-9_-]/g, '_') || `guest_${g.id}`;
         const filename = `${safeName}.${format}`;
 
         let body;
         if (format === 'json') {
-          body = JSON.stringify({ guest: g, selections }, null, 2);
+          body = JSON.stringify({
+            guest: g,
+            selections,
+            activity: {
+              ...activity.get(Number(g.id)) || NO_ACTIVITY,
+              downloads: await guestDownloads(eventId, g.id),
+            },
+          }, null, 2);
         } else if (format === 'csv') {
-          const header = 'filename,original_filename,feedback_type';
-          const rows = selections.map(
-            (s) =>
-              `${escapeCsvCell(s.filename)},${escapeCsvCell(s.original_filename)},${escapeCsvCell(s.feedback_type)}`
-          );
-          body = [header, ...rows].join('\n');
+          body = selectionsCsv(selections);
         } else {
           // txt — just filenames
-          body = selections.map((s) => s.original_filename || s.filename).join('\n');
+          body = selectionsTxt(selections);
         }
         archive.append(body, { name: filename });
+      }
+      // One row per guest with views, downloads, likes and favourites
+      // (issue 2503), next to the per-guest selection files.
+      if (format === 'csv') {
+        archive.append(activitySummaryCsv(await loadGuestRows(eventId), activity), { name: GUEST_ACTIVITY_CSV });
       }
 
       await archive.finalize();
@@ -450,7 +626,7 @@ router.get(
       if (!guest) return;
 
       const feedback = await db('photo_feedback')
-        .join('photos', 'photo_feedback.photo_id', 'photos.id')
+        .modify(joinLivePhotos, 'photo_feedback.photo_id', 'photos.id')
         .where('photo_feedback.guest_id', guestId)
         .select(
           'photo_feedback.id as feedback_id',
@@ -459,11 +635,13 @@ router.get(
           'photo_feedback.comment_text',
           'photo_feedback.reaction',
           'photo_feedback.color_label',
+          'photo_feedback.favorite_list_id',
           'photo_feedback.created_at',
           'photos.id as photo_id',
           'photos.filename',
           'photos.original_filename',
-          'photos.type'
+          'photos.type',
+          ...ADMIN_THUMBNAIL_COLUMNS
         )
         .orderBy('photo_feedback.created_at', 'desc');
 
@@ -473,7 +651,7 @@ router.get(
         original_filename: row.original_filename,
         type: row.type,
         url: `/api/admin/photos/${eventId}/photo/${row.photo_id}`,
-        thumbnail_url: `/api/admin/photos/${eventId}/thumbnail/${row.photo_id}`,
+        thumbnail_url: `/api${adminThumbnailUrl(eventId, { ...row, id: row.photo_id })}`,
       });
 
       const selections = {
@@ -488,7 +666,11 @@ router.get(
         if (row.feedback_type === 'like') {
           selections.liked.push(photoFor(row));
         } else if (row.feedback_type === 'favorite') {
-          selections.favorited.push(photoFor(row));
+          // Which list it is in (issue 2303); null is the default list.
+          selections.favorited.push({
+            ...photoFor(row),
+            favorite_list_id: row.favorite_list_id == null ? null : Number(row.favorite_list_id),
+          });
         } else if (row.feedback_type === 'rating') {
           selections.rated.push({ photo: photoFor(row), rating: row.rating });
         } else if (row.feedback_type === 'comment') {
@@ -504,12 +686,49 @@ router.get(
         }
       }
 
+      // The guest's favourite lists (issue 2303), the default list first,
+      // each with its photo count and when it last changed.
+      const ownLists = await db('favorite_lists')
+        .where({ event_id: eventId, guest_id: guestId })
+        .orderBy('id', 'asc')
+        .select('id', 'name', 'created_at', 'updated_at');
+      // As an ISO instant, whatever the engine stored: SQLite holds a
+      // favourite's created_at as epoch ms or zone-less text, and the detail
+      // view formats this value as a date.
+      const isoOf = (value) => {
+        const ms = toTimestamp(value);
+        return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+      };
+      const lastChange = (rows) => {
+        const latest = Math.max(...rows.map((row) => toTimestamp(row.created_at)).filter(Number.isFinite));
+        return Number.isFinite(latest) ? new Date(latest).toISOString() : null;
+      };
+      const defaultRows = feedback.filter((row) => row.feedback_type === 'favorite' && row.favorite_list_id == null);
+      const favoriteListSummaries = [
+        {
+          id: null,
+          name: null,
+          count: new Set(defaultRows.map((row) => row.photo_id)).size,
+          updated_at: lastChange(defaultRows),
+        },
+        ...ownLists.map((list) => {
+          const rows = feedback.filter((row) => row.feedback_type === 'favorite' && Number(row.favorite_list_id) === Number(list.id));
+          return {
+            id: Number(list.id),
+            name: list.name,
+            count: new Set(rows.map((row) => row.photo_id)).size,
+            updated_at: isoOf(list.updated_at || list.created_at),
+          };
+        }),
+      ];
+
       res.json({
         guest: {
           ...serializeGuest(guest),
           stats: {
             likes: selections.liked.length,
-            favorites: selections.favorited.length,
+            // Photos, not rows: one may sit in several lists (issue 2303).
+            favorites: new Set(selections.favorited.map((p) => p.id)).size,
             comments: selections.commented.length,
             ratings: selections.rated.length,
             reactions: selections.reacted.length,
@@ -517,6 +736,12 @@ router.get(
           },
         },
         selections,
+        favorite_lists: favoriteListSummaries,
+        // What the guest viewed and downloaded (issue 2503).
+        activity: {
+          ...(await guestActivityStats(eventId, guestId)).get(Number(guestId)) || NO_ACTIVITY,
+          downloads: await guestDownloads(eventId, guestId),
+        },
       });
     } catch (error) {
       errorResponse(res, error, 500, 'Failed to fetch guest detail');
@@ -541,11 +766,7 @@ router.get(
       const guest = await loadGuestOr404(eventId, guestId, res);
       if (!guest) return;
 
-      const selections = await db('photo_feedback')
-        .join('photos', 'photo_feedback.photo_id', 'photos.id')
-        .where('photo_feedback.guest_id', guestId)
-        .whereIn('photo_feedback.feedback_type', ['like', 'favorite'])
-        .select('photos.filename', 'photos.original_filename', 'photo_feedback.feedback_type');
+      const selections = await guestSelectionsForExport(eventId, guestId, await favoriteLists.namesForEvent(eventId));
 
       const safeName = guest.name.replace(/[^a-zA-Z0-9_-]/g, '_') || `guest_${guest.id}`;
       const filename = `${safeName}.${format}`;
@@ -553,22 +774,25 @@ router.get(
       if (format === 'json') {
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        return res.send(JSON.stringify({ guest: serializeGuest(guest), selections }, null, 2));
+        return res.send(JSON.stringify({
+          guest: serializeGuest(guest),
+          selections,
+          // What the guest viewed and downloaded (issue 2503).
+          activity: {
+            ...(await guestActivityStats(eventId, guestId)).get(Number(guestId)) || NO_ACTIVITY,
+            downloads: await guestDownloads(eventId, guestId),
+          },
+        }, null, 2));
       }
       if (format === 'csv') {
         res.setHeader('Content-Type', 'text/csv');
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        const header = 'filename,original_filename,feedback_type';
-        const rows = selections.map(
-          (s) =>
-            `${escapeCsvCell(s.filename)},${escapeCsvCell(s.original_filename)},${escapeCsvCell(s.feedback_type)}`
-        );
-        return res.send([header, ...rows].join('\n'));
+        return res.send(selectionsCsv(selections));
       }
       // txt — one filename per line
       res.setHeader('Content-Type', 'text/plain');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-      return res.send(selections.map((s) => s.original_filename || s.filename).join('\n'));
+      return res.send(selectionsTxt(selections));
     } catch (error) {
       errorResponse(res, error, 500, 'Failed to export guest');
     }
@@ -582,7 +806,7 @@ router.get(
 router.delete(
   '/events/:eventId/guests/:guestId',
   adminAuth,
-  requirePermission('events.edit'),
+  requirePermission(['events.edit', 'events.support']),
   requireEventOwnership,
   async (req, res) => {
     try {
@@ -590,18 +814,13 @@ router.delete(
       const guest = await loadGuestOr404(eventId, guestId, res);
       if (!guest) return;
 
-      const result = await feedbackService.anonymizeGuestFeedback(guestId);
-
-      await db('gallery_guests').where({ id: guestId }).update({
-        is_deleted: true,
-        name: 'Removed',
-        email: null,
-        last_seen_at: db.fn.now(),
-      });
+      // The full gallery_guests row: it carries the id, event_id and email
+      // removeGuest (forgetGuest) reads.
+      const { feedback: result, creditsCleared } = await removeGuest(guest);
 
       await logActivity(
         'guest_deleted',
-        { event_id: eventId, guest_id: guestId, anonymized: result.anonymized },
+        { event_id: eventId, guest_id: guestId, anonymized: result.anonymized, credits_cleared: creditsCleared },
         eventId,
         { type: 'admin', id: req.admin.id, name: req.admin.username }
       );
@@ -624,7 +843,7 @@ const MAX_MERGE_GUESTS = 100;
 router.post(
   '/events/:eventId/guests/:keepId/merge',
   adminAuth,
-  requirePermission('events.edit'),
+  requirePermission(['events.edit', 'events.support']),
   requireEventOwnership,
   async (req, res) => {
     try {
@@ -655,6 +874,13 @@ router.post(
       }
 
       const result = await db.transaction(async (trx) => {
+        // The event row first on PostgreSQL (issue 2108): the activity row at
+        // the end takes a key share on it through its foreign key, after the
+        // merge has rewritten the guests' photos, and a rename holds it FOR
+        // UPDATE before it rewrites the same photos.
+        if (trx.client.config.client === 'pg') {
+          await trx('events').where({ id: eventId }).forKeyShare().first('id');
+        }
         // Lock in a stable order on PostgreSQL so overlapping merges cannot
         // move feedback into an identity another merge has just deleted.
         const guestQuery = trx('gallery_guests')
@@ -667,6 +893,10 @@ router.post(
           throw new ValidationError('All guests must be active and belong to the same event');
         }
         const merged = await feedbackService.mergeGuestFeedback(keepId, mergeIds, trx);
+        // Uploads follow the merge, under the survivor's name (#1561).
+        await reassignGuestCredits(mergeIds, all.find((g) => Number(g.id) === keepId), trx);
+        // So do their views and downloads (issue 2503).
+        await trx('access_logs').whereIn('guest_id', mergeIds).update({ guest_id: keepId });
 
         // Canonicalise the survivor's address (#1210 review). Rows are grouped
         // for review with the case and whitespace folded out, so a merge can be

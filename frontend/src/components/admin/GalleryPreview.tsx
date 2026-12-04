@@ -3,6 +3,7 @@ import { Camera, Calendar } from 'lucide-react';
 import { ThemeConfig, GalleryLayoutType, HeroDividerStyle } from '../../types/theme.types';
 import { buildResourceUrl } from '../../utils/url';
 import { useTranslation } from 'react-i18next';
+import { FOLIO_GAPS, FOLIO_PALETTE_COLORS, folioSettings } from '../gallery/layouts/folioSettings';
 
 interface GalleryPreviewBranding {
   company_name?: string;
@@ -51,7 +52,7 @@ const PreviewPhoto: React.FC<{
 }) => (
   <div className={`relative overflow-hidden rounded-lg bg-gradient-to-br from-neutral-200 to-neutral-300 ${aspectRatio} ${className}`}>
     <div className="absolute inset-0 flex items-center justify-center">
-      <Camera className="w-8 h-8 text-neutral-400" />
+      <Camera className="w-8 h-8 text-faint" />
     </div>
     <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-2">
       <p className="text-white text-xs truncate">{photo.filename}</p>
@@ -136,6 +137,80 @@ export const GalleryPreview: React.FC<GalleryPreviewProps> = ({
     }
   };
 
+  const renderFolio = () => {
+    const folio = folioSettings(theme.gallerySettings);
+    const colors = FOLIO_PALETTE_COLORS[folio.palette];
+    const modern = folio.type === 'modern';
+    const titleStyle: React.CSSProperties = modern
+      ? { fontFamily: theme.fontFamily || 'Inter, sans-serif', fontSize: '0.75rem', letterSpacing: '0.25em', textTransform: 'uppercase' }
+      : { fontFamily: headingFont, fontSize: '1.35rem' };
+    const gap = FOLIO_GAPS[folio.spacing];
+    const ratios = ['4 / 5', '3 / 2', '2 / 3', '1 / 1', '3 / 2', '4 / 5', '2 / 3', '3 / 2'];
+    const block = (ratio: string, key?: number) => (
+      <div
+        key={key}
+        className="relative flex items-center justify-center"
+        style={{ aspectRatio: ratio, backgroundColor: colors.elevated, breakInside: 'avoid', marginBottom: gap }}
+      >
+        <Camera className="w-5 h-5" style={{ color: colors.muted }} />
+      </div>
+    );
+    const title = <p className="m-0 leading-tight" style={titleStyle}>Sample Event</p>;
+    return (
+      <div
+        className="-m-4"
+        data-testid="folio-preview"
+        data-palette={folio.palette}
+        data-cover={folio.cover}
+        data-type={folio.type}
+        data-columns={folio.columns.desktop}
+        style={{ backgroundColor: colors.background, color: colors.text }}
+      >
+        {folio.cover === 'split' ? (
+          <div className="grid grid-cols-5" style={{ height: 150 }}>
+            <div className="col-span-2 flex flex-col justify-center gap-1 px-4">
+              <p className="m-0 text-[9px] uppercase tracking-[0.2em]" style={{ color: colors.muted }}>January 15, 2026</p>
+              {title}
+            </div>
+            <div className="col-span-3 flex items-center justify-center" style={{ backgroundColor: colors.elevated }}>
+              <Camera className="w-6 h-6" style={{ color: colors.muted }} />
+            </div>
+          </div>
+        ) : (
+          <div
+            className="relative flex items-end justify-center pb-4"
+            // The same soft scrim as the real cover, so the white title reads.
+            style={{ height: 170, background: `linear-gradient(to top, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0) 70%), ${colors.elevated}` }}
+          >
+            <div className="absolute inset-0 flex items-center justify-center">
+              <Camera className="w-6 h-6" style={{ color: colors.muted }} />
+            </div>
+            <div className="relative text-center text-white" style={{ textShadow: '0 1px 8px rgba(0, 0, 0, 0.45)' }}>
+              <p className="m-0 text-[9px] uppercase tracking-[0.2em]">January 15, 2026</p>
+              {title}
+            </div>
+          </div>
+        )}
+        <div
+          className="flex items-center justify-between px-4 py-2 text-xs"
+          style={{ borderBottom: `1px solid ${colors.border}` }}
+        >
+          <span style={modern ? { letterSpacing: '0.2em', textTransform: 'uppercase', fontSize: '0.6rem' } : { fontFamily: headingFont }}>
+            {folio.studioLabel || 'Sample Event'}
+          </span>
+          <span className="flex gap-2" aria-hidden="true">
+            {[0, 1, 2].map((dot) => (
+              <span key={dot} className="block w-2.5 h-2.5 rounded-full" style={{ border: `1px solid ${colors.text}` }} />
+            ))}
+          </span>
+        </div>
+        <div className="px-4 pt-4" style={{ columnCount: folio.columns.desktop, columnGap: gap }}>
+          {ratios.map((ratio, index) => block(ratio, index))}
+        </div>
+      </div>
+    );
+  };
+
   const renderLayout = () => {
     const spacing = theme.gallerySettings?.spacing || 'normal';
     const gapClass = spacing === 'tight' ? 'gap-1' : spacing === 'relaxed' ? 'gap-4' : 'gap-2';
@@ -184,7 +259,7 @@ export const GalleryPreview: React.FC<GalleryPreviewProps> = ({
           <div className="space-y-6">
             {['Today', 'Yesterday'].map((date, dateIdx) => (
               <div key={date}>
-                <h4 className="text-sm font-medium text-neutral-700 mb-2">{date}</h4>
+                <h4 className="text-sm font-medium text-body mb-2">{date}</h4>
                 <div className={`grid grid-cols-3 ${gapClass}`}>
                   {mockPhotos.slice(dateIdx * 3, (dateIdx * 3) + 3).map((photo) => (
                     <PreviewPhoto key={photo.id} photo={photo} />
@@ -207,14 +282,82 @@ export const GalleryPreview: React.FC<GalleryPreviewProps> = ({
           </div>
         );
       
+      // The full-page layouts open on a full-bleed hero photo with the event
+      // title over it and bring their own grid below.
+      case 'gallery-premium':
+        return (
+          <div className="space-y-3">
+            {renderFullPageHero()}
+            <div className={`columns-3 ${gapClass}`}>
+              {mockPhotos.slice(1, 7).map((photo, idx) => (
+                <div key={photo.id} className={`break-inside-avoid mb-${spacing === 'tight' ? '1' : spacing === 'relaxed' ? '4' : '2'}`}>
+                  <PreviewPhoto
+                    photo={photo}
+                    aspectRatio={idx % 3 === 0 ? 'aspect-[4/5]' : idx % 3 === 1 ? 'aspect-[4/3]' : 'aspect-square'}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+
+      // Story: the hero, then one scene per category, alternating a grid with
+      // a featured first photo and a sideways carousel.
+      case 'gallery-story':
+        return (
+          <div className="space-y-4">
+            {renderFullPageHero()}
+            <div>
+              <h4 className="text-center text-sm font-medium mb-2" style={{ fontFamily: headingFont }}>
+                {mockPhotos[0].category_name}
+              </h4>
+              <div className={`grid grid-cols-3 ${gapClass}`}>
+                <PreviewPhoto photo={mockPhotos[0]} className="col-span-2 row-span-2" aspectRatio="aspect-auto h-full" />
+                <PreviewPhoto photo={mockPhotos[4]} />
+                <PreviewPhoto photo={mockPhotos[8]} />
+              </div>
+            </div>
+            <div>
+              <h4 className="text-center text-sm font-medium mb-2" style={{ fontFamily: headingFont }}>
+                {mockPhotos[1].category_name}
+              </h4>
+              <div className={`flex overflow-hidden ${gapClass}`}>
+                {[1, 5, 9].map((idx) => (
+                  <PreviewPhoto key={idx} photo={mockPhotos[idx]} className="w-2/5 shrink-0" aspectRatio="aspect-[3/4]" />
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+
+      // Folio: a photographic cover in its palette, a hairline nav, then the
+      // photos in columns at their own proportions.
+      case 'gallery-folio':
+        return renderFolio();
+
       default:
         return null;
     }
   };
+
+  const headingFont = theme.headingFontFamily || theme.fontFamily || 'Inter, sans-serif';
+  const renderFullPageHero = () => (
+    <div className="relative">
+      <PreviewPhoto photo={mockPhotos[0]} aspectRatio="aspect-[16/7]" />
+      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <p
+          className="text-white text-lg font-semibold"
+          style={{ fontFamily: headingFont, textShadow: '0 2px 4px rgba(0, 0, 0, 0.3)' }}
+        >
+          Sample Event
+        </p>
+      </div>
+    </div>
+  );
   
   return (
     <div
-      className={`bg-white rounded-lg shadow-sm overflow-hidden ${className}`}
+      className={`bg-panel rounded-lg shadow-sm overflow-hidden ${className}`}
       style={{
         backgroundColor: theme.backgroundColor || '#ffffff',
         color: theme.textColor || '#171717',
@@ -291,8 +434,8 @@ export const GalleryPreview: React.FC<GalleryPreviewProps> = ({
                   className="h-8 w-auto object-contain"
                 />
               ) : (
-                <div className="h-8 w-8 rounded-full bg-neutral-200 flex items-center justify-center">
-                  <Camera className="w-4 h-4 text-neutral-500" />
+                <div className="h-8 w-8 rounded-full bg-fill flex items-center justify-center">
+                  <Camera className="w-4 h-4 text-muted" />
                 </div>
               )
             )}
@@ -300,7 +443,7 @@ export const GalleryPreview: React.FC<GalleryPreviewProps> = ({
               <div>
                 <p className="text-sm font-semibold leading-tight">{brandName}</p>
                 {brandTagline && (
-                  <p className="text-xs text-neutral-500 leading-tight">{brandTagline}</p>
+                  <p className="text-xs text-muted leading-tight">{brandTagline}</p>
                 )}
               </div>
             )}
@@ -334,13 +477,13 @@ export const GalleryPreview: React.FC<GalleryPreviewProps> = ({
       {/* (isNoHeader renders nothing here — goes straight to layout bar) */}
 
       {/* Layout info bar */}
-      <div className="px-4 py-1 border-b text-xs text-neutral-500 flex justify-between" style={{ borderColor: theme.primaryColor ? `${theme.primaryColor}20` : '#e5e7eb' }}>
+      <div className="px-4 py-1 border-b text-xs text-muted flex justify-between" style={{ borderColor: theme.primaryColor ? `${theme.primaryColor}20` : '#e5e7eb' }}>
         <span>Gallery preview</span>
         <span className="capitalize">{isHeroHeader ? `Hero + ${activeLayout}` : isMinimalHeader ? `Minimal + ${activeLayout}` : isNoHeader ? `No header + ${activeLayout}` : `${activeLayout} layout`}</span>
       </div>
 
       {/* Preview Content */}
-      <div className="p-4" style={{ maxHeight: '400px', overflowY: 'auto' }}>
+      <div className="p-4" style={{ maxHeight: '400px', overflowY: 'auto' }} data-testid="gallery-preview-content">
         {renderLayout()}
       </div>
     </div>

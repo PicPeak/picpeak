@@ -16,13 +16,19 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import i18n from '../i18n/config';
-import { customerService, type CustomerProfile } from '../services/customer.service';
+import {
+  customerService,
+  DEFAULT_CUSTOMER_FEATURES,
+  type CustomerBranding,
+  type CustomerFeatures,
+  type CustomerProfile,
+} from '../services/customer.service';
 
 /**
  * Query key names owned by the customer portal (frontend/src/pages/customer/*),
  * cleared on logout / session-loss (#1594) so the next customer to sign in
  * on the same device never briefly sees the previous one's cached dashboard,
- * quotes, contracts or invoices.
+ * contracts or documents.
  *
  * Not a blanket `queryKey[0].startsWith('customer')` predicate: the app's
  * QueryClient is a single instance shared with the admin dashboard (see
@@ -37,16 +43,25 @@ import { customerService, type CustomerProfile } from '../services/customer.serv
  * unique and clears regardless of length.
  */
 const PORTAL_ONLY_QUERY_KEYS = new Set([
+  'customer-dashboard',
+  'customer-activity',
+  'customer-documents',
+  'customer-document',
+  'customer-document-requests',
   'customer-events',
   'customer-profile',
   'customer-quote',
   'customer-contract',
+  'customer-event-overview',
+  'customer-agreements',
 ]);
 const PORTAL_SHARED_NAME_QUERY_KEYS = new Set([
   'customer-quotes',
   'customer-contracts',
   'customer-invoices',
 ]);
+
+const customerSessionKey = (customer: CustomerProfile) => `${customer.id}:${customer.contactId ?? ''}`;
 
 function clearCustomerPortalQueryCache(queryClient: QueryClient) {
   queryClient.removeQueries({
@@ -74,17 +89,8 @@ function applyCustomerLocale(lang?: string | null) {
   i18n.changeLanguage(lang).catch(() => {});
 }
 
-export interface CustomerFeatureFlags {
-  calendar: boolean;
-  quotes: boolean;
-  bills: boolean;
-  contracts: boolean;
-}
-
-export interface CustomerBrandingFlags {
-  showLogo: boolean;
-  showCompanyName: boolean;
-}
+export type CustomerFeatureFlags = CustomerFeatures;
+export type CustomerBrandingFlags = CustomerBranding;
 
 interface CustomerAuthContextType {
   isAuthenticated: boolean;
@@ -120,7 +126,7 @@ const STORAGE_KEY = 'customer_profile';
 const FEATURES_KEY = 'customer_features';
 const BRANDING_KEY = 'customer_branding';
 
-const DEFAULT_FEATURES: CustomerFeatureFlags = { calendar: false, quotes: false, bills: false, contracts: false };
+const DEFAULT_FEATURES: CustomerFeatureFlags = DEFAULT_CUSTOMER_FEATURES;
 const DEFAULT_BRANDING: CustomerBrandingFlags = { showLogo: true, showCompanyName: true };
 
 interface ProviderProps { children: ReactNode; }
@@ -137,7 +143,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
   // Tracks the last-rendered customer id outside React state so refreshSession
   // (a stable useCallback, not recreated per render) can always compare
   // against the *current* identity rather than a stale closure over `customer`.
-  const customerIdRef = React.useRef<CustomerProfile['id'] | null>(null);
+  const customerIdRef = React.useRef<string | null>(null);
 
   /**
    * Refetch the session from /api/customer/auth/session and update both
@@ -176,14 +182,16 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
       // log in as customer B while this tab stays open. That tab's next
       // refreshSession() gets a plain 200 for customer B — never a 401 —
       // so without this check the else-branch cache clear below never
-      // runs and customer A's cached dashboard/quotes/contracts/invoices
-      // can render labeled as customer B's session (#1594). Also fires on
-      // a fresh login (previous id null); harmless since there's nothing
+      // runs and customer A's cached dashboard/contracts/documents can
+      // render labeled as customer B's session (#1594). Also fires on a
+      // fresh login (previous id null); harmless since there's nothing
       // stale to leak yet.
-      if (customerIdRef.current !== response.customer.id) {
+      // A contact has the same customer id as the holder but other rights.
+      const sessionKey = customerSessionKey(response.customer);
+      if (customerIdRef.current !== sessionKey) {
         clearCustomerPortalQueryCache(queryClient);
       }
-      customerIdRef.current = response.customer.id;
+      customerIdRef.current = sessionKey;
       setCustomerState(response.customer);
       setFeatures(response.features);
       setBranding(response.branding);
@@ -194,9 +202,9 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
     } else {
       // Explicit 401 — server says no (session revoked, or an
       // erasure-forced logout). The SPA stays mounted here (no hard
-      // navigation), so a cached dashboard/quotes/contracts/invoices query
-      // from this customer would otherwise sit in the QueryClient and flash
-      // on screen the moment the next customer logs in on the same device.
+      // navigation), so a cached dashboard/contracts/documents query from
+      // this customer would otherwise sit in the QueryClient and flash on
+      // screen the moment the next customer logs in on the same device.
       customerIdRef.current = null;
       setCustomerState(null);
       sessionStorage.removeItem(STORAGE_KEY);
@@ -264,7 +272,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
   // Same identity check as refreshSession's success branch: a direct A→B
   // switch through setSession/setCustomer (a login without an intervening
   // logout or 401) must not keep A's cached portal queries around.
-  const adoptCustomerId = (id: CustomerProfile['id']) => {
+  const adoptCustomerId = (id: string) => {
     if (customerIdRef.current !== id) {
       clearCustomerPortalQueryCache(queryClient);
     }
@@ -272,14 +280,14 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
   };
 
   const setCustomer = (c: CustomerProfile) => {
-    adoptCustomerId(c.id);
+    adoptCustomerId(customerSessionKey(c));
     setCustomerState(c);
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(c));
     applyCustomerLocale(c.preferredLanguage);
   };
 
   const setSession = (s: { customer: CustomerProfile; features: CustomerFeatureFlags; branding: CustomerBrandingFlags }) => {
-    adoptCustomerId(s.customer.id);
+    adoptCustomerId(customerSessionKey(s.customer));
     setCustomerState(s.customer);
     setFeatures(s.features);
     setBranding(s.branding);

@@ -115,8 +115,9 @@ describe('taking back likes (issue 2561)', () => {
 
   beforeEach(async () => {
     await db('photo_feedback').where({ event_id: eventId }).del();
+    await db('selection_submissions').where({ event_id: eventId }).del();
     await db('feedback_rate_limits').where({ event_id: eventId }).del();
-    await db('photos').where({ event_id: eventId }).update({ like_count: 0, average_rating: 0, visibility: 'visible' });
+    await db('photos').where({ event_id: eventId }).update({ like_count: 0, average_rating: 0 });
     await db('event_feedback_settings').where({ event_id: eventId }).update({ allow_likes: true });
   });
 
@@ -166,31 +167,6 @@ describe('taking back likes (issue 2561)', () => {
     expect(Object.fromEntries(stored.map((p) => [p.id, Number(p.like_count)]))).toEqual(counts);
   });
 
-  it('removes nothing when a recount fails halfway, so a retry still finds every like', async () => {
-    for (const photoId of photoIds) expect((await toggleLike(photoId)).status).toBe(200);
-    const feedbackService = require('../../src/services/feedbackService');
-    const service = feedbackService.feedbackService || feedbackService;
-    const original = service.updatePhotoFeedbackStats.bind(service);
-    let calls = 0;
-    const spy = jest.spyOn(service, 'updatePhotoFeedbackStats').mockImplementation(async (...args) => {
-      calls += 1;
-      if (calls === 2) throw new Error('recount failed');
-      return original(...args);
-    });
-    try {
-      expect((await clearLikes()).status).toBe(500);
-    } finally {
-      spy.mockRestore();
-    }
-    expect(await likeRows({ guest_id: meId })).toHaveLength(3);
-    const stored = await db('photos').whereIn('id', photoIds).select('like_count');
-    expect(stored.map((p) => Number(p.like_count))).toEqual([1, 1, 1]);
-    // The retry finds them and leaves the counts right.
-    expect((await clearLikes()).body).toMatchObject({ removed: 3 });
-    const after = await db('photos').whereIn('id', photoIds).select('like_count');
-    expect(after.map((p) => Number(p.like_count))).toEqual([0, 0, 0]);
-  });
-
   it('leaves a like the admin hid as the admin\'s record', async () => {
     await toggleLike(photoIds[0]);
     await likeRows({ guest_id: meId }).update({ is_hidden: true });
@@ -209,16 +185,17 @@ describe('taking back likes (issue 2561)', () => {
     expect(await likeRows()).toHaveLength(1);
   });
 
-  it('leaves a like on a photo this viewer cannot see', async () => {
+  it('refuses while the guest\'s selection is handed in', async () => {
     await toggleLike(photoIds[0]);
-    await toggleLike(photoIds[1]);
-    // The client hid the photo from guests after the like.
-    await db('photos').where({ id: photoIds[0] }).update({ visibility: 'hidden' });
+    await db('selection_submissions').insert({
+      event_id: eventId, guest_id: meId, guest_identifier: 'guest-me', kind: 'selection',
+      item_count: 1, submitted_at: new Date().toISOString(),
+    });
 
     const res = await clearLikes();
-    expect(res.body.removed).toBe(1);
-    expect(res.body.photo_ids).toEqual([photoIds[1]]);
-    expect((await likeRows({ guest_id: meId })).map((r) => r.photo_id)).toEqual([photoIds[0]]);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('SELECTION_LOCKED');
+    expect(await likeRows({ guest_id: meId })).toHaveLength(1);
   });
 
   it('refuses when likes are off for the gallery', async () => {

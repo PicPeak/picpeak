@@ -2,29 +2,32 @@ const express = require('express');
 const { db } = require('../database/db');
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission, userHasAnyPermission } = require('../middleware/permissions');
-const { seesAllEvents } = require('../middleware/ownership');
+const { seesAllEvents, scopeEventsQuery } = require('../middleware/ownership');
 const logger = require('../utils/logger');
+const { withDocumentNumbers } = require('../services/activityDocumentNumbers');
 const { toUtcIso } = require('../utils/queueTimestamps');
 const { redactAddresses } = require('../utils/recipientRedaction');
+// Per-request audit rows that have a summary row of their own in the bell.
+const { BELL_EXCLUDED_ACTIVITY_TYPES } = require('../services/apiDownloadNotifications');
 const router = express.Router();
 
 /**
  * Restrict an activity_logs query to the rows the caller may see — the same
  * scope the dashboard activity feed applies (adminDashboard.applyEventScope):
  * every role except super_admin and the roles that see all events is limited
- * to its own events plus ownerless ones. `activity_logs.event_id` is NULLABLE;
+ * to its own events, the ones it is assigned to and ownerless ones
+ * (ownership.scopeEventsQuery). `activity_logs.event_id` is NULLABLE;
  * system-level entries (logins, settings changes) carry no event and are
  * deliberately excluded for a scoped caller rather than shown.
  */
 function scopeToVisibleEvents(query, admin) {
   if (seesAllEvents(admin)) return query;
-  return query.whereIn('activity_logs.event_id', db('events').select('id')
-    .where((q) => q.whereNull('created_by').orWhere('created_by', admin.id)));
+  return query.whereIn('activity_logs.event_id', scopeEventsQuery(db('events').select('id'), admin));
 }
 
 /**
  * Leave out the rows this admin has cleared from their bell
- * (notification_dismissals, migration 239). Dismissal is per admin and
+ * (notification_dismissals, migration 261). Dismissal is per admin and
  * touches neither the activity_logs row nor its read_at, so the audit trail
  * and every other admin's bell are unaffected.
  */
@@ -33,9 +36,11 @@ function withoutDismissed(query, admin) {
     .select('activity_log_id').where('admin_id', admin.id));
 }
 
-// The rows that make up this admin's bell: visible and not dismissed.
+// The rows that make up this admin's bell: visible, not dismissed, not one
+// of the per-request audit types that have a summary row of their own.
 function bellRows(admin) {
-  return withoutDismissed(scopeToVisibleEvents(db('activity_logs'), admin), admin);
+  return withoutDismissed(scopeToVisibleEvents(db('activity_logs'), admin), admin)
+    .whereNotIn('activity_logs.activity_type', BELL_EXCLUDED_ACTIVITY_TYPES);
 }
 
 // Get notifications (unread activity logs)
@@ -83,6 +88,8 @@ router.get('/', adminAuth, requirePermission(['settings.view', 'notifications.vi
       readAt: toUtcIso(notification.read_at),
       isRead: !!notification.read_at
     }));
+
+    await withDocumentNumbers(formattedNotifications);
 
     // Activity carries customer addresses (a customer actor's name, the
     // recipient of a mail) that are customers.view data: without it they

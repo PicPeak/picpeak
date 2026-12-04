@@ -79,8 +79,8 @@ const RETIRED_MIGRATIONS = new Set([
 
 // The part of a migration filename after its leading number, or null when it
 // has none. stable backports main's migrations under its own numbers with the
-// same rest (main 366_fix_translated_email_template_placeholders.js is this
-// line's 254_fix_translated_email_template_placeholders.js).
+// same rest (stable 254_fix_translated_email_template_placeholders.js is main
+// 366_fix_translated_email_template_placeholders.js).
 function migrationStem(name) {
   const m = String(name || '').match(/^\d+_(.+)$/);
   return m ? m[1] : null;

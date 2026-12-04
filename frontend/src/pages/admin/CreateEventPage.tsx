@@ -5,19 +5,29 @@ import {
   Mail,
   Lock,
   Clock,
-  ArrowLeft,
   Palette,
   Eye,
   EyeOff,
   Image,
-  Key
+  Key,
+  Download,
+  Shield,
+  FolderOpen
 } from 'lucide-react';
 import { addDays } from 'date-fns';
 import { toast } from 'react-toastify';
 
-import { Button, Input, Card, PasswordGenerator, LocalizedDateInput, TimeField } from '../../components/common';
+import { Button, Input, Card, Notice, PasswordGenerator, LocalizedDateInput, TimeField } from '../../components/common';
+import { ExpiryPresets, EXPIRY_PRESET_DAYS } from '../../components/admin/ExpiryPresets';
 import { ThemeCustomizerEnhanced, GalleryPreview, WelcomeMessageEditor, FeedbackSettings } from '../../components/admin';
 import { CustomerAccountPicker } from '../../components/admin/CustomerAccountPicker';
+import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
+import { TeamMemberPicker } from '../../components/admin/TeamMemberPicker';
+import { GalleryRecipientsList } from '../../components/admin/GalleryRecipientsList';
+import { useFeatureEnabled } from '../../contexts/FeatureFlagsContext';
+import { accountName, galleryRecipients } from '../../utils/galleryRecipients';
+import { UploaderNameSettings } from '../../components/admin/UploaderNameSettings';
+import type { AssignedAdmin, GuestNameMode } from '../../types';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { eventsService } from '../../services/events.service';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
@@ -29,8 +39,16 @@ import { eventTypesService } from '../../services/eventTypes.service';
 import { userManagementService } from '../../services/userManagement.service';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { useTranslation } from 'react-i18next';
-import { ThemeConfig, GALLERY_THEME_PRESETS } from '../../types/theme.types';
+import { ThemeConfig, GALLERY_THEME_PRESETS, matchThemePreset } from '../../types/theme.types';
+import { DEFAULT_PHOTO_SORT_OPTIONS } from '../../constants/photoSort';
+import { usePermission } from '../../hooks/usePermission';
+import { ExternalFolderPicker } from './event-details/ExternalFolderPicker';
+import { ThemeDisplay } from '../../components/admin';
 import { Code } from 'lucide-react';
+import { todayIsoDate } from '../../utils/localDate';
+import { radioGroupKeyDown } from '../../utils/ariaKeyboard';
+import { useProjectPrefill } from './projects/useProjectPrefill';
+import { projectsService } from '../../services/projects.service';
 
 interface FormData {
   event_type: string;
@@ -56,8 +74,25 @@ interface FormData {
   expires_in_days: number;
   allow_user_uploads: boolean;
   upload_category_id: number | null;
+  // Uploader names (#1561), seeded from Settings → Event Defaults.
+  guest_name_mode: GuestNameMode;
+  show_credits_to_guests: boolean;
   css_template_id: number | null;
+  // Off: the gallery follows the global Branding theme (and any later change
+  // to it); on: theme_config / css_template_id are this gallery's own.
+  custom_theme_enabled: boolean;
+  // Photo source: upload, or an external folder imported right away.
+  source_mode: 'managed' | 'reference';
+  external_path: string;
+  external_watch: boolean;
+  import_now: boolean;
   photo_cap: number;
+  // Download limit (issue 1560). 0 = unlimited.
+  download_limit: number;
+  is_priced: boolean;
+  free_photo_count: number;
+  photo_price: number;
+  purchase_access_days: number;
   feedback_settings: {
     feedback_enabled: boolean;
     allow_ratings: boolean;
@@ -66,6 +101,10 @@ interface FormData {
     allow_favorites: boolean;
     allow_reactions: boolean;
     allow_color_labels: boolean;
+    allow_decisions?: boolean;
+    allow_favorite_lists?: boolean;
+    allow_selection_submit?: boolean;
+    allow_annotations?: boolean;
     // Optional, mirroring the shared FeedbackSettings contract — the
     // <FeedbackSettings> editor's onChange emits that shape.
     keybind_mode?: 'colors' | 'lightroom';
@@ -73,6 +112,9 @@ interface FormData {
     moderate_comments: boolean;
     show_feedback_to_guests: boolean;
     identity_mode?: 'simple' | 'guest' | 'shared';
+    // Guest identity before downloading (issue 2503).
+    require_guest_for_download?: boolean;
+    guest_privacy_text?: string | null;
   };
   // Client access (#172)
   client_access_enabled: boolean;
@@ -83,6 +125,9 @@ interface FormData {
   // the full picker selection so chips render without an extra fetch;
   // only the ids are sent to the backend on submit.
   customer_accounts: Array<{ id: number; email: string; displayName: string | null }>;
+  // Team members (issue 743) and whether their uploads wait for review.
+  assigned_admins: AssignedAdmin[];
+  review_contributor_uploads: boolean;
 }
 
 // Fallback event types (used when API is unavailable)
@@ -105,9 +150,12 @@ export const CreateEventPage: React.FC = () => {
   // one of which 500'd on `events_slug_unique` (QA 7.03).
   const isSubmittingRef = useRef(false);
   const [showThemeCustomizer, setShowThemeCustomizer] = useState(false);
-  // const [showPreview, setShowPreview] = useState(false);
   
+  // Re-arm on every effect run so React Strict Mode's mount→cleanup→mount
+  // cycle does not leave the ref permanently false (no toast / redirect, and
+  // a second click creates a duplicate event — fork survey A6 / #1563).
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
     };
@@ -116,7 +164,7 @@ export const CreateEventPage: React.FC = () => {
   const [formData, setFormData] = useState<FormData>({
     event_type: 'wedding',
     event_name: '',
-    event_date: new Date().toISOString().split('T')[0], // Initialize with ISO date format
+    event_date: todayIsoDate(),
     event_time_start: '',
     event_time_end: '',
     is_full_day: true,
@@ -133,8 +181,20 @@ export const CreateEventPage: React.FC = () => {
     expires_in_days: 30,
     allow_user_uploads: false,
     upload_category_id: null,
+    guest_name_mode: 'off',
+    show_credits_to_guests: false,
     css_template_id: null,
+    custom_theme_enabled: false,
+    source_mode: 'managed',
+    external_path: '',
+    external_watch: true,
+    import_now: true,
     photo_cap: 0,
+    download_limit: 0,
+    is_priced: false,
+    free_photo_count: 0,
+    photo_price: 0,
+    purchase_access_days: 30,
     feedback_settings: {
       feedback_enabled: false,
       allow_ratings: true,
@@ -143,6 +203,9 @@ export const CreateEventPage: React.FC = () => {
       allow_favorites: true,
       allow_reactions: true,
       allow_color_labels: false,
+      allow_decisions: false,
+      allow_favorite_lists: false,
+      allow_selection_submit: false,
       keybind_mode: 'colors',
       require_name_email: false,
       moderate_comments: true,
@@ -153,6 +216,8 @@ export const CreateEventPage: React.FC = () => {
     client_password: '',
     default_photo_sort: 'upload_date_desc',
     customer_accounts: [],
+    assigned_admins: [],
+    review_contributor_uploads: false,
   });
 
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
@@ -211,6 +276,9 @@ export const CreateEventPage: React.FC = () => {
   });
 
   const { data: publicSettings } = usePublicSettings();
+  // Watching a folder or importing it makes the server import on this admin's
+  // behalf, which needs photos.upload (the backend checks it too).
+  const canImport = usePermission('photos.upload');
 
   // Current logged-in admin (used to prefill the admin email field)
   const { user: currentAdmin } = useAdminAuth();
@@ -249,7 +317,25 @@ export const CreateEventPage: React.FC = () => {
 
   // Get field requirements (default to true if not set)
   const requireCustomerName = publicSettings?.event_require_customer_name !== false;
-  const requireCustomerEmail = publicSettings?.event_require_customer_email !== false;
+  // Customer accounts (#354) the portal email can reach are recipients too:
+  // with one picked, the inline customer email is optional even where the
+  // setting requires it. Same rule as the backend (eventCreationService):
+  // customers.events, and active accounts that can sign in.
+  const portalEnabled = useFeatureEnabled('customerPortal');
+  const canAnnounceToAccounts = usePermission('customers.events');
+  // The team picker lists admin accounts, which needs events.edit.
+  const canPickTeam = usePermission('events.edit');
+  const recipients = galleryRecipients(formData.customer_email, formData.customer_accounts, {
+    portalEnabled,
+    includeAccounts: canAnnounceToAccounts,
+    prefersGalleryEmail: !!formData.welcome_message?.trim() || formData.client_access_enabled,
+  });
+  const picksAccounts = recipients.accounts.length > 0;
+  const requireCustomerEmail = publicSettings?.event_require_customer_email !== false && !picksAccounts;
+  // Announced only through the customer portal, which opens the gallery
+  // without its password — so the backend generates one that just keeps the
+  // share link locked, and the admin has nothing to type.
+  const portalOnly = picksAccounts && !formData.customer_email.trim();
   const phoneFieldEnabled = publicSettings?.event_phone_field_enabled === true;
   const requireAdminEmail = publicSettings?.event_require_admin_email !== false;
   const requireEventDate = publicSettings?.event_require_event_date !== false;
@@ -265,44 +351,61 @@ export const CreateEventPage: React.FC = () => {
     }
   }, [settings]);
 
-  // Honour the global "Require password by default" admin setting (#317).
-  // Apply once when public settings first load, before the user has interacted.
-  const requirePasswordDefaultApplied = useRef(false);
+  // Settings defaults for a new gallery, applied once when public settings
+  // first load, before the user has interacted. The form sends every one of
+  // these fields explicitly, so seeding them here is what makes the Settings
+  // defaults reach a gallery created through the UI; the server-side
+  // fallbacks only cover callers that omit them (the v1 API).
+  // - require_password: "Require password by default" (#317)
+  // - download_limit: Settings > Events (issue 1560)
+  // - uploader names (#1561)
+  // - guest feedback: the master toggle (#520) and the per-type ones (#1044),
+  //   see feedbackDefaults.js
+  // Each key is applied once, the first time it is defined: /public/settings
+  // always sends all of them, but tests mock partial settings.
+  const settingsDefaultsApplied = useRef(new Set<string>());
   useEffect(() => {
-    if (requirePasswordDefaultApplied.current) return;
-    if (publicSettings?.event_default_require_password === undefined) return;
-    requirePasswordDefaultApplied.current = true;
-    setFormData(prev => ({
-      ...prev,
-      require_password: publicSettings.event_default_require_password !== false
-    }));
-  }, [publicSettings]);
-
-  // Honour the global guest-feedback defaults (#520 for the master toggle,
-  // #1044 for the per-type ones). Same one-shot apply pattern as
-  // require_password above. This form POSTs every sub-toggle explicitly, so
-  // seeding them here is what makes the Settings > Events defaults actually
-  // reach a gallery created through the UI — the server-side inheritance in
-  // feedbackDefaults.js only covers callers that omit them (the v1 API).
-  const feedbackEnabledDefaultApplied = useRef(false);
-  useEffect(() => {
-    if (feedbackEnabledDefaultApplied.current) return;
-    if (publicSettings?.event_default_feedback_enabled === undefined) return;
-    feedbackEnabledDefaultApplied.current = true;
-    setFormData(prev => ({
-      ...prev,
-      feedback_settings: {
-        ...prev.feedback_settings,
-        feedback_enabled: publicSettings.event_default_feedback_enabled === true,
-        allow_ratings: publicSettings.event_default_allow_ratings !== false,
-        allow_likes: publicSettings.event_default_allow_likes !== false,
-        allow_favorites: publicSettings.event_default_allow_favorites !== false,
-        allow_comments: publicSettings.event_default_allow_comments !== false,
-        allow_reactions: publicSettings.event_default_allow_reactions !== false,
-        allow_color_labels: publicSettings.event_default_allow_color_labels === true,
-        keybind_mode: publicSettings.event_default_keybind_mode === 'lightroom' ? 'lightroom' : 'colors'
+    if (!publicSettings) return;
+    const applied = settingsDefaultsApplied.current;
+    const take = (key: keyof typeof publicSettings) => {
+      if (applied.has(key) || publicSettings[key] === undefined) return false;
+      applied.add(key);
+      return true;
+    };
+    const requirePassword = take('event_default_require_password');
+    const downloadLimit = take('event_default_download_limit');
+    const guestNameMode = take('event_default_guest_name_mode');
+    const feedbackEnabled = take('event_default_feedback_enabled');
+    if (!requirePassword && !downloadLimit && !guestNameMode && !feedbackEnabled) return;
+    setFormData(prev => {
+      const next = { ...prev };
+      if (requirePassword) {
+        next.require_password = publicSettings.event_default_require_password !== false;
       }
-    }));
+      if (downloadLimit) {
+        next.download_limit = publicSettings.event_default_download_limit || 0;
+      }
+      if (guestNameMode) {
+        next.guest_name_mode = publicSettings.event_default_guest_name_mode || 'off';
+        next.show_credits_to_guests = publicSettings.event_default_show_credits_to_guests === true;
+      }
+      if (feedbackEnabled) {
+        next.feedback_settings = {
+          ...prev.feedback_settings,
+          feedback_enabled: publicSettings.event_default_feedback_enabled === true,
+          allow_ratings: publicSettings.event_default_allow_ratings !== false,
+          allow_likes: publicSettings.event_default_allow_likes !== false,
+          allow_favorites: publicSettings.event_default_allow_favorites !== false,
+          allow_comments: publicSettings.event_default_allow_comments !== false,
+          allow_reactions: publicSettings.event_default_allow_reactions !== false,
+          allow_color_labels: publicSettings.event_default_allow_color_labels === true,
+          allow_decisions: publicSettings.event_default_allow_decisions === true,
+          allow_favorite_lists: publicSettings.event_default_allow_favorite_lists === true,
+          keybind_mode: publicSettings.event_default_keybind_mode === 'lightroom' ? 'lightroom' : 'colors'
+        };
+      }
+      return next;
+    });
   }, [publicSettings]);
 
   // Apply the global Branding default theme on first load so admins who set a
@@ -326,20 +429,8 @@ export const CreateEventPage: React.FC = () => {
     if (lastAppliedThemeHashRef.current === hash) return;
     lastAppliedThemeHashRef.current = hash;
 
-    // Identify which preset (if any) the Branding theme matches. Compare
-    // only on the preset's own fields so saved themes carrying extras
-    // (e.g. logoUrl preserved through preset changes) still match.
-    let matchedPreset = 'custom';
-    for (const [key, preset] of Object.entries(GALLERY_THEME_PRESETS)) {
-      const keys = Object.keys(preset.config);
-      const matches = keys.every((k) =>
-        JSON.stringify((preset.config as any)[k]) === JSON.stringify((brandingTheme as any)[k])
-      );
-      if (matches) {
-        matchedPreset = key;
-        break;
-      }
-    }
+    // Identify which preset (if any) the Branding theme matches.
+    const matchedPreset = matchThemePreset(brandingTheme) ?? 'custom';
 
     setFormData(prev => ({
       ...prev,
@@ -355,6 +446,9 @@ export const CreateEventPage: React.FC = () => {
   // wedding default doesn't out-race the Branding-default effect above
   // when eventTypes resolves AFTER settings — #323-B / smoke spec 07).
   const prevEventTypeRef = useRef<string | null>(null);
+  // The admin flipped "Custom gallery styling" themselves; a type change then
+  // leaves the switch alone.
+  const customThemeChosenRef = useRef(false);
   useEffect(() => {
     const prev = prevEventTypeRef.current;
     prevEventTypeRef.current = formData.event_type;
@@ -368,21 +462,54 @@ export const CreateEventPage: React.FC = () => {
     const selectedType = availableEventTypes.find(t => t.value === formData.event_type);
     const recommendedPreset = selectedType?.theme_preset;
 
-    if (recommendedPreset && recommendedPreset !== 'default' && GALLERY_THEME_PRESETS[recommendedPreset]) {
-      setFormData(prev => ({
-        ...prev,
-        theme_preset: recommendedPreset,
-        theme_config: GALLERY_THEME_PRESETS[recommendedPreset].config
-      }));
+    if (!(recommendedPreset && recommendedPreset !== 'default' && GALLERY_THEME_PRESETS[recommendedPreset])) {
+      // A type without its own look goes back to Branding, unless the admin
+      // switched custom styling on by hand.
+      if (!customThemeChosenRef.current) {
+        setFormData(prev => ({ ...prev, custom_theme_enabled: false }));
+      }
+      return;
     }
+    // A gallery type with its own look is custom styling for this gallery.
+    setFormData(prev => ({
+      ...prev,
+      custom_theme_enabled: true,
+      theme_preset: recommendedPreset,
+      theme_config: GALLERY_THEME_PRESETS[recommendedPreset].config
+    }));
   }, [formData.event_type, availableEventTypes]);
+
+  // Opened from a project's "Create gallery" (`?projectId=`): start from the
+  // project's name, occasion, date and customer, and attach the new gallery
+  // to the project once it exists (POST /projects/:id/events, which checks
+  // ownership and that the customers match).
+  const projectId = useProjectPrefill((project) => {
+    setFormData((prev) => ({
+      ...prev,
+      event_name: prev.event_name || project.name,
+      event_type: project.eventType || prev.event_type,
+      event_date: project.eventDate || prev.event_date,
+      customer_accounts: prev.customer_accounts.length || !project.customerAccountId || !project.customerEmail
+        || !portalEnabled || !canAnnounceToAccounts
+        ? prev.customer_accounts
+        : [{ id: project.customerAccountId, email: project.customerEmail, displayName: null }],
+    }));
+  });
 
   const createMutation = useMutation({
     mutationFn: eventsService.createEvent,
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      if (projectId) {
+        try {
+          await projectsService.assignEvent(projectId, data.id);
+        } catch {
+          toast.error(t('projects.events.attachAfterCreateFailed', 'The gallery was created but could not be attached to the project. Attach it on the project page.'));
+        }
+      }
       if (isMountedRef.current) {
         toast.success(t('toast.eventCreated'));
-        navigate(`/admin/events/${data.id}`);
+        // An import started with the gallery is followed on the Photos tab.
+        navigate(data.import_started ? `/admin/events/${data.id}?tab=photos` : `/admin/events/${data.id}`);
       }
     },
     onError: (error: any) => {
@@ -403,6 +530,8 @@ export const CreateEventPage: React.FC = () => {
     },
   });
 
+  const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
   const validateForm = (): boolean => {
     const newErrors: Partial<Record<keyof FormData, string>> = {};
 
@@ -422,10 +551,10 @@ export const CreateEventPage: React.FC = () => {
     if (requireCustomerEmail) {
       if (!formData.customer_email) {
         newErrors.customer_email = t('validation.hostEmailRequired');
-      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.customer_email)) {
+      } else if (!isEmail(formData.customer_email)) {
         newErrors.customer_email = t('validation.invalidEmailFormat');
       }
-    } else if (formData.customer_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.customer_email)) {
+    } else if (formData.customer_email && !isEmail(formData.customer_email)) {
       // Still validate format if value is provided, even if optional
       newErrors.customer_email = t('validation.invalidEmailFormat');
     }
@@ -433,15 +562,15 @@ export const CreateEventPage: React.FC = () => {
     if (requireAdminEmail) {
       if (!formData.admin_email) {
         newErrors.admin_email = t('validation.adminEmailRequired');
-      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.admin_email)) {
+      } else if (!isEmail(formData.admin_email)) {
         newErrors.admin_email = t('validation.invalidEmailFormat');
       }
-    } else if (formData.admin_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.admin_email)) {
+    } else if (formData.admin_email && !isEmail(formData.admin_email)) {
       // Still validate format if value is provided, even if optional
       newErrors.admin_email = t('validation.invalidEmailFormat');
     }
 
-    if (formData.require_password) {
+    if (formData.require_password && !portalOnly) {
       if (!formData.password) {
         newErrors.password = t('validation.passwordRequired');
       } else if (formData.password.length < 6) {
@@ -454,6 +583,11 @@ export const CreateEventPage: React.FC = () => {
       if (formData.password !== formData.confirm_password) {
         newErrors.confirm_password = t('validation.passwordsDoNotMatch');
       }
+    }
+
+    if (formData.source_mode === 'reference' && !formData.external_path.trim()) {
+      newErrors.external_path = t('events.externalFolderRequired', 'Please select an external folder before saving.');
+      toast.error(newErrors.external_path);
     }
 
     if (requireExpiration && (formData.expires_in_days < 1 || formData.expires_in_days > 365)) {
@@ -492,16 +626,34 @@ export const CreateEventPage: React.FC = () => {
       ...(phoneFieldEnabled && formData.customer_phone ? { customer_phone: formData.customer_phone.trim() } : {}),
       admin_email: formData.admin_email,
       require_password: formData.require_password,
-      password: formData.require_password ? formData.password : undefined,
+      password: formData.require_password && !portalOnly ? formData.password : undefined,
       welcome_message: formData.welcome_message || '',
-      color_theme: JSON.stringify(formData.theme_config),
-      header_style: formData.theme_config.headerStyle || 'standard',
-      hero_divider_style: formData.theme_config.heroDividerStyle || 'wave',
+      // Only a gallery with custom styling stores a theme; the rest follow
+      // Branding (backend services/galleryTheme).
+      custom_theme_enabled: formData.custom_theme_enabled,
+      ...(formData.custom_theme_enabled ? {
+        color_theme: JSON.stringify(formData.theme_config),
+        header_style: formData.theme_config.headerStyle || 'standard',
+        hero_divider_style: formData.theme_config.heroDividerStyle || 'wave',
+        css_template_id: formData.css_template_id,
+      } : {}),
+      source_mode: formData.source_mode,
+      ...(formData.source_mode === 'reference' ? {
+        external_path: formData.external_path.trim(),
+        external_watch: canImport && formData.external_watch,
+        import_now: canImport && formData.import_now,
+      } : {}),
       expiration_days: requireExpiration ? formData.expires_in_days : undefined,
       allow_user_uploads: formData.allow_user_uploads,
       upload_category_id: formData.upload_category_id,
-      css_template_id: formData.css_template_id,
+      guest_name_mode: formData.guest_name_mode,
+      show_credits_to_guests: formData.show_credits_to_guests,
       photo_cap: formData.photo_cap > 0 ? formData.photo_cap : null,
+      download_limit: formData.download_limit > 0 ? formData.download_limit : null,
+      is_priced: formData.is_priced,
+      free_photo_count: formData.is_priced ? Math.max(0, Number(formData.free_photo_count || 0)) : 0,
+      photo_price: formData.is_priced ? Number(formData.photo_price || 0) : null,
+      purchase_access_days: formData.is_priced ? Math.max(1, Number(formData.purchase_access_days || 30)) : 30,
       feedback_enabled: feedbackSettings.feedback_enabled,
       allow_ratings: feedbackSettings.allow_ratings,
       allow_likes: feedbackSettings.allow_likes,
@@ -509,6 +661,10 @@ export const CreateEventPage: React.FC = () => {
       allow_favorites: feedbackSettings.allow_favorites,
       allow_reactions: feedbackSettings.allow_reactions,
       allow_color_labels: feedbackSettings.allow_color_labels,
+      allow_decisions: feedbackSettings.allow_decisions,
+      allow_favorite_lists: feedbackSettings.allow_favorite_lists,
+      allow_selection_submit: feedbackSettings.allow_selection_submit,
+      allow_annotations: feedbackSettings.allow_annotations,
       keybind_mode: feedbackSettings.keybind_mode,
       require_name_email: feedbackSettings.require_name_email,
       moderate_comments: feedbackSettings.moderate_comments,
@@ -516,6 +672,12 @@ export const CreateEventPage: React.FC = () => {
       // The chooser has always been on this form; the value was never sent, so
       // the gallery came out in the default mode whatever was picked (#1197).
       identity_mode: feedbackSettings.identity_mode,
+      // Guest identity before downloading (issue 2503). The editor offers it
+      // in guest identity mode only, so only that mode sends it.
+      ...(feedbackSettings.identity_mode === 'guest' ? {
+        require_guest_for_download: !!feedbackSettings.require_guest_for_download,
+        guest_privacy_text: feedbackSettings.guest_privacy_text || null,
+      } : {}),
       // Client access (#172)
       client_access_enabled: formData.client_access_enabled,
       client_password: formData.client_access_enabled ? formData.client_password : undefined,
@@ -525,6 +687,11 @@ export const CreateEventPage: React.FC = () => {
       // array of ids; the backend service diffs against the existing
       // assignments and applies adds/removes inside one transaction.
       customer_account_ids: formData.customer_accounts.map((c) => c.id),
+      // Team members (issue 743). The creator owns the gallery.
+      ...(canPickTeam ? {
+        assigned_admin_ids: formData.assigned_admins.map((a) => a.id),
+        review_contributor_uploads: formData.review_contributor_uploads,
+      } : {}),
     };
 
     isSubmittingRef.current = true;
@@ -575,31 +742,31 @@ export const CreateEventPage: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <div className="mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <SectionPageHeader
+        icon={Calendar}
+        title={t('events.create')}
+        actions={(
           <Button
-            variant="ghost"
-            size="sm"
-            leftIcon={<ArrowLeft className="w-4 h-4" />}
+            type="button"
+            variant="outline"
             onClick={() => navigate('/admin/events')}
           >
-            {t('common.back')}
+            {t('common.cancel')}
           </Button>
-          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{t('events.create')}</h1>
-        </div>
-      </div>
+        )}
+      />
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Event Details */}
         <Card>
           <div className="p-6 space-y-6">
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+            <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
               <Calendar className="w-5 h-5" />
               {t('events.eventDetails')}
             </h2>
 
             <div>
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+              <label className="block text-sm font-medium text-body mb-2">
                 {t('events.eventType')}
               </label>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -611,11 +778,11 @@ export const CreateEventPage: React.FC = () => {
                     className={`p-4 rounded-lg border-2 transition-all ${
                       formData.event_type === type.value
                         ? 'tile-selected'
-                        : 'border-neutral-200 dark:border-neutral-700 hover:border-neutral-300 dark:hover:border-neutral-600'
+                        : 'border-line hover:border-line-strong'
                     }`}
                   >
                     <div className="text-2xl mb-1">{type.emoji}</div>
-                    <div className="text-sm font-medium text-neutral-900 dark:text-neutral-100">{type.name}</div>
+                    <div className="text-sm font-medium text-heading">{type.name}</div>
                   </button>
                 ))}
               </div>
@@ -646,12 +813,12 @@ export const CreateEventPage: React.FC = () => {
                 renders the event (block vs all-day banner). 15-minute
                 snap matches the calendar's drag-create grid. */}
             <div className="mt-3 space-y-2">
-              <label className="inline-flex items-center gap-2 text-sm text-neutral-800 dark:text-neutral-200">
+              <label className="inline-flex items-center gap-2 text-sm text-body">
                 <input
                   type="checkbox"
                   checked={formData.is_full_day}
                   onChange={(e) => setFormData({ ...formData, is_full_day: e.target.checked })}
-                  className="rounded border-neutral-300 dark:border-neutral-600"
+                  className="rounded border-line-strong"
                 />
                 {t('events.fullDay', 'Full day')}
               </label>
@@ -672,7 +839,7 @@ export const CreateEventPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+              <label className="block text-sm font-medium text-body mb-2">
                 {t('events.welcomeMessage')}
               </label>
               <WelcomeMessageEditor
@@ -685,150 +852,127 @@ export const CreateEventPage: React.FC = () => {
           </div>
         </Card>
 
-        {/* Theme Selection */}
         <Card>
           <div className="p-6 space-y-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-                <Palette className="w-5 h-5" />
-                {t('events.themeAndStyle')}
-              </h2>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setShowThemeCustomizer(!showThemeCustomizer)}
-                leftIcon={showThemeCustomizer ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              >
-                {showThemeCustomizer ? t('common.hide') : t('common.customize')}
-              </Button>
+            <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
+              <Shield className="w-5 h-5" />
+              {t('photoSales.sectionTitle', 'Photo sales')}
+            </h2>
+
+            <label className="inline-flex items-center gap-3 text-sm font-medium text-body">
+              <input
+                type="checkbox"
+                checked={formData.is_priced}
+                onChange={(e) => setFormData(prev => ({ ...prev, is_priced: e.target.checked }))}
+                className="rounded border-line-strong"
+              />
+              {t('photoSales.pricedGallery', 'Priced gallery')}
+            </label>
+
+            {formData.is_priced && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Input
+                  label={t('photoSales.freePhotos', 'Free photos')}
+                  type="number"
+                  min={0}
+                  value={formData.free_photo_count}
+                  onChange={(e) => setFormData(prev => ({ ...prev, free_photo_count: Math.max(0, Number(e.target.value || 0)) }))}
+                />
+                <Input
+                  label={t('photoSales.pricePerPhoto', 'Price per extra photo')}
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={formData.photo_price}
+                  onChange={(e) => setFormData(prev => ({ ...prev, photo_price: Number(e.target.value || 0) }))}
+                />
+                <Input
+                  label={t('photoSales.accessDays', 'Access days')}
+                  type="number"
+                  min={1}
+                  value={formData.purchase_access_days}
+                  onChange={(e) => setFormData(prev => ({ ...prev, purchase_access_days: Math.max(1, Number(e.target.value || 30)) }))}
+                />
+              </div>
+            )}
+          </div>
+        </Card>
+
+{/* Photo source: upload, or an external folder imported right away,
+            so a gallery is ready from this form alone. */}
+
+        <Card>
+          <div className="p-6 space-y-4">
+            <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
+              <FolderOpen className="w-5 h-5" />
+              {t('events.settingsTab.source', 'Photo source')}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3" role="radiogroup" aria-label={t('events.sourceMode', 'Source Mode')} onKeyDown={radioGroupKeyDown}>
+              {(['managed', 'reference'] as const).map((sourceMode) => (
+                <button
+                  key={sourceMode}
+                  type="button"
+                  role="radio"
+                  aria-checked={formData.source_mode === sourceMode}
+                  tabIndex={formData.source_mode === sourceMode ? 0 : -1}
+                  onClick={() => setFormData(prev => ({ ...prev, source_mode: sourceMode }))}
+                  className={`flex flex-col items-start gap-1 text-left p-4 rounded-lg border-2 transition-all ${
+                    formData.source_mode === sourceMode ? 'tile-selected' : 'border-line hover:border-line-strong'
+                  }`}
+                >
+                  <span className="text-sm font-semibold text-heading">
+                    {sourceMode === 'managed'
+                      ? t('events.sourceModeManaged', 'Managed (upload to PicPeak)')
+                      : t('events.sourceModeReference', 'Reference external folder')}
+                  </span>
+                  <span className="text-xs text-soft">
+                    {sourceMode === 'managed'
+                      ? t('events.createSource.managedHelp', 'Upload on the Photos tab after creating.')
+                      : t('events.settingsTab.sourceReferenceHelp', 'Photos stay in your folder; PicPeak links to them.')}
+                  </span>
+                </button>
+              ))}
             </div>
-
-            {/* Quick Theme Preview */}
-            {!showThemeCustomizer && (
-              <div className="p-4 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800">
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="font-semibold text-neutral-900 dark:text-neutral-100" style={{ fontFamily: formData.theme_config.fontFamily }}>
-                    {GALLERY_THEME_PRESETS[formData.theme_preset]?.name || 'Custom Theme'}
-                  </h3>
-                  <div className="flex gap-2">
-                    <div 
-                      className="w-6 h-6 rounded-full border-2 border-white shadow-sm"
-                      style={{ backgroundColor: formData.theme_config.primaryColor }}
-                    />
-                    <div 
-                      className="w-6 h-6 rounded-full border-2 border-white shadow-sm"
-                      style={{ backgroundColor: formData.theme_config.accentColor }}
-                    />
-                  </div>
-                </div>
-                <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                  Gallery Layout: <span className="font-medium capitalize">{formData.theme_config.galleryLayout || 'grid'}</span>
-                </p>
-              </div>
-            )}
-
-            {/* Theme Customizer */}
-            {showThemeCustomizer && (
-              <div className="space-y-6">
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Theme Customizer */}
-                  <ThemeCustomizerEnhanced
-                    value={formData.theme_config}
-                    onChange={handleThemeChange}
-                    presetName={formData.theme_preset}
-                    onPresetChange={handlePresetChange}
-                    forceColorMode={publicSettings?.branding_force_color_mode ?? null}
-                    showGalleryLayouts={true}
-                    hideActions={true}
-                    onSyncFromBranding={() => {
-                      // Pull the 8 colour tokens (+ legacy primary alias) from
-                      // the global Branding theme into the current event theme.
-                      // Layout / header / typography are kept untouched so an
-                      // admin who has already arranged structure can refresh
-                      // just the palette.
-                      const branding = settings?.theme_config as ThemeConfig | undefined;
-                      if (!branding) {
-                        toast.error(t('toast.brandingThemeMissing', 'No branding theme has been saved yet.'));
-                        return;
-                      }
-                      setFormData(prev => ({
-                        ...prev,
-                        theme_preset: 'custom',
-                        theme_config: {
-                          ...prev.theme_config,
-                          primaryColor: branding.primaryColor,
-                          accentColor: branding.accentColor,
-                          accentDarkColor: branding.accentDarkColor,
-                          backgroundColor: branding.backgroundColor,
-                          surfaceColor: branding.surfaceColor,
-                          elevatedColor: branding.elevatedColor,
-                          surfaceBorderColor: branding.surfaceBorderColor,
-                          textColor: branding.textColor,
-                          mutedTextColor: branding.mutedTextColor,
-                          colorMode: branding.colorMode ?? prev.theme_config.colorMode,
-                        },
-                      }));
-                      toast.success(t('toast.brandingPaletteSynced', 'Palette synced from Branding.'));
-                    }}
+            {formData.source_mode === 'reference' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <span className="block text-sm font-medium text-body mb-2">{t('events.externalFolder', 'External Folder')}</span>
+                  <ExternalFolderPicker
+                    value={formData.external_path}
+                    onChange={(folder) => setFormData(prev => ({ ...prev, external_path: folder }))}
                   />
-                  
-                  {/* Gallery Preview */}
-                  <div className="lg:sticky lg:top-4 lg:h-fit">
-                    <GalleryPreview 
-                      theme={formData.theme_config} 
-                      className="shadow-lg" 
-                    />
-                  </div>
+                  {errors.external_path && <p className="text-xs text-danger-text mt-1">{errors.external_path}</p>}
                 </div>
-              </div>
-            )}
-
-            {/* Custom CSS Template Selection */}
-            {cssTemplates && cssTemplates.length > 0 && (
-              <div className="pt-6 border-t border-neutral-200 dark:border-neutral-700">
-                <h3 className="text-md font-semibold text-neutral-900 dark:text-neutral-100 mb-3 flex items-center gap-2">
-                  <Code className="w-4 h-4" />
-                  {t('events.customCssTemplate', 'Custom CSS Template')}
-                </h3>
-                <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-4">
-                  {t('events.customCssTemplateDesc', 'Apply a custom CSS template to style the gallery with unique visual effects.')}
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {/* No template option */}
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, css_template_id: null })}
-                    className={`p-4 rounded-lg border-2 transition-all text-left ${
-                      formData.css_template_id === null
-                        ? 'tile-selected'
-                        : 'border-neutral-200 dark:border-neutral-700 hover:border-neutral-300 dark:hover:border-neutral-600'
-                    }`}
-                  >
-                    <div className="font-medium text-sm text-neutral-900 dark:text-neutral-100">{t('events.noTemplate', 'No Template')}</div>
-                    <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                      {t('events.useThemeOnly', 'Use theme preset only')}
-                    </div>
-                  </button>
-
-                  {/* Available templates */}
-                  {cssTemplates.map(template => (
-                    <button
-                      key={template.id}
-                      type="button"
-                      onClick={() => setFormData({ ...formData, css_template_id: template.id })}
-                      className={`p-4 rounded-lg border-2 transition-all text-left ${
-                        formData.css_template_id === template.id
-                          ? 'tile-selected'
-                          : 'border-neutral-200 dark:border-neutral-700 hover:border-neutral-300 dark:hover:border-neutral-600'
-                      }`}
-                    >
-                      <div className="font-medium text-sm text-neutral-900 dark:text-neutral-100">{template.name}</div>
-                      <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                        {t('events.customTemplate', 'Custom Template')} {template.slot_number}
-                      </div>
-                    </button>
-                  ))}
+                <div className="space-y-4">
+                  <label className={`flex items-start gap-2 ${canImport ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`}>
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 rounded border-line-strong text-accent focus:ring-accent"
+                      checked={canImport && formData.import_now}
+                      disabled={!canImport}
+                      onChange={(e) => setFormData(prev => ({ ...prev, import_now: e.target.checked }))}
+                    />
+                    <span className="text-sm">
+                      <span className="font-medium text-heading">{t('events.createSource.importNow', 'Import right after creating')}</span>
+                      <span className="block text-xs text-muted mt-0.5">{t('events.createSource.importNowHelp', 'Runs in the background; you land on the Photos tab.')}</span>
+                    </span>
+                  </label>
+                  <label className={`flex items-start gap-2 ${canImport ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`}>
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 rounded border-line-strong text-accent focus:ring-accent"
+                      checked={canImport && formData.external_watch}
+                      disabled={!canImport}
+                      onChange={(e) => setFormData(prev => ({ ...prev, external_watch: e.target.checked }))}
+                    />
+                    <span className="text-sm">
+                      <span className="font-medium text-heading">{t('events.externalWatch', 'Watch folder for new files')}</span>
+                      <span className="block text-xs text-muted mt-0.5">{t('events.createSource.watchHelp', 'New photos copied into the folder show up by themselves.')}</span>
+                    </span>
+                  </label>
+                  {!canImport && (
+                    <p className="text-xs text-muted">{t('events.externalWatchNoPermission', 'Requires the permission to upload photos.')}</p>
+                  )}
                 </div>
               </div>
             )}
@@ -838,7 +982,7 @@ export const CreateEventPage: React.FC = () => {
         {/* Access & Security */}
         <Card>
           <div className="p-6 space-y-6">
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+            <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
               <Lock className="w-5 h-5" />
               {t('events.accessAndSecurity')}
             </h2>
@@ -884,6 +1028,46 @@ export const CreateEventPage: React.FC = () => {
                 onChange={(next) => setFormData((prev) => ({ ...prev, customer_accounts: next }))}
               />
 
+              {(recipients.inlineEmail || recipients.accounts.length > 0 || (!canAnnounceToAccounts && formData.customer_accounts.length > 0)) && (
+                <div>
+                  <p className="text-xs text-soft mb-1">
+                    {t('events.recipients.previewTitle', 'Notified when you publish the gallery:')}
+                  </p>
+                  <GalleryRecipientsList
+                    inlineEmail={recipients.inlineEmail}
+                    accountNames={recipients.accounts.map(accountName)}
+                    skippedAccountCount={canAnnounceToAccounts ? 0 : galleryRecipients(formData.customer_email, formData.customer_accounts, { portalEnabled }).accounts.length}
+                  />
+                </div>
+              )}
+
+              {/* Team members (issue 743) */}
+              {canPickTeam && (
+                <>
+                  <TeamMemberPicker
+                    value={formData.assigned_admins}
+                    onChange={(next) => setFormData((prev) => ({ ...prev, assigned_admins: next }))}
+                    ownerId={currentAdmin?.id ?? null}
+                  />
+                  <div>
+                    <label className="flex items-center">
+                      <input
+                        type="checkbox"
+                        checked={formData.review_contributor_uploads}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, review_contributor_uploads: e.target.checked }))}
+                        className="w-4 h-4 text-accent border-line-strong rounded focus:ring-accent"
+                      />
+                      <span className="ml-2 text-sm text-body">
+                        {t('events.team.reviewUploads', 'Review team members\' uploads before they are published')}
+                      </span>
+                    </label>
+                    <p className="text-xs text-muted mt-1 ml-6">
+                      {t('events.team.reviewUploadsHelp', 'Holds uploads from team members whose role lacks the “Review Team Uploads” permission: they stay hidden from guests and clients until you or a reviewer approve them on the Photos tab. The Admin, Editor and Solo Photographer roles hold that permission by default, so their uploads are never held.')}
+                    </p>
+                  </div>
+                </>
+              )}
+
               <Input
                 type="email"
                 label={requireAdminEmail ? t('events.adminEmail') : `${t('events.adminEmail')} (${t('common.optional')})`}
@@ -895,7 +1079,7 @@ export const CreateEventPage: React.FC = () => {
               />
               {activeAdmins.length > 1 && (
                 <div className="flex items-center gap-2 -mt-1">
-                  <label htmlFor="admin-email-picker" className="text-xs text-neutral-600 dark:text-neutral-400 whitespace-nowrap">
+                  <label htmlFor="admin-email-picker" className="text-xs text-soft whitespace-nowrap">
                     {t('events.adminEmailPickFromAdmins', 'Pick from admins:')}
                   </label>
                   <select
@@ -907,7 +1091,7 @@ export const CreateEventPage: React.FC = () => {
                         setFormData(prev => ({ ...prev, admin_email: email }));
                       }
                     }}
-                    className="text-xs px-2 py-1 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded focus:ring-2 focus:ring-primary-500 focus:border-accent-dark"
+                    className="text-xs px-2 py-1 border border-line-strong bg-panel text-heading rounded focus:ring-2 focus:ring-accent focus:border-accent-dark"
                   >
                     <option value="">{t('events.adminEmailCustom', 'Custom email')}</option>
                     {activeAdmins.map(a => (
@@ -924,7 +1108,7 @@ export const CreateEventPage: React.FC = () => {
               <label className="flex items-start gap-2">
                 <input
                   type="checkbox"
-                  className="mt-1 w-4 h-4 text-accent border-neutral-300 dark:border-neutral-600 rounded focus:ring-primary-500"
+                  className="mt-1 w-4 h-4 text-accent border-line-strong rounded focus:ring-accent"
                   checked={formData.require_password}
                   onChange={(e) => {
                     const checked = e.target.checked;
@@ -940,23 +1124,31 @@ export const CreateEventPage: React.FC = () => {
                   }}
                 />
                 <div>
-                  <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                  <span className="text-sm font-medium text-body">
                     {t('events.requirePasswordToggle')}
                   </span>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                  <p className="text-xs text-muted mt-1">
                     {t('events.requirePasswordToggleHelp', 'Disable this if you want to share the gallery without a password. Anyone with the link will be able to view the photos.')}
                   </p>
                 </div>
               </label>
 
               {!formData.require_password && (
-                <div className="rounded-md border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-900/30 p-3 text-xs text-orange-800 dark:text-orange-300">
-                  {t('events.publicGalleryWarning', 'Public galleries are accessible to anyone with the link. Consider enabling download watermarks and monitoring activity.')} 
-                </div>
+                <Notice tone="warning" size="sm">
+                  {t('events.publicGalleryWarning', 'Public galleries are accessible to anyone with the link. Consider enabling download watermarks and monitoring activity.')}
+                </Notice>
               )}
             </div>
 
-            {formData.require_password && (
+            {formData.require_password && portalOnly && (
+              <Notice tone="neutral" icon={<Key className="w-4 h-4" />}>
+                <span>
+                  {t('events.recipients.generatedPasswordNote', 'Customers sign in through their customer portal, so no gallery password is needed. A strong one is generated to keep the gallery link locked. If you add a customer email later, you set a password then.')}
+                </span>
+              </Notice>
+            )}
+
+            {formData.require_password && !portalOnly && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <Input
@@ -1004,9 +1196,67 @@ export const CreateEventPage: React.FC = () => {
               </div>
             )}
 
+            {/* Client Access (#172). Sits directly under the gallery password
+                because the two are the same kind of thing: the credentials
+                someone needs to get in. It used to sit further down, with no
+                heading, between "Default Photo Sort" and the upload toggle —
+                present, but invisible enough that it read as missing and sent
+                photographers to the edit screen to set it up. The heading and
+                icon are the edit screen's, so the same control is recognisable
+                in both places. */}
+            <div className="pt-4 border-t border-line">
+              <h3 className="text-sm font-semibold text-heading mb-3 flex items-center gap-2">
+                <Shield className="w-4 h-4 text-accent" />
+                {t('clientAccess.adminTitle')}
+              </h3>
+
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-1 w-4 h-4 text-accent border-line-strong rounded focus:ring-accent"
+                  checked={formData.client_access_enabled}
+                  onChange={(e) => setFormData(prev => ({
+                    ...prev,
+                    client_access_enabled: e.target.checked,
+                    client_password: e.target.checked ? prev.client_password : '',
+                  }))}
+                />
+                <div>
+                  <span className="text-sm font-medium text-body">
+                    {t('clientAccess.enableToggle')}
+                  </span>
+                  <p className="text-xs text-muted mt-1">
+                    {t('clientAccess.enableDescription')}
+                  </p>
+                </div>
+              </label>
+
+              {formData.client_access_enabled && (
+                <div className="mt-3 space-y-2">
+                  <Input
+                    type="text"
+                    label={t('clientAccess.pinLabel')}
+                    placeholder={t('clientAccess.pinPlaceholder')}
+                    value={formData.client_password}
+                    onChange={handleInputChange('client_password')}
+                    minLength={6}
+                    leftIcon={<Key className="w-5 h-5" />}
+                    helperText={t('clientAccess.pinHelperText')}
+                  />
+                  {/* The link cannot exist yet: client_share_token is minted
+                      with the event. Saying so here stops the next person
+                      hunting this screen for a link that only appears once
+                      the event is saved. */}
+                  <p className="text-xs text-muted">
+                    {t('clientAccess.linkAfterCreate')}
+                  </p>
+                </div>
+              )}
+            </div>
+
             {requireExpiration ? (
               <div>
-                <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                <label className="block text-sm font-medium text-body mb-2">
                   {t('events.galleryExpiration')}
                 </label>
                 <div className="flex items-center gap-2">
@@ -1021,10 +1271,20 @@ export const CreateEventPage: React.FC = () => {
                       leftIcon={<Clock className="w-5 h-5" />}
                     />
                   </div>
-                  <span className="text-sm text-neutral-600 dark:text-neutral-400">{t('events.daysAfterEvent')}</span>
+                  <span className="text-sm text-soft">{t('events.daysAfterEvent')}</span>
+                </div>
+                <div className="mt-2">
+                  <ExpiryPresets
+                    selected={EXPIRY_PRESET_DAYS.find((days) => days === Number(formData.expires_in_days)) ?? null}
+                    onSelect={(days) => {
+                      if (days === 'never') return;
+                      setFormData(prev => ({ ...prev, expires_in_days: days }));
+                      setErrors(prev => ({ ...prev, expires_in_days: undefined }));
+                    }}
+                  />
                 </div>
                 {formData.event_date && (
-                  <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-2 text-sm text-muted">
                     {/* Coerce to Number — handleInputChange stores the
                         <input type="number"> value as a string, and date-fns
                         addDays does `_date.setDate(_date.getDate() + amount)`
@@ -1035,20 +1295,14 @@ export const CreateEventPage: React.FC = () => {
                 )}
               </div>
             ) : (
-              <div className="rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/30 p-3">
-                <div className="flex items-center gap-2 text-blue-800 dark:text-blue-300">
-                  <Clock className="w-4 h-4" />
-                  <span className="text-sm font-medium">{t('events.noExpiration', 'No Expiration')}</span>
-                </div>
-                <p className="mt-1 text-xs text-blue-700 dark:text-blue-400">
-                  {t('events.noExpirationHelp', 'This gallery will remain active until manually archived.')}
-                </p>
-              </div>
+              <Notice tone="info" icon={<Clock className="w-5 h-5" />} title={t('events.noExpiration', 'No Expiration')}>
+                {t('events.noExpirationHelp', 'This gallery will remain active until manually archived.')}
+              </Notice>
             )}
 
             {/* Photo Cap */}
-            <div className="pt-4 border-t border-neutral-200 dark:border-neutral-700">
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+            <div className="pt-4 border-t border-line">
+              <label className="block text-sm font-medium text-body mb-2">
                 {t('events.photoCap', 'Photo Limit')}
               </label>
               <div className="flex items-center gap-2">
@@ -1068,83 +1322,66 @@ export const CreateEventPage: React.FC = () => {
                     leftIcon={<Image className="w-5 h-5" />}
                   />
                 </div>
-                <span className="text-sm text-neutral-600 dark:text-neutral-400">
+                <span className="text-sm text-soft">
                   {t('events.photoCapHelp', 'Maximum number of photos allowed. 0 = unlimited')}
                 </span>
               </div>
             </div>
 
+            {/* Download limit (issue 1560) */}
+            <div className="pt-4 border-t border-line">
+              <label htmlFor="create-download-limit" className="block text-sm font-medium text-body mb-2">
+                {t('events.downloadLimit', 'Download Limit')}
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="w-32">
+                  {/* Same 32-bit ceiling as photo_cap (migration 231). */}
+                  <Input
+                    id="create-download-limit"
+                    type="number"
+                    value={formData.download_limit}
+                    onChange={(e) => setFormData({ ...formData, download_limit: parseInt(e.target.value) || 0 })}
+                    min={0}
+                    max={2147483647}
+                    leftIcon={<Download className="w-5 h-5" />}
+                  />
+                </div>
+                <span className="text-sm text-soft">
+                  {t('events.downloadLimitHelp', 'Maximum number of photos the client can download. 0 = unlimited')}
+                </span>
+              </div>
+            </div>
+
             {/* Default Photo Sort */}
-            <div className="pt-4 border-t border-neutral-200 dark:border-neutral-700">
-              <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+            <div className="pt-4 border-t border-line">
+              <label className="block text-sm font-medium text-body mb-2">
                 {t('photoSort.defaultSort', 'Default Photo Sort')}
               </label>
               <select
                 value={formData.default_photo_sort}
                 onChange={(e) => setFormData({ ...formData, default_photo_sort: e.target.value })}
-                className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-accent-dark"
+                className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent focus:border-accent-dark"
               >
-                <option value="upload_date_desc">{t('photoSort.uploadDateNewest', 'Upload Date (Newest First)')}</option>
-                <option value="upload_date_asc">{t('photoSort.uploadDateOldest', 'Upload Date (Oldest First)')}</option>
-                <option value="capture_date_desc">{t('photoSort.captureDateNewest', 'Date Taken (Newest First)')}</option>
-                <option value="capture_date_asc">{t('photoSort.captureDateOldest', 'Date Taken (Oldest First)')}</option>
-                <option value="filename_asc">{t('photoSort.filenameAZ', 'Filename (A-Z)')}</option>
-                <option value="filename_desc">{t('photoSort.filenameZA', 'Filename (Z-A)')}</option>
+                {DEFAULT_PHOTO_SORT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{t(o.labelKey, o.fallback)}</option>
+                ))}
               </select>
             </div>
 
-            {/* Client Access (#172) */}
-            <div className="pt-4 border-t border-neutral-200 dark:border-neutral-700">
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-1 w-4 h-4 text-accent border-neutral-300 dark:border-neutral-600 rounded focus:ring-primary-500"
-                  checked={formData.client_access_enabled}
-                  onChange={(e) => setFormData(prev => ({
-                    ...prev,
-                    client_access_enabled: e.target.checked,
-                    client_password: e.target.checked ? prev.client_password : '',
-                  }))}
-                />
-                <div>
-                  <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                    {t('clientAccess.enableToggle')}
-                  </span>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                    {t('clientAccess.enableDescription')}
-                  </p>
-                </div>
-              </label>
-
-              {formData.client_access_enabled && (
-                <div className="mt-3">
-                  <Input
-                    type="text"
-                    label={t('clientAccess.pinLabel')}
-                    placeholder={t('clientAccess.pinPlaceholder')}
-                    value={formData.client_password}
-                    onChange={handleInputChange('client_password')}
-                    leftIcon={<Key className="w-5 h-5" />}
-                    helperText={t('clientAccess.pinHelperText')}
-                  />
-                </div>
-              )}
-            </div>
-
             {/* User Upload Settings */}
-            <div className="pt-4 border-t border-neutral-200 dark:border-neutral-700">
+            <div className="pt-4 border-t border-line">
               <label className="flex items-center gap-3">
                 <input
                   type="checkbox"
                   checked={formData.allow_user_uploads}
                   onChange={(e) => setFormData({ ...formData, allow_user_uploads: e.target.checked })}
-                  className="rounded border-neutral-300 dark:border-neutral-600 text-accent focus:ring-primary-500"
+                  className="rounded border-line-strong text-accent focus:ring-accent"
                 />
                 <div>
-                  <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                  <span className="text-sm font-medium text-body">
                     {t('events.allowUserUploads')}
                   </span>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                  <p className="text-xs text-muted mt-0.5">
                     {t('events.allowUserUploadsDescription')}
                   </p>
                 </div>
@@ -1152,7 +1389,7 @@ export const CreateEventPage: React.FC = () => {
 
               {formData.allow_user_uploads && categories && categories.length > 0 && (
                 <div className="mt-4 ml-7">
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">
+                  <label className="block text-sm font-medium text-body mb-2">
                     {t('events.uploadCategory')}
                   </label>
                   <select
@@ -1161,7 +1398,7 @@ export const CreateEventPage: React.FC = () => {
                       ...formData,
                       upload_category_id: e.target.value ? Number(e.target.value) : null
                     })}
-                    className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100"
+                    className="w-full px-3 py-2 border border-line-strong rounded-lg focus:ring-2 focus:ring-accent bg-panel text-heading"
                   >
                     <option value="">{t('events.selectCategory')}</option>
                     {categories.map(category => (
@@ -1170,12 +1407,202 @@ export const CreateEventPage: React.FC = () => {
                       </option>
                     ))}
                   </select>
-                  <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-1 text-xs text-muted">
                     {t('events.uploadCategoryHelp')}
                   </p>
                 </div>
               )}
+
+              <UploaderNameSettings
+                className="mt-4 ml-7"
+                idPrefix="create-uploader-names"
+                mode={formData.guest_name_mode}
+                onModeChange={(guest_name_mode) => setFormData(prev => ({ ...prev, guest_name_mode }))}
+                showToGuests={formData.show_credits_to_guests}
+                onShowToGuestsChange={(show_credits_to_guests) => setFormData(prev => ({ ...prev, show_credits_to_guests }))}
+              />
             </div>
+          </div>
+        </Card>
+
+        {/* Theme Selection */}
+        <Card>
+          <div className="p-6 space-y-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
+                  <Palette className="w-5 h-5" />
+                  {t('events.settingsTab.customStyling', 'Custom gallery styling')}
+                </h2>
+                <p className="text-sm text-soft mt-1">
+                  {t('events.settingsTab.customStylingHelp', 'Off: this gallery uses the global theme from Branding and follows every change made there. On: override the layout, header, controls, colours, fonts, CSS template and custom CSS for this gallery only.')}
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="w-4 h-4 text-accent border-line-strong rounded focus:ring-accent"
+                  checked={formData.custom_theme_enabled}
+                  onChange={(e) => {
+                    customThemeChosenRef.current = true;
+                    setFormData(prev => ({ ...prev, custom_theme_enabled: e.target.checked }));
+                  }}
+                  aria-label={t('events.settingsTab.customStyling', 'Custom gallery styling')}
+                />
+                <span className="text-sm font-medium text-body">
+                  {formData.custom_theme_enabled ? t('common.on', 'on') : t('common.off', 'off')}
+                </span>
+              </label>
+            </div>
+
+            {!formData.custom_theme_enabled && (
+              <div className="rounded-lg border border-line bg-subtle p-4">
+                <p className="text-sm font-semibold text-heading mb-3">{t('events.settingsTab.globalTheme', 'Global theme (Branding)')}</p>
+                <ThemeDisplay theme={(settings?.theme_config as ThemeConfig | undefined) ?? GALLERY_THEME_PRESETS.default.config} showDetails={true} />
+              </div>
+            )}
+
+            {formData.custom_theme_enabled && (
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowThemeCustomizer(!showThemeCustomizer)}
+                  leftIcon={showThemeCustomizer ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                >
+                  {showThemeCustomizer ? t('common.hide') : t('common.customize')}
+                </Button>
+              </div>
+            )}
+
+            {/* Quick Theme Preview */}
+            {formData.custom_theme_enabled && !showThemeCustomizer && (
+              <div className="p-4 rounded-lg border border-line bg-subtle">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="font-semibold text-heading" style={{ fontFamily: formData.theme_config.fontFamily }}>
+                    {GALLERY_THEME_PRESETS[formData.theme_preset]?.name || 'Custom Theme'}
+                  </h3>
+                  <div className="flex gap-2">
+                    <div 
+                      className="w-6 h-6 rounded-full border-2 border-white shadow-sm"
+                      style={{ backgroundColor: formData.theme_config.primaryColor }}
+                    />
+                    <div 
+                      className="w-6 h-6 rounded-full border-2 border-white shadow-sm"
+                      style={{ backgroundColor: formData.theme_config.accentColor }}
+                    />
+                  </div>
+                </div>
+                <p className="text-sm text-soft">
+                  {t('branding.galleryLayout', 'Gallery Layout')}: <span className="font-medium">{t(`branding.layoutNames.${formData.theme_config.galleryLayout || 'grid'}`, formData.theme_config.galleryLayout || 'grid')}</span>
+                </p>
+              </div>
+            )}
+
+            {/* Theme Customizer */}
+            {formData.custom_theme_enabled && showThemeCustomizer && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Theme Customizer */}
+                  <ThemeCustomizerEnhanced
+                    value={formData.theme_config}
+                    onChange={handleThemeChange}
+                    presetName={formData.theme_preset}
+                    onPresetChange={handlePresetChange}
+                    forceColorMode={publicSettings?.branding_force_color_mode ?? null}
+                    onSyncFromBranding={() => {
+                      // Pull the 8 colour tokens (+ legacy primary alias) from
+                      // the global Branding theme into the current event theme.
+                      // Layout / header / typography are kept untouched so an
+                      // admin who has already arranged structure can refresh
+                      // just the palette.
+                      const branding = settings?.theme_config as ThemeConfig | undefined;
+                      if (!branding) {
+                        toast.error(t('toast.brandingThemeMissing', 'No branding theme has been saved yet.'));
+                        return;
+                      }
+                      setFormData(prev => ({
+                        ...prev,
+                        theme_preset: 'custom',
+                        theme_config: {
+                          ...prev.theme_config,
+                          primaryColor: branding.primaryColor,
+                          accentColor: branding.accentColor,
+                          accentDarkColor: branding.accentDarkColor,
+                          backgroundColor: branding.backgroundColor,
+                          surfaceColor: branding.surfaceColor,
+                          elevatedColor: branding.elevatedColor,
+                          surfaceBorderColor: branding.surfaceBorderColor,
+                          textColor: branding.textColor,
+                          mutedTextColor: branding.mutedTextColor,
+                          colorMode: branding.colorMode ?? prev.theme_config.colorMode,
+                        },
+                      }));
+                      toast.success(t('toast.brandingPaletteSynced', 'Palette synced from Branding.'));
+                    }}
+                  />
+                  
+                  {/* Gallery Preview */}
+                  <div className="lg:sticky lg:top-4 lg:h-fit">
+                    <GalleryPreview 
+                      theme={formData.theme_config} 
+                      className="shadow-lg" 
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Custom CSS Template Selection */}
+            {formData.custom_theme_enabled && cssTemplates && cssTemplates.length > 0 && (
+              <div className="pt-6 border-t border-line">
+                <h3 className="text-md font-semibold text-heading mb-3 flex items-center gap-2">
+                  <Code className="w-4 h-4" />
+                  {t('events.customCssTemplate', 'Custom CSS Template')}
+                </h3>
+                <p className="text-sm text-soft mb-4">
+                  {t('events.customCssTemplateDesc', 'Apply a custom CSS template to style the gallery with unique visual effects.')}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {/* No template option */}
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, css_template_id: null })}
+                    className={`p-4 rounded-lg border-2 transition-all text-left ${
+                      formData.css_template_id === null
+                        ? 'tile-selected'
+                        : 'border-line hover:border-line-strong'
+                    }`}
+                  >
+                    <div className="font-medium text-sm text-heading">{t('events.noTemplate', 'No Template')}</div>
+                    <div className="text-xs text-muted mt-1">
+                      {t('events.useThemeOnly', 'Use theme preset only')}
+                    </div>
+                  </button>
+
+                  {/* Available templates */}
+                  {cssTemplates.map(template => (
+                    <button
+                      key={template.id}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, css_template_id: template.id })}
+                      className={`p-4 rounded-lg border-2 transition-all text-left ${
+                        formData.css_template_id === template.id
+                          ? 'tile-selected'
+                          : 'border-line hover:border-line-strong'
+                      }`}
+                    >
+                      <div className="font-medium text-sm text-heading">{template.name}</div>
+                      <div className="text-xs text-muted mt-1">
+                        {t('events.customTemplate', 'Custom Template')} {template.slot_number}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </Card>
 

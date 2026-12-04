@@ -7,7 +7,6 @@
 
 const { db } = require('../database/db');
 const { formatBoolean } = require('../utils/dbCompat');
-const { hasColumnCached } = require('../utils/schemaCache');
 const logger = require('../utils/logger');
 const { auditedUpdate } = require('./accountingHistory');
 
@@ -84,18 +83,6 @@ const isValidEventType = async (slugPrefix) => {
   // (pre-catalog schema drift) — accept the old hardcoded values.
   const legacyTypes = ['wedding', 'birthday', 'corporate', 'other'];
   return legacyTypes.includes(normalized);
-};
-
-/**
- * Get all valid slug prefixes (for validation)
- * @returns {Promise<string[]>}
- */
-const getValidSlugPrefixes = async () => {
-  const types = await db('event_types')
-    .where('is_active', formatBoolean(true))
-    .select('slug_prefix');
-
-  return types.map(t => t.slug_prefix);
 };
 
 /**
@@ -228,7 +215,8 @@ const updateEventType = async (id, updates, actor = null) => {
 
   // A slug_prefix rename must CASCADE, or it silently orphans everything keyed on
   // the old slug: existing events/quotes (their event_type), and the per-type
-  // pre-event reminder template (event_reminder_<slug>). Re-point them so a
+  // pre-event reminder template (event_reminder_<slug>), projects, and the
+  // brief templates and briefs of the occasion. Re-point them so a
   // rename behaves like a rename, not a detach. Atomic.
   const oldSlug = eventType.slug_prefix;
   const newSlug = updateData.slug_prefix;
@@ -239,20 +227,17 @@ const updateEventType = async (id, updates, actor = null) => {
     return getEventTypeById(id);
   }
 
-  // Resolve schema lookups BEFORE opening the transaction — hasColumnCached
-  // reads via the global db, and a global read inside a SQLite transaction
-  // (single connection) deadlocks.
-  const quotesHasEventType = await hasColumnCached('quotes', 'event_type');
-
   await db.transaction(async (trx) => {
     await trx('event_types').where('id', id).update(updateData);
     // Re-point existing documents from the old slug to the new one.
     const evCount = await trx('events').where('event_type', oldSlug).update({ event_type: newSlug });
-    let qCount = 0;
-    if (quotesHasEventType) {
-      qCount = await auditedUpdate(trx, 'quotes', { event_type: oldSlug }, { event_type: newSlug },
-        { actor, source: 'event_type.rename' });
-    }
+    const qCount = await auditedUpdate(trx, 'quotes', { event_type: oldSlug }, { event_type: newSlug },
+      { actor, source: 'event_type.rename' });
+    // Projects carry the occasion too; with them, the occasion's brief template
+    // and the customer briefs that picked it (issue 2678).
+    await trx('projects').where('event_type', oldSlug).update({ event_type: newSlug });
+    await trx('project_brief_fields').where('occasion', oldSlug).update({ occasion: newSlug });
+    await trx('project_briefs').where('occasion', oldSlug).update({ occasion: newSlug });
     // Carry the authored per-type reminder template along (subject/body follow the
     // rename). Guard: never clobber an existing target template for the new slug.
     const oldKey = `event_reminder_${oldSlug}`;
@@ -338,27 +323,35 @@ const deleteEventType = async (id) => {
     }
   }
 
-  // Quotes carry event_type too (migration 146) — a dangling slug there would
-  // corrupt the quote→event conversion default chain.
-  if (await hasColumnCached('quotes', 'event_type')) {
-    const quotesUsingType = await db('quotes')
-      .where('event_type', eventType.slug_prefix)
-      .count('id as count')
-      .first();
-    if (quotesUsingType && parseInt(quotesUsingType.count) > 0) {
-      const error = new Error(`Cannot delete: ${quotesUsingType.count} quotes are using this type. Deactivate it instead.`);
-      error.code = 'IN_USE';
-      throw error;
-    }
+  // Quotes carry event_type too — a dangling slug there would corrupt the
+  // quote→event conversion default chain.
+  const quotesUsingType = await db('quotes')
+    .where('event_type', eventType.slug_prefix)
+    .count('id as count')
+    .first();
+  if (quotesUsingType && parseInt(quotesUsingType.count) > 0) {
+    const error = new Error(`Cannot delete: ${quotesUsingType.count} quotes are using this type. Deactivate it instead.`);
+    error.code = 'IN_USE';
+    throw error;
   }
 
-  // Resolve schema lookups BEFORE opening the transaction — a global-db read
-  // inside a SQLite transaction (single connection) deadlocks. Same pattern
-  // as the rename cascade in updateEventType above.
-  const hasTranslations = await db.schema.hasTable('email_template_translations');
+  // Briefs (issue 2678): a customer brief that picked this occasion, or the
+  // brief of a project that has it. Their fields would vanish with it.
+  const briefsUsingType = await db('project_briefs as b')
+    .leftJoin('projects as p', 'p.id', 'b.project_id')
+    .where((q) => q.where('b.occasion', eventType.slug_prefix).orWhere('p.event_type', eventType.slug_prefix))
+    .count('b.id as count')
+    .first();
+  if (briefsUsingType && parseInt(briefsUsingType.count) > 0) {
+    const error = new Error(`Cannot delete: ${briefsUsingType.count} project briefs are using this type. Deactivate it instead.`);
+    error.code = 'IN_USE';
+    throw error;
+  }
 
   await db.transaction(async (trx) => {
     await trx('event_types').where('id', id).del();
+    // Its brief template goes with it; no brief uses it (checked above).
+    await trx('project_brief_fields').where({ occasion: eventType.slug_prefix }).del();
     // Drop the per-type reminder template with the type, or it lingers as an
     // orphan (invisible in the Reminder Emails tab, which derives its rows
     // from the live catalog).
@@ -366,9 +359,7 @@ const deleteEventType = async (id) => {
       .where({ template_key: `event_reminder_${eventType.slug_prefix}` })
       .first('id');
     if (tpl) {
-      if (hasTranslations) {
-        await trx('email_template_translations').where({ template_id: tpl.id }).del();
-      }
+      await trx('email_template_translations').where({ template_id: tpl.id }).del();
       await trx('email_templates').where({ id: tpl.id }).del();
     }
   });
@@ -391,45 +382,6 @@ const reorderEventTypes = async (orderedIds) => {
   });
 
   return getAllEventTypes();
-};
-
-/**
- * Get event type info for slug generation
- * Returns the slug_prefix to use for a given event type identifier
- * @param {string} eventTypeIdentifier - Either an ID or slug_prefix
- * @returns {Promise<Object>} - Event type with slug_prefix and theme_preset
- */
-const getEventTypeForSlug = async (eventTypeIdentifier) => {
-  // Try to find by slug_prefix first
-  let eventType = await getEventTypeBySlugPrefix(eventTypeIdentifier);
-
-  if (eventType) {
-    return eventType;
-  }
-
-  // Try by ID if numeric
-  if (!isNaN(eventTypeIdentifier)) {
-    eventType = await getEventTypeById(parseInt(eventTypeIdentifier));
-    if (eventType) {
-      return eventType;
-    }
-  }
-
-  // Fallback for legacy types - return a compatible object
-  const legacyDefaults = {
-    wedding: { slug_prefix: 'wedding', theme_preset: 'elegantWedding', emoji: '💒' },
-    birthday: { slug_prefix: 'birthday', theme_preset: 'birthdayFun', emoji: '🎂' },
-    corporate: { slug_prefix: 'corporate', theme_preset: 'corporateTimeline', emoji: '🏢' },
-    other: { slug_prefix: 'other', theme_preset: 'default', emoji: '📸' }
-  };
-
-  const normalized = eventTypeIdentifier.toLowerCase();
-  if (legacyDefaults[normalized]) {
-    return legacyDefaults[normalized];
-  }
-
-  // Default fallback
-  return { slug_prefix: 'event', theme_preset: 'default', emoji: '📷' };
 };
 
 /**
@@ -460,11 +412,9 @@ module.exports = {
   getEventTypeById,
   getEventTypeBySlugPrefix,
   isValidEventType,
-  getValidSlugPrefixes,
   createEventType,
   updateEventType,
   deleteEventType,
   reorderEventTypes,
-  getEventTypeForSlug,
   resolveDefaultEventType
 };

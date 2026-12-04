@@ -2,8 +2,9 @@
 
 /**
  * Loading a plain pg_dump file with psql so that the first failing statement
- * stops the load and fails the caller. Used by the restore and its rollback
- * (restoreService).
+ * stops the load and fails the caller. Shared by the restore test
+ * (backupVerificationWorker) and the real restore and its rollback
+ * (restoreService), so both judge a dump the same way.
  */
 
 const fsp = require('fs').promises;
@@ -130,4 +131,12 @@ async function loadPreparedDump(file, { target, env, singleTransaction = false }
   }
 }
 
-module.exports = { prepareDump, loadPreparedDump, neutraliseUnknownSettings, psqlErrorSummary };
+// Both steps in one, for a caller with nothing destructive in between.
+// Resolves to { skipped }: the header settings that were commented out.
+async function loadPlainDump(file, options) {
+  const skipped = await prepareDump(file, options);
+  await loadPreparedDump(file, options);
+  return { skipped };
+}
+
+module.exports = { prepareDump, loadPreparedDump, loadPlainDump, neutraliseUnknownSettings, psqlErrorSummary };

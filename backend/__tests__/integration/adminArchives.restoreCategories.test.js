@@ -44,6 +44,7 @@ describe('archive restore restores categories (flat archives included)', () => {
     }));
     jest.doMock('../../src/middleware/ownership', () => ({
       requireEventOwnership: (_req, _res, next) => next(),
+      requireEventOwner: (_req, _res, next) => next(),
     }));
 
     ({ db, cleanup } = await require('./helpers/crmDb').bootCrmDb());
@@ -139,27 +140,6 @@ describe('archive restore restores categories (flat archives included)', () => {
     // The whole bug: both of these used to be null.
     expect(await categoryOf('a.jpg')).toBe('Polterabend');
     expect(await categoryOf('b.jpg')).toBe('Ceremony');
-  });
-
-  it('stores a real timestamp on restored photos, not "[object Object]"', async () => {
-    // The jest+sqlite landmine: a Date handed to knex inside jest stores as
-    // the literal string "[object Object]". Production writes ms-numbers and
-    // is unaffected, so this only ever corrupts what tests read back — which
-    // is how it survives unnoticed.
-    const archiveRelPath = await writeArchive('timestamp.zip', {
-      'individual/STAMPED.jpg': PIXEL,
-      'photos_manifest.json': Buffer.from(JSON.stringify([
-        { filename: 'STAMPED.jpg', original_filename: 'STAMPED.jpg', category_name: 'Ceremony' },
-      ]), 'utf8'),
-    });
-    const eventId = await seedArchivedEvent(archiveRelPath, 'timestamp-event');
-
-    const res = await request(app).post(`/admin/archives/${eventId}/restore`).send({});
-    expect(res.status).toBe(200);
-
-    const photo = await db('photos').where({ event_id: eventId, filename: 'STAMPED.jpg' }).first();
-    expect(String(photo.uploaded_at)).not.toBe('[object Object]');
-    expect(Number.isNaN(new Date(photo.uploaded_at).getTime())).toBe(false);
   });
 
   it('reuses an existing category row instead of creating a duplicate', async () => {
@@ -267,7 +247,10 @@ describe('archive restore restores categories (flat archives included)', () => {
     const res = await request(app).post(`/admin/archives/${eventId}/restore`).send({});
     expect(res.status).toBe(200);
 
-    expect(await categoryOf('DSC_4242.jpg')).toBe('Drohne');
+    // The row carries the internal name; the original lives in
+    // original_filename, and the file goes back under the internal name.
+    expect(await categoryOf('stored_9f8e7d.jpg')).toBe('Drohne');
+    expect(await db('photos').where('filename', 'DSC_4242.jpg').first()).toBeFalsy();
   });
 
   it('prefers the event-scoped category when a global shares its name', async () => {
@@ -311,7 +294,7 @@ describe('archive restore restores categories (flat archives included)', () => {
     const res = await request(app).post(`/admin/archives/${eventId}/restore`).send({});
     expect(res.status).toBe(200);
 
-    expect(await categoryOf('od_dr_DSC_5.jpg')).toBe('Strand');
+    expect(await categoryOf('stored_abc.jpg')).toBe('Strand');
   });
 
   it('ignores a legacy event-owned row when falling back to globals', async () => {

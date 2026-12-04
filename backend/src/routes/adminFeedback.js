@@ -1,11 +1,13 @@
 const express = require('express');
-const { neutralizeSpreadsheetFormula } = require('../utils/spreadsheetSafe');
+const { csvCell, objectsToCsv } = require('../utils/spreadsheetSafe');
 const router = express.Router();
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
 const feedbackService = require('../services/feedbackService');
 const feedbackModeration = require('../services/feedbackModeration');
+const selectionSubmissions = require('../services/selectionSubmissions');
 const { db, logActivity } = require('../database/db');
+const { joinLivePhotos, livePhotos, wherePhotoLive } = require('../utils/photoVisibility');
 const logger = require('../utils/logger');
 const {
   validateEventId,
@@ -13,7 +15,10 @@ const {
   validateWordFilter,
   checkValidation
 } = require('../utils/feedbackValidation');
-const { requireEventOwnership } = require('../middleware/ownership');
+const { requireEventOwnership, canAccessEvent } = require('../middleware/ownership');
+const { withParsedAnnotation } = require('../utils/photoAnnotation');
+const photoEdits = require('../services/photoEdits');
+const { adminThumbnailUrl, ADMIN_THUMBNAIL_COLUMNS } = require('../utils/adminThumbnailUrl');
 
 // Get event feedback settings
 router.get('/events/:eventId/feedback-settings',
@@ -90,57 +95,51 @@ router.get('/events/:eventId/feedback',
     try {
       const { eventId } = req.params;
       const { type, status, photoId, page = 1, limit = 50 } = req.query;
+      // The photo editor asks for drawings in the original photo's frame: it
+      // places them on the edit being worked on, not on the applied one.
+      const original = req.query.annotations === 'original';
       
+      // The type / status / photo filters, the same on the list and its count.
+      const applyFilters = (q) => {
+        if (type) {
+          q.where('photo_feedback.feedback_type', type);
+        }
+        if (status === 'pending') {
+          q.where('photo_feedback.is_approved', false)
+            .where('photo_feedback.is_hidden', false);
+        } else if (status === 'approved') {
+          q.where('photo_feedback.is_approved', true);
+        } else if (status === 'hidden') {
+          q.where('photo_feedback.is_hidden', true);
+        }
+        if (photoId) {
+          q.where('photo_feedback.photo_id', photoId);
+        }
+      };
+
       // Build query
-      let query = db('photo_feedback')
-        .join('photos', 'photo_feedback.photo_id', 'photos.id')
+      const query = db('photo_feedback')
+        .modify(joinLivePhotos, 'photo_feedback.photo_id', 'photos.id')
         .where('photo_feedback.event_id', eventId)
         .select(
           'photo_feedback.*',
           'photos.filename',
-          'photos.path'
-        );
-      
-      if (type) {
-        query = query.where('photo_feedback.feedback_type', type);
-      }
-      
-      if (status === 'pending') {
-        query = query.where('photo_feedback.is_approved', false)
-          .where('photo_feedback.is_hidden', false);
-      } else if (status === 'approved') {
-        query = query.where('photo_feedback.is_approved', true);
-      } else if (status === 'hidden') {
-        query = query.where('photo_feedback.is_hidden', true);
-      }
-      
-      if (photoId) {
-        query = query.where('photo_feedback.photo_id', photoId);
-      }
+          'photos.path',
+          // What a drawing is moved onto: the original's size and
+          // the applied edit.
+          'photos.width as photo_width', 'photos.height as photo_height', 'photos.edit_applied_params as photo_edit_applied_params',
+          ...ADMIN_THUMBNAIL_COLUMNS
+        )
+        .modify(applyFilters);
       
       // Pagination
       const offset = (page - 1) * limit;
       
       // Create a separate count query
-      let countQuery = db('photo_feedback')
-        .where('photo_feedback.event_id', eventId);
-      
-      if (type) {
-        countQuery = countQuery.where('photo_feedback.feedback_type', type);
-      }
-      
-      if (status === 'pending') {
-        countQuery = countQuery.where('photo_feedback.is_approved', false)
-          .where('photo_feedback.is_hidden', false);
-      } else if (status === 'approved') {
-        countQuery = countQuery.where('photo_feedback.is_approved', true);
-      } else if (status === 'hidden') {
-        countQuery = countQuery.where('photo_feedback.is_hidden', true);
-      }
-      
-      if (photoId) {
-        countQuery = countQuery.where('photo_feedback.photo_id', photoId);
-      }
+      const countQuery = db('photo_feedback')
+        .modify(wherePhotoLive, 'photo_feedback.photo_id')
+        .where('photo_feedback.event_id', eventId)
+        .modify(applyFilters);
       
       const totalCount = await countQuery.count('photo_feedback.id as count').first();
       
@@ -150,7 +149,21 @@ router.get('/events/:eventId/feedback',
         .offset(offset);
       
       res.json({
-        feedback,
+        // photo_feedback.* carries the raw annotation text (issue 1733):
+        // hand out the parsed structure only.
+        // thumbnail_url is versioned like the photo grid's (issue 2276); the
+        // columns that version it stay out of the payload.
+        // edit_applied_rev stays in: the annotation preview names it.
+        feedback: feedback.map(({ processing_error, poster_offset_seconds, focal_x, focal_y, edit_applied_rev, photo_width, photo_height, photo_edit_applied_params, ...row }) => ({
+          ...withParsedAnnotation(row, {
+            width: photo_width, height: photo_height,
+            appliedParams: photoEdits.appliedParamsOf({ edit_applied_params: photo_edit_applied_params }),
+            // The same row's: the drawing is placed for the revision the preview URL names.
+            appliedRev: edit_applied_rev,
+          }, { original }),
+          thumbnail_url: adminThumbnailUrl(eventId, { id: row.photo_id, processing_error, poster_offset_seconds, focal_x, focal_y, edit_applied_rev }),
+          edit_applied_rev: Number(edit_applied_rev) || 0,
+        })),
         pagination: {
           page: parseInt(page),
           limit: parseInt(limit),
@@ -165,6 +178,54 @@ router.get('/events/:eventId/feedback',
   }
 );
 
+// Finished selections and approvals, per guest (issue 1733, A1).
+router.get('/events/:eventId/selection-submissions',
+  adminAuth,
+  requirePermission('events.view'),
+  requireEventOwnership,
+  validateEventId,
+  checkValidation,
+  async (req, res) => {
+    try {
+      res.json({ submissions: await selectionSubmissions.listForEvent(req.params.eventId) });
+    } catch (error) {
+      logger.error('Error getting selection submissions:', error);
+      res.status(500).json({ error: 'Failed to get submissions' });
+    }
+  }
+);
+
+// Reopen one: the guest can change their picks (or decisions) again and
+// submit anew. The row stays as history.
+router.post('/events/:eventId/selection-submissions/:submissionId/reopen',
+  adminAuth,
+  requirePermission(['events.edit', 'events.support']),
+  requireEventOwnership,
+  validateEventId,
+  checkValidation,
+  async (req, res) => {
+    try {
+      const { eventId, submissionId } = req.params;
+      if (!/^\d+$/.test(submissionId)) {
+        return res.status(404).json({ error: 'Submission not found' });
+      }
+      // Scoped to this gallery: an id from another one is not found here.
+      const reopened = await selectionSubmissions.reopen(eventId, Number(submissionId), req.admin.id);
+      if (!reopened) {
+        return res.status(404).json({ error: 'Submission not found' });
+      }
+      await logActivity('selection_reopened', {
+        kind: reopened.kind,
+        guestName: reopened.guest_name || 'Anonymous',
+      }, eventId, { type: 'admin', id: req.admin.id, name: req.admin.username });
+      res.json({ success: true });
+    } catch (error) {
+      logger.error('Error reopening selection submission:', error);
+      res.status(500).json({ error: 'Failed to reopen the submission' });
+    }
+  }
+);
+
 // Ownership guard for by-feedback-id routes (GHSA-2qc2 / GHSA-32h4). These
 // take a :feedbackId (not :eventId), so requireEventOwnership can't apply —
 // resolve the feedback's event and enforce the same rule (super_admin sees
@@ -172,11 +233,10 @@ router.get('/events/:eventId/feedback',
 // false and sends a 404 (not 403 — don't leak which feedback ids exist)
 // when the caller may not act on it.
 async function assertOwnsFeedback(req, res, feedbackId) {
-  if (req.admin.roleName === 'super_admin') return true;
   const fb = await db('photo_feedback').where('id', feedbackId).first('event_id');
   if (!fb) { res.status(404).json({ error: 'Feedback not found' }); return false; }
   const event = await db('events').where('id', fb.event_id).first('created_by');
-  if (event && event.created_by && event.created_by !== req.admin.id) {
+  if (event && !canAccessEvent(req.admin, event)) {
     res.status(404).json({ error: 'Feedback not found' });
     return false;
   }
@@ -186,7 +246,7 @@ async function assertOwnsFeedback(req, res, feedbackId) {
 // Moderate feedback (approve/hide/reject)
 router.put('/feedback/:feedbackId/:action',
   adminAuth,
-  requirePermission('events.edit'),
+  requirePermission(['events.edit', 'events.support']),
   async (req, res) => {
     try {
       const { feedbackId, action } = req.params;
@@ -241,12 +301,14 @@ router.get('/events/:eventId/feedback-analytics',
       
       // Calculate average rating and other summary stats
       const avgRatingResult = await db('photo_feedback')
+        .modify(wherePhotoLive, 'photo_feedback.photo_id')
         .where('event_id', eventId)
         .where('feedback_type', 'rating')
         .avg('rating as average_rating')
         .first();
       
       const pendingModeration = await db('photo_feedback')
+        .modify(wherePhotoLive, 'photo_feedback.photo_id')
         .where('event_id', eventId)
         .where('feedback_type', 'comment')
         .where('is_approved', false)
@@ -263,6 +325,8 @@ router.get('/events/:eventId/feedback-analytics',
         total_favorites: Number(summaryData.stats?.total_favorites) || 0,
         total_reactions: Number(summaryData.stats?.total_reactions) || 0,
         total_color_labels: Number(summaryData.stats?.total_color_labels) || 0,
+        total_approved: Number(summaryData.stats?.total_approved) || 0,
+        total_rejected: Number(summaryData.stats?.total_rejected) || 0,
       };
       const summary = {
         average_rating: parseFloat(avgRatingResult?.average_rating || 0),
@@ -270,11 +334,12 @@ router.get('/events/:eventId/feedback-analytics',
         pending_moderation: Number(pendingModeration?.count) || 0,
         total_feedback: counts.total_ratings + counts.total_likes +
                        counts.total_comments + counts.total_favorites +
-                       counts.total_reactions + counts.total_color_labels
+                       counts.total_reactions + counts.total_color_labels +
+                       counts.total_approved + counts.total_rejected
       };
       
       // Get top-rated photos
-      const topRated = await db('photos')
+      const topRated = await livePhotos(db)
         .where('event_id', eventId)
         .where('average_rating', '>', 0)
         .orderBy('average_rating', 'desc')
@@ -283,7 +348,7 @@ router.get('/events/:eventId/feedback-analytics',
         .select('id', 'filename', 'average_rating', 'feedback_count', 'like_count');
       
       // Get most liked photos
-      const mostLiked = await db('photos')
+      const mostLiked = await livePhotos(db)
         .where('event_id', eventId)
         .where('like_count', '>', 0)
         .orderBy('like_count', 'desc')
@@ -292,7 +357,7 @@ router.get('/events/:eventId/feedback-analytics',
       
       // Get recent comments
       const recentComments = await db('photo_feedback')
-        .join('photos', 'photo_feedback.photo_id', 'photos.id')
+        .modify(joinLivePhotos, 'photo_feedback.photo_id', 'photos.id')
         .where('photo_feedback.event_id', eventId)
         .where('photo_feedback.feedback_type', 'comment')
         .where('photo_feedback.is_approved', true)
@@ -308,6 +373,7 @@ router.get('/events/:eventId/feedback-analytics',
       
       // Get feedback timeline (last 7 days)
       const timeline = await db('photo_feedback')
+        .modify(wherePhotoLive, 'photo_feedback.photo_id')
         .where('event_id', eventId)
         .where('created_at', '>', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
         .select(
@@ -364,29 +430,6 @@ router.get('/events/:eventId/feedback/export',
     } catch (error) {
       logger.error('Error exporting feedback:', error);
       res.status(500).json({ error: 'Failed to export feedback' });
-    }
-  }
-);
-
-// Get pending moderation items (across all events)
-router.get('/feedback/pending-moderation',
-  adminAuth,
-  requirePermission('events.view'),
-  async (req, res) => {
-    try {
-      // Scope to the caller's owned events unless super_admin (GHSA-3335).
-      let ownedEventIds = null;
-      if (req.admin.roleName !== 'super_admin') {
-        const rows = await db('events')
-          .where((q) => q.whereNull('created_by').orWhere('created_by', req.admin.id))
-          .select('id');
-        ownedEventIds = rows.map((r) => r.id);
-      }
-      const pending = await feedbackService.getPendingModeration(null, ownedEventIds);
-      res.json(pending);
-    } catch (error) {
-      logger.error('Error getting pending moderation:', error);
-      res.status(500).json({ error: 'Failed to get pending moderation' });
     }
   }
 );
@@ -469,33 +512,15 @@ router.delete('/word-filters/:id',
   }
 );
 
-// Helper function to convert JSON to CSV. Improvements over the original
-// (#640 part #6): handles booleans (rendered yes/no for spreadsheet
-// readability), nulls/undefined (rendered as empty), and escapes strings
-// containing newlines as well as commas/quotes — comments with line breaks
-// were silently breaking the CSV row count before this.
+// CSV export. Booleans render as yes/no and nulls as empty for spreadsheet
+// readability (#640 part #6); quoting and formula neutralisation
+// (GHSA-3cw3) are the shared csvCell.
 function convertToCSV(data) {
-  if (!data || data.length === 0) return '';
-
-  const headers = Object.keys(data[0]);
-  const csvHeaders = headers.join(',');
-
-  const csvRows = data.map(row => {
-    return headers.map(header => {
-      const value = row[header];
-      if (value === null || value === undefined) return '';
-      if (typeof value === 'boolean') return value ? 'yes' : 'no';
-      // Formula-neutralize user-controlled cells (guest_name/comment_text)
-      // before quoting — quoting alone doesn't stop `=cmd()` (GHSA-3cw3).
-      const neutralized = neutralizeSpreadsheetFormula(value);
-      if (neutralized.includes(',') || neutralized.includes('"') || neutralized.includes('\n') || neutralized.includes('\r')) {
-        return `"${neutralized.replace(/"/g, '""')}"`;
-      }
-      return neutralized;
-    }).join(',');
+  return objectsToCsv(data, (value) => {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'boolean') return value ? 'yes' : 'no';
+    return csvCell(value);
   });
-
-  return [csvHeaders, ...csvRows].join('\n');
 }
 
 module.exports = router;

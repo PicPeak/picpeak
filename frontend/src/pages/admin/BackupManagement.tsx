@@ -18,7 +18,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
-import { Button, Card, Loading } from '../../components/common';
+import { Button, Card, Loading, Badge, Notice } from '../../components/common';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { useMutationWithToast } from '../../hooks';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
@@ -29,15 +29,18 @@ import { RestoreWizard } from '../../components/admin/RestoreWizard';
 import { PicpeakExportCard } from '../../components/admin/PicpeakBackupCard';
 import { BackupIntegrityCard } from '../../components/admin/BackupIntegrityCard';
 import { BackupCoverageCard } from '../../components/admin/BackupCoverageCard';
+import { RestoreTestCard } from '../../components/admin/RestoreTestCard';
+import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import { api } from '../../config/api';
 import { backupErrorCode, backupErrorText } from '../../utils/backupErrors';
+import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
 import { clearRestoreRun } from '../../utils/restoreRelogin';
 
 type TabId = 'dashboard' | 'configuration' | 'history' | 'restore' | 'integrity' | 'coverage';
 const TAB_IDS: TabId[] = ['dashboard', 'configuration', 'history', 'restore', 'integrity', 'coverage'];
 
-// `?backupTab=restore` opens a tab directly (the sign-in after a restore
-// links to its result this way). Read once on mount; the tabs are local state.
+// `?backupTab=integrity` opens a tab directly (System health links to the
+// restore test this way). Read once on mount; the tabs are local state.
 const initialTab = (): TabId => {
   if (typeof window === 'undefined') return 'dashboard';
   const requested = new URLSearchParams(window.location.search).get('backupTab');
@@ -56,6 +59,8 @@ export const BackupManagement: React.FC = () => {
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
   const { t } = useTranslation();
+  const { flags } = useFeatureFlags();
+  const restoreTestEnabled = flags.backupRestoreTest;
   // Full-instance export contains every secret, so the endpoint is
   // super_admin-only (GHSA-pv6w) — hide the card for other roles instead
   // of showing a button that always 403s. The backup destination and
@@ -143,14 +148,21 @@ export const BackupManagement: React.FC = () => {
   }
 
   return (
-    <div className="p-8 max-w-7xl mx-auto">
+    <div>
       {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-neutral-900 dark:text-neutral-100 mb-2">{t('backup.title')}</h1>
-        <p className="text-neutral-600 dark:text-neutral-400">
-          {t('backup.subtitle')}
-        </p>
-      </div>
+      <SectionPageHeader
+        icon={HardDrive}
+        title={t('backup.title')}
+        description={t('backup.subtitle')}
+      />
+
+      {/* An unusable signing key fails every backup: say so, with the
+          server's reason (file, mode, fix), before one is started. */}
+      {backupStatus?.signingKey?.source === 'invalid' && (
+        <Notice tone="danger" title={t('backup.status.signingKeyInvalid')} className="mb-6">
+          <span className="break-words">{backupStatus.signingKey.reason}</span>
+        </Notice>
+      )}
 
       {/* Status Bar */}
       <Card className="mb-6 p-4">
@@ -159,39 +171,39 @@ export const BackupManagement: React.FC = () => {
             <div className="flex items-center space-x-2">
               {backupStatus?.isRunning ? (
                 <>
-                  <Loader2 className="h-5 w-5 text-blue-500 animate-spin" />
-                  <span className="text-blue-600 dark:text-blue-400 font-medium">{t('backup.status.inProgress')}</span>
+                  <Loader2 className="h-5 w-5 text-info animate-spin" />
+                  <span className="text-info-text font-medium">{t('backup.status.inProgress')}</span>
                 </>
               ) : latestAttempt?.status === 'running' ? (
                 <>
-                  <Loader2 className="h-5 w-5 text-blue-500 animate-spin" />
-                  <span className="text-blue-600 dark:text-blue-400 font-medium">
+                  <Loader2 className="h-5 w-5 text-info animate-spin" />
+                  <span className="text-info-text font-medium">
                     {t('backup.status.latestAttemptRunning')}: {fmtDateTime(latestAttempt.created_at)}
                   </span>
                 </>
               ) : latestAttempt?.status === 'failed' ? (
                 <>
-                  <XCircle className="h-5 w-5 text-red-500" />
-                  <span className="text-red-700 dark:text-red-400 font-medium">
+                  <XCircle className="h-5 w-5 text-danger" />
+                  <span className="text-danger-text font-medium">
                     {t('backup.status.latestAttemptFailed')}: {fmtDateTime(latestAttempt.created_at)}
                   </span>
                   {lastSuccessful && (
-                    <span className="text-sm text-neutral-600 dark:text-neutral-400">
+                    <span className="text-sm text-soft">
                       · {t('backup.status.lastSuccessfulBackup')}: {fmtDateTime(lastSuccessful.created_at)}
                     </span>
                   )}
                 </>
               ) : latestAttempt?.status === 'completed' ? (
                 <>
-                  <CheckCircle className="h-5 w-5 text-green-500" />
-                  <span className="text-neutral-700 dark:text-neutral-300">
+                  <CheckCircle className="h-5 w-5 text-success" />
+                  <span className="text-body">
                     {t('backup.status.lastBackup')}: {fmtDateTime(latestAttempt.created_at)}
                   </span>
                 </>
               ) : latestAttempt ? (
                 <>
-                  <AlertCircle className="h-5 w-5 text-amber-500" />
-                  <span className="text-neutral-700 dark:text-neutral-300">
+                  <AlertCircle className="h-5 w-5 text-warning" />
+                  <span className="text-body">
                     {t('backup.status.latestAttempt')}: {fmtDateTime(latestAttempt.created_at)}
                     {' · '}
                     {t(`backup.dashboard.status.${latestAttempt.status}`, String(latestAttempt.status))}
@@ -199,16 +211,16 @@ export const BackupManagement: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <AlertCircle className="h-5 w-5 text-amber-500" />
-                  <span className="text-neutral-700 dark:text-neutral-300">{t('backup.status.noBackups')}</span>
+                  <AlertCircle className="h-5 w-5 text-warning" />
+                  <span className="text-body">{t('backup.status.noBackups')}</span>
                 </>
               )}
             </div>
 
             {backupConfig?.backup_enabled && (
               <div className="flex items-center space-x-2">
-                <Clock className="h-5 w-5 text-neutral-400" />
-                <span className="text-sm text-neutral-600 dark:text-neutral-400">
+                <Clock className="h-5 w-5 text-faint" />
+                <span className="text-sm text-soft">
                   {t('backup.status.nextBackup')}: {backupStatus?.nextBackup ? fmtDateTime(backupStatus.nextBackup) : t('backup.status.notScheduled')}
                 </span>
               </div>
@@ -235,20 +247,15 @@ export const BackupManagement: React.FC = () => {
               )}
             </Button>
 
-            <div className={`flex items-center space-x-1 px-3 py-1 rounded-full text-sm font-medium ${
-              backupConfig?.backup_enabled
-                ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300'
-                : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-300'
-            }`}>
-              <Shield className="h-4 w-4" />
-              <span>{backupConfig?.backup_enabled ? t('backup.status.enabled') : t('backup.status.disabled')}</span>
-            </div>
+            <Badge tone={backupConfig?.backup_enabled ? 'success' : 'neutral'} icon={<Shield />}>
+              {backupConfig?.backup_enabled ? t('backup.status.enabled') : t('backup.status.disabled')}
+            </Badge>
           </div>
         </div>
       </Card>
 
       {/* Tabs */}
-      <div className="border-b border-neutral-200 dark:border-neutral-700 mb-6">
+      <div className="border-b border-line mb-6">
         <nav className="-mb-px flex space-x-8">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -260,7 +267,7 @@ export const BackupManagement: React.FC = () => {
                   py-2 px-1 border-b-2 font-medium text-sm flex items-center space-x-2
                   ${activeTab === tab.id
                     ? 'border-accent text-accent'
-                    : 'border-transparent text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300 hover:border-neutral-300 dark:hover:border-neutral-600'
+                    : 'border-transparent text-muted hover:text-body hover:border-line-strong'
                   }
                 `}
               >
@@ -293,25 +300,29 @@ export const BackupManagement: React.FC = () => {
             isSaving={updateConfigMutation.isPending}
             canManageDestination={isSuperAdmin}
             privateEndpointOrigin={privateEndpointOrigin}
+            restoreTestEnabled={restoreTestEnabled}
           />
         )}
 
         {activeTab === 'history' && (
-          <BackupHistory />
+          <BackupHistory restoreTestEnabled={restoreTestEnabled} />
         )}
 
         {activeTab === 'restore' && (isSuperAdmin ? (
           <RestoreWizard onVerifyIntegrity={() => setActiveTab('integrity')} />
         ) : (
           <Card className="p-6">
-            <p className="text-sm text-neutral-700 dark:text-neutral-300">
+            <p className="text-sm text-body">
               {t('backup.restore.superAdminOnly', 'Restoring a backup replaces all data on this instance, user accounts and roles included, so only a Super Admin can do it.')}
             </p>
           </Card>
         ))}
 
         {activeTab === 'integrity' && (
-          <BackupIntegrityCard />
+          <div className="space-y-6">
+            {restoreTestEnabled && <RestoreTestCard />}
+            <BackupIntegrityCard />
+          </div>
         )}
 
         {activeTab === 'coverage' && (

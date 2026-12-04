@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { X, Copy, Check, Download } from 'lucide-react';
+import { Copy, Check, Download } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
-import { Button, Card } from '../common';
+import { Button, Modal } from '../common';
+import { saveBlob } from '../../utils/saveBlob';
 
 interface ExportPreviewModalProps {
   format: 'txt' | 'csv';
@@ -54,14 +55,7 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
     const blob = new Blob([content], {
       type: format === 'csv' ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8',
     });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    saveBlob(blob, filename);
   };
 
   const titleKey = format === 'csv' ? 'export.preview.titleCsv' : 'export.preview.titleTxt';
@@ -74,56 +68,43 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
     : 'Paste into Lightroom\'s filename search. The list is comma-separated with no extension so it matches a catalog that holds RAW files.';
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <Card className="max-w-2xl w-full">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">
-            {t(titleKey, titleDefault)}
-          </h2>
-          <button
-            onClick={onClose}
-            className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300"
-            aria-label={t('common.close', 'Close')}
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-3">
-          {t(helpKey, helpDefault)}
-        </p>
-
-        <textarea
-          readOnly
-          value={content}
-          onClick={(e) => (e.target as HTMLTextAreaElement).select()}
-          className="w-full h-64 p-3 rounded-md border border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-900 text-sm font-mono text-neutral-900 dark:text-neutral-100 mb-4"
-        />
-
-        <div className="flex gap-2 justify-between items-center">
-          <span className="text-xs text-neutral-500 dark:text-neutral-400 font-mono truncate">
+    <Modal
+      open
+      onClose={onClose}
+      title={t(titleKey, titleDefault)}
+      description={t(helpKey, helpDefault)}
+      size="lg"
+      closeOnBackdrop={false}
+      footer={
+        <>
+          <span className="mr-auto self-center min-w-0 text-xs text-muted font-mono truncate">
             {filename}
           </span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={handleDownload}
-              leftIcon={<Download className="w-4 h-4" />}
-            >
-              {t('export.preview.download', 'Download as file')}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={handleCopy}
-              leftIcon={copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-            >
-              {copied
-                ? t('export.preview.copiedShort', 'Copied')
-                : t('export.preview.copyButton', 'Copy to clipboard')}
-            </Button>
-          </div>
-        </div>
-      </Card>
-    </div>
+          <Button
+            variant="outline"
+            onClick={handleDownload}
+            leftIcon={<Download className="w-4 h-4" />}
+          >
+            {t('export.preview.download', 'Download as file')}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={handleCopy}
+            leftIcon={copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+          >
+            {copied
+              ? t('export.preview.copiedShort', 'Copied')
+              : t('export.preview.copyButton', 'Copy to clipboard')}
+          </Button>
+        </>
+      }
+    >
+      <textarea
+        readOnly
+        value={content}
+        onClick={(e) => (e.target as HTMLTextAreaElement).select()}
+        className="w-full h-64 p-3 rounded-md border border-line-strong bg-shell text-sm font-mono text-heading"
+      />
+    </Modal>
   );
 };

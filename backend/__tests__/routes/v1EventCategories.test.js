@@ -5,9 +5,6 @@
  * ids that upload accepts for the event: the event's own categories and the
  * global ones. Pinned here: scope and event access as on the other v1 event
  * routes, the response shape, and that the list and the upload agree.
- *
- * Stable twin: stable has neither nested folders nor gallery text
- * translations, so parent_id is always null and name_translations always {}.
  */
 
 const path = require('path');
@@ -31,7 +28,7 @@ const { generateApiToken } = require('../../src/middleware/apiTokenAuth');
 
 describe('GET /api/v1/events/:id/categories', () => {
   let db; let cleanup; let app; let jpeg;
-  let readToken; let writeToken; let noScopeToken; let superToken;
+  let readToken; let writeToken; let passwordsOnlyToken; let superToken;
   let ownEvent; let foreignEvent;
   let boothId; let videosFolderId; let foreignCategoryId; let globalId;
 
@@ -104,8 +101,7 @@ describe('GET /api/v1/events/:id/categories', () => {
     const superId = await mkAdmin('booth-root', 'super_admin');
     readToken = await mkToken(editorId, 'read');
     writeToken = await mkToken(editorId, 'write');
-    // An unknown scope parses to none, so this token holds no scope at all.
-    noScopeToken = await mkToken(editorId, 'unknown');
+    passwordsOnlyToken = await mkToken(editorId, 'gallery_passwords:read');
     superToken = await mkToken(superId, 'read');
 
     ownEvent = await mkEvent('booth-own', editorId);
@@ -115,6 +111,11 @@ describe('GET /api/v1/events/:id/categories', () => {
     boothId = await mkCategory({ name: 'Photo booth', slug: 'photo-booth', event_id: ownEvent.id });
     videosFolderId = await mkCategory({ name: 'Videos', slug: 'videos', event_id: ownEvent.id, is_folder: 1 });
     foreignCategoryId = await mkCategory({ name: 'Other gallery', slug: 'other-gallery', event_id: foreignEvent.id });
+
+    await db('content_translations').insert({
+      event_id: ownEvent.id, entity_type: 'category', entity_id: boothId, field: 'name',
+      language: 'de', text: 'Fotobox', created_at: new Date().toISOString(),
+    });
 
     jpeg = await sharp({ create: { width: 16, height: 12, channels: 3, background: { r: 200, g: 40, b: 40 } } })
       .jpeg().toBuffer();
@@ -133,7 +134,7 @@ describe('GET /api/v1/events/:id/categories', () => {
     const byId = new Map(res.body.categories.map((c) => [c.id, c]));
     expect(byId.get(boothId)).toEqual({
       id: boothId, name: 'Photo booth', slug: 'photo-booth', is_folder: false,
-      parent_id: null, scope: 'event', name_translations: {},
+      parent_id: null, scope: 'event', name_translations: { de: 'Fotobox' },
     });
     expect(byId.get(videosFolderId)).toEqual({
       id: videosFolderId, name: 'Videos', slug: 'videos', is_folder: true,
@@ -153,7 +154,7 @@ describe('GET /api/v1/events/:id/categories', () => {
   });
 
   it('refuses a token without the read scope', async () => {
-    const res = await list(ownEvent.id, noScopeToken);
+    const res = await list(ownEvent.id, passwordsOnlyToken);
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('INSUFFICIENT_SCOPE');
   });
@@ -174,9 +175,10 @@ describe('GET /api/v1/events/:id/categories', () => {
     expect(JSON.stringify(res.body)).not.toContain('Other gallery');
   });
 
-  it('answers 404 for an unknown event id', async () => {
+  it('answers 404 for an unknown or malformed event id', async () => {
     expect((await list(999999, superToken)).status).toBe(404);
     expect((await list(999999, readToken)).status).toBe(404);
+    expect((await list('1e1', readToken)).status).toBe(404);
   });
 
   it('lists exactly the ids the upload accepts', async () => {
@@ -187,8 +189,8 @@ describe('GET /api/v1/events/:id/categories', () => {
       const up = await upload(ownEvent.id, category.id, `listed-${i}.jpg`);
       expect(up.status).toBe(201);
       const photo = await db('photos').where({ id: up.body.id }).first();
-      // Stable has no nested folders: a folder's id is the photo's category_id.
-      expect(Number(photo.category_id)).toBe(category.id);
+      if (category.is_folder) expect(Number(photo.folder_id)).toBe(category.id);
+      else expect(Number(photo.category_id)).toBe(category.id);
     }
 
     const listed = new Set(res.body.categories.map((c) => c.id));

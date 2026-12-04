@@ -1,12 +1,13 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const { logActivity } = require('../../database/db');
+const { adminActivityActor } = require('../../utils/activityActor');
 const { AppError } = require('../../utils/errors');
+const { toStoredTimestamp } = require('../../utils/dateNormalize');
 const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
+const { loadInvoiceLines } = require('./queries');
+const { vatMinorFor, roundsVatDown } = require('../../utils/vatAmount');
 const { auditedDelete, auditedInsert, auditedUpdate } = require('../accountingHistory');
 const { frozenPaymentTerm } = require('./paymentTerm');
-const { computeDueDate, computeScheduledSendAt, EDITABLE_INSTALLMENT_STATUSES, getHierarchyHelpers, nextInvoiceNumber, snapToNextBillingCycle, VALID_INSTALLMENT_TRIGGERS } = require('./helpers');
+const { cloneInvoiceLine, computeDueDate, computeScheduledSendAt, isInvoiceEditable, getHierarchyHelpers, nextInvoiceNumber, snapToNextBillingCycle, VALID_INSTALLMENT_TRIGGERS } = require('./helpers');
 
 
 /**
@@ -15,7 +16,18 @@ const { computeDueDate, computeScheduledSendAt, EDITABLE_INSTALLMENT_STATUSES, g
  * percent share; the last slice absorbs rounding drift so the per-slice
  * sums exactly equal the plan total.
  */
-function computeSliceTotals(installments, totals, i) {
+function computeSliceTotals(installments, totals, i, { roundVatDown = false } = {}) {
+  const slice = proportionalSlice(installments, totals, i);
+  // Each instalment is a VAT invoice of its own: a UK business rounds its VAT
+  // down on its own net (utils/vatAmount), as spawnInstallmentInvoices does.
+  if (roundVatDown) {
+    slice.vat = vatMinorFor(slice.net, ensureNumber(totals.vatRate, 0), { roundDown: true });
+    slice.total = slice.net + slice.vat + slice.shipping;
+  }
+  return slice;
+}
+
+function proportionalSlice(installments, totals, i) {
   const lastIndex = installments.length - 1;
   const pct = ensureNumber(installments[i].percent, 0);
   if (i < lastIndex) {
@@ -96,13 +108,9 @@ function isReconciliationLineItem(li) {
  * description matches the new label/percent and the line's amount
  * closes the gap between the cloned-quote-line subtotal and the
  * sibling's net slice. Symmetric with the inline logic in spawn.
- *
- * `topLineSubtotal` is the sum of non-reconciliation, top-level line
- * items already on the invoice — passed in so callers reading the row
- * once don't have to re-query.
  */
 async function replaceReconciliationLine(
-  trx, invoiceId, { label, percent, index, total, netSlice, topLineSubtotal, actor = null },
+  trx, invoiceId, { label, percent, index, total, netSlice, actor = null },
 ) {
   const context = { actor, source: 'invoice.installmentPlan.reconciliationLine' };
   const all = await trx('invoice_line_items')
@@ -116,10 +124,11 @@ async function replaceReconciliationLine(
   if (total <= 1) return;
 
   const nonRecon = all.filter((x) => !isReconciliationLineItem(x));
-  const subtotal = topLineSubtotal != null
-    ? topLineSubtotal
-    : nonRecon.filter((x) => x.parent_position == null)
-      .reduce((s, x) => s + ensureInt(x.line_total_minor), 0);
+  // Stored rows name their parent by id (no parent_position column), so the
+  // top-level lines are those without one; a sub-item's amount is already in
+  // its parent's stored total (migrations 119 + 371).
+  const subtotal = nonRecon.filter((x) => x.parent_line_item_id == null)
+    .reduce((s, x) => s + ensureInt(x.line_total_minor), 0);
   const adjustment = netSlice - subtotal;
   if (adjustment === 0) return;
 
@@ -149,7 +158,7 @@ async function replaceReconciliationLine(
  *
  * Guards:
  *   - dealUuid must exist + own ≥1 invoice (else 404)
- *   - all siblings must be in EDITABLE_INSTALLMENT_STATUSES (else 409
+ *   - all siblings must pass isInvoiceEditable (else 409
  *     `INVOICE_LOCKED`)
  *   - no Storno on the deal (else 409 `PLAN_HAS_STORNO`)
  *   - new plan validated by validateInstallmentPlanInput
@@ -195,9 +204,9 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
         'PLAN_HAS_STORNO',
       );
     }
-    if (!EDITABLE_INSTALLMENT_STATUSES.has(row.status)) {
+    if (!isInvoiceEditable(row)) {
       throw new AppError(
-        `Cannot reshape — invoice ${row.invoice_number} is '${row.status}'`,
+        `Cannot reshape — invoice ${row.invoice_number} is '${row.status}' or has a payment recorded`,
         409,
         'INVOICE_LOCKED',
       );
@@ -213,6 +222,7 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
   }), { net: 0, vat: 0, shipping: 0, total: 0, vatRate: 0 });
 
   const sample = existing[0]; // canonical event + customer + payment-term shape
+  const roundVatDown = await roundsVatDown(trx);
 
   // netDays inferred from sample's issue → due gap so the new rows
   // honour the same payment-term the customer agreed to. Falls back
@@ -240,7 +250,7 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
 
   for (let i = 0; i < newCount; i++) {
     const inst = installments[i];
-    const slice = computeSliceTotals(installments, totals, i);
+    const slice = computeSliceTotals(installments, totals, i, { roundVatDown });
 
     let scheduledSendAt = computeScheduledSendAt(
       inst.trigger, inst.offset_days, eventDate, acceptanceTime,
@@ -264,7 +274,9 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
         installment_label: label,
         installment_trigger: inst.trigger,
         status: rowStatus,
-        scheduled_send_at: rowScheduledSendAt,
+        scheduled_send_at: toStoredTimestamp(rowScheduledSendAt),
+        // Re-armed with a new date, so no longer held (issue 2456).
+        send_held_at: null,
         issue_date: scheduledSendAt.toISOString().slice(0, 10),
         due_date: dueDate,
         net_amount_minor: slice.net,
@@ -283,9 +295,10 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
     // New sibling — clone canonical lines from existing[0] on first
     // use, then reuse the cached copy for any further new siblings.
     if (canonicalLineItems === null) {
-      const sourceLines = await trx('invoice_line_items')
-        .where({ invoice_id: existing[0].id })
-        .orderBy('position', 'asc');
+      // Sub-lines name their parent by id; the clone needs its position
+      // (as the Storno copy reads it), or every sub-line is cloned top-level
+      // and an option sub-line (migration 371) would add to nothing.
+      const sourceLines = await loadInvoiceLines(trx, existing[0].id);
       canonicalLineItems = sourceLines.filter((li) => !isReconciliationLineItem(li));
     }
 
@@ -308,7 +321,7 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
       installment_label: label,
       installment_trigger: inst.trigger,
       status: rowStatus,
-      scheduled_send_at: rowScheduledSendAt,
+      scheduled_send_at: toStoredTimestamp(rowScheduledSendAt),
       net_amount_minor: slice.net,
       vat_rate: ensureNumber(sample.vat_rate, 0),
       vat_amount_minor: slice.vat,
@@ -327,19 +340,10 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
       updated_at: new Date(),
     };
     const inserted = await auditedInsert(trx, 'invoices', row, { actor: adminId, source: 'invoice.installmentPlan.create' });
-    const newId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    const newId = inserted[0].id;
 
     if (canonicalLineItems.length > 0) {
-      const cloned = canonicalLineItems.map((li) => ({
-        position: ensureInt(li.position),
-        quantity: li.quantity,
-        description: li.description,
-        unit_price_minor: ensureInt(li.unit_price_minor),
-        discount_percent: ensureNumber(li.discount_percent, 0),
-        line_total_minor: ensureInt(li.line_total_minor),
-        parent_position: li.parent_position == null ? null : ensureInt(li.parent_position),
-        details_text: li.details_text || null,
-      }));
+      const cloned = canonicalLineItems.map(cloneInvoiceLine);
       const { validateLineItemHierarchy, insertLineItemsHierarchical } = getHierarchyHelpers();
       validateLineItemHierarchy(cloned);
       await insertLineItemsHierarchical(trx, 'invoice_line_items', 'invoice_id', newId, cloned,
@@ -353,7 +357,7 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
     try {
       await logActivity('invoice_scheduled', {
         invoiceId: newId, invoiceNumber, eventId: sample.event_id, source: 'plan_reshape',
-      }, sample.event_id, `admin:${adminId}`, trx);
+      }, sample.event_id, adminActivityActor(adminId), trx);
     } catch (_) { /* non-fatal */ }
 
     created.push(newId);
@@ -372,7 +376,7 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
     await logActivity('installment_plan_updated', {
       dealUuid, newCount,
       kept: kept.length, created: created.length, deleted: deleted.length,
-    }, sample.event_id, `admin:${adminId}`, trx);
+    }, sample.event_id, adminActivityActor(adminId), trx);
   } catch (_) { /* non-fatal */ }
 
   return {
@@ -383,7 +387,6 @@ async function updateInstallmentPlan({ trx, dealUuid, installments, adminId }) {
 module.exports = {
   computeSliceTotals,
   validateInstallmentPlanInput,
-  isReconciliationLineItem,
   replaceReconciliationLine,
   updateInstallmentPlan,
 };

@@ -8,14 +8,14 @@ const crypto = require('crypto');
 const { db, logActivity } = require('../database/db');
 const { deleteWithAccountingHistory } = require('./accountingHistory');
 const { formatBoolean } = require('../utils/dbCompat');
-const { hasColumnCached } = require('../utils/schemaCache');
-const { capabilityTokenColumns, digestCapabilityToken } = require('../utils/capabilityToken');
 const { generateSecurePassword } = require('../utils/passwordGenerator');
 const { getBcryptRounds } = require('../utils/passwordValidation');
 const { getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
 const { queueEmail } = require('./emailProcessor');
 const logger = require('../utils/logger');
+const { accountCreditName } = require('./photoCredit');
 const { ConflictError, NotFoundError, ValidationError, ForbiddenError } = require('../utils/errors');
+const { capabilityTokenColumns, digestCapabilityToken } = require('../utils/capabilityToken');
 
 /**
  * Create a new admin user invitation
@@ -23,13 +23,19 @@ const { ConflictError, NotFoundError, ValidationError, ForbiddenError } = requir
  * @returns {Promise<object>} Created invitation details
  */
 async function createInvitation({ email, roleId, invitedById, inviterRoleName }) {
-  // Check if email already exists
-  const existingUser = await db('admin_users').where('email', email).first();
+  // Check if email already exists — without case, so an invite cannot create
+  // a second row that a lowercased IdP claim would also match.
+  const existingUser = await db('admin_users')
+    .whereRaw('LOWER(email) = ?', [String(email).toLowerCase()])
+    .first();
   if (existingUser) {
     throw new ConflictError('User with this email already exists', 'email');
   }
 
-  // Check for pending invitation
+  // Check for pending invitation. Exact-case on purpose: two case-variant
+  // invitations may both be pending, and whichever is accepted second is
+  // refused by the LOWER(email) check in acceptInvitation, so no second
+  // admin row can come out of it.
   const pendingInvite = await db('admin_invitations')
     .where('email', email)
     .whereNull('accepted_at')
@@ -94,12 +100,14 @@ async function createInvitation({ email, roleId, invitedById, inviterRoleName })
   await logActivity('admin_invitation_created',
     { email, roleId, roleName: role.display_name },
     null,
-    { type: 'admin', id: invitedById, name: 'system' }
+    { type: 'admin', id: invitedById }
   );
 
   logger.info('Admin invitation created', { email, roleId, invitedById });
 
-  return { id, email, token, role: role.display_name, expiresAt };
+  // The token travels only in the mailed link: whoever accepts it has to
+  // read the invited mailbox, not the inviter's response.
+  return { id, email, role: role.display_name, expiresAt };
 }
 
 /**
@@ -124,8 +132,10 @@ async function acceptInvitation({ token, username, password }) {
     throw new ConflictError('Username already taken', 'username');
   }
 
-  // Check email not taken (race condition protection)
-  const existingEmail = await db('admin_users').where('email', invitation.email).first();
+  // Check email not taken (race condition protection), without case
+  const existingEmail = await db('admin_users')
+    .whereRaw('LOWER(email) = ?', [String(invitation.email).toLowerCase()])
+    .first();
   if (existingEmail) {
     throw new ConflictError('Email already registered', 'email');
   }
@@ -133,8 +143,21 @@ async function acceptInvitation({ token, username, password }) {
   // Hash password
   const passwordHash = await bcrypt.hash(password, getBcryptRounds());
 
+  // The inviter chose the address, so accepting the invitation does not show
+  // that the new account's holder owns it. A first SSO login may link to the
+  // account by email only after a Super Admin confirms the address (migration
+  // 227, oidcService.resolveAdminFromClaims).
+  const linkEligibility = { email_link_eligible: formatBoolean(false) };
+
   // Create user in transaction
   const result = await db.transaction(async (trx) => {
+    // The inviter's account row before the invitation: the insert below takes
+    // this key-share lock anyway (created_by), and deleting the inviter locks
+    // their account and then cascades onto their invitations. Claiming the
+    // invitation first could deadlock with that on PostgreSQL. If the inviter
+    // was deleted meanwhile, the invitation went with them and the claim
+    // below finds nothing. No-op on SQLite.
+    await trx('admin_users').where('id', invitation.invited_by).forKeyShare().first('id');
     // Claim before creating the account. Concurrent submissions may both read
     // the pending row above, but only one conditional update can consume it.
     const claimed = await trx('admin_invitations')
@@ -153,6 +176,7 @@ async function acceptInvitation({ token, username, password }) {
       is_active: formatBoolean(true),
       must_change_password: formatBoolean(false),
       invite_accepted_at: new Date(),
+      ...linkEligibility,
       created_at: new Date(),
       updated_at: new Date()
     }).returning('id');
@@ -189,23 +213,29 @@ async function acceptInvitation({ token, username, password }) {
  * @returns {Promise<object[]>}
  */
 async function getAllAdminUsers() {
+  const columns = [
+    'admin_users.id',
+    'admin_users.username',
+    'admin_users.email',
+    'admin_users.is_active',
+    'admin_users.last_login',
+    'admin_users.last_login_ip',
+    'admin_users.created_at',
+    'admin_users.updated_at',
+    'roles.id as role_id',
+    'roles.name as role_name',
+    'roles.display_name as role_display_name',
+    'creator.username as created_by_username'
+  ];
+  // The Users page offers "confirm this email for SSO" on the rows this is
+  // false for, so it has to travel with the list (migration 227).
+  columns.push('admin_users.email_link_eligible');
+  // Photo credit for the account's uploads (issue 743, migration 269).
+  columns.push('admin_users.credit_name');
   return db('admin_users')
     .leftJoin('roles', 'roles.id', 'admin_users.role_id')
     .leftJoin('admin_users as creator', 'creator.id', 'admin_users.created_by')
-    .select(
-      'admin_users.id',
-      'admin_users.username',
-      'admin_users.email',
-      'admin_users.is_active',
-      'admin_users.last_login',
-      'admin_users.last_login_ip',
-      'admin_users.created_at',
-      'admin_users.updated_at',
-      'roles.id as role_id',
-      'roles.name as role_name',
-      'roles.display_name as role_display_name',
-      'creator.username as created_by_username'
-    )
+    .select(columns)
     .orderBy('admin_users.created_at', 'desc');
 }
 
@@ -215,22 +245,26 @@ async function getAllAdminUsers() {
  * @returns {Promise<object>}
  */
 async function getAdminUserById(id) {
+  const columns = [
+    'admin_users.id',
+    'admin_users.username',
+    'admin_users.email',
+    'admin_users.is_active',
+    'admin_users.last_login',
+    'admin_users.last_login_ip',
+    'admin_users.created_at',
+    'admin_users.updated_at',
+    'roles.id as role_id',
+    'roles.name as role_name',
+    'roles.display_name as role_display_name'
+  ];
+  columns.push('admin_users.email_link_eligible');
+  // Photo credit for the account's uploads (issue 743, migration 269).
+  columns.push('admin_users.credit_name');
   const user = await db('admin_users')
     .leftJoin('roles', 'roles.id', 'admin_users.role_id')
     .where('admin_users.id', id)
-    .select(
-      'admin_users.id',
-      'admin_users.username',
-      'admin_users.email',
-      'admin_users.is_active',
-      'admin_users.last_login',
-      'admin_users.last_login_ip',
-      'admin_users.created_at',
-      'admin_users.updated_at',
-      'roles.id as role_id',
-      'roles.name as role_name',
-      'roles.display_name as role_display_name'
-    )
+    .select(columns)
     .first();
 
   if (!user) {
@@ -260,6 +294,23 @@ async function updateAdminUser(id, updates, updatedById, requestingAdmin = {}) {
   }
 
   const allowedUpdates = {};
+  let confirmedAddress = null;
+
+  // Only a super_admin may change a super_admin account. users.edit is a
+  // delegable permission; without this a holder could rewrite a super_admin's
+  // username or email, which the dedicated routes (reset-password, role
+  // assignment, invitations) already refuse.
+  const superAdminRole = await db('roles').where('name', 'super_admin').first();
+  const actorIsSuperAdmin = requestingAdmin.roleName === 'super_admin';
+  const targetIsSuperAdmin = Boolean(superAdminRole && user.role_id === superAdminRole.id);
+  if (targetIsSuperAdmin && !actorIsSuperAdmin) {
+    throw new ForbiddenError('Only Super Admins can modify a Super Admin account');
+  }
+  // Any change to an existing account, not only a new role, stays within
+  // the actor's own permissions: the account's current role must be one the
+  // actor could have granted.
+  await assertActorReachesRole(updatedById, user.role_id,
+    'You can only change accounts whose role is within your own permissions');
 
   if (updates.username !== undefined) {
     const existing = await db('admin_users')
@@ -273,14 +324,39 @@ async function updateAdminUser(id, updates, updatedById, requestingAdmin = {}) {
   }
 
   if (updates.email !== undefined) {
+    // Without case, like the OIDC lookup: an existing Mara@Example.com must
+    // not let a second admin take mara@example.com.
     const existing = await db('admin_users')
-      .where('email', updates.email)
+      .whereRaw('LOWER(email) = ?', [String(updates.email).toLowerCase()])
       .whereNot('id', id)
       .first();
     if (existing) {
       throw new ConflictError('Email already in use', 'email');
     }
-    allowedUpdates.email = updates.email;
+    // The route lowercases what it receives (normalizeEmail keeps
+    // all_lowercase), so re-saving a mixed-case address would rewrite the
+    // stored one. Confirming an address must not edit it — compare without
+    // case and leave the column alone when it is the same address.
+    const sameAddress = String(updates.email).toLowerCase() === String(user.email || '').toLowerCase();
+    if (!sameAddress) {
+      allowedUpdates.email = updates.email;
+    } else {
+      // Confirming trusts the address as it was read at the top of this
+      // function, and writes no address of its own. The target can change
+      // their own email through PUT /admin/profile in between (which sets
+      // eligibility false); the write below must then not land on that new,
+      // unapproved address.
+      confirmedAddress = user.email;
+    }
+    // Whether a later SSO login may link to this account by email
+    // (oidcService, migration 227): an address set by a super_admin is
+    // trusted — saving it unchanged is how a super_admin confirms one — while
+    // a change by anyone else is not proof of ownership.
+    if (actorIsSuperAdmin) {
+      allowedUpdates.email_link_eligible = formatBoolean(true);
+    } else if (!sameAddress) {
+      allowedUpdates.email_link_eligible = formatBoolean(false);
+    }
   }
 
   if (updates.role_id !== undefined) {
@@ -289,12 +365,8 @@ async function updateAdminUser(id, updates, updatedById, requestingAdmin = {}) {
       throw new NotFoundError('Role', updates.role_id);
     }
 
-    // Role hierarchy enforcement
-    const superAdminRole = await db('roles').where('name', 'super_admin').first();
-    const isSuperAdmin = requestingAdmin.roleName === 'super_admin';
-
     // Only super_admin can assign super_admin role
-    if (superAdminRole && role.id === superAdminRole.id && !isSuperAdmin) {
+    if (superAdminRole && role.id === superAdminRole.id && !actorIsSuperAdmin) {
       throw new ValidationError('Only Super Admins can assign the Super Admin role');
     }
 
@@ -329,32 +401,55 @@ async function updateAdminUser(id, updates, updatedById, requestingAdmin = {}) {
     allowedUpdates.role_id = updates.role_id;
   }
 
+  // The name the account's uploads are credited with when a file carries no
+  // EXIF name (issue 743).
+  if (updates.credit_name !== undefined) {
+    const credit = accountCreditName(updates.credit_name);
+    if (credit.error) throw new ValidationError(credit.error);
+    allowedUpdates.credit_name = credit.value;
+  }
+
   allowedUpdates.updated_at = new Date();
 
-  await db('admin_users').where('id', id).update(allowedUpdates);
+  const write = db('admin_users').where('id', id);
+  if (confirmedAddress !== null) write.where('email', confirmedAddress);
+  const written = await write.update(allowedUpdates);
+  if (confirmedAddress !== null && written !== 1) {
+    throw new ConflictError('The email address changed while this was open — reload and try again', 'email');
+  }
 
   await logActivity('admin_user_updated',
     { userId: id, changes: Object.keys(allowedUpdates) },
     null,
-    { type: 'admin', id: updatedById, name: 'system' }
+    { type: 'admin', id: updatedById }
   );
 
   return getAdminUserById(id);
 }
 
-async function isSuperAdminActor(actorId) {
-  const actor = await db('admin_users')
-    .leftJoin('roles', 'roles.id', 'admin_users.role_id')
-    .where('admin_users.id', actorId)
-    .first('roles.name as role_name');
-  return Boolean(actor && actor.role_name === 'super_admin');
+/**
+ * Only a super_admin may change a super_admin account (deactivate, activate,
+ * delete). users.delete is delegable; the dedicated routes for invitations,
+ * role assignment and password resets already hold the same line.
+ */
+async function assertMayManageSuperAdminTarget(target, actorId) {
+  const superAdminRole = await db('roles').where('name', 'super_admin').first();
+  if (!superAdminRole || target.role_id !== superAdminRole.id) return;
+  if (!(await isSuperAdminActor(actorId))) {
+    throw new ForbiddenError('Only Super Admins can modify a Super Admin account');
+  }
+}
+
+// Read lazily, like the userHasAllPermissions lookups in this file.
+function isSuperAdminActor(actorId) {
+  return require('../middleware/permissions').isSuperAdminUser(actorId);
 }
 
 /**
  * A non-super actor only reaches roles whose permissions it holds itself —
  * the containment createInvitation / updateAdminUser apply when GRANTING a
- * role, applied here to the accounts and invitations that already carry it
- * (delete, cancel). super_admin bypasses; a super_admin role is out of reach
+ * role, applied here to the accounts, invitations and roles that already
+ * exist (edit, deactivate, activate, delete, cancel, role edit). super_admin bypasses; a super_admin role is out of reach
  * for everyone else.
  */
 async function assertActorReachesRole(actorId, roleId, message) {
@@ -402,6 +497,12 @@ async function deactivateAdminUser(id, deactivatedById) {
     }
   }
 
+  // After the invariants above, which hold for every caller including a
+  // super_admin, so their specific message survives.
+  await assertMayManageSuperAdminTarget(user, deactivatedById);
+  await assertActorReachesRole(deactivatedById, user.role_id,
+    'You can only change accounts whose role is within your own permissions');
+
   await db('admin_users').where('id', id).update({
     is_active: formatBoolean(false),
     updated_at: new Date()
@@ -410,7 +511,7 @@ async function deactivateAdminUser(id, deactivatedById) {
   await logActivity('admin_user_deactivated',
     { userId: id, username: user.username },
     null,
-    { type: 'admin', id: deactivatedById, name: 'system' }
+    { type: 'admin', id: deactivatedById }
   );
 
   logger.info('Admin user deactivated', { userId: id, deactivatedById });
@@ -433,6 +534,9 @@ async function activateAdminUser(id, activatedById) {
   if (!user) {
     throw new NotFoundError('Admin user', id);
   }
+  await assertMayManageSuperAdminTarget(user, activatedById);
+  await assertActorReachesRole(activatedById, user.role_id,
+    'You can only change accounts whose role is within your own permissions');
 
   // No "last super admin" guard needed — activate only ever ADDS an
   // active super_admin, never removes one. No "can't activate
@@ -453,7 +557,7 @@ async function activateAdminUser(id, activatedById) {
   await logActivity('admin_user_activated',
     { userId: id, username: user.username },
     null,
-    { type: 'admin', id: activatedById, name: 'system' }
+    { type: 'admin', id: activatedById }
   );
 
   logger.info('Admin user activated', { userId: id, activatedById });
@@ -501,6 +605,15 @@ async function deleteAdminUser(id, deletedById) {
     }
   }
 
+  // After the invariants above, which hold for every caller including a
+  // super_admin, so their specific message survives.
+  await assertMayManageSuperAdminTarget(user, deletedById);
+
+  // Only their creator or a super admin can fulfil a print order (migration 341).
+  if (await db('print_sales_orders').where({ created_by_admin_id: id, status: 'accepted' }).first('id')) {
+    throw new ConflictError('Close this admin\'s open print orders before deleting the account');
+  }
+
   // A delegated users.delete holder only reaches accounts within its own
   // permissions, and never one that still owns events or projects: the FK
   // rules below SET NULL the owner column, and ownerless rows are readable
@@ -511,10 +624,7 @@ async function deleteAdminUser(id, deletedById) {
     'You can only delete accounts whose role is within your own permissions');
   if (!(await isSuperAdminActor(deletedById))) {
     const owned = await db('events').where('created_by', id).count('id as count').first();
-    let ownedProjects = 0;
-    if (await hasColumnCached('projects', 'created_by')) {
-      ownedProjects = Number((await db('projects').where('created_by', id).count('id as count').first())?.count) || 0;
-    }
+    const ownedProjects = Number((await db('projects').where('created_by', id).count('id as count').first())?.count) || 0;
     if (Number(owned?.count) > 0 || ownedProjects > 0) {
       throw new ConflictError('This user still owns events or projects. Only a Super Admin can delete the account.');
     }
@@ -526,20 +636,54 @@ async function deleteAdminUser(id, deletedById) {
   //   CASCADE on api_tokens.user_id, admin_invitations.invited_by,
   //     customer_invitations.invited_by (drops pending tokens + invites
   //     this user issued)
-  // The bell dismissals this admin recorded (migration 239): CASCADE on
+  // The bell dismissals this admin recorded (migration 261): CASCADE on
   // PostgreSQL, explicit for SQLite, which runs without PRAGMA foreign_keys —
   // in the same transaction as the account, so a refused delete (a NO ACTION
   // FK still pointing at the user) leaves their bell state intact.
+  // Their gallery assignments (migration 269) the same way: CASCADE, SET NULL
+  // on assigned_by and on the photos they uploaded.
   await db.transaction(async (trx) => {
+    // The galleries this admin created, before any other row: deleting the
+    // account clears their created_by (ON DELETE SET NULL), and a gallery
+    // delete locks the event row first and then its assignments, photos and
+    // the bell dismissals of its activity, rows this transaction writes
+    // below. Taking the event rows last could deadlock with it on PostgreSQL.
+    // NO KEY UPDATE, the lock the SET NULL takes anyway: it does not hold back
+    // a team save's key-share lock on the event. No-op on SQLite.
+    await trx('events').where('created_by', id).orderBy('id').forNoKeyUpdate().pluck('id');
     await trx('notification_dismissals').where('admin_id', id).del();
+    await trx('admin_notice_dismissals').where('admin_id', id).del();
+    // Every row the two statements below touch, locked in id order first:
+    // the order a gallery team save takes them in (setAssignedAdmins). Two
+    // statements lock their rows in two scan orders, which can deadlock
+    // with a team save on PostgreSQL (issue 1979). No-op on SQLite.
+    await trx('event_admin_assignments')
+      .where('admin_user_id', id).orWhere('assigned_by', id)
+      .orderBy('id').forUpdate().pluck('id');
+    await trx('event_admin_assignments').where('admin_user_id', id).del();
+    await trx('event_admin_assignments').where('assigned_by', id).update({ assigned_by: null });
+    // The submissions this admin reopened (migration 291): SET NULL.
+    await trx('selection_submissions').where('reopened_by', id).update({ reopened_by: null });
+    // The print shops they billed (migration 341): SET NULL, which closes the shop.
+    await trx('events').where('print_sales_admin_id', id).update({ print_sales_admin_id: null });
+    await trx('print_sales_orders').where('created_by_admin_id', id).update({ created_by_admin_id: null });
+    await trx('photos').where('uploaded_by_admin_id', id).update({ uploaded_by_admin_id: null });
+    // Who trashed a photo (migration 294) has no foreign key; same outcome.
+    await trx('photos').where('deleted_by_admin_id', id).update({ deleted_by_admin_id: null });
     await deleteWithAccountingHistory(trx, 'admin_users', { id },
       { actor: deletedById, source: 'admin_user.delete' });
+    // Their passkeys (migration 295), for the same reason as the dismissals.
+    // After the account row, not before it: PostgreSQL has cascaded them by
+    // now, so this only does work on SQLite, and the account row was locked
+    // first, the order passkey registration, removal and the password reset
+    // take. Deleting them up front could deadlock against one of those.
+    await trx('admin_webauthn_credentials').where('admin_user_id', id).del();
   });
 
   await logActivity('admin_user_deleted',
     { userId: id, username: user.username, email: user.email },
     null,
-    { type: 'admin', id: deletedById, name: 'system' }
+    { type: 'admin', id: deletedById }
   );
 
   logger.info('Admin user deleted', { userId: id, deletedById });
@@ -572,7 +716,8 @@ async function resetAdminPassword(id, resetById) {
 
   // Recovery invalidates every existing API credential permanently, even
   // after the owner completes the required interactive password change.
-  await require('./adminPasswordReset').setAdminPasswordForReset(id, passwordHash);
+  // The account's passkeys are removed in the same transaction.
+  const passkeysRemoved = await require('./adminPasswordReset').setAdminPasswordForReset(id, passwordHash);
 
   // Queue password reset email. Every locale's template has a "Log in"
   // button on {{admin_login_url}}; without it the button pointed nowhere.
@@ -584,12 +729,12 @@ async function resetAdminPassword(id, resetById) {
   });
 
   await logActivity('admin_password_reset',
-    { userId: id, username: user.username },
+    { userId: id, username: user.username, passkeysRemoved },
     null,
-    { type: 'admin', id: resetById, name: 'system' }
+    { type: 'admin', id: resetById }
   );
 
-  logger.info('Admin password reset', { userId: id, resetById });
+  logger.info('Admin password reset', { userId: id, resetById, passkeysRemoved });
 
   return { email: user.email, passwordSent: true };
 }
@@ -657,7 +802,7 @@ async function cancelInvitation(id, cancelledById) {
   await logActivity('admin_invitation_cancelled',
     { invitationId: id, email: invitation.email },
     null,
-    { type: 'admin', id: cancelledById, name: 'system' }
+    { type: 'admin', id: cancelledById }
   );
 
   logger.info('Admin invitation cancelled', { invitationId: id, cancelledById });
@@ -686,13 +831,13 @@ async function validateInvitationToken(token) {
 
 // ---------------------------------------------------------------------------
 // Role management (the role editor). Highly privileged — every mutation here is
-// gated by `roles.manage` at the route layer. See project_permission_gating.
+// gated by `roles.manage` at the route layer.
 // ---------------------------------------------------------------------------
 
 // System roles that ship with the app. Their `name` (the semantic key routes
 // check) is immutable and they cannot be deleted; their display/description and
 // (except super_admin) their permission set may be tweaked.
-const RESERVED_ROLE_NAMES = ['super_admin', 'admin', 'editor', 'viewer', 'solo_photographer', 'team_photographer'];
+const RESERVED_ROLE_NAMES = ['super_admin', 'admin', 'editor', 'viewer', 'solo_photographer', 'team_photographer', 'customer_support'];
 
 function clearPermCache() {
   // Bust the RBAC middleware cache so grant changes take effect immediately
@@ -723,12 +868,7 @@ async function resolvePermissionIds(permissionNames) {
 async function assertActorMayGrant(actorId, permissionNames) {
   const names = Array.from(new Set((permissionNames || []).filter(Boolean)));
   if (names.length === 0) return;
-  const actor = await db('admin_users')
-    .leftJoin('roles', 'roles.id', 'admin_users.role_id')
-    .where('admin_users.id', actorId)
-    .select('roles.name as role_name')
-    .first();
-  if (actor && actor.role_name === 'super_admin') return;
+  if (await isSuperAdminActor(actorId)) return;
   const { userHasAllPermissions } = require('../middleware/permissions');
   if (!(await userHasAllPermissions(actorId, names))) {
     throw new ForbiddenError('You can only grant permissions your own role already holds.');
@@ -830,7 +970,7 @@ async function createRole({ name, displayName, description, priority, permission
   await logActivity('admin_role_created',
     { roleId, name: normalized, permissionCount: permIds.length },
     null,
-    { type: 'admin', id: createdById, name: 'system' });
+    { type: 'admin', id: createdById });
   logger.info('Role created', { roleId, name: normalized, createdById });
   return getRoleWithPermissionsById(roleId);
 }
@@ -857,6 +997,13 @@ async function updateRole(id, { displayName, description, priority, permissions 
   const actorIsSuper = actor && actor.role_name === 'super_admin';
   if (!actorIsSuper && actor && actor.role_id === Number(id)) {
     throw new ForbiddenError('You cannot edit your own role.');
+  }
+  // The role as it stands must be within the actor's permissions too, not
+  // only the new list: otherwise a narrower role could strip a broader one
+  // for everyone who holds it.
+  if (!actorIsSuper) {
+    await assertActorReachesRole(updatedById, role.id,
+      'You can only edit roles within your own permissions');
   }
   if (permissions !== undefined) {
     await assertActorMayGrant(updatedById, permissions);
@@ -889,7 +1036,7 @@ async function updateRole(id, { displayName, description, priority, permissions 
   await logActivity('admin_role_updated',
     { roleId: id, name: role.name, permissionsChanged: permIds !== null },
     null,
-    { type: 'admin', id: updatedById, name: 'system' });
+    { type: 'admin', id: updatedById });
   logger.info('Role updated', { roleId: id, name: role.name, updatedById });
   return getRoleWithPermissionsById(id);
 }
@@ -917,7 +1064,7 @@ async function deleteRole(id, deletedById) {
   await logActivity('admin_role_deleted',
     { roleId: id, name: role.name },
     null,
-    { type: 'admin', id: deletedById, name: 'system' });
+    { type: 'admin', id: deletedById });
   logger.info('Role deleted', { roleId: id, name: role.name, deletedById });
 }
 

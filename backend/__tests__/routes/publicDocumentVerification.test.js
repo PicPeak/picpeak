@@ -30,7 +30,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'crm-route-test-secret';
 
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
-const { bootCrmDb, seedMinimal, createPublicToken, buildRouteApp } = require('../integration/helpers/crmDb');
+const { bootCrmDb, seedMinimal, setFeatureFlags, createPublicToken, buildRouteApp } = require('../integration/helpers/crmDb');
 const tokenGuards = require('../../src/utils/publicTokenGuards');
 
 const CUSTOMER_IP = '198.51.100.23';
@@ -55,6 +55,7 @@ describe('public document verification', () => {
   beforeAll(async () => {
     ({ db, cleanup } = await bootCrmDb());
     ({ customerId } = await seedMinimal(db));
+    await setFeatureFlags(db, { quotes: true, contracts: true });
     await db('customer_accounts').where({ id: customerId }).update({ display_name: 'Maria Meier' });
 
     const contract = await db('contracts').insert({
@@ -107,7 +108,7 @@ describe('public document verification', () => {
       expect(res.status).toBe(200);
       expect(Object.keys(res.body.contract).sort()).toEqual(['emailHint', 'issuer', 'language', 'verificationRequired']);
       expect(res.body.contract.verificationRequired).toBe(true);
-      expect(res.body.contract.emailHint).toBe('c***@example.com');
+      expect(res.body.contract.emailHint).toBe('cu***@ex***.com');
       const body = JSON.stringify(res.body);
       for (const secret of ['customer@example.com', 'Maria Meier', 'K-VER-0001', 'Hochzeit', CUSTOMER_IP]) {
         expect(body).not.toContain(secret);
@@ -165,7 +166,7 @@ describe('public document verification', () => {
 
       const sendRes = await send(token);
       expect(sendRes.status).toBe(202);
-      expect(sendRes.body).toEqual({ sent: true, emailHint: 'c***@example.com', resendAfterSeconds: 60 });
+      expect(sendRes.body).toEqual({ sent: true, emailHint: 'cu***@ex***.com', resendAfterSeconds: 60 });
       expect(sent).toHaveLength(1);
       expect(sent[0]).toEqual(expect.objectContaining({
         to: 'customer@example.com', kind: 'contract', documentNumber: 'K-VER-0001', language: 'de',

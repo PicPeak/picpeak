@@ -1,16 +1,23 @@
-import React, { useState, useEffect } from 'react';
-import { Package } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { GallerySecondaryText, useGallerySecondaryText } from '../../hooks/useGalleryText';
+import { WelcomeMessageContent } from '../common/WelcomeMessageContent';
+import { GalleryEmptyMessage } from './GalleryEmptyMessage';
 import { toast as toastify } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
+import { useArchiveDownload } from '../../contexts/ArchiveDownloadContext';
 
-import type { Photo, DownloadResolutionChoice, GalleryPerson } from '../../types';
+import type { Photo, DownloadResolutionChoice, GalleryPerson, PhotoCategory, ChapterMarkerStyle } from '../../types';
 import { useDownloadPhoto } from '../../hooks/useGallery';
+import { isPhotoDownloadPending } from '../../hooks/usePhotoDownloadPending';
 import { PhotoLightbox } from './PhotoLightbox';
+import { useTileClickOrigin, type LightboxOrigin } from './hooks/useTileClickOrigin';
 import { DownloadResolutionModal } from './DownloadResolutionModal';
-import { Button } from '../common';
-import { galleryService } from '../../services/gallery.service';
 import { analyticsService } from '../../services/analytics.service';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useDownloadQuota } from '../../contexts/DownloadQuotaContext';
+import { useDownloadChoice } from '../../contexts/DownloadChoiceContext';
+import { isDownloadLimitError, showDownloadLimitReached, type QuotaPhoto } from '../../utils/downloadLimit';
+import type { LightboxPhotoChangeHandler } from './photoLink';
 
 // Import all layouts
 import {
@@ -21,7 +28,9 @@ import {
   MosaicGalleryLayout,
   GalleryPremiumLayout,
   GalleryStoryLayout,
+  GalleryFolioLayout,
 } from './layouts';
+import { isFullPageLayout as isFullPage, layoutOwnsLightbox as ownsLightbox } from './layouts/fullPageLayouts';
 import { HeroHeader } from './HeroHeader';
 import type { HeaderStyleType, HeroDividerStyle } from '../../types/theme.types';
 
@@ -32,11 +41,14 @@ interface PhotoGridWithLayoutsProps {
   // When provided, the hero layout will use this photo
   // instead of deriving from the filtered photo list.
   heroPhotoOverride?: Photo | null;
+  // Chapter markers (issue 2548); only the Story layout renders them.
+  categories?: PhotoCategory[];
+  chapterMarkerStyle?: ChapterMarkerStyle;
+  chapterHeroPhotos?: Photo[];
   isSelectionMode?: boolean;
   selectedPhotos?: Set<number>;
   onSelectionChange?: (photos: Set<number>) => void;
   onToggleSelectionMode?: () => void;
-  showSelectionControls?: boolean;
   eventName?: string;
   eventLogo?: string | null;
   eventDate?: string | null;
@@ -48,9 +60,7 @@ interface PhotoGridWithLayoutsProps {
   downloadChoices?: DownloadResolutionChoice[];
   downloadStandard?: string;
   protectionLevel?: 'basic' | 'standard' | 'enhanced' | 'maximum';
-  useEnhancedProtection?: boolean;
   useCanvasRendering?: boolean;
-  disableRightClick?: boolean;
   enableDevtoolsProtection?: boolean;
   feedbackOptions?: {
     allowLikes?: boolean;
@@ -74,6 +84,12 @@ interface PhotoGridWithLayoutsProps {
   welcomeMessage?: string;
   // Logout callback for full-page layouts
   onLogout?: () => void;
+  // Customer-portal galleries: the way back to the account (full-page layouts)
+  showBackToAccount?: boolean;
+  onManageGallery?: () => void;
+  clientModeBusy?: boolean;
+  // Guest upload for full-page layouts (they have no gallery header)
+  onUploadClick?: () => void;
   // Client visibility controls (#172)
   isClient?: boolean;
   onToggleVisibility?: (photoId: number, currentVisibility: string) => void;
@@ -93,26 +109,65 @@ interface PhotoGridWithLayoutsProps {
    * the whole gallery shell.
    */
   suppressEmptyState?: boolean;
+  /** The scope has photos, but the search or filters leave none on screen. */
+  emptyIsFiltered?: boolean;
   /** #1160: event-wide count + whole-gallery download for layout chrome. */
   eventPhotoCount?: number;
   onDownloadEverything?: () => void;
+  // Copyable filename list (issue 1733, A3d): the selection, or the viewer's
+  // favourites when nothing is selected. Hidden at zero. The full-page
+  // layouts render the button; the others get it from the gallery toolbar.
+  onCopyFilenames?: () => void;
+  copyFilenamesCount?: number;
+  /** Premium / Story nav heart — see BaseGalleryLayoutProps. */
+  likedOnly?: boolean;
+  onToggleLikedOnly?: () => void;
+  /** Link to a single photo (issue 1733) — see BaseGalleryLayoutProps. */
+  openPhotoId?: number | null;
+  /** After the photos, before a full-page layout's footer (issue 1562). */
+  afterGrid?: React.ReactNode;
+  /** Above the photos of a full-page layout (feature toolbox, issues 2355 and 2543). */
+  beforeGrid?: React.ReactNode | ((shownPhotos: Photo[]) => React.ReactNode);
   /**
    * Below the hero header and the welcome message, above the photos of the
    * other layouts: the folder navigation (issue 2504), which would otherwise
    * sit above the hero.
    */
   afterHero?: React.ReactNode;
+  onLightboxPhotoChange?: LightboxPhotoChangeHandler;
+  /**
+   * The container's event-wide id lookup, so the download limit prices the
+   * whole selection: a search or filter applied after selecting hides
+   * photos, it does not unselect them, and they are still downloaded.
+   */
+  photosForIds?: (ids: number[]) => QuotaPhoto[];
+  /** Videos first (issue 2263) — see BaseGalleryLayoutProps. */
+  videosFirst?: boolean;
 }
 
 export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   photos,
+  videosFirst = false,
   suppressEmptyState = false,
+  emptyIsFiltered = false,
   eventPhotoCount,
   onDownloadEverything,
+  onCopyFilenames,
+  copyFilenamesCount = 0,
+  likedOnly = false,
+  onToggleLikedOnly,
+  openPhotoId,
+  onLightboxPhotoChange,
+  photosForIds,
+  afterGrid,
+  beforeGrid,
   afterHero,
   slug,
   categoryId,
   heroPhotoOverride,
+  categories,
+  chapterMarkerStyle,
+  chapterHeroPhotos,
   isSelectionMode: parentSelectionMode,
   selectedPhotos: parentSelectedPhotos,
   feedbackEnabled,
@@ -122,13 +177,10 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   downloadChoices,
   downloadStandard,
   protectionLevel = 'standard',
-  useEnhancedProtection = false,
   useCanvasRendering = false,
-  disableRightClick = false,
   enableDevtoolsProtection = false,
   onSelectionChange,
   onToggleSelectionMode: parentToggleSelectionMode,
-  showSelectionControls = true,
   eventName,
   eventLogo,
   eventDate,
@@ -141,12 +193,19 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   heroImageAnchor = 'center',
   welcomeMessage,
   onLogout,
+  showBackToAccount,
+  onManageGallery,
+  clientModeBusy,
+  onUploadClick,
   isClient = false,
   onToggleVisibility,
   showOriginalFilename = false,
   people,
   onSelectPerson,
 }) => {
+  // Bilingual mode (issue 2550): a welcome written only in the second language still shows.
+  const secondaryWelcome = useGallerySecondaryText().welcome;
+  const archives = useArchiveDownload();
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null);
@@ -161,22 +220,122 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   const selectedPhotos = parentSelectedPhotos ?? localSelectedPhotos;
   const isSelectionMode = parentSelectionMode ?? localSelectionMode;
   const setSelectedPhotos = onSelectionChange ?? setLocalSelectedPhotos;
-  const toggleSelectionMode = parentToggleSelectionMode ?? (() => setLocalSelectionMode(!localSelectionMode));
+  // Leaving selection mode drops the selection, as the gallery's own toggle does.
+  const toggleSelectionMode = parentToggleSelectionMode ?? (() => {
+    if (localSelectionMode) setSelectedPhotos(new Set());
+    setLocalSelectionMode(!localSelectionMode);
+  });
 
   // Clear selection when category changes
   useEffect(() => {
     setSelectedPhotos(new Set());
   }, [categoryId, setSelectedPhotos]);
 
+  // The photo a layout-owned lightbox (Gallery Premium / Story) is on, as it
+  // reports it; null while that lightbox is closed.
+  const lightboxPhotoIdRef = useRef<number | null>(null);
+
+  // The tile a click opened the lightbox from, for it to grow out of; null
+  // when it opened any other way.
+  const takeTileOrigin = useTileClickOrigin();
+  const [lightboxOrigin, setLightboxOrigin] = useState<LightboxOrigin | null>(null);
+
   const handlePhotoClick = (index: number) => {
     setOpenFeedbackInitially(false);
+    setLightboxOrigin(takeTileOrigin());
     setSelectedPhotoIndex(index);
+    if (photos[index]) onLightboxPhotoChange?.(photos[index].id, 'open');
   };
 
   const handleOpenWithFeedback = (index: number) => {
     setOpenFeedbackInitially(true);
+    setLightboxOrigin(takeTileOrigin());
     setSelectedPhotoIndex(index);
+    if (photos[index]) onLightboxPhotoChange?.(photos[index].id, 'open');
   };
+
+  const handleLightboxClose = () => {
+    setSelectedPhotoIndex(null);
+    onLightboxPhotoChange?.(null, 'close');
+  };
+
+  // Gallery Premium and Gallery Story mount their own lightbox and report
+  // its moves through this wrapper, so the id it is on is known here too.
+  const layoutOwnsLightbox = ownsLightbox(theme.galleryLayout);
+  // The full-page layouts draw their own page, their empty state included.
+  const fullPage = isFullPage(theme.galleryLayout);
+  // They render that empty state themselves; the key remounts them when the
+  // list empties or fills, so their own lightbox state goes with it as it
+  // did when this component returned its empty message instead.
+  // Not for a search or filter that left nothing (issue 2543): those layouts
+  // keep their shell then, with the feature toolbox in it, so its open filter
+  // panel and its focus stay put while the guest changes the filter back.
+  const layoutKey = fullPage && photos.length === 0 && !emptyIsFiltered ? 'empty' : 'photos';
+  // The remount drops whatever had focus in the old layout: the empty
+  // state's upload button once the first upload's refetch fills the gallery.
+  // A control marked `data-gallery-focus="<role>"` hands focus to the new
+  // layout's control with the same role rather than to <body>. Read during
+  // render, while the old layout (and the focused control) is still in the
+  // document.
+  const renderedLayoutKeyRef = useRef(layoutKey);
+  const refocusRoleRef = useRef<string | null>(null);
+  if (renderedLayoutKeyRef.current !== layoutKey) {
+    renderedLayoutKeyRef.current = layoutKey;
+    refocusRoleRef.current = (document.activeElement as HTMLElement | null)
+      ?.closest?.('[data-gallery-focus]')?.getAttribute('data-gallery-focus') ?? null;
+  }
+  useEffect(() => {
+    const role = refocusRoleRef.current;
+    if (!role) return;
+    refocusRoleRef.current = null;
+    document.querySelector<HTMLElement>(`[data-gallery-focus="${role}"]`)?.focus();
+  }, [layoutKey]);
+  const reportLayoutLightbox: LightboxPhotoChangeHandler = (photoId, reason) => {
+    lightboxPhotoIdRef.current = reason === 'close' ? null : photoId;
+    onLightboxPhotoChange?.(photoId, reason);
+  };
+
+  // The list emptied under an open lightbox (unliking the last Liked photo,
+  // a filter change): this component returns its empty state, or remounts
+  // a full-page layout into its own, and the lightbox unmounts without a close, leaving
+  // `?photo=` and the pushed history entry behind. Report the close here.
+  // Only the EMPTY list: while photos remain, the lightbox clamps onto a
+  // neighbour in an effect of its own and reports that step a render later;
+  // closing from here first would shut it on a list that still has photos.
+  useEffect(() => {
+    if (photos.length > 0) return;
+    if (layoutOwnsLightbox) {
+      if (lightboxPhotoIdRef.current === null) return;
+      lightboxPhotoIdRef.current = null;
+      onLightboxPhotoChange?.(null, 'close');
+      return;
+    }
+    if (selectedPhotoIndex === null) return;
+    handleLightboxClose();
+    // handleLightboxClose is recreated every render; the inputs that matter
+    // are the list and whether a lightbox is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photos, selectedPhotoIndex, layoutOwnsLightbox]);
+
+  // Link to a single photo (issue 1733): the URL asks for a photo — open on
+  // it, or close on null. Only against `photos`, the list this viewer sees;
+  // an id not in it opens nothing. Re-runs when the list changes so a deep
+  // link resolves once the container has switched folder or cleared filters.
+  useEffect(() => {
+    if (openPhotoId === undefined) return;
+    if (openPhotoId === null) {
+      setSelectedPhotoIndex(null);
+      return;
+    }
+    const index = photos.findIndex((photo) => photo.id === openPhotoId);
+    if (index >= 0) {
+      setOpenFeedbackInitially(false);
+      // No tile to grow from. A lightbox a click already opened (and this
+      // link only mirrors) read its origin on open and keeps it.
+      setLightboxOrigin(null);
+      setSelectedPhotoIndex(index);
+    }
+  }, [openPhotoId, photos]);
 
   const handlePhotoSelect = (photoId: number) => {
     // Auto-enable selection mode when selecting via checkbox
@@ -196,22 +355,62 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
     setSelectedPhotos(newSelected);
   };
 
+  // Download limit (issue 1560).
+  const downloadQuota = useDownloadQuota();
+  const downloadChoice = useDownloadChoice();
+  // Priced by id, not by what is on screen: the selection can hold photos a
+  // search hides, and the download sends them all. Without the container's
+  // lookup, an id this list lacks counts as a new download.
+  const quotaPhotosFor = useCallback((ids: number[]): QuotaPhoto[] => {
+    if (photosForIds) return photosForIds(ids);
+    const byId = new Map(photos.map((photo) => [photo.id, photo]));
+    return ids.map((id) => byId.get(id) ?? { id });
+  }, [photos, photosForIds]);
+  const selectedPhotoList = useMemo(
+    () => quotaPhotosFor(Array.from(selectedPhotos)),
+    [quotaPhotosFor, selectedPhotos]
+  );
+
   const handleDownload = (photo: Photo, e: React.MouseEvent) => {
     e.stopPropagation();
-    
-    // Track individual photo download
-    analyticsService.trackDownload(photo.id, slug, false);
-    
-    downloadPhotoMutation.mutate({
-      slug,
-      photoId: photo.id,
-      filename: photo.filename,
+    // Issue 2043: a repeated tap while this photo is still being prepared.
+    if (isPhotoDownloadPending(photo.id)) return;
+    // Download limit (issue 1560): say why instead of sending a request the
+    // server is bound to refuse.
+    if (!downloadQuota.canDownload(photo)) {
+      showDownloadLimitReached({ remaining: 0 });
+      return;
+    }
+
+    // The download menu (issue 1733, E2) asks for a size first where the
+    // gallery offers one.
+    downloadChoice.choose(photo, (resolution) => {
+      // Track individual photo download
+      analyticsService.trackDownload(photo.id, slug, false);
+
+      downloadPhotoMutation.mutate({
+        slug,
+        photoId: photo.id,
+        filename: photo.filename,
+        resolution,
+        isVideo: photo.media_type === 'video',
+      });
     });
   };
 
 
   const selectAll = () => {
     setSelectedPhotos(new Set(photos.map(p => p.id)));
+  };
+
+  // Issue 1716: a layout's own "select all" over the photos it currently
+  // shows (a search may hide some), in one write.
+  const selectMany = (photoIds: number[]) => {
+    if (!isSelectionMode) {
+      if (parentToggleSelectionMode) parentToggleSelectionMode();
+      else setLocalSelectionMode(true);
+    }
+    setSelectedPhotos(new Set([...selectedPhotos, ...photoIds]));
   };
 
   const deselectAll = () => {
@@ -221,6 +420,12 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   const handleDownloadSelected = async () => {
     if (selectedPhotos.size === 0) return;
     const ids = Array.from(selectedPhotos);
+    // Download limit (issue 1560): the selection stays, so the guest can
+    // trim it to what is left.
+    if (!downloadQuota.allows(selectedPhotoList)) {
+      showDownloadLimitReached({ remaining: downloadQuota.remaining ?? 0 });
+      return;
+    }
 
     // Resolution picker (#858): when the gallery offers a choice, hand off to
     // the modal — it drives the job build and does the download itself.
@@ -231,22 +436,33 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
 
     toastify.info(t('gallery.downloading', { count: ids.length }));
 
+    // Over the server's per-download cap the selection stays too, to trim.
+    let keepSelection = true;
     try {
-      await galleryService.downloadSelectedPhotos(slug, ids);
+      if (!await archives.downloadSelectedPhotos(slug, ids)) return;
+      keepSelection = false;
       analyticsService.trackGalleryEvent('bulk_download', { gallery: slug, photo_count: ids.length });
-    } catch {
-      toastify.error(t('gallery.downloadError'));
+    } catch (error) {
+      // A download-limit refusal keeps the selection, as the pre-check
+      // above does, so the guest can trim it to what is left; so does a
+      // selection over the server's per-download cap.
+      keepSelection = true;
+      if (!isDownloadLimitError(error)) toastify.error(t('gallery.downloadError'));
     } finally {
-      setSelectedPhotos(new Set());
-      if (parentToggleSelectionMode) {
-        parentToggleSelectionMode();
-      } else {
-        setLocalSelectionMode(false);
+      if (!keepSelection) {
+        setSelectedPhotos(new Set());
+        if (parentToggleSelectionMode) {
+          parentToggleSelectionMode();
+        } else {
+          setLocalSelectionMode(false);
+        }
       }
     }
   };
 
-  if (photos.length === 0) {
+  // The full-page layouts render their own empty state (with the upload
+  // button and their way back from a filter), so only the others stop here.
+  if (photos.length === 0 && !fullPage) {
     // Suppressed (#1160): a folder-only root has folder tiles above proving the
     // gallery isn't empty, so the message would contradict them.
     if (!suppressEmptyState) {
@@ -256,7 +472,7 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
         <>
           {afterHero}
           <div className="text-center py-12">
-            <p className="text-muted-theme">{t('gallery.noPhotosFound')}</p>
+            <GalleryEmptyMessage filtered={emptyIsFiltered} />
           </div>
         </>
       );
@@ -269,12 +485,20 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   // Select the appropriate layout component
   const layoutProps = {
     photos,
+    videosFirst,
     // Forwarded so the full-bleed layouts, which render their OWN
     // noPhotosFound return, don't contradict the folder tiles above them on a
     // folder-only root (#1160).
     suppressEmptyState,
+    emptyIsFiltered,
     eventPhotoCount,
     onDownloadEverything,
+    onCopyFilenames,
+    copyFilenamesCount,
+    likedOnly,
+    onToggleLikedOnly,
+    afterGrid,
+    beforeGrid,
     slug,
     // Face data (#1074) must reach the full-page layouts too — they render
     // their OWN lightbox rather than the one below, so without this the
@@ -289,18 +513,38 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
     onPickResolution: (ids: number[]) => setResolutionPickerIds(ids),
     onPhotoClick: handlePhotoClick,
     onOpenPhotoWithFeedback: handleOpenWithFeedback,
+    // Link to a single photo (issue 1733): the full-page layouts mount their
+    // own lightbox, so the URL contract has to reach them as well.
+    openPhotoId,
+    onLightboxPhotoChange: reportLayoutLightbox,
     onFeedbackChange: onFeedbackChange,
     onDownload: handleDownload,
     heroPhotoOverride,
+    // Issue 1709: the Story layout reads its grid mode from the theme's
+    // gallerySettings, defaulting to the original fixed tiles.
+    storyGridMode: theme.gallerySettings?.storyGridMode,
+    storyShowFilenames: theme.gallerySettings?.storyShowFilenames === true,
+    storyFooterTitle: theme.gallerySettings?.storyFooterTitle,
+    storyFooterText: theme.gallerySettings?.storyFooterText,
+    // Gallery Folio's cover crops around the event's hero focal point.
+    heroImageAnchor,
+    categories,
+    chapterMarkerStyle,
+    chapterHeroPhotos,
     selectedPhotos,
     allowDownloads,
     protectionLevel,
-    useEnhancedProtection,
     useCanvasRendering,
     isSelectionMode,
     onPhotoSelect: handlePhotoSelect,
     onSelectAll: selectAll,
     onDeselectAll: deselectAll,
+    // Issue 1716: the Story layout renders its own selection controls and
+    // must drive the same mode, selection and download path as this toolbar.
+    onToggleSelectionMode: toggleSelectionMode,
+    onSelectMany: selectMany,
+    onDownloadSelected: handleDownloadSelected,
+    selectionQuotaPhotos: selectedPhotoList,
     eventName,
     eventLogo,
     eventDate,
@@ -312,6 +556,10 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
     heroLogoPosition,
     welcomeMessage,
     onLogout,
+    showBackToAccount,
+    onManageGallery,
+    clientModeBusy,
+    onUploadClick,
     isClient,
     onToggleVisibility,
     showOriginalFilename,
@@ -341,17 +589,17 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
     case 'gallery-story':
       LayoutComponent = GalleryStoryLayout;
       break;
+    case 'gallery-folio':
+      LayoutComponent = GalleryFolioLayout;
+      break;
     default:
       LayoutComponent = GridGalleryLayout;
   }
 
-  // Gallery Premium and Gallery Story layouts have their own integrated hero/header
-  const isFullPageLayout = galleryLayout === 'gallery-premium' || galleryLayout === 'gallery-story';
-
   return (
     <>
       {/* Hero Header - shown when headerStyle is 'hero' (skip for full-page layouts with integrated hero) */}
-      {showHeroHeader && !isFullPageLayout && (
+      {showHeroHeader && !fullPage && (
         <HeroHeader
           photos={photos}
           slug={slug}
@@ -364,101 +612,46 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
           heroLogoSize={heroLogoSize}
           heroLogoPosition={heroLogoPosition}
           dividerStyle={heroDividerStyle}
-          allowDownloads={allowDownloads}
-          useEnhancedProtection={useEnhancedProtection}
           heroImageAnchor={heroImageAnchor}
         />
       )}
 
       {/* Welcome Message - shown for non-fullpage layouts when set */}
-      {!isFullPageLayout && welcomeMessage && (
+      {!fullPage && (welcomeMessage || secondaryWelcome) && (
         <div className="mb-6 px-4 py-3 rounded-lg bg-card-theme/50 border border-border-theme text-center">
-          <p className="text-sm text-muted-theme whitespace-pre-line">{welcomeMessage}</p>
-        </div>
-      )}
-
-      {/* Selection Mode Controls - Not shown for carousel, full-page layouts, or when controls are hidden */}
-      {showSelectionControls && photos.length > 1 && galleryLayout !== 'carousel' && !isFullPageLayout && (
-        <div className="mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={toggleSelectionMode}
-              title={t('gallery.selectPhotosHint')}
-              className="text-xs sm:text-sm"
-            >
-              {isSelectionMode ? t('gallery.cancelSelection') : t('gallery.selectPhotos')}
-            </Button>
-            {!isSelectionMode && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  toggleSelectionMode();
-                  selectAll();
-                }}
-                className="text-xs sm:text-sm"
-              >
-                {t('gallery.selectAll')}
-              </Button>
-            )}
+          <div className="text-sm text-muted-theme" data-welcome-message="">
+            <WelcomeMessageContent source={welcomeMessage} />
+            <GallerySecondaryText kind="welcome" />
           </div>
-          
-          {isSelectionMode && (
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3">
-              <span className="text-xs sm:text-sm text-muted-theme">
-                {t('gallery.photosSelected', { count: selectedPhotos.size })}
-              </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                <Button variant="ghost" size="sm" onClick={selectAll} className="text-xs sm:text-sm">
-                  {t('gallery.selectAll')}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={deselectAll} className="text-xs sm:text-sm">
-                  {t('gallery.deselectAll')}
-                </Button>
-                {selectedPhotos.size > 0 && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    leftIcon={<Package className="w-4 h-4" />}
-                    onClick={handleDownloadSelected}
-                    className="text-xs sm:text-sm"
-                  >
-                    <span className="hidden sm:inline">{t('gallery.downloadSelected', { count: selectedPhotos.size })}</span>
-                    <span className="sm:hidden">{t('common.download')} ({selectedPhotos.size})</span>
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {!isFullPageLayout && afterHero}
+      {!fullPage && afterHero}
 
-      {/* Render the selected layout */}
-      <LayoutComponent {...layoutProps} />
+      {/* Render the selected layout, keyed by `layoutKey` (see above). */}
+      <LayoutComponent key={layoutKey} {...layoutProps} />
+      {/* Full-page layouts place it themselves, ahead of their footer. */}
+      {!fullPage && afterGrid}
 
-      {/* Lightbox - skip for full-page layouts which have their own lightbox */}
-      {selectedPhotoIndex !== null && !isFullPageLayout && (
+      {/* Lightbox - skip for the layouts that have their own */}
+      {selectedPhotoIndex !== null && !layoutOwnsLightbox && (
         <PhotoLightbox
           photos={photos}
           initialIndex={selectedPhotoIndex}
-          onClose={() => setSelectedPhotoIndex(null)}
+          onClose={handleLightboxClose}
           slug={slug}
           feedbackEnabled={feedbackEnabled || false}
           allowDownloads={allowDownloads}
           protectionLevel={protectionLevel}
-          useEnhancedProtection={useEnhancedProtection}
           useCanvasRendering={useCanvasRendering}
-          disableRightClick={disableRightClick}
           enableDevtoolsProtection={enableDevtoolsProtection}
           initialShowFeedback={openFeedbackInitially}
           onFeedbackChange={onFeedbackChange}
           showOriginalFilename={showOriginalFilename}
           people={people}
           onSelectPerson={onSelectPerson}
+          onCurrentPhotoChange={(photoId) => onLightboxPhotoChange?.(photoId, 'step')}
+          openOrigin={lightboxOrigin}
         />
       )}
 
@@ -469,9 +662,16 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
           choices={downloadChoices}
           standardResolution={downloadStandard}
           photoIds={resolutionPickerIds}
-          onClose={() => {
-            setResolutionPickerIds(null);
+          quotaPhotos={quotaPhotosFor(resolutionPickerIds)}
+          onClose={() => setResolutionPickerIds(null)}
+          // Only a download handed over ends the selection. Cancelling, a
+          // failed build or a download-limit refusal keeps it to retry or
+          // trim, as the direct download path does.
+          onDownloaded={() => {
             setSelectedPhotos(new Set());
+            // A layout's Download All opens the picker outside selection
+            // mode too; the parent's toggle would switch it on.
+            if (!isSelectionMode) return;
             if (parentToggleSelectionMode) {
               parentToggleSelectionMode();
             } else {

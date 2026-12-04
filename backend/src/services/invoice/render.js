@@ -1,15 +1,18 @@
-// Extracted verbatim from invoiceService.js — see ../invoiceService.js for the
-// module-level overview. Do not add behavior here without updating the entry re-exports.
-
 const { db } = require('../../database/db');
 const { getAppSetting } = require('../../utils/appSettings');
-const { cleanNetMinor } = require('../../utils/invoiceRounding');
 const { AppError } = require('../../utils/errors');
 const businessProfileService = require('../businessProfileService');
 const { buildIssuerBlock, buildRecipientBlock } = require('../_renderContext');
 const pdfService = require('../pdfService');
 const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
-const { getHierarchyHelpers } = require('./helpers');
+const {
+  vatGbpMinorFor, normaliseVatGbpRate, latePaymentCompensationPounds,
+} = require('../../utils/vatAmount');
+const { isUnitedKingdom } = require('../../utils/postalAddress');
+const { isBusinessCustomer } = require('../../utils/customerKind');
+const { parsePromotionSnapshot } = require('../../utils/lineItemTotals');
+const { readStoredDocumentPdf } = require('../../utils/storedDocumentPdf');
+const { computeInvoiceTotals, parseJsonObject } = require('./helpers');
 const { isFrozenTerm } = require('./paymentTerm');
 const { getInvoiceById } = require('./queries');
 
@@ -46,7 +49,7 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
 
   // Resolve the payment-term snapshot to thread Skonto + net-days into
   // the PDF's "Zahlungsbedingungen" block. A frozen snapshot (every
-  // invoice made since migration 255) is the whole term. Without the
+  // invoice made since migration 374) is the whole term. Without the
   // marker, three sources, in priority order:
   //   1. The invoice's OWN snapshot (migration 113 — set when admin
   //      picks a template directly in the New Invoice form).
@@ -60,9 +63,7 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
   // An invoice's own term, frozen when it was created (invoice/paymentTerm):
   // shown as it is. The fallbacks below run only for a snapshot without the
   // marker, and behave as before.
-  const ownTerm = typeof invoice.payment_term_snapshot === 'string'
-    ? (() => { try { return JSON.parse(invoice.payment_term_snapshot); } catch { return null; } })()
-    : invoice.payment_term_snapshot;
+  const ownTerm = parseJsonObject(invoice.payment_term_snapshot);
   const frozenTerm = isFrozenTerm(ownTerm);
 
   // Invoice-level snapshot wins when set.
@@ -74,9 +75,7 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
       skontoWithinDays: ownTerm.skonto_within_days,
     };
   } else if (invoice.payment_term_snapshot) {
-    const snapshot = typeof invoice.payment_term_snapshot === 'string'
-      ? (() => { try { return JSON.parse(invoice.payment_term_snapshot); } catch { return null; } })()
-      : invoice.payment_term_snapshot;
+    const snapshot = parseJsonObject(invoice.payment_term_snapshot);
     if (snapshot) {
       paymentTerm = {
         description: snapshot.description,
@@ -96,9 +95,7 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
   if (invoice.source_quote_id) {
     sourceQuote = await db('quotes').where({ id: invoice.source_quote_id }).first();
     if (!paymentTerm && sourceQuote?.payment_term_snapshot) {
-      const snapshot = typeof sourceQuote.payment_term_snapshot === 'string'
-        ? (() => { try { return JSON.parse(sourceQuote.payment_term_snapshot); } catch { return null; } })()
-        : sourceQuote.payment_term_snapshot;
+      const snapshot = parseJsonObject(sourceQuote.payment_term_snapshot);
       if (snapshot) {
         paymentTerm = {
           description: snapshot.description,
@@ -199,12 +196,34 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
   // is hardcoded. Empty/whitespace → null (row omitted).
   const vatNoteRaw = await getAppSetting('crm_invoices_vat_note_text');
   const vatNote = typeof vatNoteRaw === 'string' && vatNoteRaw.trim() ? vatNoteRaw.trim() : null;
+  // Not VAT-registered (Settings → Accounting): an invoice without VAT shows
+  // no MwSt. row, and the VAT note stands in its place. Null = never set.
+  const vatRegistered = await require('../../utils/vatRegistration').getVatRegisteredSetting();
+  // What the Leistungsdatum row does when the service date is the issue date
+  // (Settings → CRM → Invoices, #1546). Unset → state it in words, which keeps
+  // the time of supply on the document without printing the same date twice.
+  const serviceDateModeRaw = await getAppSetting('crm_invoices_service_date_mode');
+  const serviceDateMode = ['note', 'repeat', 'omit'].includes(serviceDateModeRaw)
+    ? serviceDateModeRaw : 'note';
+  // A UK business's invoice (issue 2439): its VAT total in sterling when it
+  // is in another currency, and — when switched on in Settings → CRM →
+  // Invoices — the statutory late-payment notice to a business customer.
+  const ukBusiness = isUnitedKingdom(profile?.country_code);
+  const vatGbpMinor = ukBusiness && String(invoice.currency || '').toUpperCase() !== 'GBP'
+    ? vatGbpMinorFor(invoice.vat_amount_minor, invoice.vat_gbp_rate) : null;
+  const latePayment = ukBusiness && invoice.kind !== 'storno'
+    && (await getAppSetting('crm_invoices_late_payment_notice')) === true
+    && isBusinessCustomer(customer)
+    ? { compensationPounds: latePaymentCompensationPounds(invoice.total_amount_minor, invoice.currency) }
+    : null;
 
   return {
     locale: invoice.language || profile?.default_locale || 'de',
     currency: invoice.currency,
     qrFormat: resolvedQrFormat,
     dateFormat,
+    // PDF theme (#1445): font family, colours, footer, page numbers.
+    theme: await require('../pdfThemeService').resolveTheme('invoice'),
     // Shared issuer + recipient builders. Invoices skip the quote-only
     // payment-block toggles; the invoice PDF always shows the payment
     // block. See backend/src/services/_renderContext.js.
@@ -217,6 +236,10 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
     paymentTerm,
     // Free-text VAT/legal note (#794) — rendered under the MwSt. line by drawTotals.
     vatNote,
+    vatRegistered,
+    serviceDateMode,
+    vatGbp: vatGbpMinor == null ? null : { amountMinor: vatGbpMinor, rate: Number(invoice.vat_gbp_rate) },
+    latePayment,
     lineItems: lineItems.map((li) => ({
       quantity: li.quantity,
       description: li.description,
@@ -227,6 +250,11 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
       parentLineItemId: li.parent_line_item_id || null,
       parentPosition: li.parent_position == null ? null : Number(li.parent_position),
       detailsText: li.details_text || null,
+      // Migration 220 — discount lines render as a labelled minus row;
+      // `unit` fills the unit column.
+      lineKind: li.line_kind || 'item',
+      unit: li.unit || null,
+      promotion: parsePromotionSnapshot(li.promotion_snapshot),
     })),
     totals: {
       netAmountMinor: displayedNetMinor,
@@ -253,6 +281,11 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
       invoiceNumber: invoice.invoice_number,
       issueDate: invoice.issue_date,
       dueDate: invoice.due_date,
+      // The date or period of the service (MWSTG Art. 26): a monthly
+      // invoice's period, else the event date. Null → no row.
+      servicePeriod: invoice.monthly_period_start && invoice.monthly_period_end
+        ? { from: invoice.monthly_period_start, to: invoice.monthly_period_end }
+        : (invoice.event_date ? { from: invoice.event_date, to: null } : null),
       totalAmountMinor: invoice.total_amount_minor,
       lateFeeMinor: 0,
       // Reminder level — drives Skonto suppression on second
@@ -339,24 +372,15 @@ async function renderInvoicePdfFromPayload(payload) {
     const lineTotal = Math.round(Math.round(qty * unit) * (1 - discount / 100));
     return { ...li, position: li.position || idx + 1, line_total_minor: lineTotal };
   });
-  const { resolveParentTotalsFromSubItems } = getHierarchyHelpers();
-  resolveParentTotalsFromSubItems(items);
-  let netMinor = 0;
-  for (const it of items) {
-    if (it.parent_position == null || it.parent_position === '') {
-      netMinor += ensureInt(it.line_total_minor);
-    }
-  }
   // Match the saved-invoice math: clean-net reconciliation when the
   // crm_invoice_round_total setting is on (see createInvoice).
   const roundTotal = (await getAppSetting('crm_invoice_round_total', false)) === true;
-  if (roundTotal) {
-    netMinor = cleanNetMinor(items, { parentKey: 'parent_position', positionKey: 'position' });
-  }
   const vatRate = ensureNumber(payload.vatRate, 0);
-  const vatMinor = Math.round(netMinor * vatRate / 100);
+  const { profile: issuerProfile } = await businessProfileService.getProfile();
   const shippingMinor = ensureInt(payload.shippingAmountMinor);
-  const totalMinor = netMinor + vatMinor + shippingMinor;
+  const { netMinor, vatMinor, totalMinor } = computeInvoiceTotals(items, {
+    vatRate, shippingMinor, roundTotal, roundVatDown: isUnitedKingdom(issuerProfile?.country_code),
+  });
   const fakeInvoice = {
     invoice_number: 'PREVIEW',
     customer_account_id: payload.customerAccountId,
@@ -369,14 +393,34 @@ async function renderInvoicePdfFromPayload(payload) {
     net_amount_minor: netMinor,
     vat_rate: vatRate,
     vat_amount_minor: vatMinor,
+    vat_gbp_rate: normaliseVatGbpRate(payload.vatGbpRate, {
+      countryCode: issuerProfile?.country_code, currency: payload.currency || 'CHF',
+    }),
     shipping_amount_minor: shippingMinor,
     total_amount_minor: totalMinor,
   };
   const ctx = await buildInvoiceRenderContext(fakeInvoice, items);
   return await pdfService.renderInvoiceToBuffer(ctx);
 }
+/**
+ * The invoice PDF to show an admin or the customer. Once an invoice has
+ * left `scheduled`, that is the file that went out — later template,
+ * branding or setting changes never alter it. Scheduled invoices render
+ * live; imported ones keep streaming their original (renderInvoicePdfBuffer).
+ */
+async function getInvoicePdfBuffer(invoiceId) {
+  const invoice = await db('invoices').where({ id: invoiceId }).first('status', 'pdf_path', 'imported_pdf_path');
+  if (!invoice) throw new AppError('Invoice not found', 404);
+  if (invoice.status !== 'scheduled' && !invoice.imported_pdf_path) {
+    const stored = readStoredDocumentPdf(invoice.pdf_path, 'invoice');
+    if (stored) return stored;
+  }
+  return renderInvoicePdfBuffer(invoiceId);
+}
+
 module.exports = {
   buildInvoiceRenderContext,
   renderInvoicePdfBuffer,
   renderInvoicePdfFromPayload,
+  getInvoicePdfBuffer,
 };

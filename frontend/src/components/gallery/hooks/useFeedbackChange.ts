@@ -8,7 +8,7 @@ import type { GalleryData } from '../../../types';
  *
  * A like or favourite toggle names its photo, and only that row is brought up
  * to date: one per-photo request, written into the cached `gallery-photos`
- * lists in place. Refetching the list instead
+ * lists in place (as TileRating does for a star). Refetching the list instead
  * downloaded and re-hydrated every photo of the gallery per like, which on a
  * 1,000-photo gallery stalled iOS Safari after a handful of likes (issue
  * 1891). Every other change, and a toggle that cannot be patched safely,

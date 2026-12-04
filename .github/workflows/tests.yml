@@ -12,9 +12,9 @@ name: Tests
 
 on:
   push:
-    branches: [main, beta, stable]
+    branches: [main, stable]
   pull_request:
-    branches: [main, beta, stable]
+    branches: [main, stable]
   workflow_dispatch:
 
 permissions:
@@ -25,21 +25,34 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Installed by the media tools step; part of its apt cache key.
-      MEDIA_APT_PACKAGES: build-essential ffmpeg libimage-exiftool-perl sqlite3
-    # 20, not 10. This job normally finishes in ~3 minutes, but it is the only
-    # one that boots Postgres and runs the full integration suite, so it is the
-    # only one exposed to runner contention — observed spread has reached 9.2
-    # minutes, and a release PR (#1088) was cancelled at 10.3 with every test
-    # passing and jest still running. A cancelled job reads as a red X on a
-    # green branch, which costs a re-run and a diagnosis every time it happens.
+      # libraw-bin: LibRaw's dcraw_emu / raw-identify for the photo editor's RAW
+      # develop (issue 2619); the RAW suite fails rather than skips without it.
+      MEDIA_APT_PACKAGES: build-essential ffmpeg libimage-exiftool-perl sqlite3 libraw-bin
+      # S3-compatible store for the backup/restore S3 suites (started below).
+      # MinIO no longer publishes images on Docker Hub or quay.io; Chainguard's
+      # free build is pinned by digest. The free tier only promises :latest, so
+      # an old digest can disappear upstream. "Start MinIO" then falls back to
+      # MINIO_FALLBACK_IMAGE with a warning instead of failing every run; copy
+      # the RepoDigest the warning prints here to pin again.
+      MINIO_IMAGE: cgr.dev/chainguard/minio@sha256:fb893e36fc369d41e92f678b17ec27378fa5bf0576aeef7ac15460c13629ab5a
+      MINIO_FALLBACK_IMAGE: cgr.dev/chainguard/minio:latest
+      # The generation suites sign with these fixed keys, so the server's
+      # root account uses them and every S3 suite shares one login.
+      MINIO_ROOT_USER: owned-generation-access
+      MINIO_ROOT_PASSWORD: owned-generation-secret
+    # Runaway guard for the whole job, not a performance budget. The suite is
+    # the only one that boots Postgres and runs the full integration set, so
+    # it is the only one long enough for runner contention to matter, and it
+    # keeps growing: ~3 minutes when the cap was first raised to 20, 10-11.5
+    # on main now. On a degraded runner every suite runs several times slower,
+    # and at 20 that cancelled runs with no failing test (twice in a row on
+    # PR 1540, and a push to main on 2026-10-02).
     #
-    # The cap is a runaway guard, not a performance budget. It was 20 until
-    # the October 2026 security backports: stable still migrates a fresh
-    # database per suite (main copies a migrated template), so the added
-    # suites and migrations pushed a normal run to about 14 minutes and one
-    # past 20. 40 keeps real headroom while still killing a hung suite well
-    # inside the hour GitHub would otherwise allow. frontend and ml keep 10 —
-    # they take seconds and have never come close.
+    # The budget that normally fires is the 35 on the jest step below. This
+    # one sits five minutes above it, and the steps before jest (checkout,
+    # npm ci, the Postgres service) take about one, so it fires first only
+    # when those steps themselves run more than five minutes. ml keeps 10;
+    # frontend has its own note below.
     timeout-minutes: 40
 
     # The .picpeak restore suites gate their real-Postgres cases behind
@@ -68,6 +81,42 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      # Not a `services:` entry: a service container cannot be given a command,
+      # and MinIO needs `server /data`. /data is a tmpfs because MinIO renames
+      # across its data directory, which an overlay filesystem refuses; 1 GiB
+      # holds the suites' test objects, where the default is half the RAM.
+      # Every suite creates and deletes its own bucket, so no bucket is made
+      # here.
+      - name: Start MinIO
+        timeout-minutes: 8
+        run: |
+          # cgr.dev answers 500 ("Too many connections") in bursts, so each
+          # image gets a few tries with a growing pause before the next one.
+          pull() {
+            for wait in 0 10 20 40; do
+              sleep "$wait"
+              docker pull --quiet "$1" && return 0
+            done
+            return 1
+          }
+          image="$MINIO_IMAGE"
+          if ! pull "$image"; then
+            image="$MINIO_FALLBACK_IMAGE"
+            pull "$image"
+            digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+            echo "::warning title=MinIO pin not pulled::$MINIO_IMAGE could not be pulled (gone upstream, or a registry error); ran $digest instead. If the pin is gone, pin that digest as MINIO_IMAGE in tests.yml."
+          fi
+          docker run -d --name minio -p 9000:9000 \
+            --mount type=tmpfs,destination=/data,tmpfs-mode=1777,tmpfs-size=1g \
+            -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
+            "$image" server /data
+          for attempt in $(seq 1 60); do
+            curl -sf --max-time 2 http://127.0.0.1:9000/minio/health/ready && exit 0
+            sleep 1
+          done
+          docker logs minio
+          exit 1
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -122,21 +171,52 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" ~/apt-debs
           npm run build:native
 
+      # portableRestoreWorkerPg.test.js restores into a database it requires to
+      # be new, empty and disposable, and checks the name has this shape. The
+      # runner image ships the PostgreSQL client, so createdb needs no apt
+      # package; the job's Postgres service goes away with the job, which is
+      # the dropdb. Never the shared picpeak_test database.
+      - name: Create the PostgreSQL worker test database
+        env:
+          PGPASSWORD: testpass
+        run: |
+          name="picpeak_owned_worker_$(openssl rand -hex 8)_main"
+          createdb -h 127.0.0.1 -U picpeak "$name"
+          echo "PICPEAK_PG_WORKER_TEST_URL=postgres://picpeak:testpass@127.0.0.1:5432/$name" >> "$GITHUB_ENV"
+
       - name: Run Jest suite
         working-directory: ./backend
+        # On the step, not only on the job: a job that hits its own cap is
+        # reported as "cancelled", which reads like someone cancelled it. A
+        # step that hits its cap FAILS with "The action 'Run Jest suite' has
+        # timed out after 35 minutes", so running out of time is told apart
+        # from a cancellation in the checks list and in the log.
+        timeout-minutes: 35
         env:
-          # backupService tests would otherwise try a real S3 round-trip.
-          # The S3 path itself is covered separately by the integration
-          # suite when MinIO is provisioned.
-          SKIP_S3_TESTS: 'true'
+          # MinIO (started above) un-gates the S3 suites: backup-s3,
+          # storageBackend and imageProcessor.storage read TEST_S3_* and skip
+          # unless SKIP_S3_TESTS is 'false' (jest.setup.js defaults it to
+          # 'true'); the S3 generation and restore-worker suites read
+          # PICPEAK_GENERATION_S3_TEST_URL and set their own STORAGE_S3_*.
+          SKIP_S3_TESTS: 'false'
+          TEST_S3_ENDPOINT: 'http://127.0.0.1:9000'
+          TEST_S3_ACCESS_KEY: owned-generation-access
+          TEST_S3_SECRET_KEY: owned-generation-secret
+          PICPEAK_GENERATION_S3_TEST_URL: 'http://127.0.0.1:9000'
           # Un-gates the real-Postgres cases in the .picpeak restore suites
           # (see the `services:` note above). Absent it they silently skip.
           PICPEAK_PG_TEST_URL: 'postgres://picpeak:testpass@127.0.0.1:5432/picpeak_test'
+          # The RAW develop suite (photoEditRaw.test.js) must run here, not skip.
+          PICPEAK_REQUIRE_DCRAW: 'true'
         run: npx jest --ci
 
   frontend:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 10 used to be plenty. With ~480 test files the job takes 6 to 10
+    # minutes (Vitest alone 9.5 on a slow runner), and on 2026-10-29 five
+    # runs were cancelled at 10 with every test passing so far. 20 leaves
+    # room for a degraded runner while a hung run still ends.
+    timeout-minutes: 20
 
     steps:
       - name: Checkout code
@@ -176,6 +256,11 @@ jobs:
         env:
           NGINX_TEST_IMAGE: ${{ matrix.image }}
         run: python3 tests/nginx/test_request_logging.py
+
+      - name: Verify gallery embed framing
+        env:
+          NGINX_TEST_IMAGE: ${{ matrix.image }}
+        run: python3 tests/nginx/test_gallery_embed.py
 
   # Optional face-detection sidecar (#1074). Runs on every PR regardless of
   # whether the feature is enabled anywhere — these tests need no model

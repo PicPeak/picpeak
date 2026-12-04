@@ -7,8 +7,8 @@ import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
-import { Save } from 'lucide-react';
-import { Button, Card, CardContent, Input, Loading } from '../../../components/common';
+import { Card, CardContent, Input, Loading } from '../../../components/common';
+import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { DecimalInput } from '../../../components/common/DecimalInput';
 import { accountingService } from '../../../services/accounting.service';
 import { useFeatureFlags } from '../../../contexts/FeatureFlagsContext';
@@ -18,8 +18,37 @@ import { sortedCountryOptions } from '../../../constants/countries';
 import { VatCodesManager } from '../../../components/admin/VatCodesManager';
 import { ChartOfAccountsManager } from '../../../components/admin/ChartOfAccountsManager';
 
-const labelCls = 'block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1';
-const inputCls = 'w-full max-w-xs rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 px-3 py-2 text-sm';
+const labelCls = 'block text-sm font-medium text-body mb-1';
+
+/** The fields behind the save bar, as one object for the dirty check and Discard. */
+interface Draft {
+  kmMajor: number;
+  perDiemMajor: number;
+  hourlyMajor: number;
+  dayMajor: number;
+  requireProof: boolean;
+  rebillAttachProof: boolean;
+  rebillProofNameFormat: string;
+  vatRegistered: boolean;
+  reclaimCountries: string[];
+  defaultOutputVatCode: string;
+  vatLabel: string;
+}
+
+const EMPTY_DRAFT: Draft = {
+  kmMajor: NaN,
+  perDiemMajor: NaN,
+  hourlyMajor: NaN,
+  dayMajor: NaN,
+  requireProof: false,
+  rebillAttachProof: false,
+  rebillProofNameFormat: '',
+  vatRegistered: false,
+  reclaimCountries: [],
+  defaultOutputVatCode: '',
+  vatLabel: '',
+};
+const inputCls = 'w-full max-w-xs rounded-md border border-line-strong bg-panel px-3 py-2 text-sm';
 
 export const AccountingTab: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -34,6 +63,7 @@ export const AccountingTab: React.FC = () => {
   const [kmMajor, setKmMajor] = useState<number>(NaN);
   const [perDiemMajor, setPerDiemMajor] = useState<number>(NaN);
   const [hourlyMajor, setHourlyMajor] = useState<number>(NaN);
+  const [dayMajor, setDayMajor] = useState<number>(NaN);
   const [requireProof, setRequireProof] = useState(false);
   const [rebillAttachProof, setRebillAttachProof] = useState(false);
   const [rebillProofNameFormat, setRebillProofNameFormat] = useState('');
@@ -41,25 +71,64 @@ export const AccountingTab: React.FC = () => {
   const [reclaimCountries, setReclaimCountries] = useState<string[]>([]);
   const [defaultOutputVatCode, setDefaultOutputVatCode] = useState('');
   const [vatLabel, setVatLabel] = useState('');
+  // What the two queries last sent, in draft shape, for the save bar.
+  const [loaded, setLoaded] = useState<Draft>(EMPTY_DRAFT);
 
   useEffect(() => {
     if (data) {
-      setKmMajor(data.accounting_km_rate_minor / 100);
-      setPerDiemMajor(data.accounting_per_diem_rate_minor / 100);
-      setRequireProof(data.accounting_require_proof);
-      setRebillAttachProof(data.accounting_rebill_attach_proof);
-      setRebillProofNameFormat(data.crm_rebill_proof_filename_format || '');
-      setVatRegistered(data.accounting_vat_registered);
-      setReclaimCountries(data.accounting_vat_reclaim_countries || []);
-      setDefaultOutputVatCode(data.accounting_default_output_vat_code || '');
+      const part = {
+        kmMajor: data.accounting_km_rate_minor / 100,
+        perDiemMajor: data.accounting_per_diem_rate_minor / 100,
+        requireProof: data.accounting_require_proof,
+        rebillAttachProof: data.accounting_rebill_attach_proof,
+        rebillProofNameFormat: data.crm_rebill_proof_filename_format || '',
+        vatRegistered: data.accounting_vat_registered,
+        reclaimCountries: data.accounting_vat_reclaim_countries || [],
+        defaultOutputVatCode: data.accounting_default_output_vat_code || '',
+      };
+      setKmMajor(part.kmMajor);
+      setPerDiemMajor(part.perDiemMajor);
+      setRequireProof(part.requireProof);
+      setRebillAttachProof(part.rebillAttachProof);
+      setRebillProofNameFormat(part.rebillProofNameFormat);
+      setVatRegistered(part.vatRegistered);
+      setReclaimCountries(part.reclaimCountries);
+      setDefaultOutputVatCode(part.defaultOutputVatCode);
+      setLoaded(prev => ({ ...prev, ...part }));
     }
   }, [data]);
   useEffect(() => {
     if (profileSnap?.profile) {
-      setVatLabel(profileSnap.profile.vatLabel || '');
-      setHourlyMajor(profileSnap.profile.defaultHourlyRateMinor != null ? profileSnap.profile.defaultHourlyRateMinor / 100 : NaN);
+      const part = {
+        vatLabel: profileSnap.profile.vatLabel || '',
+        hourlyMajor: profileSnap.profile.defaultHourlyRateMinor != null ? profileSnap.profile.defaultHourlyRateMinor / 100 : NaN,
+        dayMajor: profileSnap.profile.defaultDayRateMinor != null ? profileSnap.profile.defaultDayRateMinor / 100 : NaN,
+      };
+      setVatLabel(part.vatLabel);
+      setHourlyMajor(part.hourlyMajor);
+      setDayMajor(part.dayMajor);
+      setLoaded(prev => ({ ...prev, ...part }));
     }
   }, [profileSnap]);
+
+  const draft: Draft = {
+    kmMajor, perDiemMajor, hourlyMajor, dayMajor, requireProof, rebillAttachProof,
+    rebillProofNameFormat, vatRegistered, reclaimCountries, defaultOutputVatCode, vatLabel,
+  };
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(loaded);
+  const discard = () => {
+    setKmMajor(loaded.kmMajor);
+    setPerDiemMajor(loaded.perDiemMajor);
+    setHourlyMajor(loaded.hourlyMajor);
+    setDayMajor(loaded.dayMajor);
+    setRequireProof(loaded.requireProof);
+    setRebillAttachProof(loaded.rebillAttachProof);
+    setRebillProofNameFormat(loaded.rebillProofNameFormat);
+    setVatRegistered(loaded.vatRegistered);
+    setReclaimCountries(loaded.reclaimCountries);
+    setDefaultOutputVatCode(loaded.defaultOutputVatCode);
+    setVatLabel(loaded.vatLabel);
+  };
 
   const countries = sortedCountryOptions(i18n.language);
   const currency = profileSnap?.profile?.defaultCurrency || 'CHF';
@@ -81,6 +150,7 @@ export const AccountingTab: React.FC = () => {
       await businessProfileService.update({
         vatLabel: vatLabel || '',
         defaultHourlyRateMinor: Number.isFinite(hourlyMajor) ? Math.max(0, Math.round(hourlyMajor * 100)) : null,
+        defaultDayRateMinor: Number.isFinite(dayMajor) ? Math.max(0, Math.round(dayMajor * 100)) : null,
       });
     },
     onSuccess: () => {
@@ -100,58 +170,63 @@ export const AccountingTab: React.FC = () => {
           SettingsPage's TABS_WITH_OWN_HEADER, and it reads from the same
           `settings.accounting.title` key, so repeating it stacked two
           identical H2s on top of each other (QA warning). */}
-      <p className="text-neutral-600 dark:text-neutral-400">{t('settings.accounting.subtitle', 'Default rates for internal expenses and the proof requirement.')}</p>
+      <p className="text-soft">{t('settings.accounting.subtitle', 'Default rates for internal expenses and the proof requirement.')}</p>
 
       <Card><CardContent className="p-5 space-y-4">
         <div>
           <label className={labelCls}>{t('settings.accounting.kmRate', 'Mileage rate (CHF / km)')}</label>
           <DecimalInput value={kmMajor} onChange={setKmMajor} fractionDigits={2} className={inputCls} />
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{t('settings.accounting.kmRateHint', 'Default applied to mileage expenses; overridable per entry.')}</p>
+          <p className="mt-1 text-xs text-muted">{t('settings.accounting.kmRateHint', 'Default applied to mileage expenses; overridable per entry.')}</p>
         </div>
         <div>
           <label className={labelCls}>{t('settings.accounting.perDiemRate', 'Daily allowance (CHF / day)')}</label>
           <DecimalInput value={perDiemMajor} onChange={setPerDiemMajor} fractionDigits={2} className={inputCls} />
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{t('settings.accounting.perDiemRateHint', 'A flat daily allowance booked as an expense (not a client billing rate); overridable per entry.')}</p>
+          <p className="mt-1 text-xs text-muted">{t('settings.accounting.perDiemRateHint', 'A flat daily allowance booked as an expense (not a client billing rate); overridable per entry.')}</p>
         </div>
         <div>
           <label className={labelCls}>{t('settings.accounting.profileFields.hourlyRate', 'Default hourly rate')}</label>
           <DecimalInput value={hourlyMajor} onChange={setHourlyMajor} fractionDigits={2} className={inputCls} placeholder={t('settings.accounting.profileFields.hourlyRatePlaceholder', 'e.g. 120.00') as string} />
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{t('settings.accounting.profileFields.hourlyRateHint', 'Billing fallback used when a customer has no own rate (hours logging). In {{currency}}, major units. Leave blank to require a per-customer or per-entry rate.', { currency })}</p>
+          <p className="mt-1 text-xs text-muted">{t('settings.accounting.profileFields.hourlyRateHint', 'Billing fallback used when a customer has no own rate (hours logging and quote lines priced per hour). In {{currency}}, major units. Leave blank to require a per-customer or per-entry rate.', { currency })}</p>
         </div>
-        <label className="flex items-center gap-2 text-sm text-neutral-800 dark:text-neutral-200">
-          <input type="checkbox" checked={requireProof} onChange={(e) => setRequireProof(e.target.checked)} className="rounded border-neutral-300" />
+        <div>
+          <label className={labelCls}>{t('settings.accounting.profileFields.dayRate', 'Default day rate')}</label>
+          <DecimalInput value={dayMajor} onChange={setDayMajor} fractionDigits={2} className={inputCls} placeholder={t('settings.accounting.profileFields.dayRatePlaceholder', 'e.g. 1200.00') as string} />
+          <p className="mt-1 text-xs text-muted">{t('settings.accounting.profileFields.dayRateHint', 'Used by per-day quote lines when a customer has no own day rate. In {{currency}}, major units.', { currency })}</p>
+        </div>
+        <label className="flex items-center gap-2 text-sm text-body">
+          <input type="checkbox" checked={requireProof} onChange={(e) => setRequireProof(e.target.checked)} className="rounded border-line-strong" />
           {t('settings.accounting.requireProof', 'Require a proof file on every expense')}
         </label>
         {flags.incomingInvoices && (
           <div>
-            <label className="flex items-start gap-2 text-sm text-neutral-800 dark:text-neutral-200">
-              <input type="checkbox" checked={rebillAttachProof} onChange={(e) => setRebillAttachProof(e.target.checked)} className="mt-0.5 rounded border-neutral-300" />
+            <label className="flex items-start gap-2 text-sm text-body">
+              <input type="checkbox" checked={rebillAttachProof} onChange={(e) => setRebillAttachProof(e.target.checked)} className="mt-0.5 rounded border-line-strong" />
               <span>{t('settings.accounting.rebillAttachProof', 'Attach the supplier proof to re-billed invoices by default')}</span>
             </label>
-            <p className="mt-1 ml-6 text-xs text-neutral-500 dark:text-neutral-400">{t('settings.accounting.rebillAttachProofHint', 'When a captured supplier invoice is re-billed or passed through, attach its stored PDF to the client-invoice email as a separate proof. This is the default — a per-customer override and a per-file choice in the Send dialog can change it each time.')}</p>
+            <p className="mt-1 ml-6 text-xs text-muted">{t('settings.accounting.rebillAttachProofHint', 'When a captured supplier invoice is re-billed or passed through, attach its stored PDF to the client-invoice email as a separate proof. This is the default — a per-customer override and a per-file choice in the Send dialog can change it each time.')}</p>
             <div className="mt-3 ml-6">
               <label className={labelCls}>{t('settings.accounting.rebillProofNameFormat', 'Proof filename format')}</label>
               <Input value={rebillProofNameFormat} onChange={(e) => setRebillProofNameFormat(e.target.value)} placeholder="Beleg-{INVOICE}" className="max-w-xs" />
-              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{t('settings.accounting.rebillProofNameFormatHint', 'Filename for the attached proof PDF. Tokens: {INVOICE}, {SUPPLIER}, {YEAR}, {MONTH}, {SEQ} (or {SEQ:03d}). Leave blank for the default “Beleg-{INVOICE}”. When several proofs ride one invoice, an index is appended automatically. Keep a prefix like “Beleg-” so the proof isn’t named identically to the invoice PDF.')}</p>
+              <p className="mt-1 text-xs text-muted">{t('settings.accounting.rebillProofNameFormatHint', 'Filename for the attached proof PDF. Tokens: {INVOICE}, {SUPPLIER}, {YEAR}, {MONTH}, {SEQ} (or {SEQ:03d}). Leave blank for the default “Beleg-{INVOICE}”. When several proofs ride one invoice, an index is appended automatically. Keep a prefix like “Beleg-” so the proof isn’t named identically to the invoice PDF.')}</p>
             </div>
           </div>
         )}
-        <p className="text-xs text-amber-600 dark:text-amber-400">{t('settings.accounting.disclaimer', 'Rates and VAT/tax treatment are guidance only — verify with your Treuhaender.')}</p>
+        <p className="text-xs text-warning-text">{t('settings.accounting.disclaimer', 'Rates and VAT/tax treatment are guidance only — verify with your Treuhänder.')}</p>
       </CardContent></Card>
 
       {/* VAT registration & reclaim — drives whether output/input VAT applies
           and which countries' input VAT is deductible (cost tax-treatment +
           the tax report's VAT-payable). */}
       <Card><CardContent className="p-5 space-y-4">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+        <h3 className="text-sm font-semibold uppercase tracking-wider text-muted">
           {t('settings.accounting.vat.title', 'VAT')}
         </h3>
-        <label className="flex items-start gap-2 text-sm text-neutral-800 dark:text-neutral-200">
-          <input type="checkbox" checked={vatRegistered} onChange={(e) => setVatRegistered(e.target.checked)} className="mt-0.5 rounded border-neutral-300" />
+        <label className="flex items-start gap-2 text-sm text-body">
+          <input type="checkbox" checked={vatRegistered} onChange={(e) => setVatRegistered(e.target.checked)} className="mt-0.5 rounded border-line-strong" />
           <span>
             {t('settings.accounting.vat.registered', 'VAT-registered (charge output VAT + reclaim input VAT)')}
-            <span className="block text-xs text-neutral-500 dark:text-neutral-400">
-              {t('settings.accounting.vat.registeredHint', 'Off = small business / under threshold: no VAT charged, input VAT is a cost (not reclaimable).')}
+            <span className="block text-xs text-muted">
+              {t('settings.accounting.vat.registeredHint', 'Off = small business / under threshold: no VAT charged, input VAT is a cost (not reclaimable). Invoices without VAT then show no VAT line; the VAT note from the CRM settings stands in its place. Quotes never carry it — an offer is not the tax document.')}
             </span>
           </span>
         </label>
@@ -162,13 +237,13 @@ export const AccountingTab: React.FC = () => {
             size={6}
             value={reclaimCountries}
             onChange={(e) => setReclaimCountries(Array.from(e.target.selectedOptions, (o) => o.value))}
-            className="w-full max-w-xs rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 px-3 py-2 text-sm"
+            className="w-full max-w-xs rounded-md border border-line-strong bg-panel px-3 py-2 text-sm"
           >
             {countries.map((c) => (
               <option key={c.code} value={c.code}>{c.label}</option>
             ))}
           </select>
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+          <p className="mt-1 text-xs text-muted">
             {t('settings.accounting.vat.reclaimCountriesHint', 'Typically your domestic country (CH / LI). Costs from other countries are treated as non-reclaimable foreign VAT. Cmd/Ctrl-click to multi-select.')}
           </p>
         </div>
@@ -178,18 +253,14 @@ export const AccountingTab: React.FC = () => {
             <option value="">{t('settings.accounting.vat.defaultOutputCodeNone', '— none (start at 0%) —')}</option>
             {outputVatCodes.map((c) => <option key={c.id} value={c.code}>{c.name} ({Number(c.rate).toFixed(1)}%)</option>)}
           </select>
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{t('settings.accounting.vat.defaultOutputCodeHint', 'New invoices and quotes start with this VAT code selected. Existing documents are unaffected.')}</p>
+          <p className="mt-1 text-xs text-muted">{t('settings.accounting.vat.defaultOutputCodeHint', 'New invoices and quotes start with this VAT code selected. Existing documents are unaffected.')}</p>
         </div>
         <div>
           <label className={labelCls}>{t('settings.accounting.profileFields.vatLabel', 'VAT label (e.g. MwSt., VAT)')}</label>
           <Input value={vatLabel} onChange={(e) => setVatLabel(e.target.value)} className={inputCls} />
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{t('settings.accounting.profileFields.vatLabelHint', 'Printed as the VAT-line label on invoice / quote PDFs. Leave blank to use the document language default.')}</p>
+          <p className="mt-1 text-xs text-muted">{t('settings.accounting.profileFields.vatLabelHint', 'Printed as the VAT-line label on invoice / quote PDFs. Leave blank to use the document language default.')}</p>
         </div>
       </CardContent></Card>
-
-      <div>
-        <Button onClick={() => save.mutate()} disabled={save.isPending}><Save className="w-4 h-4 mr-2" /> {save.isPending ? t('common.saving', 'Saving…') : t('common.save', 'Save')}</Button>
-      </div>
 
       {/* VAT codes + rate→code / treatment→code maps — relocated here from the
           Chart-of-accounts page so all VAT config lives in one place. */}
@@ -199,11 +270,19 @@ export const AccountingTab: React.FC = () => {
           moved off the /admin/accounting section so all accounting config is
           here; the section keeps only the operational pages. */}
       <div className="pt-2">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-3">
+        <h3 className="text-sm font-semibold uppercase tracking-wider text-muted mb-3">
           {t('ledger.accounts.title', 'Chart of accounts')}
         </h3>
         <ChartOfAccountsManager />
       </div>
+
+      {/* Covers the two cards above only; the managers save on their own. */}
+      <SettingsSaveBar
+        isDirty={isDirty}
+        isSaving={save.isPending}
+        onSave={() => save.mutate()}
+        onDiscard={discard}
+      />
     </div>
   );
 };

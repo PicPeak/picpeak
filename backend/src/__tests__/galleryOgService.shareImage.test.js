@@ -54,7 +54,7 @@ const {
 } = require('../services/galleryOgService');
 
 // The service hits two tables in sequence:
-//   1. events (slug lookup → may then hit event_slug_redirects)
+//   1. events (slug lookup → may then hit slug_redirects)
 //   2. app_settings (branding lookup)
 // then optionally a third query when og_image_share_enabled is true:
 //   3. photos (validate hero exists + has thumbnail)
@@ -63,7 +63,7 @@ const {
 // service calls them.
 function chain(result) {
   const q = {};
-  ['where', 'whereIn', 'andWhere', 'select', 'orderBy', 'limit', 'first']
+  ['where', 'whereIn', 'whereNull', 'andWhere', 'select', 'orderBy', 'limit', 'first']
     .forEach((m) => { q[m] = jest.fn().mockReturnValue(q); });
   q.first = jest.fn().mockResolvedValue(result?.first);
   q.then = (resolve) => Promise.resolve(result?.rows ?? []).then(resolve);
@@ -78,9 +78,8 @@ function mockResolveSlug(event) {
   const row = event ? { is_active: true, ...event } : null;
   db.mockImplementationOnce(() => chain({ first: row }));
   if (!event) {
-    // event_slug_redirects fallback — unused here, return null.
-    db.schema = db.schema || {};
-    db.schema.hasTable = jest.fn().mockResolvedValue(false);
+    // slug_redirects fallback — no redirect.
+    db.mockImplementationOnce(() => chain({ first: null }));
   }
 }
 
@@ -159,6 +158,8 @@ describe('buildOgMetadata — share-image opt-in', () => {
     mockHeroPhoto({
       id: 42,
       thumbnail_path: 'thumbnails/thumb_birthday_42.jpg',
+      // The edit columns the query reads too (issue 2619): never edited.
+      edit_params: null, edit_rev: 0, edit_applied_rev: 0, edit_applied_params: null, edit_failed_rev: null,
     });
 
     const meta = await buildOgMetadata('birthday-2026', '/gallery/birthday-2026');
@@ -271,7 +272,7 @@ describe('buildOgMetadata — share-token fallback', () => {
     };
     // First db() — events.where('slug', token) returns null.
     db.mockImplementationOnce(() => chain({ first: null }));
-    db.schema = { hasTable: jest.fn().mockResolvedValue(false) };
+    db.mockImplementationOnce(() => chain({ first: null })); // no slug redirect
     // Second db() — events.where('share_token', token) returns the event.
     db.mockImplementationOnce(() => chain({ first: event }));
     mockBranding();
@@ -286,12 +287,38 @@ describe('buildOgMetadata — share-token fallback', () => {
     expect(meta.url).toBe('https://gallery.example.com/gallery/senior-2026-06-05');
   });
 
+  it('resolves a 64-char hex token too (a gallery converted from a quote or a contract)', async () => {
+    // Those conversions minted 64-hex tokens until 1834; their short links
+    // are out there and should still get the gallery's own preview.
+    const token = `${'0'.repeat(63)}3`;
+    const event = {
+      id: 11,
+      is_active: true,
+      slug: 'quote-q-2026-001-abc123',
+      share_token: token,
+      event_name: 'Converted Gallery',
+      event_date: '2026-10-03',
+      welcome_message: null,
+      hero_photo_id: null,
+      og_image_share_enabled: false,
+    };
+    db.mockImplementationOnce(() => chain({ first: null }));
+    db.mockImplementationOnce(() => chain({ first: null })); // no slug redirect
+    db.mockImplementationOnce(() => chain({ first: event }));
+    mockBranding();
+
+    const meta = await buildOgMetadata(token, `/gallery/${token}`);
+
+    expect(meta.eventName).toBe('Converted Gallery');
+    expect(meta.url).toBe('https://gallery.example.com/gallery/quote-q-2026-001-abc123');
+  });
+
   it('returns the site-wide fallback when the 32-hex slug matches NO event at all', async () => {
     // Defensive: a malformed/expired token shouldn't 500 or leak any
     // event info — it must look identical to the generic fallback path.
     const token = '00000000000000000000000000000002';
     db.mockImplementationOnce(() => chain({ first: null }));
-    db.schema = { hasTable: jest.fn().mockResolvedValue(false) };
+    db.mockImplementationOnce(() => chain({ first: null })); // no slug redirect
     db.mockImplementationOnce(() => chain({ first: null })); // share_token also misses
     mockBranding();
 
@@ -305,14 +332,14 @@ describe('buildOgMetadata — share-token fallback', () => {
     // Real slugs are kebab/dot/underscore mixes — never pure 32-hex.
     // Skipping the extra query keeps the un-needed-DB-hit cost off the
     // hot path for every legitimate slug.
-    mockResolveSlug(null); // events lookup misses; no redirects table
+    mockResolveSlug(null); // events lookup misses; no slug redirect
     mockBranding();
 
     await buildOgMetadata('senior-2026-06-05', '/gallery/senior-2026-06-05');
 
-    // Only 2 db() calls — events + app_settings. No share_token
-    // fallback was attempted for a non-hex slug.
-    expect(db).toHaveBeenCalledTimes(2);
+    // Only 3 db() calls — events, slug_redirects, app_settings. No
+    // share_token fallback was attempted for a non-hex slug.
+    expect(db).toHaveBeenCalledTimes(3);
   });
 });
 

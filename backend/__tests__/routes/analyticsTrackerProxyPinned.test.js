@@ -116,8 +116,18 @@ it('keeps the deadline armed while waiting for an upstream response', async () =
   settings.analytics_umami_url += '/slow';
   const start = Date.now(); await post().expect(502); expect(Date.now() - start).toBeLessThan(7000);
 });
+it('a private collector needs INTEGRATION_PRIVATE_ORIGINS, whatever NODE_ENV says', async () => {
+  // Unset is not production: it must not open private addresses by itself.
+  delete process.env.NODE_ENV;
+  await post().expect(502); expect(hits).toHaveLength(0);
+  process.env.NODE_ENV = 'development';
+  await post().expect(502); expect(hits).toHaveLength(0);
+  process.env.INTEGRATION_PRIVATE_ORIGINS = settings.analytics_umami_url;
+  await post().expect(200); expect(hits).toHaveLength(1);
+});
 it('permits explicit HTTP testing only on a non-production backend', async () => {
   settings.analytics_umami_url = 'http://tracker.example:' + plainPort;
+  process.env.INTEGRATION_PRIVATE_ORIGINS = settings.analytics_umami_url;
   process.env.NODE_ENV = 'test';
   await post().expect(404); expect(hits).toHaveLength(0);
   process.env.ANALYTICS_ALLOW_INSECURE_HTTP = 'true';

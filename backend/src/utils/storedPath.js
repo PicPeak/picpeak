@@ -54,9 +54,9 @@ const STORAGE_FOLDERS = ['business-docs', 'uploads'];
 /**
  * Every column that records a file under the storage root. The `.picpeak`
  * import and the migration that converts existing rows walk this list.
- * (This release has no generated_documents or contract_signers table.)
  */
 const STORED_PATH_COLUMNS = [
+  { table: 'generated_documents', column: 'path' },
   { table: 'quotes', column: 'pdf_path' },
   { table: 'invoices', column: 'pdf_path' },
   { table: 'invoices', column: 'imported_pdf_path' },
@@ -64,6 +64,7 @@ const STORED_PATH_COLUMNS = [
   { table: 'contracts', column: 'signed_pdf_path' },
   { table: 'contracts', column: 'signed_customer_signature_path' },
   { table: 'contracts', column: 'signed_admin_signature_path' },
+  { table: 'contract_signers', column: 'signature_path' },
   { table: 'inbound_documents', column: 'file_path' },
   { table: 'mail_intake_files', column: 'file_path' },
   { table: 'expenses', column: 'receipt_path' },

@@ -11,6 +11,7 @@ import { useAdminAuth } from '../contexts';
 import { setupService } from '../services/setup.service';
 import { settingsService } from '../services/settings.service';
 import { featureFlagsService, type FeatureFlags, type FeatureKey } from '../services/featureFlags.service';
+import { FEATURE_FLAGS_QUERY_KEY } from '../contexts/FeatureFlagsContext';
 import { productUsageService } from '../services/productUsage.service';
 import { ProductUsageConsentDialog } from '../features/settings/components/ProductUsageConsentDialog';
 import { PicpeakRestoreCard } from '../components/admin/PicpeakBackupCard';
@@ -49,6 +50,8 @@ const USAGE_GROUPS: { id: string; titleKey: string; features: FeatureKey[] }[] =
   { id: 'crm', titleKey: 'setup.usageGroupCrm', features: ['quotes', 'contracts', 'bills', 'hoursLogging', 'customerPortal', 'calendar'] },
   { id: 'accounting', titleKey: 'setup.usageGroupAccounting', features: ['taxReport', 'incomingInvoices', 'expenses'] },
   { id: 'automation', titleKey: 'setup.usageGroupAutomation', features: ['reminderEmails', 'slideshow', 'workflows', 'whatsapp', 'incomingMail'] },
+  // The public website (issue 2618): a global feature, off unless chosen.
+  { id: 'website', titleKey: 'setup.usageGroupWebsite', features: ['websiteBuilder'] },
 ];
 const ALL_USAGE_FEATURES: FeatureKey[] = USAGE_GROUPS.flatMap((g) => g.features);
 
@@ -85,6 +88,23 @@ export const SetupPage: React.FC = () => {
   const [isSavingFeatures, setIsSavingFeatures] = useState(false);
   const [showUsageConsent, setShowUsageConsent] = useState(false);
   const [isEnablingUsageReporting, setIsEnablingUsageReporting] = useState(false);
+  // Features this build does not offer (beta-only on a stable build) are not
+  // offered here either. Read once the admin exists (the endpoint needs them).
+  // Nothing is offered until the answer is in (a stable build never flashes
+  // them), and nothing if it failed: assuming everything is available would
+  // offer a feature the server then refuses, losing the whole selection.
+  const {
+    data: flagsResponse, isSuccess: flagsKnown, isError: flagsFailed, refetch: refetchFlags, isFetching: flagsFetching,
+  } = useQuery({
+    queryKey: FEATURE_FLAGS_QUERY_KEY,
+    queryFn: () => featureFlagsService.get(),
+    enabled: step === 'usage',
+    retry: false,
+  });
+  const unavailableFeatures = flagsResponse?.unavailable ?? [];
+  const usageGroups = !flagsKnown ? [] : USAGE_GROUPS
+    .map((group) => ({ ...group, features: group.features.filter((key) => !unavailableFeatures.includes(key)) }))
+    .filter((group) => group.features.length > 0);
   const { data: usageStatus, isError: usageStatusError } = useQuery({
     queryKey: ['productUsage'],
     queryFn: productUsageService.status,
@@ -189,7 +209,7 @@ export const SetupPage: React.FC = () => {
         mustChangePassword: false,
         role: { name: user.role.name, displayName: user.role.displayName ?? user.role.name },
       };
-      login('', adminUser);
+      login(adminUser);
       // Persist the origin the admin is standing on as the public site URL
       // (#705). Doing it HERE, not in the optional config step, means an
       // install that skips the rest of the wizard still has a usable origin
@@ -263,9 +283,16 @@ export const SetupPage: React.FC = () => {
   const finishSetup = async () => {
     setIsSavingFeatures(true);
     try {
-      const flags: Partial<FeatureFlags> = {};
-      for (const key of ALL_USAGE_FEATURES) flags[key] = selectedFeatures.has(key);
-      await featureFlagsService.update(flags);
+      // Without the availability nothing was offered, so there is nothing to save.
+      if (flagsKnown) {
+        const flags: Partial<FeatureFlags> = {};
+        for (const key of ALL_USAGE_FEATURES) {
+          if (!unavailableFeatures.includes(key)) flags[key] = selectedFeatures.has(key);
+        }
+        // The app's FeatureFlagsProvider reads this cache entry: hand it what
+        // was saved, or it shows the pre-setup flags until they go stale.
+        queryClient.setQueryData(FEATURE_FLAGS_QUERY_KEY, await featureFlagsService.update(flags));
+      }
     } catch {
       toast.warn(t('setup.featuresSaveFailed'));
     } finally {
@@ -316,7 +343,7 @@ export const SetupPage: React.FC = () => {
   const stepNumber = step === 'token' ? 1 : step === 'account' ? 2 : 3;
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4" style={{ backgroundColor: '#fafafa' }}>
+    <div className="min-h-screen flex items-center justify-center p-4 bg-canvas">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           {/* On a fresh instance there are no branding settings yet, so use the
@@ -331,8 +358,8 @@ export const SetupPage: React.FC = () => {
               </div>
             );
           })()}
-          <h1 className="text-3xl font-bold" style={{ color: '#171717' }}>{t('setup.title')}</h1>
-          <p className="mt-2" style={{ color: '#171717', opacity: 0.7 }}>
+          <h1 className="text-3xl font-bold text-heading">{t('setup.title')}</h1>
+          <p className="mt-2 text-heading opacity-70">
             {step === 'token'
               ? t('setup.tokenStepSubtitle')
               : step === 'account'
@@ -350,7 +377,7 @@ export const SetupPage: React.FC = () => {
                           : t('setup.usageSubtitle')}
           </p>
           {(step === 'token' || step === 'account' || step === 'usage') && (
-            <p className="mt-3 text-xs font-medium tracking-wide uppercase" style={{ color: '#171717', opacity: 0.5 }}>
+            <p className="mt-3 text-xs font-medium tracking-wide uppercase text-heading opacity-50">
               {t('setup.stepOf', { current: stepNumber, total: 3 })}
             </p>
           )}
@@ -358,16 +385,16 @@ export const SetupPage: React.FC = () => {
 
         <Card padding="lg">
           {errors.form && (
-            <div className="mb-6 bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-red-800">{errors.form}</p>
+            <div className="mb-6 bg-danger-soft border border-danger-line rounded-lg p-4 flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-danger-text flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-danger-text">{errors.form}</p>
             </div>
           )}
 
           {step === 'token' ? (
             <form onSubmit={handleTokenContinue} className="space-y-6">
               <div>
-                <label htmlFor="setup-token" className="block text-sm font-medium text-neutral-700 mb-1">
+                <label htmlFor="setup-token" className="block text-sm font-medium text-body mb-1">
                   {t('setup.tokenLabel')}
                 </label>
                 <Input
@@ -377,14 +404,14 @@ export const SetupPage: React.FC = () => {
                   onChange={setField('token')}
                   error={errors.token}
                   placeholder={t('setup.tokenPlaceholder')}
-                  leftIcon={<Key className="w-5 h-5 text-neutral-400" />}
+                  leftIcon={<Key className="w-5 h-5" />}
                   autoFocus
                 />
-                <p className="mt-1 text-xs text-neutral-500">{t('setup.tokenHint')}</p>
+                <p className="mt-1 text-xs text-muted">{t('setup.tokenHint')}</p>
 
                 {/* Recovery guidance sits directly under the field it explains. */}
-                <div className="mt-4 rounded-lg border border-neutral-200 bg-neutral-50 p-3">
-                  <p className="text-xs font-medium text-neutral-600">{t('setup.tokenCommandLabel')}</p>
+                <div className="mt-4 rounded-lg border border-line bg-subtle p-3">
+                  <p className="text-xs font-medium text-soft">{t('setup.tokenCommandLabel')}</p>
                   <div className="mt-2 flex items-center gap-2">
                     <code className="flex-1 overflow-x-auto whitespace-nowrap rounded bg-neutral-900 px-3 py-2 font-mono text-xs text-neutral-100">
                       {recoveryCommand}
@@ -392,19 +419,18 @@ export const SetupPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={copyRecoveryCommand}
-                      className="flex-shrink-0 rounded-md border border-neutral-200 bg-white p-2 text-neutral-500 hover:text-neutral-700 transition-colors"
+                      className="flex-shrink-0 rounded-md border border-line bg-panel p-2 text-muted hover:text-body transition-colors"
                       aria-label={t('setup.copyCommand')}
                       title={t('setup.copyCommand')}
                     >
-                      {copied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                      {copied ? <Check className="w-4 h-4 text-success-text" /> : <Copy className="w-4 h-4" />}
                     </button>
                   </div>
                   <a
                     href={SETUP_DOCS_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-2 inline-flex items-center gap-1 text-xs hover:underline"
-                    style={{ color: 'var(--color-primary, #5C8762)' }}
+                    className="mt-2 inline-flex items-center gap-1 text-xs hover:underline text-accent-dark"
                   >
                     {t('setup.tokenRotatedLink')}
                     <ExternalLink className="w-3 h-3" />
@@ -419,7 +445,7 @@ export const SetupPage: React.FC = () => {
           ) : step === 'account' ? (
             <form onSubmit={handleSubmit} className="space-y-6">
               <div>
-                <label htmlFor="setup-email" className="block text-sm font-medium text-neutral-700 mb-1">
+                <label htmlFor="setup-email" className="block text-sm font-medium text-body mb-1">
                   {t('setup.emailLabel')}
                 </label>
                 <Input
@@ -429,14 +455,14 @@ export const SetupPage: React.FC = () => {
                   onChange={setField('email')}
                   error={errors.email}
                   placeholder={t('setup.emailPlaceholder')}
-                  leftIcon={<Mail className="w-5 h-5 text-neutral-400" />}
+                  leftIcon={<Mail className="w-5 h-5" />}
                   autoComplete="email"
                   autoFocus
                 />
               </div>
 
               <div>
-                <label htmlFor="setup-password" className="block text-sm font-medium text-neutral-700 mb-1">
+                <label htmlFor="setup-password" className="block text-sm font-medium text-body mb-1">
                   {t('setup.passwordLabel')}
                 </label>
                 <div className="relative">
@@ -447,13 +473,13 @@ export const SetupPage: React.FC = () => {
                     onChange={setField('password')}
                     error={errors.password}
                     placeholder={t('setup.passwordPlaceholder')}
-                    leftIcon={<Lock className="w-5 h-5 text-neutral-400" />}
+                    leftIcon={<Lock className="w-5 h-5" />}
                     autoComplete="new-password"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-3 text-neutral-400 hover:text-neutral-600 transition-colors"
+                    className="absolute right-3 top-3 text-faint hover:text-soft transition-colors"
                     tabIndex={-1}
                   >
                     {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
@@ -462,7 +488,7 @@ export const SetupPage: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="setup-confirm" className="block text-sm font-medium text-neutral-700 mb-1">
+                <label htmlFor="setup-confirm" className="block text-sm font-medium text-body mb-1">
                   {t('setup.confirmLabel')}
                 </label>
                 <Input
@@ -472,7 +498,7 @@ export const SetupPage: React.FC = () => {
                   onChange={setField('confirm')}
                   error={errors.confirm}
                   placeholder={t('setup.confirmPlaceholder')}
-                  leftIcon={<Lock className="w-5 h-5 text-neutral-400" />}
+                  leftIcon={<Lock className="w-5 h-5" />}
                   autoComplete="new-password"
                 />
               </div>
@@ -501,39 +527,53 @@ export const SetupPage: React.FC = () => {
             </form>
           ) : step === 'usage' ? (
             <div className="space-y-6">
-              <p className="rounded-lg bg-neutral-50 border border-neutral-200 px-3 py-2 text-xs text-neutral-600">
+              <p className="rounded-lg bg-subtle border border-line px-3 py-2 text-xs text-soft">
                 {t('setup.usageAlwaysOn')}
               </p>
 
               <button
                 type="button"
                 onClick={() => setStep('restore')}
-                className="w-full rounded-lg border border-dashed border-neutral-300 p-3 text-left hover:bg-neutral-50 transition-colors"
+                className="w-full rounded-lg border border-dashed border-line-strong p-3 text-left hover:bg-hover-soft transition-colors"
               >
-                <span className="block text-sm font-medium text-neutral-800">{t('setup.restoreEntry')}</span>
-                <span className="block text-xs text-neutral-500">{t('setup.restoreEntryHint')}</span>
+                <span className="block text-sm font-medium text-heading">{t('setup.restoreEntry')}</span>
+                <span className="block text-xs text-muted">{t('setup.restoreEntryHint')}</span>
               </button>
 
-              {USAGE_GROUPS.map((group) => (
+              {flagsFailed && (
+                <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-body">
+                  <span>{t('setup.featuresLoadFailed')}</span>
+                  <button
+                    type="button"
+                    onClick={() => { void refetchFlags(); }}
+                    disabled={flagsFetching}
+                    className="shrink-0 rounded-md border border-line-strong px-2 py-1 font-medium text-heading hover:bg-hover-soft disabled:opacity-50"
+                  >
+                    {t('common.retry')}
+                  </button>
+                </div>
+              )}
+
+              {usageGroups.map((group) => (
                 <div key={group.id}>
-                  <h3 className="text-sm font-semibold text-neutral-800 mb-2">{t(group.titleKey)}</h3>
+                  <h3 className="text-sm font-semibold text-heading mb-2">{t(group.titleKey)}</h3>
                   <div className="space-y-2">
                     {group.features.map((key) => (
                       <label
                         key={key}
-                        className="flex items-start gap-3 rounded-lg border border-neutral-200 p-3 cursor-pointer hover:bg-neutral-50 transition-colors"
+                        className="flex items-start gap-3 rounded-lg border border-line p-3 cursor-pointer hover:bg-hover-soft transition-colors"
                       >
                         <input
                           type="checkbox"
-                          className="mt-0.5 h-4 w-4 rounded border-neutral-300"
+                          className="mt-0.5 h-4 w-4 rounded border-line-strong"
                           checked={selectedFeatures.has(key)}
                           onChange={() => toggleFeature(key)}
                         />
                         <span className="min-w-0">
-                          <span className="block text-sm font-medium text-neutral-800">
+                          <span className="block text-sm font-medium text-heading">
                             {t(`settings.features.${key}.title`)}
                           </span>
-                          <span className="block text-xs text-neutral-500">
+                          <span className="block text-xs text-muted">
                             {t(`settings.features.${key}.description`)}
                           </span>
                         </span>
@@ -544,7 +584,7 @@ export const SetupPage: React.FC = () => {
               ))}
 
               {selectedFeatures.has('bills') && !selectedFeatures.has('taxReport') && (
-                <p className="text-xs text-neutral-500">{t('setup.usageDepsNote')}</p>
+                <p className="text-xs text-muted">{t('setup.usageDepsNote')}</p>
               )}
 
               <Button
@@ -560,7 +600,7 @@ export const SetupPage: React.FC = () => {
             </div>
           ) : step === 'restore' ? (
             <div className="space-y-6">
-              <p className="text-sm text-neutral-600">{t('setup.restoreIntro')}</p>
+              <p className="text-sm text-soft">{t('setup.restoreIntro')}</p>
               <PicpeakRestoreCard />
               <Button
                 type="button"
@@ -581,12 +621,12 @@ export const SetupPage: React.FC = () => {
             />
           ) : step === 'usageReporting' ? (
             <div className="space-y-6">
-              <p className="text-sm text-neutral-700">{t('setup.usageReporting.intro')}</p>
+              <p className="text-sm text-body">{t('setup.usageReporting.intro')}</p>
 
               <UsageReportingPoints />
 
               {(usageStatusError || usageStatus?.collector_error) && (
-                <p role="alert" className="text-sm text-neutral-700">{t('setup.usageReporting.enableFailed')}</p>
+                <p role="alert" className="text-sm text-body">{t('setup.usageReporting.enableFailed')}</p>
               )}
 
               <div className="space-y-3">
@@ -623,7 +663,7 @@ export const SetupPage: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-6">
-              <p className="text-sm text-neutral-700">{t('setup.community.mission')}</p>
+              <p className="text-sm text-body">{t('setup.community.mission')}</p>
 
               <div className="space-y-3">
                 {COMMUNITY_LINKS.map(({ key, href, icon: Icon }) => (
@@ -632,18 +672,18 @@ export const SetupPage: React.FC = () => {
                     href={href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-start gap-3 rounded-lg border border-neutral-200 p-3 hover:bg-neutral-50 transition-colors"
+                    className="flex items-start gap-3 rounded-lg border border-line p-3 hover:bg-hover-soft transition-colors"
                   >
-                    <Icon className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: 'var(--color-primary, #5C8762)' }} />
+                    <Icon className="w-5 h-5 flex-shrink-0 mt-0.5 text-accent-dark" />
                     <span className="min-w-0">
-                      <span className="block text-sm font-medium text-neutral-800">
+                      <span className="block text-sm font-medium text-heading">
                         {t(`setup.community.${key}Title`)}
                       </span>
-                      <span className="block text-xs text-neutral-500">
+                      <span className="block text-xs text-muted">
                         {t(`setup.community.${key}Desc`)}
                       </span>
                     </span>
-                    <ExternalLink className="w-4 h-4 flex-shrink-0 text-neutral-400 self-center" aria-hidden="true" />
+                    <ExternalLink className="w-4 h-4 flex-shrink-0 text-faint self-center" aria-hidden="true" />
                   </a>
                 ))}
               </div>

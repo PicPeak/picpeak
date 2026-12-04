@@ -1,63 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { ThemeConfig, EventTheme, GALLERY_THEME_PRESETS } from '../types/theme.types';
-import { fontsService, extractFamilyName, type FontDefinition } from '../services/fonts.service';
-import { applyForceColorMode } from '../utils/themeMigration';
-import { getReadableForeground } from '../utils/contrast';
+import { loadFontForFamily } from '../services/fontLoader';
+import { applyForceColorMode, DARK_SURFACE_DEFAULTS, LIGHT_SURFACE_DEFAULTS } from '../utils/themeMigration';
+import { getReadableForeground, readableAccentText } from '../utils/contrast';
+import { applyStatusColors, normalizeStatusColors } from '../utils/statusColors';
 import { usePublicSettings } from '../hooks/usePublicSettings';
-
-// Self-hosted font loader. Resolves the available-fonts list once (cached for
-// 5 minutes) and lazily injects @font-face blocks into <head> only for the
-// families a page actually uses. Avoids preloading every available font on
-// every gallery view.
-const FONTS_LIST_TTL_MS = 5 * 60 * 1000;
-let fontsListPromise: Promise<FontDefinition[]> | null = null;
-let fontsListExpiresAt = 0;
-const injectedFamilies = new Set<string>();
-const FONT_STYLE_ID = 'self-hosted-fonts';
-
-function getFontsList(): Promise<FontDefinition[]> {
-  if (fontsListPromise && Date.now() < fontsListExpiresAt) {
-    return fontsListPromise;
-  }
-  fontsListPromise = fontsService.list().catch((err) => {
-    console.error('Failed to load fonts list:', err);
-    return [];
-  });
-  fontsListExpiresAt = Date.now() + FONTS_LIST_TTL_MS;
-  return fontsListPromise;
-}
-
-function ensureFontFaceLoaded(family: string, weights: number[]): void {
-  if (injectedFamilies.has(family)) return;
-  injectedFamilies.add(family);
-
-  let styleEl = document.getElementById(FONT_STYLE_ID) as HTMLStyleElement | null;
-  if (!styleEl) {
-    styleEl = document.createElement('style');
-    styleEl.id = FONT_STYLE_ID;
-    document.head.appendChild(styleEl);
-  }
-
-  // Folder name on disk = family name with hyphens. URL-encode in case of
-  // unusual characters (the scanner already restricts to subdirectory names,
-  // so this is belt-and-braces).
-  const folderName = family.replace(/ /g, '-');
-  const blocks = weights.map(
-    (w) => `@font-face{font-family:'${family}';font-style:normal;font-weight:${w};font-display:swap;src:url('/fonts/${encodeURIComponent(folderName)}/${w}.woff2') format('woff2');}`
-  );
-  styleEl.textContent += '\n' + blocks.join('\n');
-}
-
-async function loadFontForFamily(cssFontFamily: string | undefined | null): Promise<void> {
-  const family = extractFamilyName(cssFontFamily);
-  if (!family) return;
-  if (injectedFamilies.has(family)) return;
-  const fonts = await getFontsList();
-  const match = fonts.find((f) => f.family.toLowerCase() === family.toLowerCase());
-  if (!match) return; // unknown family — browser falls back to the CSS generic
-  ensureFontFaceLoaded(match.family, match.weights);
-}
 
 function resolveColorMode(mode: 'light' | 'dark' | 'auto' | undefined): 'light' | 'dark' {
   if (mode === 'dark') return 'dark';
@@ -69,12 +17,9 @@ function resolveColorMode(mode: 'light' | 'dark' | 'auto' | undefined): 'light' 
 
 interface ThemeContextType {
   theme: ThemeConfig;
-  themeName: string;
   resolvedColorMode: 'light' | 'dark';
   setTheme: (theme: ThemeConfig) => void;
-  setThemeByName: (themeName: string) => void;
   applyTheme: (theme: ThemeConfig) => void;
-  resetTheme: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -86,6 +31,9 @@ export const useTheme = () => {
   }
   return context;
 };
+
+/** The theme context, or `undefined` outside a ThemeProvider (tests, isolated renders). */
+export const useOptionalTheme = (): ThemeContextType | undefined => useContext(ThemeContext);
 
 interface ThemeProviderProps {
   children: ReactNode;
@@ -115,6 +63,13 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
       ? 'light'
       : null;
 
+  // Status colours are site-wide (Branding › Colours), not part of a theme:
+  // a gallery theme never changes what "overdue" looks like.
+  const statusColors = publicSettings?.branding_status_colors;
+  useEffect(() => {
+    applyStatusColors(normalizeStatusColors(statusColors));
+  }, [statusColors]);
+
   const applyTheme = useCallback((rawThemeConfig: ThemeConfig) => {
     const root = document.documentElement;
 
@@ -142,6 +97,21 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
       // this via `var(--color-accent-fg, #ffffff)` so a pale accent doesn't
       // leave the button text unreadable (PR #401 review follow-up).
       root.style.setProperty('--color-accent-fg', getReadableForeground(themeConfig.accentColor));
+      // Accent as TEXT (links, inline actions): the accent itself when it
+      // reads, else nudged until it does — on the studio palette's cards and
+      // page, and on the admin's light and dark panels (tokens.css picks).
+      // Same fallback as --color-surface below: a dark theme without its own
+      // surface colour paints #1a1a1a, not white.
+      const surface = themeConfig.surfaceColor
+        || (resolveColorMode(themeConfig.colorMode) === 'dark' ? DARK_SURFACE_DEFAULTS : LIGHT_SURFACE_DEFAULTS).surfaceColor;
+      const page = themeConfig.backgroundColor || surface;
+      root.style.setProperty('--color-accent-text', readableAccentText(readableAccentText(themeConfig.accentColor, surface), page));
+      root.style.setProperty('--ui-accent-text-light', readableAccentText(themeConfig.accentColor, '#ffffff'));
+      root.style.setProperty('--ui-accent-text-dark', readableAccentText(themeConfig.accentColor, '#262626'));
+    } else {
+      // No accent: drop the previous theme's text values, so nothing stale
+      // outlives a palette switch.
+      ['--color-accent-text', '--ui-accent-text-light', '--ui-accent-text-dark'].forEach((v) => root.style.removeProperty(v));
     }
 
     // Accent-dark: filled CTA background. Falls back to primaryColor for
@@ -220,55 +190,17 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
       root.style.setProperty('--font-size-base', sizeMap[themeConfig.fontSize]);
     }
     
-    // Apply shadow style
-    if (themeConfig.shadowStyle) {
-      const shadowMap = {
-        none: 'none',
-        subtle: '0 1px 3px rgba(0,0,0,0.12)',
-        normal: '0 4px 6px rgba(0,0,0,0.1)',
-        dramatic: '0 10px 25px rgba(0,0,0,0.15)',
-      };
-      root.style.setProperty('--shadow-default', shadowMap[themeConfig.shadowStyle]);
-    }
-    
     // Apply surface colors
     const effectiveMode = resolveColorMode(themeConfig.colorMode);
     setResolvedColorMode(effectiveMode);
-
-    if (themeConfig.surfaceColor) {
-      root.style.setProperty('--color-surface', themeConfig.surfaceColor);
-    } else if (effectiveMode === 'dark') {
-      // Auto-derive dark surface if not explicitly set
-      root.style.setProperty('--color-surface', '#1a1a1a');
-    } else {
-      root.style.setProperty('--color-surface', '#ffffff');
-    }
-
-    // Elevated: raised panels, image placeholders. Falls back to a slight
+    // A theme without its own surface tokens gets the mode's defaults.
+    // Elevated (raised panels, image placeholders) falls back to a slight
     // shift from surface so the layering still reads on legacy themes.
-    if (themeConfig.elevatedColor) {
-      root.style.setProperty('--color-elevated', themeConfig.elevatedColor);
-    } else if (effectiveMode === 'dark') {
-      root.style.setProperty('--color-elevated', '#242424');
-    } else {
-      root.style.setProperty('--color-elevated', '#f5f5f5');
-    }
-
-    if (themeConfig.surfaceBorderColor) {
-      root.style.setProperty('--color-surface-border', themeConfig.surfaceBorderColor);
-    } else if (effectiveMode === 'dark') {
-      root.style.setProperty('--color-surface-border', '#2e2e2e');
-    } else {
-      root.style.setProperty('--color-surface-border', '#e5e5e5');
-    }
-
-    if (themeConfig.mutedTextColor) {
-      root.style.setProperty('--color-muted-text', themeConfig.mutedTextColor);
-    } else if (effectiveMode === 'dark') {
-      root.style.setProperty('--color-muted-text', '#a3a3a3');
-    } else {
-      root.style.setProperty('--color-muted-text', '#737373');
-    }
+    const surfaceDefaults = effectiveMode === 'dark' ? DARK_SURFACE_DEFAULTS : LIGHT_SURFACE_DEFAULTS;
+    root.style.setProperty('--color-surface', themeConfig.surfaceColor || surfaceDefaults.surfaceColor);
+    root.style.setProperty('--color-elevated', themeConfig.elevatedColor || surfaceDefaults.elevatedColor);
+    root.style.setProperty('--color-surface-border', themeConfig.surfaceBorderColor || surfaceDefaults.surfaceBorderColor);
+    root.style.setProperty('--color-muted-text', themeConfig.mutedTextColor || surfaceDefaults.mutedTextColor);
 
     // Adjust shadow intensity for dark mode
     if (themeConfig.shadowStyle) {
@@ -318,19 +250,6 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     setTheme(newTheme);
     applyTheme(newTheme);
   }, [applyTheme]);
-
-  const setThemeByName = useCallback((name: string) => {
-    const presetTheme = GALLERY_THEME_PRESETS[name];
-    if (presetTheme) {
-      setThemeName(name);
-      setTheme(presetTheme.config);
-      applyTheme(presetTheme.config);
-    }
-  }, [applyTheme]);
-
-  const resetTheme = useCallback(() => {
-    setThemeByName('default');
-  }, [setThemeByName]);
 
   // Apply theme when it changes, OR when force-mode changes (so an admin
   // toggling Force dark / light in Branding flips every open tab on the
@@ -383,13 +302,10 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
 
   const contextValue = useMemo(() => ({
     theme,
-    themeName,
     resolvedColorMode,
     setTheme: setThemeConfig,
-    setThemeByName,
     applyTheme,
-    resetTheme
-  }), [theme, themeName, resolvedColorMode, setThemeConfig, setThemeByName, applyTheme, resetTheme]);
+  }), [theme, resolvedColorMode, setThemeConfig, applyTheme]);
 
   return (
     <ThemeContext.Provider value={contextValue}>

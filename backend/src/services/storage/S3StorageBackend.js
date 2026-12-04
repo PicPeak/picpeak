@@ -1,5 +1,4 @@
 const path = require('path');
-const fs = require('fs');
 const fsp = require('fs').promises;
 const crypto = require('crypto');
 const { HeadObjectCommand } = require('@aws-sdk/client-s3');
@@ -18,8 +17,7 @@ const generationIndex = require('./generationIndex');
  * can host multiple deployments without collisions.
  *
  * Atomicity: S3 has no rename. `rename()` is implemented as `copy()` + `delete()`.
- * If the process crashes between the two, the source object remains until the
- * next list-and-prune sweep — see `cleanupAbandonedTempUploads()` callers.
+ * If the process crashes between the two, the source object remains.
  */
 class S3StorageBackend {
   constructor(config) {
@@ -117,23 +115,20 @@ class S3StorageBackend {
   async put(relPath, body, options = {}) {
     this._assertWritable();
     const key = this._key(relPath);
+    let stream = null;
     if (Buffer.isBuffer(body)) {
       const { Readable } = require('stream');
-      const stream = Readable.from(body);
+      stream = Readable.from(body);
+    } else if (body && typeof body.pipe === 'function') {
+      stream = body;
+    }
+    if (stream) {
       await this.adapter.uploadStream(stream, key, {
         contentType: options.contentType,
         contentDisposition: options.contentDisposition,
         cacheControl: options.cacheControl,
         metadata: options.metadata,
-      });
-      return;
-    }
-    if (body && typeof body.pipe === 'function') {
-      await this.adapter.uploadStream(body, key, {
-        contentType: options.contentType,
-        contentDisposition: options.contentDisposition,
-        cacheControl: options.cacheControl,
-        metadata: options.metadata,
+        ...(options.signal ? { signal: options.signal } : {}),
       });
       return;
     }
@@ -151,7 +146,8 @@ class S3StorageBackend {
   }
 
   async get(relPath, options = {}) {
-    return this.adapter.downloadStream(this._key(relPath), { ifMatch: options.ifMatch, versionId: options.versionId });
+    return this.adapter.downloadStream(this._key(relPath), { ifMatch: options.ifMatch, versionId: options.versionId,
+      ...(options.signal ? { signal: options.signal } : {}) });
   }
 
   async getRange(relPath, start, end) {
@@ -201,7 +197,11 @@ class S3StorageBackend {
   async list(prefix) {
     this._assertIndexLoaded();
     const rootList = !prefix || prefix === '.';
-    const logicalPrefix = rootList ? '' : this._logical(prefix);
+    // A prefix names a directory, as on the local backend: listing
+    // 'events/active/x' returns keys under 'events/active/x/' only, never
+    // those of a sibling such as 'events/active/x-1/'.
+    const logicalDir = rootList ? '' : this._logical(prefix);
+    const logicalPrefix = !logicalDir || logicalDir.endsWith('/') ? logicalDir : `${logicalDir}/`;
     const fullPrefix = rootList ? (this.prefix ? `${this.prefix}/` : '') : this._physicalKey(logicalPrefix);
     const entries = await this._listPhysical(fullPrefix);
     const selected = key => rootList || key.startsWith(logicalPrefix);
@@ -397,10 +397,6 @@ class S3StorageBackend {
   // silently constructing a bad path.
   resolveLocalPath(_relPath) {
     return null;
-  }
-
-  static fileStreamFromPath(localPath) {
-    return fs.createReadStream(localPath);
   }
 }
 

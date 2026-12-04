@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { X, Lock, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { Lock, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
-import { Button, Input, Card } from '../common';
+import { Button, Input, Modal, Notice } from '../common';
 import { adminService } from '../../services/admin.service';
 
 interface PasswordChangeModalProps {
@@ -97,23 +97,36 @@ export const PasswordChangeModal: React.FC<PasswordChangeModalProps> = ({ isOpen
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-      <Card className="w-full max-w-md">
-        <div className="p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">{t('passwordChange.title')}</h2>
-            <button
-              onClick={onClose}
-              className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-lg transition-colors"
-            >
-              <X className="w-5 h-5 text-neutral-500" />
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      closeOnBackdrop={false}
+      size="sm"
+      title={t('passwordChange.title')}
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+          >
+            {t('passwordChange.cancel')}
+          </Button>
+          <Button
+            type="submit"
+            form="password-change-form"
+            variant="primary"
+            isLoading={changePasswordMutation.isPending}
+          >
+            {t('passwordChange.title')}
+          </Button>
+        </>
+      }
+    >
+          <form id="password-change-form" onSubmit={handleSubmit} className="space-y-4">
             {/* Current Password */}
             <div>
-              <label htmlFor="currentPassword" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              <label htmlFor="currentPassword" className="block text-sm font-medium text-body mb-1">
                 {t('passwordChange.currentPassword')}
               </label>
               <div className="relative">
@@ -124,16 +137,16 @@ export const PasswordChangeModal: React.FC<PasswordChangeModalProps> = ({ isOpen
                   onChange={handleInputChange('currentPassword')}
                   error={errors.currentPassword}
                   placeholder={t('passwordChange.currentPasswordPlaceholder')}
-                  leftIcon={<Lock className="w-5 h-5 text-neutral-400" />}
+                  leftIcon={<Lock className="w-5 h-5 text-faint" />}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPasswords(prev => ({ ...prev, current: !prev.current }))}
-                  className="absolute right-3 top-2 p-1 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded"
+                  className="absolute right-3 top-2 p-1 hover:bg-hover rounded"
                 >
                   {showPasswords.current ? 
-                    <EyeOff className="w-4 h-4 text-neutral-500" /> : 
-                    <Eye className="w-4 h-4 text-neutral-500" />
+                    <EyeOff className="w-4 h-4 text-muted" /> : 
+                    <Eye className="w-4 h-4 text-muted" />
                   }
                 </button>
               </div>
@@ -141,7 +154,7 @@ export const PasswordChangeModal: React.FC<PasswordChangeModalProps> = ({ isOpen
 
             {/* New Password */}
             <div>
-              <label htmlFor="newPassword" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              <label htmlFor="newPassword" className="block text-sm font-medium text-body mb-1">
                 {t('passwordChange.newPassword')}
               </label>
               <div className="relative">
@@ -152,16 +165,16 @@ export const PasswordChangeModal: React.FC<PasswordChangeModalProps> = ({ isOpen
                   onChange={handleInputChange('newPassword')}
                   error={errors.newPassword}
                   placeholder={t('passwordChange.newPasswordPlaceholder')}
-                  leftIcon={<Lock className="w-5 h-5 text-neutral-400" />}
+                  leftIcon={<Lock className="w-5 h-5 text-faint" />}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPasswords(prev => ({ ...prev, new: !prev.new }))}
-                  className="absolute right-3 top-2 p-1 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded"
+                  className="absolute right-3 top-2 p-1 hover:bg-hover rounded"
                 >
                   {showPasswords.new ? 
-                    <EyeOff className="w-4 h-4 text-neutral-500" /> : 
-                    <Eye className="w-4 h-4 text-neutral-500" />
+                    <EyeOff className="w-4 h-4 text-muted" /> : 
+                    <Eye className="w-4 h-4 text-muted" />
                   }
                 </button>
               </div>
@@ -169,7 +182,7 @@ export const PasswordChangeModal: React.FC<PasswordChangeModalProps> = ({ isOpen
 
             {/* Confirm Password */}
             <div>
-              <label htmlFor="confirmPassword" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              <label htmlFor="confirmPassword" className="block text-sm font-medium text-body mb-1">
                 {t('passwordChange.confirmPassword')}
               </label>
               <div className="relative">
@@ -180,55 +193,29 @@ export const PasswordChangeModal: React.FC<PasswordChangeModalProps> = ({ isOpen
                   onChange={handleInputChange('confirmPassword')}
                   error={errors.confirmPassword}
                   placeholder={t('passwordChange.confirmPasswordPlaceholder')}
-                  leftIcon={<Lock className="w-5 h-5 text-neutral-400" />}
+                  leftIcon={<Lock className="w-5 h-5 text-faint" />}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPasswords(prev => ({ ...prev, confirm: !prev.confirm }))}
-                  className="absolute right-3 top-2 p-1 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded"
+                  className="absolute right-3 top-2 p-1 hover:bg-hover rounded"
                 >
                   {showPasswords.confirm ? 
-                    <EyeOff className="w-4 h-4 text-neutral-500" /> : 
-                    <Eye className="w-4 h-4 text-neutral-500" />
+                    <EyeOff className="w-4 h-4 text-muted" /> : 
+                    <Eye className="w-4 h-4 text-muted" />
                   }
                 </button>
               </div>
             </div>
 
             {/* Password Requirements */}
-            <div className="bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 rounded-lg p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-                <div className="text-sm text-blue-800 dark:text-blue-200">
-                  <p className="font-medium">{t('passwordChange.requirements')}</p>
-                  <ul className="list-disc list-inside mt-1 space-y-1">
-                    <li>{t('passwordChange.minLength')}</li>
-                    <li>{t('passwordChange.mustDiffer')}</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex justify-end gap-3 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onClose}
-              >
-                {t('passwordChange.cancel')}
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                isLoading={changePasswordMutation.isPending}
-              >
-                {t('passwordChange.title')}
-              </Button>
-            </div>
+            <Notice tone="info" size="sm" title={t('passwordChange.requirements')}>
+              <ul className="list-disc list-inside space-y-1">
+                <li>{t('passwordChange.minLength')}</li>
+                <li>{t('passwordChange.mustDiffer')}</li>
+              </ul>
+            </Notice>
           </form>
-        </div>
-      </Card>
-    </div>
+    </Modal>
   );
 };

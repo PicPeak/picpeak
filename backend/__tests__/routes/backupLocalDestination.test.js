@@ -23,6 +23,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 
 const { bootCrmDb } = require('../integration/helpers/crmDb');
+const { decodeSettingValue } = require('../helpers/settingValue');
 const { findWriteBlocker } = require('../../src/utils/localBackupDestination');
 
 // root ignores directory modes, so a read-only parent blocks nothing.
@@ -212,7 +213,7 @@ describe('local backup destination', () => {
         .send({ backup_destination_type: 'local', backup_destination_path: `  ${target} ` });
       expect(res.status).toBe(200);
       const row = await db('app_settings').where({ setting_key: 'backup_destination_path' }).first();
-      expect(JSON.parse(row.setting_value)).toBe(target);
+      expect(decodeSettingValue(db, row.setting_value)).toBe(target);
     });
 
     it('refuses a destination that is only whitespace', async () => {

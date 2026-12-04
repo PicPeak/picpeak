@@ -12,7 +12,7 @@ const { validateFileType } = require('../utils/fileSecurityUtils');
 const logger = require('../utils/logger');
 const router = express.Router();
 
-const getStoragePath = () => process.env.STORAGE_PATH || path.join(__dirname, '../../../storage');
+const { getStoragePath } = require('../config/storage');
 
 // Multer config for per-page logo uploads. Stores into the same
 // /uploads/logos directory the global branding logo uses, with a
@@ -138,6 +138,9 @@ router.put('/pages/:slug', adminAuth, requirePermission('cms.edit'), [
     }
 
     await db('cms_pages').where('slug', slug).update(updateFields);
+    // The website renders the legal and not-found pages and links them in
+    // its footer (issue 2618).
+    require('../services/website/cache').clearWebsiteCache();
 
     const updated = await db('cms_pages').where('slug', slug).first();
 

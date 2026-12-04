@@ -46,6 +46,9 @@ jest.mock('../../src/services/contract/crud', () => {
 });
 
 // 1x1 transparent PNG — smallest valid signature pad output.
+// A readable 1x1 PNG header with no image data after it: passes the
+// signature checks on the way in, fails when pdf-lib embeds it.
+const UNSTAMPABLE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAAAAAAAA';
 const SIGNATURE_DATA_URL = 'data:image/png;base64,'
   + 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const HEX_TOKEN = /[a-f0-9]{64}/i;
@@ -68,7 +71,21 @@ async function enableFlag(key) {
 
 async function sentContract(title = 'Hochzeit') {
   const id = await contractService.createContract({ customerAccountId: customerId, title }, adminId);
-  const { token } = await contractService.sendContract(id, adminId);
+  await contractService.sendContract(id, adminId);
+  // Sending now invites signers (signatures v2, #1446) instead of minting an
+  // action token. These guards cover the single-link path a contract sent
+  // before v2 still uses, so mark this one legacy and give it a link.
+  await db('contracts').where({ id }).update({ signing_version: null });
+  const token = crypto.randomBytes(32).toString('hex');
+  await db('contract_action_tokens').insert({
+    contract_id: id,
+    token,
+    // ISO, like the services write: a bare Date reads back as
+    // "[object Object]" here, and an expiry nothing can read would make the
+    // link's expiry check meaningless in this suite.
+    expires_at: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+    created_at: new Date().toISOString(),
+  });
   return { id, token };
 }
 
@@ -171,10 +188,14 @@ describe('signing tokens in the activity log', () => {
 
     expect(forContract).toHaveLength(2);
     for (const meta of forContract) {
-      expect(meta.tokenId).toBe(tokenRow.id);
       expect(meta).not.toHaveProperty('token');
       expect(JSON.stringify(meta)).not.toMatch(HEX_TOKEN);
     }
+    // Sending invites signers (signatures v2) and mints no token, so only the
+    // signature — which arrives through the legacy link — carries a token id.
+    const withToken = forContract.filter((meta) => meta.tokenId !== undefined);
+    expect(withToken).toHaveLength(1);
+    expect(withToken[0].tokenId).toBe(tokenRow.id);
   });
 
   it('migration 216 scrubs legacy rows and is idempotent', async () => {
@@ -432,9 +453,9 @@ describe('countersignature stamping', () => {
     });
     const customerStamped = (await db('contracts').where({ id }).first()).signed_pdf_path;
 
-    // Valid base64 in a PNG data URL, but not an image the PDF can embed.
+    // A PNG header with no image data: accepted, but not something the PDF can embed.
     await contractService.recordAdminCountersignature(
-      id, { name: 'Admin', ip: '203.0.113.31', signatureDataUrl: 'data:image/png;base64,YmFk' }, adminId,
+      id, { name: 'Admin', ip: '203.0.113.31', signatureDataUrl: UNSTAMPABLE_PNG }, adminId,
     );
 
     const contract = await db('contracts').where({ id }).first();
@@ -681,13 +702,28 @@ describe('admin PDF repair actions under concurrent requests', () => {
     const before = await fullySignedWithImages('Unstampable restamp');
 
     await expect(contractService.restampSignatures(
-      before.id, { adminSignatureDataUrl: 'data:image/png;base64,YmFk' }, adminId,
+      before.id, { adminSignatureDataUrl: UNSTAMPABLE_PNG }, adminId,
     )).rejects.toMatchObject({ statusCode: 422, code: 'SIGNATURE_STAMP_FAILED' });
 
     const contract = await db('contracts').where({ id: before.id }).first();
     expect(contract.signed_pdf_path).toBe(before.signed_pdf_path);
     expect(contract.signed_pdf_render_failed_at).toBeTruthy();
     expect(await restampLogsFor(before.id)).toEqual([expect.objectContaining({ stampFailed: ['admin'] })]);
+  });
+
+  it('keeps no customer image from a re-stamp whose admin image is refused', async () => {
+    const before = await fullySignedWithImages('Refused admin restamp');
+    const pngsBefore = signaturePngs().length;
+
+    await expect(contractService.restampSignatures(
+      before.id,
+      { customerSignatureDataUrl: SIGNATURE_DATA_URL, adminSignatureDataUrl: 'data:image/png;base64,YmFk' },
+      adminId,
+    )).rejects.toMatchObject({ statusCode: 400, code: 'BAD_SIGNATURE_FORMAT' });
+
+    expect(signaturePngs().length).toBe(pngsBefore);
+    const contract = await db('contracts').where({ id: before.id }).first();
+    expect(contract.signed_customer_signature_path).toBe(before.signed_customer_signature_path);
   });
 
   it('refuses a re-send when a signature on record cannot be stamped, and mails nothing', async () => {

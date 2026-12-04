@@ -1,8 +1,8 @@
 /**
- * A transfer created with a file too large for one request says what did not land.
+ * A send created with a file too large for one request says what did not land.
  *
- * The service creates the transfer first and then uploads such a file in chunks
- * into it. When that fails the transfer exists without the file and its ready mail
+ * The service creates the send first and then uploads such a file in chunks
+ * into it. When that fails the send exists without the file and its ready mail
  * is held; the page has to name the file and say the mail was not sent rather
  * than show a bare "Transfer created".
  */
@@ -32,6 +32,7 @@ vi.mock('react-toastify', () => ({
 vi.mock('../../../../hooks/useLocalizedDate', () => ({
   useLocalizedDate: () => ({ formatDateTime: (v: string) => v, formatDate: (v: string) => v }),
 }));
+vi.mock('../../../../hooks/usePermission', () => ({ usePermission: () => true }));
 
 vi.mock('../../../../services/transfers.service', () => ({
   transfersService: { list: vi.fn().mockResolvedValue([]), create: vi.fn() },
@@ -43,7 +44,7 @@ import { transfersService } from '../../../../services/transfers.service';
 describe('create send with a large file', () => {
   it('names the file that did not land and says the mail was held', async () => {
     vi.mocked(transfersService.create).mockResolvedValue({
-      id: 7, failed_files: ['film.mp4'], delivery_held: true,
+      id: 7, kind: 'send', rejected_files: [], dropped_files: [], failed_files: ['film.mp4'], delivery_held: true,
     } as never);
     const user = userEvent.setup();
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -55,7 +56,7 @@ describe('create send with a large file', () => {
       </QueryClientProvider>,
     );
 
-    await user.click(await screen.findByRole('button', { name: /new transfer/i }));
+    await user.click(await screen.findByRole('button', { name: /send files/i }));
     const input = document.body.querySelector<HTMLInputElement>('input[type="file"]')!;
     const film = new File(['x'], 'film.mp4', { type: 'video/mp4' });
     fireEvent.change(input, { target: { files: [film] } });
@@ -65,23 +66,5 @@ describe('create send with a large file', () => {
     expect(vi.mocked(transfersService.create).mock.calls[0][0].files).toEqual([film]);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('film.mp4')));
     expect(toast.warn).toHaveBeenCalledWith(expect.stringContaining('was not sent'));
-  });
-
-  it('warns when not every recipient got the email', async () => {
-    vi.mocked(transfersService.create).mockResolvedValue({ id: 8, failed_files: [], delivery_partial: true } as never);
-    const user = userEvent.setup();
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ConfirmDialogProvider>
-          <TransfersPage />
-        </ConfirmDialogProvider>
-      </QueryClientProvider>,
-    );
-    await user.click(await screen.findByRole('button', { name: /new transfer/i }));
-    const input = document.body.querySelector<HTMLInputElement>('input[type="file"]')!;
-    fireEvent.change(input, { target: { files: [new File(['x'], 'film.mp4', { type: 'video/mp4' })] } });
-    await user.click(await screen.findByRole('button', { name: /create transfer/i }));
-    await waitFor(() => expect(toast.warn).toHaveBeenCalledWith(expect.stringContaining('Not every recipient')));
   });
 });

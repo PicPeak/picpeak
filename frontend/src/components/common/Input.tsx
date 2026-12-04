@@ -7,6 +7,11 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   helperText?: string;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
+  // On a themed page (gallery, customer portal, public pages): the field, its
+  // label, icons and helper text follow the operator's theme tokens. Without
+  // it the field keeps the admin's `.input` colours, which on a dark gallery
+  // theme left a white field under a themed label.
+  themed?: boolean;
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
@@ -18,6 +23,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       helperText,
       leftIcon,
       rightIcon,
+      themed = false,
       id,
       ...props
     },
@@ -30,7 +36,10 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         {label && (
           <label
             htmlFor={inputId}
-            className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5"
+            className={clsx(
+              'block text-sm font-medium mb-1.5',
+              themed ? 'text-theme' : 'text-body'
+            )}
           >
             {label}
           </label>
@@ -38,17 +47,17 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         <div className="relative">
           {leftIcon && (
             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <span className="text-neutral-500 dark:text-neutral-400">{leftIcon}</span>
+              <span className={themed ? 'text-muted-theme' : 'text-muted'}>{leftIcon}</span>
             </div>
           )}
           <input
             ref={ref}
             id={inputId}
             className={clsx(
-              'input',
+              themed ? 'input-themed' : 'input',
               leftIcon && 'pl-10',
               rightIcon && 'pr-10',
-              error && 'border-red-500 focus-visible:ring-red-500',
+              error && 'border-danger focus-visible:ring-accent',
               className
             )}
             aria-invalid={error ? 'true' : 'false'}
@@ -59,17 +68,23 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           />
           {rightIcon && (
             <div className="absolute inset-y-0 right-0 pr-3 flex items-center">
-              <span className="text-neutral-500 dark:text-neutral-400">{rightIcon}</span>
+              <span className={themed ? 'text-muted-theme' : 'text-muted'}>{rightIcon}</span>
             </div>
           )}
         </div>
         {error && (
-          <p id={`${inputId}-error`} className="mt-1.5 text-sm text-red-600 dark:text-red-400">
+          <p
+            id={`${inputId}-error`}
+            className={clsx('mt-1.5 text-sm', themed ? 'text-status hue-danger' : 'text-danger-text')}
+          >
             {error}
           </p>
         )}
         {helperText && !error && (
-          <p id={`${inputId}-helper`} className="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
+          <p
+            id={`${inputId}-helper`}
+            className={clsx('mt-1.5 text-sm', themed ? 'text-muted-theme' : 'text-muted')}
+          >
             {helperText}
           </p>
         )}

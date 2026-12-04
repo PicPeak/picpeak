@@ -28,9 +28,7 @@ const MARKER_REPAIR_MS = 30 * 1000;
 // scope (or none at all); where this build has the CRM access policy they run
 // as trusted maintenance.
 function trusted(run) {
-  let policy;
-  try { policy = require('../database/crmAccess'); } catch (_) { return run(); }
-  return policy.withTrustedCrmAccess('coordinated portable restore', run);
+  return require('../database/crmAccess').withTrustedCrmAccess('coordinated portable restore', run);
 }
 
 function duration(name, fallback) {
@@ -172,7 +170,7 @@ function createCoordinator({ database, work = applicationWork, leases, worker, i
     // The migration normally created these. A runtime that boots into a fence
     // left by a previous run reads them before migrations run, and concurrent
     // first use can race CREATE TABLE: only a complete schema may continue.
-    try { await control(() => require('../../migrations/core/249_portable_restore_control').up(db())); }
+    try { await control(() => require('../../migrations/core/282_portable_restore_control').up(db())); }
     catch (error) {
       for (const [table, columns] of [[CONTROL, ['storage_id', 'epoch', 'revision', 'worker_lease_json']],
         [INSTANCES, ['lease_json', 'host_id', 'startup_ready_epoch', 'heartbeat_at']], ['portable_restore_commits', ['attempt_id', 'format_version', 'options_digest']]]) {
@@ -794,7 +792,7 @@ function createCoordinator({ database, work = applicationWork, leases, worker, i
           }
           await lifetimeLease.release();
           if (row.state !== 'restart_required') throw failure('Offline restore requires supervised recovery');
-          return { ...summary(result), restored: true, externalPathsConverted: true, externalPathError: null,
+          return { ...summary(result), restored: true,
             outcome: result.outcome, restartRequired: true, attemptId: handle.attemptId };
         }
         if (stopping) throw failure();

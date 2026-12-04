@@ -41,24 +41,27 @@ const crud = require('./contract/crud');
 const sending = require('./contract/sending');
 const signatures = require('./contract/signatures');
 const conversions = require('./contract/conversions');
+const imports = require('./contract/imports');
 
-const { SECTIONS_ORDER, nextContractNumber } = helpers;
-const { renderTemplatedBody, buildPlaceholderContext, buildRenderContext } = renderContext;
+const { SECTIONS_ORDER } = helpers;
+const { renderTemplatedBody } = renderContext;
 const {
   listContracts, getContractById, createContract, createContractIdempotent, updateContract, cancelContract,
 } = crud;
 const { renderContractPdfBuffer, sendContract } = sending;
 const {
   recordCustomerSignature, recordAdminCountersignature, attachSignedPdfUpload,
-  rerenderAndResend, restampSignatures, getAuditTrail, verifyIntegrity,
+  rerenderAndResend, restampSignatures, getAuditTrail,
 } = signatures;
 const { createFromQuote, convertToEvent, convertToInvoiceOnly } = conversions;
+const { importContract } = imports;
 
 module.exports = {
   listContracts,
   getContractById,
   createContract,
   createContractIdempotent,
+  importContract,
   updateContract,
   sendContract,
   renderContractPdfBuffer,
@@ -72,13 +75,9 @@ module.exports = {
   rerenderAndResend,
   restampSignatures,
   getAuditTrail,
-  verifyIntegrity,
-  // Exported for tests + the public-route preview endpoint.
+  // Exported for tests.
   _internal: {
-    nextContractNumber,
     renderTemplatedBody,
-    buildPlaceholderContext,
-    buildRenderContext,
     SECTIONS_ORDER,
   },
 };

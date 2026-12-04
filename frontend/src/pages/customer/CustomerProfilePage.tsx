@@ -30,23 +30,9 @@ import { Lock, Save, User as UserIcon, MapPin, Phone, Mail } from 'lucide-react'
 
 import { Button, Input, Loading, CountrySelect } from '../../components/common';
 
-/**
- * Inline tile wrapper used in place of <Card> on this page.
- *
- * The global .card class (used by <Card>) hard-codes bg-white + neutral
- * borders, which fights the dark theme on the customer surface (the same
- * fix the dashboard already shipped). Pinning to the theme tokens here
- * keeps every section card consistent with the sidebar and the
- * dashboard.
- */
+/** A section card on the theme tokens, like the dashboard's. */
 const ProfileTile: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div
-    className="rounded-xl border p-6 sm:p-8"
-    style={{
-      backgroundColor: 'var(--color-surface)',
-      borderColor: 'var(--color-surface-border)',
-    }}
-  >
+  <div className="rounded-xl border p-6 sm:p-8 bg-surface border-border-token">
     {children}
   </div>
 );
@@ -55,14 +41,8 @@ import {
   type CustomerProfileFull,
   type CustomerProfileUpdate,
 } from '../../services/customer.service';
-
-const SALUTATION_OPTIONS = [
-  { value: '', labelKey: 'customer.profile.salutation.none', fallback: '— Not specified —' },
-  { value: 'Herr', labelKey: 'customer.profile.salutation.herr', fallback: 'Herr' },
-  { value: 'Frau', labelKey: 'customer.profile.salutation.frau', fallback: 'Frau' },
-  { value: 'Mx', labelKey: 'customer.profile.salutation.mx', fallback: 'Mx' },
-  { value: 'Dr', labelKey: 'customer.profile.salutation.dr', fallback: 'Dr.' },
-];
+import { useCustomerAuth } from '../../contexts/CustomerAuthContext';
+import { SALUTATION_OPTIONS } from './salutation';
 
 /** Normalise a server profile into the local form-state shape (string | ''). */
 function profileToForm(p: CustomerProfileFull): CustomerProfileUpdate {
@@ -84,9 +64,16 @@ function profileToForm(p: CustomerProfileFull): CustomerProfileUpdate {
   };
 }
 
+// Saved only by a login with the company right.
+const COMPANY_FIELDS: (keyof CustomerProfileUpdate)[] = [
+  'companyName', 'vatId', 'addressLine1', 'addressLine2', 'postalCode', 'city', 'state', 'countryCode',
+];
+
 export const CustomerProfilePage: React.FC = () => {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const { customer } = useCustomerAuth();
+  const canEditCompany = (customer?.rights?.company ?? 'act') === 'act';
 
   const { data: profile, isLoading, error } = useQuery({
     queryKey: ['customer-profile'],
@@ -125,6 +112,7 @@ export const CustomerProfilePage: React.FC = () => {
       const payload: CustomerProfileUpdate = {};
       for (const [k, v] of Object.entries(form)) {
         const key = k as keyof CustomerProfileUpdate;
+        if (!canEditCompany && COMPANY_FIELDS.includes(key)) continue;
         payload[key] = (typeof v === 'string' && v.trim() === '') ? null : v as any;
       }
       const updated = await customerService.updateProfile(payload);
@@ -188,7 +176,7 @@ export const CustomerProfilePage: React.FC = () => {
     return (
       <div className="container py-12">
         <ProfileTile>
-          <p className="text-sm text-red-600">
+          <p className="text-sm text-status hue-danger">
             {t('customer.profile.loadError', 'Could not load your profile.')}
           </p>
         </ProfileTile>
@@ -225,10 +213,11 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.email', 'Email (login)')}
               </label>
               <Input
+                themed
                 value={profile.email}
                 readOnly
                 disabled
-                leftIcon={<Mail className="w-5 h-5 text-neutral-400" />}
+                leftIcon={<Mail className="w-5 h-5" />}
               />
               <p className="mt-1 text-xs text-muted-theme">
                 {t('customer.profile.field.emailHint', 'Contact your photographer if you need to change your login email.')}
@@ -243,12 +232,7 @@ export const CustomerProfilePage: React.FC = () => {
                 id="profile-salutation"
                 value={form.salutation || ''}
                 onChange={(e) => updateField('salutation', e.target.value)}
-                className="w-full rounded-lg border px-3 h-10 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
-                style={{
-                  backgroundColor: 'var(--color-surface)',
-                  borderColor: 'var(--color-surface-border)',
-                  color: 'var(--color-text)',
-                }}
+                className="input-themed"
               >
                 {SALUTATION_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>{t(o.labelKey, o.fallback)}</option>
@@ -261,6 +245,7 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.firstName', 'First name')}
               </label>
               <Input
+                themed
                 id="profile-first-name"
                 name="given-name"
                 autoComplete="given-name"
@@ -274,6 +259,7 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.lastName', 'Last name')}
               </label>
               <Input
+                themed
                 id="profile-last-name"
                 name="family-name"
                 autoComplete="family-name"
@@ -287,6 +273,7 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.displayName', 'Display name')}
               </label>
               <Input
+                themed
                 id="profile-display-name"
                 name="nickname"
                 autoComplete="nickname"
@@ -304,7 +291,9 @@ export const CustomerProfilePage: React.FC = () => {
           <div className="flex items-center gap-2 mb-4">
             <Phone className="w-5 h-5 text-muted-theme" />
             <h2 className="text-lg font-semibold text-theme">
-              {t('customer.profile.section.contact', 'Contact & business')}
+              {canEditCompany
+                ? t('customer.profile.section.contact', 'Contact & business')
+                : t('customer.profile.section.contactOnly', 'Contact')}
             </h2>
           </div>
 
@@ -314,6 +303,7 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.phone', 'Phone')}
               </label>
               <Input
+                themed
                 id="profile-phone"
                 name="tel"
                 type="tel"
@@ -323,36 +313,38 @@ export const CustomerProfilePage: React.FC = () => {
               />
             </div>
 
-            <div>
+            {canEditCompany && <div>
               <label className="block text-sm font-medium text-theme mb-1" htmlFor="profile-company">
                 {t('customer.profile.field.companyName', 'Company name')}
               </label>
               <Input
+                themed
                 id="profile-company"
                 name="organization"
                 autoComplete="organization"
                 value={form.companyName || ''}
                 onChange={(e) => updateField('companyName', e.target.value)}
               />
-            </div>
+            </div>}
 
-            <div>
+            {canEditCompany && <div>
               <label className="block text-sm font-medium text-theme mb-1" htmlFor="profile-vat">
                 {t('customer.profile.field.vatId', 'VAT ID')}
               </label>
               {/* No standard autocomplete token for VAT — leave it off so
                   browsers don't try to fill it from a random saved value. */}
               <Input
+                themed
                 id="profile-vat"
                 name="vat-id"
                 value={form.vatId || ''}
                 onChange={(e) => updateField('vatId', e.target.value)}
               />
-            </div>
+            </div>}
           </div>
         </ProfileTile>
 
-        <ProfileTile>
+        {canEditCompany && <ProfileTile>
           <div className="flex items-center gap-2 mb-4">
             <MapPin className="w-5 h-5 text-muted-theme" />
             <h2 className="text-lg font-semibold text-theme">
@@ -380,6 +372,7 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.addressLine1', 'Address line 1')}
               </label>
               <Input
+                themed
                 id="profile-address-line1"
                 name="address-line1"
                 autoComplete="billing address-line1"
@@ -393,6 +386,7 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.addressLine2', 'Address line 2')}
               </label>
               <Input
+                themed
                 id="profile-address-line2"
                 name="address-line2"
                 autoComplete="billing address-line2"
@@ -406,6 +400,7 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.postalCode', 'Postal code')}
               </label>
               <Input
+                themed
                 id="profile-postal-code"
                 name="postal-code"
                 autoComplete="billing postal-code"
@@ -420,6 +415,7 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.city', 'City')}
               </label>
               <Input
+                themed
                 id="profile-city"
                 name="address-level2"
                 autoComplete="billing address-level2"
@@ -433,6 +429,7 @@ export const CustomerProfilePage: React.FC = () => {
                 {t('customer.profile.field.state', 'State / region')}
               </label>
               <Input
+                themed
                 id="profile-state"
                 name="address-level1"
                 autoComplete="billing address-level1"
@@ -452,10 +449,10 @@ export const CustomerProfilePage: React.FC = () => {
               />
             </div>
           </div>
-        </ProfileTile>
+        </ProfileTile>}
 
         {profileErr && (
-          <p className="text-sm text-red-600">{profileErr}</p>
+          <p className="text-sm text-status hue-danger">{profileErr}</p>
         )}
 
         <div className="flex justify-end">
@@ -482,6 +479,7 @@ export const CustomerProfilePage: React.FC = () => {
               {t('customer.profile.password.current', 'Current password')}
             </label>
             <Input
+              themed
               type="password"
               value={pwForm.current}
               onChange={(e) => setPwForm((p) => ({ ...p, current: e.target.value }))}
@@ -494,6 +492,7 @@ export const CustomerProfilePage: React.FC = () => {
               {t('customer.profile.password.next', 'New password')}
             </label>
             <Input
+              themed
               type="password"
               value={pwForm.next}
               onChange={(e) => setPwForm((p) => ({ ...p, next: e.target.value }))}
@@ -506,6 +505,7 @@ export const CustomerProfilePage: React.FC = () => {
               {t('customer.profile.password.confirm', 'Confirm new password')}
             </label>
             <Input
+              themed
               type="password"
               value={pwForm.confirm}
               onChange={(e) => setPwForm((p) => ({ ...p, confirm: e.target.value }))}

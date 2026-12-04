@@ -28,13 +28,23 @@ const { adminAuth } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
 const { handleAsync, validateRequest, successResponse } = require('../utils/routeHelpers');
 const { renumberLineItemPositions } = require('../utils/lineItemPositions');
+const {
+  LINE_KINDS, UNITS, PRICE_MODES, BOUND_TO, RATE_SOURCES,
+  extendedLineColumns, lineItemToApi, lineItemFromPayload,
+} = require('../utils/lineItemTotals');
 const { getStoragePath } = require('../config/storage');
 const invoiceService = require('../services/invoiceService');
 const accountingHistory = require('../services/accountingHistory');
-const { frozenPaymentTerm } = require('../services/invoice/paymentTerm');
 const expenseService = require('../services/expenseService');
-const { requireFeatureFlag } = require('../middleware/requireFeatureFlag');
+const { requireFeatureFlag, isFeatureEnabled } = require('../middleware/requireFeatureFlag');
 const { db } = require('../database/db');
+const { canLinkCrmToEvent, ownsProject } = require('../middleware/ownership');
+const { AppError } = require('../utils/errors');
+const { frozenPaymentTerm } = require('../services/invoice/paymentTerm');
+const { composePaymentTermSnapshot, computeDueDate, computeInvoiceTotals, ensureEventMatchesCustomer, isInvoiceEditable, resolveNetDaysForRow, UNISSUED_INVOICE_STATUSES } = require('../services/invoice/helpers');
+const { toDateOnly } = require('../utils/dateOnly');
+const { toIso, toStoredTimestamp, toTimestamp } = require('../utils/dateNormalize');
+const { roundsVatDown, normaliseVatGbpRate } = require('../utils/vatAmount');
 
 const router = express.Router();
 // Re-bill proof endpoints (#866) are behind the incoming-invoices flag.
@@ -113,6 +123,9 @@ function transformInvoice(i) {
       // identified by a null password_hash. We expose just the
       // boolean — the hash itself is dropped here.
       isPassive: i.customer_password_hash == null,
+      // No administrative emails (migration 300): the send action becomes
+      // Issue — the document is issued (in the portal when the customer has access), no mail goes out.
+      noAdminEmails: i.customer_no_admin_emails === true || i.customer_no_admin_emails === 1,
     },
     // Migration 140 — cross-document lineage UUID. See adminQuotes
     // transform for the rationale; lets the lineage card pull the
@@ -128,16 +141,18 @@ function transformInvoice(i) {
     sourceContractId: i.source_contract_id || null,
     sourceContractNumber: i.source_contract_number || null,
     eventId: i.event_id,
+    // Migration 315: the project it was created in or attached to.
+    projectId: i.project_id ?? null,
     language: i.language,
     currency: i.currency,
-    issueDate: i.issue_date,
-    dueDate: i.due_date,
+    issueDate: toDateOnly(i.issue_date),
+    dueDate: toDateOnly(i.due_date),
     installmentIndex: i.installment_index,
     installmentTotal: i.installment_total,
     installmentLabel: i.installment_label,
     installmentTrigger: i.installment_trigger,
     status: i.status,
-    scheduledSendAt: i.scheduled_send_at,
+    scheduledSendAt: toIso(i.scheduled_send_at) || null,
     sentAt: i.sent_at,
     netAmountMinor: i.net_amount_minor,
     vatRate: i.vat_rate == null ? null : Number(i.vat_rate),
@@ -145,6 +160,9 @@ function transformInvoice(i) {
     // VatRateSelect on edit; without it the dropdown falls back to rate-matching
     // and a custom-rate code is silently lost.
     vatCode: i.vat_code || null,
+    // Migration 352 — GBP per unit of the invoice currency (UK invoices in
+    // another currency only); null = no sterling VAT row.
+    vatGbpRate: i.vat_gbp_rate == null ? null : Number(i.vat_gbp_rate),
     vatAmountMinor: i.vat_amount_minor,
     shippingAmountMinor: i.shipping_amount_minor,
     totalAmountMinor: i.total_amount_minor,
@@ -174,8 +192,8 @@ function transformInvoice(i) {
     // monthlyPeriodStart/End drive the period banner on the customer
     // detail page and (later) the PDF header.
     isMonthlyDraft: i.is_monthly_draft === true || i.is_monthly_draft === 1,
-    monthlyPeriodStart: i.monthly_period_start || null,
-    monthlyPeriodEnd: i.monthly_period_end || null,
+    monthlyPeriodStart: toDateOnly(i.monthly_period_start),
+    monthlyPeriodEnd: toDateOnly(i.monthly_period_end),
     // Storno wiring (migration 114). The four FK columns drive the
     // admin UI's banners + action gating:
     //  - kind: 'invoice' | 'storno' — defaults to 'invoice' for rows
@@ -194,7 +212,7 @@ function transformInvoice(i) {
     // these, the list page shows event_name as a column, and email
     // / tax-report rendering reads them in preference to the FK.
     eventName: i.event_name || null,
-    eventDate: i.event_date || null,
+    eventDate: toDateOnly(i.event_date),
     eventTimeStart: i.event_time_start || null,
     eventTimeEnd: i.event_time_end || null,
     // `isImported` surfaces the historical-PDF flag to the admin UI
@@ -203,25 +221,6 @@ function transformInvoice(i) {
     isImported: !!i.imported_pdf_path,
     createdAt: i.created_at,
     updatedAt: i.updated_at,
-  };
-}
-
-function transformLineItem(li) {
-  return {
-    id: li.id,
-    position: li.position,
-    quantity: Number(li.quantity),
-    description: li.description,
-    unitPriceMinor: li.unit_price_minor,
-    discountPercent: li.discount_percent == null ? 0 : Number(li.discount_percent),
-    lineTotalMinor: li.line_total_minor,
-    // Hierarchy (migration 119). parentPosition comes from the
-    // self-join in getInvoiceById; parentLineItemId is the raw FK.
-    // detailsText is the optional free-form notes block rendered
-    // below the description on the PDF and customer view.
-    parentLineItemId: li.parent_line_item_id || null,
-    parentPosition: li.parent_position == null ? null : Number(li.parent_position),
-    detailsText: li.details_text || null,
   };
 }
 
@@ -244,12 +243,19 @@ const INVOICE_BODY_VALIDATORS = [
   body('currency').optional({ values: 'falsy' }).isString().isLength({ min: 3, max: 3 }),
   body('issueDate').optional({ values: 'falsy' }).isISO8601(),
   body('dueDate').optional({ values: 'falsy' }).isISO8601(),
-  body('scheduledSendAt').optional({ values: 'falsy' }).isISO8601(),
+  // isISO8601 also passes forms that name no instant ('2026-W45'), which would
+  // be stored as no send date and turn the invoice into a draft.
+  body('scheduledSendAt').optional({ values: 'falsy' }).isISO8601()
+    .custom((value) => Number.isFinite(toTimestamp(value))).withMessage('scheduledSendAt is not a date and time'),
   body('installmentIndex').optional({ values: 'falsy' }).isInt({ min: 0 }),
   body('installmentTotal').optional({ values: 'falsy' }).isInt({ min: 1 }),
   body('installmentLabel').optional({ values: 'falsy' }).isString().isLength({ max: 128 }),
   body('installmentTrigger').optional({ values: 'falsy' }).isString().isLength({ max: 32 }),
   body('vatRate').optional({ values: 'falsy' }).isFloat({ min: 0, max: 100 }),
+  // Migration 130 — the output VAT code the rate came from (null = custom rate).
+  body('vatCode').optional({ nullable: true }).isString().isLength({ max: 16 }),
+  // Migration 352 — GBP rate for a UK invoice in another currency.
+  body('vatGbpRate').optional({ nullable: true }).isFloat({ gt: 0, max: 1000000 }),
   body('shippingAmountMinor').optional({ values: 'falsy' }).isInt({ min: 0 }),
   body('ccPdfEmail').optional({ values: 'falsy' }).isString().isLength({ max: 255 }),
   body('businessBankAccountId').optional({ values: 'falsy' }).isInt({ min: 1 }),
@@ -275,6 +281,9 @@ const INVOICE_BODY_VALIDATORS = [
   // eventId links the invoice to a gallery event (FK) when created from
   // the event detail page; persisted by createInvoice (event_id).
   body('eventId').optional({ values: 'falsy' }).isInt({ min: 1 }),
+  // projectId links the invoice to a project when created from the project
+  // page (migration 315). Vetted in POST / (ownership, customer, flag).
+  body('projectId').optional({ values: 'falsy' }).isInt({ min: 1 }),
   body('eventName').optional({ values: 'falsy' }).isString().isLength({ max: 255 }),
   body('eventDate').optional({ values: 'falsy' }).isISO8601(),
   body('eventTimeStart').optional({ values: 'falsy' }).isString().isLength({ max: 8 }),
@@ -293,6 +302,20 @@ const INVOICE_BODY_VALIDATORS = [
   // (validateLineItemHierarchy).
   body('lineItems.*.parentPosition').optional({ values: 'falsy' }).isInt({ min: 1 }),
   body('lineItems.*.detailsText').optional({ values: 'falsy' }).isString().isLength({ max: 2000 }),
+  // Migration 220 (#1451). Invoices carry a quote's discount lines and units
+  // over; optional add-ons don't exist on invoices.
+  body('lineItems.*.lineKind').optional({ values: 'falsy' }).isIn(LINE_KINDS),
+  body('lineItems.*.unit').optional({ values: 'falsy' }).isIn(UNITS),
+  body('lineItems.*.priceMode').optional({ values: 'falsy' }).isIn(PRICE_MODES),
+  body('lineItems.*.rateSource').optional({ values: 'falsy' }).isIn(RATE_SOURCES),
+  body('lineItems.*.boundTo').optional({ values: 'falsy' }).isIn(BOUND_TO),
+  body('lineItems.*.promotionSnapshot').optional({ nullable: true }).isObject(),
+  // Pricing-factor snapshot on a factor-priced service line (#2440).
+  body('lineItems.*.pricingFactors').optional({ nullable: true }).isObject(),
+  // An option sub-line that adds to its parent's price (migration 371).
+  body('lineItems.*.addsToParent').optional({ nullable: true }).isBoolean(),
+  // The catalogue service a line came from (an integer column).
+  body('lineItems.*.cataloguePresetId').optional({ nullable: true }).isInt({ min: 1, max: 2147483647 }),
 ];
 
 function mapPayloadToService(body) {
@@ -301,6 +324,7 @@ function mapPayloadToService(body) {
     customerAccountId: 'customerAccountId',
     sourceQuoteId: 'sourceQuoteId',
     eventId: 'eventId',
+    projectId: 'projectId',
     language: 'language', currency: 'currency',
     issueDate: 'issueDate', dueDate: 'dueDate',
     scheduledSendAt: 'scheduledSendAt',
@@ -308,7 +332,7 @@ function mapPayloadToService(body) {
     installmentTotal: 'installmentTotal',
     installmentLabel: 'installmentLabel',
     installmentTrigger: 'installmentTrigger',
-    vatRate: 'vatRate', shippingAmountMinor: 'shippingAmountMinor',
+    vatRate: 'vatRate', vatCode: 'vatCode', vatGbpRate: 'vatGbpRate', shippingAmountMinor: 'shippingAmountMinor',
     ccPdfEmail: 'ccPdfEmail', businessBankAccountId: 'businessBankAccountId',
     qrFormat: 'qrFormat',
     eventName: 'eventName',
@@ -331,17 +355,7 @@ function mapPayloadToService(body) {
     // Same contract as the quotes route: the editor's `position` is a stable
     // row id, so the payload's array order is the display order and is what
     // gets stored (#1452).
-    out.lineItems = renumberLineItemPositions(body.lineItems.map((li, idx) => ({
-      position: li.position == null ? idx + 1 : li.position,
-      quantity: li.quantity,
-      description: li.description,
-      unit_price_minor: li.unitPriceMinor,
-      discount_percent: li.discountPercent,
-      // Migration 119 sub-item + details support — same mapping as
-      // quotes so the editor's payload shape is identical for both.
-      parent_position: li.parentPosition == null || li.parentPosition === '' ? null : Number(li.parentPosition),
-      details_text: li.detailsText == null ? null : String(li.detailsText),
-    })));
+    out.lineItems = renumberLineItemPositions(body.lineItems.map(lineItemFromPayload));
   }
   return out;
 }
@@ -361,6 +375,11 @@ router.get(
     query('sort').optional({ values: 'falsy' }).isIn(['newest', 'oldest', 'issue_asc', 'issue_desc', 'due_asc', 'due_desc', 'value_asc', 'value_desc', 'customer_asc', 'customer_desc']),
     query('page').optional({ values: 'falsy' }).isInt({ min: 1 }),
     query('pageSize').optional({ values: 'falsy' }).isInt({ min: 1, max: 100 }),
+    // The project page's add window: whether each invoice may join this
+    // project (projectService.invoiceAttachRefusal, the attach's own rule).
+    // Answered only for a project the caller may work on: the rule reads
+    // other projects unscoped.
+    query('attachTo').optional({ values: 'falsy' }).isInt({ min: 1 }),
   ],
   handleAsync(async (req, res) => {
     validateRequest(req);
@@ -382,8 +401,16 @@ router.get(
       page: req.query.page ? parseInt(req.query.page, 10) : 1,
       pageSize: req.query.pageSize ? parseInt(req.query.pageSize, 10) : 25,
     });
+    let invoices = rows.map(transformInvoice);
+    const attachTo = req.query.attachTo ? parseInt(req.query.attachTo, 10) : null;
+    if (attachTo && await isFeatureEnabled('projects') && await ownsProject(req.admin, attachTo)) {
+      const { invoiceAttachRefusal } = require('../services/projectService');
+      const refusals = [];
+      for (const row of rows) refusals.push(await invoiceAttachRefusal(row, attachTo));
+      invoices = invoices.map((inv, i) => ({ ...inv, attachRefusal: refusals[i]?.code || null }));
+    }
     return successResponse(res, {
-      invoices: rows.map(transformInvoice),
+      invoices,
       pagination: { total, page, pageSize, totalPages: Math.ceil(total / pageSize) || 1 },
     });
   })
@@ -421,13 +448,79 @@ router.get(
     invoiceOut.skontoPercent = skontoPercent || null;
     return successResponse(res, {
       invoice: invoiceOut,
-      lineItems: data.lineItems.map(transformLineItem),
+      lineItems: data.lineItems.map(lineItemToApi),
       payments: data.payments.map(transformPaymentLog),
+      // A booking deposit booked here that was refunded or disputed since.
+      depositAlerts: await require('../services/bookingDeposits').depositAlertsForInvoice(data.payments),
     });
   })
 );
 
 // ---- create + update -------------------------------------------------
+
+// Why a new invoice may not join project `projectId`, or null when it may:
+// - the feature is on;
+// - the project is the caller's: created by them, or any for a super admin.
+//   The rule the CRM access layer applies to project_id on an invoice insert
+//   (crmAccess validateWrite), so it is refused here with a clear answer
+//   rather than failing inside createInvoice. 404, so no existence oracle;
+// - the customer is billed per event: a monthly or manual customer's lines go
+//   into one shared draft (createInvoice → appendToMonthlyDraft), which no
+//   single project can hold, so the link would silently drop;
+// - it is not another customer's (projects hold one customer), adopting the
+//   customer when the project has none yet.
+async function projectLinkRefusal(req, projectId) {
+  if (!(await isFeatureEnabled('projects'))) {
+    return { status: 403, body: { error: 'Projects feature is disabled', code: 'PROJECTS_DISABLED' } };
+  }
+  const projectService = require('../services/projectService');
+  const owned = await projectService.carriedProjectId(projectId, req.admin.id);
+  const project = owned ? await db('projects').where({ id: owned }).first('id', 'customer_account_id') : null;
+  // Not found, or not one the caller created: the same answer either way.
+  if (!project) return { status: 404, body: { error: 'Project not found, or not one you created' } };
+  const customer = await db('customer_accounts').where({ id: req.body.customerAccountId }).first('billing_cadence');
+  if (customer && (customer.billing_cadence === 'monthly' || customer.billing_cadence === 'manual')) {
+    return {
+      status: 422,
+      body: {
+        error: 'This customer is billed monthly or by hand, so the invoice goes into their collected draft and cannot belong to one project. Create it without the project.',
+        code: 'PROJECT_INVOICE_COLLECTED_BILLING',
+      },
+    };
+  }
+  // Last, because it writes: a project with no customer adopts this one, unless
+  // something it holds is another customer's (holdProjectToCustomer is atomic,
+  // so two invoices racing on an empty project cannot both win). Done before
+  // the invoice exists, so a refused link never leaves an invoice behind.
+  // The gallery the invoice is for has to be in the same project, or the
+  // invoice would count in the gallery's project and not in this one.
+  const eventId = parseInt(req.body.eventId, 10);
+  if (eventId) {
+    const event = await db('events').where({ id: eventId }).first('project_id');
+    if (event?.project_id != null && Number(event.project_id) !== Number(project.id)) {
+      return { status: 422, body: { error: 'That gallery belongs to another project', code: 'PROJECT_EVENT_MISMATCH' } };
+    }
+  }
+  // Likewise the quote it is made from (the only source this route takes:
+  // mapPayloadToService passes sourceQuoteId on), and anything else of that
+  // quote's deal: the deal rolls up into its project, so the invoice would
+  // count there as well as here. The deal is read unscoped.
+  const sourceQuoteId = parseInt(req.body.sourceQuoteId, 10);
+  if (sourceQuoteId) {
+    const source = await db('quotes').where({ id: sourceQuoteId }).first('project_id', 'deal_uuid');
+    const elsewhere = (source?.project_id != null && Number(source.project_id) !== Number(project.id))
+      || (source?.deal_uuid && await projectService.dealProjectElsewhere(source.deal_uuid, project.id));
+    if (elsewhere) {
+      return { status: 422, body: { error: 'The quote it is made from, or its deal, belongs to another project', code: 'PROJECT_SOURCE_MISMATCH' } };
+    }
+  }
+  const held = await projectService.holdProjectToCustomer(project.id, req.body.customerAccountId);
+  if (!held) {
+    return { status: 422, body: { error: 'That project belongs to a different customer', code: 'PROJECT_CUSTOMER_MISMATCH' } };
+  }
+  req.projectCustomerAdopted = held === 'adopted';
+  return null;
+}
 
 router.post(
   '/',
@@ -435,18 +528,43 @@ router.post(
   [body('customerAccountId').isInt({ min: 1 }), ...INVOICE_BODY_VALIDATORS],
   handleAsync(async (req, res) => {
     validateRequest(req);
+    const linkedEvent = parseInt(req.body.eventId, 10);
+    // The CRM owner rule (canLinkCrmToEvent; the gallery's ⋯ menu offers
+    // "Create invoice" on the same flag, can_link_crm).
+    if (linkedEvent && !canLinkCrmToEvent(req.admin, await db('events').where({ id: linkedEvent }).first('id', 'created_by'))) {
+      return res.status(403).json({ error: 'That event is not yours to link' });
+    }
+    const linkedProject = parseInt(req.body.projectId, 10);
+    if (linkedProject) {
+      const refusal = await projectLinkRefusal(req, linkedProject);
+      if (refusal) return res.status(refusal.status).json(refusal.body);
+    }
     // createInvoice always returns `{ invoiceIds: number[] }` —
     // single-installment / standalone case is a one-element array,
     // multi-installment is N (auto-routed through
     // spawnInstallmentInvoices). The response surfaces the first
     // invoice's payload (the one the editor redirects to) plus the
     // full id list so the editor can show "N invoices created".
-    const { invoiceIds } = await invoiceService.createInvoice(mapPayloadToService(req.body), req.admin.id);
+    let created;
+    try {
+      created = await invoiceService.createInvoice(mapPayloadToService(req.body), req.admin.id);
+    } catch (err) {
+      // The invoice was refused after the project adopted its customer: give
+      // the project back, so the next document for the right customer fits.
+      if (linkedProject && req.projectCustomerAdopted) {
+        await require('../services/projectService').releaseAdoptedCustomer(linkedProject, req.body.customerAccountId);
+      }
+      throw err;
+    }
+    const { invoiceIds } = created;
+    if (linkedProject) {
+      await require('../services/projectService').promoteInquiry(linkedProject);
+    }
     const firstId = invoiceIds[0];
     const data = await invoiceService.getInvoiceById(firstId);
     return successResponse(res, {
       invoice: transformInvoice(data.invoice),
-      lineItems: data.lineItems.map(transformLineItem),
+      lineItems: data.lineItems.map(lineItemToApi),
       invoiceIds,
     }, 201, 'Invoice created');
   })
@@ -589,7 +707,7 @@ router.post(
     const inserted = await accountingHistory.auditedInsert(db, 'invoices', row, {
       actor: req.admin.id, source: 'invoice.import',
     });
-    const invoiceId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    const invoiceId = inserted[0].id;
     capabilityEvidence(res, 'crm_invoice_import');
 
     return successResponse(res, {
@@ -610,24 +728,91 @@ router.put(
     const id = parseInt(req.params.id, 10);
     const existing = await db('invoices').where({ id }).first();
     if (!existing) return res.status(404).json({ error: 'Invoice not found' });
+    // A Storno mirrors the invoice it cancels and is never edited, also
+    // while it waits to be sent.
+    if (existing.kind === 'storno') {
+      return res.status(409).json({ error: 'A Storno cannot be edited.', code: 'IS_STORNO' });
+    }
     // Once an invoice has been sent to the customer it becomes a
     // legal record under CH/LI/DE/AT tax rules ("Rechnung ist
     // ausgestellt"). Modifying it in place would break the audit
     // trail — the correct workflow is to cancel the original +
-    // issue a new one. Only `scheduled` (not yet sent) invoices
-    // remain editable.
-    if (existing.status !== 'scheduled') {
+    // issue a new one. Only invoices that have not left the system
+    // remain editable: `scheduled`, and `pending_delivery`, which
+    // is hidden from the customer and the books until "Mark delivered & send".
+    if (!UNISSUED_INVOICE_STATUSES.has(existing.status)) {
       return res.status(409).json({
         error: `Cannot edit invoice with status '${existing.status}'. Sent invoices are locked — cancel and reissue if changes are needed.`,
         code: 'INVOICE_LOCKED',
       });
     }
+    if (!isInvoiceEditable(existing)) {
+      return res.status(409).json({
+        error: 'This invoice already has a payment recorded. Cancel and reissue it if changes are needed.',
+        code: 'INVOICE_LOCKED',
+      });
+    }
     const payload = mapPayloadToService(req.body);
+    // A delivery invoice goes out with "Mark delivered & send", never by date.
+    // Sending sets the issue date, and the release compares the due date with it.
+    if (existing.status === 'pending_delivery' && (payload.scheduledSendAt
+        || (payload.installmentTrigger && payload.installmentTrigger !== existing.installment_trigger)
+        || (payload.issueDate && toDateOnly(payload.issueDate) !== toDateOnly(existing.issue_date)))) {
+      return res.status(409).json({
+        error: 'An invoice awaiting delivery is sent by marking it delivered. It cannot take a send date, an issue date or another trigger.',
+        code: 'INVOICE_SENDS_ON_DELIVERY',
+      });
+    }
+    // The checks above are reads; this makes the write lose to a send or a
+    // payment that landed since, instead of changing what was just issued.
+    const unchanged = { id, status: existing.status, paid_amount_minor: existing.paid_amount_minor };
+    const lockedError = () => new AppError('This invoice was sent or paid in the meantime. Reload it.', 409, 'INVOICE_LOCKED');
 
     const history = { actor: req.admin.id, source: 'invoice.update' };
+    // Configured lines carry an agreed specification and, for gallery items,
+    // an explicit source-to-invoice-line billing stamp. The editor replaces
+    // line IDs wholesale; use the correction workflow rather than destroying
+    // that frozen record (also on SQLite with FK enforcement disabled).
+    if ((Array.isArray(payload.lineItems) || payload.vatRate !== undefined || payload.vatCode !== undefined)
+        && await db('invoice_line_items').where({ invoice_id: id }).whereNotNull('configuration_snapshot').first()) {
+      return res.status(409).json({ error: 'This invoice contains frozen product specifications. Cancel and reissue it through the invoice correction workflow before changing its financial lines.', code: 'PRODUCT_SPECIFICATION_FROZEN' });
+    }
 
     // Recompute totals if line items are present.
     let updates = { updated_at: new Date() };
+
+    // Linked event and VAT code save with the checks createInvoice makes. The
+    // customer is fixed once the invoice exists: monthly drafts, quote
+    // lineage, installment siblings and re-billed proofs all hang off it, so
+    // moving one invoice to another customer would split them.
+    if (payload.customerAccountId
+        && parseInt(payload.customerAccountId, 10) !== Number(existing.customer_account_id)) {
+      return res.status(409).json({
+        error: 'The customer of an existing invoice cannot be changed. Cancel this invoice and create a new one for the other customer.',
+        code: 'INVOICE_CUSTOMER_LOCKED',
+      });
+    }
+    const nextEventId = Object.prototype.hasOwnProperty.call(payload, 'eventId')
+      ? (parseInt(payload.eventId, 10) || null) : existing.event_id;
+    if (nextEventId !== (existing.event_id ?? null)) {
+      if (nextEventId && !canLinkCrmToEvent(req.admin, await db('events').where({ id: nextEventId }).first('id', 'created_by'))) {
+        return res.status(403).json({ error: 'That event is not yours to link' });
+      }
+      if (nextEventId) await ensureEventMatchesCustomer(nextEventId, existing.customer_account_id);
+      updates.event_id = nextEventId;
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, 'vatCode')) {
+      updates.vat_code = payload.vatCode ? String(payload.vatCode).slice(0, 16) : null;
+    }
+    // The GBP rate of a UK invoice in another currency. A currency change
+    // re-checks it, so a switch to GBP drops the rate.
+    if (Object.prototype.hasOwnProperty.call(payload, 'vatGbpRate') || payload.currency !== undefined) {
+      const { profile } = await require('../services/businessProfileService').getProfile();
+      updates.vat_gbp_rate = normaliseVatGbpRate(
+        Object.prototype.hasOwnProperty.call(payload, 'vatGbpRate') ? payload.vatGbpRate : existing.vat_gbp_rate,
+        { countryCode: profile?.country_code, currency: payload.currency ?? existing.currency },
+      );
+    }
     const map = {
       language: 'language', currency: 'currency',
       issueDate: 'issue_date', dueDate: 'due_date',
@@ -642,8 +827,8 @@ router.put(
       // Per-invoice Skonto opt-out (migration 126).
       skontoDisabled: 'skonto_disabled',
       // Inline event snapshot (migration 123) — editable as long as
-      // the invoice is still in 'scheduled' status (this route already
-      // gates on that above).
+      // the invoice has not been issued (this route already gates on
+      // that above).
       eventName: 'event_name',
       eventDate: 'event_date',
       eventTimeStart: 'event_time_start',
@@ -653,13 +838,13 @@ router.put(
       if (Object.prototype.hasOwnProperty.call(payload, api)) updates[col] = payload[api];
     }
     // A customer has one open monthly draft per currency and VAT rate
-    // (migration 256). Moving a draft onto the key of another one would trip
+    // (migration 375). Moving a draft onto the key of another one would trip
     // the unique index; say so instead.
     if ((existing.is_monthly_draft === true || existing.is_monthly_draft === 1)
         && (updates.currency !== undefined || updates.vat_rate !== undefined)) {
       const taken = await db('invoices')
         .where({
-          customer_account_id: existing.customer_account_id, is_monthly_draft: true,
+          customer_account_id: existing.customer_account_id, is_monthly_draft: true, status: 'scheduled',
           currency: updates.currency ?? existing.currency,
         })
         .where('vat_rate', Math.round(Number(updates.vat_rate ?? existing.vat_rate ?? 0) * 100) / 100)
@@ -672,6 +857,14 @@ router.put(
         });
       }
     }
+    // Stored as ISO text, so the scheduler's comparison matches on SQLite too.
+    // The editor sends a zone-less 'YYYY-MM-DDTHH:mm' cut from the stored UTC
+    // value, so it is read as UTC: an unchanged save keeps the same instant.
+    if (Object.prototype.hasOwnProperty.call(updates, 'scheduled_send_at')) {
+      updates.scheduled_send_at = toStoredTimestamp(updates.scheduled_send_at);
+      // A new send date releases an invoice held after its date passed.
+      if (updates.scheduled_send_at && existing.send_held_at) updates.send_held_at = null;
+    }
     // Payment-term selection: re-snapshot the template when the admin
     // changes it. Mirrors createInvoice — once the column is set the
     // PDF renderer prefers it over the source-quote fallback.
@@ -681,15 +874,7 @@ router.put(
         const tpl = await db('payment_term_templates').where({ id }).first();
         if (tpl) {
           updates.payment_term_template_id = tpl.id;
-          updates.payment_term_snapshot = JSON.stringify({
-            description: tpl.description || null,
-            net_days: tpl.net_days,
-            skonto_percent: tpl.skonto_percent,
-            skonto_within_days: tpl.skonto_within_days,
-            installments: typeof tpl.installments === 'string'
-              ? (() => { try { return JSON.parse(tpl.installments); } catch { return null; } })()
-              : tpl.installments || null,
-          });
+          updates.payment_term_snapshot = composePaymentTermSnapshot(tpl, tpl);
         }
       } else {
         // Explicit clear — admin picked "no template".
@@ -718,15 +903,7 @@ router.put(
           updates.payment_timing_template_id = timing.id;
           // Clear the legacy FK — the editor is moving off it.
           updates.payment_term_template_id = null;
-          updates.payment_term_snapshot = JSON.stringify({
-            description: timing.description || netDays.description || null,
-            net_days: netDays.net_days,
-            skonto_percent: netDays.skonto_percent,
-            skonto_within_days: netDays.skonto_within_days,
-            installments: typeof timing.installments === 'string'
-              ? (() => { try { return JSON.parse(timing.installments); } catch { return null; } })()
-              : timing.installments || null,
-          });
+          updates.payment_term_snapshot = composePaymentTermSnapshot(netDays, timing);
         }
       } else {
         // Explicit clear — admin emptied both.
@@ -742,6 +919,17 @@ router.put(
       updates.payment_term_snapshot = await frozenPaymentTerm(db, {
         snapshot: updates.payment_term_snapshot, sourceQuoteId: existing.source_quote_id,
       });
+    }
+
+    // A delivery invoice's due date stays machine-set until someone changes
+    // it, so marking delivered can still re-anchor it. Keep it on the formula
+    // when the payment term moves underneath it.
+    if (existing.status === 'pending_delivery' && Object.prototype.hasOwnProperty.call(updates, 'payment_term_snapshot')
+        && (!payload.dueDate || toDateOnly(payload.dueDate) === toDateOnly(existing.due_date))) {
+      const dueAfter = (netDays) => computeDueDate(new Date(toDateOnly(existing.issue_date)), netDays).toISOString().slice(0, 10);
+      if (toDateOnly(existing.due_date) === dueAfter(await resolveNetDaysForRow(existing))) {
+        updates.due_date = dueAfter(await resolveNetDaysForRow({ ...existing, ...updates }));
+      }
     }
 
     if (Array.isArray(payload.lineItems)) {
@@ -764,17 +952,20 @@ router.put(
           line_total_minor: lineTotal,
           parent_position: isSubItem ? parseInt(li.parent_position, 10) : null,
           details_text: li.details_text || null,
+          // Migration 220 — keep line kind, unit, rate + promotion on edit.
+          ...extendedLineColumns(li, { invoice: true }),
         };
       });
-      const { resolveParentTotalsFromSubItems } = require('../services/quoteService')._internal;
-      resolveParentTotalsFromSubItems(items);
-      let net = 0;
-      for (const it of items) {
-        if (it.parent_position == null) net += parseInt(it.line_total_minor, 10) || 0;
-      }
       const vatRate = Number(payload.vatRate ?? existing.vat_rate ?? 0);
-      const vatAmount = Math.round(net * vatRate / 100);
       const shipping = parseInt(payload.shippingAmountMinor ?? existing.shipping_amount_minor ?? 0, 10);
+      // Optional sub-cent reconciliation (crm_invoice_round_total), as on
+      // create: the editor shows it, so the saved net must follow it too.
+      const { netMinor: net, vatMinor: vatAmount } = computeInvoiceTotals(items, {
+        vatRate,
+        shippingMinor: shipping,
+        roundTotal: (await require('../utils/appSettings').getAppSetting('crm_invoice_round_total', false)) === true,
+        roundVatDown: await roundsVatDown(),
+      });
       updates.net_amount_minor = net;
       updates.vat_amount_minor = vatAmount;
       updates.vat_rate = vatRate;
@@ -794,21 +985,21 @@ router.put(
       const quoteService = require('../services/quoteService');
       const { validateLineItemHierarchy, insertLineItemsHierarchical } = quoteService._internal;
       await db.transaction(async (trx) => {
+        if (!(await accountingHistory.auditedUpdate(trx, 'invoices', unchanged, updates, history))) throw lockedError();
         await accountingHistory.auditedDelete(trx, 'invoice_line_items', { invoice_id: id }, history);
         if (items.length > 0) {
           validateLineItemHierarchy(items);
           await insertLineItemsHierarchical(trx, 'invoice_line_items', 'invoice_id', id, items, history);
         }
-        await accountingHistory.auditedUpdate(trx, 'invoices', { id }, updates, history);
       });
-    } else {
-      await accountingHistory.auditedUpdate(db, 'invoices', { id }, updates, history);
+    } else if (!(await accountingHistory.auditedUpdate(db, 'invoices', unchanged, updates, history))) {
+      throw lockedError();
     }
 
     const data = await invoiceService.getInvoiceById(id);
     return successResponse(res, {
       invoice: transformInvoice(data.invoice),
-      lineItems: data.lineItems.map(transformLineItem),
+      lineItems: data.lineItems.map(lineItemToApi),
     }, 200, 'Invoice updated');
   })
 );
@@ -844,8 +1035,11 @@ router.post(
     const proofInboundIds = Array.isArray(req.body.proofInboundIds)
       ? req.body.proofInboundIds.map((n) => parseInt(n, 10)).filter(Number.isInteger)
       : undefined;
-    await invoiceService.sendInvoice(parseInt(req.params.id, 10), req.admin.id, { proofInboundIds });
-    return successResponse(res, { sent: true });
+    // The admin's Send button is the one caller that may re-send an invoice
+    // that is already out (the "Resend" action).
+    const result = await invoiceService.sendInvoice(parseInt(req.params.id, 10), req.admin.id, { proofInboundIds, allowResend: true });
+    // A double click that waited for the first send reports that send, not one of its own.
+    return successResponse(res, { sent: !!result?.sent, alreadySent: !!result?.alreadySent });
   })
 );
 
@@ -972,7 +1166,8 @@ router.get(
   handleAsync(async (req, res) => {
     validateRequest(req);
     const id = parseInt(req.params.id, 10);
-    const buf = await invoiceService.renderInvoicePdfBuffer(id);
+    // A sent invoice opens the file that went out; a scheduled one renders live.
+    const buf = await invoiceService.getInvoicePdfBuffer(id);
     // Build a useful filename: `<invoiceNumber>_<customerName>.pdf`.
     // The number + customer come from a small joined fetch; we
     // already loaded everything inside renderInvoicePdfBuffer, but

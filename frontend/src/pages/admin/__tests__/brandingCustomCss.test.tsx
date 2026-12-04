@@ -37,6 +37,7 @@ vi.mock('../../../services/settings.service', async () => {
 vi.mock('../../../services/fonts.service', () => ({
   fontsService: { list: vi.fn(async () => []) },
   extractFamilyName: (s: string) => s,
+  FONTS_QUERY_KEY: ['fonts'],
 }));
 
 vi.mock('../../../services/businessProfile.service', () => ({
@@ -59,6 +60,10 @@ vi.mock('../../../components/admin/CustomerDashboardBrandingCard', () => ({
 }));
 vi.mock('../../../components/admin/PdfTypographyCard', () => ({
   PdfTypographyCard: () => null,
+}));
+vi.mock('../../../components/admin/PdfThemeCard', () => ({
+  PdfThemeCard: () => null,
+  usePdfThemeDrafts: () => ({ isDirty: false, invalidScopes: [], save: async () => [], discard: () => {} }),
 }));
 vi.mock('../../../components/admin', async () => {
   const actual = await vi.importActual<any>('../../../components/admin');

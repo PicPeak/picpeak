@@ -30,7 +30,13 @@ const renderForm = (config: Record<string, unknown>) => {
 };
 
 const scheduleSelect = () => screen.getByDisplayValue(/backup.configuration.schedule.options/) as HTMLSelectElement;
-const save = () => userEvent.click(screen.getByRole('button', { name: /backup.configuration.saveSettings/ }));
+// The save bar's button is disabled while nothing changed, so flip a
+// checkbox that is not under test before saving.
+const touch = () => userEvent.click(screen.getByRole('checkbox', { name: /whatToBackup\.photos/ }));
+const save = async () => {
+  await touch();
+  await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+};
 
 describe('BackupConfiguration schedule', () => {
   it('shows a cron stored in backup_schedule as Custom, and saves the same schedule', async () => {
@@ -90,10 +96,10 @@ describe('BackupConfiguration destination highlight', () => {
     const selected = screen.getByRole('button', { name: /destinationTypes.local.name/ });
     const other = screen.getByRole('button', { name: /destinationTypes.s3.name/ });
 
-    expect(selected.className).toContain('border-primary-600');
-    expect(selected.querySelector('svg')?.getAttribute('class')).toContain('text-primary-600');
-    expect(other.className).not.toContain('border-primary-600');
-    expect(selected.className).not.toMatch(/border-primary(\s|$)|accent-dark\//);
+    expect(selected.className).toContain('border-accent');
+    expect(selected.querySelector('svg')?.getAttribute('class')).toContain('text-accent');
+    expect(other.className).not.toMatch(/border-accent(\s|$)/);
+    expect(selected.className).not.toMatch(/accent-dark\//);
   });
 });
 
@@ -112,7 +118,7 @@ describe('BackupConfiguration restore-point retention', () => {
     expect(field().value).toBe('0');
     await userEvent.clear(field());
     await userEvent.type(field(), '3');
-    await save();
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
     expect(onSave.mock.calls[0][0]).toEqual(expect.objectContaining({ backup_retention_count: 3 }));
   });
 });

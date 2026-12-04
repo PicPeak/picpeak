@@ -1,7 +1,37 @@
 const express = require('express');
 const { db, withRetry } = require('../database/db');
 const logger = require('../utils/logger');
+const { normaliseDownloadLimit } = require('../services/downloadQuota');
+const { normalizeStatusColors } = require('../utils/statusColors');
+const { configuration } = require('../modules/photoSales/providers');
+const { parseLightboxMaxZoomPercent, DEFAULT_LIGHTBOX_ZOOM_PERCENT } = require('../utils/lightboxZoom');
 const router = express.Router();
+
+// nginx uses an internal subrequest so gallery HTML gets exactly one policy.
+router.get('/photo-sales-policy', require('../modules/photoSales/galleryCsp').galleryPolicy, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('X-PicPeak-Gallery-CSP', res.get('Content-Security-Policy'));
+  res.status(204).end();
+});
+
+// Embed pages (issue 1112): nginx asks with the page URI in X-Original-URI
+// whether /gallery/:slug/embed/:token may be framed, and by whom. 204 with the
+// frame-ancestors source list, or 404, on which nginx serves the page with
+// the site's usual SAMEORIGIN headers.
+router.get('/embed-frame-policy', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const embed = require('../services/galleryEmbed');
+    const parts = embed.embedPathParts(req.get('X-Original-URI'));
+    const event = parts && await embed.resolveEmbed(decodeURIComponent(parts.slug), parts.token);
+    if (!event) return res.status(404).end();
+    res.set('X-PicPeak-Embed-Ancestors', embed.frameAncestors(event));
+    return res.status(204).end();
+  } catch (error) {
+    logger.warn('Embed frame policy lookup failed', { error: error.message });
+    return res.status(404).end();
+  }
+});
 
 // Get public settings (branding and theme)
 router.get('/', async (req, res) => {
@@ -27,8 +57,19 @@ router.get('/', async (req, res) => {
               'event_default_allow_comments',
               'event_default_allow_reactions',
               'event_default_allow_color_labels',
+              'event_default_allow_decisions',
+              'event_default_allow_favorite_lists',
               'event_default_keybind_mode',
+              // Download limit default (issue 1560) — pre-fills the create form.
+              'event_default_download_limit',
+              // Uploader names (#1561), for the create form.
+              'event_default_guest_name_mode',
+              'event_default_show_credits_to_guests',
+              // Folder structure default (issue 1786), for the create form.
+              'event_default_folder_structure',
               'gallery_show_filter_bar',
+              // Maximum lightbox zoom (issue 2281).
+              'gallery_lightbox_max_zoom_percent',
               'event_phone_field_enabled',
               // #613 — guest upload UI needs to know the per-batch file
               // count limit so it can render a real number in the
@@ -49,7 +90,12 @@ router.get('/', async (req, res) => {
               // the "Sign in with SSO" button (and its label). Only these
               // two oidc_* keys are public; issuer/client stay admin-only.
               'oidc_enabled',
-              'oidc_button_label'
+              'oidc_button_label',
+              // Event codes (issue 2495), by key like the backend resolver:
+              // a generic settings writer may have stored them under
+              // another setting_type.
+              'general_event_codes_enabled',
+              'general_root_event_code_page'
             ]);
         })
         .select('setting_key', 'setting_value');
@@ -78,6 +124,7 @@ router.get('/', async (req, res) => {
     });
 
     // Return only safe public settings
+    const checkout = await configuration();
     const publicSettings = {
       branding_company_name: settingsObject.branding_company_name || '',
       branding_company_tagline: settingsObject.branding_company_tagline || '',
@@ -128,6 +175,9 @@ router.get('/', async (req, res) => {
         : settingsObject.branding_force_color_mode === 'light'
           ? 'light'
           : null,
+      // Status colours (Branding › Colours). Only the hues the studio picked;
+      // the frontend falls back to tokens.css for the rest.
+      branding_status_colors: normalizeStatusColors(settingsObject.branding_status_colors),
       // Login-page-only branding (#354 follow-up). Applies exclusively
       // to /admin/login and /customer/login — the rest of the app keeps
       // using branding_logo_size / branding_logo_max_height. Default
@@ -146,6 +196,9 @@ router.get('/', async (req, res) => {
       // storage is always HH:mm (24h); only the displayed form toggles.
       // Default '24h' to match the operator's CH/DE locale.
       general_time_format: settingsObject.general_time_format === '12h' ? '12h' : '24h',
+      // The instance time zone a date-only gallery expiry ends its day in
+      // (utils/galleryExpiry): every view shows an expiry as its day there.
+      expiry_time_zone: await require('../utils/galleryExpiry').getInstanceTimeZone(),
       // CRM overview tile visibility (admin-only — these are surfaced
       // via the public-settings endpoint because the dashboard reads
       // them on mount and the value never depends on auth state. All
@@ -165,6 +218,17 @@ router.get('/', async (req, res) => {
       // Cached (10s TTL): this endpoint is unauthenticated and hit by every
       // new client; the login route itself always checks uncached.
       oidc_local_login_disabled: await require('../services/oidcService').isLocalLoginDisabledCached().catch(() => false),
+      // Passkey login (issue 1733): the origin passkeys are bound to, or null
+      // when the login page should not offer one (no valid relying party for
+      // this install, SSO-only mode, or nobody has registered a passkey). The
+      // page compares it with its own origin before showing the button.
+      passkey_origin: await (async () => {
+        const passkeyService = require('../services/passkeyService');
+        const rp = await passkeyService.getRelyingParty();
+        if (!rp.available || !(await passkeyService.anyRegistered())) return null;
+        if (await require('../services/oidcService').isLocalLoginDisabledCached()) return null;
+        return rp.origin;
+      })().catch(() => null),
       // The public address (issue 2630): links an admin copies for guests are
       // built on it, so an admin panel opened on an internal domain still
       // hands out the public one. Same resolver as emails; null when nothing
@@ -178,10 +242,10 @@ router.get('/', async (req, res) => {
       enable_recaptcha: settingsObject.security_enable_recaptcha === true || settingsObject.security_enable_recaptcha === 'true',
       recaptcha_site_key: settingsObject.security_recaptcha_site_key || null,
       maintenance_mode: settingsObject.general_maintenance_mode === true || settingsObject.general_maintenance_mode === 'true',
-      // Legacy Umami flag. Kept for back-compat: on pre-#663 installs without
-      // `analytics_tracker_provider` the data-only client still reads it. The
-      // collector URLs and site IDs stay server-side; the client only needs
-      // to know which provider is on.
+      // Legacy Umami flag. Part of the public response, so it stays; the
+      // bundled client reads the resolved `analytics_tracker_provider` below
+      // instead. The collector URLs and site IDs stay server-side; the client
+      // only needs to know which provider is on.
       umami_enabled: settingsObject.analytics_umami_enabled === true || settingsObject.analytics_umami_enabled === 'true',
       // The share URL is the bearer link to the whole Umami dashboard, not
       // tracker bootstrap; the admin analytics page reads it from
@@ -199,6 +263,11 @@ router.get('/', async (req, res) => {
           ? 'umami'
           : 'none';
       })(),
+      // Whether the client drops events for a browser that sends Do Not Track
+      // (issue 1921). On unless switched off; Global Privacy Control is
+      // always honoured and has no switch.
+      analytics_honor_do_not_track: settingsObject.analytics_honor_do_not_track !== false
+        && settingsObject.analytics_honor_do_not_track !== 'false',
       // Never distribute administrator-supplied executable HTML, including
       // legacy rows written through another generic settings endpoint.
       analytics_custom_head_html: '',
@@ -214,6 +283,14 @@ router.get('/', async (req, res) => {
       // Defaults to false (matches the prior hard-coded form default), so
       // existing installs see no behaviour change until an admin flips it.
       event_default_feedback_enabled: settingsObject.event_default_feedback_enabled === true,
+      // Uploader names (#1561). Off by default; the backend applies the same
+      // fallbacks when a create request omits them.
+      event_default_guest_name_mode: ['off', 'optional', 'required'].includes(settingsObject.event_default_guest_name_mode)
+        ? settingsObject.event_default_guest_name_mode
+        : 'off',
+      event_default_show_credits_to_guests: settingsObject.event_default_show_credits_to_guests === true,
+      // Folder structure (issue 1786): on unless turned off, as on create.
+      event_default_folder_structure: settingsObject.event_default_folder_structure !== false,
       // Per-type feedback defaults (#1044). The fallbacks mirror
       // FEEDBACK_TOGGLES in services/feedbackDefaults.js — the backend is
       // still the authority; these only pre-fill the create form.
@@ -223,11 +300,20 @@ router.get('/', async (req, res) => {
       event_default_allow_comments: settingsObject.event_default_allow_comments !== false,
       event_default_allow_reactions: settingsObject.event_default_allow_reactions !== false,
       event_default_allow_color_labels: settingsObject.event_default_allow_color_labels === true,
+      event_default_allow_decisions: settingsObject.event_default_allow_decisions === true,
+      event_default_allow_favorite_lists: settingsObject.event_default_allow_favorite_lists === true,
       event_default_keybind_mode: settingsObject.event_default_keybind_mode === 'lightroom' ? 'lightroom' : 'colors',
+      // Download limit default (issue 1560). null = unlimited; the backend
+      // applies the same value when a create request omits the field.
+      event_default_download_limit: normaliseDownloadLimit(settingsObject.event_default_download_limit),
       // Phone-number field on events is opt-in (#322).
       event_phone_field_enabled: settingsObject.event_phone_field_enabled === true,
       // Whether to show the search/sort filter bar in public galleries (default: true)
       gallery_show_filter_bar: settingsObject.gallery_show_filter_bar !== false,
+      // Maximum lightbox zoom in percent of the original's pixels (issue
+      // 2281). 100 unless a valid value is stored: today's ceiling.
+      gallery_lightbox_max_zoom_percent: parseLightboxMaxZoomPercent(settingsObject.gallery_lightbox_max_zoom_percent)
+        ?? DEFAULT_LIGHTBOX_ZOOM_PERCENT,
       // Upload settings (safe to expose - needed for client-side validation)
       allowed_file_types: settingsObject.general_allowed_file_types || 'jpg,jpeg,png,webp',
       // #613 — per-batch file count limit. The guest UserPhotoUpload modal
@@ -255,7 +341,17 @@ router.get('/', async (req, res) => {
       // SEO meta tag flags (safe to expose - these are intended for crawlers)
       seo_meta_noindex: settingsObject.seo_meta_noindex === true,
       seo_meta_nofollow: settingsObject.seo_meta_nofollow === true,
-      seo_meta_noai: settingsObject.seo_meta_noai === true
+      seo_meta_noai: settingsObject.seo_meta_noai === true,
+      // Event codes (issue 2495): opt-in; the root leads to /code only while
+      // they are on.
+      general_event_codes_enabled: settingsObject.general_event_codes_enabled === true,
+      general_root_event_code_page: settingsObject.general_event_codes_enabled === true
+        && settingsObject.general_root_event_code_page === true,
+      // Public integration capabilities only; secret credentials stay server-side.
+      photo_sales_checkout_configured: checkout.available.length > 0,
+      photo_sales_providers: checkout.available,
+      photo_sales_preferred_provider: checkout.preferred,
+      snipcart_api_key: checkout.snipcart_public_key,
     };
 
     res.json(publicSettings);

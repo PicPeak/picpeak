@@ -86,8 +86,11 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 # its connection test spawn `rsync -e ssh` and `ssh`. Without them an rsync
 # backup fails with ENOENT, and operators had to build their own image, which
 # every update then replaced.
+# libraw-tools: LibRaw's dcraw_emu and raw-identify, which develop camera RAW
+# photos in the photo editor (issue 2619). LibRaw is LGPL-2.1/CDDL and is only
+# ever run as this separate program, never linked or bundled. About 3 MiB.
 RUN apk add --no-cache dumb-init postgresql-client ffmpeg su-exec \
-    fontconfig ttf-dejavu ttf-liberation poppler-utils exiftool rsync openssh-client && \
+    fontconfig ttf-dejavu ttf-liberation poppler-utils exiftool rsync openssh-client libraw-tools && \
     fc-cache -f
 
 # Create non-root user
@@ -101,6 +104,16 @@ COPY --from=builder --chown=nodejs:nodejs /app/bin/local-process-lease.node ./bi
 
 # Ensure all source files are readable and wait script is executable
 RUN chmod -R a+r /app && chmod +x wait-for-db.sh
+
+# The release channel of the branch or tag this image was built from
+# (.github/scripts/build-channel.sh). Beta-only features follow it
+# (src/utils/releaseChannel.js). A file, not an ENV, so a compose file cannot
+# switch it; written after the source copy so a stray file in the build
+# context cannot set it. Empty (a local or smoke build): no file, the
+# version in package.json decides.
+ARG BUILD_CHANNEL
+RUN if [ -n "$BUILD_CHANNEL" ]; then printf '%s\n' "$BUILD_CHANNEL" > /app/BUILD_CHANNEL && chmod a+r /app/BUILD_CHANNEL; \
+    else rm -f /app/BUILD_CHANNEL; fi
 
 # Register picpeak's bundled brand fonts (assets/fonts/<Family>/*.ttf — the
 # same files PDFKit and the web UI use) with fontconfig, so when sharp/librsvg

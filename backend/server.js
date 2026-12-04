@@ -154,26 +154,8 @@ if (process.env.NODE_ENV === 'production' && isTrustProxyUnset()) {
 // Security middleware with custom CSP
 // In native HTTP installs, do NOT force HTTPS for subresources.
 const enableHsts = process.env.ENABLE_HSTS === 'true';
-const cspDirectives = {
-  defaultSrc: ["'self'"],
-  scriptSrc: [
-    "'self'",
-    'https://www.google.com',
-    'https://www.gstatic.com'
-  ],
-  styleSrc: ["'self'", "'unsafe-inline'", "https:"], // Required for styled components
-  imgSrc: ["'self'", "data:", "https:", "blob:"], // Allow data URLs and external images
-  connectSrc: ["'self'", 'https://www.google.com', 'https://www.gstatic.com'], // API connections
-  fontSrc: ["'self'", "https:", "data:"], // Web fonts
-  objectSrc: ["'none'"], // Disable plugins
-  mediaSrc: ["'self'", "blob:"], // Audio/video, incl. page-created blobs (matches imgSrc)
-  frameSrc: ["'self'", 'https://www.google.com'],
-};
-// Only upgrade insecure requests when HSTS explicitly enabled (HTTPS deployment)
-if (enableHsts) {
-  // In helmet, an empty array enables the directive
-  cspDirectives.upgradeInsecureRequests = [];
-}
+const { siteDirectives, galleryPolicy } = require('./src/modules/photoSales/galleryCsp');
+const cspDirectives = siteDirectives();
 
 app.use(cookieParser());
 
@@ -272,7 +254,10 @@ const corsOptions = {
   //
   // X-Request-Id carries the correlation id (middleware/requestId.js) that an
   // admin can quote from an error message.
-  exposedHeaders: ['Content-Disposition', 'Retry-After', 'X-Request-Id'],
+  //
+  // X-Error-Code names a download refused for a missing guest identity
+  // (issue 2503), where the HEAD preflight of a direct download has no body.
+  exposedHeaders: ['Content-Disposition', 'Retry-After', 'X-Request-Id', 'X-Poster-Pending', 'X-Error-Code'],
 };
 
 // Only attach CORS to API endpoints, not static assets
@@ -298,6 +283,15 @@ app.options('/api/*', cors(corsOptions));
 // PicPeak credentials, or forwards arbitrary upstream responses.
 app.use('/api/analytics/tracker', require('./src/routes/analyticsTrackerProxy'));
 
+// Photo sales: the Snipcart order webhook reads the RAW request bytes (the
+// development HMAC is computed over them), so it is mounted ahead of the
+// global JSON body parsers. That also puts it ahead of the API rate limiter,
+// so the router carries its own. Unmatched gallery paths fall through to the
+// regular gallery router below unchanged.
+app.use('/api/gallery', require('./src/routes/gallery/snipcartWebhook'));
+// Stripe authenticates the original bytes with a timestamped signature.
+app.use('/api/photo-sales/stripe/webhook', require('./src/routes/stripeWebhook'));
+
 // Health check endpoint. Public, so it answers only `status` (see
 // src/services/healthCheck.js).
 //
@@ -312,178 +306,113 @@ app.use('/api/analytics/tracker', require('./src/routes/analyticsTrackerProxy'))
 // or the rate limiter's per-IP budget.
 app.get(['/health', '/api/health'], healthHandlers.ordinary);
 
-// Initialize rate limiters (they will be created dynamically)
+// The single-page landing document (header, footer, fonts, styles): one
+// builder for `/` and the editor's preview (src/services/publicSiteDocument).
+const { buildPublicSiteDocument, readShowAgb } = require('./src/services/publicSiteDocument');
 
-// The stylesheet below is interpolated into a raw-text <style> element, where
-// the HTML parser ends the element at the first `</style` regardless of CSS
-// structure. Every segment — palette, base CSS, operator CSS — is settings
-// data, so the whole thing is escaped at the sink rather than trusting each
-// producer. `<` → `\3c ` is the same character to a CSS parser.
-const { escapeCssForStyleElement } = require('./src/utils/cssSanitizer');
-
-function composeInlineStyles(payload) {
-  const { branding } = payload;
-  const cssSegments = [];
-
-  cssSegments.push(`:root {
-  --brand-primary: ${branding.colors.primary};
-  --brand-accent: ${branding.colors.accent};
-  --brand-background: ${branding.colors.background};
-  --brand-text: ${branding.colors.text};
-  --brand-surface: ${branding.colors.surface || '#ffffff'};
-  --brand-elevated: ${branding.colors.elevated || '#f5f5f5'};
-  --brand-border: ${branding.colors.border || '#e5e5e5'};
-  --brand-muted-text: ${branding.colors.mutedText || '#737373'};
-}`);
-
-  if (payload.baseCss) {
-    cssSegments.push(payload.baseCss);
+// The website builder's pages (issue 2618). Same headers as the single
+// page; the CSP adds media-src for a hero video, and the captcha's origins on
+// a page with a contact form while it is on (captcha.js). Answers 304 on a matching
+// validator, and the noindex header travels with the cached page.
+function sendWebsitePage(req, res, page, slug) {
+  if (page.status === 302) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, page.location);
+    return;
   }
-
-  if (payload.css) {
-    cssSegments.push(`/* Custom styles */\n${payload.css}`);
+  // Counted server-side (no cookie, no script); a revalidation is a view too.
+  // A published page by its slug; every address with no page in one bucket
+  // (pageViews.NOT_FOUND_PAGE), so made-up addresses add no rows; the legal
+  // pages are not the website's own and not counted.
+  if (req.method === 'GET' && (!page.system || page.notFound)) {
+    const pageViews = require('./src/services/website/pageViews');
+    pageViews.recordPageView({
+      slug: page.notFound ? pageViews.NOT_FOUND_PAGE : slug, userAgent: req.get('user-agent'), referer: req.get('referer'), host: req.get('host'),
+      ip: require('./src/utils/clientIp').clientIpForAudit(req), gpc: req.get('Sec-GPC'), dnt: req.get('DNT'),
+    });
   }
-
-  return escapeCssForStyleElement(cssSegments.join('\n\n'));
-}
-
-function escapeHtml(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
-
-function renderBrandHeader(branding) {
-  const displayName = escapeHtml(branding.companyName || 'PicPeak');
-  const logoSrc = encodeURI(branding.logoUrl || '/picpeak-logo-transparent.png');
-  const logo = `<img src="${logoSrc}" alt="${displayName}" class="brand-logo" loading="lazy" decoding="async" />`;
-
-  const tagline = branding.companyTagline
-    ? `<p class="brand-tagline">${escapeHtml(branding.companyTagline)}</p>`
-    : '';
-
-  return `<header class="site-header">
-  <div class="header-inner">
-    <div class="brand">
-      ${logo}
-      <div class="brand-copy">
-        <p class="brand-label">${displayName}</p>
-        ${tagline}
-      </div>
-    </div>
-    <nav class="site-nav">
-      <a href="#features">${'Features'}</a>
-      <a href="#workflow">${'Workflow'}</a>
-      <a href="#collections">${'Collections'}</a>
-      <a href="#stories">${'Stories'}</a>
-      <a href="#contact">${'Contact'}</a>
-    </nav>
-  </div>
-</header>`;
-}
-
-function renderBrandFooter(branding) {
-  const displayName = escapeHtml(branding.companyName || 'PicPeak');
-  const footerNote = branding.footerText
-    ? `<p>${escapeHtml(branding.footerText)}</p>`
-    : '<p>Powered by PicPeak to keep every celebration beautifully organised.</p>';
-
-  const supportEmail = escapeHtml(branding.supportEmail || '');
-  const supportLink = supportEmail
-    ? `<a href="mailto:${supportEmail}">Support</a>`
-    : '';
-
-  const legalLinks = `
-    <a href="/datenschutz">Privacy Policy</a>
-    <a href="/impressum">Impressum</a>
-    ${supportLink}
-  `;
-
-  return `<footer class="site-footer" id="contact">
-  <div class="footer-inner">
-    <div>
-      <h2>${displayName}</h2>
-      ${footerNote}
-    </div>
-    <div class="footer-links">
-      ${legalLinks}
-    </div>
-  </div>
-</footer>`;
-}
-
-function buildSeoMetaTags(seoSettings) {
-  const tags = [];
-  const robotsDirectives = [];
-
-  if (seoSettings.seo_meta_noindex) robotsDirectives.push('noindex');
-  if (seoSettings.seo_meta_nofollow) robotsDirectives.push('nofollow');
-
-  if (robotsDirectives.length > 0) {
-    tags.push(`<meta name="robots" content="${robotsDirectives.join(', ')}" />`);
+  // Every header before the conditional answer: a 304 updates the cached
+  // copy's headers, so it must carry this page's policy, not Helmet's.
+  if (page.noindex) res.setHeader('X-Robots-Tag', 'noindex');
+  res.setHeader('Cache-Control', 'public, max-age=30, must-revalidate');
+  res.setHeader('ETag', page.etag);
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Content-Security-Policy', require('./src/services/website/captcha').websiteCsp(page.captcha));
+  if (req.headers['if-none-match'] === page.etag) {
+    res.status(304).end();
+    return;
   }
-
-  if (seoSettings.seo_meta_noai) {
-    tags.push('<meta name="robots" content="noai, noimageai" />');
-  }
-
-  return tags.join('\n  ');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.status(page.status || 200).send(page.html);
 }
 
-// Inter for the landing page, served from the /fonts mount below — the same
-// files frontend/src/index.css declares for the SPA. The document used to
-// link fonts.googleapis.com for this, which leaked every visitor's IP to
-// Google even though the rest of the app had already moved to self-hosted
-// fonts for exactly that reason. 500 is not shipped; the browser falls back
-// to the nearest declared weight, as it already does in the SPA.
-const PUBLIC_SITE_FONT_FACES = `
-    @font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/Inter/400.woff2') format('woff2'); }
-    @font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/Inter/600.woff2') format('woff2'); }
-    @font-face { font-family: 'Inter'; font-style: normal; font-weight: 700; font-display: swap; src: url('/fonts/Inter/700.woff2') format('woff2'); }
-  `;
+// A path the app answers itself (document.js; the maintenance gate asks the same).
+const ownedByApp = (slug) => require('./src/services/website/document').ownedByApp(slug);
 
-function buildPublicSiteDocument(payload) {
-  const inlineStyles = composeInlineStyles(payload);
-  const header = renderBrandHeader(payload.branding);
-  const footer = renderBrandFooter(payload.branding);
-  const seoMeta = payload.seoSettings ? buildSeoMetaTags(payload.seoSettings) : '';
+// A path the website does not answer (the builder off, the site not live)
+// goes on to the app. Behind nginx, whose website location marks its
+// requests (X-PicPeak-Spa-Fallback), the answer is an internal redirect to
+// the SPA shell. Without nginx, the routes below.
+const viaNginxWebsiteLocation = (req) => req.get('X-PicPeak-Spa-Fallback') === '1';
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(payload.title)}</title>
-  <meta name="description" content="Curated photo galleries and stories from unforgettable celebrations." />
-  ${seoMeta}
-  <style>${PUBLIC_SITE_FONT_FACES}</style>
-  <style>${inlineStyles}</style>
-</head>
-<body>
-  <div class="site-shell">
-    ${header}
-    <main class="site-main">
-      ${payload.html}
-    </main>
-    ${footer}
-  </div>
-</body>
-</html>`;
+function notOurs(req, res, next) {
+  if (viaNginxWebsiteLocation(req)) {
+    res.setHeader('X-Accel-Redirect', '/__spa');
+    return res.status(200).end();
+  }
+  return next();
+}
+
+// That location turns every 404 into the SPA shell (so an older backend's,
+// or a path nothing answers, still gets the app), so the website's own
+// not-found page goes to nginx's internal /__website/ location instead,
+// which asks again without the mark and lets the page's 404 through. It is
+// counted there, once.
+function handOverNotFound(req, res, slug) {
+  res.setHeader('X-Accel-Redirect', `/__website/${slug}`);
+  return res.status(200).end();
+}
+
+// `/<slug>` of a published website page, a legal page, or, for any other
+// address, the not-found page, all while the website is live. Anything else
+// (the flag off, the site not live) is not the website's to answer.
+async function handleWebsitePageRequest(req, res, next) {
+  try {
+    // Paths the app owns (/health, /admin, ...) never cost a lookup.
+    if (ownedByApp(req.params[0])) return notOurs(req, res, next);
+    const page = await require('./src/services/website/service').resolvePublicPage(req.params[0]);
+    if (!page) return notOurs(req, res, next);
+    if (page.notFound && viaNginxWebsiteLocation(req)) return handOverNotFound(req, res, req.params[0]);
+    return sendWebsitePage(req, res, page, req.params[0]);
+  } catch (error) {
+    logger.error('Failed to render website page', { error: error.message });
+    return notOurs(req, res, next);
+  }
 }
 
 async function handlePublicSiteRequest(req, res, next) {
   try {
+    const websitePage = await require('./src/services/website/service').resolvePublicPage('')
+      .catch((error) => {
+        logger.error('Failed to render website home page', { error: error.message });
+        return null;
+      });
+    if (websitePage) {
+      sendWebsitePage(req, res, websitePage, '');
+      return;
+    }
+
     const payload = await getPublicSitePayload();
 
     if (!payload.enabled) {
       // The root is crawlable (robotsTxtService), so say it here too.
       res.setHeader('X-Robots-Tag', 'noindex');
-      res.redirect(302, '/admin/login');
+      // Opt-in (issue 2495): the root leads guests to the event-code entry
+      // page instead of the admin login, only while event codes are on.
+      const { getAppSetting } = require('./src/utils/appSettings');
+      const toCodePage = (await getAppSetting('general_event_codes_enabled', false)) === true
+        && (await getAppSetting('general_root_event_code_page', false)) === true;
+      res.redirect(302, toCodePage ? '/code' : '/admin/login');
       return;
     }
 
@@ -501,6 +430,10 @@ async function handlePublicSiteRequest(req, res, next) {
       }
       payload.seoSettings = seoSettings;
     } catch {}
+
+    // The AGB link is opt-in (migration 316): only once the admin switched
+    // the page on in CMS Pages.
+    payload.showAgb = await readShowAgb();
 
     const document = buildPublicSiteDocument(payload);
 
@@ -582,6 +515,11 @@ app.use(createAuthRateLimitGate(rateLimitService.getAuthLimiter));
 // body is already parsed, so the scoped parser must run first.
 // fallbackLimitBytes mirrors the 2mb parser right below: a body that fits it
 // never triggers the identity check.
+// A chunk body is raw bytes; refuse a mislabelled one before a parser reads it.
+{
+  const { requireOctetStreamChunk, CHUNK_ROUTE_PREFIXES } = require('./src/middleware/chunkBodyType');
+  app.use(CHUNK_ROUTE_PREFIXES, requireOctetStreamChunk);
+}
 app.use(['/api/admin', '/api/v1'], createLargeJsonBody({ limit: '50mb', fallbackLimitBytes: 2 * 1024 * 1024 }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
@@ -681,12 +619,10 @@ app.use('/uploads/favicons', setCorsHeaders, secureStatic(path.join(storagePath,
 // admin-writable and a restored backup can populate it, so anything else in
 // it must not be served from the app origin. nosniff keeps a browser from
 // promoting a font response to another type.
-const { isPublicFontFile } = require('./src/middleware/secureStatic');
-const fontStaticOpts = {
-  maxAge: '7d',
-  onlyServe: isPublicFontFile,
-  setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
-};
+const { fontReadThrough, fontStaticOpts } = require('./src/middleware/fontReadThrough');
+// Uploaded fonts kept in an object store (S3): served from a local copy, so
+// every replica serves what any replica uploaded (issue 2618).
+app.use('/fonts', setCorsHeaders, fontReadThrough());
 app.use(
   '/fonts',
   setCorsHeaders,
@@ -728,12 +664,20 @@ const {
   isSocialCrawler,
   handleGalleryOgRequest,
   handleGalleryOgCover,
+  buildOgMetadata,
+  renderOgHtml,
 } = require('./src/services/galleryOgService');
 app.get('/og/gallery/:slug', handleGalleryOgRequest);
 // Public hero-photo cover served as og:image when the admin has flipped
 // events.og_image_share_enabled (#474). Unauthenticated by design;
 // returns 404 unless the opt-in is on AND a hero_photo_id is set.
 app.get('/og/gallery/:slug/cover', handleGalleryOgCover);
+// Same for PicTransfer links: nginx rewrites crawler hits on
+// /transfer/:token and /transfer-upload/:token here so the preview shows
+// the transfer's name + the branding tagline instead of the SPA stub.
+const { handleTransferOgRequest } = require('./src/services/transferOgService');
+app.get('/og/transfer/:token', handleTransferOgRequest('send'));
+app.get('/og/transfer-upload/:token', handleTransferOgRequest('request'));
 
 // Branded URL shortener (#699). /s/<short_slug> is bot-UA aware:
 //   - Social crawler → server-render OG for the target event so the
@@ -741,14 +685,14 @@ app.get('/og/gallery/:slug/cover', handleGalleryOgCover);
 //     in the rendered HTML points back at /s/<slug>, not the underlying
 //     gallery URL — so a re-share of the same short URL keeps the cache
 //     warm even if the underlying gallery slug rotates.
-//   - Browser → 302 to the stored target_path. The target_path was
-//     captured at create time from the event's slug + share_token + the
-//     global "Use short gallery URLs" setting, so it doesn't silently
-//     change later.
+//   - Browser → 302 to the gallery. The target_path's shape (slug or
+//     token form) was captured at create time from the global "Use short
+//     gallery URLs" setting, so a toggle flip doesn't move it; the slug or
+//     token itself is read off the current event, so a rename doesn't
+//     break the link (resolveTargetPath).
 //   - Soft-deleted → 410 Gone so the admin can tell their delete worked
 //     vs. a typo'd unknown slug (which returns 404).
 const galleryShortUrlService = require('./src/services/galleryShortUrlService');
-const { buildOgMetadata, renderOgHtml } = require('./src/services/galleryOgService');
 app.get('/s/:shortSlug', async (req, res) => {
   try {
     const row = await galleryShortUrlService.findByShortSlug(req.params.shortSlug);
@@ -764,7 +708,7 @@ app.get('/s/:shortSlug', async (req, res) => {
     // target_path so a future migration that adds new target shapes
     // (slideshow, client-access) doesn't need to rewrite the URL parser.
     if (isSocialCrawler(req.get('user-agent'))) {
-      const event = await require('./src/database/db').db('events')
+      const event = await db('events')
         .where({ id: row.event_id })
         .first('slug');
       if (event?.slug) {
@@ -789,9 +733,11 @@ app.get('/s/:shortSlug', async (req, res) => {
       return res.status(410).type('text/plain').send('Short URL points at a deleted event');
     }
 
-    // Browser path: redirect. Hit accounting is fire-and-forget.
+    // Browser path: redirect, carrying the query along (issue 1733: a
+    // `?photo=` link through the shortener). Hit accounting is fire-and-forget.
     galleryShortUrlService.recordHit(row.id).catch(() => {});
-    return res.redirect(302, row.target_path);
+    const targetPath = await galleryShortUrlService.resolveTargetPath(row);
+    return res.redirect(302, galleryShortUrlService.redirectTarget(targetPath, req.originalUrl));
   } catch (err) {
     logger.error('Short URL resolver failed', { slug: req.params.shortSlug, error: err.message });
     return res.status(500).type('text/plain').send('Internal server error');
@@ -813,6 +759,37 @@ app.get('/robots.txt', async (req, res) => {
     res.status(200).send('User-agent: *\nDisallow: /\n');
   }
 });
+
+// sitemap.xml of the published website (issue 2618); 404 while the builder
+// is not live.
+// These run before the SPA block mounts compression() (and the API stays
+// uncompressed), so the website's HTML and sitemap take it themselves, as
+// the home page gets it there. /site-media serves already compressed images.
+const websiteCompression = compression();
+app.get('/sitemap.xml', websiteCompression, async (req, res, next) => {
+  try {
+    const xml = await require('./src/services/website/service').sitemapXml();
+    if (!xml) return next();
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.status(200).send(xml);
+  } catch (error) {
+    logger.error('Failed to generate sitemap.xml', { error: error.message });
+    return next();
+  }
+});
+
+// Website images: signed rendition URLs only (issue 2618). Cross-origin
+// loadable like /fonts: the editor's preview takes them from the backend's
+// origin when the admin runs on another one.
+app.use('/site-media', setCorsHeaders, require('./src/routes/publicWebsiteMedia'));
+
+// Website builder pages at a single clean path segment (issue 2618). Only
+// slug-shaped paths reach the handler; it hands everything it does not own
+// on to the SPA routes below.
+// Paths the app owns (/health, /api, /admin, ...) pass by untouched.
+const compressWebsitePage = (req, res, next) => (ownedByApp(req.params[0]) ? next() : websiteCompression(req, res, next));
+app.get(require('./src/services/website/validators').PAGE_PATH_PATTERN, compressWebsitePage, handleWebsitePageRequest);
 
 // Dynamic favicon endpoints. Browsers — notably Safari — request
 // /favicon.ico and /apple-touch-icon*.png directly at the site root and are
@@ -873,6 +850,7 @@ app.use('/api/admin/usage', require('./src/routes/adminUsage'));
 app.use('/api/admin/external-media', require('./src/routes/adminExternalMedia'));
 // Gallery routes - main routes first, then feedback routes
 app.use('/api/gallery', galleryRoutes);
+app.use('/api/photo-checkout', require('./src/routes/photoCheckout'));
 app.use('/api/gallery', require('./src/routes/galleryFeedback'));
 app.use('/api/gallery', require('./src/routes/galleryGuests'));
 app.use('/api/admin', adminRoutes);
@@ -882,15 +860,30 @@ app.use('/api/admin/system', require('./src/routes/adminSystem'));
 // per event. Mounted at /api/admin so the routes appear at
 // /api/admin/events/:eventId/short-urls and /api/admin/short-urls/:id.
 app.use('/api/admin', require('./src/routes/adminShortUrls'));
+// Gallery folders (issue 1786) and two-stage delivery (issue 1562): routes
+// under /api/admin/events/:eventId/folders|folder-requests|delivery.
+app.use('/api/admin', require('./src/routes/adminFolders'));
+app.use('/api/admin', require('./src/routes/adminDelivery'));
 app.use('/api/admin/feature-flags', require('./src/routes/adminFeatureFlags'));
 app.use('/api/admin/whatsapp', require('./src/routes/adminWhatsapp'));
-app.use('/api/admin/backup', require('./src/routes/adminBackup'));
 app.use('/api/admin/database-backup', require('./src/routes/adminDatabaseBackup'));
 app.use('/api/admin/feedback', require('./src/routes/adminFeedback'));
 app.use('/api/admin', require('./src/routes/adminGuests'));
 app.use('/api/admin/image-security', require('./src/routes/adminImageSecurity'));
 app.use('/api/admin/thumbnails', require('./src/routes/adminThumbnails'));
+// adminPhotos is mounted twice on purpose (audit §2.3, issue 1670): here as
+// /api/admin/photos/:eventId/... for the media and repair endpoints the admin
+// UI reads (thumbnail, photo, preview, repair-* jobs), and in routes/admin.js
+// as /api/admin/events/:eventId/photos/... for the CRUD calls photos.service.ts
+// makes. Both sit behind the same global middleware; neither tree is dead, so
+// neither is removed. adminPhotoDimensions shares the prefix for the same
+// reason.
 app.use('/api/admin/photos', require('./src/routes/adminPhotoDimensions'));
+// The photo editor (issue 2619), ahead of adminPhotos so /:eventId/photos/edit/*
+// is not taken for a photo id.
+app.use('/api/admin/photos', require('./src/routes/adminPhotoEditor'));
+app.use('/api/admin/photo-edit-presets', require('./src/routes/adminPhotoEditPresets'));
+app.use('/api/admin/photo-edit-filters', require('./src/routes/adminPhotoEditFilters'));
 app.use('/api/admin/photos', require('./src/routes/adminPhotos'));
 app.use('/api/admin/photo-export', require('./src/routes/adminPhotoExport'));
 app.use('/api/admin/css-templates', require('./src/routes/adminCssTemplates'));
@@ -931,6 +924,7 @@ app.use('/api/admin/roles', require('./src/routes/adminRoles'));
 // PR #458 → #470 history in the middleware file for context.
 const { noStoreCache } = require('./src/middleware/noStoreCache');
 app.use('/api/admin/customers', noStoreCache, require('./src/routes/adminCustomers'));
+app.use('/api/admin/gifts', noStoreCache, require('./src/routes/adminGifts'));
 // Customer-side surface (#354). Strictly separate from /api/admin/* —
 // distinct token type, distinct cookie, distinct middleware. The
 // noStoreCache wrapper (upstream) prevents stale customer-portal
@@ -946,11 +940,29 @@ app.use('/api/customer', noStoreCache, require('./src/routes/customer'));
 // permission rather than a CRM-specific one. The public endpoints
 // host the customer-side accept/decline / sign / payment-check pages.
 app.use('/api/admin/business-profile', require('./src/routes/adminBusinessProfile'));
+// PDF theme for quotes, invoices and contracts (#1445) — same settings
+// permissions as the business profile's PDF settings.
+app.use('/api/admin/pdf-themes', require('./src/routes/adminPdfThemes'));
 app.use('/api/admin/quotes',     require('./src/routes/adminQuotes'));
+// Quote catalogue + templates (#1451). Own prefix so its collection paths
+// never collide with /api/admin/quotes/:id.
+app.use('/api/admin/album-products', require('./src/routes/adminAlbumProducts'));
+app.use('/api/admin/print-sales', require('./src/routes/adminPrintSales'));
+app.use('/api/admin/quote-catalog', require('./src/routes/adminQuoteCatalog'));
 app.use('/api/admin/invoices',   require('./src/routes/adminInvoices'));
 app.use('/api/admin/contracts',  require('./src/routes/adminContracts'));
+// Contract templates (#1445) — own prefix, behind the contracts flag.
+app.use('/api/admin/contract-templates', require('./src/routes/adminContractTemplates'));
+// The attachment library for contract templates and contracts (#1445).
+app.use('/api/admin/document-attachments', require('./src/routes/adminDocumentAttachments'));
 app.use('/api/admin/projects',   require('./src/routes/adminProjects'));
+// Project briefs (issue 2678): templates, project and customer briefs.
+app.use('/api/admin/briefs',     require('./src/routes/adminBriefs'));
+// Website builder (issue 2618), behind the websiteBuilder flag.
+app.use('/api/admin/website',    require('./src/routes/adminWebsite'));
 app.use('/api/admin/calendar',   require('./src/routes/adminCalendar'));
+// Client booking requests (#2440): admin side and the public booking page.
+app.use('/api/admin/booking', require('./src/routes/adminBooking'));
 app.use('/api/admin/deals',      require('./src/routes/adminDeals'));
 app.use('/api/admin/workflows',  require('./src/routes/adminWorkflows'));
 app.use('/api/admin/tax-report', require('./src/routes/adminTaxReport'));
@@ -965,11 +977,16 @@ app.use('/api/admin/transfers',  require('./src/routes/adminTransfers'));
 // Newsletter campaigns (#1264). Flag-gated inside the router.
 app.use('/api/admin/newsletters', require('./src/routes/adminNewsletters'));
 app.use('/api/public/quotes',  require('./src/routes/publicQuotes'));
+app.use('/api/public/booking', require('./src/routes/publicBooking'));
 app.use('/api/public/contracts', require('./src/routes/publicContracts'));
+// Signing with a link per signer and an emailed code (#1446).
+app.use('/api/public/contract-signing', require('./src/routes/publicContractSigning'));
 // PicTransfer (#997): recipient download + client upload, token-authenticated.
 app.use('/api/public/transfer', require('./src/routes/publicTransfer'));
 app.use('/api/public/transfer-upload', require('./src/routes/publicTransferUpload'));
 app.use('/api/public/payment-check', require('./src/routes/publicPaymentCheck'));
+// Event code lookup for the fixed guest entry page /code (issue 2495).
+app.use('/api/public/event-code', require('./src/routes/publicEventCode'));
 // Newsletter unsubscribe (#1264). Deliberately NOT flag-gated: turning the
 // feature off must not break the links in mail that already went out.
 app.use('/api/public/newsletter', require('./src/routes/publicNewsletter'));
@@ -980,6 +997,8 @@ app.use('/api/admin/webhooks', require('./src/routes/adminWebhooks'));
 // Public v1 API for n8n / external integrations (#322). Mounted under
 // /api/v1; auth handled per-route via apiTokenAuth (Bearer tokens).
 app.use('/api/v1', require('./src/middleware/productUsage').productUsageApi, require('./src/routes/v1/events'));
+// PicTransfer sends through the same token surface (issue 2586).
+app.use('/api/v1', require('./src/middleware/productUsage').productUsageApi, require('./src/routes/v1/transfers'));
 
 // Swagger UI for the v1 API. Admin-gated since it lists endpoint shapes
 // that should not be enumerable to anonymous users (a common reduce-info-leak hardening).
@@ -999,6 +1018,7 @@ app.use('/api/v1', require('./src/middleware/productUsage').productUsageApi, req
 app.use('/api/invite', require('./src/routes/acceptInvite'));
 app.use('/api/public/settings', require('./src/routes/publicSettings'));
 app.use('/api/public/fonts', require('./src/routes/publicFonts'));
+app.use('/api/public/website', require('./src/routes/publicWebsite'));
 app.use('/api/public', require('./src/routes/publicCMS'));
 
 // Optional: Serve built frontend (native installs and the all-in-one image, #1042)
@@ -1082,8 +1102,33 @@ try {
       }
       return next();
     };
-    app.get('/gallery/:slug/:token?', ogIntercept, (req, res) => sendSpa(res));
-    app.get('/gallery/:slug/show/:token', ogIntercept, (req, res) => sendSpa(res));
+    // Snipcart needs its SDK policy only when configured; Stripe-only stays strict.
+    app.get('/gallery/:slug/:token?', ogIntercept, galleryPolicy, (req, res) => sendSpa(res));
+    app.get('/gallery/:slug/show/:token', ogIntercept, galleryPolicy, (req, res) => sendSpa(res));
+    // Gallery embed (issue 1112): the only page another site may frame, and
+    // only while the embed is eligible. frame-ancestors names the allowed
+    // sites; an ineligible link keeps helmet's SAMEORIGIN like every page.
+    app.get('/gallery/:slug/embed/:token', async (req, res, next) => {
+      try {
+        const embed = require('./src/services/galleryEmbed');
+        const event = await embed.resolveEmbed(req.params.slug, req.params.token);
+        if (event) {
+          res.removeHeader('X-Frame-Options');
+          const csp = res.get('Content-Security-Policy');
+          res.set('Content-Security-Policy', `${csp ? `${csp}; ` : ''}frame-ancestors ${embed.frameAncestors(event)}`);
+        }
+      } catch (error) {
+        logger.warn('Embed frame policy lookup failed', { error: error.message });
+      }
+      next();
+    }, (req, res) => sendSpa(res));
+    // PicTransfer links (single-container deploys without nginx).
+    const transferOgIntercept = (kind) => {
+      const handler = handleTransferOgRequest(kind);
+      return (req, res, next) => (isSocialCrawler(req.get('user-agent')) ? handler(req, res) : next());
+    };
+    app.get('/transfer/:token', transferOgIntercept('send'), (req, res) => sendSpa(res));
+    app.get('/transfer-upload/:token', transferOgIntercept('request'), (req, res) => sendSpa(res));
 
     app.get(['/admin', '/admin/*', '/gallery/*'], (req, res) => {
       sendSpa(res);
@@ -1129,8 +1174,13 @@ if (spaCatchAll) {
   // error instead of the plain 404 nginx returns — and the 200 hides it from
   // any monitoring watching status codes.
   const BACKEND_OWNED = ['/photos/', '/thumbnails/', '/uploads/', '/fonts/', '/assets/', '/health'];
+  // Scanner probes (/wp-login.php, /cgi-bin/…) are no client route either. A
+  // 200 shell tells the scanner something is there and hides the probe from
+  // every log-based tool that counts 404s; frontend/nginx.conf does the same.
+  const { isScannerProbePath } = require('./src/utils/scannerPaths');
   app.get('*', (req, res, next) => {
     if (BACKEND_OWNED.some((prefix) => req.path.startsWith(prefix))) return next();
+    if (isScannerProbePath(req.path)) return next();
     return spaCatchAll(req, res);
   });
 }
@@ -1206,8 +1256,8 @@ async function startServerInternal() {
     await restoreCoordinator.assertRestoredLedgerComplete(db);
     await require('./src/utils/authSecurity').assertAuthSecuritySchema();
 
-    // Warm the public-origin cache so the SYNCHRONOUS resolver (CORS headers,
-    // secureImageMiddleware) can see the general_site_url setting. Best-effort:
+    // Warm the public-origin cache so the SYNCHRONOUS resolver (CORS headers)
+    // can see the general_site_url setting. Best-effort:
     // the async resolver reads through on its own, and a cold cache only means
     // falling back to the environment.
     await primeSiteUrlCache().catch(() => {});
@@ -1249,6 +1299,36 @@ async function startServerInternal() {
     // PicTransfer retention sweep (#997): expire links, notify admins, and
     // hard-delete client uploads once the grace window elapses.
     startTransferCleanup();
+    // Booking requests (issue 2440): expire run-out holds and purge old
+    // declined and expired requests, also while the flag is off.
+    require('./src/services/bookingService').startBookingHousekeeping();
+    // Customer documents retention (#1444): delete long-rejected files and
+    // remove the bytes of deleted ones once the retention window elapses.
+    require('./src/services/customerDocumentRetentionService').startCustomerDocumentRetention();
+    // Photo trash (issue 1733): hourly, deletes for good what is past its
+    // retention.
+    require('./src/services/photoTrash').startPhotoTrashPurge();
+    // Malware scanner for customer documents (#1444): clamd over TCP, only
+    // when CLAMAV_HOST is set. Without it uploads stay pending until an admin
+    // reviews them. The hourly re-scan picks up rows left pending while the
+    // scanner was down; it does nothing while no scanner is registered.
+    {
+      const clamd = require('./src/services/scanners/clamd');
+      if (clamd.isConfigured()) {
+        require('./src/services/documentScanService').registerScanner(clamd.scan);
+        logger.info('Customer documents: clamd scanner registered');
+      }
+      require('./src/services/customerDocumentRescanService').startCustomerDocumentRescan();
+    }
+    // Reminder ladder for open document requests (#1444).
+    require('./src/services/customerDocumentRequestReminderService').startDocumentRequestReminders();
+    // Contract signing sweep (#1446): expire contracts whose time to sign has
+    // run out, and remove signing codes and sessions a month after they end.
+    require('./src/services/contract/expiry').startContractSigningSweep();
+    // Enumeration and replay signals on the public signing routes (#1446):
+    // flush the counts, check the thresholds, alert once per kind per hour.
+    require('./src/services/contract/signingSignals').startSigningSignals();
+    require('./src/services/printSales/worker').start();
     // Custom-resolution download archives (#858) are disposable renditions —
     // sweep them once their TTL passes so .download-cache doesn't grow forever.
     // Best-effort, as before the scheduler refactor: a transient DB error on
@@ -1267,6 +1347,7 @@ async function startServerInternal() {
     // + run the overdue reminder ladder. No-op when the `bills` feature
     // flag is OFF (the service short-circuits on empty result sets).
     startInvoiceScheduler();
+    require('./src/services/photoCheckoutReconciler').start();
     
     // Initialize email transporter and start queue processor.
     // Skipped under the webhook transport (#1225): an install that switched to
@@ -1288,8 +1369,9 @@ async function startServerInternal() {
     }
     startEmailQueueProcessor();
 
-    // Start WhatsApp queue processor — no-ops each cycle unless the
-    // `whatsapp` flag is on and a config exists (migration 136, #640D).
+    // Start WhatsApp queue processor — no-ops each cycle unless an enabled
+    // whatsapp_configs row exists (migration 136, #640D). It does not read
+    // the `whatsapp` feature flag.
     try {
       const { startWhatsAppQueueProcessor } = require('./src/services/whatsappProcessor');
       startWhatsAppQueueProcessor();
@@ -1340,7 +1422,7 @@ async function startServerInternal() {
       logger.warn('restore-settings self-heal failed at boot:', err.message);
     }
 
-    // Seed built-in workflows (the editable invoice-dunning flow). Disabled by
+    // Seed the built-in workflows (dunning, gallery expiry, pre-event, booking). Disabled by
     // default — live reminder behaviour is unchanged. See _workflowSeedBoot.js.
     try {
       const { seedBuiltinWorkflowsAtBoot } = require('./src/services/_workflowSeedBoot');
@@ -1352,7 +1434,7 @@ async function startServerInternal() {
     // Self-heal the RBAC catalog: ensure super_admin holds every permission
     // (the "Admin tracks all" guarantee) and the solo_photographer preset
     // exists. New perms never need a compensation migration. See
-    // _permissionsBoot.js + project_permission_gating.
+    // _permissionsBoot.js.
     try {
       const { seedPermissionsAtBoot } = require('./src/services/_permissionsBoot');
       await seedPermissionsAtBoot(db, logger);
@@ -1376,6 +1458,25 @@ async function startServerInternal() {
       }
     } catch (err) {
       logger.warn('Install-from-backup hook threw:', err.message);
+    }
+
+    // The standard contract template (#1445): seeded once, and given a new
+    // published version when the built-in revision moved on. Never changes
+    // an existing version; safe with two replicas booting at once. After
+    // install-from-backup, which replaces the database it would seed.
+    try {
+      await require('./src/services/contract/defaultTemplate').ensureDefaultTemplate();
+    } catch (err) {
+      logger.warn('standard contract template check failed at boot:', err.message);
+    }
+
+    // The retired free-text PDF font path (#1445) becomes an uploaded font
+    // once; the renderer no longer reads the column. After install-from-backup,
+    // so a restored profile's path is the one moved.
+    try {
+      await require('./src/services/pdf/uploadedFonts').migrateLegacyFont(logger);
+    } catch (err) {
+      logger.warn('moving the earlier custom PDF font failed at boot:', err.message);
     }
 
     // First-run: surface a one-time setup token while no admin account exists.
@@ -1405,6 +1506,14 @@ async function startServerInternal() {
 
     // Start database backup service
     await startScheduledBackups();
+
+    // Backup restore tests: clear what a crashed test left behind, then
+    // start the periodic re-check.
+    {
+      const backupVerification = require('./src/services/backupVerificationService');
+      await backupVerification.sweepStale();
+      await backupVerification.startVerificationSchedule();
+    }
 
     // Start the async photo-processing worker pool. Picks up
     // photos in 'pending' state (from POST /upload) and runs the
@@ -1437,6 +1546,43 @@ async function startServerInternal() {
     // large number of supertest suites that never start a worker. Keeping it
     // lazy means they don't pay for a module graph they never use.
     require('./src/services/faceQueue').start();
+
+    // Initialize local promo codes for galleries created before photo sales.
+    // Delay until the HTTP stack is up; no payment-provider call is needed.
+    setTimeout(() => {
+      require('./src/modules/photoSales/promoDiscount').startupSync().catch(() => {});
+    }, 5000);
+    // Scene tagging (issue 1733). Same shape: idle until the `autoTagging`
+    // feature flag is on, and it never contacts the sidecar before that.
+    require('./src/services/tagQueue').start();
+
+    // Browser-playable video copies (issue 1430). Same shape as the face
+    // queue: starts idle and re-reads the general_video_web_rendition
+    // setting every tick, so nothing runs until an admin switches it on.
+    require('./src/services/videoRenditionQueue').start();
+
+    // Adaptive streaming ladders (issue 1733). Idle in the same way until
+    // general_video_adaptive_streaming is switched on.
+    require('./src/services/videoHlsQueue').start();
+
+    // Renditions written before derived images were stripped of the source's
+    // EXIF (issue 2096) are regenerated once in the background, the public OG
+    // covers first. One replica runs it; it resumes after a restart.
+    require('./src/services/renditionRefresh').start();
+
+    // Photos from before focal points (issue 2377) are cut again around a
+    // detected one, once, in the background. One replica runs it; it resumes
+    // after a restart.
+    require('./src/services/focalPointBackfill').start();
+
+    // Saved photo edits (issue 2619) are rendered and their renditions
+    // rebuilt in the background. One replica runs it; it resumes after a
+    // restart (the queue is the photo rows). Edits keep applying while the
+    // photoEditor flag is off.
+    require('./src/services/photoEdits').start();
+
+    // Started last, so the first probes see the services above already running.
+    require('./src/services/dependencyHealth').start();
 
     // Coordinated portable restore is optional. Where this host cannot run it
     // one startup line says why, the import answers 503 and nothing else

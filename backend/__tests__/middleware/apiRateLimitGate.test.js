@@ -31,6 +31,10 @@ describe('apiRateLimitGate — delegation', () => {
     app.use(createApiRateLimitGate(() => limiter));
     app.get('/api/admin/events', (req, res) => res.json({ ok: true }));
     app.get('/api/public/transfer-upload/:token', (req, res) => res.json({ ok: true }));
+    app.get('/api/public/settings/photo-sales-policy', (req, res) => res.sendStatus(204));
+    app.get('/api/public/settings/embed-frame-policy', (req, res) => res.sendStatus(204));
+    app.get('/api/public/event-code/:code', (req, res) => res.json({ path: '/gallery/x' }));
+    app.post('/api/public/event-code/:code', (req, res) => res.json({ ok: true }));
     app.post('/api/admin/auth/login', (req, res) => res.json({ ok: true }));
     app.get('/api/gallery/:slug/verify', (req, res) => res.json({ ok: true }));
     app.get('/photos/x.jpg', (req, res) => res.json({ ok: true }));
@@ -80,6 +84,33 @@ describe('apiRateLimitGate — delegation', () => {
     const res = await request(buildApp()).get('/api/public/transfer-upload/abc');
     expect(res.status).toBe(200);
     expect(limiterCalls).toEqual([]);
+  });
+
+  it('exempts only GET/HEAD of the gallery shell policy from the shared budget', async () => {
+    const app = buildApp();
+    expect((await request(app).get('/api/public/settings/photo-sales-policy')).status).toBe(204);
+    expect((await request(app).head('/API/public/settings/photo-sales-policy/')).status).toBe(204);
+    expect(limiterCalls).toEqual([]);
+    expect((await request(app).post('/api/public/settings/photo-sales-policy')).status).toBe(429);
+    expect((await request(app).get('/api/public/settings/photo-sales-policy/other')).status).toBe(429);
+    expect((await request(app).get('/api/public/settings')).status).toBe(429);
+  });
+
+  it('exempts GET/HEAD of the embed frame policy nginx asks on every embed load', async () => {
+    const app = buildApp();
+    expect((await request(app).get('/api/public/settings/embed-frame-policy')).status).toBe(204);
+    expect((await request(app).head('/api/public/settings/embed-frame-policy')).status).toBe(204);
+    expect(limiterCalls).toEqual([]);
+    expect((await request(app).post('/api/public/settings/embed-frame-policy')).status).toBe(429);
+  });
+
+  it('exempts GET/HEAD of the event code lookup, which has its own miss-only limiter', async () => {
+    const app = buildApp();
+    expect((await request(app).get('/api/public/event-code/K7M4QX')).status).toBe(200);
+    expect((await request(app).head('/API/public/event-code/K7M4QX/')).status).toBe(200);
+    expect(limiterCalls).toEqual([]);
+    expect((await request(app).post('/api/public/event-code/K7M4QX')).status).toBe(429);
+    expect((await request(app).get('/api/public/event-code')).status).toBe(429);
   });
 
   it('exempts login and gallery-verify, which would 429 on the shared bucket', async () => {

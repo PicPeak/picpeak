@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Download, FileText, FileSpreadsheet, Archive, FileJson, ChevronDown, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useMutation } from '@tanstack/react-query';
@@ -6,6 +6,7 @@ import { toast } from 'react-toastify';
 import { photosService, ExportOptions, FeedbackFilters } from '../../services/photos.service';
 import { ExportPreviewModal } from './ExportPreviewModal';
 import { useMutationWithToast, useModal } from '../../hooks';
+import { useEscapeClose } from '../common/useEscapeClose';
 
 // TXT + CSV render through the preview modal (with copy-to-clipboard and a
 // fallback download button). XMP is a ZIP archive — no textarea preview makes
@@ -54,7 +55,9 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
   disabled = false
 }) => {
   const { t } = useTranslation();
+  const hintId = useId();
   const menuModal = useModal();
+  useEscapeClose(menuModal.isOpen, menuModal.close);
   const [preview, setPreview] = useState<{
     format: 'txt' | 'csv';
     content: string;
@@ -120,9 +123,13 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
         has_favorites: filters.hasFavorites,
         min_favorites: filters.minFavorites,
         has_comments: filters.hasComments,
+        // One favourite list (issue 2303), from the guest detail's link.
+        favorite_list: filters.favoriteList,
+        favorite_guest: filters.favoriteGuest,
         // #1044 — lets "export only the greens" round-trip to Lightroom.
         color_labels: filters.colorLabels?.length ? filters.colorLabels : undefined,
         my_color_labels: filters.myColorLabels?.length ? filters.myColorLabels : undefined,
+        decisions: filters.decisions?.length ? filters.decisions : undefined,
         category_id: filters.categoryId,
         logic: filters.logic,
         sort: filters.sort,
@@ -144,7 +151,10 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
     filters.hasFavorites ||
     filters.hasComments ||
     (filters.colorLabels?.length || 0) > 0 ||
-    (filters.myColorLabels?.length || 0) > 0
+    (filters.myColorLabels?.length || 0) > 0 ||
+    (filters.decisions?.length || 0) > 0 ||
+    // A favourite list opened from the guest detail (issue 2303).
+    filters.favoriteList != null || filters.favoriteGuest != null
   );
 
   const isDisabled = disabled || (!hasSelection && !hasFilters);
@@ -156,14 +166,12 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
         type="button"
         onClick={menuModal.toggle}
         disabled={isDisabled || isWorking}
-        className={`
-          inline-flex items-center gap-2 px-4 py-2 rounded-lg border font-medium text-sm
-          transition-colors
-          ${isDisabled
-            ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-400 border-neutral-200 dark:border-neutral-700 cursor-not-allowed'
-            : 'bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border-neutral-300 dark:border-neutral-600 hover:bg-neutral-50 dark:hover:bg-neutral-700'
-          }
-        `}
+        aria-describedby={!hasSelection && !hasFilters ? hintId : undefined}
+        title={!hasSelection && !hasFilters ? t('export.hint', 'Select photos or apply filters to export') : undefined}
+        // The toolbar's small buttons, so the row it sits in has one height.
+        className={`btn btn-sm gap-2 border ${isDisabled
+          ? 'bg-subtle text-faint border-line cursor-not-allowed'
+          : 'bg-panel text-body border-line-strong hover:bg-hover'}`}
       >
         {isWorking ? (
           <Loader2 className="w-4 h-4 animate-spin" />
@@ -188,9 +196,9 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
           />
 
           {/* Dropdown Menu */}
-          <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-neutral-800 rounded-lg shadow-lg border border-neutral-200 dark:border-neutral-700 z-20">
+          <div className="absolute right-0 mt-2 w-72 bg-panel rounded-lg shadow-lg border border-line z-20">
             <div className="p-2">
-              <p className="px-3 py-2 text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
+              <p className="px-3 py-2 text-xs font-medium text-muted uppercase tracking-wider">
                 {hasSelection
                   ? t('export.exportSelected', 'Export {{count}} selected', { count: selectedPhotoIds.length })
                   : t('export.exportFiltered', 'Export filtered photos')
@@ -200,12 +208,12 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
               {/* Whose stars/colours the XMP sidecars carry (#1044
                   follow-up). Only affects XMP — the CSV and JSON exports
                   carry both columns regardless. */}
-              <label className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-neutral-600 dark:text-neutral-400">
+              <label className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-soft">
                 <span>{t('export.markSource', 'XMP stars & colour from')}</span>
                 <select
                   value={markSource}
                   onChange={(e) => setMarkSource(e.target.value === 'mine' ? 'mine' : 'client')}
-                  className="px-2 py-1 rounded border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100"
+                  className="px-2 py-1 rounded border border-line-strong bg-shell text-heading"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <option value="client">{t('export.markSourceClient', 'Client selections')}</option>
@@ -220,14 +228,14 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
                     key={format.value}
                     onClick={() => handleExport(format.value as 'txt' | 'csv' | 'xmp' | 'json')}
                     disabled={isWorking}
-                    className="w-full flex items-start gap-3 px-3 py-2 rounded-md hover:bg-neutral-50 dark:hover:bg-neutral-700 text-left transition-colors"
+                    className="w-full flex items-start gap-3 px-3 py-2 rounded-md hover:bg-hover text-left transition-colors"
                   >
-                    <Icon className="w-5 h-5 text-neutral-500 dark:text-neutral-400 mt-0.5" />
+                    <Icon className="w-5 h-5 text-muted mt-0.5" />
                     <div>
-                      <div className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+                      <div className="text-sm font-medium text-heading">
                         {format.label}
                       </div>
-                      <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                      <div className="text-xs text-muted">
                         {format.description}
                       </div>
                     </div>
@@ -239,10 +247,11 @@ export const PhotoExportMenu: React.FC<PhotoExportMenuProps> = ({
         </>
       )}
 
+      {/* Said by the button (its description and tooltip), not as a line under it that would make the toolbar uneven. */}
       {!hasSelection && !hasFilters && (
-        <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+        <span id={hintId} className="sr-only">
           {t('export.hint', 'Select photos or apply filters to export')}
-        </p>
+        </span>
       )}
 
       {preview && (

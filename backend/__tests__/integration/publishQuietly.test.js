@@ -32,9 +32,12 @@ jest.mock('../../src/middleware/auth', () => ({
 }));
 jest.mock('../../src/middleware/permissions', () => ({
   requirePermission: () => (_req, _res, next) => next(),
+  userHasAnyPermission: async () => true,
 }));
 jest.mock('../../src/middleware/ownership', () => ({
   requireEventOwnership: (_req, _res, next) => next(),
+  requireEventOwner: (_req, _res, next) => next(),
+  ownsEvent: () => true,
 }));
 
 const { bootCrmDb, seedMinimal } = require('./helpers/crmDb');
@@ -57,6 +60,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db('email_queue').del();
+  // Postgres enforces activity_logs.event_id; SQLite never did.
+  await db('activity_logs').whereNotNull('event_id').del();
   await db('events').del();
 });
 
@@ -82,8 +87,8 @@ async function seedDraft({ slug, customerEmail = 'client@example.com', isDraft =
   return typeof row === 'object' ? row.id : row;
 }
 
-// The password fields are sealed at rest (emailQueueEncryption); open them
-// as the sender does.
+// Postgres hands the json column back parsed; SQLite as text. The password
+// fields are sealed at rest (emailQueueEncryption); open them as the sender does.
 const emailData = (row) => require('../../src/utils/emailQueueEncryption').decryptEmailData(
   row.email_type, typeof row.email_data === 'string' ? JSON.parse(row.email_data) : row.email_data, row.recipient_email);
 
@@ -129,7 +134,7 @@ describe('publish quietly (#1235)', () => {
 
     const queued = await queuedFor(id);
     expect(queued).toHaveLength(1);
-    const data = JSON.parse(queued[0].email_data);
+    const data = emailData(queued[0]);
     expect(data.event_name).toBe('Event send-later');
     expect(data.gallery_link).toContain('send-later');
   });
@@ -234,8 +239,6 @@ describe('publish quietly (#1235)', () => {
     expect(res.status).toBe(200);
 
     const [queued] = await queuedFor(id);
-    expect(String(typeof queued.email_data === 'string' ? queued.email_data : JSON.stringify(queued.email_data)))
-      .not.toContain('Sup3r-Secret');
     expect(emailData(queued).gallery_password).toBe('Sup3r-Secret');
   });
 

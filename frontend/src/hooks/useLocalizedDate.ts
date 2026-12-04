@@ -3,6 +3,8 @@ import { format as dateFnsFormat, formatDistanceToNow as dateFnsFormatDistanceTo
 import { de, enUS, es, fr, nl, ptBR, ru, sl } from 'date-fns/locale';
 import type { Locale } from 'date-fns';
 import { usePublicSettings } from './usePublicSettings';
+import { expiryDay } from '../utils/expiryDay';
+import { parseCalendarDay } from '../utils/calendarDay';
 
 // One entry per shipped UI locale (src/i18n/locales). Keyed by base
 // language so a regional tag like `de-DE` or `fr-CH` resolves too.
@@ -30,11 +32,34 @@ export const resolveDateLocale = (language: string | undefined): Locale =>
  */
 const SQLITE_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/;
 
-/** A date or date string as a Date, reading SQLite's zone-less shape as UTC. */
+/**
+ * A date or date string as a Date, reading SQLite's zone-less shape as UTC
+ * and a bare calendar day as that day in the viewer's zone.
+ */
 export const toDisplayDate = (date: Date | string): Date => {
   if (typeof date !== 'string') return date;
   const text = date.trim();
+  const day = parseCalendarDay(text);
+  if (day) return day;
   return new Date(SQLITE_UTC_TIMESTAMP.test(text) ? `${text.replace(' ', 'T')}Z` : date);
+};
+
+/**
+ * A zone-less wall-clock time, 'YYYY-MM-DDTHH:MM[:SS]', split into a day and
+ * an 'HH:MM' clock, or null. The admin photo list sends a photo's capture
+ * time this way: the camera clock, already formatted by the server (issue
+ * 1739). It must never go through `new Date(value)` as an instant. The day is
+ * built at noon so no DST gap in the browser's zone can move it.
+ */
+const WALL_CLOCK = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
+export const parseWallClock = (value: string | null | undefined): { day: Date; time: string } | null => {
+  const match = typeof value === 'string' ? WALL_CLOCK.exec(value.trim()) : null;
+  if (!match) return null;
+  const [, y, mo, d, h, mi] = match;
+  const day = new Date(Number(y), Number(mo) - 1, Number(d), 12);
+  if (day.getMonth() !== Number(mo) - 1 || day.getDate() !== Number(d)) return null;
+  if (Number(h) > 23 || Number(mi) > 59) return null;
+  return { day, time: `${h}:${mi}` };
 };
 
 // Convert old date format strings to new date-fns format
@@ -75,6 +100,19 @@ export const useLocalizedDate = () => {
     return dateFnsFormat(dateObj, dateFormat, { locale: getLocale() });
   };
   
+  /**
+   * A gallery expiry as the day it stands for in the instance time zone (see
+   * utils/expiryDay), so every view names the day the settings field shows,
+   * wherever the viewer is. Formatted like `format()`.
+   */
+  const formatExpiry = (date: Date | string | number, formatStr?: string) => {
+    // A SQLite row can hold the expiry as epoch milliseconds.
+    const dateObj = typeof date === 'number' ? new Date(date) : toDisplayDate(date);
+    if (!isValid(dateObj)) return '';
+    const [y, m, d] = expiryDay(dateObj, settings?.expiry_time_zone).split('-').map(Number);
+    return format(new Date(y, m - 1, d), formatStr);
+  };
+
   const formatDistanceToNow = (date: Date | string, options?: { addSuffix?: boolean }) => {
     const dateObj = toDisplayDate(date);
     if (!isValid(dateObj)) return '';
@@ -119,6 +157,9 @@ export const useLocalizedDate = () => {
    */
   const formatDateTime = (date: Date | string, formatStr?: string) => {
     const dateObj = toDisplayDate(date);
+    // As in `format`: an unparseable value renders blank instead of throwing
+    // a RangeError that takes the whole page down.
+    if (!isValid(dateObj)) return '';
     let dateFormat = formatStr;
     if (!dateFormat && settings?.general_date_format) {
       dateFormat = typeof settings.general_date_format === 'string'
@@ -130,10 +171,23 @@ export const useLocalizedDate = () => {
     return dateFnsFormat(dateObj, `${dateFormat} ${timeFormatToken}`, { locale: getLocale() });
   };
 
+  /**
+   * A zone-less wall-clock time (see parseWallClock) shaped like
+   * formatDateTime, with no shift to the browser's zone. '' when the value
+   * is empty or not that shape.
+   */
+  const formatWallClock = (value: string | null | undefined, formatStr?: string) => {
+    const parsed = parseWallClock(value);
+    if (!parsed) return '';
+    return `${format(parsed.day, formatStr)} ${formatTime(parsed.time)}`;
+  };
+
   return {
     format,
+    formatExpiry,
     formatTime,
     formatDateTime,
+    formatWallClock,
     formatDistanceToNow,
     locale: getLocale(),
     dateFormat: settings?.general_date_format

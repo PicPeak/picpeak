@@ -1,5 +1,8 @@
 const { toIso } = require('../utils/dateNormalize');
 const { toDateOnly } = require('../utils/dateOnly');
+const { captureDateOrderSql, captureNameTieBreakSql } = require('../utils/captureDateSql');
+const { parseStoredExif } = require('./photoExif');
+const { publicThemeFields } = require('./galleryTheme');
 const { db } = require('../database/db');
 const { parseBooleanInput } = require('../utils/parsers');
 const { getAppSetting } = require('../utils/appSettings');
@@ -8,48 +11,70 @@ const { SHARED_COLOR_LABEL_IDENTITY } = require('../constants/colorLabels');
 const watermarkService = require('./watermarkService');
 const logger = require('../utils/logger');
 const { getEventCategoriesOrdered } = require('../utils/categoryOrder');
+const { chapterStyleOf, chapterRowsForEvent, publicChapterOf } = require('./categoryChapters');
+const { languageSettingsOf, publicTranslationsFor } = require('./contentTranslations');
+const folderTree = require('./folderTreeService');
+const { guestDeliveryPayload } = require('./deliveryService');
 const { getUseOriginalFilenames } = require('./downloadFilenameService');
 const { resolveEventDownloadPolicy } = require('../utils/downloadResolutions');
 const { resolveHeroLogoVisible, originalNeedsPreview } = require('./galleryModel');
 const { heroAnchorQuery } = require('../utils/heroAnchor');
+const { focalPointOf, focalQuery } = require('../utils/focalPoint');
+const photoEdits = require('./photoEdits');
 const { applyFeedbackFilter } = require('./galleryPhotoQuery');
+const { isPinEntryEnabled } = require('./galleryPinEntryService');
+const { scopeToViewer } = require('./selectionSubmissions');
+const { getQuota, grantedPhotoIds, drawsOnQuota } = require('./downloadQuota');
+const { guestNameModeOf, creditVisibleToGuest } = require('./photoCredit');
 const { SLIDESHOW_QUERY_PARAM } = require('../utils/tokenUtils');
-const { whereNotVideo } = require('../utils/photoVisibility');
-async function getGalleryPhotos({ event, query = {}, identity, accessLevel, adminPreview, hiddenForGuest, slug }) {
-  // Get filter and sort parameters from query
-  // `guest_id` is deliberately NOT read from the query string: the viewer's
-  // own feedback is resolved from the request identity instead (see the
-  // filter block). The frontend still sends it; it is ignored.
-  const { filter, sort = 'upload_date', order = 'desc' } = query;
 
-  // Get watermark settings to generate cache-busting version for URLs
-  const watermarkSettings = await watermarkService.getWatermarkSettings();
-  const wmVersion = watermarkSettings?.enabled
-    ? `wm=${watermarkSettings.opacity}${watermarkSettings.position}${watermarkSettings.size}`
-    : '';
+// Photo sales: the free quota is a one-time giveaway per
+// gallery: true until the gallery's promo code has been redeemed once (a
+// buyer who forgets the code does not burn the quota — only actual promo use
+// does, matching the single-use gallery promo).
+async function freeQuotaAvailable(event) {
+  try {
+    if (!parseBooleanInput(event.is_priced, false)) return false;
+    const prior = await db('photo_purchase_orders')
+      .where({ gallery_id: event.id })
+      .where((q) => q.where({ promo_used: true }).orWhere({ promo_gallery_id: event.id }))
+      .first('id');
+    return !prior;
+  } catch {
+    // Display-only: the webhook re-checks authoritatively at order time.
+    return true;
+  }
+}
 
-  // Build the query with sorting
-  const sortOrder = order === 'asc' ? 'asc' : 'desc';
+const { guestUploadMaxEdgeOf } = require('./guestUploadDownscale');
+const { isPhotoSellable, signPhotoSale } = require('../modules/photoSales/sellable');
+const { configuration: paymentProviders } = require('../modules/photoSales/providers');
+const { isDiscountId } = require('../modules/photoSales/promoDiscount');
+const { applyPhotoVisibilityFilter, livePhotos, wherePhotoProcessed, whereNotVideo } = require('../utils/photoVisibility');
+const {
+  galleryFullResolutionDenial, isRemuxWebKey, MAXIMUM_PROTECTION_CAP, capsFullSizeView,
+} = require('./galleryAssetPolicy');
+/**
+ * The photos a viewer's list is made of, before sorting and paging: this
+ * event's processed photos, the viewer's visibility rule, the slideshow pin
+ * and the feedback filter. The one place that decides it, so the list, its
+ * total and the live-refresh state (getGalleryPhotoState) cannot disagree.
+ */
+async function galleryListQuery({ event, query = {}, identity, accessLevel, fullView = false }) {
   const isClient = accessLevel === 'client';
-  let photosQuery = db('photos')
-    .where('photos.event_id', event.id)
   // Guests/clients never see photos still being processed by the
   // background worker — the original is on disk but the thumbnail
   // / dimensions / EXIF haven't landed yet. Photos with a NULL
   // processing_status are pre-async-migration rows and are treated
   // as complete (the migration's column default is 'complete' so
   // this is just defensive against partial migration states).
-    .where(function() {
-      this.where('photos.processing_status', 'complete').orWhereNull('photos.processing_status');
-    })
+  let photosQuery = wherePhotoProcessed(livePhotos(db)
+    .where('photos.event_id', event.id))
     .select('photos.*');
 
-  // Guests only see visible photos; clients see all
-  if (!isClient) {
-    photosQuery = photosQuery.where(function() {
-      this.where('photos.visibility', 'visible').orWhereNull('photos.visibility');
-    });
-  }
+  // Guests only see visible photos; clients see all but those under review
+  // fullView: a full-link session (issue 2356) also sees outside the selection.
+  photosQuery = applyPhotoVisibilityFilter(photosQuery, { accessLevel, fullView });
 
   // The slideshow shows no videos (issue 2285): a video has no slideshow
   // tier, so its slide fell back to /photo, which a slideshow session may
@@ -60,77 +85,19 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
   // viewer can't widen the set: when the event pins show_category_id, the
   // slideshow only sees that category. NULL = all photos (unchanged).
   if (accessLevel === 'slideshow' && event.show_category_id) {
-    photosQuery = photosQuery.where('photos.category_id', event.show_category_id);
-  }
-
-  // Apply sort option.
-  //
-  // Every branch carries photos.id as a tiebreaker (#1172). Without one the
-  // order within a tie is whatever the engine happens to return, and ties are
-  // the normal case rather than the exception: a bulk import writes hundreds
-  // of rows inside the same second, so uploaded_at collapses — and with
-  // captured_at NULL the COALESCE below collapses onto it too. The visible
-  // symptom is a grid that reshuffles between page loads. id is insertion
-  // order, so it also makes the fallback ordering meaningful rather than
-  // arbitrary.
-  if (sort === 'capture_date') {
-    // Sort by capture date, falling back to uploaded_at if capture date is null.
-    //
-    // On SQLite that fallback cannot be a plain COALESCE, because the two
-    // columns do not hold one type. photos.captured_at ends up carrying three
-    // different storage classes:
-    //
-    //   integer  managed uploads — photoProcessor.js:488 writes a Date, which
-    //            the sqlite3 binding stores as epoch milliseconds
-    //   text     external imports and the backfill, which write ISO-8601
-    //            ('2026-06-03T01:15:00.000Z') per the CLAUDE.md rule that
-    //            Dates must not be handed to the binding in tests
-    //   null     no capture date, so the sort falls through to uploaded_at —
-    //            usually text in knex's 'YYYY-MM-DD HH:MM:SS' default shape,
-    //            but epoch milliseconds on rows written by a legacy archive
-    //            restore (see __tests__/integration/sqliteEpochTimestamps.js),
-    //            so that column needs the same two branches
-    //
-    // SQLite orders INTEGER before TEXT unconditionally, so every managed
-    // photo carrying EXIF sorted ahead of every photo that did not, whatever
-    // the actual dates — a 2027 capture landing before a 2020 one. Among the
-    // text values the 'T' separator (0x54) also outranks the space (0x20), so
-    // a same-day ISO 01:15 sorted after a fallback 23:00.
-    //
-    // Normalising in the ORDER BY rather than rewriting the column: the data
-    // fix would have to touch every existing row and every writer, which is a
-    // much heavier change than the sort it is meant to correct. The cost here
-    // is that this sort stops using idx_photos_captured_at on SQLite — an
-    // acceptable trade on the fallback engine, where the alternative is an
-    // index-assisted wrong answer.
-    //
-    // Postgres is untouched: captured_at is a real timestamp there, so
-    // COALESCE already compares correctly.
-    if (db.client.config.client === 'pg') {
-      photosQuery = photosQuery
-        .orderByRaw('COALESCE(photos.captured_at, photos.uploaded_at) ' + sortOrder);
+    // A folder (issue 1786) pins the slideshow to the folder and everything
+    // below it; a filter category to its own photos.
+    const pinned = await db('photo_categories').where('id', event.show_category_id).first('id', 'is_folder', 'event_id');
+    if (pinned && parseBooleanInput(pinned.is_folder, false)) {
+      // A global (pre-265) folder has no event tree: just itself. Rows that
+      // still carry their folder in category_id (an older backup restored)
+      // match on that column, the way the grid reads them.
+      const ids = pinned.event_id ? await folderTree.subtreeIds(event.id, pinned.id) : [Number(pinned.id)];
+      photosQuery = photosQuery.where((q) => q.whereIn('photos.folder_id', ids).orWhereIn('photos.category_id', ids));
     } else {
-      photosQuery = photosQuery.orderByRaw(`CASE
-            WHEN typeof(photos.captured_at) IN ('integer', 'real') THEN datetime(photos.captured_at / 1000, 'unixepoch')
-            WHEN photos.captured_at IS NOT NULL THEN replace(replace(substr(photos.captured_at, 1, 19), 'T', ' '), 'Z', '')
-            WHEN typeof(photos.uploaded_at) IN ('integer', 'real') THEN datetime(photos.uploaded_at / 1000, 'unixepoch')
-            ELSE substr(photos.uploaded_at, 1, 19)
-          END ${sortOrder}`);
+      photosQuery = photosQuery.where('photos.category_id', event.show_category_id);
     }
-    photosQuery = photosQuery.orderBy('photos.id', sortOrder);
-  } else if (sort === 'filename') {
-    photosQuery = photosQuery.orderBy('photos.filename', sortOrder).orderBy('photos.id', sortOrder);
-  } else {
-    // Default: sort by upload date
-    photosQuery = photosQuery.orderBy('photos.uploaded_at', sortOrder).orderBy('photos.id', sortOrder);
   }
-
-  // Reveal mode (#838): while the gallery is hidden, plain guests get
-  // the event shell with an empty photo/category set plus the
-  // hidden_until_reveal flag — the frontend renders the upload-only view
-  // from it. Slideshow, client access and the admin preview bypass
-  // (guestBlockedByReveal). Enforced here, not just in the UI.
-
 
   // Check if feedback should be visible to guests. Read BEFORE the filter
   // block, not after: the filters below consult it, because a filter that
@@ -143,13 +110,125 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
   // badge, and the "other viewers" dots that must not double-render it.
   const sharedColorMode = feedbackSettings?.identity_mode === 'shared';
 
-  applyFeedbackFilter(photosQuery, { filter, event, identity, sharedColorMode, showFeedbackToGuests });
+  applyFeedbackFilter(photosQuery, { filter: query.filter, event, identity, sharedColorMode, showFeedbackToGuests });
+  return { photosQuery, feedbackService, feedbackSettings, showFeedbackToGuests, sharedColorMode };
+}
+
+/**
+ * Issue 2263: whether this viewer's list is still waiting on media the worker
+ * has not finished (a video being transcoded, say). The list leaves such
+ * media out, so an open gallery polls /photos/state while this is true and
+ * reloads once it has landed. Same visibility rule as the list, so a hidden
+ * or held upload never shows up here. Not for the slideshow, which follows
+ * new uploads on its own poll.
+ */
+async function hasMediaProcessing({ event, accessLevel, hiddenForGuest, fullView = false }) {
+  if (hiddenForGuest || accessLevel === 'slideshow') return false;
+  const row = await applyPhotoVisibilityFilter(livePhotos(db)
+    .where('photos.event_id', event.id)
+    .whereIn('photos.processing_status', ['pending', 'processing']), { accessLevel, fullView })
+    .first('photos.id');
+  return !!row;
+}
+
+/**
+ * Live refresh (issue 1733, C5): how many photos the viewer's list holds and
+ * the highest id among them. One aggregate over galleryListQuery, no rows.
+ * `processing` is hasMediaProcessing, when the caller has already read it.
+ */
+async function getGalleryPhotoState({ event, query = {}, identity, accessLevel, hiddenForGuest, processing = false, fullView = false }) {
+  if (hiddenForGuest) return { count: 0, max_id: null, processing: false };
+  const { photosQuery } = await galleryListQuery({ event, query, identity, accessLevel, fullView });
+  const row = await photosQuery.clearSelect().count('photos.id as count').max('photos.id as max_id').first();
+  // PostgreSQL hands count back as a string.
+  return { count: Number(row.count), max_id: row.max_id == null ? null : Number(row.max_id), processing };
+}
+
+async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaCustomer = false, adminPreview, hiddenForGuest, slug, fullView = false, stillsOnly = false }) {
+  // Get filter and sort parameters from query
+  // `guest_id` is deliberately NOT read from the query string: the viewer's
+  // own feedback is resolved from the request identity instead (see the
+  // filter block). The frontend still sends it; it is ignored.
+  const { sort = 'upload_date', order = 'desc' } = query;
+
+  // Get watermark settings to generate cache-busting version for URLs
+  const watermarkSettings = await watermarkService.getWatermarkSettingsForEvent(event);
+  // The photo route also watermarks on the per-event flag alone (issue 2076),
+  // so that flag is part of the version: flipping it must be a new URL, not a
+  // 30-minute-fresh cached copy of the other variant.
+  const wmVersion = watermarkSettings?.enabled
+    ? `wm=${watermarkService.versionTag(watermarkSettings)}`
+    : (parseBooleanInput(event.watermark_downloads, false)
+      // The gallery's own text is drawn there too, so changing it is a new URL.
+      ? `wm=ev${watermarkSettings?.text ? watermarkService.versionTag(watermarkSettings) : ''}` : '');
+
+  // A contain thumbnail is the whole photo padded to the box, so a point of
+  // the photo is not the same fraction of it (issue 2377): object-position
+  // would push the photo aside and show the padding. Such installs keep the
+  // centre everywhere, as before focal points.
+  const { getThumbnailSettings } = require('./imageProcessor');
+  const focalApplies = (await getThumbnailSettings()).fit !== 'contain';
+
+  // Build the query with sorting
+  const sortOrder = order === 'asc' ? 'asc' : 'desc';
+  const isClient = accessLevel === 'client';
+  const list = await galleryListQuery({ event, query, identity, accessLevel, fullView });
+  const { feedbackService, feedbackSettings, showFeedbackToGuests, sharedColorMode } = list;
+  let { photosQuery } = list;
+  // The website embed (issue 1112) has no player: its pages count stills
+  // only, so a videos-first gallery does not open on pages of nothing.
+  if (stillsOnly) whereNotVideo(photosQuery);
+
+  // Apply sort option.
+  //
+  // Every branch carries photos.id as a tiebreaker (#1172). Without one the
+  // order within a tie is whatever the engine happens to return, and ties are
+  // the normal case rather than the exception: a bulk import writes hundreds
+  // of rows inside the same second, so uploaded_at collapses — and with
+  // captured_at NULL the COALESCE below collapses onto it too. The visible
+  // symptom is a grid that reshuffles between page loads. id is insertion
+  // order, so it also makes the fallback ordering meaningful rather than
+  // arbitrary.
+  //
+  // Videos first (issue 2263, per event, off by default): every video ahead
+  // of every photo, the chosen sort inside each group, so the pages arrive
+  // in the order the gallery shows them. Same test as the frontend's
+  // resolveMediaType. Not for the slideshow, which has its own play order.
+  if (parseBooleanInput(event.videos_first, false) && accessLevel !== 'slideshow') {
+    photosQuery = photosQuery
+      .orderByRaw('CASE WHEN photos.media_type = \'video\' OR photos.mime_type LIKE \'video/%\' THEN 0 ELSE 1 END');
+  }
+  if (sort === 'capture_date') {
+    // Sort by capture date, falling back to uploaded_at if capture date is
+    // null, then by the camera's file name (issue 2617). Both expressions
+    // are engine-specific, see utils/captureDateSql.
+    photosQuery = photosQuery
+      .orderByRaw(`${captureDateOrderSql(db.client.config.client)} ${sortOrder}`)
+      .orderByRaw(`${captureNameTieBreakSql(db.client.config.client)} ${sortOrder}`);
+    photosQuery = photosQuery.orderBy('photos.id', sortOrder);
+  } else if (sort === 'filename') {
+    photosQuery = photosQuery.orderBy('photos.filename', sortOrder).orderBy('photos.id', sortOrder);
+  } else {
+    // Default: sort by upload date
+    photosQuery = photosQuery.orderBy('photos.uploaded_at', sortOrder).orderBy('photos.id', sortOrder);
+  }
+
   const limit = query.limit === undefined ? null : Math.min(250, Math.max(1, parseInt(query.limit, 10) || 100));
   const page = Math.max(1, parseInt(query.page, 10) || 1);
+  // Read before the list (issue 2263): media that finishes between the two
+  // reads is then in the list, or still reported as processing — never
+  // missing from the list while the flag says nothing is pending.
+  const mediaProcessing = await hasMediaProcessing({ event, accessLevel, hiddenForGuest, fullView });
   const countRow = hiddenForGuest ? { total: 0 } : await photosQuery.clone().clearSelect().clearOrder().count('photos.id as total').first();
   const total = Number(countRow.total);
   if (limit) photosQuery.limit(limit).offset((page - 1) * limit);
   const photos = hiddenForGuest ? [] : await photosQuery;
+  // Photos withheld while a crop or turn fails to render: their
+  // blurred placeholder is of the picture the crop was meant to change.
+  const withheldIds = new Set();
+  for (const photo of photos) {
+    if (photo.edit_failed_rev != null && await photoEdits.withheldFromGuests(photo)) withheldIds.add(photo.id);
+  }
 
   // Then get comment counts separately
   const commentCounts = await db('photo_feedback')
@@ -192,13 +271,36 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
     // had hidden still showed as liked on a photo whose like_count was 0.
       .where({ event_id: event.id, feedback_type: 'like', is_hidden: formatBoolean(false) })
       .whereIn('photo_id', photos.map(p => p.id));
-    if (identity.guestId) {
-      likeQuery.where('guest_id', identity.guestId);
-    } else {
-      likeQuery.where('guest_identifier', identity.guestIdentifier);
-    }
+    scopeToViewer(likeQuery, identity);
     const likedRows = await likeQuery.select('photo_id');
     likedRows.forEach(row => likedPhotoIds.add(row.photo_id));
+  }
+
+  // Per-viewer star rating (issue 1733, A3a), same identity resolution and
+  // the same hidden-row rule as the likes above. The tile renders a rating
+  // control from this, so it has to know the viewer's own stars without
+  // opening the lightbox. Only read when ratings are switched on for the
+  // event — the control is not rendered otherwise, so there is nothing to
+  // seed. Not gated on showFeedbackToGuests: it is the viewer's own
+  // selection, like is_liked and my_color_label.
+  const ratingsOn = parseBooleanInput(feedbackSettings.feedback_enabled, false)
+    && parseBooleanInput(feedbackSettings.allow_ratings, false);
+  const myRatingByPhoto = {};
+  if (photos.length > 0 && ratingsOn) {
+    const ratingQuery = db('photo_feedback')
+      .where({ event_id: event.id, feedback_type: 'rating', is_hidden: formatBoolean(false) })
+      .whereIn('photo_id', photos.map(p => p.id));
+    scopeToViewer(ratingQuery, identity);
+    // submitFeedback's check-then-insert is not atomic, so one viewer can own
+    // two rating rows for a photo. The row mutated last wins (updated_at,
+    // created_at, id) — the same rule getPhotoFeedback applies for the
+    // lightbox, so the tile and the lightbox never show different stars.
+    const ratingRows = await ratingQuery.select('id', 'photo_id', 'rating', 'created_at', 'updated_at');
+    Array.from(ratingRows).sort(feedbackService.lastMutatedFirst).forEach(row => {
+      if (row.rating && myRatingByPhoto[row.photo_id] === undefined) {
+        myRatingByPhoto[row.photo_id] = Number(row.rating);
+      }
+    });
   }
 
   // Per-viewer colour label (#1044), same identity resolution as the likes
@@ -223,14 +325,30 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
     // Same rule as the heart above (#1150).
       .where({ event_id: event.id, feedback_type: 'color_label', is_hidden: formatBoolean(false) })
       .whereIn('photo_id', photos.map(p => p.id));
-    if (identity.guestId) {
-      colorQuery.where('guest_id', identity.guestId);
-    } else {
-      colorQuery.where('guest_identifier', identity.guestIdentifier);
-    }
+    scopeToViewer(colorQuery, identity);
     const colorRows = await colorQuery.select('photo_id', 'color_label');
     colorRows.forEach(row => {
       if (row.color_label) myColorLabelByPhoto[row.photo_id] = row.color_label;
+    });
+  }
+
+  // Per-viewer approve / reject (issue 744) and the reason given, same
+  // identity resolution and hidden-row rule as the rating above, and read
+  // only when the event has decisions switched on. The viewer's own choice,
+  // so not gated on showFeedbackToGuests either.
+  const decisionsOn = parseBooleanInput(feedbackSettings.feedback_enabled, false)
+    && parseBooleanInput(feedbackSettings.allow_decisions, false);
+  const myDecisionByPhoto = {};
+  if (photos.length > 0 && decisionsOn) {
+    const decisionQuery = db('photo_feedback')
+      .where({ event_id: event.id, feedback_type: 'decision', is_hidden: formatBoolean(false) })
+      .whereIn('photo_id', photos.map(p => p.id));
+    scopeToViewer(decisionQuery, identity);
+    const decisionRows = await decisionQuery.select('id', 'photo_id', 'decision', 'comment_text', 'created_at', 'updated_at');
+    Array.from(decisionRows).sort(feedbackService.lastMutatedFirst).forEach(row => {
+      if (row.decision && myDecisionByPhoto[row.photo_id] === undefined) {
+        myDecisionByPhoto[row.photo_id] = { decision: row.decision, reason: row.comment_text || null };
+      }
     });
   }
 
@@ -295,12 +413,15 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
   // `photos` is already visibility-filtered above, and this only ever asks
   // about ids in that set, so it cannot widen what the caller sees.
   let peopleEnabled = false;
+  let selfieSearchEnabled = false;
   let personIdsByPhoto = new Map();
   try {
-    const { isEnabledForEvent, areFacesVisibleToGuests } = require('./faceSettings');
+    const { isEnabledForEvent, areFacesVisibleToGuests, isSelfieSearchEnabled } = require('./faceSettings');
     if (photos.length > 0 && await isEnabledForEvent(event)) {
       peopleEnabled = isClient || areFacesVisibleToGuests(event);
       if (peopleEnabled) {
+        // Selfie search (issue 2355): the same answer POST /face-search gives.
+        selfieSearchEnabled = await isSelfieSearchEnabled(event, { isClient });
         const { getPersonIdsByPhoto } = require('./facePeopleService');
         personIdsByPhoto = await getPersonIdsByPhoto(
           event.id,
@@ -313,16 +434,84 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
     // A face-feature failure must never take down the gallery payload.
     logger.warn(`gallery: person_ids lookup failed for event ${event.id}`, { error: err.message });
     peopleEnabled = false;
+    selfieSearchEnabled = false;
     personIdsByPhoto = new Map();
   }
 
+  // Scene tags (issue 1733). Sent only while the feature flag and the
+  // gallery's own switch are both on; otherwise the payload carries no tag
+  // key at all. Not for the slideshow, which has no filter UI.
+  let tagsEnabled = false;
+  let tagKeysByPhoto = new Map();
+  let tagCounts = [];
+  try {
+    if (accessLevel !== 'slideshow' && await require('./tagSettings').isEnabledForEvent(event)) {
+      tagsEnabled = true;
+      if (!hiddenForGuest) {
+        const tagQueries = require('./tagQueries');
+        tagKeysByPhoto = await tagQueries.getTagKeysByPhoto(event.id, limit ? photos.map((p) => p.id) : null);
+        tagCounts = await tagQueries.getEventTagCounts(event.id, { accessLevel, fullView });
+      }
+    }
+  } catch (err) {
+    // A tagging failure must never take down the gallery payload.
+    logger.warn(`gallery: tag lookup failed for event ${event.id}`, { error: err.message });
+    tagsEnabled = false;
+  }
+
+  // Highlights (issue 2549): which photos the layouts draw larger. Over
+  // every photo this viewer may see, not just this page, so the pick does not
+  // change with paging or a filter. Only the boolean reaches the viewer.
+  let highlightIds = new Set();
+  if (!hiddenForGuest) {
+    try {
+      highlightIds = await require('./photoHighlights').highlightIdsForEvent(event, { accessLevel, fullView });
+    } catch (err) {
+      // A highlight failure must never take down the gallery payload.
+      logger.warn(`gallery: highlight lookup failed for event ${event.id}`, { error: err.message });
+    }
+  }
+
   // Get actual categories used by photos in this event
-  // This includes both global categories and event-specific ones
-  const usedCategoryIds = hiddenForGuest ? [] : await db('photos')
+  // This includes both global categories and event-specific ones. Only
+  // photos this viewer may see count, as for the folders below: a category
+  // holding nothing but hidden photos, or a team upload under review
+  // (issue 743), must not ship its name.
+  const usedFilterIds = hiddenForGuest ? [] : await applyPhotoVisibilityFilter(livePhotos(db)
     .where('event_id', event.id)
-    .whereNotNull('category_id')
+    .whereNotNull('category_id'), { accessLevel, fullView })
     .distinct('category_id')
     .pluck('category_id');
+  // Folders (issue 1786): every folder that holds photos, plus all of its
+  // ancestors — a parent that only contains subfolders still has to render
+  // as a tile, or the subfolders below it are unreachable.
+  const allFolders = hiddenForGuest ? [] : await folderTree.eventFolders(event.id);
+  const folderById = folderTree.indexById(allFolders);
+  const usedFolderIds = new Set();
+  if (!hiddenForGuest) {
+    // Only folders holding a photo this viewer may see: a folder with
+    // nothing but hidden or still-processing photos must not ship its name
+    // (and its ancestors' names) to guests. Same rules as the photo list.
+    let directQuery = wherePhotoProcessed(livePhotos(db)
+      .where('event_id', event.id)
+      .whereNotNull('folder_id'));
+    directQuery = applyPhotoVisibilityFilter(directQuery, { accessLevel, fullView });
+    const direct = await directQuery.distinct('folder_id').pluck('folder_id');
+    for (const id of direct) {
+      let cur = folderById.get(Number(id));
+      const seen = new Set();
+      while (cur && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        usedFolderIds.add(Number(cur.id));
+        cur = cur.parent_id ? folderById.get(Number(cur.parent_id)) : null;
+      }
+      // A legacy global "folder" (pre-265 data) is not in the event tree
+      // but still holds photos; keep it reachable as a top-level folder.
+      if (!folderById.has(Number(id))) usedFolderIds.add(Number(id));
+    }
+  }
+  const usedCategoryIds = [...new Set([...usedFilterIds.map(Number), ...usedFolderIds])];
+  const blockedFolderIds = folderTree.blockedFolderIdsFrom(allFolders);
 
   // Fetch category details from photo_categories table
   let categories = [];
@@ -331,7 +520,7 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
     // default, else name — restricted to categories that have photos.
     const categoryDetails = await getEventCategoriesOrdered(event.id, {
       onlyIds: usedCategoryIds,
-      select: ['c.id', 'c.name', 'c.slug', 'c.is_global', 'c.hero_photo_id', 'c.allow_downloads', 'c.is_folder'],
+      select: ['c.id', 'c.name', 'c.slug', 'c.is_global', 'c.hero_photo_id', 'c.allow_downloads', 'c.is_folder', 'c.parent_id'],
     });
 
     categories = categoryDetails.map(cat => ({
@@ -347,8 +536,35 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
       // Folder vs filter (#1160). true = the category CONTAINS its photos:
       // they leave the root grid and only render inside the folder. Defaults
       // false so categories predating migration 185 keep filtering.
-      is_folder: parseBooleanInput(cat.is_folder, false)
+      is_folder: parseBooleanInput(cat.is_folder, false),
+      // Nesting (issue 1786): null = top level. Only folders nest.
+      parent_id: cat.parent_id == null ? null : Number(cat.parent_id),
     }));
+  }
+
+  // Chapter markers (issue 2548): text only, and only when the gallery
+  // shows them. Read after the visibility filter above, so a category the
+  // viewer cannot see never ships its marker either.
+  const chapterStyle = chapterStyleOf(event);
+  if (chapterStyle !== 'off' && categories.length > 0) {
+    const chapterRows = await chapterRowsForEvent(event.id);
+    for (const category of categories) {
+      const chapter = publicChapterOf(category, chapterRows.get(Number(category.id)), event);
+      if (chapter) category.chapter = chapter;
+    }
+  }
+
+  // Multilingual texts (issue 2550): the hand-written texts in other
+  // languages, next to the default text each field already carries. Only
+  // while the gallery's mode is on, and only for the categories (and
+  // markers) this viewer is sent anyway.
+  const textTranslations = await publicTranslationsFor(event);
+  if (textTranslations) {
+    for (const category of categories) {
+      const id = Number(category.id);
+      category.translations = textTranslations.category.get(id) || {};
+      if (category.chapter) category.chapter.translations = textTranslations.chapter.get(id) || {};
+    }
   }
 
   // Build a map for quick category lookup
@@ -356,6 +572,21 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
   categories.forEach(cat => {
     categoryMap[cat.id] = cat;
   });
+
+  // A row written before migration 265 (or restored from an older backup)
+  // can still carry its folder in category_id. Report it the way current
+  // rows are stored — folder in folder_id, no filter category — so the
+  // gallery's containment never depends on how the row was written.
+  const legacyFolderId = (photo) => (photo.category_id && categoryMap[photo.category_id]?.is_folder
+    ? Number(photo.category_id) : null);
+  // A folder_id with no folder row (deleted while an upload placed into it
+  // was in flight; there is no FK) reads as the gallery root.
+  const folderIdOf = (photo) => {
+    if (!photo.folder_id) return legacyFolderId(photo);
+    const id = Number(photo.folder_id);
+    return categoryMap[id] ? id : null;
+  };
+  const filterCategoryIdOf = (photo) => (legacyFolderId(photo) ? null : (photo.category_id || null));
     
   // Include protection settings in response
   const protectionSettings = {
@@ -372,18 +603,10 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
   // any preview has actually been generated.
   let lightboxPreviewEnabled = false;
   try {
-    const setting = await db('app_settings')
-      .where('setting_key', 'lightbox_preview_enabled')
-      .first();
-    if (setting) {
-      const raw = setting.setting_value;
-      // setting_value is JSON-stringified per migration 104; tolerate
-      // raw boolean/string for forward-compat.
-      const parsed = typeof raw === 'string' ? (() => {
-        try { return JSON.parse(raw); } catch { return raw; }
-      })() : raw;
-      lightboxPreviewEnabled = parsed === true || parsed === 'true' || parsed === 1;
-    }
+    // setting_value is JSON-stringified per migration 104; getAppSetting
+    // tolerates a raw string too.
+    const parsed = await getAppSetting('lightbox_preview_enabled', false);
+    lightboxPreviewEnabled = parsed === true || parsed === 'true' || parsed === 1;
   } catch (e) {
     // Setting missing / DB blip → fall back to off so the lightbox
     // keeps working with the original. logger.debug to avoid noise.
@@ -400,35 +623,118 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
   const globalLogoSize = await getAppSetting('branding_logo_size', 'medium');
   const downloadPolicy = await resolveEventDownloadPolicy(event);
 
+  // Download limit (issue 1560). Here rather than in the public /info payload:
+  // usage is gallery data and only goes to an authenticated viewer. The
+  // granted set lets the UI price a selection (already-downloaded photos are
+  // free again) and decides which photos may still load their original.
+  // An admin preview is exempt from the limit, so it gets the payload of an
+  // unlimited gallery: otherwise the UI would refuse downloads the server
+  // lets through.
+  const eventQuota = await getQuota(event);
+  const downloadQuota = adminPreview ? null : eventQuota;
+  const grantedIds = downloadQuota ? await grantedPhotoIds(event.id) : new Set();
+  // A zip still streaming holds reserved grants it may give back; its photos
+  // keep the preview until it has shipped them.
+  const deliveredIds = downloadQuota
+    ? await grantedPhotoIds(event.id, null, undefined, { deliveredOnly: true })
+    : new Set();
+  const withholdOriginals = !!downloadQuota;
+  // Adaptive streaming (issue 1733): off unless the setting is on.
+  const adaptiveStreaming = await require('./videoHlsService').isEnabled();
+  // Only the client (PIN or portal) draws on the quota. A share-link guest
+  // downloads preview-size copies instead, so they get no counter they could
+  // not use, and no resolution picker: a job would build originals.
+  const downloadPreviewOnly = !!downloadQuota && !drawsOnQuota({ accessLevel, viaCustomer });
+  const quotaForViewer = downloadPreviewOnly ? null : downloadQuota;
+  // Full-resolution zoom (issue 1733): the same rule the photo route enforces.
+  const fullResolutionAllowed = !(await galleryFullResolutionDenial(event, accessLevel));
+
+  // Uploader names / photo credits (#1561). Recorded for the admin; a guest
+  // sees them only when the per-event switch is on, and a guest-given name
+  // only when the switch was also on as it was uploaded (creditVisibleToGuest)
+  // — turning it off hides every name again. The PIN client is the host, who
+  // sees them regardless — the same exemption the face strip makes.
+  // Never for the slideshow: a projector link is display-only and easy to
+  // leak, and a name on a wall screen is not what "show to guests" agreed to.
+  const creditsVisible = accessLevel !== 'slideshow'
+    && (isClient || parseBooleanInput(event.show_credits_to_guests, false));
+
+  // Camera details in the lightbox (issue 1733, D1): the per-event switch
+  // decides, for every viewer of the guest gallery.
+  const showExif = parseBooleanInput(event.show_exif_to_guests, false);
+
+  // A hero this viewer may not open (outside the curated selection, issue
+  // 2356, or hidden by the client) is not named: the hero route would refuse
+  // it, and the gallery falls back to its first photo as it does without one.
+  const heroIds = [event.hero_photo_id, ...categories.map((c) => c.hero_photo_id)]
+    .filter((heroId) => heroId != null);
+  const openHeroIds = heroIds.length === 0 ? new Set() : new Set((await applyPhotoVisibilityFilter(
+    livePhotos(db).where('photos.event_id', event.id).whereIn('photos.id', heroIds).select('photos.id'),
+    { accessLevel, fullView },
+  )).map((row) => Number(row.id)));
+  const openHero = (heroId) => (heroId != null && openHeroIds.has(Number(heroId)) ? heroId : null);
+  for (const category of categories) category.hero_photo_id = openHero(category.hero_photo_id);
+
+  const theme = await publicThemeFields(event);
+  const checkout = event.promo_code ? await paymentProviders() : null;
   return {
     pagination: { page, limit: limit || total, total, has_more: !!limit && page * limit < total },
     event: {
       id: event.id,
       event_name: event.event_name,
       event_type: event.event_type,
+      // Capability only: the private client link and PIN hash stay server-side.
+      client_pin_entry_available: !adminPreview && accessLevel !== 'slideshow' && isPinEntryEnabled(event),
       // Calendar date, like /info and the login responses: GalleryAuthContext
       // refreshes its cached event from this payload, so a pg Date here
       // would reintroduce the previous-day shift west of UTC.
       event_date: toDateOnly(event.event_date),
       welcome_message: event.welcome_message,
-      color_theme: event.color_theme,
+      color_theme: theme.color_theme,
       expires_at: event.expires_at,
-      hero_photo_id: event.hero_photo_id,
+      hero_photo_id: openHero(event.hero_photo_id),
       // Defaults match /info: downloads on unless explicitly disabled,
       // uploads off unless explicitly enabled (#1028).
       allow_downloads: parseBooleanInput(event.allow_downloads, true),
       allow_user_uploads: parseBooleanInput(event.allow_user_uploads, false),
+      // Upload dialog name step (#1561): off | optional | required.
+      guest_name_mode: guestNameModeOf(event),
+      // Longest edge the upload dialog scales photos to; null sends originals.
+      guest_upload_max_edge: guestUploadMaxEdgeOf(event),
+      // Whether photos carry credit_name, so the UI can show the "By" filter
+      // and the lightbox line.
+      credits_visible: creditsVisible,
       // Download resolutions (#858). `choices` drives the picker modal and is
       // empty when the picker is off, so the UI can never offer a size the
       // server would reject.
+      download_limit: quotaForViewer ? quotaForViewer.limit : null,
+      downloads_used: quotaForViewer ? quotaForViewer.used : 0,
+      downloads_remaining: quotaForViewer ? quotaForViewer.remaining : null,
+      download_preview_only: downloadPreviewOnly,
       download_resolution: {
         standard: downloadPolicy.standard,
-        picker_enabled: downloadPolicy.pickerEnabled,
-        choices: downloadPolicy.pickerEnabled ? downloadPolicy.choices : [],
+        picker_enabled: downloadPolicy.pickerEnabled && !downloadPreviewOnly,
+        choices: downloadPolicy.pickerEnabled && !downloadPreviewOnly ? downloadPolicy.choices : [],
+        // Whether downloads carry a watermark, by the rule the download
+        // routes apply (resolveWatermarkSettings): the global branding
+        // watermark or this gallery's own flag. `watermark_downloads` below
+        // is the flag alone, so the download menu (issue 1733, E2) reads
+        // this to say what the guest actually gets.
+        watermarked: !!watermarkSettings?.enabled || parseBooleanInput(event.watermark_downloads, false),
       },
       // Reveal mode (#838): armed flag lets an open VISIBLE gallery keep
       // polling so a re-hide propagates without a manual reload.
       reveal_armed: parseBooleanInput(event.reveal_mode, false),
+      // Live refresh (issue 1733, C5): the open gallery polls /photos/state
+      // only when this is on.
+      live_refresh: parseBooleanInput(event.live_refresh, false),
+      // Media this viewer will see once the worker finishes it (issue 2263):
+      // the open gallery polls /photos/state until it has landed.
+      media_processing: mediaProcessing,
+      // Videos ahead of photos (issue 2263); the client sorts the same way.
+      videos_first: parseBooleanInput(event.videos_first, false),
+      // Two-stage delivery (issue 1562): null for an ordinary gallery.
+      delivery: hiddenForGuest ? null : guestDeliveryPayload(event, total),
       disable_right_click: parseBooleanInput(event.disable_right_click, false),
       watermark_downloads: parseBooleanInput(event.watermark_downloads, false),
       watermark_text: event.watermark_text,
@@ -438,10 +744,28 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
       hero_logo_size: event.hero_logo_size || globalLogoSize || 'medium',
       hero_logo_position: event.hero_logo_position || 'top',
       hero_logo_url: event.hero_logo_url || null,
-      header_style: event.header_style || 'standard',
-      hero_divider_style: event.hero_divider_style || 'wave',
+      header_style: theme.header_style,
+      hero_divider_style: theme.hero_divider_style,
       hero_image_anchor: event.hero_image_anchor || 'center',
+      chapter_marker_style: chapterStyle,
+      // Multilingual texts (issue 2550): mode, languages and, while the mode
+      // is on, the title's and welcome message's texts per language.
+      ...languageSettingsOf(event),
+      ...(textTranslations ? { translations: textTranslations.event } : {}),
       default_photo_sort: event.default_photo_sort || 'upload_date_desc',
+      // Photo sales: priced-gallery settings drive the
+      // purchase buttons and the free quota in the gallery UI.
+      is_priced: parseBooleanInput(event.is_priced, false),
+      free_photo_count: Number(event.free_photo_count ?? 0),
+      photo_price: event.photo_price != null ? Number(event.photo_price) : null,
+      purchase_access_days: Number(event.purchase_access_days ?? 30),
+      // The free quota applies ONCE per gallery via a one-time promo code
+      // (gallery promo). Exposed when checkout is configured
+      // in the store, so the UI never advertises a dead code.
+      free_quota_available: await freeQuotaAvailable(event),
+      promo_code: event.promo_code || null,
+      promo_discount_ready: !!(event.promo_code && (checkout?.available.includes('stripe') || (checkout?.available.includes('snipcart') && isDiscountId(event.snipcart_discount_id)))
+        && await require('../modules/photoSales/promoIdentity').emailReady()),
       // Promo banner override (#440). GalleryView has always read
       // promo_mode from THIS payload, but it was never sent — so every
       // per-event promo override silently resolved to 'inherit' and a
@@ -454,15 +778,29 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
       // authenticated.
       info_mode: event.info_mode || 'inherit',
       info_markdown: event.info_markdown || null,
-      download_zip_ready: !!(event.download_zip_path && event.download_zip_generated_at),
+      // A limited gallery always streams its zip (routes/gallery/downloads.js),
+      // and the client must fetch it rather than navigate to it so a refusal
+      // can be shown instead of landing as a broken download.
+      download_zip_ready: !eventQuota && !!(event.download_zip_path && event.download_zip_generated_at),
       // Mirror of the admin-side toggle so the lightbox can decide
       // whether to surface original camera filenames (#508).
       use_original_filenames: useOriginalFilenames,
+      // Neutral photo labels (issue 1733, E6): guests see "Photo 12 of 84"
+      // instead of a filename. Display only — `filename` stays in the photo
+      // list below, because downloads are still named by it.
+      neutral_photo_labels: parseBooleanInput(event.neutral_photo_labels, false),
+      // First-visit walkthrough (issue 2551). The client never shows it in
+      // an admin preview.
+      walkthrough_enabled: parseBooleanInput(event.walkthrough_enabled, false),
       // "People in this gallery" (#1074). False whenever the global flag
       // is off, detection is off for this event, or the photographer chose
       // to keep the strip to themselves — the frontend renders no face UI
       // at all in that case.
       people_enabled: peopleEnabled,
+      // "Find my photos" with a selfie (issue 2355); never without people_enabled.
+      selfie_search_enabled: selfieSearchEnabled,
+      // Scene tags (issue 1733): the filter chips hang off this flag.
+      tags_enabled: tagsEnabled,
       ...protectionSettings
     },
     // Reveal mode (#838): the guest UI switches to the upload-only view
@@ -470,6 +808,9 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
     hidden_until_reveal: hiddenForGuest,
     reveal_at: hiddenForGuest ? (event.reveal_at || null) : undefined,
     categories: categories,
+    // Tags in use among the photos this viewer may see, with counts
+    // (issue 1733). Absent unless tagging is on for the gallery.
+    ...(tagsEnabled ? { tags: tagCounts } : {}),
     photos: photos.map(photo => {
       // Every protection level takes the JWT route. Under enhanced/maximum
       // this used to emit `/api/secure-images/.../{{token}}` and rely on the
@@ -488,26 +829,50 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
       // same-origin). A slideshow session's images name its own cookie the
       // same way (issue 2438): it lives apart from the guest cookie, and an
       // <img> has no other way to say which one it means.
+      // An edited photo names its edit revision in every image
+      // URL: the renditions are rebuilt under keys the routes cache by URL.
       const imgQuery = [
         wmVersion,
         adminPreview ? 'admin_preview=1' : '',
         accessLevel === 'slideshow' ? `${SLIDESHOW_QUERY_PARAM}=1` : '',
+        photoEdits.editQuery(photo),
       ].filter(Boolean).join('&');
       const wmQuery = imgQuery ? `?${imgQuery}` : '';
+      // The thumbnail route caches for half an hour and a rebuilt poster
+      // lands under the same key, so the frame an admin picked for a video
+      // (issue 2263, item 4) rides in the URL: a new pick is a new URL.
+      // A photo's crop follows its focal point (issue 2377) under the same
+      // key, so a moved point rides in the URL the same way.
+      const photoFocalQuery = isVideo ? '' : focalQuery(photo);
+      const posterQuery = isVideo && photo.poster_offset_seconds != null
+        ? `?${[imgQuery, `poster=${photo.poster_offset_seconds}`].filter(Boolean).join('&')}`
+        : photoFocalQuery ? `?${[imgQuery, photoFocalQuery].filter(Boolean).join('&')}` : wmQuery;
       // The hero crop follows the event's focal point (issue 1737) and the
       // hero route caches for an hour, so a non-centre anchor rides in the
       // URL: a changed anchor is a new URL, not a stale cached crop.
       const heroQuery = [imgQuery, heroAnchorQuery(event.hero_image_anchor)].filter(Boolean).join('&');
-      // A restricted gallery still renders at enhanced/maximum protection:
-      // advertise the bounded preview, not a source-only secure capability.
-      // This is a presentation hint; byte routes independently enforce policy.
-      const originalWithheld = !isVideo && !adminPreview && (accessLevel === 'slideshow'
-        || !parseBooleanInput(event.allow_downloads, true)
+      const heroPosterQuery = isVideo && photo.poster_offset_seconds != null
+        ? [heroQuery, `poster=${photo.poster_offset_seconds}`].filter(Boolean).join('&')
+        : heroQuery;
+      // Maximum protection caps the photo and preview routes (issue 2152):
+      // a capped copy gets its own URL, so a browser never shows a cached
+      // uncapped image for it after a level change, or the other way round.
+      const capQuery = !isVideo && capsFullSizeView(event)
+        ? `?${[imgQuery, `cap=${MAXIMUM_PROTECTION_CAP.tag}`].filter(Boolean).join('&')}`
+        : wmQuery;
+      const previewUrl = `/api/gallery/${slug}/preview/${photo.id}${capQuery}`;
+      // A limited gallery withholds the original of every image it has not
+      // granted yet (routes/gallery/media.js), so point straight at the
+      // preview instead of at a redirect.
+      const downloadDisabled = !parseBooleanInput(event.allow_downloads, true)
         || (photo.category_id && categoryMap[photo.category_id]
-          && !parseBooleanInput(categoryMap[photo.category_id].allow_downloads, true)));
+          && !parseBooleanInput(categoryMap[photo.category_id].allow_downloads, true))
+        || (photo.folder_id && blockedFolderIds.has(Number(photo.folder_id)));
+      const originalWithheld = !isVideo && !adminPreview && (accessLevel === 'slideshow'
+        || downloadDisabled || (withholdOriginals && !deliveredIds.has(Number(photo.id))));
       const photoUrl = originalWithheld
-        ? `/api/gallery/${slug}/preview/${photo.id}${wmQuery}`
-        : `/api/gallery/${slug}/photo/${photo.id}${wmQuery}`;
+        ? previewUrl
+        : `/api/gallery/${slug}/photo/${photo.id}${capQuery}`;
 
       return {
         id: photo.id,
@@ -515,6 +880,11 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
         // Raw camera filename (or null for pre-migration-062 uploads).
         // The lightbox renders it when `use_original_filenames` is on.
         original_filename: photo.original_filename || null,
+        // The name the camera gave the file, written once at ingest and kept
+        // across a replace (migration 193) — what the admin export uses to
+        // find the master, so the guest filename list can use it too
+        // (issue 1733, A3d).
+        source_filename: photo.source_filename || null,
         url: photoUrl,
         // Videos are offered the thumbnail route even with no thumbnail_path
         // recorded yet (#1414). The route regenerates lazily, and for a video
@@ -524,20 +894,20 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
         // which is both a broken tile and a full download of the file. Images
         // keep the old behaviour: for them the original is a usable fallback.
         thumbnail_url: (photo.thumbnail_path || isVideo)
-          ? `/api/gallery/${slug}/thumbnail/${photo.id}${wmQuery}`
+          ? `/api/gallery/${slug}/thumbnail/${photo.id}${posterQuery}`
           : null,
         // Hero-optimized image URL (1920x1080) for full-width hero sections
-        hero_url: `/api/gallery/${slug}/hero/${photo.id}${heroQuery ? `?${heroQuery}` : ''}`,
+        // A video's hero is its poster (the hero route redirects there), so
+        // its URL names the frame pick too.
+        hero_url: `/api/gallery/${slug}/hero/${photo.id}${heroPosterQuery ? `?${heroPosterQuery}` : ''}`,
         // Lightbox preview URL (#492). Only emitted when the admin
         // has flipped lightbox_preview_enabled — the frontend
         // lightbox reads preview_url with a fallback to url so
         // installs that haven't opted in keep loading the original
         // (current behaviour). Skipped for videos since they don't
         // get a preview tier; lightbox will use the original .url.
-        preview_url: (lightboxPreviewEnabled || originalNeedsPreview(photo) || originalWithheld)
-            && photo.media_type !== 'video'
-            && (!photo.mime_type || !photo.mime_type.startsWith('video/'))
-          ? `/api/gallery/${slug}/preview/${photo.id}${wmQuery}`
+        preview_url: (lightboxPreviewEnabled || originalNeedsPreview(photo) || originalWithheld) && !isVideo
+          ? previewUrl
           : null,
         // Slideshow source (#1015). Same preview tier, but emitted
         // unconditionally: the slideshow has no `url` fallback worth
@@ -546,33 +916,82 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
         // "no crop" fit letterbox an already-cropped frame. The preview
         // route generates lazily and redirects to the original on any
         // failure, so this is safe even where no preview exists yet.
-        slideshow_url: photo.media_type !== 'video'
-            && (!photo.mime_type || !photo.mime_type.startsWith('video/'))
-          ? `/api/gallery/${slug}/preview/${photo.id}${wmQuery}`
+        slideshow_url: !isVideo
+          ? previewUrl
+          : null,
+        // Full-resolution zoom (issue 1733): where the lightbox may load the
+        // original once the viewer zooms in, null where it may not. Only a
+        // hint; the route decides again on every request.
+        // An original no browser renders (RAW, HEIC) is zoomed into once an
+        // applied edit is what guests get: a JPEG.
+        full_resolution_url: fullResolutionAllowed && !isVideo && !downloadDisabled
+          && (!originalNeedsPreview(photo) || photoEdits.deliversAppliedEdit(photo))
+          ? `/api/gallery/${slug}/photo/${photo.id}?${[imgQuery, 'zoom=1'].filter(Boolean).join('&')}`
           : null,
         type: photo.type,
-        category_id: photo.category_id || null,
-        category_name: photo.category_id && categoryMap[photo.category_id] ? categoryMap[photo.category_id].name : null,
+        category_id: filterCategoryIdOf(photo),
+        category_name: filterCategoryIdOf(photo) && categoryMap[photo.category_id] ? categoryMap[photo.category_id].name : null,
         // Per-category download permission (#640). Defaults true for photos
         // without a category or for categories that pre-date migration 135.
-        category_allow_downloads: photo.category_id && categoryMap[photo.category_id]
+        // Since issue 1786 the folder chain counts too (inherited, the most
+        // restrictive wins) — the download routes apply the same rule.
+        category_allow_downloads: (photo.category_id && categoryMap[photo.category_id]
           ? parseBooleanInput(categoryMap[photo.category_id].allow_downloads, true)
-          : true,
-        category_slug: photo.category_id && categoryMap[photo.category_id] ? categoryMap[photo.category_id].slug : null,
+          : true) && !(photo.folder_id && blockedFolderIds.has(Number(photo.folder_id))),
+        // Folder (issue 1786); null = gallery root.
+        folder_id: folderIdOf(photo),
+        // Delivered as part of a first look (issue 1562); the badge stays.
+        first_look: parseBooleanInput(photo.first_look, false),
+        // Drawn as a larger tile (issue 2549); never the rating behind it.
+        is_highlight: highlightIds.has(Number(photo.id)),
+        category_slug: filterCategoryIdOf(photo) && categoryMap[photo.category_id] ? categoryMap[photo.category_id].slug : null,
+        // Download limit (issue 1560): already granted, so downloading it
+        // again costs nothing.
+        download_granted: grantedIds.has(Number(photo.id)),
+        // Photo sales: per-photo price override (null =
+        // gallery default) for the purchase button.
+        photo_price: photo.photo_price != null ? Number(photo.photo_price) : null,
+        // Photo sales: the cart line's proof that its buyer passed this
+        // gallery's access check (modules/photoSales/sellable.js). Only
+        // sellable photos get one: no client-only photo, no video.
+        sale_token: parseBooleanInput(event.is_priced, false) && isPhotoSellable(photo) ? signPhotoSale(photo.id) : null,
         size: photo.size_bytes == null ? null : Number(photo.size_bytes),
         // toIso: on SQLite installs rows written with a raw Date (e.g.
         // the pre-fix archive-restore path) hold epoch numbers — the
         // Timeline layout's parseISO() crashes on those (#485 class).
         uploaded_at: toIso(photo.uploaded_at),
         // Image dimensions for layout calculations
-        width: photo.width || null,
-        height: photo.height || null,
+        // The edited size for an edited photo.
+        ...photoEdits.deliveredDimensions(photo),
+        // Blurred tile placeholder (issue 1733): a base64 ThumbHash, or null.
+        thumb_hash: withheldIds.has(photo.id) ? null : photo.thumb_hash || null,
+        // Where a crop keeps the photo's subject (issue 2377), as fractions
+        // of the image; null: the centre. The layouts apply it as CSS
+        // object-position to any rendition (utils/focalPoint says why the
+        // cover-cropped thumbnail needs no other value). Videos have none, nor
+        // does any photo under a contain thumbnail (focalApplies).
+        focal_point: isVideo || !focalApplies ? null : focalPointOf(photo),
         // EXIF capture date
         captured_at: toIso(photo.captured_at) || null,
+        // Camera details (issue 1733, D1), only when the gallery shows them
+        // to guests — the key is left out otherwise.
+        ...(showExif ? { exif: parseStoredExif(photo.exif_json) } : {}),
         // Media type
         media_type: photo.media_type || null,
         mime_type: photo.mime_type || null,
         duration: photo.duration || null,
+        // Adaptive stream (issue 1733): only when a ladder is published, and
+        // only where playing it costs this viewer nothing. A video that
+        // still takes a download slot is played the way it was (`url`), so
+        // the lightbox's slot handling stays in one place. `v` names the
+        // ladder, so a re-transcode is a new URL and never a cached segment
+        // of the old one; the playlists pass the query on.
+        hls_url: adaptiveStreaming && isVideo && accessLevel !== 'slideshow'
+            && photo.hls_status === 'complete' && photo.hls_path
+            && (!withholdOriginals || deliveredIds.has(Number(photo.id))
+              || (photo.web_path && photo.web_status === 'complete' && !isRemuxWebKey(photo.web_path)))
+          ? `/api/gallery/${slug}/hls/${photo.id}/master.m3u8?v=${String(photo.hls_path).slice(-12)}${adminPreview ? '&admin_preview=1' : ''}`
+          : null,
         // Feedback data (hidden when show_feedback_to_guests is disabled)
         has_feedback: showFeedbackToGuests ? (commentMap[photo.id] > 0 || photo.average_rating > 0 || photo.like_count > 0) : false,
         average_rating: showFeedbackToGuests ? (photo.average_rating || 0) : 0,
@@ -584,6 +1003,9 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
         // Survives show_feedback_to_guests being off (#1286): the viewer's
         // own heart is theirs, and the like_count beside it stays hidden.
         is_liked: likedPhotoIds.has(photo.id),
+        // The viewer's own star rating (issue 1733), 1-5 or null. Null
+        // whenever ratings are off for the event, not just when unrated.
+        my_rating: myRatingByPhoto[photo.id] || null,
         favorite_count: showFeedbackToGuests ? (photo.favorite_count || 0) : 0,
         // Colour labels (#1044). The COUNT is aggregate data and follows
         // show_feedback_to_guests like its siblings; the viewer's OWN label
@@ -595,16 +1017,34 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, admi
         // grid can show them beside the viewer's own badge. Empty with
         // sharing off — it is other people's feedback.
         other_color_labels: otherColorLabelsByPhoto[photo.id] || [],
+        // Approve / reject (issue 744): the tallies are aggregate data and
+        // follow show_feedback_to_guests; the viewer's own decision and
+        // reason do not, like my_color_label.
+        approved_count: showFeedbackToGuests ? (photo.approved_count || 0) : 0,
+        rejected_count: showFeedbackToGuests ? (photo.rejected_count || 0) : 0,
+        my_decision: myDecisionByPhoto[photo.id]?.decision || null,
+        my_decision_reason: myDecisionByPhoto[photo.id]?.reason || null,
         // People in this photo (#1074). Empty array when the feature is
         // off for this event or hidden from guests, so the frontend has
         // one shape to handle. Riding along on this payload is what keeps
         // face filtering client-side and instant, like the category and
         // liked/rated filters.
         person_ids: personIdsByPhoto.get(photo.id) || [],
+        // Scene tags of this photo (issue 1733), best first. The key is left
+        // out while tagging is off for the gallery.
+        ...(tagsEnabled ? { tag_keys: tagKeysByPhoto.get(Number(photo.id)) || [] } : {}),
+        // Photo credit (#1561), only when the viewer may see names — the key is
+        // left out otherwise rather than sent as null. `uploaded_by_guest`
+        // lets the "By" filter tell a nameless guest upload from the
+        // photographer's own photos.
+        ...(creditsVisible ? {
+          credit_name: (isClient || creditVisibleToGuest(photo)) ? (photo.credit_name || null) : null,
+          uploaded_by_guest: photo.uploaded_by === 'guest',
+        } : {}),
         // Visibility (only included for clients)
         ...(isClient ? { visibility: photo.visibility || 'visible' } : {})
       };
     })
   };
 }
-module.exports = { getGalleryPhotos };
+module.exports = { getGalleryPhotos, getGalleryPhotoState, hasMediaProcessing, galleryListQuery };

@@ -2,7 +2,7 @@
  * dealsService — read-only lineage queries grouped by `deal_uuid`.
  *
  * One UUID spans every quote, contract, and invoice that belongs to
- * the same customer engagement (migration 140). This module is the
+ * the same customer engagement (migration 107). This module is the
  * single read surface for "show me everything tied to this deal" so
  * the frontend's DocumentLineageCard, internal audit traversals, and
  * any future deal-scoped reports query through one helper instead of
@@ -21,6 +21,7 @@
  */
 
 const { db } = require('../database/db');
+const { toDateOnly } = require('../utils/dateOnly');
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 function deriveOffsetDays(invoice) {
@@ -108,10 +109,10 @@ async function getDealDocuments(dealUuid) {
       status: q.status,
       currency: q.currency,
       totalAmountMinor: q.total_amount_minor,
-      issueDate: q.issue_date,
-      validUntil: q.valid_until,
+      issueDate: toDateOnly(q.issue_date),
+      validUntil: toDateOnly(q.valid_until),
       eventName: q.event_name,
-      eventDate: q.event_date,
+      eventDate: toDateOnly(q.event_date),
       createdAt: q.created_at,
     })),
     contracts: contracts.map((c) => ({
@@ -120,10 +121,10 @@ async function getDealDocuments(dealUuid) {
       number: c.contract_number,
       status: c.status,
       title: c.title,
-      issueDate: c.issue_date,
-      validUntil: c.valid_until,
+      issueDate: toDateOnly(c.issue_date),
+      validUntil: toDateOnly(c.valid_until),
       eventName: c.event_name,
-      eventDate: c.event_date,
+      eventDate: toDateOnly(c.event_date),
       createdAt: c.created_at,
     })),
     invoices: invoices.map((i) => ({
@@ -135,10 +136,10 @@ async function getDealDocuments(dealUuid) {
       currency: i.currency,
       totalAmountMinor: i.total_amount_minor,
       paidAmountMinor: i.paid_amount_minor,
-      issueDate: i.issue_date,
-      dueDate: i.due_date,
+      issueDate: toDateOnly(i.issue_date),
+      dueDate: toDateOnly(i.due_date),
       eventName: i.event_name,
-      eventDate: i.event_date,
+      eventDate: toDateOnly(i.event_date),
       installmentIndex: i.installment_index,
       installmentTotal: i.installment_total,
       installmentLabel: i.installment_label,
@@ -157,22 +158,6 @@ async function getDealDocuments(dealUuid) {
   };
 }
 
-/**
- * Convenience: resolve a deal_uuid from any document identifier.
- * Useful for routes that receive an invoice/quote/contract id and
- * want the full lineage without making the client pass the UUID
- * explicitly.
- *
- * Returns the UUID string, or null if the row doesn't exist.
- */
-async function resolveDealUuidFor(kind, id) {
-  const table = ({ quote: 'quotes', contract: 'contracts', invoice: 'invoices' })[kind];
-  if (!table) return null;
-  const row = await db(table).where({ id }).first('deal_uuid');
-  return row?.deal_uuid || null;
-}
-
 module.exports = {
   getDealDocuments,
-  resolveDealUuidFor,
 };

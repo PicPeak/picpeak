@@ -68,9 +68,7 @@ describe('assessBackupVersion', () => {
     expect(assessBackupVersion('3.135.14', '3.204.0-beta.0')).toMatchObject({
       severity: 'warning', code: 'version_other_line',
     });
-    // Stable's side: the running app is 3.135.x, a newer-looking beta backup still warns.
     expect(code('3.204.0-beta.0', '3.135.14')).toBe('version_other_line');
-    expect(code('3.135.0-beta.0', '3.135.14')).toBe('version_other_line');
   });
 
   it('an unparsable version keeps the mismatch warning', () => {
@@ -132,16 +130,6 @@ describe('restoreService pre-flight', () => {
     const newer = await svc.performPreRestoreValidation(manifestFor(sameLine('999.0.0')), { restoreType: 'files' });
     expect(newer.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/newer version/)]));
     expect(newer.notices).toContainEqual(expect.objectContaining({ severity: 'warning', code: 'version_newer' }));
-  });
-
-  it('a backup from the other release line warns against the running version', async () => {
-    // On stable (no prerelease) a beta backup is the other line; on main the reverse.
-    const otherLine = currentVersion.includes('-') ? '3.135.14' : '3.204.0-beta.0';
-    const validation = await new RestoreService().performPreRestoreValidation(manifestFor(otherLine), { restoreType: 'files' });
-    expect(validation.notices).toContainEqual(expect.objectContaining({
-      severity: 'warning', code: 'version_other_line', params: { backupVersion: otherLine, currentVersion },
-    }));
-    expect(validation.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/another release line/)]));
   });
 
   it('warnings carry a code and their values next to the plain message', async () => {

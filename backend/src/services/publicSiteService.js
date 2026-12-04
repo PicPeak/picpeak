@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const sanitizeHtml = require('sanitize-html');
 const { NON_TEXT_TAGS } = require('../utils/sanitizeHtmlOptions');
 const { db } = require('../database/db');
+const { parseSettingValue } = require('../utils/appSettings');
 const logger = require('../utils/logger');
 const { sanitizeCss, sanitizeCssColor } = require('../utils/cssSanitizer');
 const {
@@ -24,17 +25,6 @@ const ALLOWED_HTML_TAGS = [
 ];
 
 const COMMON_ATTRIBUTES = ['class', 'id', 'role', 'aria-label', 'aria-hidden'];
-
-function parseSettingValue(value) {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  try {
-    return JSON.parse(value);
-  } catch (error) {
-    return value;
-  }
-}
 
 async function fetchPublicSiteSettings() {
   const rows = await db('app_settings')
@@ -268,8 +258,13 @@ async function getPublicSitePayload({ bypassCache = false } = {}) {
 function clearPublicSiteCache() {
   cachedPayload = null;
   cacheExpiresAt = 0;
+  // The website builder's pages (issue 2618) read the same branding and
+  // settings, so whatever invalidates the single page invalidates them too.
+  require('./website/cache').clearWebsiteCache();
 }
 
+// The landing page editor's default template (Settings › CMS on a build
+// without the website builder, see utils/releaseChannel.js).
 async function getDefaultPublicSitePayload() {
   const branding = await fetchBrandingContext();
   return buildCachedPayload({
@@ -279,6 +274,16 @@ async function getDefaultPublicSitePayload() {
       general_public_site_custom_css: ''
     },
     branding
+  });
+}
+
+// The landing editor's preview: a draft, rendered like the stored page
+// (sanitised, brand tokens filled), never stored or cached.
+async function getPreviewPublicSitePayload({ html, css }) {
+  const branding = await fetchBrandingContext();
+  return buildCachedPayload({
+    publicSite: { general_public_site_enabled: true, general_public_site_html: html, general_public_site_custom_css: css },
+    branding,
   });
 }
 
@@ -312,7 +317,13 @@ module.exports = {
   getPublicSitePayload,
   clearPublicSiteCache,
   getDefaultPublicSitePayload,
+  getPreviewPublicSitePayload,
   getRawPublicSiteSettings,
+  // The website builder (issue 2618) renders its custom-HTML block and its
+  // theme from the same sanitiser and branding as the single page.
+  sanitizeHtmlPayload,
+  applyBrandTokens,
+  fetchBrandingContext,
   // Exposed for tests only — the token-escaping and URL-scheme rules
   // (GHSA-j347) are worth pinning directly rather than through the cache.
   _internal: { applyBrandTokens, sanitizeBrandUrl }

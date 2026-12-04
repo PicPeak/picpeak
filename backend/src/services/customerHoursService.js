@@ -23,10 +23,11 @@
  * — same legal-record discipline as line items today.
  */
 const { db, logActivity } = require('../database/db');
+const { adminActivityActor } = require('../utils/activityActor');
 const { AppError } = require('../utils/errors');
-const { hasColumnCached } = require('../utils/schemaCache');
 const invoiceService = require('./invoiceService');
 const { auditedDelete, auditedInsert, auditedUpdate } = require('./accountingHistory');
+const { isOpenForLineChanges, retotalUnissuedInvoice } = require('./invoice/drafts');
 
 // ---------------------------------------------------------------------
 // Pure helpers — exported under `_internal` for direct unit testing.
@@ -79,21 +80,12 @@ function resolveEffectiveRate(entry, customer, installDefaultMinor = null) {
 
 /**
  * Read the install-wide default hourly rate (minor units) off the
- * singleton business_profile row. Returns null when unset OR when the
- * column doesn't exist yet (pre-migration-113 install) — callers then
+ * singleton business_profile row. Returns null when unset — callers then
  * fall through to the HOURLY_RATE_REQUIRED path. Accepts an optional
  * transaction so it joins the caller's atomic unit.
  */
 async function getInstallDefaultRateMinor(trx) {
   const conn = trx || db;
-  // A cold global schema-cache lookup would acquire a second connection
-  // while SQLite's only connection is held by the caller's transaction.
-  const hasRate = trx
-    ? await trx.schema.hasColumn('business_profile', 'default_hourly_rate_minor')
-    : await hasColumnCached('business_profile', 'default_hourly_rate_minor');
-  if (!hasRate) {
-    return null;
-  }
   const row = await conn('business_profile').where({ id: 1 })
     .first('default_hourly_rate_minor');
   return row && row.default_hourly_rate_minor != null
@@ -107,7 +99,8 @@ async function getInstallDefaultRateMinor(trx) {
  *
  * Rules:
  *   - Unbilled entry (no invoice_id) → always editable.
- *   - Linked invoice is still a monthly draft → editable (period open).
+ *   - Linked invoice is still an open (scheduled) monthly draft → editable
+ *     (period open). A cancelled or paid draft is closed.
  *   - Linked invoice has no scheduled_send_at AND status='scheduled'
  *     → editable (standalone draft).
  *   - Linked invoice has scheduled_send_at > now AND status='scheduled'
@@ -117,10 +110,7 @@ async function getInstallDefaultRateMinor(trx) {
 function isEntryLocked(entry, invoice) {
   if (!entry.invoice_id) return false;
   if (!invoice) return false; // entry references a deleted invoice — treat as unbilled
-  if (invoice.is_monthly_draft === true || invoice.is_monthly_draft === 1) return false;
-  if (invoice.status !== 'scheduled') return true;
-  if (!invoice.scheduled_send_at) return false;
-  return new Date(invoice.scheduled_send_at).getTime() <= Date.now();
+  return !isOpenForLineChanges(invoice);
 }
 
 /**
@@ -234,12 +224,6 @@ async function createEntry(customerId, payload, adminId) {
   // (The monthly/billing paths additionally route through createInvoice, whose
   // OWN internal logActivity still runs in-trx — that shared root limitation is
   // tracked in feedback_sqlite_global_write_in_transaction.)
-  //
-  // The project_id column check has the same problem: hasColumnCached reads
-  // the schema through the global db, so a cold lookup inside the transaction
-  // waits on the connection the transaction holds. Resolve it here.
-  const hasProjectCol = payload.projectId !== undefined
-    && await hasColumnCached('customer_hour_entries', 'project_id');
   let logInfo = null;
   const result = await db.transaction(async (trx) => {
     const row = {
@@ -259,9 +243,9 @@ async function createEntry(customerId, payload, adminId) {
     // at most one customer, so reject booking hours onto a project owned by a
     // DIFFERENT customer (defence-in-depth behind the customer-scoped picker).
     // Unassigned projects (customer_account_id null) are allowed for anyone.
-    if (hasProjectCol) {
+    if (payload.projectId !== undefined) {
       const projectId = payload.projectId || null;
-      if (projectId && await trx.schema.hasTable('projects')) {
+      if (projectId) {
         const project = await trx('projects').where({ id: projectId }).select('customer_account_id').first();
         if (!project) throw new AppError('Project not found', 404, 'PROJECT_NOT_FOUND');
         if (project.customer_account_id != null && project.customer_account_id !== customer.id) {
@@ -271,7 +255,7 @@ async function createEntry(customerId, payload, adminId) {
       row.project_id = projectId;
     }
     const inserted = await auditedInsert(trx, 'customer_hour_entries', row, { actor: adminId || null, source: 'hours.createEntry' });
-    const entryId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    const entryId = inserted[0].id;
 
     // Accumulator-mode customers (monthly + manual) get the auto-append
     // treatment — the entry lands on the running draft instead of staying
@@ -297,7 +281,7 @@ async function createEntry(customerId, payload, adminId) {
     logInfo = { type: 'hour_entry_logged', meta: { entryId, customerId: customer.id } };
     return { id: entryId, status: 'unbilled' };
   });
-  if (logInfo) { try { await logActivity(logInfo.type, logInfo.meta, null, `admin:${adminId}`); } catch (_) { /* non-fatal */ } }
+  if (logInfo) { try { await logActivity(logInfo.type, logInfo.meta, null, adminActivityActor(adminId)); } catch (_) { /* non-fatal */ } }
   return result;
 }
 
@@ -365,9 +349,9 @@ async function updateEntry(entryId, payload, adminId) {
         line_total_minor: newLineItem.line_total_minor,
         updated_at: new Date(),
       }, audit);
-      // Same rule as appendToMonthlyDraft and createInvoice (parents resolved,
-      // crm_invoice_round_total).
-      await require('./invoice/drafts').retotalUnissuedInvoice(trx, { ...invoice, id: entry.invoice_id }, audit);
+      // Recompute invoice totals by the same rule as appendToMonthlyDraft.
+      // A deleted invoice ({ id } only) is refused there as INVOICE_LOCKED.
+      await retotalUnissuedInvoice(trx, invoice || { id: entry.invoice_id }, audit);
     }
 
     await auditedUpdate(trx, 'customer_hour_entries', { id: entryId }, {
@@ -383,7 +367,7 @@ async function updateEntry(entryId, payload, adminId) {
     logInfo = { type: 'hour_entry_updated', meta: { entryId, customerId: entry.customer_account_id } };
     return { id: entryId };
   });
-  if (logInfo) { try { await logActivity(logInfo.type, logInfo.meta, null, `admin:${adminId}`); } catch (_) { /* non-fatal */ } }
+  if (logInfo) { try { await logActivity(logInfo.type, logInfo.meta, null, adminActivityActor(adminId)); } catch (_) { /* non-fatal */ } }
   return result;
 }
 
@@ -412,10 +396,10 @@ async function deleteEntry(entryId, adminId) {
     if (entry.invoice_line_item_id) {
       await auditedDelete(trx, 'invoice_line_items', { id: entry.invoice_line_item_id }, audit);
     }
-    if (entry.invoice_id) {
-      // Same rule as appendToMonthlyDraft and createInvoice (parents resolved,
-      // crm_invoice_round_total).
-      await require('./invoice/drafts').retotalUnissuedInvoice(trx, { ...invoice, id: entry.invoice_id }, audit);
+    // An entry whose invoice no longer exists has no totals to recompute.
+    if (entry.invoice_id && invoice) {
+      // Same rule as appendToMonthlyDraft (parents resolved, round-total).
+      await retotalUnissuedInvoice(trx, invoice, audit);
     }
 
     await auditedDelete(trx, 'customer_hour_entries', { id: entryId }, audit);
@@ -423,7 +407,7 @@ async function deleteEntry(entryId, adminId) {
     logInfo = { type: 'hour_entry_deleted', meta: { entryId, customerId: entry.customer_account_id, hadInvoice: !!entry.invoice_id } };
     return { deleted: true };
   });
-  if (logInfo) { try { await logActivity(logInfo.type, logInfo.meta, null, `admin:${adminId}`); } catch (_) { /* non-fatal */ } }
+  if (logInfo) { try { await logActivity(logInfo.type, logInfo.meta, null, adminActivityActor(adminId)); } catch (_) { /* non-fatal */ } }
   return result;
 }
 
@@ -508,7 +492,7 @@ async function billUnbilledEntries(customerId, adminId) {
     logInfo = { type: 'hour_entries_billed', meta: { customerId: customer.id, invoiceId, entryCount: unbilled.length } };
     return { invoiceId, entriesBilled: unbilled.length };
   });
-  if (logInfo) { try { await logActivity(logInfo.type, logInfo.meta, null, `admin:${adminId}`); } catch (_) { /* non-fatal */ } }
+  if (logInfo) { try { await logActivity(logInfo.type, logInfo.meta, null, adminActivityActor(adminId)); } catch (_) { /* non-fatal */ } }
   return result;
 }
 

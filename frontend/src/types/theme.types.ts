@@ -1,5 +1,7 @@
+import { FOLIO_PALETTE_COLORS } from '../components/gallery/layouts/folioSettings';
+
 // Gallery Layout Types
-export type GalleryLayoutType = 'grid' | 'masonry' | 'carousel' | 'timeline' | 'mosaic' | 'gallery-premium' | 'gallery-story';
+export type GalleryLayoutType = 'grid' | 'masonry' | 'carousel' | 'timeline' | 'mosaic' | 'gallery-premium' | 'gallery-story' | 'gallery-folio';
 
 // Header Style Types (decoupled from layout)
 export type HeaderStyleType = 'hero' | 'standard' | 'banner' | 'minimal' | 'none';
@@ -26,12 +28,6 @@ export interface GalleryLayoutSettings {
   masonryRowHeight?: number; // Target row height for rows mode (150-400)
   masonryLastRowBehavior?: 'justify' | 'left' | 'center'; // How to align incomplete last row
 
-  // Justified layout specific
-  justifiedRowHeight?: number;
-  justifiedLastRowBehavior?: 'justify' | 'left' | 'center';
-  justifiedShowHero?: boolean;
-  justifiedHeroHeight?: 'small' | 'medium' | 'large';
-  
   // Carousel specific
   carouselAutoplay?: boolean;
   carouselInterval?: number;
@@ -44,13 +40,53 @@ export interface GalleryLayoutSettings {
   // Hero specific
   heroImageId?: number;
   heroOverlayOpacity?: number;
+
+  // Gallery Premium specific (issue 2425). Unset keeps the original 1, 2 and
+  // 3 columns and the 16 px gap.
+  premiumColumns?: {
+    mobile: number;
+    tablet: number;
+    desktop: number;
+  };
+  premiumGap?: number;
   
   // Mosaic specific
   mosaicPattern?: 'random' | 'structured' | 'alternating';
 
+  // Gallery Story specific (issue 1709). 'fixed' is the original composition:
+  // fixed-height tiles that crop to fill. 'natural' lays scenes out as
+  // justified rows from the stored photo dimensions so nothing is cropped.
+  storyGridMode?: 'fixed' | 'natural';
+  // Filename caption on a Story card's hover. Unset = hidden: guests rarely
+  // want a camera filename over the photo, so it is opt-in.
+  storyShowFilenames?: boolean;
+  // Story footer. Plain text; empty falls back to "Thank You" and to the
+  // welcome message / default thank-you line (GalleryStoryLayout).
+  storyFooterTitle?: string;
+  storyFooterText?: string;
+
+  // Gallery Folio (issue 2617). Unset keeps the defaults in folioSettings.ts:
+  // a full cover, the paper palette, classic type, regular spacing and
+  // 3 columns on a desktop, 2 on a phone. Fonts and the cover's focal point
+  // are the theme's and the event's own settings.
+  folioCover?: 'full' | 'split';
+  folioPalette?: 'paper' | 'white' | 'charcoal';
+  folioType?: 'classic' | 'modern';
+  folioSpacing?: 'compact' | 'regular' | 'airy';
+  folioColumns?: {
+    mobile: number;
+    desktop: number;
+  };
+  // Plain text in the nav, e.g. the studio's name; empty shows the event name.
+  folioStudioLabel?: string;
+
   // Thumbnail scale (applies to Grid, Masonry columns, Mosaic)
   thumbnailScale?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 }
+
+// The theme JSON is stored as sent, so the gallery clamps to these as well.
+export const STORY_FOOTER_TITLE_MAX = 80;
+export const STORY_FOOTER_TEXT_MAX = 300;
 
 export interface ThemeConfig {
   // Colors — 8-token CI palette.
@@ -64,8 +100,8 @@ export interface ThemeConfig {
   //   accentColor       → links, icons, focus rings, hover
   //   accentDarkColor   → primary CTA fill / filled states
   //
-  // primaryColor is retained as a legacy alias and migrated to accentDarkColor
-  // by frontend/src/utils/themeMigration.ts. Do not surface it in new UI.
+  // primaryColor is retained as a legacy alias: accentDarkColor falls back to
+  // it when unset. Do not surface it in new UI.
   primaryColor?: string;
   accentColor?: string;
   accentDarkColor?: string;
@@ -96,6 +132,9 @@ export interface ThemeConfig {
   // Header Style (decoupled from layout)
   headerStyle?: HeaderStyleType;
   heroDividerStyle?: HeroDividerStyle;
+  // 'contain' shows the whole hero photo, uncropped, instead of the 16:9
+  // crop (issue 2429). Hero header and Gallery Premium.
+  heroFit?: 'cover' | 'contain';
 
   // Controls Style - sidebar (menu button) vs classic (inline filter bar)
   controlsStyle?: 'sidebar' | 'classic';
@@ -103,12 +142,13 @@ export interface ThemeConfig {
   // Legacy Header/Footer (kept for backward compatibility)
   legacyHeaderStyle?: 'minimal' | 'standard' | 'full';
   footerStyle?: 'minimal' | 'standard' | 'full';
-  showEventInfo?: boolean;
-  showBranding?: boolean;
   
   // Advanced
   logoUrl?: string;
   customCss?: string;
+  // The global CSS template (Branding theme only). A gallery with custom
+  // styling uses its own events.css_template_id instead.
+  cssTemplateId?: number | null;
   backgroundPattern?: 'none' | 'dots' | 'grid' | 'waves';
 }
 
@@ -445,5 +485,51 @@ export const GALLERY_THEME_PRESETS: Record<string, EventTheme> = {
       shadowStyle: 'subtle'
     },
     isPreset: true
+  },
+
+  galleryFolio: {
+    name: 'Gallery Folio (Beta)',
+    description: 'Quiet, image-first client gallery with a photographic cover',
+    config: {
+      // The page around the layout (login, modals) in Folio's own paper.
+      primaryColor: FOLIO_PALETTE_COLORS.paper.text,
+      accentColor: '#8a7356',
+      accentDarkColor: FOLIO_PALETTE_COLORS.paper.text,
+      backgroundColor: FOLIO_PALETTE_COLORS.paper.background,
+      textColor: FOLIO_PALETTE_COLORS.paper.text,
+      surfaceColor: FOLIO_PALETTE_COLORS.paper.surface,
+      elevatedColor: FOLIO_PALETTE_COLORS.paper.elevated,
+      surfaceBorderColor: FOLIO_PALETTE_COLORS.paper.border,
+      mutedTextColor: FOLIO_PALETTE_COLORS.paper.muted,
+      colorMode: 'light',
+      fontFamily: "'Inter', sans-serif",
+      headingFontFamily: "'Playfair Display', serif",
+      borderRadius: 'none',
+      galleryLayout: 'gallery-folio',
+      gallerySettings: {
+        folioCover: 'full',
+        folioPalette: 'paper',
+      },
+      headerStyle: 'none',
+      footerStyle: 'minimal',
+      shadowStyle: 'none'
+    },
+    isPreset: true
   }
 };
+/**
+ * The key of the first preset the theme matches, or null. Compares only the
+ * fields the preset itself defines, so saved themes carrying extras (e.g. a
+ * `logoUrl` preserved through preset changes) still match.
+ */
+export function matchThemePreset(theme: ThemeConfig): string | null {
+  const fields = theme as Record<string, unknown>;
+  for (const [key, preset] of Object.entries(GALLERY_THEME_PRESETS)) {
+    const config = preset.config as Record<string, unknown>;
+    const matches = Object.keys(config).every((k) =>
+      JSON.stringify(config[k]) === JSON.stringify(fields[k])
+    );
+    if (matches) return key;
+  }
+  return null;
+}

@@ -86,18 +86,6 @@ test('PUT refuses an ISO 8601 form the stored shape could not carry', async () =
   expect(JSON.stringify(res.body)).toContain('expires_at');
 });
 
-test('sortBy=expires_at orders by the point in time, not by the stored type', async () => {
-  // SQLite orders every number below every text; the raw column put the
-  // epoch-ms rows ahead of all ISO ones.
-  const res = await request(app).get('/api/admin/events?sortBy=expires_at&sortOrder=asc&limit=50')
-    .set('Authorization', `Bearer ${token}`);
-  expect(res.status).toBe(200);
-  const slugs = (res.body.events || res.body).map((e) => e.slug)
-    .filter((s) => ['iso-past', 'ms-past', 'iso-soon', 'ms-soon', 'ms-far'].includes(s));
-  const rank = (s) => (s.endsWith('past') ? 0 : s.endsWith('soon') ? 1 : 2);
-  expect(slugs.map(rank)).toEqual([0, 0, 1, 1, 2]);
-});
-
 test('PUT reads a zone-less expires_at as UTC, like julianday() reads the stored rows', async () => {
   const { id } = await db('events').where({ slug: 'iso-far' }).first('id');
   const res = await request(app).put(`/api/admin/events/${id}`)

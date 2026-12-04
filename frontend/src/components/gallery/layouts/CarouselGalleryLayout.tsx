@@ -1,14 +1,26 @@
 import { usePhotoSelection } from '../../../hooks/usePhotoSelection';
 import React, { useState, useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Download, Maximize2, Play, Pause, Heart, MessageSquare } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { ChevronLeft, ChevronRight, Download, Maximize2, Play, Pause, Heart, MessageSquare, Sparkles } from 'lucide-react';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { AuthenticatedImage, Button } from '../../common';
 import { ColorLabelBadge } from '../ColorLabelBadge';
-import { lightboxImageUrl } from '../imageTiers';
+import { TileImage } from '../TileImage';
+import { ClientVisibilityToggle, isHiddenFromGuests } from '../ClientVisibilityToggle';
+import { useGalleryTileBadges } from '../GalleryTileBadges';
+import { usePhotoLabels } from '../PhotoLabels';
 import type { BaseGalleryLayoutProps } from './BaseGalleryLayout';
+import { GRID_TILE_ATTR } from './gridWindow';
 import { FeedbackIdentityModal } from '../../gallery/FeedbackIdentityModal';
 import { feedbackService } from '../../../services/feedback.service';
+import { feedbackLockKind } from '../../../utils/feedbackLock';
 import { useGuestIdentityOptional } from '../../../contexts/GuestIdentityContext';
+import { useDownloadQuota } from '../../../contexts/DownloadQuotaContext';
+import { downloadLimitReachedMessage } from '../../../utils/downloadLimit';
+import { usePhotoDownloadPending, preparingDownloadMessage } from '../../../hooks/usePhotoDownloadPending';
+import { withFocalPosition } from '../../../utils/focalPoint';
+import { isVideoItem } from '../../../utils/mediaCounts';
+import { lightboxImageUrl } from '../imageTiers';
 import { useViewerLikes } from './optimisticLikes';
 
 export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
@@ -16,12 +28,16 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
   slug,
   onPhotoClick,
   onOpenPhotoWithFeedback,
-  onFeedbackChange,
   onDownload,
   allowDownloads = true,
   feedbackEnabled = false,
-  feedbackOptions
+  feedbackOptions,
+  onFeedbackChange,
+  isClient = false,
+  onToggleVisibility,
 }) => {
+  const { t } = useTranslation();
+  const photoLabels = usePhotoLabels();
   const { theme } = useTheme();
   const { currentPhoto, currentIndex, setCurrentIndex } = usePhotoSelection(photos);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -70,23 +86,36 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
   const [pendingAction, setPendingAction] = useState<null | { type: 'like'; photoId: number }>(null);
   const [savedIdentity, setSavedIdentity] = useState<{ name: string; email: string } | null>(null);
   const guestIdentity = useGuestIdentityOptional();
-  // The like endpoint is a toggle (#590). The set follows every payload's
-  // is_liked, toggles held until confirmed (issue 2561).
-  const [likedIds, toggleLiked, likeSettled] = useViewerLikes(photos, onFeedbackChange, slug);
+  // Download limit (issue 1560); see PhotoCard for why aria-disabled.
+  const downloadQuota = useDownloadQuota();
+  // First look (issue 1562) and the "All photos" folder hint (issue 1786)
+  // ride in the chip row next to the category: this layout's corners are
+  // all taken (see the colour-label note below).
+  const tileBadges = useGalleryTileBadges();
+  // The like endpoint is a toggle (#590), and so is taking one back. The set
+  // follows every payload's is_liked, toggles held until confirmed (issue 2561).
+  const [likedIds, toggleLiked, likeSettled, likeFailed] = useViewerLikes(photos, onFeedbackChange, slug);
   const canQuickComment = Boolean(feedbackEnabled && feedbackOptions?.allowComments && onOpenPhotoWithFeedback);
+  // Issue 2043: spins while the photo on screen is being prepared.
+  const downloadPending = usePhotoDownloadPending(currentPhoto?.id);
 
   if (!currentPhoto) return null;
+  const currentPhotoAtLimit = !downloadQuota.canDownload(currentPhoto);
 
   return (
     <div className="photo-grid relative">
       {/* Main Carousel */}
-      <div className="photo-card relative h-[50vh] sm:h-[60vh] lg:h-[70vh] bg-black rounded-lg overflow-hidden">
-        {/* The lightbox preview, not the original (issue 2465); Download
-            still hands over the original. */}
+      {/* A photo tile: "View full size" opens the lightbox grown out of it. */}
+      <div className="photo-card relative h-[50vh] sm:h-[60vh] lg:h-[70vh] bg-black rounded-lg overflow-hidden" {...{ [GRID_TILE_ATTR]: '' }}>
+        {/* A video's original cannot render as an image, and on a gallery
+            with a download limit fetching it takes a slot (issue 1560):
+            its poster instead. A photo shows the lightbox preview, not the
+            original (issue 2465); Download still hands over the original. */}
         <AuthenticatedImage
-          src={lightboxImageUrl(currentPhoto)}
-          alt={currentPhoto.filename}
-          className="w-full h-full object-contain"
+          src={currentPhoto.media_type === 'video' && currentPhoto.thumbnail_url ? currentPhoto.thumbnail_url : lightboxImageUrl(currentPhoto)}
+          alt={photoLabels.of(currentPhoto, currentPhoto.filename)}
+          // Dimmed when the client hid it from guests, as in Grid (issue 1992).
+          className={`w-full h-full object-contain${isClient && onToggleVisibility && isHiddenFromGuests(currentPhoto) ? ' opacity-40' : ''}`}
           isGallery={true}
         />
 
@@ -97,6 +126,7 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
         <ColorLabelBadge
           colorLabel={currentPhoto.my_color_label}
           otherColorLabels={currentPhoto.other_color_labels}
+          decision={currentPhoto.my_decision}
           position="bottom-4 left-4"
         />
 
@@ -105,7 +135,7 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
           <button
             onClick={goToPrevious}
             className="p-2 bg-black/50 text-white rounded-full hover:bg-black/70 transition-colors"
-            aria-label="Previous photo"
+            aria-label={t('gallery.viewer.previousPhoto', 'Previous photo')}
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
@@ -113,7 +143,7 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
           <button
             onClick={goToNext}
             className="p-2 bg-black/50 text-white rounded-full hover:bg-black/70 transition-colors"
-            aria-label="Next photo"
+            aria-label={t('gallery.viewer.nextPhoto', 'Next photo')}
           >
             <ChevronRight className="w-6 h-6" />
           </button>
@@ -122,12 +152,28 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
         {/* Top Controls */}
         <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
+            {/* The client's hide/show button (issue 1992): first in the chip
+                row, the top-left of the photo in view, as in Grid. */}
+            {isClient && onToggleVisibility && (
+              <ClientVisibilityToggle photo={currentPhoto} onToggle={onToggleVisibility} />
+            )}
             <span className="px-3 py-1 bg-black/50 text-white rounded-full text-sm">
               {currentIndex + 1} / {photos.length}
             </span>
             {currentPhoto.category_name && (
               <span className="px-3 py-1 bg-black/50 text-white rounded-full text-sm">
                 {currentPhoto.category_name}
+              </span>
+            )}
+            {tileBadges.folderNameOf && tileBadges.folderNameOf(currentPhoto) && (
+              <span className="px-3 py-1 bg-black/50 text-white rounded-full text-sm max-w-[10rem] truncate">
+                {tileBadges.folderNameOf(currentPhoto)}
+              </span>
+            )}
+            {currentPhoto.first_look && tileBadges.firstLookLabel && (
+              <span className="inline-flex items-center gap-1 px-3 py-1 bg-white/90 text-neutral-800 rounded-full text-sm">
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                {tileBadges.firstLookLabel}
               </span>
             )}
           </div>
@@ -138,7 +184,7 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
               size="sm"
               onClick={togglePlayPause}
               className="text-white hover:bg-white/20"
-              title={isPlaying ? 'Pause slideshow' : 'Play slideshow'}
+              title={isPlaying ? t('gallery.viewer.pauseSlideshow', 'Pause slideshow') : t('gallery.viewer.playSlideshow', 'Play slideshow')}
             >
               {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
             </Button>
@@ -148,7 +194,7 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
               size="sm"
               onClick={() => onPhotoClick(currentIndex)}
               className="text-white hover:bg-white/20"
-              title="View fullscreen"
+              title={t('gallery.tile.viewFullSize', 'View full size')}
             >
               <Maximize2 className="w-5 h-5" />
             </Button>
@@ -158,10 +204,17 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
                 variant="ghost"
                 size="sm"
                 onClick={(e) => onDownload(currentPhoto, e)}
-                className="text-white hover:bg-white/20"
-                title="Download photo"
+                isLoading={downloadPending}
+                focusableWhileLoading
+                className={`text-white hover:bg-white/20${currentPhotoAtLimit ? ' opacity-50 cursor-not-allowed' : ''}`}
+                aria-disabled={currentPhotoAtLimit || undefined}
+                title={currentPhotoAtLimit
+                  ? downloadLimitReachedMessage()
+                  : downloadPending ? preparingDownloadMessage()
+                  : isVideoItem(currentPhoto) ? t('gallery.tile.downloadVideo', 'Download video')
+                  : t('gallery.tile.downloadPhoto', 'Download photo')}
               >
-                <Download className="w-5 h-5" />
+                {downloadPending ? null : <Download className="w-5 h-5" />}
               </Button>
             )}
             {feedbackEnabled && feedbackOptions?.allowLikes && (
@@ -181,9 +234,19 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
                       await feedbackService.submitFeedback(slug!, String(currentPhoto.id), {
                         feedback_type: 'like',
                       });
-                    } catch (_) {}
-                    // Refreshes the row; the held heart's confirmation
-                    // window starts here (issue 2561).
+                    } catch (err) {
+                      // Same rule as PhotoCard: a pick refused by a finished
+                      // selection goes back; otherwise keep the optimistic
+                      // state, a refresh reconciles.
+                      if (feedbackLockKind(err)) {
+                        likeFailed(currentPhoto.id);
+                        return;
+                      }
+                      console.warn('Like submit failed, keeping optimistic UI', err);
+                    }
+                    // The "x selected" counter and the Liked filter read
+                    // /my-feedback, which this refreshes (issue 1733); the
+                    // held heart's confirmation window starts here.
                     likeSettled(currentPhoto.id);
                     return;
                   }
@@ -200,11 +263,17 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
                       guest_name: savedIdentity?.name,
                       guest_email: savedIdentity?.email,
                     });
-                  } catch (_) {}
+                  } catch (err) {
+                    if (feedbackLockKind(err)) {
+                      likeFailed(currentPhoto.id);
+                      return;
+                    }
+                    console.warn('Like submit failed, keeping optimistic UI', err);
+                  }
                   likeSettled(currentPhoto.id);
                 }}
-                className={`bg-black/30 hover:bg-black/50 rounded-full border border-white/40 ${likedIds.has(currentPhoto.id) ? 'text-red-400' : 'text-white'}`}
-                title="Like photo"
+                className={`bg-black/30 hover:bg-black/50 rounded-full border border-white/40 ${likedIds.has(currentPhoto.id) ? 'text-danger' : 'text-white'}`}
+                title={t('gallery.tile.likePhoto', 'Like photo')}
                 aria-pressed={likedIds.has(currentPhoto.id)}
               >
                 <Heart className="w-5 h-5" />
@@ -216,8 +285,8 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
                 size="sm"
                 onClick={() => { onOpenPhotoWithFeedback?.(currentIndex); }}
                 className="text-white bg-black/30 hover:bg-black/50 rounded-full border border-white/40"
-                title="Comment"
-                aria-label="Comment on photo"
+                title={t('gallery.tile.comment', 'Comment')}
+                aria-label={t('gallery.tile.commentOnPhoto', 'Comment on photo')}
               >
                 <MessageSquare className="w-5 h-5" />
               </Button>
@@ -249,14 +318,22 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
                 onClick={() => setCurrentIndex(index)}
                 className={`relative flex-shrink-0 w-20 h-20 rounded overflow-hidden transition-all ${
                   index === currentIndex 
-                    ? 'ring-2 ring-primary-600 scale-110' 
+                    ? 'ring-2 ring-accent scale-110' 
                     : 'opacity-70 hover:opacity-100'
                 }`}
               >
-                <AuthenticatedImage
+                {/* TileImage for the unavailable tile (issue 1733, E9); icon
+                    only, the caption does not fit 80px. */}
+                <TileImage
+                  compactUnavailable
                   src={photo.thumbnail_url || photo.url}
-                  alt={photo.filename}
-                  className="w-full h-full object-cover"
+                  alt={photoLabels.of(photo, photo.filename)}
+                  // Hidden from guests: dimmed here too, not only on the stage
+                  // (issue 1992). On the image, so hover's opacity-100 on the
+                  // button does not undo it.
+                  className={`w-full h-full object-cover${isClient && onToggleVisibility && isHiddenFromGuests(photo) ? ' opacity-40' : ''}`}
+                  // Cropped around the photo's focal point (issue 2377).
+                  style={withFocalPosition(photo)}
                   loading="lazy"
                   isGallery={true}
                 />
@@ -267,6 +344,7 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
                 <ColorLabelBadge
                   colorLabel={photo.my_color_label}
                   otherColorLabels={photo.other_color_labels}
+                  decision={photo.my_decision}
                   size="sm"
                   position="top-1 left-1"
                 />
@@ -288,7 +366,6 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
               guest_name: name,
               guest_email: email,
             });
-            // The row refresh brings the heart up to date (issue 2561).
             onFeedbackChange?.(pendingAction.photoId);
             setPendingAction(null);
           }

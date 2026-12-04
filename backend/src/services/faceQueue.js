@@ -24,16 +24,23 @@
  *   FACE_PROCESSOR_POLL_MS            default 2000
  *   FACE_PROCESSOR_STUCK_TIMEOUT_MS   default 600000 (10 minutes)
  *   FACE_PROCESSOR_DISABLED           default false ('true' to opt out, e.g. CI)
+ *   FACE_PROCESSOR_BACKOFF_MS         default 30000; wait after the sidecar or
+ *                                     storage is unreachable
+ *   FACE_SOURCE_BACKOFF_MS            default 300000; how long an event whose
+ *                                     external source is unreachable is skipped
+ *   FACE_CONSOLIDATE_RETRY_MS         default 60000
  */
 
+const crypto = require('crypto');
 const { db } = require('../database/db');
+const { livePhotos } = require('../utils/photoVisibility');
 const logger = require('../utils/logger');
 const { createInterruptibleSleep } = require('../utils/interruptibleSleep');
-const { processPhotoFaces } = require('./faceProcessor');
+const { processPhotoFaces, claimGuard, TransientSourceError } = require('./faceProcessor');
 const { SidecarUnavailableError } = require('./faceClient');
-const { TransientSourceError } = require('./faceProcessor');
 const { isStorageUnavailableError } = require('./storage/storageErrors');
 const { isFeatureEnabled, isEnabledForEvent } = require('./faceSettings');
+const loadGovernor = require('./loadGovernor');
 
 const POLL_INTERVAL_MS = parseInt(process.env.FACE_PROCESSOR_POLL_MS || '2000', 10);
 const CONCURRENCY = Math.max(1, parseInt(process.env.FACE_PROCESSOR_CONCURRENCY || '1', 10));
@@ -44,10 +51,6 @@ const JANITOR_INTERVAL_MS = 60 * 1000;
 // hot loop: claim, fail, release, claim again, thousands of times a minute.
 const UNAVAILABLE_BACKOFF_MS = parseInt(process.env.FACE_PROCESSOR_BACKOFF_MS || '30000', 10);
 
-// A dropped mount hits every photo in the event, so the raw message would
-// repeat once per claim. Rate-limited the same way faceClient limits its own
-// unavailable line, and for the same reason: one warning per outage, not one
-// per photo.
 // How long an event whose storage is unreachable is left alone. Distinct from
 // the janitor's stuck timeout on purpose: the janitor exists to rescue rows a
 // crashed worker abandoned, and reusing it here meant that every sweep handed
@@ -91,6 +94,10 @@ function applySourceBackoff(query, excludeEventIds) {
   });
 }
 
+// A dropped mount hits every photo in the event, so the raw message would
+// repeat once per claim. Rate-limited the same way faceClient limits its own
+// unavailable line, and for the same reason: one warning per outage, not one
+// per photo.
 const SOURCE_LOG_INTERVAL_MS = 5 * 60 * 1000;
 let lastUnreachableLogAt = 0;
 function logUnreachableSource(message) {
@@ -174,7 +181,7 @@ async function drainConsolidation() {
     if (retryAt && Date.now() < retryAt) continue;
 
     try {
-      const outstanding = await db('photos')
+      const outstanding = await livePhotos(db)
         .where({ event_id: eventId })
         .whereIn('face_status', ['pending', 'processing'])
         .count({ c: '*' })
@@ -246,11 +253,15 @@ function isPostgres() {
  * Atomically claim the oldest pending photo. Returns the row or null.
  * Same two-path approach as backgroundProcessor: SKIP LOCKED on Postgres so
  * multiple pods race cleanly, a status-guarded UPDATE on SQLite.
+ *
+ * Every claim gets its own id (issue 2069), and everything the worker writes
+ * afterwards is guarded on it: after a purge and a re-queue the row can be
+ * 'processing' again under a newer claim, and the old scan must not land.
  */
 async function claimNextPhoto(excludeEventIds = []) {
   if (isPostgres()) {
     return db.transaction(async (trx) => {
-      const row = await trx('photos')
+      const row = await livePhotos(trx)
         .where('face_status', 'pending')
         .modify((q) => applySourceBackoff(q, excludeEventIds))
         .orderBy('id', 'asc')
@@ -258,41 +269,45 @@ async function claimNextPhoto(excludeEventIds = []) {
         .skipLocked()
         .first();
       if (!row) return null;
+      const attemptId = crypto.randomUUID();
       await trx('photos').where('id', row.id).update({
         face_status: 'processing',
         face_started_at: new Date().toISOString(),
+        face_attempt_id: attemptId,
       });
-      return row;
+      return { ...row, face_status: 'processing', face_attempt_id: attemptId };
     });
   }
 
   return db.transaction(async (trx) => {
-    const row = await trx('photos')
+    const row = await livePhotos(trx)
       .where('face_status', 'pending')
       .modify((q) => applySourceBackoff(q, excludeEventIds))
       .orderBy('id', 'asc')
       .first();
     if (!row) return null;
+    const attemptId = crypto.randomUUID();
     const updated = await trx('photos')
       .where({ id: row.id, face_status: 'pending' })
       .update({
         face_status: 'processing',
         face_started_at: new Date().toISOString(),
+        face_attempt_id: attemptId,
       });
-    return updated > 0 ? row : null;
+    return updated > 0 ? { ...row, face_status: 'processing', face_attempt_id: attemptId } : null;
   });
 }
 
-async function releaseToPending(photoId) {
-  // Guarded on 'processing' — the state THIS worker put the row in. If the
-  // event was purged while the sidecar request was in flight, purgeEvent has
-  // already set face_status to NULL, and an unconditional update would put it
-  // back to 'pending' and rescan it: biometric rows reappearing after the
-  // purge endpoint reported success. Same reasoning as the commit guard in
-  // faceProcessor; the retry path needed it too.
-  await db('photos')
-    .where({ id: photoId, face_status: 'processing' })
-    .update({ face_status: 'pending', face_started_at: null });
+async function releaseToPending(claimed) {
+  // Guarded on THIS worker's claim. If the event was purged while the sidecar
+  // request was in flight, purgeEvent has already set face_status to NULL,
+  // and an unconditional update would put it back to 'pending' and rescan it:
+  // biometric rows reappearing after the purge endpoint reported success. A
+  // newer claim of the same photo is not ours to release either. Same
+  // reasoning as the commit guard in faceProcessor; the retry path needed it
+  // too.
+  await claimGuard(claimed)
+    .update({ face_status: 'pending', face_started_at: null, face_attempt_id: null });
 }
 
 async function workerLoop(workerIdx) {
@@ -303,6 +318,9 @@ async function workerLoop(workerIdx) {
       await sleep(POLL_INTERVAL_MS * 5);
       continue;
     }
+
+    const pause = loadGovernor.bulkDelayMs();
+    if (pause) await sleep(pause);
 
     if (!running) break;
 
@@ -325,7 +343,7 @@ async function workerLoop(workerIdx) {
 
     markInFlight(claimed.event_id, +1);
     try {
-      const outcome = await processPhotoFaces(claimed.id);
+      const outcome = await processPhotoFaces(claimed);
       // Only a photo that actually went through detection can have moved this
       // event's clusters. 'skipped' covers videos, a purge that raced the
       // scan, and — the one that matters — detection being switched OFF
@@ -343,7 +361,7 @@ async function workerLoop(workerIdx) {
       // get on with.
       if (err instanceof SidecarUnavailableError) {
         // Retry, don't fail. faceClient already rate-limits the log line.
-        await releaseToPending(claimed.id).catch(() => {});
+        await releaseToPending(claimed).catch(() => {});
         await sleep(UNAVAILABLE_BACKOFF_MS);
         continue;
       }
@@ -354,7 +372,7 @@ async function workerLoop(workerIdx) {
       // and the per-event deferral below only covers external sources.
       if (isStorageUnavailableError(err)) {
         logStorageUnavailable(err);
-        await releaseToPending(claimed.id).catch(() => {});
+        await releaseToPending(claimed).catch(() => {});
         await sleep(UNAVAILABLE_BACKOFF_MS);
         continue;
       }
@@ -385,9 +403,11 @@ async function workerLoop(workerIdx) {
         stack: err.stack,
       });
       try {
-        await db('photos').where({ id: claimed.id }).update({
+        // Guarded: a purge or a newer claim meanwhile owns the row now.
+        await claimGuard(claimed).update({
           face_status: 'failed',
           face_started_at: null,
+          face_attempt_id: null,
           face_error: String(err.message || err).slice(0, 1000),
         });
       } catch (updateErr) {
@@ -397,7 +417,7 @@ async function workerLoop(workerIdx) {
       }
     } finally {
       // In a finally because the catch above returns to the loop via
-      // `continue` on two paths — a leaked count would block this event's
+      // `continue` on three paths — a leaked count would block this event's
       // consolidation for the lifetime of the process.
       markInFlight(claimed.event_id, -1);
     }
@@ -411,7 +431,7 @@ async function janitorLoop() {
       const reset = await db('photos')
         .where('face_status', 'processing')
         .where('face_started_at', '<', cutoff)
-        .update({ face_status: 'pending', face_started_at: null });
+        .update({ face_status: 'pending', face_started_at: null, face_attempt_id: null });
       if (reset > 0) {
         logger.warn(`faceQueue: janitor reset ${reset} stuck photo(s) from 'processing' to 'pending'`);
       }

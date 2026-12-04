@@ -5,8 +5,8 @@ const jwt = require('jsonwebtoken');
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 const { getAdminTokenFromRequest, getGalleryTokenFromRequest } = require('../utils/tokenUtils');
-const { verifyLiveAdminJwt } = require('../utils/liveAdminSession');
 const { rateLimitKey } = require('../utils/rateLimitKey');
+const { verifyLiveAdminJwt } = require('../utils/liveAdminSession');
 
 // What applies when app_settings has no row for a key — a fresh install has
 // none. Keyed by setting name so the admin settings read can surface the
@@ -20,6 +20,18 @@ const RATE_LIMIT_DEFAULTS = Object.freeze({
   rate_limit_skip_authenticated: true,
   rate_limit_public_endpoints_only: false
 });
+
+/** RATE_LIMIT_DEFAULTS in the shape getRateLimitSettings returns. */
+function defaultRateLimitConfig() {
+  return {
+    enabled: RATE_LIMIT_DEFAULTS.rate_limit_enabled,
+    windowMinutes: RATE_LIMIT_DEFAULTS.rate_limit_window_minutes,
+    maxRequests: RATE_LIMIT_DEFAULTS.rate_limit_max_requests,
+    authMaxRequests: RATE_LIMIT_DEFAULTS.rate_limit_auth_max_requests,
+    skipAuthenticated: RATE_LIMIT_DEFAULTS.rate_limit_skip_authenticated,
+    publicEndpointsOnly: RATE_LIMIT_DEFAULTS.rate_limit_public_endpoints_only
+  };
+}
 
 // Cache for rate limit settings
 let settingsCache = null;
@@ -57,14 +69,7 @@ async function getRateLimitSettings() {
     // the password is typed; at 100, a venue wifi NAT reached 429 after
     // roughly twenty guests per window. An explicit app_settings value still
     // wins over this fallback.
-    const config = {
-      enabled: RATE_LIMIT_DEFAULTS.rate_limit_enabled,
-      windowMinutes: RATE_LIMIT_DEFAULTS.rate_limit_window_minutes,
-      maxRequests: RATE_LIMIT_DEFAULTS.rate_limit_max_requests,
-      authMaxRequests: RATE_LIMIT_DEFAULTS.rate_limit_auth_max_requests,
-      skipAuthenticated: RATE_LIMIT_DEFAULTS.rate_limit_skip_authenticated,
-      publicEndpointsOnly: RATE_LIMIT_DEFAULTS.rate_limit_public_endpoints_only
-    };
+    const config = defaultRateLimitConfig();
 
     settings.forEach(setting => {
       const value = JSON.parse(setting.setting_value);
@@ -98,14 +103,7 @@ async function getRateLimitSettings() {
   } catch (error) {
     logger.error('Failed to fetch rate limit settings:', error);
     // Return defaults on error
-    return {
-      enabled: true,
-      windowMinutes: 15,
-      maxRequests: 300,
-      authMaxRequests: 5,
-      skipAuthenticated: true,
-      publicEndpointsOnly: false
-    };
+    return defaultRateLimitConfig();
   }
 }
 
@@ -122,6 +120,24 @@ function clearSettingsCache() {
  */
 async function isAuthenticated(req) {
   try {
+    // An API v1 token (issue 2586) earns the same skip as an admin session,
+    // but only one apiTokenAuth would accept: a row that exists, is neither
+    // revoked nor expired, and belongs to an active owner. A string with the
+    // right prefix and no valid row is counted like any other request. The
+    // answer is memoized on the request, so apiTokenAuth does not read the
+    // token a second time. Only on /api/v1, the one surface a token opens:
+    // elsewhere it authenticates nothing, so it buys no budget there either.
+    // Required here, not at the top: the middleware pulls in the permission
+    // and ownership services.
+    const { resolveApiToken, TOKEN_PREFIX } = require('../middleware/apiTokenAuth');
+    const header = String(req.headers?.authorization || '');
+    if (header.startsWith(`Bearer ${TOKEN_PREFIX}`)) {
+      if (!/^\/api\/v1\//i.test(String(req.path || '').replace(/\/{2,}/g, '/'))) return false;
+      const resolved = await resolveApiToken(req);
+      if (resolved.refusal) return false;
+      req.tokenType = 'api';
+      return true;
+    }
     const slugMatch = req.path.match(/\/api\/gallery\/([^/]+)/);
     const slug = slugMatch ? slugMatch[1] : req.requestedSlug;
     const token = getAdminTokenFromRequest(req) || getGalleryTokenFromRequest(req, slug);
@@ -139,7 +155,6 @@ async function isAuthenticated(req) {
       return false;
     }
     req.tokenType = decoded.type;
-    req.tokenPayload = decoded;
 
     return true;
   } catch (error) {
@@ -149,8 +164,10 @@ async function isAuthenticated(req) {
 
 // The routes a gallery viewer fetches once per tile: thumbnail, preview,
 // hero, photo. Downloads, the photo list, feedback and everything else stay
-// on the budget.
-const GALLERY_IMAGE_RE = /^\/api\/gallery\/([^/]+)\/(thumbnail|preview|hero|photo)\/[^/]+$/i;
+// on the budget. An adaptive stream (issue 1733) is one video fetched as a
+// playlist and a segment every six seconds: the same playback the photo
+// route serves in one request, so it is exempt the same way.
+const GALLERY_IMAGE_RE = /^\/api\/gallery\/([^/]+)\/(?:(?:thumbnail|preview|hero|photo)\/[^/]+|hls\/\d+\/(?:master\.m3u8|[^/]+\/[^/]+))$/i;
 
 /**
  * A verified gallery viewer fetching that gallery's own images (#1287).
@@ -171,6 +188,15 @@ const GALLERY_IMAGE_RE = /^\/api\/gallery\/([^/]+)\/(thumbnail|preview|hero|phot
  * 300-request budget bounded — a viewer can refetch a cached thumbnail 300
  * times too — so nothing is given up here that the budget actually held.
  */
+/**
+ * A GET of one of those image routes, whoever asks. Reads the full URL, so it
+ * answers the same inside the gallery router, where req.path is relative.
+ */
+function isGalleryImageRequest(req) {
+  const fullPath = String(req.originalUrl || req.url || '').split('?')[0];
+  return (!req.method || req.method === 'GET') && GALLERY_IMAGE_RE.test(fullPath);
+}
+
 function isOwnGalleryImageRequest(req) {
   if (req.method && req.method !== 'GET') return false;
   const match = (req.path || '').match(GALLERY_IMAGE_RE);
@@ -182,7 +208,7 @@ function hasOwnGalleryToken(req, slug) {
   try {
     const token = getGalleryTokenFromRequest(req, slug);
     if (!token) return false;
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'], issuer: 'picpeak-auth' });
     return Boolean(decoded) && typeof decoded === 'object'
       && decoded.type === 'gallery' && decoded.eventSlug === slug;
   } catch (error) {
@@ -191,12 +217,17 @@ function hasOwnGalleryToken(req, slug) {
 }
 
 // What a viewer's browser asks for while they look through a gallery and pick
-// photos: the photo list, per-photo feedback (reads and writes), their own
-// picks, the gallery's info, and the view beacon the lightbox posts for every
-// slide. Downloads, uploads and the password check are not in the list and
-// stay on the ordinary budget.
-const GALLERY_VIEWER_RE = /^\/api\/gallery\/([^/]+)\/(?:(?:photos|my-feedback|feedback-summary|feedback-settings|info|stats|people)(?:\/|$)|photo\/[^/]+\/view\/?$)/i;
+// photos: the photo list, per-photo feedback (reads and writes), the bulk
+// rating of a selection, their own picks, the gallery's info, and the view
+// beacon the lightbox posts for every slide. Downloads, uploads and the
+// password check are not in the list and stay on the ordinary budget.
+const GALLERY_VIEWER_RE = /^\/api\/gallery\/([^/]+)\/(?:(?:photos|my-feedback|feedback-summary|feedback-settings|info|stats|people)(?:\/|$)|photo\/[^/]+\/view\/?$|feedback\/bulk\/?$)/i;
 const GALLERY_VIEWER_BUDGET_FACTOR = 10;
+// The live-refresh poll (issue 1733, C5) counts in a bucket of its own, the
+// same size: every open tab behind one address polls every 20 seconds, and in
+// the viewer bucket a full venue on one WiFi address spent the budget that
+// likes and reloads need. Here an exhausted budget only slows the polling.
+const GALLERY_POLL_RE = /^\/api\/gallery\/[^/]+\/photos\/state\/?$/i;
 
 /**
  * A verified gallery viewer working in that gallery (issue 1891).
@@ -291,7 +322,7 @@ async function createRateLimiter(store = new MemoryStore()) {
     // anonymous requests of everyone else behind the same address.
     keyGenerator: async (req) => {
       const key = usesGalleryViewerBudget(req, await getRateLimitSettings())
-        ? `gallery-viewer:${rateLimitKey(req)}` : rateLimitKey(req);
+        ? `${GALLERY_POLL_RE.test(req.path || '') ? 'gallery-poll' : 'gallery-viewer'}:${rateLimitKey(req)}` : rateLimitKey(req);
       // Only a counted request gets here, and this is what it was counted
       // under: refundRateLimit gives exactly that back.
       req.rateLimitRefund = () => store.decrement(key);
@@ -432,19 +463,31 @@ async function initializeRateLimiters() {
 
 /**
  * Give a counted request its slot back. For a route whose one user action is
- * many requests and that has just authorised this one itself: a chunk of a
- * guest's chunked upload (issue 2315) is one of many requests of a single
- * file, sent by guests of a public gallery too, who carry no token the rate
- * limiter could have skipped on. The limiter still counts first, so a request
- * the route refuses is never refunded, and an address already over its budget
- * is stopped before it gets here. Once per request; a no-op for a request the
- * limiter skipped or never saw.
+ * many requests and that has just authorised this one itself: a segment of
+ * an adaptive video stream (issue 1733) is fetched every six seconds, by
+ * viewers of a public gallery too, who carry no token the limiter could have
+ * skipped on. The limiter still counts first, so a request the route refuses
+ * (wrong gallery, hidden photo, bad name) is never refunded, and an address
+ * already over its budget is stopped before it gets here. Once per request;
+ * a no-op for a request the limiter skipped or never saw.
  */
 function refundRateLimit(req) {
   const refund = req.rateLimitRefund;
   if (!refund) return;
   req.rateLimitRefund = null;
   Promise.resolve().then(refund).catch((error) => logger.warn('Rate limit refund failed', { error: error.message }));
+}
+
+/**
+ * Refund a website-embed image read (issue 1112) that middleware/gallery.js
+ * has authorised by its embed token. The embed's counterpart of the image
+ * exemption, so it rides on the same switch: with skip_authenticated off,
+ * every image request counts, embed images included.
+ */
+async function refundEmbedImageRead(req) {
+  if (!req.rateLimitRefund || !isGalleryImageRequest(req)) return;
+  const config = await getRateLimitSettings();
+  if (config.skipAuthenticated) refundRateLimit(req);
 }
 
 const getGeneralLimiter = () => current.general;
@@ -461,6 +504,8 @@ module.exports = {
   createAuthRateLimiter,
   isAuthenticated,
   isOwnGalleryImageRequest,
+  isGalleryImageRequest,
+  refundEmbedImageRead,
   isOwnGalleryViewerRequest,
   GALLERY_VIEWER_BUDGET_FACTOR,
   shouldSkipRateLimit,

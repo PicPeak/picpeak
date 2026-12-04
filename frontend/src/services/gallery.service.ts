@@ -1,14 +1,50 @@
 import type { AxiosResponse } from 'axios';
 import { api } from '../config/api';
 import type {
-  GalleryInfo, GalleryData, GalleryStats, ResolvedGalleryIdentifier,
+  GalleryInfo, GalleryData, ResolvedGalleryIdentifier,
   DownloadJobStatus, DownloadJobState, GalleryPeopleResponse,
 } from '../types';
 import { normalizeRequirePassword } from '../utils/accessControl';
 import { parseContentDispositionFilename } from '../utils/contentDisposition';
+import {
+  isGalleryLimited, markGalleryLimited, notifyDownloadQuotaChanged,
+  readDownloadLimitError, withDownloadLimit,
+} from '../utils/downloadLimit';
+import { SELECTED_DOWNLOAD_LIMIT } from '../components/gallery/folders';
+import { ensureDownloadIdentity, withDownloadIdentity, withGuestTicket } from '../utils/downloadIdentity';
 
 // Gallery pages beyond the first are fetched this many at a time (#1357).
 const PAGE_FETCH_CONCURRENCY = 4;
+
+// One archive request takes at most this many ids (download-selected and
+// download-jobs on the server); a larger set goes as several archives.
+export function splitIntoArchives(photoIds: number[]): number[][] {
+  const parts: number[][] = [];
+  for (let i = 0; i < photoIds.length; i += SELECTED_DOWNLOAD_LIMIT) {
+    parts.push(photoIds.slice(i, i + SELECTED_DOWNLOAD_LIMIT));
+  }
+  return parts;
+}
+
+// How long a downloaded blob's object URL stays valid. Revoking it in the
+// same task as the click can cancel the download before the browser has
+// started reading it (Safari and Firefox), so it is released a little later,
+// so successive single-photo saves do not retain all their image buffers.
+const BLOB_URL_RELEASE_MS = 1_000;
+
+// Takes the Blob axios returned as is: it keeps the server's Content-Type.
+// Re-wrapping it would leave the type empty, which some mobile browsers
+// use when choosing the file extension.
+function saveBlob(blob: Blob, filename: string): void {
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => window.URL.revokeObjectURL(url), BLOB_URL_RELEASE_MS);
+}
 
 // Admin preview (#868): the preview tab carries `?admin_preview=1`. Browser-native
 // download navigations (a real `<a href>` / `api.getUri`) bypass the axios request
@@ -56,6 +92,23 @@ export interface UploadProcessingStatus {
   failed: number;
 }
 
+// The single-photo download route, as a browser-navigable URL (direct
+// downloads). `resolution`: a size picked from the download menu.
+const directDownloadUrl = (slug: string, photoId: number, resolution?: string): string =>
+  withAdminPreview(api.getUri({
+    url: `/gallery/${slug}/download/${photoId}`,
+    ...(resolution ? { params: { resolution } } : {}),
+  }));
+
+// A direct download hands the response to the browser, so the page never
+// sees a refusal (issue 2304). A HEAD first runs the same checks without the
+// bytes: a 401, 403 or 404 rejects here and the caller shows its error toast.
+// Sent through `api`, so the interceptors add the gallery token, the
+// admin-preview flag and the 401 handling.
+const preflightDirectDownload = async (slug: string, photoId: number, resolution?: string): Promise<void> => {
+  await api.head(`/gallery/${slug}/download/${photoId}`, resolution ? { params: { resolution } } : undefined);
+};
+
 export const galleryService = {
   // Verify share token
   async verifyToken(slug: string, token: string): Promise<{ valid: boolean }> {
@@ -75,19 +128,8 @@ export const galleryService = {
   },
 
   // Get gallery photos (requires auth)
-  async getGalleryPhotos(
-    slug: string,
-    filter?: 'liked' | 'favorited' | 'commented' | 'rated' | 'all',
-    guestId?: string,
-    signal?: AbortSignal
-  ): Promise<GalleryData> {
+  async getGalleryPhotos(slug: string, signal?: AbortSignal): Promise<GalleryData> {
     const params: Record<string, string | number> = { limit: 250, page: 1 };
-    if (filter && filter !== 'all') {
-      params.filter = filter;
-      if (guestId) {
-        params.guest_id = guestId;
-      }
-    }
     const response = await api.get<GalleryData>(`/gallery/${slug}/photos`, { params: { ...params }, signal });
     const data = response.data;
     // Existing filter/folder/lightbox consumers require the complete set.
@@ -123,6 +165,10 @@ export const galleryService = {
         pagination = next.pagination;
       }
     }
+    // Download limit (issue 1560): the download transports below pick a
+    // path whose refusal they can see while this gallery has one.
+    // A preview-only guest counts too: a video download is refused for them.
+    markGalleryLimited(slug, !!data?.event?.download_limit || !!data?.event?.download_preview_only);
     const normalizedEvent = data?.event
       ? {
           ...data.event,
@@ -158,16 +204,43 @@ export const galleryService = {
   // feedback, prompting users to re-click and produce duplicate
   // downloads (#554 follow-up). Direct navigation eliminates the
   // latency outright rather than masking it with a spinner.
-  async savePhotoToDevice(slug: string, photoId: number, filename: string): Promise<void> {
+  //
+  // A gallery with a download limit (issue 1560) fetches instead of
+  // navigating: a refused navigation lands as a broken file in the browser's
+  // download list, and the page never learns it should say why.
+  //
+  // `onProgress` (issue 2043) is called as the bytes of a fetched photo
+  // arrive, so the caller can tell a slow download from a hung one.
+  //
+  // `resolution` is a size the guest picked from the download menu (issue
+  // 1733, E2); omitted, the server hands out the gallery's standard size.
+  //
+  // `isVideo` (issue 2263): a video navigates straight at the download URL on
+  // iOS too. Buffering a whole video through fetch kept the spinner up for
+  // the full transfer, and by the time it arrived the share sheet's
+  // user-gesture window had usually expired, so Safari fell back to its
+  // "Download / View" sheet anyway. The direct download lands it in Files.
+  // A limited gallery still fetches, for the reason above.
+  //
+  // A gallery that asks for the guest's name before downloading (issue 2503)
+  // opens the guest prompt first.
+  async savePhotoToDevice(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<void> {
+    return withDownloadIdentity(slug, () => withDownloadLimit(slug, () => this.savePhotoToDeviceUnchecked(slug, photoId, filename, onProgress, resolution, isVideo)));
+  },
+
+  async savePhotoToDeviceUnchecked(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<void> {
+    if ((!isIOS() || isVideo) && !isGalleryLimited(slug)) {
+      await preflightDirectDownload(slug, photoId, resolution);
+      this.triggerDirectDownload(await withGuestTicket(slug, directDownloadUrl(slug, photoId, resolution)), filename);
+      return;
+    }
     if (!isIOS()) {
-      this.triggerDirectDownload(
-        withAdminPreview(api.getUri({ url: `/gallery/${slug}/download/${photoId}` })),
-        filename,
-      );
+      const direct = await this.fetchPhotoBlob(slug, photoId, onProgress, resolution);
+      this.triggerBrowserDownload(direct.blob, direct.serverFilename || filename);
       return;
     }
 
-    const fetched = await this.fetchPhotoBlob(slug, photoId);
+    const fetched = await this.fetchPhotoBlob(slug, photoId, onProgress, resolution);
     const resolvedFilename = fetched.serverFilename || filename;
 
     // canShare() returns false on browsers without Web Share file
@@ -207,7 +280,10 @@ export const galleryService = {
   async fetchPhotoBlob(
     slug: string,
     photoId: number,
+    onProgress?: () => void,
+    resolution?: string,
   ): Promise<{ blob: Blob; serverFilename: string | null }> {
+    const progress = onProgress ? { onDownloadProgress: () => onProgress() } : {};
     const readResponse = (response: AxiosResponse<Blob>) => {
       const headerName =
         response.headers['content-disposition'] || response.headers['Content-Disposition'];
@@ -220,15 +296,24 @@ export const galleryService = {
     try {
       const response = await api.get<Blob>(`/gallery/${slug}/download/${photoId}`, {
         responseType: 'blob',
+        ...(resolution ? { params: { resolution } } : {}),
+        ...progress,
       });
       return readResponse(response);
-    } catch {
-      // Fallback: view endpoint when /download isn't available (e.g.
-      // the original is missing and only a derivative remains). The
-      // view endpoint doesn't emit a download-oriented Content-Disposition,
-      // so serverFilename will be null and the caller's name wins.
+    } catch (error) {
+      // A download limit refusal (issue 1560) is final: the view endpoint
+      // would hand over the preview as if it were the download.
+      if (await readDownloadLimitError(error)) throw error;
+      // Fallback only when the original is missing (404). A 403 (downloads
+      // disabled / category blocked), 429 or 5xx must surface to the caller —
+      // silently substituting the view copy made refusals look like success
+      // (fork survey A4 / #1563).
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status !== 404) throw error;
+
       const response = await api.get<Blob>(`/gallery/${slug}/photo/${photoId}`, {
         responseType: 'blob',
+        ...progress,
       });
       return readResponse(response);
     }
@@ -237,20 +322,8 @@ export const galleryService = {
   // Trigger a regular browser download via a transient <a download>
   // anchor. Extracted from downloadPhoto so the share-fallback path
   // can reuse it without re-fetching the blob.
-  //
-  // The blobs here come from axios and keep the server's Content-Type.
-  // Re-wrapping one would leave the type empty, and browsers that name a
-  // blob download from its type (DuckDuckGo on Android, issue 2175) then
-  // save the file as .bin.
   triggerBrowserDownload(blob: Blob, filename: string): void {
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', filename);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
+    saveBlob(blob, filename);
   },
 
   // Trigger a browser-native download by navigating a hidden anchor at
@@ -268,12 +341,24 @@ export const galleryService = {
     link.remove();
   },
 
-  // Download single photo — kept as the canonical name for the existing
-  // grid + lightbox-action callers that haven't been migrated to the
-  // share-aware savePhotoToDevice path yet.
-  async downloadPhoto(slug: string, photoId: number, filename: string): Promise<void> {
-    const fetched = await this.fetchPhotoBlob(slug, photoId);
-    this.triggerBrowserDownload(fetched.blob, fetched.serverFilename || filename);
+  // Download a single photo as a plain browser download, through
+  // useDownloadPhoto: the tiles' download button and Gallery Premium's
+  // lightbox. The gallery lightbox saves through the share-aware
+  // savePhotoToDevice instead.
+  //
+  // `isVideo` (issue 2263): a video in a gallery without a limit navigates
+  // straight at the download URL, so the bytes stream and the tile's spinner
+  // clears at once instead of after the whole file is in memory.
+  async downloadPhoto(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<void> {
+    return withDownloadIdentity(slug, () => withDownloadLimit(slug, async () => {
+      if (isVideo && !isGalleryLimited(slug)) {
+        await preflightDirectDownload(slug, photoId, resolution);
+        this.triggerDirectDownload(await withGuestTicket(slug, directDownloadUrl(slug, photoId, resolution)), filename);
+        return;
+      }
+      const fetched = await this.fetchPhotoBlob(slug, photoId, onProgress, resolution);
+      this.triggerBrowserDownload(fetched.blob, fetched.serverFilename || filename);
+    }));
   },
 
   // Per-photo view beacon (#895). Fired by the lightbox when a photo
@@ -285,67 +370,23 @@ export const galleryService = {
     api.post(`/gallery/${slug}/photo/${photoId}/view`).catch(() => {});
   },
 
-  // Download all photos as ZIP
-  // When a pre-generated zip is available, use native browser download (Content-Length → progress bar).
-  // Otherwise fall back to blob download.
-  async downloadAllPhotos(slug: string, zipReady?: boolean): Promise<void> {
-    if (zipReady) {
-      // Native browser download — the server sends Content-Length so
-      // the browser shows a real progress bar and mobile doesn't crash.
+  // Only use after the gallery payload confirms an eligible ready cache.
+  async downloadCachedArchive(slug: string): Promise<void> {
+    await withDownloadIdentity(slug, async () => {
       const link = document.createElement('a');
-      link.href = withAdminPreview(`/api/gallery/${slug}/download-all`);
+      link.href = await withGuestTicket(slug, withAdminPreview(`/api/gallery/${slug}/download-all`));
       link.setAttribute('download', `${slug}.zip`);
       document.body.appendChild(link);
       link.click();
       link.remove();
-      return;
-    }
-
-    // Fallback: blob download (no Content-Length, buffered in memory)
-    const response = await api.get(`/gallery/${slug}/download-all`, {
-      responseType: 'blob',
     });
-
-    const url = window.URL.createObjectURL(response.data);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `${slug}.zip`);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
   },
 
-  // Download selected photos. On iOS with a small selection, route
-  // through Web Share so the files land directly in Photos via the
-  // share sheet's "Save N Images" action (#557, extending #531 to the
-  // multi-photo case). Above the cap, or anywhere else, fall through
-  // to the existing server-side zip flow.
-  async downloadSelectedPhotos(slug: string, photoIds: number[]): Promise<void> {
-    if (
-      isIOS() &&
-      photoIds.length > 0 &&
-      photoIds.length <= MAX_WEB_SHARE_FILES
-    ) {
-      const status = await this.trySaveMultipleToDevice(slug, photoIds);
-      // 'shared' = share() resolved; 'dismissed' = user closed the
-      // share sheet — both terminate the flow without touching the
-      // zip path. Only 'fallback' continues below.
-      if (status !== 'fallback') return;
-    }
-
-    const response = await api.post(`/gallery/${slug}/download-selected`, { photo_ids: photoIds }, {
-      responseType: 'blob',
-    });
-
-    const url = window.URL.createObjectURL(response.data);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `${slug}-selected.zip`);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
+  async trySaveSelectedToDevice(slug: string, photoIds: number[]): Promise<'shared' | 'dismissed' | 'fallback'> {
+    if (!isIOS() || isGalleryLimited(slug) || photoIds.length === 0 || photoIds.length > MAX_WEB_SHARE_FILES) return 'fallback';
+    // Asked here, not by the fetches below: a refused fetch only falls back.
+    await ensureDownloadIdentity(slug);
+    return this.trySaveMultipleToDevice(slug, photoIds);
   },
 
   // ── Custom-resolution downloads (#858) ──────────────────────────────────
@@ -356,12 +397,12 @@ export const galleryService = {
   // Kick off a build. `photoIds` omitted = the whole gallery.
   async startDownloadJob(
     slug: string,
-    resolution: string,
+    resolution?: string,
     photoIds?: number[]
-  ): Promise<{ token: string; status: DownloadJobStatus }> {
-    const body: Record<string, unknown> = { resolution };
-    if (photoIds && photoIds.length) body.photo_ids = photoIds;
-    const response = await api.post(`/gallery/${slug}/download-jobs`, body);
+  ): Promise<{ token: string; status: DownloadJobStatus; resolution: string }> {
+    const body: Record<string, unknown> = resolution ? { resolution } : {};
+    if (photoIds !== undefined) body.photo_ids = photoIds;
+    const response = await withDownloadIdentity(slug, () => withDownloadLimit(slug, () => api.post(`/gallery/${slug}/download-jobs`, body)));
     return response.data;
   },
 
@@ -370,15 +411,31 @@ export const galleryService = {
     return response.data;
   },
 
+  // "Email me when it is ready" (issue 1733). No address is sent: the server
+  // uses the one it already holds for this visitor, or refuses.
+  async requestDownloadJobMail(slug: string, token: string): Promise<void> {
+    await api.post(`/gallery/${slug}/download-jobs/${token}/notify`);
+  },
+
   // Native browser download so the archive streams with Content-Length
   // (real progress bar, no in-memory blob for a multi-GB gallery).
-  downloadJobFile(slug: string, token: string, filename: string): void {
-    const link = document.createElement('a');
-    link.href = withAdminPreview(`/api/gallery/${slug}/download-jobs/${token}/file`);
-    link.setAttribute('download', filename);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+  // A gallery that asks for the guest's name (issue 2503) gets a ticket on
+  // the link: the job was started by an identified guest. Through the prompt
+  // and retry the other downloads use, for an identity the ticket route no
+  // longer accepts (another device, the guest removed meanwhile).
+  async downloadJobFile(slug: string, token: string, part?: { index: number; total: number }, selected = false): Promise<void> {
+    const query = part ? `?part=${part.index}&parts=${part.total}` : selected ? '?selected=1' : '';
+    await withDownloadIdentity(slug, async () => {
+      const link = document.createElement('a');
+      link.href = await withGuestTicket(slug, withAdminPreview(`/api/gallery/${slug}/download-jobs/${token}/file${query}`));
+      link.setAttribute('download', '');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    });
+    // The server grants the photos once it starts sending; re-read the quota
+    // after that rather than racing it.
+    if (isGalleryLimited(slug)) window.setTimeout(() => notifyDownloadQuotaChanged(slug), 2000);
   },
 
   // iOS-only Web Share path for a selection of photos.
@@ -438,9 +495,10 @@ export const galleryService = {
     await api.patch(`/gallery/${slug}/photos/visibility/bulk`, { photoIds, visibility });
   },
 
-  // Get gallery statistics
-  async getGalleryStats(slug: string): Promise<GalleryStats> {
-    const response = await api.get<GalleryStats>(`/gallery/${slug}/stats`);
+  // Live refresh (issue 1733, C5): what the photo list would hold right now,
+  // and whether media is still processing for it (issue 2263).
+  async getPhotoState(slug: string, signal?: AbortSignal): Promise<{ count: number; max_id: number | null; processing?: boolean }> {
+    const response = await api.get<{ count: number; max_id: number | null; processing?: boolean }>(`/gallery/${slug}/photos/state`, { signal });
     return response.data;
   },
 
@@ -459,5 +517,17 @@ export const galleryService = {
   async getPeople(slug: string): Promise<GalleryPeopleResponse> {
     const response = await api.get<GalleryPeopleResponse>(`/gallery/${slug}/people`);
     return response.data;
+  },
+
+  /**
+   * Find my photos with a selfie (issue 2355). The server keeps nothing of
+   * the selfie; the answer is the ids of the photos it matched, best first.
+   */
+  async searchBySelfie(slug: string, selfie: File, consent: boolean): Promise<number[]> {
+    const form = new FormData();
+    form.append('consent', consent ? 'true' : 'false');
+    form.append('selfie', selfie);
+    const response = await api.post<{ photo_ids: number[] }>(`/gallery/${slug}/face-search`, form);
+    return response.data.photo_ids || [];
   },
 };

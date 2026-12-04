@@ -1,5 +1,9 @@
 'use strict';
 
+// Client upload codes are typed by guests, so they stay in the unambiguous
+// alphabet, but six of those characters were under 30 bits against an
+// unauthenticated endpoint. Ten characters, and the clash fallback stays
+// within what the public route accepts.
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-at-least-32-characters-long!!';
 jest.mock('../../src/database/db', () => ({ db: jest.fn() }));
 

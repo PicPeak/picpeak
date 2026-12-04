@@ -45,28 +45,28 @@ export function PortableRestoreProgress({ handle }: { handle: RestoreHandle }) {
     ? t(`backup.picpeak.restoreError.${progress.error.code}`, { defaultValue: progress.error.message })
     : null;
   // Rendered outside every layout, so it paints the page itself.
-  return <main className="min-h-screen bg-neutral-50 dark:bg-neutral-950 p-6" aria-live="polite">
+  return <main className="min-h-screen bg-canvas p-6" aria-live="polite">
     <Card padding="lg" className="mx-auto max-w-2xl">
-      <h1 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100">{t('backup.picpeak.coordinatedTitle')}</h1>
-      <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.coordinatedIntro')}</p>
-      {progress && <p className="mt-4 font-medium text-neutral-900 dark:text-neutral-100">{failed && progress.state === 'open'
+      <h1 className="text-xl font-semibold text-heading">{t('backup.picpeak.coordinatedTitle')}</h1>
+      <p className="mt-2 text-sm text-body">{t('backup.picpeak.coordinatedIntro')}</p>
+      {progress && <p className="mt-4 font-medium text-heading">{failed && progress.state === 'open'
         ? t('backup.picpeak.restoreNotApplied')
         : migrations ? t('backup.picpeak.restoreState.migrations_pending')
           : t(`backup.picpeak.restoreState.${progress.state}`)}</p>}
-      {!progress && !denied && <p className="mt-4 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.awaitingProgress')}</p>}
-      {unavailable && <p className="mt-4 text-neutral-600 dark:text-neutral-400">{t('backup.picpeak.progressUnavailable')}</p>}
-      {migrations && <p className="mt-4 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.migrationsPending', { count: migrations.count, first: migrations.first })}</p>}
-      {progress?.restartRequired && !migrations && <p className="mt-4 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.restartAllInstances')}</p>}
-      {progress?.outcome === 'committed' && <p className="mt-4 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.restoreSummary', {
+      {!progress && !denied && <p className="mt-4 text-body">{t('backup.picpeak.awaitingProgress')}</p>}
+      {unavailable && <p className="mt-4 text-soft">{t('backup.picpeak.progressUnavailable')}</p>}
+      {migrations && <p className="mt-4 text-body">{t('backup.picpeak.migrationsPending', { count: migrations.count, first: migrations.first })}</p>}
+      {progress?.restartRequired && !migrations && <p className="mt-4 text-body">{t('backup.picpeak.restartAllInstances')}</p>}
+      {progress?.outcome === 'committed' && <p className="mt-4 text-body">{t('backup.picpeak.restoreSummary', {
         tables: progress.summary.tables ?? 0, files: progress.summary.filesRestored ?? 0,
       })}</p>}
-      {progress?.summary.crossEngine && <p className="mt-2 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.crossEngineNote')}</p>}
-      {progress?.summary.usesExternalMedia && <p className="mt-2 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.externalMediaNote')}</p>}
-      {progress?.outcome === 'rolled_back' && <p className="mt-4 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.rollbackVerified')}</p>}
-      {progress?.outcome === 'aborted' && <p className="mt-4 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.restoreAborted')}</p>}
-      {progress?.state === 'recovery_required' && <p className="mt-4 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.recoveryRequired')}</p>}
-      {failure && <p className="mt-2 text-neutral-700 dark:text-neutral-300" role="alert">{t('backup.picpeak.failureReason', { reason: failure })}</p>}
-      {denied && <p className="mt-4 text-neutral-700 dark:text-neutral-300">{t('backup.picpeak.progressDenied')}</p>}
+      {progress?.summary.crossEngine && <p className="mt-2 text-body">{t('backup.picpeak.crossEngineNote')}</p>}
+      {progress?.summary.usesExternalMedia && <p className="mt-2 text-body">{t('backup.picpeak.externalMediaNote')}</p>}
+      {progress?.outcome === 'rolled_back' && <p className="mt-4 text-body">{t('backup.picpeak.rollbackVerified')}</p>}
+      {progress?.outcome === 'aborted' && <p className="mt-4 text-body">{t('backup.picpeak.restoreAborted')}</p>}
+      {progress?.state === 'recovery_required' && <p className="mt-4 text-body">{t('backup.picpeak.recoveryRequired')}</p>}
+      {failure && <p className="mt-2 text-body" role="alert">{t('backup.picpeak.failureReason', { reason: failure })}</p>}
+      {denied && <p className="mt-4 text-body">{t('backup.picpeak.progressDenied')}</p>}
       {progress?.complete && failed && <Button className="mt-4" onClick={resume}>{t('backup.picpeak.backToBackup')}</Button>}
       {((progress?.complete && !failed) || denied) && <Button className="mt-4" onClick={leave}>{t('backup.picpeak.returnToLogin')}</Button>}
     </Card>

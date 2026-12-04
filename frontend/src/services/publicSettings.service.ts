@@ -1,6 +1,10 @@
 import { api } from '../config/api';
 
 export interface PublicSettings {
+  photo_sales_checkout_configured?: boolean;
+  photo_sales_providers?: Array<'stripe' | 'snipcart'>;
+  photo_sales_preferred_provider?: 'stripe' | 'snipcart' | null;
+  snipcart_api_key?: string | null;
   branding_company_name: string;
   branding_company_tagline: string;
   branding_support_email: string;
@@ -31,6 +35,8 @@ export interface PublicSettings {
    * AdminDarkModeContext + ThemeContext both honor this.
    */
   branding_force_color_mode?: 'dark' | 'light' | null;
+  /** Status hues picked in Branding › Colours; missing keys use tokens.css. */
+  branding_status_colors?: Partial<Record<'success' | 'warning' | 'danger' | 'info' | 'storno', string>>;
   /**
    * Login-page-only branding (#354 follow-up). Applies exclusively to
    * /admin/login and /customer/login. Defaults: frame on, size 'medium'.
@@ -57,6 +63,9 @@ export interface PublicSettings {
   /** '12h' or '24h' — controls how times are rendered in admin +
    *  customer views. Storage is always 24h; only display toggles. */
   general_time_format?: '12h' | '24h';
+  /** The instance time zone a date-only gallery expiry ends its day in;
+   *  expiry dates are shown as their day there (useLocalizedDate.formatExpiry). */
+  expiry_time_zone?: string | null;
   /** Dashboard CRM-overview tile visibility. All default true; only
    *  explicit false hides the matching tile. */
   crm_overview_show_revenue?: boolean;
@@ -70,6 +79,7 @@ export interface PublicSettings {
   // Pluggable trackers (#663 Phase 1). Only the provider is public; a
   // missing value falls back to the legacy umami_enabled flag.
   analytics_tracker_provider?: 'none' | 'umami' | 'rybbit';
+  analytics_honor_do_not_track?: boolean;
   // Deprecated compatibility field: always empty; custom scripts are disabled.
   analytics_custom_head_html?: string;
   // Upload settings
@@ -91,6 +101,9 @@ export interface PublicSettings {
   event_require_expiration?: boolean;
   event_default_require_password?: boolean;
   event_default_feedback_enabled?: boolean;
+  // Uploader names (#1561)
+  event_default_guest_name_mode?: 'off' | 'optional' | 'required';
+  event_default_show_credits_to_guests?: boolean;
   // Per-type feedback defaults (#1044) — seed the create form's feedback panel.
   event_default_allow_ratings?: boolean;
   event_default_allow_likes?: boolean;
@@ -98,18 +111,33 @@ export interface PublicSettings {
   event_default_allow_comments?: boolean;
   event_default_allow_reactions?: boolean;
   event_default_allow_color_labels?: boolean;
+  event_default_allow_decisions?: boolean;
+  event_default_allow_favorite_lists?: boolean;
   event_default_keybind_mode?: 'colors' | 'lightroom';
+  // Download limit default (issue 1560). null = unlimited.
+  event_default_download_limit?: number | null;
   gallery_show_filter_bar?: boolean;
+  // Maximum lightbox zoom in percent of the original's pixels (issue 2281), 100–1000.
+  gallery_lightbox_max_zoom_percent?: number;
   event_phone_field_enabled?: boolean;
   // SEO meta tags (consumed by RobotsMetaTags)
   seo_meta_noindex?: boolean;
   seo_meta_nofollow?: boolean;
   seo_meta_noai?: boolean;
+  /** Event codes are switched on (issue 2495; opt-in, default off). */
+  general_event_codes_enabled?: boolean;
+  /** The site root leads to the event-code page /code (issue 2495); only true while event codes are on. */
+  general_root_event_code_page?: boolean;
   // OIDC SSO (#798) — drives the "Sign in with SSO" button on /admin/login.
   oidc_enabled?: boolean;
   oidc_button_label?: string;
   /** Effective flag (phase 2): the API refuses password logins right now. */
   oidc_local_login_disabled?: boolean;
+  /**
+   * Passkey login (issue 1733): the origin passkeys are bound to, or null when
+   * the login page should not offer one. Compare with window.location.origin.
+   */
+  passkey_origin?: string | null;
   /**
    * The public address guests reach this install on (issue 2630): FRONTEND_URL
    * or the Site URL setting, or null when neither is configured (or loopback).

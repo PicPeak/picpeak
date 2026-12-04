@@ -12,12 +12,14 @@
  * know about CRM types; the panels handle their own data fetching.
  */
 import React, { useState } from 'react';
+import { CustomerProductItems } from '../../features/album-products/CustomerProductItems';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { FileText, Plus, Receipt, ScrollText, Repeat2, AlertTriangle } from 'lucide-react';
-import { Card, Button, Loading } from '../common';
+import { Card, Button, Loading, Badge, EmptyState, ErrorState } from '../common';
+import type { BadgeTone } from '../common';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import { usePermission } from '../../hooks/usePermission';
 import { quotesService } from '../../services/quotes.service';
@@ -26,12 +28,32 @@ import { contractsService } from '../../services/contracts.service';
 import { accountingService, type CustomerRebillItem } from '../../services/accounting.service';
 import { customerAdminService } from '../../services/customerAdmin.service';
 import { CrossAddInvoiceDialog } from './CrossAddInvoiceDialog';
-import { formatMoney } from './LineItemsTable';
+import { formatMoneyMinor } from '../../utils/money';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 
 interface Props {
   customerAccountId: number;
 }
+
+const quoteTone = (status: string): BadgeTone =>
+  status === 'accepted' || status === 'converted' ? 'success'
+    : status === 'declined' ? 'danger'
+    : status === 'sent' ? 'info'
+    : 'neutral';
+
+const contractTone = (status: string): BadgeTone =>
+  status === 'fully_signed' ? 'success'
+    : status === 'signed_by_customer' || status === 'signed_by_admin' ? 'info'
+    : status === 'sent' ? 'warning'
+    : status === 'declined' ? 'danger'
+    : 'neutral';
+
+const invoiceTone = (status: string): BadgeTone =>
+  status === 'paid' ? 'success'
+    : status === 'overdue' ? 'danger'
+    : status === 'sent' ? 'info'
+    : status === 'cancelled' || status === 'skipped' ? 'neutral'
+    : 'warning';
 
 export const CustomerCrmPanels: React.FC<Props> = ({ customerAccountId }) => {
   const { flags } = useFeatureFlags();
@@ -41,6 +63,7 @@ export const CustomerCrmPanels: React.FC<Props> = ({ customerAccountId }) => {
       {flags.quotes && <QuotesPanel customerAccountId={customerAccountId} />}
       {flags.contracts && <ContractsPanel customerAccountId={customerAccountId} />}
       {flags.bills && <InvoicesPanel customerAccountId={customerAccountId} />}
+      <CustomerProductItems customerAccountId={customerAccountId} />
       {flags.incomingInvoices && <RebillsPanel customerAccountId={customerAccountId} />}
     </>
   );
@@ -49,7 +72,7 @@ export const CustomerCrmPanels: React.FC<Props> = ({ customerAccountId }) => {
 const QuotesPanel: React.FC<Props> = ({ customerAccountId }) => {
   const { t } = useTranslation();
   const { format: fmtDate } = useLocalizedDate();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['customer-quotes', customerAccountId],
     queryFn: () => quotesService.list({ customerAccountId, page: 1, pageSize: 10, sort: 'newest' }),
     // Customer detail page mounts these three panels together. Without
@@ -63,7 +86,7 @@ const QuotesPanel: React.FC<Props> = ({ customerAccountId }) => {
   return (
     <Card padding="lg">
       <div className="flex items-center justify-between mb-3">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
           <FileText className="w-5 h-5" /> {t('customers.detail.quotesSection', 'Quotes')}
         </h2>
         <div className="flex gap-2">
@@ -83,27 +106,22 @@ const QuotesPanel: React.FC<Props> = ({ customerAccountId }) => {
         </div>
       </div>
 
-      {isLoading ? <Loading /> : !data || data.quotes.length === 0 ? (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          {t('customers.detail.noQuotes', 'No quotes for this customer yet.')}
-        </p>
+      {isLoading ? <Loading /> : isError && !data ? (
+        <ErrorState size="inline" onRetry={() => refetch()} retrying={isFetching} />
+      ) : !data || data.quotes.length === 0 ? (
+        <EmptyState size="inline" title={t('customers.detail.noQuotes', 'No quotes for this customer yet.')} />
       ) : (
-        <ul className="divide-y divide-neutral-200 dark:divide-neutral-700">
+        <ul className="divide-y divide-line">
           {data.quotes.map((q) => (
             <li key={q.id} className="py-2 flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <Link to={`/admin/clients/quotes/${q.id}`} className="text-neutral-900 dark:text-neutral-100 hover:underline font-mono text-sm">
+                <Link to={`/admin/clients/quotes/${q.id}`} className="text-heading hover:underline font-mono text-sm">
                   {q.quoteNumber}
                 </Link>
-                <span className="text-xs text-neutral-500 dark:text-neutral-400 ml-2">{q.eventName || fmtDate(q.issueDate)}</span>
+                <span className="text-xs text-muted ml-2">{q.eventName || fmtDate(q.issueDate)}</span>
               </div>
-              <span className="text-sm tabular-nums">{formatMoney(Number(q.totalAmountMinor) / 100, q.currency)}</span>
-              <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                q.status === 'accepted' || q.status === 'converted' ? 'bg-green-100 text-green-800'
-                  : q.status === 'declined' ? 'bg-red-100 text-red-800'
-                  : q.status === 'sent' ? 'bg-blue-100 text-blue-800'
-                  : 'bg-neutral-100 text-neutral-700'
-              }`}>{t(`quotes.status.${q.status}`, q.status)}</span>
+              <span className="text-sm tabular-nums">{formatMoneyMinor(Number(q.totalAmountMinor), q.currency)}</span>
+              <Badge tone={quoteTone(q.status)}>{t(`quotes.status.${q.status}`, q.status)}</Badge>
             </li>
           ))}
         </ul>
@@ -115,7 +133,7 @@ const QuotesPanel: React.FC<Props> = ({ customerAccountId }) => {
 const ContractsPanel: React.FC<Props> = ({ customerAccountId }) => {
   const { t } = useTranslation();
   const { format: fmtDate } = useLocalizedDate();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['customer-contracts', customerAccountId],
     queryFn: () => contractsService.list({ customerAccountId, page: 1, pageSize: 10, sort: 'newest' }),
     staleTime: 30_000,
@@ -124,7 +142,7 @@ const ContractsPanel: React.FC<Props> = ({ customerAccountId }) => {
   return (
     <Card padding="lg">
       <div className="flex items-center justify-between mb-3">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
           <ScrollText className="w-5 h-5" /> {t('customers.detail.contractsSection', 'Contracts')}
         </h2>
         <div className="flex gap-2">
@@ -137,27 +155,21 @@ const ContractsPanel: React.FC<Props> = ({ customerAccountId }) => {
         </div>
       </div>
 
-      {isLoading ? <Loading /> : !data || data.contracts.length === 0 ? (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          {t('customers.detail.noContracts', 'No contracts for this customer yet.')}
-        </p>
+      {isLoading ? <Loading /> : isError && !data ? (
+        <ErrorState size="inline" onRetry={() => refetch()} retrying={isFetching} />
+      ) : !data || data.contracts.length === 0 ? (
+        <EmptyState size="inline" title={t('customers.detail.noContracts', 'No contracts for this customer yet.')} />
       ) : (
-        <ul className="divide-y divide-neutral-200 dark:divide-neutral-700">
+        <ul className="divide-y divide-line">
           {data.contracts.map((c) => (
             <li key={c.id} className="py-2 flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <Link to={`/admin/clients/contracts/${c.id}`} className="text-neutral-900 dark:text-neutral-100 hover:underline font-mono text-sm">
+                <Link to={`/admin/clients/contracts/${c.id}`} className="text-heading hover:underline font-mono text-sm">
                   {c.contractNumber}
                 </Link>
-                <span className="text-xs text-neutral-500 dark:text-neutral-400 ml-2 truncate">{c.title || fmtDate(c.issueDate)}</span>
+                <span className="text-xs text-muted ml-2 truncate">{c.title || fmtDate(c.issueDate)}</span>
               </div>
-              <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                c.status === 'fully_signed' ? 'bg-green-100 text-green-800'
-                  : c.status === 'signed_by_customer' || c.status === 'signed_by_admin' ? 'bg-blue-100 text-blue-800'
-                  : c.status === 'sent' ? 'bg-amber-100 text-amber-800'
-                  : c.status === 'cancelled' ? 'bg-neutral-200 text-neutral-600'
-                  : 'bg-neutral-100 text-neutral-700'
-              }`}>{t(`contracts.status.${c.status}`, c.status)}</span>
+              <Badge tone={contractTone(c.status)}>{t(`contracts.status.${c.status}`, c.status)}</Badge>
             </li>
           ))}
         </ul>
@@ -169,7 +181,7 @@ const ContractsPanel: React.FC<Props> = ({ customerAccountId }) => {
 const InvoicesPanel: React.FC<Props> = ({ customerAccountId }) => {
   const { t } = useTranslation();
   const { format: fmtDate } = useLocalizedDate();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['customer-invoices', customerAccountId],
     queryFn: () => billsService.list({ customerAccountId, page: 1, pageSize: 10, sort: 'newest' }),
     staleTime: 30_000,
@@ -178,7 +190,7 @@ const InvoicesPanel: React.FC<Props> = ({ customerAccountId }) => {
   return (
     <Card padding="lg">
       <div className="flex items-center justify-between mb-3">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
           <Receipt className="w-5 h-5" /> {t('customers.detail.billsSection', 'Invoices')}
         </h2>
         <div className="flex gap-2">
@@ -192,37 +204,30 @@ const InvoicesPanel: React.FC<Props> = ({ customerAccountId }) => {
         </div>
       </div>
 
-      {isLoading ? <Loading /> : !data || data.invoices.length === 0 ? (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          {t('customers.detail.noBills', 'No invoices for this customer yet.')}
-        </p>
+      {isLoading ? <Loading /> : isError && !data ? (
+        <ErrorState size="inline" onRetry={() => refetch()} retrying={isFetching} />
+      ) : !data || data.invoices.length === 0 ? (
+        <EmptyState size="inline" title={t('customers.detail.noBills', 'No invoices for this customer yet.')} />
       ) : (
-        <ul className="divide-y divide-neutral-200 dark:divide-neutral-700">
+        <ul className="divide-y divide-line">
           {data.invoices.map((inv) => (
             <li key={inv.id} className="py-2 flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <Link to={`/admin/clients/bills/${inv.id}`} className="text-neutral-900 dark:text-neutral-100 hover:underline font-mono text-sm">
+                <Link to={`/admin/clients/bills/${inv.id}`} className="text-heading hover:underline font-mono text-sm">
                   {inv.invoiceNumber}
                 </Link>
-                <span className="text-xs text-neutral-500 dark:text-neutral-400 ml-2">
+                <span className="text-xs text-muted ml-2">
                   {fmtDate(inv.dueDate)}
                   {inv.installmentTotal > 1 ? ` · ${inv.installmentIndex + 1}/${inv.installmentTotal}` : ''}
                 </span>
               </div>
-              <span className="text-sm tabular-nums">{formatMoney(Number(inv.totalAmountMinor) / 100, inv.currency)}</span>
+              <span className="text-sm tabular-nums">{formatMoneyMinor(Number(inv.totalAmountMinor), inv.currency)}</span>
               {isDraftInvoice(inv) ? (
-                <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-200">
-                  {t('bills.status.draft', 'Draft')}
-                </span>
+                <Badge tone="warning">{t('bills.status.draft', 'Draft')}</Badge>
               ) : (
-                <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                  inv.status === 'paid' ? 'bg-green-100 text-green-800'
-                    : inv.status === 'overdue' ? 'bg-red-100 text-red-800'
-                    : inv.status === 'sent' ? 'bg-blue-100 text-blue-800'
-                    : inv.status === 'cancelled' ? 'bg-neutral-200 text-neutral-600'
-                    : inv.status === 'skipped' ? 'bg-neutral-100 text-neutral-500 italic'
-                    : 'bg-amber-100 text-amber-800'
-                }`}>{t(`bills.status.${inv.status}`, inv.status)}</span>
+                <Badge tone={invoiceTone(inv.status)} className={inv.status === 'skipped' ? 'italic' : undefined}>
+                  {t(`bills.status.${inv.status}`, inv.status)}
+                </Badge>
               )}
             </li>
           ))}
@@ -259,7 +264,7 @@ const RebillsPanel: React.FC<Props> = ({ customerAccountId }) => {
   const [crossAddOpen, setCrossAddOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const { data: items = [], isLoading } = useQuery({
+  const { data: itemsData, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['customer-rebills', customerAccountId],
     queryFn: () => accountingService.listCustomerRebills(customerAccountId),
     enabled: canView,
@@ -278,6 +283,7 @@ const RebillsPanel: React.FC<Props> = ({ customerAccountId }) => {
     staleTime: 30_000,
   });
 
+  const items = itemsData ?? [];
   const openItems = items.filter((r) => r.status === 'open');
 
   const onSuccess = (invoiceId: number, msg: string) => {
@@ -286,7 +292,7 @@ const RebillsPanel: React.FC<Props> = ({ customerAccountId }) => {
     qc.invalidateQueries({ queryKey: ['customer-invoices', customerAccountId] });
     qc.invalidateQueries({ queryKey: ['admin-customer-hour-entries', customerAccountId] });
     qc.invalidateQueries({ queryKey: ['customer-open-hours-count', customerAccountId] });
-    if (invoiceId) navigate(`/admin/clients/bills/${invoiceId}/edit`);
+    if (invoiceId) navigate(`/admin/clients/bills/${invoiceId}`);
   };
 
   const runBill = async (includeHours: boolean) => {
@@ -321,7 +327,7 @@ const RebillsPanel: React.FC<Props> = ({ customerAccountId }) => {
   return (
     <Card padding="lg">
       <div className="flex items-center justify-between mb-3">
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
           <Repeat2 className="w-5 h-5" /> {t('customers.detail.rebillsSection', 'Re-bills & passthrough')}
         </h2>
         {openItems.length > 0 && canManage && (
@@ -331,10 +337,10 @@ const RebillsPanel: React.FC<Props> = ({ customerAccountId }) => {
         )}
       </div>
 
-      {isLoading ? <Loading /> : items.length === 0 ? (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          {t('customers.detail.noRebills', 'No re-billed or passed-through supplier invoices for this customer yet.')}
-        </p>
+      {isLoading ? <Loading /> : isError && !itemsData ? (
+        <ErrorState size="inline" onRetry={() => refetch()} retrying={isFetching} />
+      ) : items.length === 0 ? (
+        <EmptyState size="inline" title={t('customers.detail.noRebills', 'No re-billed or passed-through supplier invoices for this customer yet.')} />
       ) : (
         <div className="space-y-4">
           {REBILL_STATUS_ORDER.map((status) => {
@@ -342,20 +348,20 @@ const RebillsPanel: React.FC<Props> = ({ customerAccountId }) => {
             if (group.length === 0) return null;
             return (
               <div key={status}>
-                <h3 className="text-xs font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-1">
+                <h3 className="text-xs font-medium uppercase tracking-wider text-muted mb-1">
                   {t(`rebills.status.${status}`, status)} · {group.length}
                 </h3>
-                <ul className="divide-y divide-neutral-200 dark:divide-neutral-700">
+                <ul className="divide-y divide-line">
                   {group.map((r) => (
                     <li key={r.id} className="py-2 flex items-center justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm text-neutral-900 dark:text-neutral-100 truncate">
+                        <div className="text-sm text-heading truncate">
                           {r.supplierName || t('rebills.unknownSupplier', 'Supplier')}
-                          <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                          <Badge className="ml-2">
                             {r.mode === 'passthrough' ? t('rebills.mode.passthrough', 'Passthrough') : t('rebills.mode.rebill', 'Re-bill')}
-                          </span>
+                          </Badge>
                         </div>
-                        <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
+                        <div className="text-xs text-muted truncate">
                           {r.date ? fmtDate(r.date) : ''}
                           {r.eventName ? ` · ${r.eventName}` : ''}
                           {r.invoiceNumber ? (
@@ -366,19 +372,19 @@ const RebillsPanel: React.FC<Props> = ({ customerAccountId }) => {
                           ) : ''}
                         </div>
                         {r.proofAttachError && (
-                          <div className="mt-0.5 flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
+                          <div className="mt-0.5 flex items-center gap-1 text-xs text-warning-text">
                             <AlertTriangle className="w-3 h-3 shrink-0" />
                             {t('rebills.proofError', 'Proof not attached: {{err}}', { err: r.proofAttachError })}
                           </div>
                         )}
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="text-sm tabular-nums text-neutral-900 dark:text-neutral-100">
-                          {formatMoney(r.rebilledMinor / 100, r.currency)}
+                        <div className="text-sm tabular-nums text-heading">
+                          {formatMoneyMinor(Number(r.rebilledMinor), r.currency)}
                         </div>
                         {r.rebilledMinor !== r.costMinor && (
-                          <div className="text-xs text-neutral-400 dark:text-neutral-500 tabular-nums">
-                            {t('rebills.costLabel', 'cost {{amount}}', { amount: formatMoney(r.costMinor / 100, r.currency) })}
+                          <div className="text-xs text-faint tabular-nums">
+                            {t('rebills.costLabel', 'cost {{amount}}', { amount: formatMoneyMinor(Number(r.costMinor), r.currency) })}
                           </div>
                         )}
                       </div>

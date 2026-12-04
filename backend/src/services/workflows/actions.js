@@ -10,11 +10,13 @@
  * action sets queueEmail's `respectBusinessHours` from the recipient class.
  *
  * The create/prepare-document actions (quote/contract/event/gallery/invoice)
- * are registered so flows validate, but are intentionally NOT wired to the
- * services yet — they record a `skipped` step with a clear reason so the gap
- * is observable rather than silent. Wiring is a follow-up commit.
+ * call the CRM services. A precondition that does not hold (no entity, no
+ * recipient) records a `skipped` step with a clear reason rather than failing
+ * silently.
  */
 const registry = require('./registry');
+const { formatBoolean } = require('../../utils/dbCompat');
+const { toDateOnly } = require('../../utils/dateOnly');
 
 // --- Conditions ---
 
@@ -33,6 +35,34 @@ registry.registerCondition('invoice_paid', async (ctx) => {
   return Number.isFinite(total) && total > 0 && paid >= total;
 });
 
+// True when the run's customer is in the configured customer groups (#1443):
+// `match: 'any'` (default) in at least one, `'all'` in every one. Membership
+// is read here, when the node is evaluated — a delayed node sees the groups as
+// they are then, not as they were when the run started. The customer comes
+// from `customerAccountId` in the run's vars, which the customer.created,
+// quote.*, contract.* and invoice.* triggers set; on any other trigger (the
+// gallery and event ones) there is no customer and the condition is false.
+// As with a newsletter group rule, a group archived (or deleted) since the
+// node was configured contributes nobody — so with `all` it can no longer be
+// matched and the condition is false. Read-only, so a dry run evaluates it
+// like a real one.
+registry.registerCondition('customer_in_group', async (ctx) => {
+  const customerId = Number(ctx.vars?.customerAccountId);
+  if (!Number.isInteger(customerId) || customerId <= 0) return false;
+  const cfg = ctx.node?.config || {};
+  const groupIds = [...new Set((Array.isArray(cfg.groupIds) ? cfg.groupIds : [])
+    .map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+  if (groupIds.length === 0) return false;
+  const found = await ctx.db('customer_group_members')
+    .join('customer_groups', 'customer_groups.id', 'customer_group_members.group_id')
+    .where('customer_groups.is_archived', formatBoolean(false))
+    .where('customer_group_members.customer_account_id', customerId)
+    .whereIn('customer_group_members.group_id', groupIds)
+    .pluck('customer_group_members.group_id');
+  const distinct = new Set(found.map(Number)).size;
+  return cfg.match === 'all' ? distinct === groupIds.length : distinct > 0;
+});
+
 // --- Actions ---
 
 // Queue an email. recipientClass 'admin' (internal) sends immediately;
@@ -42,8 +72,31 @@ registry.registerAction('send_email', async (ctx) => {
   if (ctx.vars?.__dryRun) return { dryRun: true, would: 'send_email', recipientClass: cfg.recipientClass || cfg.recipient || 'customer', emailType: cfg.emailType || cfg.template };
   const recipientClass = cfg.recipientClass || cfg.recipient || 'customer';
   const isInternal = recipientClass === 'admin' || recipientClass === 'internal';
+  let customerEmail = ctx.vars.customerEmail;
+  if (!isInternal && !cfg.to && customerEmail) {
+    // The run's customer is read as it is now, not as the trigger saw it:
+    // a run can wait for days, and the account may since have changed its
+    // address, been deactivated or been erased. A trigger that gave no
+    // address (a customer it must not mail) still gives none. The run's
+    // address is kept while it is still one of the account's own (the
+    // billing address an invoice trigger chose, or an active contact's); an
+    // address the account no longer has falls back to its primary one.
+    const customerId = Number(ctx.vars.customerAccountId);
+    if (Number.isInteger(customerId) && customerId > 0) {
+      const account = await ctx.db('customer_accounts').where({ id: customerId }).first('email', 'billing_email', 'is_active');
+      if (!account || ![true, 1, '1'].includes(account.is_active) || !account.email) {
+        return { skipped: true, reason: 'customer account inactive' };
+      }
+      const norm = (value) => String(value || '').trim().toLowerCase();
+      const contactEmails = await ctx.db('customer_contacts')
+        .where({ customer_account_id: customerId, is_active: formatBoolean(true) })
+        .pluck('email');
+      const accountAddresses = new Set([account.email, account.billing_email, ...contactEmails].map(norm).filter(Boolean));
+      customerEmail = accountAddresses.has(norm(customerEmail)) ? String(customerEmail).trim() : account.email;
+    }
+  }
   const to = cfg.to
-    || ctx.vars[isInternal ? 'adminEmail' : 'customerEmail']
+    || (isInternal ? ctx.vars.adminEmail : customerEmail)
     || ctx.vars.recipientEmail;
   if (!to) return { skipped: true, reason: 'no recipient resolved' };
 
@@ -51,6 +104,11 @@ registry.registerAction('send_email', async (ctx) => {
   const eventId = ctx.vars.eventId || null;
   const emailType = cfg.emailType || cfg.template || 'workflow_notification';
   const emailData = { ...(cfg.emailData || {}), ...(ctx.vars.emailData || {}) };
+  // Attachments are file paths the mailer reads from disk. Node config and run
+  // vars are author- (or test-run-payload-) controlled, so they must never
+  // choose a path; actions that attach documents build the list themselves
+  // from stored document paths (see escalate_to_collections).
+  delete emailData.attachments;
 
   // INTERNAL/admin = immediate; EXTERNAL/customer = business-hours floor.
   const respectBusinessHours = !isInternal;
@@ -119,7 +177,7 @@ registry.registerAction('escalate_to_collections', async (ctx) => {
     late_fee_amount: fee ? fmt(fee) : '',
     paid_amount: fmt(paid),
     outstanding_amount: fmt(outstanding),
-    due_date: invoice.due_date ? String(invoice.due_date).slice(0, 10) : '',
+    due_date: toDateOnly(invoice.due_date) || '',
     reminder_level: invoice.reminder_level || 0,
     attachments,
   }, { respectBusinessHours: false, usageEligible: !ctx.vars?.__test }); // internal/admin → immediate
@@ -333,6 +391,77 @@ registry.registerAction('prepare_invoice', async (ctx) => {
   return { invoice_prepared: invoiceIds };
 });
 
+// Prepare DRAFT invoice(s) from a COMPLETED contract (#1446) — the post-sign
+// step of the built-in "Contract completed" flow, which puts an admin
+// approval gate in front of it. Refuses anything but a fully signed contract
+// (convertToInvoiceOnly does), creates the invoices on hold, and adopts the
+// ones an earlier run made instead of making them twice. A failure is on the
+// run AND on the contract (recordFollowUpFailure), where the admin looks.
+/** Link a quote-backed contract's unlinked invoices to it; returns how many.
+ * (A running bill's lineage row takes the contract with the append itself.) */
+async function linkQuoteInvoices(db, contractId) {
+  const contract = await db('contracts').where({ id: contractId }).first('source_quote_id');
+  if (!contract || !contract.source_quote_id) return 0;
+  const quote = await db('quotes').where({ id: contract.source_quote_id }).first('converted_contract_id');
+  // Only a quote this contract was made from: its invoices came through it.
+  if (!quote || Number(quote.converted_contract_id) !== Number(contractId)) return 0;
+  const { auditedUpdate } = require('../accountingHistory');
+  return auditedUpdate(db, 'invoices',
+    (q) => q.where({ source_quote_id: contract.source_quote_id }).whereNull('source_contract_id'),
+    { source_contract_id: contractId },
+    { actor: null, source: 'contract.convert.invoices' });
+}
+
+/** The invoices a contract was converted into: its own, and the running
+ * bill its quote was accumulated into (accumulated: true). */
+async function contractInvoices(db, contractId) {
+  const accumulated = await require('../invoice/drafts').accumulatedDraftIds(db, { contractId });
+  const own = (await db('invoices').where({ source_contract_id: contractId }).select('id')).map((r) => r.id);
+  return { ids: [...own, ...accumulated.filter((id) => !own.includes(id))], accumulated };
+}
+
+registry.registerAction('prepare_contract_invoice', async (ctx) => {
+  const contractId = ctx.run.entity_id;
+  if (ctx.run.entity_type !== 'contract' || !contractId) {
+    return { skipped: true, reason: 'prepare_contract_invoice needs a contract entity' };
+  }
+  if (ctx.vars?.__dryRun) return { dryRun: true, would: 'prepare_contract_invoice', contractId };
+  if (Array.isArray(ctx.vars.preparedInvoiceIds) && ctx.vars.preparedInvoiceIds.length) {
+    return { already: true, invoiceIds: ctx.vars.preparedInvoiceIds };
+  }
+  // Done now: a failure an earlier run recorded is no longer outstanding.
+  const cleared = () => require('../contract/signingV2')
+    .clearFollowUpFailure(contractId, { steps: ['prepare_contract_invoice'] });
+  const existing = await contractInvoices(ctx.db, contractId);
+  if (existing.ids.length) {
+    ctx.vars.preparedInvoiceIds = existing.ids;
+    if (existing.accumulated.length) ctx.vars.accumulatedInvoiceIds = existing.accumulated;
+    await cleared();
+    return { already: true, invoiceIds: ctx.vars.preparedInvoiceIds };
+  }
+  try {
+    const adminId = await resolveActor(ctx);
+    await require('../contract/conversions').convertToInvoiceOnly(contractId, adminId, { draft: true });
+  } catch (err) {
+    // Crash-recovery re-run: a quote-backed conversion commits the invoices
+    // (and marks the quote converted) before it links them to the contract.
+    // Link the ones this contract's quote produced, rather than failing on
+    // the converted quote for ever.
+    if (!(await linkQuoteInvoices(ctx.db, contractId))) {
+      await require('../contract/signingV2').recordFollowUpFailure(contractId, 'prepare_contract_invoice', err);
+      throw err;
+    }
+  }
+  const created = await contractInvoices(ctx.db, contractId);
+  ctx.vars.preparedInvoiceIds = created.ids;
+  await cleared();
+  if (created.accumulated.length) {
+    ctx.vars.accumulatedInvoiceIds = created.accumulated;
+    return { invoice_prepared: created.ids, accumulated: true, note: ACCUMULATED_NOTE };
+  }
+  return { invoice_prepared: ctx.vars.preparedInvoiceIds };
+});
+
 // Send a prepared draft document (config.document = 'invoice' | 'contract').
 registry.registerAction('send_document', async (ctx) => {
   const doc = ctx.node.config?.document || 'invoice';
@@ -343,31 +472,53 @@ registry.registerAction('send_document', async (ctx) => {
     const ids = ctx.vars.preparedInvoiceIds || [];
     if (!ids.length) return { skipped: true, reason: 'no prepared invoice to send' };
     const invoiceService = require('../invoiceService');
+    // Only invoices still unsent go out. One the admin already sent, paid or
+    // cancelled by hand is reported, never mailed a second time (and
+    // sendInvoice itself refuses an automatic re-send).
     // The running monthly / manual bill a quote was accumulated into is not
     // sent here: it goes out on its cycle day or through "Trigger invoice
     // now" (sendInvoice refuses it as MONTHLY_DRAFT_NOT_SENDABLE). Reported
     // as `accumulated`, not a failure.
     const accumulated = new Set((ctx.vars.accumulatedInvoiceIds || []).map(Number));
-    if (ctx.run?.entity_type === 'quote' && ctx.run.entity_id) {
-      const { accumulatedDraftIds } = require('../invoice/drafts');
-      for (const id of await accumulatedDraftIds(ctx.db, { quoteId: ctx.run.entity_id })) accumulated.add(id);
+    const entity = ctx.run?.entity_type === 'contract' ? { contractId: ctx.run.entity_id }
+      : ctx.run?.entity_type === 'quote' ? { quoteId: ctx.run.entity_id } : null;
+    if (entity && entity[Object.keys(entity)[0]]) {
+      for (const id of await require('../invoice/drafts').accumulatedDraftIds(ctx.db, entity)) accumulated.add(id);
     }
     let sent = 0;
+    const alreadySent = [];
     const skippedAccumulated = [];
     for (const id of ids) {
       if (accumulated.has(Number(id))) { skippedAccumulated.push(Number(id)); continue; }
-      await invoiceService.sendInvoice(id, adminId); sent += 1;
+      const row = await ctx.db('invoices').where({ id }).first('status');
+      if (!row || row.status !== 'scheduled') { alreadySent.push(id); continue; }
+      const res = await invoiceService.sendInvoice(id, adminId);
+      if (res && res.sent) sent += 1; else alreadySent.push(id);
     }
-    if (!sent && skippedAccumulated.length) {
-      return { skipped: true, reason: ACCUMULATED_NOTE, accumulated: skippedAccumulated };
+    const extra = {
+      ...(alreadySent.length ? { already_sent: alreadySent } : {}),
+      ...(skippedAccumulated.length ? { accumulated: skippedAccumulated } : {}),
+    };
+    if (!sent) {
+      if (skippedAccumulated.length && !alreadySent.length) {
+        return { skipped: true, reason: ACCUMULATED_NOTE, ...extra };
+      }
+      return { skipped: true, reason: 'invoice already sent, paid or cancelled', ...extra };
     }
-    return skippedAccumulated.length ? { invoices_sent: sent, accumulated: skippedAccumulated } : { invoices_sent: sent };
+    return { invoices_sent: sent, ...extra };
   }
   if (doc === 'contract') {
     const cid = ctx.vars.preparedContractId;
     if (!cid) return { skipped: true, reason: 'no prepared contract to send' };
-    await require('../contractService').sendContract(cid, adminId);
-    return { contract_sent: cid };
+    // Sent by hand already: report it instead of failing the run on the 409.
+    const contract = await ctx.db('contracts').where({ id: cid }).first('status');
+    if (contract && !['draft', 'awaiting_data'].includes(contract.status)) {
+      return { skipped: true, reason: 'contract already sent', status: contract.status };
+    }
+    const sent = await require('../contractService').sendContract(cid, adminId);
+    // Sent, but the invitation failed: recorded on the contract, retried by
+    // the hourly sweep. The run log says so rather than failing the step.
+    return sent && sent.invitationFailed ? { contract_sent: cid, invitation_failed: true } : { contract_sent: cid };
   }
   return { skipped: true, reason: `send_document for '${doc}' not implemented yet` };
 });
