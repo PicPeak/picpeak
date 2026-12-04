@@ -127,7 +127,8 @@ export const ThemeDisplay: React.FC<ThemeDisplayProps> = ({
                   </span>
                 </span>
               )}
-              {themeConfig.gallerySettings.photoAnimation && themeConfig.gallerySettings.photoAnimation !== 'none' && (
+              {/* Only the grid plays it; the editor offers it there alone. */}
+              {galleryLayout === 'grid' && themeConfig.gallerySettings.photoAnimation && themeConfig.gallerySettings.photoAnimation !== 'none' && (
                 <span className="inline-flex items-center gap-1">
                   <span>{t('branding.photoAnimation')}:</span>
                   <span className="font-medium capitalize text-body">

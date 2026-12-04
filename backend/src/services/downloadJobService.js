@@ -30,7 +30,7 @@ const archiver = require('archiver');
 const { db } = require('../database/db');
 const { getStorage } = require('./storage');
 const { createArchiveStreamGuard } = require('../utils/archiveStreamGuard');
-const { getUseOriginalFilenames, getZipEntryNames } = require('./downloadFilenameService');
+const { getUseOriginalFilenames, getZipEntryNames, zipEntryDateFor } = require('./downloadFilenameService');
 const { renderPhotoForDownload, renderPreviewForDownload, previewDownloadName, renderedDownloadType, resolveWatermarkSettings, isVideo } = require('./downloadRendition');
 const { isGalleryPriced, resolveForcedWatermarkSettingsForPhoto } = require('../modules/photoSales/priceRules');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
@@ -562,6 +562,7 @@ class DownloadJobService {
             // Conversion can give distinct source extensions the same final
             // name. Uniquify after rewriting, against every packaged entry.
             entryName = uniquifyZipNames([entryName], finalNames)[0];
+            const entryDate = await zipEntryDateFor(photo);
             await progress.wait(new Promise((done, failed) => {
               const onEntry = (entry) => {
                 completeEntry = null;
@@ -571,7 +572,7 @@ class DownloadJobService {
               };
               completeEntry = (error) => { archive.removeListener('entry', onEntry); failed(error); };
               archive.once('entry', onEntry);
-              archive.append(source, { name: entryName });
+              archive.append(source, { name: entryName, date: entryDate });
             }));
             await report();
           }
