@@ -397,6 +397,9 @@ async function deleteEventRows(trx, eventId, { notificationDismissals = false, s
   await trx('feedback_rate_limits').where('event_id', eventId).del();
   // Finished selections and approvals (migration 291): the same reason.
   await trx('selection_submissions').where('event_id', eventId).del();
+  // Branded short URLs (issue 2708): the same inert-cascade reason. Left in
+  // place they keep the slug taken with no admin screen that lists them.
+  await require('../../services/galleryShortUrlService').releaseForEvent(trx, eventId);
 
   // Choices contain client names and session digests; SQLite FK cascades are
   // off. History before its offers.
