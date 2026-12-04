@@ -851,13 +851,21 @@ function linksToText(html) {
   const printed = new Set();
   for (const [url] of html.replace(/<[^<>]*>/g, ' ').matchAll(PRINTED_URL)) {
     printed.add(url);
-    printed.add(url.replace(/[.,;:!?)\]]+$/, ''));
+    // Without the sentence punctuation after it, scanned back by hand: a
+    // suffix regex restarts in every run of dots.
+    let end = url.length;
+    while (end > 0 && '.,;:!?)]'.includes(url[end - 1])) end -= 1;
+    printed.add(url.slice(0, end));
   }
   // Scheme and host compare case-insensitively, path and query as typed: a
   // token in a query differs from one in another case.
   const addressKey = (value) => {
     const trimmed = value.trim();
-    if (/^mailto:/i.test(trimmed) || (!/^https?:\/\//i.test(trimmed) && /^[^/\s]+@[^/\s]+$/.test(trimmed))) {
+    // A bare address: something@something, no slash or space anywhere
+    // (checked without a backtracking pattern; labels are mail content).
+    const at = trimmed.indexOf('@', 1);
+    const bareAddress = at > 0 && at < trimmed.length - 1 && !/[/\s]/.test(trimmed);
+    if (/^mailto:/i.test(trimmed) || (!/^https?:\/\//i.test(trimmed) && bareAddress)) {
       const address = trimmed.replace(/^mailto:/i, '');
       const at = address.lastIndexOf('@');
       return `mailto:${address.slice(0, at)}${address.slice(at).toLowerCase()}`;
@@ -926,7 +934,7 @@ function listsToText(html) {
       // Inside a list every chunk ends at a list tag, which starts a line
       // of its own: the source's line breaks and indentation around it go.
       if (!text.trim()) return;
-      write((lineStart ? text.replace(/^\s+/, '') : text).replace(/\s+$/, ''));
+      write((lineStart ? text.trimStart() : text).trimEnd());
     } else {
       write(text);
     }

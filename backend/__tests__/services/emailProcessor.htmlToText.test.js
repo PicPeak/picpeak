@@ -190,5 +190,24 @@ describe('htmlToText', () => {
       expect(performance.now() - started).toBeLessThan(50);
     }
   });
+
+  // Codex round 9: suffix-anchored regexes rescanned long runs from every
+  // start: whitespace inside a list item, punctuation after a printed URL,
+  // and a link label made of many '@'.
+  it('stays linear on long whitespace, punctuation and @ runs', () => {
+    const inputs = [
+      `<ul><li>a${'\n'.repeat(40000)}b</li></ul>`,
+      `<ul><li>a${' \t'.repeat(20000)}</li><li>b</li></ul>`,
+      `<p>see https://e.example/${'.'.repeat(40000)}x and <a href="https://e.example/">y</a></p>`,
+      `<a href="mailto:x@e.example">${'a@'.repeat(40000)}/</a>`,
+    ];
+    for (const html of inputs) {
+      htmlToText(html); // warm-up
+      const started = performance.now();
+      htmlToText(html);
+      expect(performance.now() - started).toBeLessThan(50);
+    }
+    expect(htmlToText(inputs[0])).toBe('- a\n\nb');
+  });
 });
 
