@@ -207,11 +207,13 @@ describe('bounded pinned transport and header boundary', () => {
       'x-forwarded-for': expect.any(String), 'x-real-ip': expect.any(String) });
     expect(options.signal).toBeDefined();
     expect(options.maxBytes).toBe(16 * 1024);
-    expect(options.allowPrivate).toBe(true);
+    // Private collectors are an opt-in (INTEGRATION_PRIVATE_ORIGINS, checked
+    // by the relay), never implied by a non-production NODE_ENV.
+    expect(options.allowPrivate).toBeUndefined();
     expect(options.body.toString()).not.toContain('SECRET');
     process.env.NODE_ENV = 'production';
     await post().expect(200);
-    expect(mockRelay.mock.calls[1][1].allowPrivate).toBe(false);
+    expect(mockRelay.mock.calls[1][1].allowPrivate).toBeUndefined();
   });
   it('rate limits anonymous forwarding', async () => {
     const app = buildApp();

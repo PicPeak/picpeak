@@ -426,9 +426,10 @@ frame CSP must separately permit an eligible dashboard.
 
 Production collectors must use HTTPS. Migrate HTTP collectors to HTTPS before
 upgrading. Local HTTP testing requires `ANALYTICS_ALLOW_INSECURE_HTTP=true` in a
-non-production backend; it never enables HTTP in production. For an internal
-HTTPS collector, explicitly approve its exact origin with
-`INTEGRATION_PRIVATE_ORIGINS`; each connection is still address-checked.
+non-production backend; it never enables HTTP in production. A collector on a
+private or loopback address (an internal HTTPS collector, or a local test one)
+needs its exact origin approved in `INTEGRATION_PRIVATE_ORIGINS`, in every
+environment; each connection is still address-checked.
 
 ## ☕ Support the Project
 
