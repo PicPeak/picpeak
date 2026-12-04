@@ -4,6 +4,9 @@
  * is stable. Beta-only feature flags are unavailable on stable, whatever the
  * update feed (PICPEAK_RELEASE_CHANNEL) is set to.
  */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const releaseChannel = require('../../src/utils/releaseChannel');
 
 afterEach(() => {
@@ -71,6 +74,51 @@ describe('getBuildChannel', () => {
     } finally {
       process.env.NODE_ENV = env;
     }
+  });
+});
+
+describe('the channel stamped into the image', () => {
+  // The image build writes BUILD_CHANNEL from the branch or tag it was cut
+  // from. During a promotion stable carries main's -beta.N version, so the
+  // stamp has to win over the version.
+  let dir;
+  const freshWith = (version, stamp) => {
+    let channel;
+    jest.isolateModules(() => {
+      jest.doMock('../../package.json', () => ({ version }));
+      const fresh = require('../../src/utils/releaseChannel');
+      fresh.setBuildChannelOverride(null);
+      if (stamp !== undefined) fs.writeFileSync(path.join(dir, 'BUILD_CHANNEL'), stamp);
+      fresh.setBuildChannelFileForTests(path.join(dir, 'BUILD_CHANNEL'));
+      channel = fresh.getBuildChannel();
+      fresh.setBuildChannelFileForTests(null);
+    });
+    jest.dontMock('../../package.json');
+    return channel;
+  };
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-channel-')); });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it('a stable stamp wins over a -beta version (stable during a promotion)', () => {
+    expect(freshWith('3.211.1-beta.0', 'stable\n')).toBe('stable');
+  });
+
+  it('a beta stamp is beta', () => {
+    expect(freshWith('3.211.1', 'beta')).toBe('beta');
+  });
+
+  it('an unreadable stamp fails closed to stable', () => {
+    expect(freshWith('3.211.1-beta.0', 'nightly')).toBe('stable');
+    expect(freshWith('3.211.1-beta.0', '')).toBe('stable');
+  });
+
+  it('without a stamp (dev, tests, source installs) the version decides', () => {
+    expect(freshWith('3.211.1-beta.0')).toBe('beta');
+    expect(freshWith('3.211.1')).toBe('stable');
+  });
+
+  it('reads /app/BUILD_CHANNEL, next to package.json, by default', () => {
+    expect(releaseChannel.BUILD_CHANNEL_FILE).toBe(path.resolve(__dirname, '../../BUILD_CHANNEL'));
   });
 });
 

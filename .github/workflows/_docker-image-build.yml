@@ -138,6 +138,22 @@ jobs:
         fi
         echo "AUTO_UPDATE_FROM=$floor" >> "$GITHUB_ENV"
 
+    # The channel of the branch or tag being built (stable branch or a stable
+    # vX.Y.Z tag -> stable; main or a -beta tag -> beta; a PR -> its base),
+    # stamped into /app/BUILD_CHANNEL by the backend and AIO Dockerfiles.
+    # Beta-only features follow it (backend/src/utils/releaseChannel.js):
+    # during a promotion stable still carries main's -beta.N version.
+    - name: Determine the build channel
+      id: channel
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        REF: ${{ github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref }}
+        BASE_REF: ${{ github.base_ref }}
+      run: |
+        channel=$(bash .github/scripts/build-channel.sh)
+        echo "Build channel: ${channel:-none (the version decides)}"
+        echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
     # The last label line is empty unless auto-update-floor is set;
     # metadata-action drops empty lines.
     - name: Extract metadata for ${{ inputs.display-name }} (labels only)
@@ -173,6 +189,7 @@ jobs:
           BUILD_DATE=${{ github.event.head_commit.timestamp }}
           VCS_REF=${{ github.sha }}
           VERSION=${{ steps.meta.outputs.version }}
+          BUILD_CHANNEL=${{ steps.channel.outputs.channel }}
           ${{ inputs.extra-build-args }}
 
     - name: Export digest
