@@ -86,6 +86,7 @@
     "fast-xml-parser": ">=5.12.1",
     "qs": ">=6.16.1",
     "tar": ">=8.0.2",
+    "node-gyp": "^12.4.0",
     "brace-expansion": ">=5.0.9",
     "minimatch": ">=11.0.1",
     "path-to-regexp": "0.1.13",
