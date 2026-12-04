@@ -9,6 +9,7 @@
  * original field, and rendered as text nodes by the gallery.
  */
 const { db } = require('../database/db');
+const { codePointLength } = require('../utils/textLength');
 const { hasColumnCached } = require('../utils/schemaCache');
 const { parseBooleanInput } = require('../utils/parsers');
 
@@ -64,7 +65,11 @@ function cleanTranslation(entityType, field, value) {
     // eslint-disable-next-line no-control-regex
     : text.replace(/[\u0000-\u001f\u007f]+/g, ' ');
   text = text.trim();
-  return text === '' ? null : text.slice(0, max);
+  if (text === '') return null;
+  // The welcome message is counted in code points (issue 2701): cut it the
+  // same way, so accepted text is stored whole and never split inside a pair.
+  if (entityType === 'event' && field === 'welcome_message') return Array.from(text).slice(0, max).join('');
+  return text.slice(0, max);
 }
 
 /**
@@ -86,7 +91,10 @@ function validateItem(item, index) {
   if (item.text !== null && item.text !== undefined && typeof item.text !== 'string') {
     throw new TranslationError(`${where}.text must be text or null`);
   }
-  if (typeof item.text === 'string' && item.text.trim().length > fields[field]) {
+  // The welcome message is limited in code points on every path (issue 2701);
+  // the other fields keep their UTF-16 count, as their primary columns do.
+  const measure = entityType === 'event' && field === 'welcome_message' ? codePointLength : (text) => text.length;
+  if (typeof item.text === 'string' && measure(item.text.trim()) > fields[field]) {
     throw new TranslationError(`${where}.text must be at most ${fields[field]} characters`);
   }
   return { entity_type: entityType, entity_id: entityId, field, language, text: cleanTranslation(entityType, field, item.text) };
@@ -226,6 +234,7 @@ module.exports = {
   TRANSLATABLE_FIELDS,
   MAX_ITEMS_PER_SAVE,
   TranslationError,
+  validateItem,
   languageSettingsOf,
   cleanTranslation,
   saveTranslations,

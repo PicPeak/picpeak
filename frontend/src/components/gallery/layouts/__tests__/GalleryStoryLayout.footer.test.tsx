@@ -99,6 +99,14 @@ describe('GalleryStoryLayout footer', () => {
     expect(footer(container)).toEqual({ title: 'Thank You', text: 'Welcome to our day' });
   });
 
+  it('renders the Markdown of the welcome message in the footer (issue 2701)', () => {
+    const { container } = render(<GalleryStoryLayout {...props} welcomeMessage={'Thanks!\n- **one**\n- [two](https://example.com)'} />);
+    const text = container.querySelector('.story-footer-text') as HTMLElement;
+    expect(text.querySelectorAll('ul li')).toHaveLength(2);
+    expect(text.querySelector('strong')?.textContent).toBe('one');
+    expect(text.querySelector('a')?.getAttribute('rel')).toBe('noopener noreferrer nofollow');
+  });
+
   it('shows the footer title and text from the layout settings over both defaults', () => {
     const { container } = render(
       <GalleryStoryLayout

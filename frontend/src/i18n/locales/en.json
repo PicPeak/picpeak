@@ -2868,8 +2868,8 @@
     "walkthroughEnabledHelp": "Clients and guests see a short guided tour of what this gallery offers on their first visit. They can skip it and open it again with the help icon.",
     "welcomeEditor": {
       "lineBreaksPreserved": "Line breaks will be preserved in emails",
-      "tip": "Tip: Press Enter to create a new line. Each line will appear as a separate paragraph in emails.",
-      "preview": "Preview:"
+      "preview": "Preview:",
+      "markdownHint": "Formatting: **bold**, *italic*, [link text](https://…). Lines starting with “- ” or “1. ” become a list; a blank line starts a new paragraph."
     },
     "chapterMarkers": {
       "label": "Chapter markers",

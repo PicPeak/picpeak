@@ -4,6 +4,7 @@
  * the controls here never check permissions themselves.
  */
 import React, { useState } from 'react';
+import { clampCodePoints, WELCOME_MESSAGE_MAX } from '../../../../utils/textLength';
 import { addDays } from 'date-fns';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff, Lock, RefreshCw } from 'lucide-react';
@@ -219,16 +220,21 @@ export const GeneralSection: React.FC<FieldsProps & {
         primary={f.text_primary_language}
         languages={texts && setTexts ? translationLanguages(f.text_language_mode, f.text_primary_language, f.text_secondary_language) : []}
         value={f.welcome_message}
-        onChange={(value) => set({ welcome_message: value })}
+        // Capped in characters as a person counts them (code points), like
+        // the server; a native maxLength would count UTF-16 units.
+        onChange={(value) => set({ welcome_message: clampCodePoints(value, WELCOME_MESSAGE_MAX) })}
         translations={textsOfField(texts ?? null, 'welcome_message')}
-        onTranslationChange={(language, text) => setTexts?.({ [`welcome_message:${language}`]: text })}
+        onTranslationChange={(language, text) => setTexts?.({ [`welcome_message:${language}`]: clampCodePoints(text, WELCOME_MESSAGE_MAX) })}
         multiline
         rows={3}
-        maxLength={10000}
         placeholder={t('events.welcomeMessage')}
         inputClassName={inputClass}
         labelClassName={labelClass}
       />
+      {/* The gallery and the e-mails render this Markdown subset (issue 2701). */}
+      <p id="settings-welcome-hint" className="text-xs text-muted mt-1">
+        {t('events.welcomeEditor.markdownHint', 'Formatting: **bold**, *italic*, [link text](https://…). Lines starting with “- ” or “1. ” become a list; a blank line starts a new paragraph.')}
+      </p>
     </SectionCard>
   );
 };
