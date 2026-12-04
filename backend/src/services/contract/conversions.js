@@ -226,10 +226,8 @@ async function convertToEvent(contractId, adminId) {
   const eventType = (await getAppSetting('crm_default_event_type'))
     || (await resolveDefaultEventType());
 
-  // Not one another gallery holds or a renamed gallery's old slug leads from.
-  const slug = await require('../slugRedirects').unusedSlug(
-    () => `contract-${contract.contract_number.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`,
-  );
+  // URL-safe and not one another gallery holds (quoteService.conversionSlug).
+  const slug = await require('../quoteService').conversionSlug('contract', contract.contract_number);
   // A 32-hex token and a /gallery/... link like every other gallery
   // (shareLinkService.newShareLink); see quoteService.convertToEvent.
   const { shareToken, shareLinkToStore } = await newShareLink({ slug });

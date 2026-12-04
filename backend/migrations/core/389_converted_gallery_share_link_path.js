@@ -20,6 +20,12 @@
  * (a seconds-sized number, text) is left as it is. PostgreSQL has real
  * timestamp columns and nothing to repair.
  *
+ * Slugs with "/" (a conversion under custom numbering such as
+ * Q/{YEAR}/{SEQ:04d}) are not repaired here: such a gallery never opened by
+ * its slug (the gallery routes take one segment), but the slug is also its
+ * storage folder, so changing it means moving files. They are listed in the
+ * log; renaming the gallery in the admin gives it a clean slug.
+ *
  * Idempotent: a rewritten row no longer matches. The stable line runs the same
  * change under another number; re-running it is a no-op.
  */
@@ -58,6 +64,13 @@ exports.up = async function up(knex) {
       .update({ share_link: `/gallery/${row.share_token}` });
   }
   await repairEpochMsDates(knex);
+  if (await knex.schema.hasTable('events')) {
+    const slashed = await knex('events').where('slug', 'like', '%/%').pluck('id');
+    if (slashed.length) {
+      // eslint-disable-next-line no-console -- migration output, as in the other core migrations
+      console.log(`Migration 389: galleries ${slashed.join(', ')} have a "/" in their slug and do not open; rename them in the admin`);
+    }
+  }
 };
 
 exports.down = async function down(knex) {

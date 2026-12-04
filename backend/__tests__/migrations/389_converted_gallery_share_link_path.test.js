@@ -87,3 +87,16 @@ test('epoch-ms dates a conversion stored on SQLite become ISO text; others stay'
   await migration.up(db);
   expect((await read(id)).expires_at).toBe('2027-12-24T00:00:00.000Z');
 });
+
+test('a slug with "/" is left as it is (its storage folder has that name) and named in the log', async () => {
+  const id = await gallery(() => `/gallery/${crypto.randomBytes(16).toString('hex')}`, crypto.randomBytes(16).toString('hex'));
+  await db('events').where({ id }).update({ slug: 'quote-q/2026/0001-abcdef' });
+  const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await migration.up(db);
+    expect(log.mock.calls.flat().join('\n')).toMatch(new RegExp(`galleries (?:\\d+, )*${id}\\b.*"/" in their slug`));
+  } finally {
+    log.mockRestore();
+  }
+  expect((await db('events').where({ id }).first('slug')).slug).toBe('quote-q/2026/0001-abcdef');
+});
