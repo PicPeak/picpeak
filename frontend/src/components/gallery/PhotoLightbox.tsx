@@ -493,6 +493,10 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (layerRef.current && !layerRef.current.isTop()) return;
+      // A key that is part of an IME composition belongs to the field it is
+      // typed in, whatever mode the lightbox is in. Safari ends the
+      // composition before the keydown, so only keyCode 229 tells it apart.
+      if (e.isComposing || e.keyCode === 229) return;
       // Annotate mode (issue 1733): Escape leaves the mode, not the lightbox,
       // and no other key navigates, zooms, downloads or rates.
       if (annotationRef.current.drawing) {
@@ -501,14 +505,20 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
       }
       // Not from a field: there the arrows move the caret, +, - and d are
       // text, and switching photos would drop the comment being written.
-      if (isTypingTarget(e.target)) return;
+      // Escape leaves the field, so the next one closes the lightbox.
+      if (isTypingTarget(e.target)) {
+        if (e.key === 'Escape') (e.target as HTMLElement).blur();
+        return;
+      }
       // A held arrow key: the scrub steps at its own rate. Not in a gallery
       // of one, where it could only unmount the slide (a playing video with
       // it) for nothing.
       if (photos.length > 1 && scrub.handleKeyDown(e)) return;
       switch (e.key) {
         case 'Escape':
-          onClose();
+          // Not the auto-repeat of an Escape held down: its first press left
+          // a field, and closing would drop the comment being written there.
+          if (!e.repeat) onClose();
           break;
         case 'ArrowLeft':
           goToPrevious();
