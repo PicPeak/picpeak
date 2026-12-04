@@ -728,7 +728,7 @@ router.delete('/:id', adminAuth, requirePermission('archives.delete'), requireEv
     // (db.js), so on PostgreSQL the delete failed on the foreign key. SQLite
     // never enforces the keys (PicPeak does not set `PRAGMA foreign_keys =
     // ON`), which is why it went unnoticed there — and why the declared
-    // cascades on photo_faces and feedback_rate_limits
+    // cascades on photo_faces, feedback_rate_limits and gallery_short_urls
     // are inert there too. Same table list and order as deleteEventCascade
     // (adminEvents/helpers.js), which carries the reasons for each one; not
     // reused because it sweeps and audits as an event delete, and this is an
@@ -746,6 +746,8 @@ router.delete('/:id', adminAuth, requirePermission('archives.delete'), requireEv
         await trx('event_people_merge_dismissals').where('event_id', req.params.id).del();
       }
       await trx('feedback_rate_limits').where('event_id', req.params.id).del();
+      // Short URLs (issue 2708): shared with the gallery delete.
+      await require('../services/galleryShortUrlService').releaseForEvent(trx, req.params.id);
       await trx('photos').where('event_id', req.params.id).del();
       await deleteWithAccountingHistory(trx, 'events', { id: req.params.id },
         { actor: req.admin.id, source: 'archive.delete' });

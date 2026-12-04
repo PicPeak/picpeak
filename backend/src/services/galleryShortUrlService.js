@@ -244,6 +244,21 @@ async function softDelete(id, deletedBy = null) {
 }
 
 /**
+ * Release every short URL of an event that is being deleted (issue 2708).
+ * Runs inside the caller's delete transaction, before the event row goes.
+ *
+ * The FK declares ON DELETE CASCADE (migration 150), and PostgreSQL removes
+ * the rows that way. SQLite only honours it with `PRAGMA foreign_keys = ON`,
+ * which PicPeak does not set, so there the rows outlived the gallery: the
+ * slug stayed taken and no admin screen listed it any more. Deleted, not
+ * soft-deleted: that is what the cascade does on PostgreSQL, so both engines
+ * end the same way (the slug answers 404, and is free to claim again).
+ */
+async function releaseForEvent(trx, eventId) {
+  return trx('gallery_short_urls').where({ event_id: eventId }).del();
+}
+
+/**
  * Increment hit_count + stamp last_hit_at. Called from the public route
  * AFTER the response has been queued so the user doesn't wait on the
  * write. Wrapped in try/catch so a DB blip can't 500 the redirect.
@@ -269,6 +284,7 @@ module.exports = {
   findByShortSlug,
   listForEvent,
   softDelete,
+  releaseForEvent,
   recordHit,
   // Exposed for tests
   _RESERVED_SLUGS: RESERVED_SLUGS,
