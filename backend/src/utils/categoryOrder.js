@@ -16,6 +16,21 @@ const { formatBoolean } = require('./dbCompat');
 const { hasColumnCached } = require('./schemaCache');
 
 /**
+ * The categories an event may use: its own and the global ones. A where-group
+ * callback, shared by the ordered list below and the v1 upload's category_id
+ * check, so what the API lists and what the upload accepts never disagree.
+ * @param {number|string} eventId
+ * @param {string|null} [alias] table alias to qualify the columns with
+ */
+function categoryInEventScope(eventId, alias = null) {
+  const col = (name) => (alias ? `${alias}.${name}` : name);
+  const eid = parseInt(eventId, 10);
+  return function () {
+    this.where(col('event_id'), eid).orWhere(col('is_global'), formatBoolean(true));
+  };
+}
+
+/**
  * @param {number|string} eventId
  * @param {object} [opts]
  * @param {number[]|null} [opts.onlyIds] restrict to these category ids (the
@@ -27,9 +42,7 @@ const { hasColumnCached } = require('./schemaCache');
 async function getEventCategoriesOrdered(eventId, { onlyIds = null, select = null } = {}) {
   const eid = parseInt(eventId, 10);
 
-  const base = db('photo_categories as c').where(function () {
-    this.where('c.is_global', formatBoolean(true)).orWhere('c.event_id', eid);
-  });
+  const base = db('photo_categories as c').where(categoryInEventScope(eid, 'c'));
   if (onlyIds) base.whereIn('c.id', onlyIds);
 
   // Fail safe: if the override table isn't present yet (half-applied migration),
@@ -60,4 +73,4 @@ async function getEventCategoriesOrdered(eventId, { onlyIds = null, select = nul
     .orderBy('c.name', 'asc');
 }
 
-module.exports = { getEventCategoriesOrdered };
+module.exports = { getEventCategoriesOrdered, categoryInEventScope };
