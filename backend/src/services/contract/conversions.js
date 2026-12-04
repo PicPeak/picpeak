@@ -196,7 +196,7 @@ async function convertToEvent(contractId, adminId) {
     if (hasContractConvertedEvent) {
       await auditedUpdate(db, 'contracts', { id: contractId }, {
         converted_event_id: result.eventId,
-        updated_at: new Date().toISOString(),
+        updated_at: new Date(),
       }, { actor: adminId, source: 'contract.convert.event' });
     }
     try {
@@ -286,7 +286,7 @@ async function convertToEvent(contractId, adminId) {
         event_id: eventId,
         customer_account_id: customer.id,
         assigned_by_admin_id: adminId,
-        assigned_at: new Date().toISOString(),
+        assigned_at: new Date(),
       });
     }
   } catch (_) { /* best-effort */ }
@@ -294,7 +294,7 @@ async function convertToEvent(contractId, adminId) {
   if (hasContractConvertedEvent) {
     await auditedUpdate(db, 'contracts', { id: contractId }, {
       converted_event_id: eventId,
-      updated_at: new Date().toISOString(),
+      updated_at: new Date(),
     }, { actor: adminId, source: 'contract.convert.event' });
   }
 

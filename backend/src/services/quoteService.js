@@ -1938,7 +1938,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
       event_id: eventId,
       customer_account_id: customer.id,
       assigned_by_admin_id: adminId,
-      assigned_at: new Date().toISOString(),
+      assigned_at: new Date(),
     });
 
     // Payment-plan glue.
@@ -1946,8 +1946,8 @@ async function convertToEvent(quoteId, adminId, options = {}) {
       event_id: eventId,
       quote_id: quote.id,
       payment_term_snapshot: JSON.stringify(paymentTermSnapshot || {}),
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      created_at: new Date(),
+      updated_at: new Date(),
     });
 
     // Build the invoice schedule from installments.
@@ -1999,7 +1999,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
     await auditedUpdate(trx, 'quotes', { id: quote.id }, {
       status: 'converted',
       converted_event_id: eventId,
-      updated_at: new Date().toISOString(),
+      updated_at: new Date(),
     }, { actor: adminId, source: 'quote.convert.event' });
 
     return { eventId, alreadyConverted: false, invoiceIds: spawnResult?.invoiceIds || [] };

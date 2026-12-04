@@ -5,6 +5,10 @@
  * /gallery/:slug/info then returned expires_at as a number and the gallery
  * page crashed in parseISO (issue 2707). Under Jest a Date lands as
  * "[object Object]" instead, which the ISO check catches just the same.
+ *
+ * Only the gallery's own row: the assignment, payment plan and the quote's
+ * or contract's updated_at keep the Date their other writers use, so each
+ * column sorts consistently (conversionAssignmentOrder.test.js).
  */
 const crypto = require('crypto');
 const { bootCrmDb, seedMinimal } = require('./helpers/crmDb');
@@ -60,8 +64,6 @@ describe('dates written by a quote or contract conversion', () => {
       created_at: expect.stringMatching(ISO),
       updated_at: expect.stringMatching(ISO),
     });
-    const assignment = await db('event_customer_assignments').where({ event_id: eventId }).first('assigned_at');
-    expect(assignment.assigned_at).toMatch(ISO);
   };
 
   it('a quote conversion stores ISO dates, and expiry one year after the event', async () => {
@@ -70,17 +72,11 @@ describe('dates written by a quote or contract conversion', () => {
     await expectIsoDates(res.eventId);
     const ev = await db('events').where({ id: res.eventId }).first('expires_at');
     expect(ev.expires_at.slice(0, 10)).toBe('2027-12-24');
-    const plan = await db('event_payment_plans').where({ event_id: res.eventId }).first('created_at', 'updated_at');
-    expect(plan).toEqual({ created_at: expect.stringMatching(ISO), updated_at: expect.stringMatching(ISO) });
-    const quote = await db('quotes').where({ id: quoteId }).first('updated_at');
-    expect(quote.updated_at).toMatch(ISO);
   });
 
   it('a standalone contract conversion stores ISO dates', async () => {
     const contractId = await signedContract();
     const res = await contractConversions.convertToEvent(contractId, adminId);
     await expectIsoDates(res.eventId);
-    const contract = await db('contracts').where({ id: contractId }).first('updated_at');
-    expect(contract.updated_at).toMatch(ISO);
   });
 });
