@@ -10,8 +10,8 @@
 const { db } = require('../database/db');
 const { hasColumnCached } = require('../utils/schemaCache');
 const { livePhotos, wherePhotoProcessed, applyPhotoVisibilityFilter } = require('../utils/photoVisibility');
-const { captureDateOrderSql } = require('../utils/captureDateSql');
-const { cameraWallClock, toServerWallClock } = require('../utils/dateNormalize');
+const { captureDateOrderSql, captureNameTieBreakSql } = require('../utils/captureDateSql');
+const { photoWallClock } = require('../utils/dateNormalize');
 
 const CHAPTER_STYLES = ['off', 'divider', 'hero'];
 
@@ -70,14 +70,12 @@ async function chapterRowsForEvent(eventId, conn = db) {
 }
 
 /**
- * 'HH:MM' of a photo's capture: the camera clock as the EXIF wrote it
- * (captured_at_wall, issue 2305), else, for photos read before that column,
- * the stored instant formatted in the server's zone, as the admin photo list
- * does. The server-zone reading moves a time in a spring-forward gap and
- * every time after a TZ change, so it is only the legacy fallback.
+ * 'HH:MM' of a photo's capture, on the wall clock the admin photo list shows
+ * (photoWallClock): the camera's own where it was read, else, for photos read
+ * before that column, the stored instant in the server's zone.
  */
-function wallTimeOf(capturedAt, capturedAtWall) {
-  const wall = cameraWallClock(capturedAtWall) || toServerWallClock(capturedAt);
+function wallTimeOf(photo) {
+  const wall = photoWallClock(photo);
   return wall ? wall.slice(11, 16) : null;
 }
 
@@ -88,7 +86,8 @@ function wallTimeOf(capturedAt, capturedAtWall) {
  * carry the time of a photo the gallery does not show. Map category id -> 'HH:MM'.
  * Earliest by the normalised capture date: on SQLite captured_at holds epoch
  * ms integers and ISO text side by side, and a plain MIN puts every integer
- * before every text value (captureDateSql.js).
+ * before every text value (captureDateSql.js). A tie goes to the camera name
+ * first, then id, so the marker takes the photo the gallery shows first.
  */
 async function suggestedChapterTimes(eventId) {
   const visible = applyPhotoVisibilityFilter(wherePhotoProcessed(livePhotos(db)), 'guest');
@@ -98,13 +97,14 @@ async function suggestedChapterTimes(eventId) {
     .whereNotNull('captured_at')
     .select(
       'category_id', 'captured_at', 'captured_at_wall',
-      db.raw(`ROW_NUMBER() OVER (PARTITION BY category_id ORDER BY ${captureDateOrderSql(db.client.config.client)}, id) as rn`)
+      db.raw(`ROW_NUMBER() OVER (PARTITION BY category_id ORDER BY ${captureDateOrderSql(db.client.config.client)}, `
+        + `${captureNameTieBreakSql(db.client.config.client)}, id) as rn`)
     )
     .as('ranked');
   const rows = await db.from(ranked).where('rn', 1).select('category_id', 'captured_at', 'captured_at_wall');
   const times = new Map();
   for (const row of rows) {
-    const time = wallTimeOf(row.captured_at, row.captured_at_wall);
+    const time = wallTimeOf(row);
     if (time) times.set(Number(row.category_id), time);
   }
   return times;
