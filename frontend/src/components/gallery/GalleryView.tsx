@@ -11,7 +11,7 @@ import { useFeedbackChange } from './hooks/useFeedbackChange';
 import { UploadProcessingNotice } from './UploadProcessingNotice';
 import { NewPhotosPill } from './NewPhotosPill';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { differenceInDays, parseISO } from 'date-fns';
+import { differenceInDays } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArchiveDownloadDialog, ArchiveDownloadProvider, useArchiveDownload } from '../../contexts/ArchiveDownloadContext';
@@ -78,6 +78,7 @@ import { GridDensityOffered, layoutHasDensity } from './gridDensity';
 import { UserPhotoUpload } from './UserPhotoUpload';
 import { tagChipsFor } from './TagFilterChips';
 import { creditGroups, uploaderRequiresEmail } from '../../utils/photoCredits';
+import { parseDateValue } from '../../utils/parseDateValue';
 import { hasVideoItems } from '../../utils/mediaCounts';
 import { isFilenameListFavourite, photosForFilenameList } from '../../utils/photoFilename';
 import { GuestNamePromptModal } from './GuestNamePromptModal';
@@ -928,7 +929,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
 
   // Calculate days until expiration (null means never expires)
   const daysUntilExpiration = event.expires_at
-    ? differenceInDays(parseISO(event.expires_at), new Date())
+    ? differenceInDays(parseDateValue(event.expires_at), new Date())
     : null;
   const showUrgentWarning = daysUntilExpiration !== null && daysUntilExpiration <= 7;
   const isExpired = daysUntilExpiration !== null && daysUntilExpiration < 0;

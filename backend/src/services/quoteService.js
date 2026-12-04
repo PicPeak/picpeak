@@ -2571,15 +2571,17 @@ async function buildPlaceholderEventRow(conn, {
     password_hash: crypto.randomBytes(32).toString('hex'),
     share_link: shareLinkToStore,
     share_token: shareToken,
-    expires_at: expiresAt,
+    // ISO strings like eventCreationService: a Date lands on SQLite as
+    // epoch ms, which the gallery page could not read (issue 2707).
+    expires_at: expiresAt ? expiresAt.toISOString() : null,
     is_active: true,
     is_archived: false,
     is_draft: true,
     created_by: adminId,
     quote_id: quoteId,
     project_id: projectId,
-    created_at: new Date(),
-    updated_at: new Date(),
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
     ...resolveImageSecurityColumns({}, await getImageSecurityDefaults(conn)),
   };
   const eventRow = {};
@@ -2655,7 +2657,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
     // creates a gallery; the loser hands back the winner's.
     const claimed = await auditedUpdate(trx, 'quotes',
       (q) => q.where({ id: quote.id, status: 'accepted' }).whereNull('converted_event_id'),
-      { updated_at: new Date() }, { actor: adminId, source: 'quote.convert.event' });
+      { updated_at: new Date().toISOString() }, { actor: adminId, source: 'quote.convert.event' });
     if (claimed !== 1) return null;
 
     // A year after the event, open through the end of that day in the
@@ -2705,7 +2707,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
       event_id: eventId,
       customer_account_id: customer.id,
       assigned_by_admin_id: adminId,
-      assigned_at: new Date(),
+      assigned_at: new Date().toISOString(),
     });
 
     // Payment-plan glue.
@@ -2713,8 +2715,8 @@ async function convertToEvent(quoteId, adminId, options = {}) {
       event_id: eventId,
       quote_id: quote.id,
       payment_term_snapshot: JSON.stringify(paymentTermSnapshot || {}),
-      created_at: new Date(),
-      updated_at: new Date(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     });
 
     // `skipInvoices` (workflow reserve_date): create the event as a pure date
@@ -2736,7 +2738,7 @@ async function convertToEvent(quoteId, adminId, options = {}) {
     await auditedUpdate(trx, 'quotes', { id: quote.id }, {
       status: 'converted',
       converted_event_id: eventId,
-      updated_at: new Date(),
+      updated_at: new Date().toISOString(),
     }, { actor: adminId, source: 'quote.convert.event' });
 
     return { eventId, alreadyConverted: false, invoiceIds: spawnResult?.invoiceIds || [] };

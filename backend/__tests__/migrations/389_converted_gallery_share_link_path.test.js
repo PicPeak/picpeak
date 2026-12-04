@@ -63,3 +63,27 @@ test('a bare 64-hex share_link becomes /gallery/<token>; other links stay; down 
   expect(await linkOf(ids.legacy)).toBe(legacy);
   expect(await linkOf(ids.short)).toBe(`/gallery/${short}`);
 });
+
+test('epoch-ms dates a conversion stored on SQLite become ISO text; others stay', async () => {
+  const id = await gallery((slug) => `/gallery/${slug}/${crypto.randomBytes(16).toString('hex')}`, crypto.randomBytes(16).toString('hex'));
+  const other = await gallery((slug) => `/gallery/${slug}/${crypto.randomBytes(16).toString('hex')}`, crypto.randomBytes(16).toString('hex'));
+  const ms = Date.UTC(2027, 11, 24, 0, 0, 0);
+  // Numbers, as a Date written outside Jest lands on SQLite.
+  await db('events').where({ id }).update({ expires_at: ms, created_at: ms - 1000, updated_at: ms - 500 });
+  // A seconds-sized number is not what a Date stores; it is left alone.
+  await db('events').where({ id: other }).update({ expires_at: 1700000000 });
+  const read = (eventId) => db('events').where({ id: eventId })
+    .first(db.raw('expires_at, typeof(expires_at) AS t, created_at, updated_at'));
+
+  await migration.up(db);
+  expect(await read(id)).toEqual({
+    expires_at: '2027-12-24T00:00:00.000Z',
+    t: 'text',
+    created_at: '2027-12-23T23:59:59.000Z',
+    updated_at: '2027-12-23T23:59:59.500Z',
+  });
+  expect((await read(other)).expires_at).toBe(1700000000);
+
+  await migration.up(db);
+  expect((await read(id)).expires_at).toBe('2027-12-24T00:00:00.000Z');
+});

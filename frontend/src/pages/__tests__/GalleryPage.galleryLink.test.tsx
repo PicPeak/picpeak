@@ -16,6 +16,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 const LEGACY_TOKEN = 'ab12'.repeat(16);
 const SLUG = 'quote-q-2026-0001-a1b2c3';
 const auth = { isAuthenticated: true };
+const info: { expires_at: string | number } = { expires_at: '2027-12-24' };
 
 vi.mock('../../hooks/useShowAgbLink', () => ({ useShowAgbLink: () => false }));
 vi.mock('../../contexts', () => ({
@@ -33,7 +34,7 @@ vi.mock('../../hooks/useGallery', () => ({
     return {
       data: {
         event_name: 'Quote gallery', event_type: 'wedding', event_date: '2026-12-24',
-        expires_at: '2027-12-24', requires_password: true, allow_downloads: true,
+        expires_at: info.expires_at, requires_password: true, allow_downloads: true,
         hero_logo_url: '/uploads/logos/events/event-5-logo-1.png',
       },
       isLoading: false,
@@ -89,6 +90,7 @@ afterEach(() => {
   cleanup();
   infoCalls.length = 0;
   auth.isAuthenticated = true;
+  info.expires_at = '2027-12-24';
 });
 
 describe('GalleryPage — gallery link of a gallery converted from a quote', () => {
@@ -106,5 +108,13 @@ describe('GalleryPage — gallery link of a gallery converted from a quote', () 
     renderAt(`/gallery/${SLUG}`);
     const logo = await screen.findByRole('img', { name: 'Studio' });
     expect(logo.getAttribute('src')).toContain('/uploads/logos/events/event-5-logo-1.png');
+  });
+
+  it('opens when the API sends expires_at as epoch ms (SQLite, older conversions)', async () => {
+    auth.isAuthenticated = false;
+    info.expires_at = Date.UTC(2027, 11, 24);
+    renderAt(`/gallery/${SLUG}`);
+    expect(await screen.findByRole('img', { name: 'Studio' })).toBeTruthy();
+    expect(screen.getByText('Quote gallery')).toBeTruthy();
   });
 });

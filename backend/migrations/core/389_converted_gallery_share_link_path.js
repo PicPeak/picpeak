@@ -11,6 +11,15 @@
  * so code that expects a stored path gets one.
  *
  * Only rows whose share_link is exactly their 64-hex share_token are touched.
+ *
+ * Second step, SQLite only: the same conversions wrote expires_at,
+ * created_at and updated_at as Date objects, which SQLite stores as epoch-ms
+ * integers. The create form writes ISO text, and the gallery page could not
+ * read a number (it crashed in parseISO). Integers of epoch-ms size in those
+ * columns are rewritten as the same instant in ISO form; anything else
+ * (a seconds-sized number, text) is left as it is. PostgreSQL has real
+ * timestamp columns and nothing to repair.
+ *
  * Idempotent: a rewritten row no longer matches. The stable line runs the same
  * change under another number; re-running it is a no-op.
  */
@@ -24,14 +33,36 @@ async function legacyRows(knex, storedLink) {
   return rows.filter((row) => LEGACY_TOKEN.test(row.share_token || ''));
 }
 
+// Epoch ms from 2001-09-09 on; a Date always stores this many digits.
+const MIN_EPOCH_MS = 1e12;
+const DATE_COLUMNS = ['expires_at', 'created_at', 'updated_at'];
+
+async function repairEpochMsDates(knex) {
+  if (knex.client.config.client === 'pg') return;
+  if (!(await knex.schema.hasTable('events'))) return;
+  for (const column of DATE_COLUMNS) {
+    if (!(await knex.schema.hasColumn('events', column))) continue;
+    const rows = await knex('events').select('id', column)
+      .whereRaw(`typeof(${column}) IN ('integer', 'real') AND ${column} >= ?`, [MIN_EPOCH_MS]);
+    for (const row of rows) {
+      const date = new Date(Number(row[column]));
+      if (Number.isNaN(date.getTime())) continue;
+      await knex('events').where({ id: row.id }).update({ [column]: date.toISOString() });
+    }
+  }
+}
+
 exports.up = async function up(knex) {
   for (const row of await legacyRows(knex, 'share_token')) {
     await knex('events').where({ id: row.id, share_link: row.share_link })
       .update({ share_link: `/gallery/${row.share_token}` });
   }
+  await repairEpochMsDates(knex);
 };
 
 exports.down = async function down(knex) {
+  // The date repair is not undone: ISO text is what every other writer
+  // stores, and the instant is the same.
   // Only a 64-hex token can be in the rewritten shape: every other gallery
   // has a 32-hex one.
   for (const row of await legacyRows(knex, '\'/gallery/\' || share_token')) {
