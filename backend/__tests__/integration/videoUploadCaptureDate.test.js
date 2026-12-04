@@ -61,5 +61,23 @@ describe('video upload capture date (issue 2263)', () => {
   it('leaves it empty when the container has none', async () => {
     const row = await upload({ duration: 3, videoCodec: 'h264', width: 1920, height: 1080, capturedAt: null });
     expect(row.captured_at).toBeNull();
+    // Read, none: the capture backfill does not open it again.
+    expect(row.captured_at_wall).toBe('');
+  });
+
+  it('keeps the recording\'s own clock where the file carries one (issue 2705)', async () => {
+    const iphone = await upload({
+      duration: 3, width: 1080, height: 1920, capturedAt: '2026-06-14T20:00:00.000Z', capturedWall: '2026-06-14T14:00:00-06:00',
+    });
+    expect(new Date(iphone.captured_at).toISOString()).toBe('2026-06-14T20:00:00.000Z');
+    expect(iphone.captured_at_wall).toBe('2026-06-14T14:00:00-06:00');
+
+    const utcOnly = await upload({ duration: 3, width: 1920, height: 1080, capturedAt: '2026-06-14T20:00:00.000Z', capturedWall: null });
+    expect(utcOnly.captured_at_wall).toBe('');
+  });
+
+  it('leaves the clock for the backfill when the probe read nothing', async () => {
+    const row = await upload(null);
+    expect(row.captured_at_wall).toBeNull();
   });
 });

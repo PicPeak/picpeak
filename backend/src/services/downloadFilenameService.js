@@ -15,7 +15,7 @@ const path = require('path');
 const fsp = require('fs').promises;
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
-const { photoWallClock, toServerWallClock } = require('../utils/dateNormalize');
+const { photoWallClock, videoWallClock, toServerWallClock } = require('../utils/dateNormalize');
 const {
   sanitizeForZipEntry,
   uniquifyZipNames,
@@ -110,11 +110,30 @@ function zipEntryPath(photo, entryName, hasMultipleTypes) {
   return path.join(photo.type === 'individual' ? 'Individual Photos' : 'Collages', entryName);
 }
 
+// A video by any of the three markers: fileWatcher's auto-import sets
+// type='video' and a video/* mime but keeps media_type 'image'.
+function isVideoRow(photo) {
+  return photo.media_type === 'video' || photo.type === 'video'
+    || String(photo.mime_type || '').startsWith('video/');
+}
+
+/**
+ * The capture time a zip entry shows, 'YYYY-MM-DDTHH:MM:SS', or null: a
+ * photo's photoWallClock, a video's videoWallClock (issue 2705), which reads
+ * its instant in `timeZone`, the studio's (galleryExpiry.getInstanceTimeZone,
+ * read once per archive).
+ */
+function zipEntryWallClock(photo, timeZone) {
+  return isVideoRow(photo) ? videoWallClock(photo, timeZone) : photoWallClock(photo);
+}
+
 /**
  * The date a photo's zip entry carries, so an unpacked archive sorts by shot
  * time (issue 2617). A zip entry's time has no zone and unzip tools show it as
  * stored, so it is the wall clock the camera showed, as the admin list shows
  * it (photoWallClock), else the upload time in the server's zone.
+ * A video shows the clock it was recorded with, else its instant in the
+ * studio's zone `timeZone`, else in the server's (zipEntryWallClock).
  * archiver writes a Date's UTC fields, so that wall clock goes in as UTC.
  * undefined when the row has neither, which leaves the date to archiver: the
  * moment an appended stream or buffer is added, the mtime of a file it reads
@@ -123,8 +142,8 @@ function zipEntryPath(photo, entryName, hasMultipleTypes) {
  * An imported (external or reference) file without a capture time is dated by
  * zipEntryDateFor instead, which reads its mtime.
  */
-function zipEntryDate(photo) {
-  const wall = photoWallClock(photo) || toServerWallClock(photo.uploaded_at);
+function zipEntryDate(photo, timeZone) {
+  const wall = zipEntryWallClock(photo, timeZone) || toServerWallClock(photo.uploaded_at);
   return wall ? new Date(`${wall}Z`) : undefined;
 }
 
@@ -139,12 +158,12 @@ const isImported = (photo) => photo.source_origin === 'external' || photo.source
  * added. The stored source_mtime_ms when the file cannot be read, then the
  * upload time.
  */
-async function zipEntryDateFor(delivered) {
+async function zipEntryDateFor(delivered, timeZone) {
   // An edited photo is delivered as its managed render; its entry is dated
   // as the photo, by its own source (photoResolver.DELIVERED_FROM).
   const from = delivered && delivered[require('./photoResolver').DELIVERED_FROM];
   const photo = from ? { ...delivered, ...from } : delivered;
-  if (!isImported(photo) || photoWallClock(photo)) return zipEntryDate(photo);
+  if (!isImported(photo) || zipEntryWallClock(photo, timeZone)) return zipEntryDate(photo, timeZone);
   try {
     const { resolveExternalPhotoPath } = require('./externalMediaService');
     // A Date of this realm: archiver takes anything that is not instanceof
@@ -155,7 +174,7 @@ async function zipEntryDateFor(delivered) {
     if (photo.source_mtime_ms != null && Number.isFinite(Number(photo.source_mtime_ms))) {
       return new Date(Number(photo.source_mtime_ms));
     }
-    return zipEntryDate(photo);
+    return zipEntryDate(photo, timeZone);
   }
 }
 
@@ -166,6 +185,7 @@ module.exports = {
   pickRawDownloadName,
   getZipEntryNames,
   zipEntryPath,
+  zipEntryWallClock,
   zipEntryDate,
   zipEntryDateFor,
 };

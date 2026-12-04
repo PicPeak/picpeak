@@ -11,7 +11,7 @@ const { getInstanceTimeZone, endOfDayInZone, addDaysToDate, dateInZone, parseExp
 const { slugify } = require('../utils/slug');
 const { findSlugHolder } = require('./slugRedirects');
 const { validatePasswordInContext, getBcryptRounds } = require('../utils/passwordValidation');
-const { buildShareLinkVariants } = require('./shareLinkService');
+const { newShareLink } = require('./shareLinkService');
 const { ensureAccessCode } = require('./eventAccessCode');
 const { parseBooleanInput } = require('../utils/parsers');
 const { normaliseEventTimeTriple } = require('./eventService');
@@ -342,8 +342,7 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
   const slug = await mintEventSlug(event_type, event_name, event_date);
 
   // Generate share link respecting configured format
-  const shareToken = crypto.randomBytes(16).toString('hex');
-  const { shareUrl, shareLinkToStore } = await buildShareLinkVariants({ slug, shareToken });
+  const { shareToken, shareUrl, shareLinkToStore } = await newShareLink({ slug });
     
   // Hash password with configurable rounds (random placeholder when not required)
   const password_hash = requirePassword && !passwordGenerated

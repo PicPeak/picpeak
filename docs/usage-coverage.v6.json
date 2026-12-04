@@ -1920,6 +1920,7 @@
         "GET /events",
         "GET /event-types",
         "GET /events/:id",
+        "GET /events/:id/categories",
         "POST /events/:id/photos",
         "GET /events/:id/share-link",
         "GET /events/:id/photos",

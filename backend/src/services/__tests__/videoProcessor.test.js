@@ -190,6 +190,22 @@ describe('portrait phone clips (issue 2263)', () => {
     expect((await extractVideoMetadata('/tmp/landscape.mp4')).capturedAt).toBeNull();
   });
 
+  it('keeps an iPhone clip\'s own wall clock beside the instant (issue 2705)', async () => {
+    ffmpeg.ffprobe = jest.fn((videoPath, cb) => cb(null, {
+      streams: [{ codec_type: 'video', width: 1920, height: 1080 }],
+      format: { duration: 3, tags: { 'com.apple.quicktime.creationdate': '2026-06-14T14:00:00-0600', creation_time: '2026-06-14T20:00:01.000000Z' } }
+    }));
+    expect(await extractVideoMetadata('/tmp/iphone.mov')).toEqual(expect.objectContaining({
+      capturedAt: '2026-06-14T20:00:00.000Z', capturedWall: '2026-06-14T14:00:00-06:00',
+    }));
+
+    ffmpeg.ffprobe = jest.fn((videoPath, cb) => cb(null, {
+      streams: [{ codec_type: 'video', width: 1920, height: 1080 }],
+      format: { duration: 3, tags: { creation_time: '2026-06-14T20:00:00.000000Z' } }
+    }));
+    expect((await extractVideoMetadata('/tmp/utc.mp4')).capturedWall).toBeNull();
+  });
+
   it('fits the poster frame inside the box instead of squashing it into a square', async () => {
     const mediaProcesses = require('../mediaProcessService');
     const run = jest.spyOn(mediaProcesses, 'run').mockImplementation(async (_command, args) => {

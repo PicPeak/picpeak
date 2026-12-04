@@ -502,6 +502,11 @@ async function refreshChangedFile(row, f, { automatic, settleMs }) {
       audio_codec: m.audioCodec || null,
       width: m.width || null,
       height: m.height || null,
+      // The new version's recording time and clock (issue 2705): '' when
+      // it has none; both NULL when ffprobe could not read it, so the
+      // capture backfill reads it later. Never the old version's.
+      captured_at: m.capturedAt || null,
+      captured_at_wall: video.probed ? (m.capturedWall || '') : null,
       // The poster note is written again with the new poster below.
       processing_error: null,
       // A frame picked in the old version (issue 2263, item 4) says nothing

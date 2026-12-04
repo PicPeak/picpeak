@@ -7,14 +7,17 @@
  * it. Keys from a field, and every key while a dialog is open on top, are
  * now left alone.
  */
-import { render, screen, fireEvent } from '@testing-library/react';
+import React from 'react';
+import { flushSync } from 'react-dom';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Photo } from '../../../types';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string, d?: unknown) => (typeof d === 'string' ? d : k) }) }));
 vi.mock('../../../hooks/useDevToolsProtection', () => ({ useDevToolsProtection: () => undefined }));
-vi.mock('../../../hooks/useGallery', () => ({ useSavePhotoToDevice: () => ({ mutate: vi.fn(), isPending: false }) }));
+const saveToDevice = vi.hoisted(() => vi.fn());
+vi.mock('../../../hooks/useGallery', () => ({ useSavePhotoToDevice: () => ({ mutate: saveToDevice, isPending: false }) }));
 vi.mock('../../../hooks/useFeedbackLimitModal', () => ({ useFeedbackLimitModal: () => ({ modal: null, handleError: () => false }) }));
 vi.mock('../../../contexts/GuestIdentityContext', () => ({ useGuestIdentityOptional: () => null }));
 vi.mock('../../../services/feedback.service', () => ({
@@ -37,6 +40,7 @@ vi.mock('react-toastify', () => ({ toast: { error: vi.fn(), success: vi.fn() } }
 
 import { PhotoLightbox } from '../PhotoLightbox';
 import { FeedbackLimitReachedModal } from '../FeedbackLimitReachedModal';
+import { FeedbackIdentityModal } from '../FeedbackIdentityModal';
 
 vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 
@@ -77,6 +81,64 @@ describe('PhotoLightbox keys (issue 1973)', () => {
     }
     expect(onCurrentPhotoChange).toHaveBeenCalledTimes(1); // the opening photo only
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('neither zooms nor downloads on +, - and d typed into a field (issue 2700)', () => {
+    renderLightbox();
+    const zoomOut = screen.getByRole('button', { name: /zoom out/i });
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    try {
+      for (const key of ['+', '=', 'd', 'D']) fireEvent.keyDown(field, { key });
+      expect(saveToDevice).not.toHaveBeenCalled();
+      // Not zoomed in: zoom out is still at its floor.
+      expect(zoomOut).toBeDisabled();
+      // The same keys outside a field do zoom and download.
+      fireEvent.keyDown(document.body, { key: '+' });
+      expect(zoomOut).not.toBeDisabled();
+      fireEvent.keyDown(document.body, { key: 'd' });
+      expect(saveToDevice).toHaveBeenCalledTimes(1);
+    } finally {
+      field.remove();
+    }
+  });
+
+  it('lets Escape leave a field first, then close the lightbox (issue 2700)', () => {
+    const { onClose } = renderLightbox();
+    const field = document.createElement('textarea');
+    document.body.appendChild(field);
+    try {
+      field.focus();
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(document.activeElement).not.toBe(field);
+      expect(onClose).not.toHaveBeenCalled();
+      // An Escape that ends an IME composition stays with the field.
+      field.focus();
+      fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+      expect(document.activeElement).toBe(field);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      field.remove();
+    }
+  });
+
+  it('does not close on the auto-repeat of an Escape held in a field (issue 2700)', () => {
+    const { onClose } = renderLightbox();
+    const field = document.createElement('textarea');
+    document.body.appendChild(field);
+    try {
+      field.focus();
+      fireEvent.keyDown(field, { key: 'Escape' });
+      // The held key repeats; the field has lost focus, so it targets body.
+      fireEvent.keyDown(document.body, { key: 'Escape', repeat: true });
+      fireEvent.keyDown(document.body, { key: 'Escape', repeat: true });
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      field.remove();
+    }
   });
 
   it('leaves the keys to the identity prompt while it is open on top', async () => {
@@ -136,5 +198,34 @@ describe('PhotoLightbox keys (issue 1973)', () => {
     expect(closeNotice).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
     expect(onCurrentPhotoChange).toHaveBeenCalledTimes(1); // the opening photo only
+  });
+
+  it('lets one Escape close only the identity prompt that was open before the lightbox (issue 2700)', async () => {
+    // Masonry: the prompt opens from a tile's like, then the lightbox mounts
+    // under it. One Escape closes the prompt, not both: the prompt really
+    // unmounts (and leaves the dialog stack) while the event is still out.
+    const onClose = vi.fn();
+    const client = new QueryClient();
+    let showLightbox: () => void = () => {};
+    const Page = () => {
+      const [prompt, setPrompt] = React.useState(true);
+      const [lightbox, setLightbox] = React.useState(false);
+      showLightbox = () => setLightbox(true);
+      return (
+        <QueryClientProvider client={client}>
+          {/* flushSync: in a browser the prompt's close is flushed between
+              two listeners of the same keydown, so it has left the stack
+              before the lightbox's listener runs. */}
+          <FeedbackIdentityModal isOpen={prompt} onClose={() => flushSync(() => setPrompt(false))} onSubmit={vi.fn()} feedbackType="like" />
+          {lightbox && <PhotoLightbox photos={photos} initialIndex={1} onClose={onClose} slug="g" />}
+        </QueryClientProvider>
+      );
+    };
+    render(<Page />);
+    act(() => showLightbox());
+    const dialog = screen.getByRole('dialog');
+    await act(async () => { fireEvent.keyDown(dialog, { key: 'Escape' }); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

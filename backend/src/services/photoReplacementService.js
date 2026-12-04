@@ -249,6 +249,11 @@ async function replacementVideoPoster(tempPath, newFilename, thumbMeta) {
       duration: metadata?.duration ?? null,
       video_codec: metadata?.videoCodec ?? null,
       audio_codec: metadata?.audioCodec ?? null,
+      // The new clip's recording time and clock (issue 2705), in place of
+      // the EXIF read a video has none for: '' when it carries no clock,
+      // both NULL when it could not be probed, for the capture backfill.
+      captured_at: metadata?.capturedAt ?? null,
+      captured_at_wall: metadata ? (metadata.capturedWall || '') : null,
       processing_error: posterError,
     },
   };
