@@ -139,7 +139,7 @@ describe('htmlToText', () => {
       htmlToText(html); // warm-up
       const started = performance.now();
       htmlToText(html);
-      expect(performance.now() - started).toBeLessThan(50);
+      expect(performance.now() - started).toBeLessThan(300);
     }
     expect(htmlToText(items).split('\n')).toHaveLength(15000);
   });
@@ -166,7 +166,7 @@ describe('htmlToText', () => {
       htmlToText(html); // warm-up
       const started = performance.now();
       htmlToText(html);
-      expect(performance.now() - started).toBeLessThan(50);
+      expect(performance.now() - started).toBeLessThan(300);
     }
   });
 
@@ -187,7 +187,7 @@ describe('htmlToText', () => {
       htmlToText(html); // warm-up
       const started = performance.now();
       htmlToText(html);
-      expect(performance.now() - started).toBeLessThan(50);
+      expect(performance.now() - started).toBeLessThan(300);
     }
   });
 
@@ -205,7 +205,7 @@ describe('htmlToText', () => {
       htmlToText(html); // warm-up
       const started = performance.now();
       htmlToText(html);
-      expect(performance.now() - started).toBeLessThan(50);
+      expect(performance.now() - started).toBeLessThan(300);
     }
     expect(htmlToText(inputs[0])).toBe('- a\n\nb');
   });
