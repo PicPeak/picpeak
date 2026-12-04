@@ -23,13 +23,22 @@ function displayDimensions(videoStream) {
 // write 1970 or the QuickTime epoch (1904), and "0000-00-00" does not parse.
 const MIN_CAPTURE_DATE = Date.parse('1990-01-01T00:00:00Z');
 
+// A date-time with an explicit numeric offset: '2026-06-14T14:00:00-0600'
+// (Apple's creationdate) or '...-06:00'. A trailing Z is UTC, not the clock
+// the recording showed, so it does not count.
+const WALL_WITH_OFFSET = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?([+-])(\d{2}):?(\d{2})$/;
+
 /**
- * When the clip was recorded, or null. Apple's creationdate carries the
- * recording's own offset and survives an export that rewrites creation_time,
- * so it is read first; then the container's creation_time, then the video
- * stream's.
+ * When the clip was recorded: { capturedAt, wall }. capturedAt is the instant
+ * (a Date) or null. wall is the recording's own clock in the shape photos
+ * keep in captured_at_wall ('YYYY-MM-DDTHH:MM:SS+HH:MM'), or null when the
+ * tag the date came from has no offset of its own (issue 2705).
+ *
+ * Apple's creationdate carries the recording's own offset and survives an
+ * export that rewrites creation_time, so it is read first; then the
+ * container's creation_time, then the video stream's.
  */
-function videoCaptureDate(metadata) {
+function videoCapture(metadata) {
   const formatTags = metadata?.format?.tags || {};
   const videoStream = (metadata?.streams || []).find(s => s.codec_type === 'video');
   const candidates = [
@@ -40,9 +49,17 @@ function videoCaptureDate(metadata) {
   for (const value of candidates) {
     if (typeof value !== 'string' || !value.trim()) continue;
     const time = Date.parse(value.trim());
-    if (Number.isFinite(time) && time > MIN_CAPTURE_DATE && time <= Date.now()) return new Date(time);
+    if (Number.isFinite(time) && time > MIN_CAPTURE_DATE && time <= Date.now()) {
+      const m = WALL_WITH_OFFSET.exec(value.trim());
+      return { capturedAt: new Date(time), wall: m ? `${m[1]}T${m[2]}${m[3]}${m[4]}:${m[5]}` : null };
+    }
   }
-  return null;
+  return { capturedAt: null, wall: null };
 }
 
-module.exports = { displayDimensions, videoCaptureDate };
+/** The instant of videoCapture, or null. */
+function videoCaptureDate(metadata) {
+  return videoCapture(metadata).capturedAt;
+}
+
+module.exports = { displayDimensions, videoCapture, videoCaptureDate };

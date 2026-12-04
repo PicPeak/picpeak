@@ -25,6 +25,7 @@ const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolve
 const { getStorage } = require('./storage');
 const { getUseOriginalFilenames, getZipEntryNames, zipEntryPath, zipEntryDateFor } = require('./downloadFilenameService');
 const { uniquifyZipNames } = require('../utils/filenameSanitizer');
+const { getInstanceTimeZone } = require('../utils/galleryExpiry');
 const {
   renderPhotoForDownload, renderPreviewForDownload, previewDownloadName, renderedDownloadType, resolveWatermarkSettings, isVideo,
 } = require('./downloadRendition');
@@ -336,6 +337,8 @@ class DownloadZipService {
       // streaming starts so the loop just indexes the precomputed array.
       const useOriginal = await getUseOriginalFilenames();
       const entryNames = getZipEntryNames(photos, useOriginal);
+      // The studio's zone for a video's instant (issue 2705), read once.
+      const timeZone = await getInstanceTimeZone();
       // A converted entry takes the new format's extension, which can give it
       // the name of another entry: uniquify the final names as they ship.
       const finalNames = new Map();
@@ -414,7 +417,7 @@ class DownloadZipService {
                 if (!preview) throw new Error('No sales preview of this photo');
                 archive.append(preview.buffer, {
                   name: finalName(previewDownloadName(archiveName, preview.extension)),
-                  date: await zipEntryDateFor(photo),
+                  date: await zipEntryDateFor(photo, timeZone),
                 });
                 continue;
               }
@@ -426,7 +429,7 @@ class DownloadZipService {
 
             if (rendered) {
               // A capped HEIC/AVIF/RAW comes back as JPEG: name it so.
-              archive.append(rendered, { name: finalName(renderedDownloadType(rendered, photo, archiveName).name), date: await zipEntryDateFor(photo) });
+              archive.append(rendered, { name: finalName(renderedDownloadType(rendered, photo, archiveName).name), date: await zipEntryDateFor(photo, timeZone) });
             } else if (storageKey) {
               await waitForReadSlot();
               if (cancelled) return;
@@ -438,10 +441,10 @@ class DownloadZipService {
                 if (cancelled) return;
                 return failBuild(new Error('Build invalidated'));
               }
-              archive.append(trackRead(stream), { name: finalName(archiveName), date: await zipEntryDateFor(photo) });
+              archive.append(trackRead(stream), { name: finalName(archiveName), date: await zipEntryDateFor(photo, timeZone) });
             } else {
               const filePath = resolvePhotoFilePath(event, photo);
-              archive.file(filePath, { name: finalName(archiveName), date: await zipEntryDateFor(photo) });
+              archive.file(filePath, { name: finalName(archiveName), date: await zipEntryDateFor(photo, timeZone) });
             }
           }
 
@@ -575,6 +578,33 @@ class DownloadZipService {
     if (this.activeBuilds.has(eventId)) return this.invalidate(eventId);
     const row = await db('events').where({ id: eventId }).first('download_zip_path');
     if (row && row.download_zip_path) this.invalidate(eventId);
+  }
+
+  /**
+   * Invalidate the archives a change of the studio's time zone re-dates
+   * (issue 2705): those holding a video whose entry shows its instant in
+   * that zone, as it has no recorded clock of its own. Builds in flight are
+   * taken before the query, as in invalidateAll.
+   */
+  async invalidateZonedVideoArchives() {
+    const building = [...this.activeBuilds.keys()];
+    // Live rows only: a trashed video is in no archive.
+    const rows = await livePhotos(db)
+      .join('events', 'photos.event_id', 'events.id')
+      .where(function () {
+        this.where('photos.media_type', 'video').orWhere('photos.type', 'video')
+          .orWhere('photos.mime_type', 'like', 'video/%');
+      })
+      .whereNotNull('photos.captured_at')
+      .where(function () {
+        this.whereNull('photos.captured_at_wall').orWhere('photos.captured_at_wall', '');
+      })
+      .where(function () {
+        this.whereNotNull('events.download_zip_path');
+        if (building.length) this.orWhereIn('events.id', building);
+      })
+      .distinct('photos.event_id');
+    for (const { event_id: eventId } of rows) this.invalidate(eventId);
   }
 
   /**

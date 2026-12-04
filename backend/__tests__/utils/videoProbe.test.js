@@ -3,7 +3,7 @@
  * (issue 2263).
  */
 
-const { displayDimensions, videoCaptureDate } = require('../../src/utils/videoProbe');
+const { displayDimensions, videoCaptureDate, videoCapture } = require('../../src/utils/videoProbe');
 
 describe('displayDimensions', () => {
   const coded = { width: 1920, height: 1080 };
@@ -69,5 +69,50 @@ describe('videoCaptureDate', () => {
   it('answers null when there are no tags', () => {
     expect(videoCaptureDate({ format: {}, streams: [] })).toBeNull();
     expect(videoCaptureDate(undefined)).toBeNull();
+  });
+});
+
+// The recording's own wall clock (issue 2705): kept where the chosen tag
+// carries an explicit offset, in the shape photos store in captured_at_wall.
+describe('videoCapture', () => {
+  const probe = (formatTags, streamTags) => ({
+    format: { tags: formatTags },
+    streams: [{ codec_type: 'video', tags: streamTags }],
+  });
+
+  it('keeps the wall clock and offset of an iPhone creationdate', () => {
+    const capture = videoCapture(probe({
+      'com.apple.quicktime.creationdate': '2026-06-14T14:00:00-0600',
+      creation_time: '2026-06-14T20:00:01.000000Z',
+    }));
+    expect(capture.capturedAt.toISOString()).toBe('2026-06-14T20:00:00.000Z');
+    expect(capture.wall).toBe('2026-06-14T14:00:00-06:00');
+  });
+
+  it('takes an offset already written with a colon, and +0000', () => {
+    expect(videoCapture(probe({ 'com.apple.quicktime.creationdate': '2026-06-14T14:00:00+05:30' })).wall)
+      .toBe('2026-06-14T14:00:00+05:30');
+    expect(videoCapture(probe({ 'com.apple.quicktime.creationdate': '2026-01-14T09:00:00+0000' })).wall)
+      .toBe('2026-01-14T09:00:00+00:00');
+  });
+
+  it('has no wall clock for a UTC-only creation_time', () => {
+    const capture = videoCapture(probe({ creation_time: '2026-06-14T20:00:00.000000Z' }));
+    expect(capture.capturedAt.toISOString()).toBe('2026-06-14T20:00:00.000Z');
+    expect(capture.wall).toBeNull();
+  });
+
+  it('takes the wall clock only from the tag it dates the clip by', () => {
+    // An unusable creationdate falls through to creation_time, which has no clock.
+    const capture = videoCapture(probe({
+      'com.apple.quicktime.creationdate': '1904-01-01T00:00:00-0600',
+      creation_time: '2026-06-14T20:00:00.000000Z',
+    }));
+    expect(capture.capturedAt.toISOString()).toBe('2026-06-14T20:00:00.000Z');
+    expect(capture.wall).toBeNull();
+  });
+
+  it('answers nulls without tags', () => {
+    expect(videoCapture({ format: {}, streams: [] })).toEqual({ capturedAt: null, wall: null });
   });
 });

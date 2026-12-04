@@ -493,6 +493,10 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (layerRef.current && !layerRef.current.isTop()) return;
+      // A key that is part of an IME composition belongs to the field it is
+      // typed in, whatever mode the lightbox is in. Safari ends the
+      // composition before the keydown, so only keyCode 229 tells it apart.
+      if (e.isComposing || e.keyCode === 229) return;
       // Annotate mode (issue 1733): Escape leaves the mode, not the lightbox,
       // and no other key navigates, zooms, downloads or rates.
       if (annotationRef.current.drawing) {
@@ -501,14 +505,20 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
       }
       // Not from a field: there the arrows move the caret, +, - and d are
       // text, and switching photos would drop the comment being written.
-      if (isTypingTarget(e.target)) return;
+      // Escape leaves the field, so the next one closes the lightbox.
+      if (isTypingTarget(e.target)) {
+        if (e.key === 'Escape') (e.target as HTMLElement).blur();
+        return;
+      }
       // A held arrow key: the scrub steps at its own rate. Not in a gallery
       // of one, where it could only unmount the slide (a playing video with
       // it) for nothing.
       if (photos.length > 1 && scrub.handleKeyDown(e)) return;
       switch (e.key) {
         case 'Escape':
-          onClose();
+          // Not the auto-repeat of an Escape held down: its first press left
+          // a field, and closing would drop the comment being written there.
+          if (!e.repeat) onClose();
           break;
         case 'ArrowLeft':
           goToPrevious();
@@ -1252,7 +1262,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
         // a stroke would close the lightbox. Cancel is the way out then.
         hidden={annotating}
         className="absolute p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-30"
-        aria-label="Close"
+        aria-label={t('common.close', 'Close')}
         style={{
           top: 'max(1rem, env(safe-area-inset-top))',
           right: isDesktopFeedback ? `${desktopFeedbackWidth + 16}px` : 'max(1rem, env(safe-area-inset-right))'
@@ -1266,7 +1276,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
         onClick={goToPrevious}
         hidden={annotating}
         className={`absolute left-4 ${navArrowPlacement.className} p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-20`}
-        aria-label="Previous photo"
+        aria-label={t('gallery.viewer.previousPhoto', 'Previous photo')}
         style={navArrowPlacement.style}
       >
         <ChevronLeft className="w-6 h-6 text-white" />
@@ -1277,7 +1287,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
           onClick={goToNext}
           hidden={annotating}
           className={`absolute ${navArrowPlacement.className} p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-30`}
-          aria-label="Next photo"
+          aria-label={t('gallery.viewer.nextPhoto', 'Next photo')}
           style={{ ...navArrowPlacement.style, right: isDesktopFeedback ? `${desktopFeedbackWidth + 16}px` : '1rem' }}
         >
           <ChevronRight className="w-6 h-6 text-white" />
@@ -1411,7 +1421,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
               onClick={handleZoomOut}
               disabled={zoom <= 1}
               className="p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              aria-label="Zoom out"
+              aria-label={t('gallery.viewer.zoomOut', 'Zoom out')}
             >
               <ZoomOut className="w-5 h-5 text-white" />
             </button>
@@ -1425,7 +1435,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
               onClick={handleZoomIn}
               disabled={zoom >= fullZoom.maxZoom}
               className="p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              aria-label="Zoom in"
+              aria-label={t('gallery.viewer.zoomIn', 'Zoom in')}
             >
               <ZoomIn className="w-5 h-5 text-white" />
             </button>
@@ -1435,8 +1445,8 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
               onClick={resetZoom}
               disabled={zoom <= 1}
               className="p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              aria-label="Fit to screen"
-              title="Fit to screen"
+              aria-label={t('gallery.viewer.fitToScreen', 'Fit to screen')}
+              title={t('gallery.viewer.fitToScreen', 'Fit to screen')}
             >
               <Minimize2 className="w-5 h-5 text-white" />
             </button>
@@ -1613,8 +1623,10 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
                   setShowFeedback(!showFeedback);
                 }}
                 className="relative p-2 bg-black/40 hover:bg-black/60 rounded-full border border-white/40 transition-colors"
-                aria-label="Toggle feedback"
-                title={`Photo feedback${(currentPhoto.comment_count ?? 0) > 0 ? ` (${currentPhoto.comment_count ?? 0} comments)` : ''}`}
+                aria-label={t('feedback.togglePanel', 'Toggle feedback')}
+                title={(currentPhoto.comment_count ?? 0) > 0
+                  ? t('feedback.panelTitleWithCount', { count: currentPhoto.comment_count ?? 0, defaultValue: 'Photo feedback ({{count}} comments)' })
+                  : t('feedback.panelTitle', 'Photo feedback')}
               >
                 <MessageSquare className="w-5 h-5 text-white" />
                 {((currentPhoto.comment_count ?? 0) > 0 || (currentPhoto.average_rating ?? 0) > 0) && (

@@ -11,7 +11,7 @@ import { useFeedbackChange } from './hooks/useFeedbackChange';
 import { UploadProcessingNotice } from './UploadProcessingNotice';
 import { NewPhotosPill } from './NewPhotosPill';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { differenceInDays, parseISO } from 'date-fns';
+import { differenceInDays } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArchiveDownloadDialog, ArchiveDownloadProvider, useArchiveDownload } from '../../contexts/ArchiveDownloadContext';
@@ -78,6 +78,7 @@ import { GridDensityOffered, layoutHasDensity } from './gridDensity';
 import { UserPhotoUpload } from './UserPhotoUpload';
 import { tagChipsFor } from './TagFilterChips';
 import { creditGroups, uploaderRequiresEmail } from '../../utils/photoCredits';
+import { parseDateValue } from '../../utils/parseDateValue';
 import { hasVideoItems } from '../../utils/mediaCounts';
 import { isFilenameListFavourite, photosForFilenameList } from '../../utils/photoFilename';
 import { GuestNamePromptModal } from './GuestNamePromptModal';
@@ -930,7 +931,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
 
   // Calculate days until expiration (null means never expires)
   const daysUntilExpiration = event.expires_at
-    ? differenceInDays(parseISO(event.expires_at), new Date())
+    ? differenceInDays(parseDateValue(event.expires_at), new Date())
     : null;
   const showUrgentWarning = daysUntilExpiration !== null && daysUntilExpiration <= 7;
   const isExpired = daysUntilExpiration !== null && daysUntilExpiration < 0;
@@ -1988,6 +1989,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           info_markdown: (data?.event as { info_markdown?: string | null })?.info_markdown,
         }}
         brandingSettings={brandingSettings}
+        eventLogoUrl={data?.event?.hero_logo_url}
         headerExtra={clientAccessControl}
       >
         {clientAccessDialog}
@@ -2455,6 +2457,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     );
   }
 
+  const headerDownloadsSelection = isSelectionMode && selectedPhotos.size > 0;
+
   return withDownloadProviders(
     <PrintSalesProvider slug={slug} enabled={viaCustomer} photos={data?.photos || []} selectedPhotoIds={selectedPhotos}>
     <GuestIdentityProvider slug={slug} identityMode={identityMode} requireForDownload={!!feedbackSettings?.require_guest_for_download} downloadExempt={viaCustomer || isClient}>
@@ -2578,6 +2582,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           info_markdown: (data?.event as { info_markdown?: string | null })?.info_markdown,
         }}
         brandingSettings={brandingSettings}
+        eventLogoUrl={data?.event?.hero_logo_url}
         heroLogoVisible={data?.event?.hero_logo_visible !== false}
         heroLogoSize={data?.event?.hero_logo_size || undefined}
         headerStyle={data?.event?.header_style || theme.headerStyle}
@@ -2589,7 +2594,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         // downloads are allowed, sits right before Logout (#386).
         showDownloadAll={false}
         onDownloadAll={handleDownloadAll}
-        isDownloading={downloadAllMutation.isPending}
+        isDownloading={headerDownloadsSelection ? downloadingSelected : downloadAllMutation.isPending}
         menuButton={
           // Menu icon is shown when the event theme uses the sidebar
           // controls style. The button is icon-only — the redundant
@@ -2612,7 +2617,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         // Nothing to download in a loaded, empty gallery (an admin preview of
         // a draft, issue 2088); while it loads the button stays as it was.
         showHeaderDownload={allowDownloads && !(data && (data.photos?.length ?? 0) === 0)}
-        onHeaderDownload={handleDownloadAll}
+        onHeaderDownload={headerDownloadsSelection ? handleDownloadSelected : handleDownloadAll}
+        headerDownloadCount={headerDownloadsSelection ? selectedPhotos.size : 0}
         headerExtra={(() => {
           const items = [];
           if (!showSidebar && clientAccessControl) items.push(<React.Fragment key="client-access">{clientAccessControl}</React.Fragment>);

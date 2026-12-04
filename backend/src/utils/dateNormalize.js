@@ -100,6 +100,47 @@ function photoWallClock(photo) {
   return cameraWallClock(photo.captured_at_wall) || toServerWallClock(photo.captured_at);
 }
 
+// One formatter per zone: building one costs far more than using it, and a
+// ZIP formats every entry.
+const zoneFormatters = new Map();
+function zoneFormatter(timeZone) {
+  if (!zoneFormatters.has(timeZone)) {
+    let formatter = null;
+    try {
+      formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone, hourCycle: 'h23',
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+      });
+    } catch (_) {
+      // Not a zone this runtime knows: the caller falls back to the server's.
+    }
+    zoneFormatters.set(timeZone, formatter);
+  }
+  return zoneFormatters.get(timeZone);
+}
+
+// A timestamp as the wall clock it shows in an IANA zone,
+// 'YYYY-MM-DDTHH:MM:SS', or null. The server's zone (toServerWallClock)
+// without a zone, or for one this runtime does not know.
+function toZonedWallClock(value, timeZone) {
+  const formatter = timeZone ? zoneFormatter(timeZone) : null;
+  if (!formatter) return toServerWallClock(value);
+  const ms = toTimestamp(value);
+  if (!Number.isFinite(ms)) return null;
+  const p = Object.fromEntries(formatter.formatToParts(new Date(ms)).map(({ type, value: v }) => [type, v]));
+  return `${p.year.padStart(4, '0')}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
+}
+
+// A video's recording time as the zone-less wall clock to show (issue 2705):
+// the clock the recording carried with its offset (Apple's creationdate),
+// else the instant in `timeZone` (the studio's), else in the server's zone.
+// Unlike a photo's, a video's captured_at is a real instant (a UTC
+// creation_time), not a camera clock read in the server's zone, so the
+// server's zone says nothing about where it was recorded.
+function videoWallClock(video, timeZone) {
+  return cameraWallClock(video.captured_at_wall) || toZonedWallClock(video.captured_at, timeZone);
+}
+
 /**
  * A value as a Date. A bare "2025-07-16" is that calendar day on this server:
  * read as midnight UTC it would print the day before west of Greenwich. Lives
@@ -114,4 +155,6 @@ function parseCalendarDate(value) {
   return new Date(value);
 }
 
-module.exports = { toIso, toTimestamp, toStoredTimestamp, toServerWallClock, photoWallClock, parseCalendarDate };
+module.exports = {
+  toIso, toTimestamp, toStoredTimestamp, toServerWallClock, toZonedWallClock, photoWallClock, videoWallClock, parseCalendarDate,
+};

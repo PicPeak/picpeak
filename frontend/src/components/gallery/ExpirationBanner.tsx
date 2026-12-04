@@ -1,8 +1,8 @@
 import React from 'react';
 import { AlertTriangle, Download } from 'lucide-react';
 import Countdown from 'react-countdown';
-import { parseISO } from 'date-fns';
 import { useTranslation } from 'react-i18next';
+import { parseDateValue } from '../../utils/parseDateValue';
 
 interface ExpirationBannerProps {
   daysRemaining: number;
@@ -14,7 +14,7 @@ export const ExpirationBanner: React.FC<ExpirationBannerProps> = ({
   expiresAt 
 }) => {
   const { t } = useTranslation();
-  const expirationDate = parseISO(expiresAt);
+  const expirationDate = parseDateValue(expiresAt);
   
   const countdownRenderer = ({ days, hours, minutes, completed }: any) => {
     if (completed) {

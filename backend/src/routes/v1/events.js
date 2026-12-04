@@ -74,13 +74,15 @@ const { PhotoExportService } = require('../../services/photoExportService');
 const { mergeMarks } = require('../../services/markMerge');
 const feedbackService = require('../../services/feedbackService');
 const archiver = require('archiver');
-const { translationRowsForEvent } = require('../../services/contentTranslations');
+const { translationRowsForEvent, groupTranslations } = require('../../services/contentTranslations');
+const { getEventCategoriesOrdered, categoryInEventScope } = require('../../utils/categoryOrder');
 const { Readable } = require('stream');
 const { getStorage } = require('../../services/storage');
 const { isStorageNotFoundError } = require('../../services/storage/storageErrors');
 const { requireCapability } = require('../../middleware/requireCapability');
 const { resolvePhotoStorageKey, resolvePhotoFilePath, isManagedOriginalKey } = require('../../services/photoResolver');
 const { pickRawDownloadName, zipEntryDateFor } = require('../../services/downloadFilenameService');
+const { getInstanceTimeZone } = require('../../utils/galleryExpiry');
 const { buildContentDisposition, sanitizeForZipEntry } = require('../../utils/filenameSanitizer');
 const { resolvePhotoContentType } = require('../../utils/photoContentType');
 const { pipeStreamToResponse } = require('../../utils/streamResponse');
@@ -404,6 +406,79 @@ router.get('/events/:id', apiTokenAuth, requireApiScope('read'), requirePermissi
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+// GET /events/:id/categories — read (the ids POST /events/:id/photos takes)
+// ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /events/{id}/categories:
+ *   get:
+ *     tags: [Events]
+ *     summary: List the categories a photo upload to this event can use
+ *     description: |
+ *       The event's own categories and the global categories, in the
+ *       gallery's order. These are exactly the ids `category_id` on
+ *       POST /events/{id}/photos accepts for this event; any other id is
+ *       refused there with 400. A folder's id (`is_folder` true) files the
+ *       upload in that folder; `parent_id` is the folder it is nested in.
+ *       `name` is the default-language name; `name_translations` holds the
+ *       gallery's own translated names by language code (empty when none).
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     responses:
+ *       200:
+ *         description: Categories usable for uploads to this event
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 categories:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id: { type: integer }
+ *                       name: { type: string }
+ *                       slug: { type: string }
+ *                       is_folder: { type: boolean }
+ *                       parent_id: { type: integer, nullable: true }
+ *                       scope: { type: string, enum: [event, global] }
+ *                       name_translations:
+ *                         type: object
+ *                         additionalProperties: { type: string }
+ *       403: { description: "Token lacks scope or permission, or the event is not the token owner's" }
+ *       404: { description: Event not found }
+ */
+router.get('/events/:id/categories', apiTokenAuth, requireApiScope('read'), requirePermission('events.view'), requireEventOwnership, async (req, res) => {
+  try {
+    const event = await db('events').where({ id: req.params.id }).first('id');
+    if (!event) return res.status(404).json({ error: 'Event not found' });
+    const rows = await getEventCategoriesOrdered(event.id, {
+      select: ['c.id', 'c.name', 'c.slug', 'c.is_folder', 'c.is_global', 'c.parent_id'],
+    });
+    const names = groupTranslations(await translationRowsForEvent(event.id)).category;
+    const categories = Array.from(rows, (row) => ({
+      id: Number(row.id),
+      name: row.name,
+      slug: row.slug,
+      is_folder: parseBooleanInput(row.is_folder, false),
+      parent_id: row.parent_id == null ? null : Number(row.parent_id),
+      scope: parseBooleanInput(row.is_global, false) ? 'global' : 'event',
+      name_translations: names.get(Number(row.id))?.name || {},
+    }));
+    res.json({ categories });
+  } catch (error) {
+    logger.error('v1 GET /events/:id/categories failed', { error: error.message });
+    res.status(500).json({ error: 'Failed to list categories' });
+  }
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 // POST /events/:id/photos — upload one photo
 // ──────────────────────────────────────────────────────────────────────────
 
@@ -447,7 +522,8 @@ router.get('/events/:id', apiTokenAuth, requireApiScope('read'), requirePermissi
  *                 description: |
  *                   Optional. If provided, the photo is filed under the
  *                   given photo_categories.id (must belong to the event
- *                   or be a global category). If omitted, the photo
+ *                   or be a global category; GET /events/{id}/categories
+ *                   lists exactly these). If omitted, the photo
  *                   lands uncategorized. Since nested folders (migration 265) a folder's id here
  *                   places the photo in that folder (its `folder_id`)
  *                   rather than setting `category_id`, which holds filter
@@ -468,7 +544,7 @@ router.get('/events/:id', apiTokenAuth, requireApiScope('read'), requirePermissi
  *                 category_id: { type: integer, nullable: true }
  *                 media_type: { type: string, enum: [image, video] }
  *       400: { description: "No file, an invalid or disabled type, a file over its cap, or a replacement by another media type" }
- *       404: { description: Event not found, or replaces_photo_id not in this event }
+ *       404: { description: "Event not found, or replaces_photo_id not in this event" }
  *       422:
  *         description: |
  *           An image over one of the server's image limits (IMAGE_MAX_PIXELS,
@@ -591,11 +667,10 @@ async function handleV1PhotoUpload(req, res) {
       // token inherits its owning admin's powers (no per-event scoping
       // in apiTokenAuth), so accepting any category_id would silently
       // mis-file uploads under a category belonging to a different event.
+      // Same scope as GET /events/:id/categories lists.
       const category = await db('photo_categories')
         .where({ id: parsedCategoryId })
-        .andWhere(function () {
-          this.where({ event_id: event.id }).orWhere('is_global', true);
-        })
+        .andWhere(categoryInEventScope(event.id))
         .first();
       if (!category) {
         // The staged file is on disk by now and the temp sweeper ignores v1_*
@@ -1593,9 +1668,9 @@ const zipTooLarge = (res, photoCount, totalBytes) => res.status(400).json({
  *           application/zip:
  *             schema: { type: string, format: binary }
  *       400: { description: "Invalid filter or ids (code INVALID_PHOTO_IDS, TOO_MANY_PHOTO_IDS), or over 5000 photos / 20 GiB (code ZIP_TOO_LARGE)" }
- *       401: { description: Missing, invalid, revoked or expired token }
- *       403: { description: Token lacks scope or permission, or the event belongs to another admin }
- *       404: { description: Event not found, or no photos match (code NO_PHOTOS) }
+ *       401: { description: "Missing, invalid, revoked or expired token" }
+ *       403: { description: "Token lacks scope or permission, or the event belongs to another admin" }
+ *       404: { description: "Event not found, or no photos match (code NO_PHOTOS)" }
  *       409: { description: Event is archived (code EVENT_ARCHIVED) }
  *       429: { description: "Rate limit exceeded, or this token already has 2 archives in progress (code ZIP_CONCURRENCY)" }
  *       500: { description: "The archive could not be started. A failure after streaming started aborts the connection instead." }
@@ -1763,6 +1838,8 @@ router.get(
         MISSING_MANIFEST_NAME
       ]);
       const manifestName = entryNames.pop();
+      // The studio's zone for a video's instant (issue 2705), read once.
+      const timeZone = await getInstanceTimeZone();
 
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', buildContentDisposition(archiveName));
@@ -1839,7 +1916,7 @@ router.get(
           // Tracked like a storage read, so destroyAll() reclaims it on an
           // abort instead of leaving archiver holding the buffer. The pacer
           // above, not the guard, is what keeps renders behind the client.
-          pacer.append(guard.track(Readable.from([rendered])), { name: entryNames[i], date: await zipEntryDateFor(photos[i]) });
+          pacer.append(guard.track(Readable.from([rendered])), { name: entryNames[i], date: await zipEntryDateFor(photos[i], timeZone) });
           appended += 1;
           continue;
         }
@@ -1849,7 +1926,7 @@ router.get(
           missingIds.push(photos[i].id);
           continue;
         }
-        pacer.append(guard.track(source.stream), { name: entryNames[i], date: await zipEntryDateFor(photos[i]) });
+        pacer.append(guard.track(source.stream), { name: entryNames[i], date: await zipEntryDateFor(photos[i], timeZone) });
         appended += 1;
       }
       if (cancelled) return;
@@ -1972,8 +2049,8 @@ router.get(
  *             schema: { type: string, format: binary }
  *           video/*:
  *             schema: { type: string, format: binary }
- *       401: { description: Missing, invalid, revoked or expired token }
- *       403: { description: Token lacks scope or permission, or the event belongs to another admin }
+ *       401: { description: "Missing, invalid, revoked or expired token" }
+ *       403: { description: "Token lacks scope or permission, or the event belongs to another admin" }
  *       404: { description: "Event or photo not found (a photo of another event is not found either), or the file is missing from storage (code PHOTO_FILE_MISSING)" }
  *       409: { description: Event is archived (code EVENT_ARCHIVED) }
  *       429: { description: Rate limit exceeded }
@@ -2143,7 +2220,7 @@ router.get(
  *           image/webp:
  *             schema: { type: string, format: binary }
  *       403: { description: Token lacks scope or permission }
- *       404: { description: Event or photo not found, or no preview exists for it (including every video) }
+ *       404: { description: "Event or photo not found, or no preview exists for it (including every video)" }
  *       409: { description: The event is archived }
  *       422: { description: Processing this photo failed }
  *       503: { description: Still processing; retry after the given delay }

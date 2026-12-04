@@ -231,6 +231,8 @@ export interface GalleryInfo {
   // Resolved server-side (#894): false only when the admin hid the logo
   // on this gallery's password page.
   login_logo_visible?: boolean;
+  // The gallery's own logo (Event › Custom Event Logo), when it has one.
+  hero_logo_url?: string | null;
 }
 
 /**
