@@ -68,9 +68,11 @@ describe('Features tab and beta-only features', () => {
     expect(screen.getByText('Website builder')).toBeInTheDocument();
   });
 
-  it('shows both cards when the server sends no availability list', async () => {
+  it('shows neither card while the build\'s features are not known (no list anywhere)', async () => {
     renderTab(undefined);
-    expect(await screen.findByText('Photo editor')).toBeInTheDocument();
+    expect((await screen.findAllByText('PicTransfer')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Photo editor')).not.toBeInTheDocument();
+    expect(screen.queryByText('Website builder')).not.toBeInTheDocument();
   });
 
   it('never sends the availability list or the unavailable flags back on save', async () => {

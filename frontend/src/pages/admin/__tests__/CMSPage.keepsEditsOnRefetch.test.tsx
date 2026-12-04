@@ -25,7 +25,7 @@ vi.mock('../../../hooks/useLocalizedDate', () => ({
 }));
 vi.mock('../../../components/admin/CMSEditor', () => ({ CMSEditor: () => <div>editor</div> }));
 // A beta build: the website builder is offered.
-vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => false, useFeatureFlags: () => ({ isAvailable: () => true }) }));
+vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => false, useFeatureFlags: () => ({ availabilityKnown: true, isAvailable: () => true }) }));
 // The landing page's off switch is not what this test is about.
 vi.mock('../../../hooks/usePermission', () => ({ usePermission: () => false }));
 

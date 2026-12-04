@@ -26,9 +26,10 @@ vi.mock('../../../services/cms.service', async (original) => ({
   cmsService: { getPages: () => Promise.resolve([{ id: 1, slug: 'impressum', title_en: 'Impressum', title_de: 'Impressum', content_en: '', content_de: '', logo_url: null, use_external_url: false, external_url: null, updated_at: '' }]), updatePage: vi.fn(), uploadPageLogo: vi.fn(), clearPageLogo: vi.fn() },
 }));
 const builderAvailable = vi.fn(() => false);
+const availabilityKnown = vi.fn(() => true);
 vi.mock('../../../contexts/FeatureFlagsContext', () => ({
   useFeatureEnabled: () => false,
-  useFeatureFlags: () => ({ isAvailable: (key: string) => (key === 'websiteBuilder' ? builderAvailable() : true) }),
+  useFeatureFlags: () => ({ availabilityKnown: availabilityKnown(), isAvailable: (key: string) => (key === 'websiteBuilder' ? builderAvailable() : true) }),
 }));
 const granted = vi.fn((_permission: string) => true);
 vi.mock('../../../hooks/usePermission', () => ({ usePermission: (permission: string) => granted(permission) }));
@@ -67,7 +68,7 @@ function renderPage() {
   );
 }
 
-beforeEach(() => { vi.clearAllMocks(); builderAvailable.mockReturnValue(false); granted.mockImplementation(() => true); });
+beforeEach(() => { vi.clearAllMocks(); builderAvailable.mockReturnValue(false); availabilityKnown.mockReturnValue(true); granted.mockImplementation(() => true); });
 
 const htmlField = () => screen.getByPlaceholderText('settings.publicSite.htmlPlaceholder') as HTMLTextAreaElement;
 
@@ -118,4 +119,13 @@ it('the admin role without settings.edit sees the landing page read-only', async
   expect(htmlField()).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'settings.publicSite.save' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'settings.publicSite.resetCta' })).toBeNull();
+});
+
+it('until the build is known, offers neither the landing editor nor the builder notices', async () => {
+  availabilityKnown.mockReturnValue(false);
+  builderAvailable.mockReturnValue(false);
+  renderPage();
+  await screen.findAllByText('editor');
+  expect(screen.queryByText('settings.publicSite.title')).toBeNull();
+  expect(screen.queryByText(/edited under Website now/)).toBeNull();
 });

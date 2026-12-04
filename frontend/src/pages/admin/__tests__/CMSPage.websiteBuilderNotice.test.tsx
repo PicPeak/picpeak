@@ -30,7 +30,7 @@ const page = (slug: string) => ({ id: slug.length, slug, title_en: `Title ${slug
 const PAGES = SLUGS.map(page);
 const flagOn = vi.fn(() => false);
 // A beta build: the website builder is offered.
-vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => flagOn(), useFeatureFlags: () => ({ isAvailable: () => true }) }));
+vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => flagOn(), useFeatureFlags: () => ({ availabilityKnown: true, isAvailable: () => true }) }));
 const granted = vi.fn((_permission: string) => true);
 vi.mock('../../../hooks/usePermission', () => ({ usePermission: (permission: string) => granted(permission) }));
 const siteLive = vi.fn(() => Promise.resolve({ enabled: false }));

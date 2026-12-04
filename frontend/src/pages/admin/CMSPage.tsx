@@ -34,7 +34,12 @@ export const CMSPage: React.FC = () => {
   const { t } = useTranslation();
   const websiteBuilderOn = useFeatureEnabled('websiteBuilder');
   // With the builder, the landing page is the website's; without it, it is edited here.
-  const landingInBuilder = useFeatureFlags().isAvailable('websiteBuilder');
+  const { availabilityKnown, isAvailable } = useFeatureFlags();
+  const landingInBuilder = isAvailable('websiteBuilder');
+  // Until the build is known, neither the landing editor nor the builder's
+  // notices: either could be the wrong one.
+  const legacyLanding = availabilityKnown && !landingInBuilder;
+  const builderLanding = availabilityKnown && landingInBuilder;
   const confirm = useConfirm();
   const [selected, setSelected] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -46,7 +51,7 @@ export const CMSPage: React.FC = () => {
   const siteVisible = useQuery({
     queryKey: ['website-visibility'],
     queryFn: websiteService.getVisibility,
-    enabled: landingInBuilder && !websiteBuilderOn && canSwitchSite,
+    enabled: builderLanding && !websiteBuilderOn && canSwitchSite,
   });
   const takeOffline = useMutation({
     mutationFn: () => websiteService.setVisibility(false),
@@ -114,16 +119,16 @@ export const CMSPage: React.FC = () => {
         </Card>
       )}
 
-      {!landingInBuilder && <LegacyLandingPageCard canEdit={canEditSettings} />}
+      {legacyLanding && <LegacyLandingPageCard canEdit={canEditSettings} />}
 
-      {landingInBuilder && !websiteBuilderOn && (
+      {builderLanding && !websiteBuilderOn && (
         <Notice tone="info" size="sm" className="mb-4"
           action={<Link to={settingsTabHref('features')} className="text-sm font-medium text-accent hover:underline">{t('cms.openFeatures', 'Open Features')}</Link>}>
           {t('cms.landingMoved', 'The landing page is edited under Website now. To build or change it, switch on “Website builder” in Settings › Features; a landing page you already have stays as it is until then.')}
         </Notice>
       )}
 
-      {landingInBuilder && !websiteBuilderOn && canSwitchSite && siteVisible.isError && (
+      {builderLanding && !websiteBuilderOn && canSwitchSite && siteVisible.isError && (
         <Notice tone="danger" size="sm" className="mb-4"
           action={(
             <Button size="sm" variant="ghost" isLoading={siteVisible.isFetching} onClick={() => { void siteVisible.refetch(); }}>
@@ -134,7 +139,7 @@ export const CMSPage: React.FC = () => {
         </Notice>
       )}
 
-      {landingInBuilder && !websiteBuilderOn && canSwitchSite && siteVisible.data?.enabled && (
+      {builderLanding && !websiteBuilderOn && canSwitchSite && siteVisible.data?.enabled && (
         <Notice tone="warning" size="sm" className="mb-4"
           action={(
             <Button size="sm" variant="ghost" isLoading={takeOffline.isPending} onClick={() => { void confirmTakeOffline(); }}>

@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   featureFlagsService, type FeatureFlags, type FeatureFlagsResponse, type FeatureKey,
 } from '../services/featureFlags.service';
+import { api } from '../config/api';
 
 export type { FeatureKey, FeatureFlags };
 
@@ -121,6 +122,10 @@ interface FeatureFlagsContextValue {
   // Features this build does not offer (beta-only on a stable build). They
   // read off; their cards and settings are not shown.
   unavailable: FeatureKey[];
+  // Whether the build's features are known yet. Until then (or when both
+  // reads failed) isAvailable answers false: nothing beta-only is offered
+  // on a guess.
+  availabilityKnown: boolean;
   isAvailable: (key: FeatureKey) => boolean;
 }
 
@@ -199,7 +204,23 @@ export const FeatureFlagsProvider: React.FC<ProviderProps> = ({ children }) => {
     staleTime: 60_000,
   });
   const serverFlags = useMemo(() => (serverResponse ? flagsOf(serverResponse) : undefined), [serverResponse]);
-  const unavailable = serverResponse?.unavailable ?? NO_FEATURES;
+  // The build's features from the admin session, which every admin can read
+  // (the flags above need settings.view or settings.features).
+  const { data: sessionUnavailable } = useQuery<FeatureKey[] | null>({
+    queryKey: ['admin-build-features'],
+    queryFn: async () => {
+      const { data } = await api.get<{ unavailableFeatures?: FeatureKey[] }>('/auth/session');
+      return Array.isArray(data?.unavailableFeatures) ? data.unavailableFeatures : null;
+    },
+    staleTime: Infinity,
+  });
+  const knownLists = [sessionUnavailable, serverResponse?.unavailable].filter((list): list is FeatureKey[] => Array.isArray(list));
+  const availabilityKnown = knownLists.length > 0;
+  const unavailable = useMemo(
+    () => (knownLists.length ? [...new Set(knownLists.flat())] : NO_FEATURES),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sessionUnavailable, serverResponse?.unavailable],
+  );
 
   // Source-of-truth = server response; fall back to defaults during load.
   const flags = useMemo(() => serverFlags ?? DEFAULT_FLAGS, [serverFlags]);
@@ -271,7 +292,10 @@ export const FeatureFlagsProvider: React.FC<ProviderProps> = ({ children }) => {
     await mutation.mutateAsync(staged);
   }, [isDirty, mutation, staged]);
 
-  const isAvailable = useCallback((key: FeatureKey) => !unavailable.includes(key), [unavailable]);
+  const isAvailable = useCallback(
+    (key: FeatureKey) => availabilityKnown && !unavailable.includes(key),
+    [availabilityKnown, unavailable],
+  );
 
   const value = useMemo<FeatureFlagsContextValue>(
     () => ({
@@ -284,9 +308,10 @@ export const FeatureFlagsProvider: React.FC<ProviderProps> = ({ children }) => {
       save,
       reset,
       unavailable,
+      availabilityKnown,
       isAvailable,
     }),
-    [flags, staged, isLoading, mutation.isPending, isDirty, setFlag, save, reset, unavailable, isAvailable],
+    [flags, staged, isLoading, mutation.isPending, isDirty, setFlag, save, reset, unavailable, availabilityKnown, isAvailable],
   );
 
   return <FeatureFlagsContext.Provider value={value}>{children}</FeatureFlagsContext.Provider>;
