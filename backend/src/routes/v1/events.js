@@ -450,7 +450,7 @@ router.get('/events/:id', apiTokenAuth, requireApiScope('read'), requirePermissi
  *                       name_translations:
  *                         type: object
  *                         additionalProperties: { type: string }
- *       403: { description: Token lacks scope or permission, or the event is not the token owner's }
+ *       403: { description: "Token lacks scope or permission, or the event is not the token owner's" }
  *       404: { description: Event not found }
  */
 router.get('/events/:id/categories', apiTokenAuth, requireApiScope('read'), requirePermission('events.view'), requireEventOwnership, async (req, res) => {
@@ -543,7 +543,7 @@ router.get('/events/:id/categories', apiTokenAuth, requireApiScope('read'), requ
  *                 category_id: { type: integer, nullable: true }
  *                 media_type: { type: string, enum: [image, video] }
  *       400: { description: "No file, an invalid or disabled type, a file over its cap, or a replacement by another media type" }
- *       404: { description: Event not found, or replaces_photo_id not in this event }
+ *       404: { description: "Event not found, or replaces_photo_id not in this event" }
  *       422:
  *         description: |
  *           An image over one of the server's image limits (IMAGE_MAX_PIXELS,
@@ -1667,9 +1667,9 @@ const zipTooLarge = (res, photoCount, totalBytes) => res.status(400).json({
  *           application/zip:
  *             schema: { type: string, format: binary }
  *       400: { description: "Invalid filter or ids (code INVALID_PHOTO_IDS, TOO_MANY_PHOTO_IDS), or over 5000 photos / 20 GiB (code ZIP_TOO_LARGE)" }
- *       401: { description: Missing, invalid, revoked or expired token }
- *       403: { description: Token lacks scope or permission, or the event belongs to another admin }
- *       404: { description: Event not found, or no photos match (code NO_PHOTOS) }
+ *       401: { description: "Missing, invalid, revoked or expired token" }
+ *       403: { description: "Token lacks scope or permission, or the event belongs to another admin" }
+ *       404: { description: "Event not found, or no photos match (code NO_PHOTOS)" }
  *       409: { description: Event is archived (code EVENT_ARCHIVED) }
  *       429: { description: "Rate limit exceeded, or this token already has 2 archives in progress (code ZIP_CONCURRENCY)" }
  *       500: { description: "The archive could not be started. A failure after streaming started aborts the connection instead." }
@@ -2046,8 +2046,8 @@ router.get(
  *             schema: { type: string, format: binary }
  *           video/*:
  *             schema: { type: string, format: binary }
- *       401: { description: Missing, invalid, revoked or expired token }
- *       403: { description: Token lacks scope or permission, or the event belongs to another admin }
+ *       401: { description: "Missing, invalid, revoked or expired token" }
+ *       403: { description: "Token lacks scope or permission, or the event belongs to another admin" }
  *       404: { description: "Event or photo not found (a photo of another event is not found either), or the file is missing from storage (code PHOTO_FILE_MISSING)" }
  *       409: { description: Event is archived (code EVENT_ARCHIVED) }
  *       429: { description: Rate limit exceeded }
@@ -2217,7 +2217,7 @@ router.get(
  *           image/webp:
  *             schema: { type: string, format: binary }
  *       403: { description: Token lacks scope or permission }
- *       404: { description: Event or photo not found, or no preview exists for it (including every video) }
+ *       404: { description: "Event or photo not found, or no preview exists for it (including every video)" }
  *       409: { description: The event is archived }
  *       422: { description: Processing this photo failed }
  *       503: { description: Still processing; retry after the given delay }
