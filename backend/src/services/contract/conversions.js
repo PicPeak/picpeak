@@ -201,7 +201,7 @@ async function convertToEvent(contractId, adminId) {
     if (hasContractConvertedEvent) {
       await auditedUpdate(db, 'contracts', { id: contractId }, {
         converted_event_id: result.eventId,
-        updated_at: new Date().toISOString(),
+        updated_at: new Date(),
       }, { actor: adminId, source: 'contract.convert.event' });
     }
     try {
@@ -262,7 +262,7 @@ async function convertToEvent(contractId, adminId) {
     if (hasContractConvertedEvent) {
       const claimed = await auditedUpdate(trx, 'contracts',
         (q) => q.where({ id: contractId, status: 'fully_signed' }).whereNull('converted_event_id'),
-        { updated_at: new Date().toISOString() }, { actor: adminId, source: 'contract.convert.event' });
+        { updated_at: new Date() }, { actor: adminId, source: 'contract.convert.event' });
       if (claimed !== 1) return null;
     }
 
@@ -278,7 +278,7 @@ async function convertToEvent(contractId, adminId) {
           event_id: newEventId,
           customer_account_id: customer.id,
           assigned_by_admin_id: adminId,
-          assigned_at: new Date().toISOString(),
+          assigned_at: new Date(),
         });
       });
     } catch (_) { /* best-effort */ }
@@ -286,7 +286,7 @@ async function convertToEvent(contractId, adminId) {
     if (hasContractConvertedEvent) {
       await auditedUpdate(trx, 'contracts', { id: contractId }, {
         converted_event_id: newEventId,
-        updated_at: new Date().toISOString(),
+        updated_at: new Date(),
       }, { actor: adminId, source: 'contract.convert.event' });
     }
     return newEventId;
