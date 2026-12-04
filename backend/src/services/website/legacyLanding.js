@@ -67,8 +67,9 @@ function importedContent(document) {
 /**
  * The builder's first open after migration 381 imported the landing page:
  * a draft still untouched (nobody saved it, nothing published) is refreshed
- * from the landing page as it is now, which a build without the builder may
- * have edited since. Once, then the marker goes: a draft anyone edited, and
+ * to what a first open would start from now: the landing page as it is
+ * (which a build without the builder may have edited), or the starter site
+ * when it is no longer in use. Once, then the marker goes: a draft anyone edited, and
  * any later open, keep the draft as it is. Returns whether it was refreshed.
  */
 async function refreshUntouchedImport(normalize) {
@@ -77,8 +78,11 @@ async function refreshUntouchedImport(normalize) {
   let refreshed = false;
   const draft = await readRow('draft');
   if (draft && hashOf(draft.document) === marker && !(await readRow('published'))) {
-    const { document: raw, imported } = await initialDocument();
-    if (imported && importedContent(parseDocument(draft)) !== importedContent(raw)) {
+    // What a first open would start from now: the landing page as it is, or,
+    // when it is no longer in use (switched off at the template), the
+    // starter site; the import's old content must not outlive it.
+    const { document: raw } = await initialDocument();
+    if (importedContent(parseDocument(draft)) !== importedContent(raw)) {
       refreshed = !!(await db('website_documents')
         .where({ state: 'draft', revision: draft.revision, document: draft.document })
         .update({ document: JSON.stringify(normalize(raw)), revision: Number(draft.revision) + 1, updated_at: new Date().toISOString() }));

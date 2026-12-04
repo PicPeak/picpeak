@@ -553,6 +553,19 @@ describe('the single-page landing page editor on a stable build', () => {
       expect(again.body.draft.revision).toBe(opened.body.draft.revision);
     });
 
+    test('a landing page no longer in use leaves the untouched import as a fresh first open would start', async () => {
+      // On stable: switched off and reset to the template (no longer in use).
+      expect((await writeGeneral({ general_public_site_enabled: false })).status).toBe(200);
+      expect((await request(app).post('/api/admin/settings/public-site/reset').set(admin)).status).toBe(200);
+      setBuildChannelOverride('beta');
+      clearCaches();
+      const opened = await website();
+      expect(opened.status).toBe(200);
+      expect(opened.body.document.pages.flatMap((p) => p.blocks).some((b) => b.type === 'customHtml')).toBe(false);
+      expect(JSON.stringify(opened.body.document)).not.toContain('Imported by 381');
+      expect(await db('app_settings').where({ setting_key: 'website_draft_legacy_import' }).first()).toBeUndefined();
+    });
+
     test('a draft edited in the builder is never overwritten', async () => {
       setBuildChannelOverride('beta');
       clearCaches();
@@ -569,6 +582,14 @@ describe('the single-page landing page editor on a stable build', () => {
       const reopened = await website();
       expect(customHtml(reopened.body).html).toContain('Edited in the builder');
     });
+  });
+
+  test('every admin session says which features this build does not offer', async () => {
+    const session = await request(app).get('/api/auth/session').set(admin);
+    expect(session.body.valid).toBe(true);
+    expect(session.body.unavailableFeatures).toEqual(['photoEditor', 'websiteBuilder']);
+    setBuildChannelOverride('beta');
+    expect((await request(app).get('/api/auth/session').set(admin)).body.unavailableFeatures).toEqual([]);
   });
 
   test('a role with cms and settings.edit but no settings.view reads, previews, edits and takes it offline', async () => {
