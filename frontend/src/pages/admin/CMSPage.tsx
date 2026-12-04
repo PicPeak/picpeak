@@ -12,6 +12,7 @@ import { websiteService } from '../../services/website.service';
 import { apiErrorText } from '../../utils/apiErrorText';
 import { CmsPageEditor } from '../../components/admin/cms/CmsPageEditor';
 import { LegacyLandingPageCard } from '../../components/admin/cms/LegacyLandingPageCard';
+import { useCanReadLandingPage } from '../../components/admin/cms/landingPagePermissions';
 import { useCmsPageTitle } from '../../components/admin/cms/cmsPageTitle';
 import { cmsService, type CMSPage as CMSPageRow } from '../../services/cms.service';
 import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
@@ -38,7 +39,10 @@ export const CMSPage: React.FC = () => {
   const landingInBuilder = isAvailable('websiteBuilder');
   // Until the build is known, neither the landing editor nor the builder's
   // notices: either could be the wrong one.
-  const legacyLanding = availabilityKnown && !landingInBuilder;
+  // And only for an admin the server lets read it (LANDING_PAGE_READ):
+  // anyone else on this tab gets the CMS pages without it, not a 403.
+  const canReadLanding = useCanReadLandingPage();
+  const legacyLanding = availabilityKnown && !landingInBuilder && canReadLanding;
   const builderLanding = availabilityKnown && landingInBuilder;
   const confirm = useConfirm();
   const [selected, setSelected] = useState<string | null>(null);

@@ -37,12 +37,13 @@ const getVisibility = vi.fn(() => Promise.resolve({ enabled: true }));
 vi.mock('../../../services/website.service', () => ({
   websiteService: { getVisibility: () => getVisibility(), setVisibility: vi.fn() },
 }));
+const getPublicSite = vi.fn(() => Promise.resolve({ enabled: true, html: '<h1>Stored landing</h1>', css: '.stored{}' }));
 const updatePublicSite = vi.fn((_s: { enabled?: boolean; html?: string; css?: string }) => Promise.resolve());
 const resetPublicSite = vi.fn(() => Promise.resolve({ html: '<h1>Default</h1>', css: '', baseCss: '.base{}' }));
 vi.mock('../../../services/settings.service', async (original) => ({
   ...(await original<typeof import('../../../services/settings.service')>()),
   settingsService: {
-    getPublicSite: () => Promise.resolve({ enabled: true, html: '<h1>Stored landing</h1>', css: '.stored{}' }),
+    getPublicSite: () => getPublicSite(),
     previewPublicSite: () => Promise.resolve('<!DOCTYPE html><html><body>preview</body></html>'),
     updatePublicSite: (s: { enabled?: boolean; html?: string; css?: string }) => updatePublicSite(s),
     resetPublicSite: () => resetPublicSite(),
@@ -128,4 +129,25 @@ it('until the build is known, offers neither the landing editor nor the builder 
   await screen.findAllByText('editor');
   expect(screen.queryByText('settings.publicSite.title')).toBeNull();
   expect(screen.queryByText(/edited under Website now/)).toBeNull();
+});
+
+it('a role with cms.view but no settings permission gets the legal pages, no landing card and no request for it', async () => {
+  granted.mockImplementation((permission: string) => permission === 'cms.view');
+  renderPage();
+  await screen.findAllByText('editor');
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.queryByText('settings.publicSite.title')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(getPublicSite).not.toHaveBeenCalled();
+});
+
+it('the landing card follows the server\'s read rule for GET /admin/settings/public-site', async () => {
+  const fs = await import('fs');
+  const path = await import('path');
+  const { LANDING_PAGE_READ } = await import('../../../components/admin/cms/landingPagePermissions');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../../../../backend/src/routes/adminSettings.js'), 'utf8');
+  const rule = /const landingPageReader = \[requirePermission\('([a-z.]+)'\), requirePermission\(\[([^\]]+)\]\)\]/.exec(source);
+  expect(rule).not.toBeNull();
+  expect(LANDING_PAGE_READ.all).toEqual([rule![1]]);
+  expect(LANDING_PAGE_READ.any).toEqual(rule![2].split(',').map((p) => p.trim().replace(/'/g, '')));
 });
