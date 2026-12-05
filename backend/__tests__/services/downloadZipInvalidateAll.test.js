@@ -164,7 +164,7 @@ describe('downloadZipService.invalidateAll with a build in flight (issue 1733)',
     const fs = require('fs');
     const path = require('path');
     const src = fs.readFileSync(path.join(__dirname, '../../src/services/downloadZipService.js'), 'utf8');
-    const write = src.indexOf("download_zip_generated_at: new Date(),");
+    const write = src.indexOf("download_zip_generated_at: new Date().toISOString(),");
     const recheck = src.indexOf('if (this.versions.get(eventId) !== version)', write);
     const success = src.indexOf("return { success: true, key: finalKey", write);
     expect(write).toBeGreaterThan(-1);

@@ -26,7 +26,8 @@ process.env.STORAGE_PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-zipout
 const { Readable } = require('stream');
 
 const PHOTO_COUNT = 6;
-const CACHE_KEY = 'events/active/zipout/.download-cache/all.zip';
+// The key of the event's current archive generation (issue 2698).
+const cacheKey = (generation) => `events/active/zipout/.download-cache/all-${generation}.zip`;
 
 // One storage read. By default it never ends on its own, which is what a large
 // photo looks like to the builder: the bytes only move while archiver pulls
@@ -247,14 +248,15 @@ describe('pre-zip build releases its tmp zip', () => {
 
   it('still publishes a zip that nothing cancelled', async () => {
     objectChunks.value = 8;
+    const { download_zip_generation: generation } = await db('events').where({ id: eventId }).first('download_zip_generation');
 
     const result = await downloadZipService.generateZip(eventId);
 
-    expect(result).toEqual({ success: true, key: CACHE_KEY, size: 1234 });
+    expect(result).toEqual({ success: true, key: cacheKey(Number(generation)), size: 1234 });
     expect(outputs[0].stream.destroyed).toBe(true);
     expect(fs.existsSync(path.dirname(outputs[0].file))).toBe(false);
     const row = await db('events').where({ id: eventId }).first();
-    expect(row.download_zip_path).toBe(CACHE_KEY);
+    expect(row.download_zip_path).toBe(cacheKey(Number(generation)));
   });
 
   it('keeps the directory of a running build out of the stale-directory sweep', async () => {

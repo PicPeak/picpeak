@@ -1594,6 +1594,9 @@ module.exports = (router) => {
         // Written by archiveService from the zip's real byte count; the
         // archives list both sorts and displays it.
         'archive_size',
+        // The prebuilt archive's generation (issue 2698): moved on only by
+        // downloadZipService, which publishes against it.
+        'download_zip_generation',
         // Server-managed timestamps
         'download_zip_generated_at', 'archived_at', 'revealed_at', 'event_reminder_sent_at',
         'temporarily_disabled_at',
