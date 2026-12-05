@@ -21,7 +21,12 @@ const path = require('path');
 // into the working tree.
 process.env.STORAGE_PATH = path.join(os.tmpdir(), 'picpeak-cascade-storage-test');
 
-const mockStorage = { delete: jest.fn().mockResolvedValue(undefined) };
+// An S3-like backend: no folder for fs.rm to sweep, a prefix listing instead.
+const mockStorage = {
+  delete: jest.fn().mockResolvedValue(undefined),
+  kind: () => 's3',
+  list: jest.fn(async () => []),
+};
 
 const mockEvent = {
   id: 42,
@@ -147,6 +152,7 @@ const { deleteEventCascade } = require('../../src/routes/adminEvents/helpers');
 describe('deleteEventCascade — storage cleanup', () => {
   beforeEach(() => {
     mockStorage.delete.mockClear();
+    mockStorage.list.mockClear();
     mockPhotoRowsDeleted = false;
     mockJobRowsDeleted = false;
     mockSharedDerivatives = [];
@@ -210,6 +216,22 @@ describe('deleteEventCascade — storage cleanup', () => {
       'events/active/other-demo-2026-01-01/.download-cache/all.zip',
       'events/active/other-demo-2026-01-01/.download-cache/job-abc123.zip',
     ]));
+  });
+
+  it('deletes every generation of the download-all zip, not only the one the row names (issue 2698)', async () => {
+    const dir = 'events/active/other-demo-2026-01-01/.download-cache';
+    mockStorage.list.mockResolvedValueOnce([
+      { key: `${dir}/all-0.zip` }, { key: `${dir}/all-7.zip` }, { key: `${dir}/all.zip` },
+      { key: `${dir}/job-abc123.zip` }, { key: `${dir}/notes.txt` },
+    ]);
+
+    await deleteEventCascade(42, { id: 1, username: 'admin' });
+
+    const deleted = mockStorage.delete.mock.calls.map(([key]) => key);
+    expect(mockStorage.list).toHaveBeenCalledWith(dir);
+    expect(deleted).toEqual(expect.arrayContaining([`${dir}/all-0.zip`, `${dir}/all-7.zip`, `${dir}/all.zip`]));
+    expect(deleted).not.toContain(`${dir}/notes.txt`);
+    expect(deleted).toEqual([...new Set(deleted)]);
   });
 
   it('leaves a derivative alone when another event still points at it', async () => {

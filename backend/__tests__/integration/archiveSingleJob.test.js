@@ -171,7 +171,8 @@ describe('one archive job per gallery', () => {
     open();
     await first;
 
-    expect(mockStorage.list).toHaveBeenCalledTimes(1);
+    // The gallery's listing; downloadZipService.cleanup() lists its zip cache too.
+    expect(mockStorage.list.mock.calls.filter(([prefix]) => prefix === `events/active/${event.slug}`)).toHaveLength(1);
     expect(putCalls('concurrent')).toBe(1);
     const row = await db('events').where({ id: event.id }).first();
     expect(Boolean(row.is_archived)).toBe(true);
