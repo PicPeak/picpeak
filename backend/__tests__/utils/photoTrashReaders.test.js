@@ -70,7 +70,7 @@ const ALL_ROWS = {
   'services/publicUploadQuota.js': [2, 'guest upload quota is storage; the pending-hold reconcile names the flag on its next line'],
   'services/renditionRefresh.js': [5, 'marks a refreshed row by id; a superseded rendition another row (trashed or not) still uses is kept; waits while the upload pipeline has rows in flight; a restored rendition sets back every row naming it, trashed ones included'],
   'services/restoreService.js': [1, 'backup restore: re-queues every restored row'],
-  'services/restoreRecovery.js': [2, 'after a restore, which file in the gallery folders already belongs to a photo, as the watcher asks it: a trashed photo\'s file stays'],
+  'services/restoreRecovery.js': [3, 'after a restore, which file in the gallery folders already belongs to a photo, as the watcher asks it, and where links are involved the real file every row names: a trashed photo\'s file stays'],
   'services/s3AutoImporter.js': [2, 'which object already belongs to a photo; insert'],
   'services/tagProcessor.js': [3, 'guard of a tagging claim in flight; queues every photo of a gallery (the queue skips trashed rows); reset by id when the tags are dropped'],
   'services/tagQueue.js': [2, 'state of a claimed scan and the stuck-scan janitor; the claim itself is live only'],
