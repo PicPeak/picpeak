@@ -56,7 +56,8 @@ const contained = (root, target) => {
  * that really lies outside the storage root: moving it would take it out of
  * a library this install does not own. `real` is the file's real folder; a
  * real folder reached under a second path is added to walk.aliased. A
- * linked file is moved as the link; the file it points at stays.
+ * linked file is moved as the link; the file it points at stays, and is
+ * recorded in walk.links. walk.sawLink says whether any link was met.
  */
 async function* watchedFiles(dir, rel, walk) {
   let real;
@@ -83,11 +84,41 @@ async function* watchedFiles(dir, rel, walk) {
     } else if (entry.isFile()) {
       yield { key, outside, real };
     } else if (entry.isSymbolicLink()) {
+      walk.sawLink = true;
       const target = await fsp.stat(full).catch(() => null);
-      if (target && target.isDirectory()) yield* watchedFiles(full, key, walk);
-      else if (target && target.isFile()) yield { key, outside, real };
+      if (target && target.isDirectory()) {
+        yield* watchedFiles(full, key, walk);
+      } else if (target && target.isFile()) {
+        walk.links.set(key, await fsp.realpath(full));
+        yield { key, outside, real };
+      }
     }
   }
+}
+
+const realOrNull = (file) => fsp.realpath(file).catch(() => null);
+
+/**
+ * Where links are involved, a path is not a file: the real paths of the
+ * files that must stay. Every file the backup holds, every file a row names
+ * (resolved through links), and every file a link that stays points at.
+ */
+async function protectedRealPaths({ root, known, executor, walk, moving }) {
+  const kept = new Set();
+  const add = (real) => { if (real) kept.add(real); };
+  for (const key of known) add(await realOrNull(inStorage(root, key)));
+  let last = 0;
+  for (;;) {
+    const rows = await executor('photos').whereNotNull('path').where('id', '>', last)
+      .orderBy('id').limit(5000).select('id', 'path');
+    if (rows.length === 0) break;
+    last = rows[rows.length - 1].id;
+    for (const row of rows) {
+      add(await realOrNull(inStorage(root, WATCHED_ROOT, String(row.path).replace(/^events\/active\//, ''))));
+    }
+  }
+  for (const [key, target] of walk.links) if (!moving.has(key)) add(target);
+  return kept;
 }
 
 /** The keys of `candidates` (events/active/<slug>/...) that a photo row names. */
@@ -187,7 +218,7 @@ async function sortOut({ knownKeys, executor, log, moves }) {
   const known = new Set([...knownKeys].map((key) => path.posix.normalize(String(key))));
   const root = getStoragePath();
 
-  const unknown = [];
+  let unknown = [];
   const outside = new Set();
   const folderOf = new Map();
   let batch = [];
@@ -197,7 +228,7 @@ async function sortOut({ knownKeys, executor, log, moves }) {
     for (const key of batch) if (!withRows.has(key)) unknown.push(key);
     batch = [];
   };
-  const walk = { root: await fsp.realpath(root), visited: new Set(), aliased: new Set() };
+  const walk = { root: await fsp.realpath(root), visited: new Set(), aliased: new Set(), links: new Map(), sawLink: false };
   for await (const { key, outside: elsewhere, real } of watchedFiles(path.join(root, WATCHED_ROOT), WATCHED_ROOT, walk)) {
     if (known.has(key)) continue;
     if (!importableMedia(key.slice(WATCHED_ROOT.length + 1))) continue;
@@ -213,12 +244,22 @@ async function sortOut({ knownKeys, executor, log, moves }) {
 
   if (unknown.length === 0) return { folder: null, count: 0, files: [], truncated: false };
 
+  // With links, compared by real path: a file that is (not merely shares a
+  // name with) one that must stay is not moved. A link itself is moved as the
+  // link, which never takes the file it points at.
+  if (walk.sawLink) {
+    const kept = await protectedRealPaths({ root, known, executor, walk, moving: new Set(unknown) });
+    unknown = unknown.filter((key) => walk.links.has(key) || !kept.has(path.join(folderOf.get(key), path.posix.basename(key))));
+    if (unknown.length === 0) return { folder: null, count: 0, files: [], truncated: false };
+  }
+
   // Not taken out of a linked library outside the storage root. And not
-  // from a folder reachable under two gallery paths: a row may name the file
-  // by the other path, which was not walked, so moving it could take a
-  // restored photo's original. Not left to be published either: nothing is
-  // moved, and the restore rolls back.
-  const refused = unknown.filter((key) => outside.has(key) || walk.aliased.has(folderOf.get(key)));
+  // from anywhere at or below a folder reachable under two gallery paths: a
+  // row may name a file there by a path that was not walked. Not left to be
+  // published either: nothing is moved, and the restore rolls back.
+  const aliased = [...walk.aliased];
+  const underAliased = (dir) => aliased.some((top) => dir === top || dir.startsWith(`${top}${path.sep}`));
+  const refused = unknown.filter((key) => outside.has(key) || underAliased(folderOf.get(key)));
   if (refused.length) {
     log('error', `${refused.length} file(s) the backup does not hold are in a linked folder outside the storage folder `
       + 'or in a folder reachable under more than one path', { files: refused.slice(0, LISTED) });

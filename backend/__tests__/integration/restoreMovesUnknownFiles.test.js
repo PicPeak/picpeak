@@ -519,7 +519,7 @@ describe('round 3: aliased folders, and the watcher until the restore is done', 
     fs.rmSync(path.join(storageRoot, 'shared-real'), { recursive: true, force: true });
   });
 
-  it('moves nothing when one folder is reachable under two gallery paths, and says why', async () => {
+  it('moves nothing when one folder is reachable under two gallery paths and a row names its file by the other', async () => {
     // gallery/a and gallery/b are the same folder; the restored row names it by b.
     fs.mkdirSync(path.join(storageRoot, 'shared-real'), { recursive: true });
     fs.writeFileSync(path.join(storageRoot, 'shared-real/photo.jpg'), jpeg);
@@ -532,8 +532,9 @@ describe('round 3: aliased folders, and the watcher until the restore is done', 
     }).returning('id'));
     const svc = new RestoreService();
     svc.performDatabaseRestore = rollBackRows([id]);
-    await expect(svc.performFullRestore(...emptyBackup(), { restoreType: 'full' }))
-      .rejects.toThrow(/more than one path/);
+    // Its real path is the row's: kept (round 4). A file without a row there is refused (see round 4).
+    const result = await svc.performFullRestore(...emptyBackup(), { restoreType: 'full' });
+    expect(result.recoveredFiles.count).toBe(0);
     expect(fs.existsSync(path.join(storageRoot, 'shared-real/photo.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(storageRoot, 'restore-recovery'))).toBe(false);
   });
@@ -577,5 +578,56 @@ describe('round 3: aliased folders, and the watcher until the restore is done', 
     expect(runningAtVerification).toBe(false);
     expect(outcome.result.recoveredFiles.files).toEqual(['events/active/gallery/late.jpg']);
     expect(watcher().fileWatcherRunning()).toBe(true);
+  });
+});
+
+describe('round 4: compared by real path', () => {
+  // Named apart from the file on disk, so only its path can protect it.
+  const row = async (rel) => unwrap(await db('photos').insert({
+    event_id: galleryId, filename: `stored-${path.basename(rel)}`, original_filename: 'camera.jpg', path: rel, type: 'individual',
+    size_bytes: jpeg.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), media_type: 'image', mime_type: 'image/jpeg',
+  }).returning('id'));
+  const link = (target, at) => {
+    fs.mkdirSync(path.dirname(storageFile(at)), { recursive: true });
+    fs.symlinkSync(target, storageFile(at));
+  };
+  afterEach(() => fs.rmSync(path.join(storageRoot, 'shared-real'), { recursive: true, force: true }));
+
+  it('a file a row names through another linked path is not moved', async () => {
+    // a and b lead to one folder; the walk sees it as a, the row names it by b.
+    put('shared-real/sub/photo.jpg');
+    link(path.join(storageRoot, 'shared-real'), 'events/active/gallery/a');
+    link(path.join(storageRoot, 'shared-real'), 'events/active/gallery/b');
+    const id = await row('gallery/b/sub/photo.jpg');
+    const svc = new RestoreService();
+    svc.performDatabaseRestore = rollBackRows([id]);
+    const result = await svc.performFullRestore(...emptyBackup(), { restoreType: 'full' });
+    expect(result.recoveredFiles.count).toBe(0);
+    expect(fs.existsSync(path.join(storageRoot, 'shared-real/sub/photo.jpg'))).toBe(true);
+  });
+
+  it('a file without a row anywhere below a folder reachable under two paths is refused', async () => {
+    put('shared-real/sub/photo.jpg');
+    put('shared-real/sub/late.jpg');
+    link(path.join(storageRoot, 'shared-real'), 'events/active/gallery/a');
+    link(path.join(storageRoot, 'shared-real'), 'events/active/gallery/b');
+    const id = await row('gallery/b/sub/photo.jpg');
+    const svc = new RestoreService();
+    svc.performDatabaseRestore = rollBackRows([id]);
+    await expect(svc.performFullRestore(...emptyBackup(), { restoreType: 'full' })).rejects.toThrow(/more than one path.*sub\/late\.jpg/);
+    expect(fs.existsSync(path.join(storageRoot, 'shared-real/sub/late.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(storageRoot, 'restore-recovery'))).toBe(false);
+  });
+
+  it('the file a kept link points at is not moved', async () => {
+    // gallery/linked.jpg -> ../source/original.jpg; only the link has a row.
+    put('events/active/source/original.jpg');
+    link('../source/original.jpg', 'events/active/gallery/linked.jpg');
+    const id = await row('gallery/linked.jpg');
+    const svc = new RestoreService();
+    svc.performDatabaseRestore = rollBackRows([id]);
+    const result = await svc.performFullRestore(...emptyBackup(), { restoreType: 'full' });
+    expect(result.recoveredFiles.count).toBe(0);
+    expect(fs.readFileSync(storageFile('events/active/gallery/linked.jpg'))).toEqual(jpeg);
   });
 });
