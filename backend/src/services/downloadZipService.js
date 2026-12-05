@@ -469,7 +469,10 @@ class DownloadZipService {
             }
           }
 
-          archive.finalize();
+          // A cancel that landed during the last photo's await has already
+          // aborted the archive; finalize() would reject with ABORTED.
+          if (cancelled) return;
+          archive.finalize().catch(failBuild);
         };
 
         addPhotos().catch(failBuild);
