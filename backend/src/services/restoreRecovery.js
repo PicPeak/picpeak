@@ -108,9 +108,7 @@ async function keysWithRows(candidates, executor) {
   return known;
 }
 
-async function moveFile(root, key, folder) {
-  const from = path.join(root, ...key.split('/'));
-  const to = path.join(root, ...folder.split('/'), ...key.split('/'));
+async function relocate(from, to) {
   await fsp.mkdir(path.dirname(to), { recursive: true });
   try {
     await fsp.rename(from, to);
@@ -122,20 +120,43 @@ async function moveFile(root, key, folder) {
   }
 }
 
+const inStorage = (root, ...keys) => path.join(root, ...keys.flatMap((key) => key.split('/')));
+
 /**
  * Move every file under events/active/ that is not in `knownKeys` (the
  * backup's storage paths) and that no row names into restore-recovery/.
+ *
+ * The watcher is stopped meanwhile, after the imports it has in flight have
+ * written their rows, so none can land between the row lookup and the move
+ * (and its unlink cannot remove a row it just wrote). It starts again, with
+ * its usual scan, once the files are sorted; one that was not running stays
+ * stopped.
+ *
+ * `moves` collects what was moved ({ folder, keys }) as it happens, also
+ * when this throws, so a rollback can put it back (moveBackRecoveredFiles).
  *
  * Throws when a file could not be moved, after trying all of them: it would
  * be published at the next start. The restore then fails and rolls back.
  *
  * @returns {Promise<{ folder: string|null, count: number, files: string[], truncated: boolean, skipped?: string }>}
  */
-async function moveAsideUnknownEventFiles({ knownKeys = new Set(), executor = db, log = () => {} } = {}) {
+async function moveAsideUnknownEventFiles({
+  knownKeys = new Set(), executor = db, log = () => {}, moves = { folder: null, keys: [] },
+  pauseWatcher = () => require('./fileWatcher').pauseFileWatcher(),
+} = {}) {
   const kind = getStorage().kind();
   if (kind !== 'local') {
     return { folder: null, count: 0, files: [], truncated: false, skipped: `storage backend ${kind}` };
   }
+  const resumeWatcher = await pauseWatcher();
+  try {
+    return await sortOut({ knownKeys, executor, log, moves });
+  } finally {
+    await resumeWatcher();
+  }
+}
+
+async function sortOut({ knownKeys, executor, log, moves }) {
   const { importableMedia } = require('./fileWatcher');
   const { isEditorCopyName } = require('./photoEditDuplicate');
   const { promotionSettled } = require('./watchFolderClaims');
@@ -166,11 +187,12 @@ async function moveAsideUnknownEventFiles({ knownKeys = new Set(), executor = db
   await fsp.mkdir(path.join(root, RECOVERY_ROOT), { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const folder = path.posix.join(RECOVERY_ROOT, path.basename(await fsp.mkdtemp(path.join(root, RECOVERY_ROOT, `${stamp}-`))));
-  const moved = [];
+  moves.folder = folder;
+  const moved = moves.keys;
   const failed = [];
   for (const key of unknown) {
     try {
-      await moveFile(root, key, folder);
+      await relocate(inStorage(root, key), inStorage(root, folder, key));
       moved.push(key);
     } catch (error) {
       failed.push({ path: key, error: error.message });
@@ -191,4 +213,52 @@ async function moveAsideUnknownEventFiles({ knownKeys = new Set(), executor = db
   return { folder, count: moved.length, files, truncated: moved.length > LISTED };
 }
 
-module.exports = { moveAsideUnknownEventFiles, RECOVERY_ROOT };
+/** Remove the folders under (and including) `dir` that hold no file. */
+async function removeEmptyFolders(dir) {
+  const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => null);
+  if (!entries) return;
+  for (const entry of entries) if (entry.isDirectory()) await removeEmptyFolders(path.join(dir, entry.name));
+  await fsp.rmdir(dir).catch(() => {});
+}
+
+/**
+ * Undo moveAsideUnknownEventFiles for a rollback: every file it moved goes
+ * back to its gallery folder, where the rolled-back rows name it again, and
+ * the recovery folder is removed once empty. Run after the database is back,
+ * so the watcher finds the rows when the files reappear. A file already
+ * there again (a full restore's safety copy) keeps that copy, and the moved
+ * one is dropped when its bytes are the same. Throws, naming them, when
+ * files could not be put back: they are still in the recovery folder.
+ */
+async function moveBackRecoveredFiles(moves, { log = () => {} } = {}) {
+  if (!moves || !moves.folder) return 0;
+  const { sha256File } = require('./photoDuplicates');
+  const root = getStoragePath();
+  const failed = [];
+  let restored = 0;
+  for (const key of moves.keys) {
+    const from = inStorage(root, moves.folder, key);
+    const to = inStorage(root, key);
+    try {
+      if (await fsp.lstat(to).then(() => true, () => false)) {
+        if (await sha256File(from) !== await sha256File(to)) throw new Error('a different file is there now');
+        await fsp.unlink(from);
+      } else {
+        await relocate(from, to);
+      }
+      restored++;
+    } catch (error) {
+      failed.push({ path: key, error: error.message });
+    }
+  }
+  await removeEmptyFolders(path.join(root, ...moves.folder.split('/')));
+  await fsp.rmdir(path.join(root, RECOVERY_ROOT)).catch(() => {});
+  if (restored) log('info', `Put ${restored} file(s) moved out of the gallery folders back from ${moves.folder}`);
+  if (failed.length) {
+    throw new Error(`${failed.length} file(s) moved out of the gallery folders could not be put back and are still in `
+      + `${moves.folder}: ${failed.slice(0, 5).map((f) => `${f.path} (${f.error})`).join('; ')}`);
+  }
+  return restored;
+}
+
+module.exports = { moveAsideUnknownEventFiles, moveBackRecoveredFiles, RECOVERY_ROOT };

@@ -523,6 +523,8 @@ class RestoreService {
     this.currentProgress = null;
     this.restoreLog = [];
     this.preRestoreBackupPath = null;
+    // What moveAsideUnknownFiles moved this run, for the rollback.
+    this.recoveryMoves = null;
     // Snapshot of operator-meta settings (e.g. `restore_allow_force`)
     // captured by performDatabaseRestore BEFORE the DROP DATABASE.
     // Drained by restore() AFTER post-restore verification passes so
@@ -585,6 +587,7 @@ class RestoreService {
     this.preservedMetaSnapshot = [];  // reset per run
     this.remoteStageDir = null;
     this.preRestoreBackupPath = null;
+    this.recoveryMoves = null;
     // Set when the rollback failed: the safety backup is then the operator's
     // way back, so the cleanup below leaves it in place.
     let keepPreRestoreBackup = false;
@@ -1748,8 +1751,10 @@ class RestoreService {
   async moveAsideUnknownFiles(manifest) {
     this.updateProgress('Moving files the backup does not hold out of the gallery folders...');
     const knownKeys = new Set(((manifest.files && manifest.files.manifest) || []).map(file => file.path));
+    // Kept for a rollback, which puts these files back (attemptRollback).
+    this.recoveryMoves = { folder: null, keys: [] };
     return require('./restoreRecovery').moveAsideUnknownEventFiles({
-      knownKeys, log: (level, message, data) => this.log(level, message, data),
+      knownKeys, moves: this.recoveryMoves, log: (level, message, data) => this.log(level, message, data),
     });
   }
 
@@ -2721,6 +2726,17 @@ END $$;`
         // The identity tables changed again; see step 7a in restore().
         await invalidateSessionsIssuedSoFar();
       }
+
+      // The files a restore moved out of the gallery folders (issue 2699)
+      // go back now that the rows naming them are: a database-only safety
+      // backup has no copy of them. Before the safety copy of a full
+      // restore's files, which then finds them in place. Once only; the
+      // failed-verification path rolls back twice.
+      const moves = this.recoveryMoves;
+      this.recoveryMoves = null;
+      await require('./restoreRecovery').moveBackRecoveredFiles(moves, {
+        log: (level, message, data) => this.log(level, message, data),
+      });
 
       // Restore files if backed up
       const adapterIndex = path.join(preRestoreBackupPath, 'adapter-files.json');
