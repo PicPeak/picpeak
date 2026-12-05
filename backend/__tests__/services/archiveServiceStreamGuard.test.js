@@ -134,4 +134,39 @@ describe('archiveService storage reads', () => {
     expect(Boolean(row.is_archived)).toBe(false);
     expect(mockStorage.putFromFile).not.toHaveBeenCalledWith(`events/archived/${SLUG}-fail.zip`, expect.any(String), expect.anything());
   });
+
+  it('does not finalize the aborted archive when a read dies while the last one is being opened', async () => {
+    // The failure aborts the archive while the loop awaits the last
+    // storage.get; the loop then ran on into finalize(), whose ABORTED
+    // rejection nobody handled.
+    const event = await makeEvent(`${SLUG}-last`, 2);
+    const unhandled = [];
+    const onUnhandled = (reason) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    const realGet = mockStorage.get.getMockImplementation();
+    let firstStream = null;
+    mockStorage.get.mockImplementation(async (key) => {
+      if (firstStream) {
+        // The last read is in flight when the first one dies.
+        const failed = new Promise((resolve) => firstStream.once('close', resolve));
+        firstStream.destroy(Object.assign(new Error('socket reset by peer'), { code: 'ECONNRESET' }));
+        await failed;
+      }
+      const stream = await realGet(key);
+      if (!firstStream) firstStream = stream;
+      return stream;
+    });
+
+    try {
+      await expect(archiveEvent(event)).rejects.toThrow('socket reset by peer');
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      expect(unhandled.map((e) => (e && e.message) || String(e))).toEqual([]);
+      const row = await db('events').where({ id: event.id }).first();
+      expect(Boolean(row.is_archived)).toBe(false);
+    } finally {
+      process.removeListener('unhandledRejection', onUnhandled);
+      mockStorage.get.mockImplementation(realGet);
+    }
+  });
 });

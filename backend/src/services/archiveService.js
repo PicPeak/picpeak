@@ -587,7 +587,9 @@ async function buildArchive(event, lease) {
           archive.append(photosManifestEntry.buffer, { name: photosManifestEntry.name });
         }
         if (lutsEntry) archive.append(lutsEntry.buffer, { name: lutsEntry.name });
-        archive.finalize();
+        // A failure during the last await has already aborted the archive
+        // and rejected; finalize() then rejects with ABORTED.
+        archive.finalize().catch((err) => { guard.destroyAll(); reject(err); });
       };
 
       append().catch((err) => { guard.destroyAll(); reject(err); });
