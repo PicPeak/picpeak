@@ -1,0 +1,194 @@
+'use strict';
+
+/**
+ * Files a restore that rolls the database back leaves in the watched gallery
+ * folders (issue 2699).
+ *
+ * A full or database restore replaces the rows but only writes the files the
+ * backup holds; it never removes one. A photo uploaded after the backup keeps
+ * its file under events/active/ and loses its row. The file watcher's boot
+ * scan announces every file there (fileWatcher.js, no ignoreInitial) and
+ * imports each one without a row as an ordinary, visible photo, so an upload
+ * that was hidden, under review or in the trash would come back published.
+ *
+ * Such a file is moved to restore-recovery/<time>/ under the storage root,
+ * outside the watched folder, at its storage path (events/active/<slug>/...).
+ * Nothing is deleted and nothing is published; the restore result names
+ * every file moved.
+ *
+ * A file stays where it is when the backup holds it, when a row names it the
+ * way the watcher looks for one (findExistingPhoto: path, or file name or
+ * source name within its gallery; a trashed photo's row counts), when an
+ * upload is still writing its row, or when the watcher would never import it
+ * anyway: anything that is not an image, RAW or video in a gallery folder,
+ * temporary upload files, dot folders such as .download-cache, and photo
+ * editor copies without a row (the importers leave those alone too).
+ *
+ * Local storage only: the watcher watches nothing else. Galleries on an
+ * external library are never under events/active, so nothing of them is
+ * touched.
+ */
+
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const { db } = require('../database/db');
+const { getStoragePath } = require('../config/storage');
+const { getStorage } = require('./storage');
+
+const RECOVERY_ROOT = 'restore-recovery';
+const WATCHED_ROOT = 'events/active';
+// Rows are looked up this many files at a time: two bound values each,
+// under SQLite's oldest limit of 999.
+const BATCH = 400;
+// The result and the log name this many files; the folder holds them all.
+const LISTED = 500;
+
+/** Storage-relative keys of the files under events/active/, without dot entries; streamed. */
+async function* watchedFiles(dir, rel) {
+  let handle;
+  try {
+    handle = await fsp.opendir(dir);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
+    throw error;
+  }
+  for await (const entry of handle) {
+    // The watcher ignores dotfiles and dot folders.
+    if (entry.name.startsWith('.')) continue;
+    const key = `${rel}/${entry.name}`;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      yield* watchedFiles(full, key);
+    } else if (entry.isFile()) {
+      yield key;
+    } else if (entry.isSymbolicLink()) {
+      // A link to a file moves as the link; the file it points at stays.
+      // A linked folder is not walked: what is in it lives elsewhere.
+      const target = await fsp.stat(full).catch(() => null);
+      if (target && target.isFile()) yield key;
+    }
+  }
+}
+
+/** The keys of `candidates` (events/active/<slug>/...) that a photo row names. */
+async function keysWithRows(candidates, executor) {
+  const known = new Set();
+  const rel = (key) => key.slice(WATCHED_ROOT.length + 1);
+  // photos.path is relative to events/active; old rows may carry the prefix.
+  const byPath = await executor('photos')
+    .whereIn('path', [...candidates.map(rel), ...candidates])
+    .pluck('path');
+  const paths = new Set(byPath.map((value) => String(value).replace(/^events\/active\//, '')));
+  for (const key of candidates) if (paths.has(rel(key))) known.add(key);
+
+  // A file whose name a row of its gallery has, under any path: the watcher
+  // treats it as imported (a replaced photo keeps its source name).
+  const hasSourceName = await executor.schema.hasColumn('photos', 'source_filename');
+  const bySlug = new Map();
+  for (const key of candidates) {
+    if (known.has(key)) continue;
+    const slug = rel(key).split('/')[0];
+    if (!bySlug.has(slug)) bySlug.set(slug, []);
+    bySlug.get(slug).push(key);
+  }
+  for (const [slug, keys] of bySlug) {
+    const eventIds = await executor('events').where({ slug }).pluck('id');
+    if (eventIds.length === 0) continue;
+    const names = [...new Set(keys.map((key) => path.posix.basename(key)))];
+    const rows = await executor('photos').whereIn('event_id', eventIds)
+      .where((qb) => {
+        qb.whereIn('filename', names);
+        if (hasSourceName) qb.orWhereIn('source_filename', names);
+      })
+      .select(hasSourceName ? ['filename', 'source_filename'] : ['filename']);
+    const taken = new Set(rows.flatMap((row) => [row.filename, row.source_filename]).filter(Boolean));
+    for (const key of keys) if (taken.has(path.posix.basename(key))) known.add(key);
+  }
+  return known;
+}
+
+async function moveFile(root, key, folder) {
+  const from = path.join(root, ...key.split('/'));
+  const to = path.join(root, ...folder.split('/'), ...key.split('/'));
+  await fsp.mkdir(path.dirname(to), { recursive: true });
+  try {
+    await fsp.rename(from, to);
+  } catch (error) {
+    // events/active on its own mount.
+    if (error.code !== 'EXDEV') throw error;
+    await fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL);
+    await fsp.unlink(from);
+  }
+}
+
+/**
+ * Move every file under events/active/ that is not in `knownKeys` (the
+ * backup's storage paths) and that no row names into restore-recovery/.
+ *
+ * Throws when a file could not be moved, after trying all of them: it would
+ * be published at the next start. The restore then fails and rolls back.
+ *
+ * @returns {Promise<{ folder: string|null, count: number, files: string[], truncated: boolean, skipped?: string }>}
+ */
+async function moveAsideUnknownEventFiles({ knownKeys = new Set(), executor = db, log = () => {} } = {}) {
+  const kind = getStorage().kind();
+  if (kind !== 'local') {
+    return { folder: null, count: 0, files: [], truncated: false, skipped: `storage backend ${kind}` };
+  }
+  const { importableMedia } = require('./fileWatcher');
+  const { isEditorCopyName } = require('./photoEditDuplicate');
+  const { promotionSettled } = require('./watchFolderClaims');
+  const known = new Set([...knownKeys].map((key) => path.posix.normalize(String(key))));
+  const root = getStoragePath();
+
+  const unknown = [];
+  let batch = [];
+  const settle = async () => {
+    if (batch.length === 0) return;
+    const withRows = await keysWithRows(batch, executor);
+    for (const key of batch) if (!withRows.has(key)) unknown.push(key);
+    batch = [];
+  };
+  for await (const key of watchedFiles(path.join(root, WATCHED_ROOT), WATCHED_ROOT)) {
+    if (known.has(key)) continue;
+    if (!importableMedia(key.slice(WATCHED_ROOT.length + 1))) continue;
+    if (isEditorCopyName(key)) continue;
+    // An upload stored this file and is about to write its row.
+    if (promotionSettled(key)) continue;
+    batch.push(key);
+    if (batch.length >= BATCH) await settle();
+  }
+  await settle();
+
+  if (unknown.length === 0) return { folder: null, count: 0, files: [], truncated: false };
+
+  await fsp.mkdir(path.join(root, RECOVERY_ROOT), { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const folder = path.posix.join(RECOVERY_ROOT, path.basename(await fsp.mkdtemp(path.join(root, RECOVERY_ROOT, `${stamp}-`))));
+  const moved = [];
+  const failed = [];
+  for (const key of unknown) {
+    try {
+      await moveFile(root, key, folder);
+      moved.push(key);
+    } catch (error) {
+      failed.push({ path: key, error: error.message });
+    }
+  }
+
+  const files = moved.slice(0, LISTED);
+  if (moved.length) {
+    log('warn', `Moved ${moved.length} file(s) the backup does not hold and no photo names out of the gallery folders into ${folder}`,
+      { folder, files, truncated: moved.length > LISTED });
+  }
+  if (failed.length) {
+    log('error', `${failed.length} file(s) the backup does not hold could not be moved out of the gallery folders`,
+      { failed: failed.slice(0, LISTED) });
+    throw new Error(`${failed.length} file(s) the backup does not hold could not be moved out of the gallery folders `
+      + `and would be published at the next start: ${failed.slice(0, 5).map((f) => `${f.path} (${f.error})`).join('; ')}`);
+  }
+  return { folder, count: moved.length, files, truncated: moved.length > LISTED };
+}
+
+module.exports = { moveAsideUnknownEventFiles, RECOVERY_ROOT };
