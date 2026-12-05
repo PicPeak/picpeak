@@ -25,10 +25,16 @@ process.env.NODE_ENV = 'test';
 process.env.TEST_DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-restore-unknown-')), 'db.sqlite');
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'restore-unknown-files-test-secret';
 process.env.STORAGE_BACKEND = 'local';
+// The watcher test below runs the real chokidar watcher; a short quiet window.
+process.env.FILE_WATCHER_STABILITY_MS = '50';
+process.env.FILE_WATCHER_POLL_INTERVAL_MS = '10';
 
 // restore() shells out for the post-restore migrations; not under test here.
+// tar runs for real: the rollback test extracts a real safety backup.
 jest.mock('../../src/utils/safeExec', () => ({
-  spawnAsync: jest.fn().mockResolvedValue({ stdout: '', stderr: '' }),
+  spawnAsync: jest.fn((command, args, options) => (command === 'tar'
+    ? jest.requireActual('../../src/utils/safeExec').spawnAsync(command, args, options)
+    : Promise.resolve({ stdout: '', stderr: '' }))),
   spawnToFile: jest.fn().mockResolvedValue({ stdout: '', stderr: '' }),
   spawnFromFile: jest.fn().mockResolvedValue({ stdout: '', stderr: '' }),
 }));
@@ -119,6 +125,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await require('../../src/services/fileWatcher').stopFileWatcher();
   await require('../../src/services/downloadZipService').stop?.();
   await require('../../src/services/isolatedSharp').shutdown();
   require('../../src/services/storage').resetStorage();
@@ -270,5 +277,98 @@ describe('through restore()', () => {
     } finally {
       fs.promises.rename = rename;
     }
+  });
+});
+
+describe('a restore that fails after the move puts the files back', () => {
+  // The safety backup this run would have written: the database dump, and
+  // for a full restore the storage tree as tar does it. Replaying the dump
+  // (sqlite3 .restore, stubbed) brings the rows back.
+  const withRollback = (restoreType, manifest, keepIds) => {
+    const safeExec = require('../../src/utils/safeExec');
+    const svc = new RestoreService();
+    svc.tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-restore-unknown-rb-'));
+    svc.loadAndValidateManifest = async () => require('../../src/services/backupManifest').signManifest({
+      ...manifest, manifest: { version: '3.0' }, system: {}, application: {}, verification: {},
+    });
+    svc.performPreRestoreValidation = async () => ({ isValid: true, errors: [], warnings: [] });
+    svc.checkDiskSpace = async () => ({ hasEnoughSpace: true });
+    svc.sendRestoreNotification = async () => {};
+    return (async () => {
+      const before = await db('photos').select();
+      svc.createPreRestoreBackup = async () => {
+        const dir = fs.mkdtempSync(path.join(svc.tempDir, 'pre-restore-'));
+        fs.writeFileSync(path.join(dir, 'backup-manifest.json'), '{}');
+        fs.writeFileSync(path.join(dir, 'database.sql.gz'), require('zlib').gzipSync(Buffer.from('-- dump')));
+        if (restoreType === 'full') {
+          require('child_process').execFileSync('tar', ['-czf', path.join(dir, 'files.tar.gz'), '-C', path.dirname(storageRoot), path.basename(storageRoot)]);
+        }
+        return dir;
+      };
+      safeExec.spawnAsync.mockImplementation(async (command, args, options) => {
+        if (command === 'tar') return jest.requireActual('../../src/utils/safeExec').spawnAsync(command, args, options);
+        if (command === 'sqlite3' && args.some((arg) => String(arg).startsWith('.restore'))) {
+          for (const row of before) if (!(await db('photos').where({ id: row.id }).first())) await db('photos').insert(row);
+        }
+        return { stdout: '', stderr: '' };
+      });
+      svc.performDatabaseRestore = rollBackRows(keepIds);
+      svc.performPostRestoreVerification = async () => ({ isValid: false, errors: ['forced'], checksums: {} });
+      return svc;
+    })();
+  };
+
+  it.each(['database', 'full'])('a %s restore: the files are back where their rows say, and no recovery copy is left', async (restoreType) => {
+    const kept = [await addPhoto(galleryId, 'gallery', 'kept.jpg')];
+    const manifest = backupOf(['events/active/gallery/kept.jpg']);
+    manifest.database = { type: 'sqlite', checksum: sha256(Buffer.from('dump')) };
+    await addPhoto(galleryId, 'gallery', 'hidden.jpg', { visibility: 'hidden' });
+    const svc = await withRollback(restoreType, manifest, kept);
+    await expect(svc.restore({ source: backupRoot, manifestPath: path.join(backupRoot, 'm.json'), restoreType }))
+      .rejects.toThrow(/Post-restore verification failed/);
+    expect(svc.restoreLog.some((entry) => /Moved 1 file/.test(entry.message))).toBe(true);
+    expect((await db('photos').where({ filename: 'hidden.jpg' }).first()).visibility).toBe('hidden');
+    expect(fs.readFileSync(storageFile('events/active/gallery/hidden.jpg'))).toEqual(jpeg);
+    expect(fs.existsSync(path.join(storageRoot, 'restore-recovery'))).toBe(false);
+    await bootScan();
+    expect(await db('photos').count('id as n').first()).toEqual({ n: 2 });
+    require('../../src/utils/safeExec').spawnAsync.mockImplementation((command, args, options) => (command === 'tar'
+      ? jest.requireActual('../../src/utils/safeExec').spawnAsync(command, args, options)
+      : Promise.resolve({ stdout: '', stderr: '' })));
+  });
+});
+
+describe('the running watcher', () => {
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await require('../../src/services/fileWatcher').stopFileWatcher();
+  });
+
+  it('an import in flight finishes before the files are sorted, and its file and row stay', async () => {
+    // The watcher has found arriving.jpg, checked that no row has it, and
+    // reads its size right before writing the row: held there.
+    put('events/active/gallery/arriving.jpg');
+    const fsp = require('fs').promises;
+    const stat = fsp.stat;
+    let release; const held = new Promise((resolve) => { release = resolve; });
+    let reached; const atInsert = new Promise((resolve) => { reached = resolve; });
+    jest.spyOn(fsp, 'stat').mockImplementation(async (file, ...rest) => {
+      if (String(file).endsWith('arriving.jpg')) { reached(); await held; }
+      return stat(file, ...rest);
+    });
+    const { startFileWatcher } = require('../../src/services/fileWatcher');
+    startFileWatcher();
+    await atInsert;
+
+    const { moveAsideUnknownEventFiles } = require('../../src/services/restoreRecovery');
+    const sweep = moveAsideUnknownEventFiles({ knownKeys: new Set() });
+    const first = await Promise.race([sweep.then(() => 'sweep'), new Promise((r) => setTimeout(r, 500, 'held'))]);
+    release();
+    const result = await sweep;
+
+    expect(first).toBe('held');
+    expect(result.files).toEqual([]);
+    expect(fs.existsSync(storageFile('events/active/gallery/arriving.jpg'))).toBe(true);
+    expect(await db('photos').where({ filename: 'arriving.jpg' }).first()).toBeTruthy();
   });
 });

@@ -72,6 +72,18 @@ async function stopFileWatcher() {
   await Promise.allSettled([...pending]);
 }
 
+/**
+ * Stop the watcher until the returned function starts it again, after every
+ * import it has in flight has finished. Starting it again scans the folder as
+ * a start does, so a file that arrived meanwhile is still imported. When it
+ * was not running, the returned function leaves it stopped.
+ */
+async function pauseFileWatcher() {
+  if (!watcher) return async () => {};
+  await stopFileWatcher();
+  return async () => { startFileWatcher(); };
+}
+
 function startFileWatcher() {
   if (watcher) return watcher;
   // Auto-import via filesystem watching only works with the local storage
@@ -503,4 +515,4 @@ async function removePhoto(filePath) {
   logger.info(`Removed photo: ${relativePath}`);
 }
 
-module.exports = { stopFileWatcher, startFileWatcher, findExistingPhoto, importableMedia, processNewPhoto, removePhoto, repairSharedThumbnails };
+module.exports = { stopFileWatcher, startFileWatcher, pauseFileWatcher, findExistingPhoto, importableMedia, processNewPhoto, removePhoto, repairSharedThumbnails };
