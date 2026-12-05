@@ -8,8 +8,9 @@
  *                   only when the caller also holds folders.manage; otherwise
  *                   each missing path becomes a folder request and the batch
  *                   lands in the closest existing folder.
- *   folders.manage  create, rename, move, delete folders; approve or reject
- *                   folder requests; apply an external folder's structure.
+ *   folders.manage  create, rename, move, delete folders and set their cover;
+ *                   approve or reject folder requests; apply an external
+ *                   folder's structure.
  *
  * Integrity rules (same event, depth 3, no cycles, never delete a photo) live
  * in services/folderTreeService.js.
@@ -82,12 +83,20 @@ router.patch('/events/:eventId/folders/:folderId', adminAuth, requirePermission(
   // true would otherwise coerce to 0/1).
   body('parent_id').optional({ nullable: true }).custom((v) => v === null || (typeof v !== 'boolean' && v !== '' && Number.isInteger(Number(v)) && Number(v) > 0)),
   body('allow_downloads').optional().isBoolean(),
+  // The folder's cover (issue 2728); null = automatic (the first photo).
+  body('hero_photo_id').optional({ nullable: true }).custom((v) => v === null || (typeof v !== 'boolean' && v !== '' && Number.isInteger(Number(v)) && Number(v) > 0)),
 ], async (req, res) => {
   if (invalid(req, res)) return;
   try {
     const eventId = eventIdOf(req);
     const folderId = parseInt(req.params.folderId, 10);
     if (!(await tree.findEventFolder(eventId, folderId))) return res.status(404).json({ error: 'Folder not found' });
+    const setsCover = Object.prototype.hasOwnProperty.call(req.body, 'hero_photo_id');
+    const coverId = setsCover && req.body.hero_photo_id !== null ? Number(req.body.hero_photo_id) : null;
+    // Checked before any other change, so a refused cover writes nothing.
+    if (coverId !== null && !(await tree.folderCoverCandidate(eventId, folderId, coverId))) {
+      return res.status(404).json({ error: 'Photo not found in this folder' });
+    }
     if (req.body.name !== undefined) await tree.renameFolder(eventId, folderId, req.body.name);
     if (Object.prototype.hasOwnProperty.call(req.body, 'parent_id')) {
       const parent = req.body.parent_id === null ? null : Number(req.body.parent_id);
@@ -100,6 +109,7 @@ router.patch('/events/:eventId/folders/:folderId', adminAuth, requirePermission(
         .update({ allow_downloads: formatBoolean(parseBooleanInput(req.body.allow_downloads, true)) });
       downloadZipService.invalidate(eventId);
     }
+    if (setsCover) await db('photo_categories').where('id', folderId).update({ hero_photo_id: coverId });
     await logActivity('folder_updated', { folderId }, eventId, actorOf(req));
     res.json({ folders: await tree.folderTree(eventId) });
   } catch (err) {
