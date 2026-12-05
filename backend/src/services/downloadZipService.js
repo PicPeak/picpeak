@@ -35,6 +35,9 @@ const logger = require('../utils/logger');
 const dependencyHealth = require('./dependencyHealth');
 
 const DEBOUNCE_MS = 5000;
+// How often a generation write is tried before the invalidation gives up on
+// it and removes the published archive regardless (issue 2698).
+const GENERATION_WRITE_ATTEMPTS = 3;
 
 // Prefix of the per-build tmp directory, and how long an unowned one must sit
 // untouched before the startup sweep treats it as the remains of an
@@ -191,14 +194,60 @@ class DownloadZipService {
    * Move the event's shared generation on (issue 2698). The in-process
    * version only reaches builds of this process; a build on another replica
    * publishes only while the generation it read at its start is still the
-   * row's. Best effort: a failed write is logged, the caller goes on.
+   * row's. A failed write (SQLITE_BUSY, a dropped connection) is retried
+   * briefly; resolves false when it never landed, and the caller then treats
+   * whatever is published as stale.
    */
   async _bumpGeneration(eventId) {
-    try {
-      await db('events').where({ id: eventId }).increment('download_zip_generation', 1);
-    } catch (err) {
-      logger.warn('downloadZipService: could not move the archive generation on', { eventId, error: err.message });
+    return this._retryWrite(() => this._writeGeneration(eventId), { eventId });
+  }
+
+  async _retryWrite(write, context) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await write();
+        return true;
+      } catch (err) {
+        if (attempt >= GENERATION_WRITE_ATTEMPTS) {
+          logger.warn('downloadZipService: could not move the archive generation on', { ...context, error: err.message });
+          return false;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+      }
     }
+  }
+
+  // The increment itself (a seam for tests that inject a failed write).
+  _writeGeneration(eventId) {
+    return db('events').where({ id: eventId }).increment('download_zip_generation', 1);
+  }
+
+  /**
+   * Delete the event's prebuilt zips of generations below `below`, and the
+   * old fixed key, except `keep` (issue 2698). Catches what clearing a row
+   * without its object leaves behind: a delete that failed, a process that
+   * died between upload and publication, a migration that cleared the row.
+   * A key of the current generation or later may be a build in flight on
+   * another replica and is never touched.
+   */
+  async sweepArchives(slug, { below = Infinity, keep = null } = {}) {
+    const storage = getStorage();
+    for (const key of await this.archiveKeys(slug)) {
+      if (key === keep) continue;
+      const generation = /^all-(\d+)\.zip$/.exec(path.posix.basename(key));
+      if (generation && !(Number(generation[1]) < below)) continue;
+      await storage.delete(key).catch((err) =>
+        logger.warn('downloadZipService: could not delete a stale pre-zip', { key, error: err.message })
+      );
+    }
+  }
+
+  // Every prebuilt zip stored for the event, of any generation.
+  async archiveKeys(slug) {
+    const dir = path.posix.dirname(this.getCacheKey(slug));
+    const entries = await getStorage().list(dir);
+    return entries.map((entry) => entry.key).filter((key) =>
+      path.posix.dirname(key) === dir && /^all(-\d+)?\.zip$/.test(path.posix.basename(key)));
   }
 
   // Whether `generation` is still the event's current one.
@@ -540,7 +589,6 @@ class DownloadZipService {
       // this archive holds the photo set from before that change. Its key
       // belongs to that old generation, so deleting it touches no newer
       // archive.
-      const before = await db('events').where({ id: eventId }).first('slug', 'download_zip_path');
       const won = Number(await db('events')
         .where({ id: eventId, download_zip_generation: generation })
         .update({
@@ -551,12 +599,11 @@ class DownloadZipService {
         await storage.delete(finalKey).catch(() => {});
         return { success: false, error: 'Build invalidated' };
       }
-      // The archive this one replaces, if its cleanup has not removed it, and
-      // the old fixed key, which nothing publishes to any more.
-      const replaced = new Set([this.getCacheKey(event.slug)]);
-      if (before && before.download_zip_path) replaced.add(this._publishedKey(before));
-      replaced.delete(finalKey);
-      for (const key of replaced) await storage.delete(key).catch(() => {});
+      // The archive this one replaces, if its cleanup has not removed it,
+      // older ones nothing points at any more, and the old fixed key.
+      await this.sweepArchives(event.slug, { below: generation, keep: finalKey }).catch((err) =>
+        logger.warn('downloadZipService: stale pre-zip sweep failed', { eventId, error: err.message })
+      );
 
       // The stat and the row write are awaits too: an invalidate() landing
       // in either window has run its cleanup already, and the write above
@@ -622,7 +669,7 @@ class DownloadZipService {
     // generation moves on first, so a build on another replica cannot
     // publish after the cleanup looked at the row.
     const previous = this.pendingCleanups.get(eventId);
-    const run = this._bumpGeneration(eventId).then(() => this._cleanup(eventId)).catch(err =>
+    const run = this._bumpGeneration(eventId).then((bumped) => this._cleanup(eventId, { all: !bumped })).catch(err =>
       logger.warn('downloadZipService.invalidate cleanup error', { eventId, error: err.message })
     );
     const tracked = Promise.all([previous, run]).then(() => {
@@ -695,13 +742,11 @@ class DownloadZipService {
 
   // _bumpGeneration for many events in one statement; all of them without ids.
   async _bumpGenerations(ids) {
-    try {
+    await this._retryWrite(() => {
       const query = db('events');
       if (ids) query.whereIn('id', ids);
-      await query.increment('download_zip_generation', 1);
-    } catch (err) {
-      logger.warn('downloadZipService: could not move the archive generations on', { error: err.message });
-    }
+      return query.increment('download_zip_generation', 1);
+    }, { events: ids ? ids.length : 'all' });
   }
 
   /**
@@ -742,12 +787,19 @@ class DownloadZipService {
     }
     await this._bumpGeneration(eventId);
     await this._cleanup(eventId, { all: true });
+    try {
+      const event = await db('events').where({ id: eventId }).first('slug', 'download_zip_generation');
+      if (event) await this.sweepArchives(event.slug, { below: Number(event.download_zip_generation) || 0 });
+    } catch (err) {
+      logger.warn('downloadZipService.cleanup sweep error', { eventId, error: err.message });
+    }
   }
 
   // Runs after the generation moved on. An archive of the current generation
   // was built after that, by a replica that read the change: an invalidation
   // leaves it alone, and the row is cleared only while it still points at
-  // the archive removed here. `all` (cleanup()) removes whatever is there.
+  // the archive removed here. `all` (cleanup(), or an invalidation whose
+  // generation write failed) removes whatever is there.
   async _cleanup(eventId, { all = false } = {}) {
     try {
       const event = await db('events')

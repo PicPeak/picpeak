@@ -198,6 +198,72 @@ function defineReplicaSuite(title, boot) {
       expect(await cachedZips(slug)).toEqual([]);
     });
 
+    describe('failed writes', () => {
+      // The last photo goes: the rebuild finds no photos and publishes
+      // nothing, so only the invalidation's cleanup can take the old archive.
+      async function deleteLastPhotoAndInvalidate(failures) {
+        const { id, slug, photoIds } = await makeEvent(1);
+        expect(await replicaA.generateZip(id)).toMatchObject({ success: true });
+        const write = jest.spyOn(replicaA, '_writeGeneration');
+        for (let i = 0; i < failures; i += 1) {
+          write.mockRejectedValueOnce(Object.assign(new Error('SQLITE_BUSY: database is locked'), { code: 'SQLITE_BUSY' }));
+        }
+        await db('photos').where({ id: photoIds[0] }).update({ deleted_at: new Date().toISOString() });
+        replicaA.invalidate(id);
+        await settled(replicaA, id);
+        expect(await replicaA.generateZip(id)).toEqual({ success: false, error: 'No photos' });
+        return { id, slug };
+      }
+
+      test('one failed generation write is retried and the archive goes', async () => {
+        const { id, slug } = await deleteLastPhotoAndInvalidate(1);
+        expect(await replicaA.getZipInfo(id)).toBeNull();
+        expect(await cachedZips(slug)).toEqual([]);
+      });
+
+      test('a generation write that keeps failing still takes the archive down', async () => {
+        const { id, slug } = await deleteLastPhotoAndInvalidate(10);
+        expect(await replicaA.getZipInfo(id)).toBeNull();
+        expect(await cachedZips(slug)).toEqual([]);
+      });
+
+      test('a zip whose delete failed is removed by the next publish and by cleanup()', async () => {
+        const { id, slug } = await makeEvent(2);
+        const first = await replicaA.generateZip(id);
+        expect(first).toMatchObject({ success: true });
+        const realDelete = storage.delete.bind(storage);
+        jest.spyOn(storage, 'delete').mockImplementation(async (key) => {
+          if (key === first.key) throw new Error('bucket unreachable');
+          return realDelete(key);
+        });
+        replicaA.invalidate(id);
+        await settled(replicaA, id);
+        expect(await published(id)).toBeNull();
+        expect(await cachedZips(slug)).toEqual([path.posix.basename(first.key)]);
+        storage.delete.mockRestore();
+
+        const second = await replicaA.generateZip(id);
+        expect(second).toMatchObject({ success: true });
+        expect(await cachedZips(slug)).toEqual([path.posix.basename(second.key)]);
+
+        // Another orphan, then the event is archived.
+        await storage.put(replicaA.getCacheKey(slug, 0), Buffer.from('orphan'), { contentType: 'application/zip' });
+        await replicaA.cleanup(id);
+        expect(await published(id)).toBeNull();
+        expect(await cachedZips(slug)).toEqual([]);
+      });
+
+      test('the sweep never takes a zip of the current or a later generation', async () => {
+        const { id, slug } = await makeEvent(1);
+        const { download_zip_generation: g } = await db('events').where({ id }).first('download_zip_generation');
+        const later = replicaA.getCacheKey(slug, Number(g) + 3);
+        await storage.put(later, Buffer.from('in flight elsewhere'), { contentType: 'application/zip' });
+        const built = await replicaA.generateZip(id);
+        expect(built).toMatchObject({ success: true });
+        expect(await cachedZips(slug)).toEqual([path.posix.basename(built.key), path.posix.basename(later)].sort());
+      });
+    });
+
     describe('a single replica', () => {
       test('builds, serves, invalidates and rebuilds', async () => {
         const { id, slug, photoIds } = await makeEvent(2);
