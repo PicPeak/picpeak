@@ -781,10 +781,8 @@ class RestoreService {
       
       if (!verification.isValid) {
         this.log('error', 'Post-restore verification failed', { errors: verification.errors });
-        // Attempt rollback
-        if (this.preRestoreBackupPath) {
-          await this.attemptRollback(this.preRestoreBackupPath);
-        }
+        // Rolled back once, by the catch below (it rolled back twice when
+        // this called attemptRollback as well).
         throw new Error(`Post-restore verification failed: ${verification.errors.join(', ')}`);
       }
 
@@ -1102,6 +1100,21 @@ class RestoreService {
       } else {
         this.log('warn', 'No pre-restore backup available — cannot auto-rollback. ' +
           'Destination may be in a partial state. Verify business-docs/ and the DB before retrying.');
+      }
+
+      // The watcher stopped by a move-aside that failed (issue 2699) starts
+      // again only once the rollback has brought the rows back: before, its
+      // scan would publish the files still in the gallery folders.
+      const heldWatcher = this.recoveryMoves && this.recoveryMoves.resumeWatcher;
+      if (heldWatcher) {
+        if (rollbackSucceeded) {
+          await heldWatcher();
+          this.log('info', 'File watcher started again after the rollback');
+        } else {
+          this.log('error', 'The file watcher stays stopped: files the backup does not hold are still in the gallery '
+            + 'folders without a row. Move them out of storage/events/active/ (the restore error names them) before '
+            + 'restarting the backend, or its start-up scan imports them as visible photos.');
+        }
       }
 
       // Update restore run record. We persist BOTH the original
@@ -2730,11 +2743,9 @@ END $$;`
       // The files a restore moved out of the gallery folders (issue 2699)
       // go back now that the rows naming them are: a database-only safety
       // backup has no copy of them. Before the safety copy of a full
-      // restore's files, which then finds them in place. Once only; the
-      // failed-verification path rolls back twice.
-      const moves = this.recoveryMoves;
-      this.recoveryMoves = null;
-      await require('./restoreRecovery').moveBackRecoveredFiles(moves, {
+      // restore's files, which then finds them in place. A file that cannot
+      // be put back fails the rollback, which keeps the safety backup.
+      await require('./restoreRecovery').moveBackRecoveredFiles(this.recoveryMoves, {
         log: (level, message, data) => this.log(level, message, data),
       });
 

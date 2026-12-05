@@ -84,6 +84,11 @@ async function pauseFileWatcher() {
   return async () => { startFileWatcher(); };
 }
 
+/** Whether the watcher is running in this process. */
+function fileWatcherRunning() {
+  return watcher !== null;
+}
+
 function startFileWatcher() {
   if (watcher) return watcher;
   // Auto-import via filesystem watching only works with the local storage
@@ -515,4 +520,4 @@ async function removePhoto(filePath) {
   logger.info(`Removed photo: ${relativePath}`);
 }
 
-module.exports = { stopFileWatcher, startFileWatcher, pauseFileWatcher, findExistingPhoto, importableMedia, processNewPhoto, removePhoto, repairSharedThumbnails };
+module.exports = { stopFileWatcher, startFileWatcher, pauseFileWatcher, fileWatcherRunning, findExistingPhoto, importableMedia, processNewPhoto, removePhoto, repairSharedThumbnails };
