@@ -7,6 +7,8 @@
  *  - editing controls only with folders.manage (can_manage)
  *  - deleting asks first, says photos and subfolders move to the parent,
  *    and returns the view to the parent
+ *  - the cover picker (issue 2728) offers the photos of the folder and its
+ *    subfolders, sets one, and resets to automatic with null
  */
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -33,11 +35,13 @@ vi.mock('react-i18next', async () => {
 
 vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const { remove } = vi.hoisted(() => ({ remove: vi.fn() }));
+const { remove, update, getEventPhotos } = vi.hoisted(() => ({ remove: vi.fn(), update: vi.fn(), getEventPhotos: vi.fn() }));
 vi.mock('../../../services/folders.service', async () => {
   const actual = await vi.importActual<typeof import('../../../services/folders.service')>('../../../services/folders.service');
-  return { ...actual, foldersService: { ...actual.foldersService, remove } };
+  return { ...actual, foldersService: { ...actual.foldersService, remove, update } };
 });
+vi.mock('../../../services/photos.service', () => ({ photosService: { getEventPhotos } }));
+vi.mock('../../common/AuthenticatedImage', () => ({ AuthenticatedImage: () => null }));
 
 const folder = (id: number, name: string, parent_id: number | null, photo_count: number): GalleryFolder => ({
   id, name, slug: name.toLowerCase(), parent_id, source_path: null, hero_photo_id: null, allow_downloads: true, photo_count,
@@ -66,7 +70,11 @@ const renderBar = (props: Partial<React.ComponentProps<typeof FolderBrowser>> = 
 };
 
 describe('FolderBrowser', () => {
-  beforeEach(() => remove.mockReset());
+  beforeEach(() => {
+    remove.mockReset();
+    update.mockReset();
+    getEventPhotos.mockReset();
+  });
 
   it('lists the top level with recursive counts and filters by folder', async () => {
     const { onChange } = renderBar();
@@ -109,5 +117,53 @@ describe('FolderBrowser', () => {
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith(7, 2));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(1));
+  });
+
+  describe('cover photo (issue 2728)', () => {
+    const photo = (id: number, filename: string, folder_id: number | null, extra: Record<string, unknown> = {}) =>
+      ({ id, filename, folder_id, url: `/p/${id}`, thumbnail_url: `/t/${id}`, moderation_status: null, ...extra });
+    beforeEach(() => {
+      getEventPhotos.mockResolvedValue([
+        photo(10, 'friday.jpg', 1),
+        photo(11, 'activity.jpg', 2),
+        photo(12, 'saturday.jpg', 3),
+        photo(13, 'root.jpg', null),
+        photo(14, 'review.jpg', 2, { moderation_status: 'pending' }),
+      ]);
+      update.mockResolvedValue({ folders: [] });
+    });
+
+    it('offers the photos of the folder and its subfolders and sets the chosen one', async () => {
+      renderBar({ value: 1 });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Cover photo' }));
+      expect(await screen.findByRole('button', { name: 'activity.jpg' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'friday.jpg' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'saturday.jpg' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'root.jpg' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'review.jpg' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Use the first photo' })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'activity.jpg' }));
+      await waitFor(() => expect(update).toHaveBeenCalledWith(7, 1, { hero_photo_id: 11 }));
+    });
+
+    it('works for a subfolder, marks the current cover, and resets to automatic', async () => {
+      const withCover = folders.map((f) => (f.id === 2 ? { ...f, hero_photo_id: 11 } : f));
+      renderBar({ value: 2, folders: withCover });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Cover photo' }));
+      const current = await screen.findByRole('button', { name: 'activity.jpg' });
+      expect(current).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByRole('button', { name: 'friday.jpg' })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Use the first photo' }));
+      await waitFor(() => expect(update).toHaveBeenCalledWith(7, 2, { hero_photo_id: null }));
+    });
+
+    it('is not offered without folders.manage', () => {
+      renderBar({ value: 2, canManage: false });
+      expect(screen.queryByRole('button', { name: 'Cover photo' })).not.toBeInTheDocument();
+    });
   });
 });

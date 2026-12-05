@@ -108,6 +108,8 @@ export interface FolderPatch {
   /** null moves the folder to the top level. */
   parent_id?: number | null;
   allow_downloads?: boolean;
+  /** The folder's cover photo (issue 2728); null = automatic (its first photo). */
+  hero_photo_id?: number | null;
 }
 
 /** The backend caps one resolve call at this many distinct paths. */

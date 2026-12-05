@@ -260,6 +260,17 @@ async function subtreeIds(eventId, folderId, conn = db) {
   return subtreeIdsFrom(folderId, await eventFolders(eventId, conn));
 }
 
+/**
+ * A photo that may become a folder's cover (GHSA-j2f4): a live photo of this
+ * event in the folder or one of its subfolders — what the guest's folder
+ * tile draws from — and not a team upload still under review (issue 743).
+ */
+async function folderCoverCandidate(eventId, folderId, photoId, conn = db) {
+  const ids = await subtreeIds(eventId, folderId, conn);
+  return livePhotos(conn).where({ id: photoId, event_id: eventId }).whereIn('folder_id', ids)
+    .whereNull('moderation_status').first();
+}
+
 /** Levels below a folder, the folder itself counted as 1. */
 function subtreeHeight(folderId, folders) {
   const kids = childrenOf(folderId, folders);
@@ -628,6 +639,7 @@ module.exports = {
   findEventFolder,
   indexById,
   subtreeIds,
+  folderCoverCandidate,
   blockedFolderIdsFrom,
   downloadBlockedFolderIds,
   whereFolderAllowsDownload,
