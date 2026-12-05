@@ -372,3 +372,138 @@ describe('the running watcher', () => {
     expect(await db('photos').where({ filename: 'arriving.jpg' }).first()).toBeTruthy();
   });
 });
+
+describe('round 2: the watcher after a failed move, a failed move-back, linked folders', () => {
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const watcher = () => require('../../src/services/fileWatcher');
+  const realRename = fs.promises.rename;
+  afterEach(async () => {
+    fs.promises.rename = realRename;
+    jest.restoreAllMocks();
+    await watcher().stopFileWatcher();
+    require('../../src/utils/safeExec').spawnAsync.mockImplementation((command, args, options) => (command === 'tar'
+      ? jest.requireActual('../../src/utils/safeExec').spawnAsync(command, args, options)
+      : Promise.resolve({ stdout: '', stderr: '' })));
+  });
+
+  const service = (manifest, keepIds, { safetyBackup = false, verification = true } = {}) => {
+    const svc = new RestoreService();
+    svc.tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-restore-unknown-r2-'));
+    svc.loadAndValidateManifest = async () => require('../../src/services/backupManifest').signManifest({
+      ...manifest, manifest: { version: '3.0' }, system: {}, application: {}, verification: {},
+    });
+    svc.performPreRestoreValidation = async () => ({ isValid: true, errors: [], warnings: [] });
+    svc.checkDiskSpace = async () => ({ hasEnoughSpace: true });
+    svc.sendRestoreNotification = async () => {};
+    svc.requeueFaceScans = async () => {};
+    svc.performDatabaseRestore = rollBackRows(keepIds);
+    svc.performPostRestoreVerification = async () => ({ isValid: verification, errors: verification ? [] : ['forced'], checksums: {} });
+    if (safetyBackup) {
+      svc.createPreRestoreBackup = async () => {
+        const dir = fs.mkdtempSync(path.join(svc.tempDir, 'pre-restore-'));
+        fs.writeFileSync(path.join(dir, 'backup-manifest.json'), '{}');
+        fs.writeFileSync(path.join(dir, 'database.sql.gz'), require('zlib').gzipSync(Buffer.from('-- dump')));
+        return dir;
+      };
+    }
+    return svc;
+  };
+  const restoreDbRowsOnReplay = async () => {
+    const before = await db('photos').select();
+    require('../../src/utils/safeExec').spawnAsync.mockImplementation(async (command, args) => {
+      if (command === 'sqlite3' && args.some((arg) => String(arg).startsWith('.restore'))) {
+        for (const row of before) if (!(await db('photos').where({ id: row.id }).first())) await db('photos').insert(row);
+      }
+      return { stdout: '', stderr: '' };
+    });
+  };
+  const failRename = (match) => {
+    fs.promises.rename = async (from, to) => {
+      if (match(String(from), String(to))) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      return realRename(from, to);
+    };
+  };
+  const options = (restoreType, extra = {}) => ({ source: backupRoot, manifestPath: path.join(backupRoot, 'm.json'), restoreType, ...extra });
+
+  it('a file that could not be moved, with no rollback: the watcher stays stopped, nothing is imported', async () => {
+    const kept = [await addPhoto(galleryId, 'gallery', 'kept.jpg')];
+    const manifest = backupOf(['events/active/gallery/kept.jpg']);
+    manifest.database = { type: 'sqlite', checksum: sha256(Buffer.from('dump')) };
+    await addPhoto(galleryId, 'gallery', 'stuck.jpg', { visibility: 'hidden' });
+    watcher().startFileWatcher();
+    await delay(500); // its start-up scan, done long before a restore
+    failRename((from) => from.endsWith('stuck.jpg'));
+    const svc = service(manifest, kept);
+    await expect(svc.restore(options('database', { skipPreBackup: true }))).rejects.toThrow(/could not be moved/);
+    await delay(1000);
+    expect(watcher().fileWatcherRunning()).toBe(false);
+    expect(await db('photos').where({ filename: 'stuck.jpg' }).first()).toBeUndefined();
+    expect(svc.restoreLog.some((entry) => /watcher stays stopped/i.test(entry.message))).toBe(true);
+  });
+
+  it('a file that could not be moved, rolled back: the watcher runs again once the rows are back', async () => {
+    const kept = [await addPhoto(galleryId, 'gallery', 'kept.jpg')];
+    const manifest = backupOf(['events/active/gallery/kept.jpg']);
+    manifest.database = { type: 'sqlite', checksum: sha256(Buffer.from('dump')) };
+    await addPhoto(galleryId, 'gallery', 'stuck.jpg', { visibility: 'hidden' });
+    await restoreDbRowsOnReplay();
+    watcher().startFileWatcher();
+    await delay(500); // its start-up scan, done long before a restore
+    failRename((from) => from.endsWith('stuck.jpg'));
+    const svc = service(manifest, kept, { safetyBackup: true });
+    await expect(svc.restore(options('database'))).rejects.toThrow(/could not be moved/);
+    expect(watcher().fileWatcherRunning()).toBe(true);
+    await delay(500);
+    await watcher().stopFileWatcher();
+    const rows = await db('photos').where({ filename: 'stuck.jpg' });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].visibility).toBe('hidden');
+  });
+
+  it('rolls back once, and a file it cannot put back fails the rollback and keeps the safety backup', async () => {
+    const kept = [await addPhoto(galleryId, 'gallery', 'kept.jpg')];
+    const manifest = backupOf(['events/active/gallery/kept.jpg']);
+    manifest.database = { type: 'sqlite', checksum: sha256(Buffer.from('dump')) };
+    await addPhoto(galleryId, 'gallery', 'hidden.jpg', { visibility: 'hidden' });
+    await restoreDbRowsOnReplay();
+    const svc = service(manifest, kept, { safetyBackup: true, verification: false });
+    const rollback = jest.spyOn(svc, 'attemptRollback');
+    failRename((from) => from.includes('restore-recovery') && from.endsWith('hidden.jpg'));
+    await expect(svc.restore(options('database'))).rejects.toThrow(/Post-restore verification failed/);
+    expect(rollback).toHaveBeenCalledTimes(1);
+    const run = await db('restore_runs').orderBy('id', 'desc').first();
+    expect(run.error_message).toMatch(/ROLLBACK ALSO FAILED.*hidden\.jpg/);
+    expect(fs.existsSync(svc.preRestoreBackupPath)).toBe(true);
+    expect(svc.recoveryMoves.keys).toEqual(['events/active/gallery/hidden.jpg']);
+    expect(fs.existsSync(recovered(svc.recoveryMoves.folder, 'events/active/gallery/hidden.jpg'))).toBe(true);
+  });
+
+  it('follows a linked gallery folder inside the storage root, as the watcher does, and moves what is there', async () => {
+    put('linked-target/late.jpg');
+    fs.mkdirSync(path.join(storageRoot, 'events/active/gallery'), { recursive: true });
+    fs.symlinkSync(path.join(storageRoot, 'linked-target'), path.join(storageRoot, 'events/active/gallery/linked'));
+    const svc = new RestoreService();
+    svc.performDatabaseRestore = rollBackRows([]);
+    const result = await svc.performFullRestore(backupRoot, backupOf([]), { restoreType: 'full' });
+    expect(result.recoveredFiles.files).toEqual(['events/active/gallery/linked/late.jpg']);
+    expect(fs.existsSync(path.join(storageRoot, 'linked-target/late.jpg'))).toBe(false);
+    fs.rmSync(path.join(storageRoot, 'linked-target'), { recursive: true, force: true });
+  });
+
+  it('refuses, moving nothing, when a linked folder leads out of the storage root', async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-restore-unknown-outside-'));
+    fs.writeFileSync(path.join(outside, 'library.jpg'), jpeg);
+    put('events/active/gallery/late.jpg');
+    fs.symlinkSync(outside, path.join(storageRoot, 'events/active/gallery/library'));
+    // A loop is walked once.
+    fs.symlinkSync(path.join(storageRoot, 'events/active/gallery'), path.join(storageRoot, 'events/active/gallery/loop'));
+    const svc = new RestoreService();
+    svc.performDatabaseRestore = rollBackRows([]);
+    await expect(svc.performFullRestore(backupRoot, backupOf([]), { restoreType: 'full' }))
+      .rejects.toThrow(/outside the storage folder.*events\/active\/gallery\/library\/library\.jpg/);
+    expect(fs.existsSync(path.join(outside, 'library.jpg'))).toBe(true);
+    expect(fs.existsSync(storageFile('events/active/gallery/late.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(storageRoot, 'restore-recovery'))).toBe(false);
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+});

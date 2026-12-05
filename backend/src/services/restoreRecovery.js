@@ -44,29 +44,44 @@ const BATCH = 400;
 // The result and the log name this many files; the folder holds them all.
 const LISTED = 500;
 
-/** Storage-relative keys of the files under events/active/, without dot entries; streamed. */
-async function* watchedFiles(dir, rel) {
-  let handle;
+const contained = (root, target) => {
+  const relative = path.relative(root, target);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+};
+
+/**
+ * The files under events/active/ as the watcher sees them, streamed: dot
+ * entries left out, linked folders followed (chokidar follows them), each
+ * real folder once, so a link loop ends. `outside` marks a file in a folder
+ * that really lies outside the storage root: moving it would take it out of
+ * a library this install does not own. A linked file is moved as the link;
+ * the file it points at stays.
+ */
+async function* watchedFiles(dir, rel, walk) {
+  let real;
   try {
-    handle = await fsp.opendir(dir);
+    real = await fsp.realpath(dir);
   } catch (error) {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
     throw error;
   }
+  if (walk.visited.has(real)) return;
+  walk.visited.add(real);
+  const outside = !contained(walk.root, real);
+  const handle = await fsp.opendir(dir);
   for await (const entry of handle) {
     // The watcher ignores dotfiles and dot folders.
     if (entry.name.startsWith('.')) continue;
     const key = `${rel}/${entry.name}`;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      yield* watchedFiles(full, key);
+      yield* watchedFiles(full, key, walk);
     } else if (entry.isFile()) {
-      yield key;
+      yield { key, outside };
     } else if (entry.isSymbolicLink()) {
-      // A link to a file moves as the link; the file it points at stays.
-      // A linked folder is not walked: what is in it lives elsewhere.
       const target = await fsp.stat(full).catch(() => null);
-      if (target && target.isFile()) yield key;
+      if (target && target.isDirectory()) yield* watchedFiles(full, key, walk);
+      else if (target && target.isFile()) yield { key, outside };
     }
   }
 }
@@ -149,11 +164,20 @@ async function moveAsideUnknownEventFiles({
     return { folder: null, count: 0, files: [], truncated: false, skipped: `storage backend ${kind}` };
   }
   const resumeWatcher = await pauseWatcher();
+  let result;
   try {
-    return await sortOut({ knownKeys, executor, log, moves });
-  } finally {
-    await resumeWatcher();
+    result = await sortOut({ knownKeys, executor, log, moves });
+  } catch (error) {
+    // A file may still sit in its gallery folder with no row: the watcher's
+    // scan on starting again would publish it. The caller starts it once a
+    // rollback has brought the rows back (moves.resumeWatcher).
+    moves.resumeWatcher = resumeWatcher;
+    log('warn', 'The file watcher stays stopped: files the backup does not hold are still in the gallery folders '
+      + 'and would be imported as visible photos.');
+    throw error;
   }
+  await resumeWatcher();
+  return result;
 }
 
 async function sortOut({ knownKeys, executor, log, moves }) {
@@ -164,6 +188,7 @@ async function sortOut({ knownKeys, executor, log, moves }) {
   const root = getStoragePath();
 
   const unknown = [];
+  const outside = new Set();
   let batch = [];
   const settle = async () => {
     if (batch.length === 0) return;
@@ -171,18 +196,31 @@ async function sortOut({ knownKeys, executor, log, moves }) {
     for (const key of batch) if (!withRows.has(key)) unknown.push(key);
     batch = [];
   };
-  for await (const key of watchedFiles(path.join(root, WATCHED_ROOT), WATCHED_ROOT)) {
+  const walk = { root: await fsp.realpath(root), visited: new Set() };
+  for await (const { key, outside: elsewhere } of watchedFiles(path.join(root, WATCHED_ROOT), WATCHED_ROOT, walk)) {
     if (known.has(key)) continue;
     if (!importableMedia(key.slice(WATCHED_ROOT.length + 1))) continue;
     if (isEditorCopyName(key)) continue;
     // An upload stored this file and is about to write its row.
     if (promotionSettled(key)) continue;
+    if (elsewhere) outside.add(key);
     batch.push(key);
     if (batch.length >= BATCH) await settle();
   }
   await settle();
 
   if (unknown.length === 0) return { folder: null, count: 0, files: [], truncated: false };
+
+  // Not taken out of a linked library outside the storage root, and not left
+  // to be published either: nothing is moved, and the restore rolls back.
+  const elsewhere = unknown.filter((key) => outside.has(key));
+  if (elsewhere.length) {
+    log('error', `${elsewhere.length} file(s) the backup does not hold are in a linked folder outside the storage folder`,
+      { files: elsewhere.slice(0, LISTED) });
+    throw new Error(`${elsewhere.length} file(s) the backup does not hold are in a linked folder outside the storage folder; `
+      + 'they are not moved out of a library this install does not own, and would be published at the next start: '
+      + `${elsewhere.slice(0, 5).join('; ')}`);
+  }
 
   await fsp.mkdir(path.join(root, RECOVERY_ROOT), { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -236,7 +274,8 @@ async function moveBackRecoveredFiles(moves, { log = () => {} } = {}) {
   const root = getStoragePath();
   const failed = [];
   let restored = 0;
-  for (const key of moves.keys) {
+  // An entry stays until its file is back, so a retry still knows it.
+  for (const key of [...moves.keys]) {
     const from = inStorage(root, moves.folder, key);
     const to = inStorage(root, key);
     try {
@@ -246,18 +285,20 @@ async function moveBackRecoveredFiles(moves, { log = () => {} } = {}) {
       } else {
         await relocate(from, to);
       }
+      moves.keys.splice(moves.keys.indexOf(key), 1);
       restored++;
     } catch (error) {
       failed.push({ path: key, error: error.message });
     }
   }
-  await removeEmptyFolders(path.join(root, ...moves.folder.split('/')));
-  await fsp.rmdir(path.join(root, RECOVERY_ROOT)).catch(() => {});
   if (restored) log('info', `Put ${restored} file(s) moved out of the gallery folders back from ${moves.folder}`);
   if (failed.length) {
     throw new Error(`${failed.length} file(s) moved out of the gallery folders could not be put back and are still in `
       + `${moves.folder}: ${failed.slice(0, 5).map((f) => `${f.path} (${f.error})`).join('; ')}`);
   }
+  await removeEmptyFolders(path.join(root, ...moves.folder.split('/')));
+  await fsp.rmdir(path.join(root, RECOVERY_ROOT)).catch(() => {});
+  moves.folder = null;
   return restored;
 }
 
