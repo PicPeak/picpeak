@@ -512,6 +512,81 @@ describe('nested folders', () => {
     });
   });
 
+  describe('folder cover (issue 2728)', () => {
+    const patchCover = (folderId, heroPhotoId) => request(app)
+      .patch(`/api/admin/events/${eventId}/folders/${folderId}`).send({ hero_photo_id: heroPhotoId });
+    const heroOf = async (folderId) => (await db('photo_categories').where('id', folderId).first()).hero_photo_id;
+
+    it('sets a subfolder\'s cover from its own subtree, and the guest payload names it', async () => {
+      const { folderId: activity } = await tree.ensurePath(eventId, ['Friday', 'Activity A']);
+      const { folderId: part } = await tree.ensurePath(eventId, ['Friday', 'Activity A', 'Part 1']);
+      await addPhoto('first.jpg', { folder_id: activity });
+      const deep = await addPhoto('deep.jpg', { folder_id: part });
+
+      const res = await patchCover(activity, deep);
+      expect(res.status).toBe(200);
+      expect(res.body.folders.find((f) => f.id === activity).hero_photo_id).toBe(deep);
+      expect(Number(await heroOf(activity))).toBe(deep);
+
+      const guest = await request(app).get('/api/gallery/camp/photos');
+      expect(guest.body.categories.find((c) => c.id === activity).hero_photo_id).toBe(deep);
+    });
+
+    it('resets to automatic with null', async () => {
+      const { folderId } = await tree.ensurePath(eventId, ['Friday', 'Activity A']);
+      const photo = await addPhoto('a.jpg', { folder_id: folderId });
+      await db('photo_categories').where('id', folderId).update({ hero_photo_id: photo });
+
+      const res = await patchCover(folderId, null);
+      expect(res.status).toBe(200);
+      expect(await heroOf(folderId)).toBeNull();
+    });
+
+    it('refuses a photo outside the folder\'s subtree, of another event, trashed or under review', async () => {
+      const { folderId: activity } = await tree.ensurePath(eventId, ['Friday', 'Activity A']);
+      const { folderId: saturday } = await tree.ensurePath(eventId, ['Saturday']);
+      const sibling = await addPhoto('sat.jpg', { folder_id: saturday });
+      const friday = (await tree.eventFolders(eventId)).find((f) => f.name === 'Friday');
+      const parentOnly = await addPhoto('friday.jpg', { folder_id: friday.id });
+      const trashed = await addPhoto('trashed.jpg', { folder_id: activity, deleted_at: new Date().toISOString() });
+      const review = await addPhoto('review.jpg', { folder_id: activity, moderation_status: 'pending' });
+      const otherEvent = idOf(await db('events').insert({
+        slug: 'other-2728', event_type: 'other', event_name: 'Other', event_date: '2026-07-03',
+        host_email: 'h@example.com', admin_email: 'a@example.com', password_hash: 'x',
+        share_link: '/gallery/other-2728/s', share_token: 'other-2728-share',
+        expires_at: new Date(Date.now() + 30 * 864e5).toISOString(),
+        is_active: 1, is_archived: 0, is_draft: 0, require_password: 0, created_at: new Date().toISOString(),
+      }).returning('id'));
+      const foreign = idOf(await db('photos').insert({
+        event_id: otherEvent, filename: 'x.jpg', path: 'other/x.jpg', type: 'individual', folder_id: activity,
+        uploaded_at: new Date().toISOString(), processing_status: 'complete',
+      }).returning('id'));
+
+      try {
+        for (const photo of [sibling, parentOnly, trashed, review, foreign, 999999]) {
+          const res = await patchCover(activity, photo);
+          expect(res.status).toBe(404);
+        }
+        expect(await heroOf(activity)).toBeNull();
+        expect((await patchCover(activity, 'abc')).status).toBe(400);
+        expect((await patchCover(activity, true)).status).toBe(400);
+      } finally {
+        await db('photos').where('event_id', otherEvent).del();
+        await db('events').where('id', otherEvent).del();
+      }
+    });
+
+    it('refuses a folder of another event and a caller without folders.manage', async () => {
+      const { folderId } = await tree.ensurePath(eventId, ['Friday', 'Activity A']);
+      const photo = await addPhoto('a.jpg', { folder_id: folderId });
+
+      expect((await request(app).patch(`/api/admin/events/${eventId + 1000}/folders/${folderId}`).send({ hero_photo_id: photo })).status).toBe(404);
+      canManage = false;
+      expect((await patchCover(folderId, photo)).status).toBe(403);
+      expect(await heroOf(folderId)).toBeNull();
+    });
+  });
+
   describe('guest payload', () => {
     it('includes every ancestor of a used folder, folder_id, and the inherited download block', async () => {
       const { folderId: part1 } = await tree.ensurePath(eventId, ['Saturday', 'Activity B', 'Part 1']);

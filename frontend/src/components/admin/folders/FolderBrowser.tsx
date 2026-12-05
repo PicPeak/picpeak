@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { clsx } from 'clsx';
-import { ChevronRight, Download, DownloadCloud, Folder, FolderClock, FolderInput, FolderPlus, FolderTree, Pencil, Trash2 } from 'lucide-react';
+import { ChevronRight, Download, DownloadCloud, Folder, FolderClock, FolderInput, FolderPlus, FolderTree, Image as ImageIcon, Pencil, Trash2 } from 'lucide-react';
 import { Button, useConfirm } from '../../common';
 import { foldersService, type GalleryFolder } from '../../../services/folders.service';
 import type { PhotoFolderFilter } from '../../../services/photos.service';
@@ -16,6 +16,7 @@ import {
   recursivePhotoCount,
   subtreeHeight,
 } from '../../../utils/folderTree';
+import { FolderCoverModal } from './FolderCoverModal';
 import { FolderNameModal } from './FolderNameModal';
 import { FolderPickerModal } from './FolderPickerModal';
 import { folderErrorMessage, invalidateFolderViews } from './folderQueries';
@@ -36,7 +37,7 @@ interface FolderBrowserProps {
  * Folder bar of the event's Photos tab (issue 1786): a breadcrumb and the
  * subfolders of the current level, filtering the grid by folder the way the
  * guest gallery opens one folder at a time. "All photos" keeps the old flat
- * list. Editing (create, rename, move, delete, per-folder downloads) needs
+ * list. Editing (create, rename, move, delete, cover, per-folder downloads) needs
  * folders.manage; the server checks it again.
  */
 export const FolderBrowser: React.FC<FolderBrowserProps> = ({
@@ -51,7 +52,7 @@ export const FolderBrowser: React.FC<FolderBrowserProps> = ({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const confirm = useConfirm();
-  const [dialog, setDialog] = useState<'create' | 'rename' | 'move' | null>(null);
+  const [dialog, setDialog] = useState<'create' | 'rename' | 'move' | 'cover' | null>(null);
 
   const current = typeof value === 'number' ? folders.find((f) => f.id === value) ?? null : null;
   const parentId = current?.id ?? null;
@@ -88,6 +89,19 @@ export const FolderBrowser: React.FC<FolderBrowserProps> = ({
       foldersService.update(eventId, id, { parent_id: parent }),
     onSuccess: () => {
       toast.success(t('photos.folders.moved', 'Folder moved'));
+      setDialog(null);
+      done();
+    },
+    onError: onError(t('photos.folders.updateFailed', 'The folder could not be changed')),
+  });
+
+  const coverMutation = useMutation({
+    mutationFn: ({ id, photoId }: { id: number; photoId: number | null }) =>
+      foldersService.update(eventId, id, { hero_photo_id: photoId }),
+    onSuccess: (_data, { photoId }) => {
+      toast.success(photoId
+        ? t('photos.folders.coverSet', 'Cover photo set')
+        : t('photos.folders.coverReset', 'The folder\'s first photo is the cover again'));
       setDialog(null);
       done();
     },
@@ -204,6 +218,9 @@ export const FolderBrowser: React.FC<FolderBrowserProps> = ({
                 <Button variant="ghost" size="sm" leftIcon={<FolderInput className="w-4 h-4" />} onClick={() => setDialog('move')}>
                   {t('photos.folders.move', 'Move')}
                 </Button>
+                <Button variant="ghost" size="sm" leftIcon={<ImageIcon className="w-4 h-4" />} onClick={() => setDialog('cover')}>
+                  {t('photos.folders.cover', 'Cover photo')}
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -316,6 +333,15 @@ export const FolderBrowser: React.FC<FolderBrowserProps> = ({
             isLoading={moveMutation.isPending}
             onClose={() => setDialog(null)}
             onConfirm={(parent) => moveMutation.mutate({ id: current.id, parent })}
+          />
+          <FolderCoverModal
+            isOpen={dialog === 'cover'}
+            eventId={eventId}
+            folder={current}
+            folders={folders}
+            isLoading={coverMutation.isPending}
+            onClose={() => setDialog(null)}
+            onSelect={(photoId) => coverMutation.mutate({ id: current.id, photoId })}
           />
         </>
       )}
