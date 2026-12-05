@@ -758,6 +758,8 @@ class RestoreService {
         break;
       case 'database':
         restoreResult = await this.performDatabaseRestore(localBackupPath, manifest, options);
+        // The rows are rolled back here too, the files stay: see moveAsideUnknownFiles.
+        restoreResult.recoveredFiles = await this.moveAsideUnknownFiles(manifest);
         needsFaceRequeue = true;
         break;
       case 'files':
@@ -1732,6 +1734,25 @@ class RestoreService {
     }
   }
 
+  /**
+   * After a restore that replaced the database (full or database-only): the
+   * files under events/active/ that the backup does not hold and no restored
+   * row names, uploads made after the backup, go to restore-recovery/<time>/
+   * (issue 2699). Left in place, the watcher's boot scan imports each one as
+   * a visible photo, even one that was hidden, under review or in the trash.
+   * Runs in the same step as the file restore, before the restore ends and
+   * anything can restart the watcher.
+   * Throws when one cannot be moved; the restore then rolls back.
+   * Files-only and selective restores keep the live rows and move nothing.
+   */
+  async moveAsideUnknownFiles(manifest) {
+    this.updateProgress('Moving files the backup does not hold out of the gallery folders...');
+    const knownKeys = new Set(((manifest.files && manifest.files.manifest) || []).map(file => file.path));
+    return require('./restoreRecovery').moveAsideUnknownEventFiles({
+      knownKeys, log: (level, message, data) => this.log(level, message, data),
+    });
+  }
+
   async performFullRestore(backupPath, manifest, options) {
     const result = {
       databaseRestored: false,
@@ -1747,6 +1768,9 @@ class RestoreService {
       // Then restore files
       const filesResult = await this.performFilesRestore(backupPath, manifest, options);
       result.filesRestored = filesResult.filesRestored;
+
+      // Last, before anything can restart the watcher: see moveAsideUnknownFiles.
+      result.recoveredFiles = await this.moveAsideUnknownFiles(manifest);
 
       return result;
 
