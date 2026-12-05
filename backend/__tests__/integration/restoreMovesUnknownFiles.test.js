@@ -90,6 +90,9 @@ function backupOf(keys) {
   return { backup: { id: 'b1', type: 'full', timestamp: new Date().toISOString() }, files: { count: manifest.length, total_size: 0, manifest }, database: {}, metadata: {} };
 }
 
+/** An empty backup: its folder and manifest, in the order performFullRestore takes them. */
+const emptyBackup = () => { const manifest = backupOf([]); return [backupRoot, manifest]; };
+
 /** What chokidar's boot scan does: 'add' for every file under events/active. */
 async function bootScan() {
   const root = path.join(storageRoot, 'events/active');
@@ -207,7 +210,7 @@ describe('what counts as known', () => {
     put('events/active/created-later/a.jpg');
     const svc = new RestoreService();
     svc.performDatabaseRestore = rollBackRows([]);
-    const result = await svc.performFullRestore(backupRoot, backupOf([]), { restoreType: 'full' });
+    const result = await svc.performFullRestore(...emptyBackup(), { restoreType: 'full' });
     expect(result.recoveredFiles.files).toEqual(['events/active/created-later/a.jpg']);
   });
 });
@@ -484,7 +487,7 @@ describe('round 2: the watcher after a failed move, a failed move-back, linked f
     fs.symlinkSync(path.join(storageRoot, 'linked-target'), path.join(storageRoot, 'events/active/gallery/linked'));
     const svc = new RestoreService();
     svc.performDatabaseRestore = rollBackRows([]);
-    const result = await svc.performFullRestore(backupRoot, backupOf([]), { restoreType: 'full' });
+    const result = await svc.performFullRestore(...emptyBackup(), { restoreType: 'full' });
     expect(result.recoveredFiles.files).toEqual(['events/active/gallery/linked/late.jpg']);
     expect(fs.existsSync(path.join(storageRoot, 'linked-target/late.jpg'))).toBe(false);
     fs.rmSync(path.join(storageRoot, 'linked-target'), { recursive: true, force: true });
@@ -499,11 +502,80 @@ describe('round 2: the watcher after a failed move, a failed move-back, linked f
     fs.symlinkSync(path.join(storageRoot, 'events/active/gallery'), path.join(storageRoot, 'events/active/gallery/loop'));
     const svc = new RestoreService();
     svc.performDatabaseRestore = rollBackRows([]);
-    await expect(svc.performFullRestore(backupRoot, backupOf([]), { restoreType: 'full' }))
+    await expect(svc.performFullRestore(...emptyBackup(), { restoreType: 'full' }))
       .rejects.toThrow(/outside the storage folder.*events\/active\/gallery\/library\/library\.jpg/);
     expect(fs.existsSync(path.join(outside, 'library.jpg'))).toBe(true);
     expect(fs.existsSync(storageFile('events/active/gallery/late.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(storageRoot, 'restore-recovery'))).toBe(false);
     fs.rmSync(outside, { recursive: true, force: true });
+  });
+});
+
+describe('round 3: aliased folders, and the watcher until the restore is done', () => {
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const watcher = () => require('../../src/services/fileWatcher');
+  afterEach(async () => {
+    await watcher().stopFileWatcher();
+    fs.rmSync(path.join(storageRoot, 'shared-real'), { recursive: true, force: true });
+  });
+
+  it('moves nothing when one folder is reachable under two gallery paths, and says why', async () => {
+    // gallery/a and gallery/b are the same folder; the restored row names it by b.
+    fs.mkdirSync(path.join(storageRoot, 'shared-real'), { recursive: true });
+    fs.writeFileSync(path.join(storageRoot, 'shared-real/photo.jpg'), jpeg);
+    fs.mkdirSync(path.join(storageRoot, 'events/active/gallery'), { recursive: true });
+    fs.symlinkSync(path.join(storageRoot, 'shared-real'), path.join(storageRoot, 'events/active/gallery/a'));
+    fs.symlinkSync(path.join(storageRoot, 'shared-real'), path.join(storageRoot, 'events/active/gallery/b'));
+    const id = unwrap(await db('photos').insert({
+      event_id: galleryId, filename: 'b-photo.jpg', original_filename: 'b-photo.jpg', path: 'gallery/b/photo.jpg', type: 'individual',
+      size_bytes: jpeg.length, processing_status: 'complete', uploaded_at: new Date().toISOString(), media_type: 'image', mime_type: 'image/jpeg',
+    }).returning('id'));
+    const svc = new RestoreService();
+    svc.performDatabaseRestore = rollBackRows([id]);
+    await expect(svc.performFullRestore(...emptyBackup(), { restoreType: 'full' }))
+      .rejects.toThrow(/more than one path/);
+    expect(fs.existsSync(path.join(storageRoot, 'shared-real/photo.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(storageRoot, 'restore-recovery'))).toBe(false);
+  });
+
+  it('keeps the watcher stopped until verification is done, so its start-up repair cannot remove a restored shared thumbnail', async () => {
+    // Two restored photos share one thumbnail, as the backup holds it; the
+    // watcher's start-up repair gives each its own and removes the shared one.
+    put('thumbnails/shared.jpg');
+    const ids = [
+      await addPhoto(galleryId, 'gallery', 'one.jpg', { thumbnail_path: 'thumbnails/shared.jpg' }),
+      await addPhoto(galleryId, 'gallery', 'two.jpg', { thumbnail_path: 'thumbnails/shared.jpg' }),
+    ];
+    const manifest = backupOf(['events/active/gallery/one.jpg', 'events/active/gallery/two.jpg', 'thumbnails/shared.jpg']);
+    manifest.database = { type: 'sqlite', checksum: sha256(Buffer.from('dump')) };
+    put('events/active/gallery/late.jpg');
+    watcher().startFileWatcher();
+    await delay(500);
+    // Its own start-up repair already ran; the restored rows bring the shared key back.
+    await db('photos').whereIn('id', ids).update({ thumbnail_path: 'thumbnails/shared.jpg' });
+    put('thumbnails/shared.jpg');
+
+    const svc = new RestoreService();
+    svc.tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-restore-unknown-r3-'));
+    svc.loadAndValidateManifest = async () => require('../../src/services/backupManifest').signManifest({
+      ...manifest, manifest: { version: '3.0' }, system: {}, application: {}, verification: {},
+    });
+    svc.performPreRestoreValidation = async () => ({ isValid: true, errors: [], warnings: [] });
+    svc.checkDiskSpace = async () => ({ hasEnoughSpace: true });
+    svc.sendRestoreNotification = async () => {};
+    svc.requeueFaceScans = async () => {};
+    svc.performDatabaseRestore = rollBackRows(ids);
+    let runningAtVerification = null;
+    svc.performPostRestoreVerification = async () => {
+      runningAtVerification = watcher().fileWatcherRunning();
+      await delay(500);
+      const missing = fs.existsSync(storageFile('thumbnails/shared.jpg')) ? [] : ['File not found after restore: thumbnails/shared.jpg'];
+      return { isValid: missing.length === 0, errors: missing, checksums: {} };
+    };
+    const outcome = await svc.restore({ source: backupRoot, manifestPath: path.join(backupRoot, 'm.json'), restoreType: 'full', skipPreBackup: true });
+    expect(outcome.success).toBe(true);
+    expect(runningAtVerification).toBe(false);
+    expect(outcome.result.recoveredFiles.files).toEqual(['events/active/gallery/late.jpg']);
+    expect(watcher().fileWatcherRunning()).toBe(true);
   });
 });
