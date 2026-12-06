@@ -1023,7 +1023,16 @@ class RestoreService {
       // Verified, migrated and done, with the gallery folders sorted in this
       // run: the watcher held by this run or an earlier failed one can scan
       // them again. A files-only or selective restore sorted nothing.
-      if (this.recoveryMoves) await this.resumeHeldWatcher('after the restore');
+      // Not while files were left in place (links in the gallery folders):
+      // its scan would publish them at once.
+      const leftovers = restoreResult && restoreResult.recoveredFiles && restoreResult.recoveredFiles.unmovedLeftovers;
+      if (leftovers && leftovers.count > 0) {
+        this.log('warn', `Auto-import stays off in this process: ${leftovers.count} file(s) the backup does not hold `
+          + 'were left in the gallery folders because they hold links. Move them out of events/active/ (listed in the '
+          + 'restore result) before the backend restarts, or its start-up scan imports them as visible photos.');
+      } else if (this.recoveryMoves) {
+        await this.resumeHeldWatcher('after the restore');
+      }
 
       // Update restore run record
       await persistRestoreRun(restoreRun, {
