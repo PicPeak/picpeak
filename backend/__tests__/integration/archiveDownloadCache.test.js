@@ -108,7 +108,7 @@ describe('gallery archive and the download-all cache', () => {
     const id = await makeEvent(slug, 3);
     const built = await downloadZipService.generateZip(id);
     expect(built).toMatchObject({ success: true });
-    const cacheKey = downloadZipService.getCacheKey(slug);
+    const cacheKey = built.key;
     expect(await storage.exists(cacheKey)).toBe(true);
 
     await archiveEvent(await db('events').where({ id }).first());

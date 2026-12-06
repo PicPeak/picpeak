@@ -268,6 +268,18 @@ async function deleteClaimedEvent(eventId, event, adminContext, supersededArchiv
   // local disk the folder sweep above already covers the originals, but the
   // tiers, watermarks and the archive live outside the event folder and would
   // otherwise leak there too.
+  // Every generation of the download-all zip (issue 2698), not only the one
+  // the row names: a stale build or a failed delete leaves others behind. On
+  // local disk the folder removal above took them.
+  try {
+    const storage = require('../../services/storage').getStorage();
+    if (storage.kind() !== 'local') {
+      for (const key of await require('../../services/downloadZipService').archiveKeys(event.slug)) storageKeys.add(key);
+    }
+  } catch (listErr) {
+    logger.warn('Could not list the download-all zips during cascade delete', { eventId, error: listErr.message });
+  }
+
   if (storageKeys.size > 0) {
     const { getStorage } = require('../../services/storage');
     let removed = 0;
