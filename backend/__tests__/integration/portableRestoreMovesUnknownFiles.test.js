@@ -150,6 +150,67 @@ describe('the worker steps under the restore lock', () => {
   });
 });
 
+describe('the operator fence reset of an attempt that moved files and died before its commit', () => {
+  const crypto = require('crypto');
+  const realRename = fsp.rename;
+  let attemptId; let attempt;
+
+  beforeEach(async () => {
+    await db('photos').del();
+    fs.rmSync(path.join(storageRoot, 'events'), { recursive: true, force: true });
+    await uploadLate();
+    const rows = await db('photos').select();
+    // The attempt ran with the archive's rows (none of these) and moved the files aside.
+    await db('photos').del();
+    attemptId = crypto.randomUUID();
+    const maintenanceRoot = path.join(fs.realpathSync(storageRoot), '.picpeak-maintenance');
+    fs.mkdirSync(maintenanceRoot, { recursive: true, mode: 0o700 });
+    attempt = path.join(maintenanceRoot, attemptId);
+    fs.mkdirSync(attempt, { mode: 0o700 });
+    const moved = await require('../../src/services/portableImportMaintenance').moveAsideLeftovers(attempt, new Set(), db);
+    expect(moved.files.sort()).toEqual(late);
+    // It died before the commit: the database is the one from before, with their rows.
+    await db('photos').insert(rows);
+    await db('portable_restore_control').delete();
+    await db('portable_restore_control').insert({ id: 1, storage_id: crypto.randomUUID(), state: 'recovery_required',
+      generation: 0, revision: 3, epoch: crypto.randomUUID(), attempt_id: attemptId, owner_instance_id: crypto.randomUUID() });
+  });
+  afterEach(async () => {
+    fsp.rename = realRename;
+    await db('portable_restore_control').delete();
+  });
+
+  const clearFence = () => require('../../src/services/portableRestoreFenceReset')
+    .clearFence({ db, leases: { probe: async () => 'free' }, actor: 'test' });
+
+  it('puts every moved file back before it reopens the instance and removes the attempt', async () => {
+    const result = await clearFence();
+    expect(result).toMatchObject({ cleared: true, outcome: 'rolled_back' });
+    for (const key of late) expect(fs.readFileSync(storageFile(key))).toEqual(jpeg);
+    expect(fs.existsSync(recoveryRoot())).toBe(false);
+    expect(fs.existsSync(attempt)).toBe(false);
+    expect((await db('portable_restore_control').where({ id: 1 }).first()).state).toBe('open');
+  });
+
+  it('refuses, naming the file, and keeps the fence and the attempt record when a file cannot be put back', async () => {
+    fsp.rename = async (from, to) => {
+      if (String(from).includes('.restore-recovery') && String(from).endsWith('review.jpg')) {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      }
+      return realRename(from, to);
+    };
+    await expect(clearFence()).rejects.toThrow(/review\.jpg/);
+    expect((await db('portable_restore_control').where({ id: 1 }).first()).state).toBe('recovery_required');
+    expect(fs.existsSync(path.join(attempt, 'moved-aside.json'))).toBe(true);
+
+    // Once the cause is fixed, the reset completes.
+    fsp.rename = realRename;
+    await expect(clearFence()).resolves.toMatchObject({ cleared: true, outcome: 'rolled_back' });
+    for (const key of late) expect(fs.existsSync(storageFile(key))).toBe(true);
+    expect(fs.existsSync(recoveryRoot())).toBe(false);
+  });
+});
+
 describe('the restore result', () => {
   const { recoveredFilesResult } = require('../../src/services/portableRestoreWorker');
 

@@ -59,6 +59,16 @@ async function clearFence({ db = require('../database/db').db, force = false, le
     } catch (error) {
       if (error.code !== 'ENOENT') throw Object.assign(new Error(`The restore's file journal could not be rolled back: ${error.message}`), { code: 'RESTORE_JOURNAL_UNSAFE' });
     }
+    // Files the attempt moved out of the gallery folders before it died
+    // (issue 2741) go back too, before the fence opens and the attempt
+    // directory, which records them, is removed. One that cannot go back
+    // keeps the fence and the record.
+    try {
+      await require('./portableImportMaintenance').putBackLeftovers(
+        path.join(await fs.promises.realpath(getStoragePath()), restorePaths.MAINTENANCE, row.attempt_id));
+    } catch (error) {
+      throw Object.assign(new Error(`Files the restore moved out of the gallery folders could not be put back: ${error.message}`), { code: 'RESTORE_JOURNAL_UNSAFE' });
+    }
   }
   const outcome = committed ? 'committed' : 'rolled_back';
   const generation = row.generation + (row.state === 'restart_required' ? 0 : 1);
