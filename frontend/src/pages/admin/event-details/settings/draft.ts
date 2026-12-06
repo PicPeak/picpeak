@@ -42,7 +42,7 @@ export type SettingsSectionKey =
   | 'danger';
 
 // The sections a link can open (`?section=`).
-const LINKED_SECTIONS: SettingsSectionKey[] = ['general', 'access', 'downloads', 'pricing', 'guests', 'appearance', 'source', 'delivery', 'reminder', 'slideshow', 'embed', 'website', 'faces', 'tags', 'danger'];
+const LINKED_SECTIONS: SettingsSectionKey[] = ['general', 'access', 'downloads', 'pricing', 'guests', 'appearance', 'source', 'delivery', 'reminder', 'slideshow', 'embed', 'website', 'faces', 'tags', 'languages', 'danger'];
 
 export function isLinkedSection(value: string | null): value is SettingsSectionKey {
   return value !== null && (LINKED_SECTIONS as string[]).includes(value);
