@@ -151,6 +151,8 @@ const belowWatched = (key) => key.slice(WATCHED_ROOT.length + 1);
  *
  * `moves` collects what was moved ({ folder, keys }) as it happens, also
  * when this throws, so a rollback can put it back (moveBackRecoveredFiles).
+ * `beforeMove({ folder, keys })` runs once before the first rename, so a
+ * caller can record durably what is about to move (the portable restore).
  *
  * Throws when a file could not be moved, after trying all of them: it would
  * be published at the next start. The restore then fails and rolls back.
@@ -160,12 +162,15 @@ const belowWatched = (key) => key.slice(WATCHED_ROOT.length + 1);
  */
 async function moveAsideUnknownEventFiles({
   knownKeys = new Set(), executor = db, log = () => {}, moves = { folder: null, keys: [] },
-  pauseWatcher = () => require('./fileWatcher').pauseFileWatcher(),
+  pauseWatcher = () => require('./fileWatcher').pauseFileWatcher(), beforeMove = async () => {},
 } = {}) {
   const kind = getStorage().kind();
   if (kind !== 'local') {
     return { folder: null, count: 0, files: [], truncated: false, skipped: `storage backend ${kind}` };
   }
+  // pauseWatcher null: no watcher runs in this process (the portable
+  // restore's worker; every runtime stopped its own for the fence).
+  if (!pauseWatcher) return sortOut({ knownKeys, executor, log, moves, beforeMove });
   // A watcher an earlier run left stopped is already held; it stays so.
   const resume = await pauseWatcher();
   if (!heldWatcher) {
@@ -173,7 +178,7 @@ async function moveAsideUnknownEventFiles({
     moves.heldWatcher = true;
   }
   try {
-    return await sortOut({ knownKeys, executor, log, moves });
+    return await sortOut({ knownKeys, executor, log, moves, beforeMove });
   } catch (error) {
     log('warn', 'The file watcher stays stopped: files the backup does not hold are still in the gallery folders '
       + 'and would be imported as visible photos.');
@@ -192,7 +197,7 @@ async function resumeHeldWatcher() {
 
 const watcherHeld = () => heldWatcher !== null;
 
-async function sortOut({ knownKeys, executor, log, moves }) {
+async function sortOut({ knownKeys, executor, log, moves, beforeMove }) {
   const { importableMedia } = require('./fileWatcher');
   const { isEditorCopyName } = require('./photoEditDuplicate');
   const { promotionSettled } = require('./watchFolderClaims');
@@ -235,6 +240,8 @@ async function sortOut({ knownKeys, executor, log, moves }) {
   const made = await fsp.mkdtemp(path.join(root, ...RECOVERY_ROOT.split('/'), `${stamp}-`));
   const folder = `${RECOVERY_ROOT}/${path.basename(made)}`;
   moves.folder = folder;
+  // Before the first rename: the caller records what is about to move.
+  await beforeMove({ folder, keys: unknown });
   const moved = moves.keys;
   const failed = [];
   for (const key of unknown) {
