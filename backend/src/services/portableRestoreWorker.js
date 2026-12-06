@@ -191,6 +191,34 @@ async function assertWorkerAuthority(executor) {
   return request;
 }
 
+// The files a portable restore moved out of the gallery folders, or listed
+// where it could not (restoreRecovery.js), as its result names them: a strict
+// copy whose lists stay within the result's byte bound. The recovery folder
+// holds every moved file and the log names up to 500.
+const LISTED_BYTES = 2048;
+function listing(value) {
+  if (!value || !Number.isSafeInteger(value.count) || value.count < 0 || !Array.isArray(value.files)) return null;
+  const files = [];
+  let bytes = 0;
+  for (const file of value.files) {
+    if (typeof file !== 'string' || !file.startsWith('events/active/')) return null;
+    bytes += Buffer.byteLength(JSON.stringify(file)) + 1;
+    if (bytes > LISTED_BYTES) break;
+    files.push(file);
+  }
+  return { count: value.count, files, truncated: value.truncated === true || files.length < value.files.length };
+}
+function recoveredFilesResult(value) {
+  const moved = value && typeof value === 'object' ? listing(value) : null;
+  if (!moved) return null;
+  const folder = typeof value.folder === 'string' && /^events\/active\/\.restore-recovery\/[A-Za-z0-9-]{1,128}$/.test(value.folder) ? value.folder : null;
+  const result = { folder, ...moved };
+  if (typeof value.skipped === 'string') result.skipped = value.skipped.slice(0, 128);
+  const leftovers = value.unmovedLeftovers && listing(value.unmovedLeftovers);
+  if (leftovers) result.unmovedLeftovers = { reason: String(value.unmovedLeftovers.reason || '').slice(0, 1024), ...leftovers };
+  return result;
+}
+
 async function runWorkerProcess(mode, requestPath) {
   if (process.platform !== 'linux' || !['import', 'recover'].includes(mode)) throw unsafe('Invalid portable worker mode');
   const request = await readOwnedJson(requestPath);
@@ -229,4 +257,4 @@ async function runWorkerProcess(mode, requestPath) {
 module.exports = { workerLeaseDescriptor, probeWorkerLease,
   startWorker: args => launch(args, 'import'), recoverWorker: args => launch(args, 'recover'),
   assertWorkerAuthority, runWorkerProcess, acquireRestoreDatabaseLock,
-  readOwnedJson, writeOwnedJson, workerConfiguration, digest };
+  readOwnedJson, writeOwnedJson, workerConfiguration, digest, recoveredFilesResult };
