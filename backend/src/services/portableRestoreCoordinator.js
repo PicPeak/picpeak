@@ -71,6 +71,8 @@ function summary(value = {}) {
   if (!value || typeof value !== 'object') return output;
   for (const key of ['tables', 'filesRestored']) if (Number.isSafeInteger(value[key]) && value[key] >= 0) output[key] = value[key];
   for (const key of ['usesExternalMedia', 'crossEngine', 'sessionInvalidated']) if (typeof value[key] === 'boolean') output[key] = value[key];
+  const recovered = require('./portableRestoreWorker').recoveredFilesResult(value.recoveredFiles);
+  if (recovered) output.recoveredFiles = recovered;
   return output;
 }
 function terminalError(value) {
