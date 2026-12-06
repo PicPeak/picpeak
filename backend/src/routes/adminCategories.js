@@ -104,9 +104,7 @@ async function refuseForeignCategoryEvent(req, res, eventId) {
  */
 async function heroCandidate(category, photoId) {
   if (parseBooleanInput(category.is_folder, false) && category.event_id) {
-    const ids = await folderTree.subtreeIds(category.event_id, category.id);
-    return livePhotos(db).where('id', photoId).whereIn('folder_id', ids)
-      .whereNull('moderation_status').first();
+    return folderTree.folderCoverCandidate(category.event_id, category.id, photoId);
   }
   // A team upload still under review (issue 743) cannot be a hero yet.
   return livePhotos(db).where({ id: photoId, category_id: category.id })
