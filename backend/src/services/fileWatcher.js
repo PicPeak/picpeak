@@ -72,6 +72,23 @@ async function stopFileWatcher() {
   await Promise.allSettled([...pending]);
 }
 
+/**
+ * Stop the watcher until the returned function starts it again, after every
+ * import it has in flight has finished. Starting it again scans the folder as
+ * a start does, so a file that arrived meanwhile is still imported. When it
+ * was not running, the returned function leaves it stopped.
+ */
+async function pauseFileWatcher() {
+  if (!watcher) return async () => {};
+  await stopFileWatcher();
+  return async () => { startFileWatcher(); };
+}
+
+/** Whether the watcher is running in this process. */
+function fileWatcherRunning() {
+  return watcher !== null;
+}
+
 function startFileWatcher() {
   if (watcher) return watcher;
   // Auto-import via filesystem watching only works with the local storage
@@ -212,28 +229,41 @@ async function readAllowedExtensions() {
   }
 }
 
+/**
+ * Whether the watcher imports a file at this path (relative to the watched
+ * folder) when it has no row: an image, RAW or video inside an event folder,
+ * not a temporary upload file. Null for a file it always passes over. Shared
+ * with the restore, which moves such files out of the watched folder when
+ * the backup it restored does not hold them (restoreRecovery.js).
+ */
+function importableMedia(relativePath) {
+  if (relativePath.split(/[/\\]/).length < 2) return null; // Not in correct folder structure
+  const ext = path.extname(relativePath).toLowerCase();
+  const detectedMime = mime.lookup(relativePath) || '';
+  const isVideo = isVideoMimeType(detectedMime, relativePath) || ['.mp4', '.mov', '.webm'].includes(ext);
+  const isRaw = !isVideo && isRawFilename(relativePath);
+  if (!isVideo && !isRaw && !IMAGE_EXTENSIONS.includes(ext)) return null;
+  // Skip temporary upload files
+  if (path.basename(relativePath).startsWith('temp_')) return null;
+  return { ext, detectedMime, isVideo, isRaw };
+}
+
 async function processNewPhoto(filePath) {
   const relativePath = path.relative(WATCH_PATH(), filePath);
   const pathParts = relativePath.split(path.sep);
-  
-  if (pathParts.length < 2) return; // Not in correct folder structure
-  
-  const eventSlug = pathParts[0];
-  const photoType = pathParts[1] === 'collages' ? 'collage' : 'individual';
-  
-  // Check if this is an image or video file
-  const ext = path.extname(filePath).toLowerCase();
-  const detectedMime = mime.lookup(filePath) || '';
-  const isVideo = isVideoMimeType(detectedMime, filePath) || ['.mp4', '.mov', '.webm'].includes(ext);
-  const isRaw = !isVideo && isRawFilename(filePath);
-  if (!isVideo && !isRaw && !IMAGE_EXTENSIONS.includes(ext)) return;
-  
-  // Skip temporary upload files
-  const filename = path.basename(filePath);
-  if (filename.startsWith('temp_')) {
-    logger.debug(`Skipping temporary upload file: ${filename}`);
+
+  const media = importableMedia(relativePath);
+  if (!media) {
+    if (path.basename(filePath).startsWith('temp_')) {
+      logger.debug(`Skipping temporary upload file: ${path.basename(filePath)}`);
+    }
     return;
   }
+  const { ext, detectedMime, isVideo, isRaw } = media;
+
+  const eventSlug = pathParts[0];
+  const photoType = pathParts[1] === 'collages' ? 'collage' : 'individual';
+  const filename = path.basename(filePath);
 
   // RAW is opt-in, the same switch the upload gate reads. Checked by
   // extension, not through the MIME map: nothing here came from a browser, so
@@ -490,4 +520,4 @@ async function removePhoto(filePath) {
   logger.info(`Removed photo: ${relativePath}`);
 }
 
-module.exports = { stopFileWatcher, startFileWatcher, findExistingPhoto, processNewPhoto, removePhoto, repairSharedThumbnails };
+module.exports = { stopFileWatcher, startFileWatcher, pauseFileWatcher, fileWatcherRunning, findExistingPhoto, importableMedia, processNewPhoto, removePhoto, repairSharedThumbnails };
