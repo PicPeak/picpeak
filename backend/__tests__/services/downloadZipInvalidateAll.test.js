@@ -25,6 +25,9 @@ describe('downloadZipService.invalidateAll with a build in flight (issue 1733)',
     service.pendingCleanups.clear();
     jest.spyOn(service, 'invalidate');
     jest.spyOn(service, '_cleanup').mockResolvedValue(undefined);
+    // The db mock has no increment(); the generation write (issue 2698) is not
+    // what these cases are about, and its retry would wait on fake timers.
+    jest.spyOn(service, '_retryWrite').mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -119,6 +122,9 @@ describe('downloadZipService.invalidateAll with a build in flight (issue 1733)',
     await Promise.resolve();
     expect(build).not.toHaveBeenCalled();
 
+    // The cleanup starts once the generation write (issue 2698) settled.
+    for (let i = 0; i < 20 && !finishCleanup; i += 1) await Promise.resolve();
+    expect(build).not.toHaveBeenCalled();
     finishCleanup();
     expect(await pending).toEqual({ success: true });
     expect(build).toHaveBeenCalledTimes(1);
@@ -164,7 +170,7 @@ describe('downloadZipService.invalidateAll with a build in flight (issue 1733)',
     const fs = require('fs');
     const path = require('path');
     const src = fs.readFileSync(path.join(__dirname, '../../src/services/downloadZipService.js'), 'utf8');
-    const write = src.indexOf("download_zip_generated_at: new Date(),");
+    const write = src.indexOf("download_zip_generated_at: new Date().toISOString(),");
     const recheck = src.indexOf('if (this.versions.get(eventId) !== version)', write);
     const success = src.indexOf("return { success: true, key: finalKey", write);
     expect(write).toBeGreaterThan(-1);

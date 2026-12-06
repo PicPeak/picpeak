@@ -277,7 +277,7 @@ describe('an edit, saved and applied', () => {
     const zip = require('../../src/services/downloadZipService');
     expect((await zip.generateZip(event.id)).success).toBe(true);
     const info = await zip.getZipInfo(event.id);
-    const key = info?.path || info?.storageKey || zip.getCacheKey(event.slug);
+    const key = info.key;
     const prebuilt = await zipEntries(fs.readFileSync(path.join(process.env.STORAGE_PATH, key)));
     expect(await size(prebuilt[Object.keys(prebuilt).find((entry) => entry.startsWith('beach'))])).toEqual([300, 400]);
   });

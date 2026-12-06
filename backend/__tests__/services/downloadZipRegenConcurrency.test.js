@@ -46,6 +46,9 @@ describe('downloadZipService background regen concurrency (#1399)', () => {
       });
     });
     jest.spyOn(service, '_cleanup').mockResolvedValue(undefined);
+    // The db mock has no increment(); the generation write (issue 2698) is not
+    // what these cases are about, and its retry would wait on fake timers.
+    jest.spyOn(service, '_retryWrite').mockResolvedValue(true);
   });
 
   afterEach(() => {
