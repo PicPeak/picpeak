@@ -138,10 +138,18 @@ describe('v1 originals ZIP paces rendering by the reader', () => {
     expect(mockRenders.count).toBeLessThan(PHOTO_COUNT / 2);
     expect(closed).toBe(false);
 
-    // The idle timeout (1.5 s here) ends the stalled response; a paused
-    // socket only sees that once it reads again.
-    await wait(2500);
+    // The idle timeout (1.5 s here) ends the stalled response. It counts from
+    // the last bytes the socket took, and Node skips a check that finds the
+    // write queue shrunk since the last write, so the drop lands anywhere from
+    // 1.5 s to a few seconds in. Resuming before it lets the client read the
+    // whole archive over a connection kept alive, so this waits for the
+    // server to let go of the connection instead of a fixed delay.
+    const connections = () => new Promise((r) => server.getConnections((err, n) => r(err ? -1 : n)));
+    const deadline = Date.now() + 8000;
+    while (await connections() > 0 && Date.now() < deadline) await wait(100);
+    expect(await connections()).toBe(0);
     expect(mockRenders.count).toBeLessThan(PHOTO_COUNT / 2);
+    // A paused socket only sees the close once it reads again.
     socket.resume();
     await Promise.race([gone, wait(3000)]);
     expect(closed).toBe(true);
