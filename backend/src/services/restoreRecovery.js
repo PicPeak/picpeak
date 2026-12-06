@@ -29,8 +29,9 @@
  *
  * Where the gallery tree holds any link (to a file or a folder), a path does
  * not say which file it is, so nothing is moved: the files that would be are
- * listed in the result (unmovedLeftovers) and the log instead, and the next
- * start imports them as it always did.
+ * listed in the result (unmovedLeftovers) and the log instead. When any are
+ * listed the watcher stays stopped in this process; they must be moved out
+ * by hand before the backend restarts, whose start-up scan imports them.
  *
  * Local storage only: the watcher watches nothing else. Galleries on an
  * external library are never under events/active, so nothing of them is
@@ -220,8 +221,9 @@ async function sortOut({ knownKeys, executor, log, moves }) {
 
   if (walk.sawLink) {
     const reason = 'The gallery folders hold links, so a path does not say which file it is: nothing was moved. '
-      + 'These files have no photo and are not in the backup; the next start imports them as visible photos '
-      + '(files inside linked folders were not checked).';
+      + 'These files have no photo and are not in the backup (files inside linked folders were not checked). '
+      + 'Move them out of events/active/ before the backend restarts: its start-up scan imports them as visible '
+      + 'photos. Until then auto-import stays off in this process when any are listed.';
     const unmovedLeftovers = { reason, count: unknown.length, files: unknown.slice(0, LISTED), truncated: unknown.length > LISTED };
     log('warn', reason, { files: unmovedLeftovers.files, truncated: unmovedLeftovers.truncated });
     return { folder: null, count: 0, files: [], truncated: false, unmovedLeftovers };

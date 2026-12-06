@@ -568,3 +568,42 @@ describe('links in the gallery folders', () => {
     fs.rmSync(path.join(storageRoot, 'elsewhere'), { recursive: true, force: true });
   });
 });
+
+describe('links in the gallery folders, with the watcher running', () => {
+  it('a hidden upload after the backup and an unrelated linked folder: nothing moved, the watcher stays stopped, nothing imported', async () => {
+    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const fileWatcher = require('../../src/services/fileWatcher');
+    const kept = [await addPhoto(galleryId, 'gallery', 'kept.jpg')];
+    const manifest = backupOf(['events/active/gallery/kept.jpg']);
+    manifest.database = { type: 'sqlite', checksum: sha256(Buffer.from('dump')) };
+    await addPhoto(galleryId, 'gallery', 'hidden.jpg', { visibility: 'hidden' });
+    fs.mkdirSync(path.join(storageRoot, 'elsewhere'), { recursive: true });
+    fs.symlinkSync(path.join(storageRoot, 'elsewhere'), path.join(storageRoot, 'events/active/other-link'));
+    fileWatcher.startFileWatcher();
+    await delay(500); // its start-up scan, done long before a restore
+
+    const svc = new RestoreService();
+    svc.tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-restore-unknown-links-'));
+    svc.loadAndValidateManifest = async () => require('../../src/services/backupManifest').signManifest({
+      ...manifest, manifest: { version: '3.0' }, system: {}, application: {}, verification: {},
+    });
+    svc.performPreRestoreValidation = async () => ({ isValid: true, errors: [], warnings: [] });
+    svc.checkDiskSpace = async () => ({ hasEnoughSpace: true });
+    svc.sendRestoreNotification = async () => {};
+    svc.requeueFaceScans = async () => {};
+    svc.performDatabaseRestore = rollBackRows(kept);
+    svc.performPostRestoreVerification = async () => ({ isValid: true, errors: [], checksums: {} });
+    const outcome = await svc.restore({ source: backupRoot, manifestPath: path.join(backupRoot, 'm.json'), restoreType: 'database', skipPreBackup: true });
+
+    expect(outcome.success).toBe(true);
+    const leftovers = outcome.result.recoveredFiles.unmovedLeftovers;
+    expect(leftovers.files).toEqual(['events/active/gallery/hidden.jpg']);
+    expect(leftovers.reason).toMatch(/before the backend restarts/);
+    expect(fs.existsSync(storageFile('events/active/gallery/hidden.jpg'))).toBe(true);
+    await delay(1000);
+    expect(fileWatcher.fileWatcherRunning()).toBe(false);
+    expect(await db('photos').where({ filename: 'hidden.jpg' }).first()).toBeUndefined();
+    expect(outcome.logs.some((entry) => /auto-import stays off/i.test(entry.message))).toBe(true);
+    fs.rmSync(path.join(storageRoot, 'elsewhere'), { recursive: true, force: true });
+  });
+});
