@@ -11,18 +11,26 @@
  * imports each one without a row as an ordinary, visible photo, so an upload
  * that was hidden, under review or in the trash would come back published.
  *
- * Such a file is moved to restore-recovery/<time>/ under the storage root,
- * outside the watched folder, at its storage path (events/active/<slug>/...).
- * Nothing is deleted and nothing is published; the restore result names
- * every file moved.
+ * Such a file is moved to events/active/.restore-recovery/<time>/, keeping
+ * its path below events/active (<slug>/...). The dot folder sits on the same
+ * file system as the galleries, so the move is a rename, and the watcher and
+ * every importer ignore dot folders, as they do .download-cache. Nothing is
+ * deleted and nothing is published; the restore result names every file
+ * moved. A rename that fails (on another mount, or for any reason) is never
+ * replaced by a copy: the restore fails and rolls back, naming the file.
  *
  * A file stays where it is when the backup holds it, when a row names it the
  * way the watcher looks for one (findExistingPhoto: path, or file name or
  * source name within its gallery; a trashed photo's row counts), when an
  * upload is still writing its row, or when the watcher would never import it
  * anyway: anything that is not an image, RAW or video in a gallery folder,
- * temporary upload files, dot folders such as .download-cache, and photo
- * editor copies without a row (the importers leave those alone too).
+ * temporary upload files, dot folders, and photo editor copies without a row
+ * (the importers leave those alone too).
+ *
+ * Where the gallery tree holds any link (to a file or a folder), a path does
+ * not say which file it is, so nothing is moved: the files that would be are
+ * listed in the result (unmovedLeftovers) and the log instead, and the next
+ * start imports them as it always did.
  *
  * Local storage only: the watcher watches nothing else. Galleries on an
  * external library are never under events/active, so nothing of them is
@@ -36,89 +44,47 @@ const { db } = require('../database/db');
 const { getStoragePath } = require('../config/storage');
 const { getStorage } = require('./storage');
 
-const RECOVERY_ROOT = 'restore-recovery';
 const WATCHED_ROOT = 'events/active';
+const RECOVERY_ROOT = `${WATCHED_ROOT}/.restore-recovery`;
 // Rows are looked up this many files at a time: two bound values each,
 // under SQLite's oldest limit of 999.
 const BATCH = 400;
 // The result and the log name this many files; the folder holds them all.
 const LISTED = 500;
 
-const contained = (root, target) => {
-  const relative = path.relative(root, target);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-};
+/**
+ * The resume function of the watcher a move-aside stopped, kept across runs:
+ * a failed run leaves it stopped, and the next restore that succeeds (or the
+ * rollback of the run that stopped it) starts it again.
+ */
+let heldWatcher = null;
 
 /**
- * The files under events/active/ as the watcher sees them, streamed: dot
- * entries left out, linked folders followed (chokidar follows them), each
- * real folder once, so a link loop ends. `outside` marks a file in a folder
- * that really lies outside the storage root: moving it would take it out of
- * a library this install does not own. `real` is the file's real folder; a
- * real folder reached under a second path is added to walk.aliased. A
- * linked file is moved as the link; the file it points at stays, and is
- * recorded in walk.links. walk.sawLink says whether any link was met.
+ * The files under events/active/, streamed, without dot entries. Links are
+ * not followed; meeting one sets walk.sawLink, and a link to a file is
+ * listed like a file.
  */
 async function* watchedFiles(dir, rel, walk) {
-  let real;
+  let handle;
   try {
-    real = await fsp.realpath(dir);
+    handle = await fsp.opendir(dir);
   } catch (error) {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
     throw error;
   }
-  if (walk.visited.has(real)) {
-    walk.aliased.add(real);
-    return;
-  }
-  walk.visited.add(real);
-  const outside = !contained(walk.root, real);
-  const handle = await fsp.opendir(dir);
   for await (const entry of handle) {
     // The watcher ignores dotfiles and dot folders.
     if (entry.name.startsWith('.')) continue;
     const key = `${rel}/${entry.name}`;
-    const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      yield* watchedFiles(full, key, walk);
+      yield* watchedFiles(path.join(dir, entry.name), key, walk);
     } else if (entry.isFile()) {
-      yield { key, outside, real };
+      yield key;
     } else if (entry.isSymbolicLink()) {
       walk.sawLink = true;
-      const target = await fsp.stat(full).catch(() => null);
-      if (target && target.isDirectory()) {
-        yield* watchedFiles(full, key, walk);
-      } else if (target && target.isFile()) {
-        walk.links.set(key, await fsp.realpath(full));
-        yield { key, outside, real };
-      }
+      yield key;
     }
   }
-}
-
-const realOrNull = (file) => fsp.realpath(file).catch(() => null);
-
-/**
- * Where links are involved, a path is not a file: the real paths of the
- * files that must stay. Every file the backup holds, every file a row names
- * (resolved through links), and every file a link that stays points at.
- */
-async function protectedRealPaths({ root, known, executor, walk, moving }) {
-  const kept = new Set();
-  const add = (real) => { if (real) kept.add(real); };
-  for (const key of known) add(await realOrNull(inStorage(root, key)));
-  let last = 0;
-  for (;;) {
-    const rows = await executor('photos').whereNotNull('path').where('id', '>', last)
-      .orderBy('id').limit(5000).select('id', 'path');
-    if (rows.length === 0) break;
-    last = rows[rows.length - 1].id;
-    for (const row of rows) {
-      add(await realOrNull(inStorage(root, WATCHED_ROOT, String(row.path).replace(/^events\/active\//, ''))));
-    }
-  }
-  for (const [key, target] of walk.links) if (!moving.has(key)) add(target);
-  return kept;
 }
 
 /** The keys of `candidates` (events/active/<slug>/...) that a photo row names. */
@@ -158,28 +124,29 @@ async function keysWithRows(candidates, executor) {
   return known;
 }
 
+// A rename only: a copy across file systems could dereference a link or
+// miss bytes still being written, and its unlink would lose the original.
 async function relocate(from, to) {
   await fsp.mkdir(path.dirname(to), { recursive: true });
-  try {
-    await fsp.rename(from, to);
-  } catch (error) {
-    // events/active on its own mount.
-    if (error.code !== 'EXDEV') throw error;
-    await fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL);
-    await fsp.unlink(from);
-  }
+  await fsp.rename(from, to);
 }
 
 const inStorage = (root, ...keys) => path.join(root, ...keys.flatMap((key) => key.split('/')));
+const belowWatched = (key) => key.slice(WATCHED_ROOT.length + 1);
 
 /**
  * Move every file under events/active/ that is not in `knownKeys` (the
- * backup's storage paths) and that no row names into restore-recovery/.
+ * backup's storage paths) and that no row names into
+ * events/active/.restore-recovery/.
  *
  * The watcher is stopped first, after the imports it has in flight have
  * written their rows, so none can land between the row lookup and the move
- * (and its unlink cannot remove a row it just wrote). It stays stopped:
- * starting it again is left to the caller (moves.resumeWatcher).
+ * (and its unlink cannot remove a row it just wrote). It stays stopped until
+ * the caller calls resumeHeldWatcher: once the restore has succeeded, or a
+ * rollback has brought the rows back. Not before: its start-up scan would
+ * publish a file left without a row, and its start-up repair rewrites shared
+ * thumbnails the verification is still checking. moves.heldWatcher says
+ * whether this run stopped it.
  *
  * `moves` collects what was moved ({ folder, keys }) as it happens, also
  * when this throws, so a rollback can put it back (moveBackRecoveredFiles).
@@ -187,7 +154,8 @@ const inStorage = (root, ...keys) => path.join(root, ...keys.flatMap((key) => ke
  * Throws when a file could not be moved, after trying all of them: it would
  * be published at the next start. The restore then fails and rolls back.
  *
- * @returns {Promise<{ folder: string|null, count: number, files: string[], truncated: boolean, skipped?: string }>}
+ * @returns {Promise<{ folder: string|null, count: number, files: string[], truncated: boolean,
+ *   skipped?: string, unmovedLeftovers?: { reason: string, count: number, files: string[], truncated: boolean } }>}
  */
 async function moveAsideUnknownEventFiles({
   knownKeys = new Set(), executor = db, log = () => {}, moves = { folder: null, keys: [] },
@@ -197,11 +165,12 @@ async function moveAsideUnknownEventFiles({
   if (kind !== 'local') {
     return { folder: null, count: 0, files: [], truncated: false, skipped: `storage backend ${kind}` };
   }
-  // The caller starts it again (moves.resumeWatcher) once the restore is
-  // done, or once a rollback has brought the rows back. Not before: its
-  // start-up scan would publish a file left without a row, and its start-up
-  // repair rewrites shared thumbnails the verification is still checking.
-  moves.resumeWatcher = await pauseWatcher();
+  // A watcher an earlier run left stopped is already held; it stays so.
+  const resume = await pauseWatcher();
+  if (!heldWatcher) {
+    heldWatcher = resume;
+    moves.heldWatcher = true;
+  }
   try {
     return await sortOut({ knownKeys, executor, log, moves });
   } catch (error) {
@@ -211,6 +180,17 @@ async function moveAsideUnknownEventFiles({
   }
 }
 
+/** Start the watcher a move-aside stopped, once. False when none is held. */
+async function resumeHeldWatcher() {
+  const resume = heldWatcher;
+  if (!resume) return false;
+  heldWatcher = null;
+  await resume();
+  return true;
+}
+
+const watcherHeld = () => heldWatcher !== null;
+
 async function sortOut({ knownKeys, executor, log, moves }) {
   const { importableMedia } = require('./fileWatcher');
   const { isEditorCopyName } = require('./photoEditDuplicate');
@@ -218,9 +198,7 @@ async function sortOut({ knownKeys, executor, log, moves }) {
   const known = new Set([...knownKeys].map((key) => path.posix.normalize(String(key))));
   const root = getStoragePath();
 
-  let unknown = [];
-  const outside = new Set();
-  const folderOf = new Map();
+  const unknown = [];
   let batch = [];
   const settle = async () => {
     if (batch.length === 0) return;
@@ -228,55 +206,38 @@ async function sortOut({ knownKeys, executor, log, moves }) {
     for (const key of batch) if (!withRows.has(key)) unknown.push(key);
     batch = [];
   };
-  const walk = { root: await fsp.realpath(root), visited: new Set(), aliased: new Set(), links: new Map(), sawLink: false };
-  for await (const { key, outside: elsewhere, real } of watchedFiles(path.join(root, WATCHED_ROOT), WATCHED_ROOT, walk)) {
+  const walk = { sawLink: false };
+  for await (const key of watchedFiles(path.join(root, WATCHED_ROOT), WATCHED_ROOT, walk)) {
     if (known.has(key)) continue;
-    if (!importableMedia(key.slice(WATCHED_ROOT.length + 1))) continue;
+    if (!importableMedia(belowWatched(key))) continue;
     if (isEditorCopyName(key)) continue;
     // An upload stored this file and is about to write its row.
     if (promotionSettled(key)) continue;
-    if (elsewhere) outside.add(key);
-    folderOf.set(key, real);
     batch.push(key);
     if (batch.length >= BATCH) await settle();
   }
   await settle();
 
+  if (walk.sawLink) {
+    const reason = 'The gallery folders hold links, so a path does not say which file it is: nothing was moved. '
+      + 'These files have no photo and are not in the backup; the next start imports them as visible photos '
+      + '(files inside linked folders were not checked).';
+    const unmovedLeftovers = { reason, count: unknown.length, files: unknown.slice(0, LISTED), truncated: unknown.length > LISTED };
+    log('warn', reason, { files: unmovedLeftovers.files, truncated: unmovedLeftovers.truncated });
+    return { folder: null, count: 0, files: [], truncated: false, unmovedLeftovers };
+  }
   if (unknown.length === 0) return { folder: null, count: 0, files: [], truncated: false };
 
-  // With links, compared by real path: a file that is (not merely shares a
-  // name with) one that must stay is not moved. A link itself is moved as the
-  // link, which never takes the file it points at.
-  if (walk.sawLink) {
-    const kept = await protectedRealPaths({ root, known, executor, walk, moving: new Set(unknown) });
-    unknown = unknown.filter((key) => walk.links.has(key) || !kept.has(path.join(folderOf.get(key), path.posix.basename(key))));
-    if (unknown.length === 0) return { folder: null, count: 0, files: [], truncated: false };
-  }
-
-  // Not taken out of a linked library outside the storage root. And not
-  // from anywhere at or below a folder reachable under two gallery paths: a
-  // row may name a file there by a path that was not walked. Not left to be
-  // published either: nothing is moved, and the restore rolls back.
-  const aliased = [...walk.aliased];
-  const underAliased = (dir) => aliased.some((top) => dir === top || dir.startsWith(`${top}${path.sep}`));
-  const refused = unknown.filter((key) => outside.has(key) || underAliased(folderOf.get(key)));
-  if (refused.length) {
-    log('error', `${refused.length} file(s) the backup does not hold are in a linked folder outside the storage folder `
-      + 'or in a folder reachable under more than one path', { files: refused.slice(0, LISTED) });
-    throw new Error(`${refused.length} file(s) the backup does not hold are in a linked folder outside the storage folder `
-      + 'or in a folder reachable under more than one path, so they are not moved; left there, they would be published '
-      + `at the next start. Move them out by hand, then restore again: ${refused.slice(0, 5).join('; ')}`);
-  }
-
-  await fsp.mkdir(path.join(root, RECOVERY_ROOT), { recursive: true });
+  await fsp.mkdir(path.join(root, ...RECOVERY_ROOT.split('/')), { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const folder = path.posix.join(RECOVERY_ROOT, path.basename(await fsp.mkdtemp(path.join(root, RECOVERY_ROOT, `${stamp}-`))));
+  const made = await fsp.mkdtemp(path.join(root, ...RECOVERY_ROOT.split('/'), `${stamp}-`));
+  const folder = `${RECOVERY_ROOT}/${path.basename(made)}`;
   moves.folder = folder;
   const moved = moves.keys;
   const failed = [];
   for (const key of unknown) {
     try {
-      await relocate(inStorage(root, key), inStorage(root, folder, key));
+      await relocate(inStorage(root, key), inStorage(root, folder, belowWatched(key)));
       moved.push(key);
     } catch (error) {
       failed.push({ path: key, error: error.message });
@@ -322,7 +283,7 @@ async function moveBackRecoveredFiles(moves, { log = () => {} } = {}) {
   let restored = 0;
   // An entry stays until its file is back, so a retry still knows it.
   for (const key of [...moves.keys]) {
-    const from = inStorage(root, moves.folder, key);
+    const from = inStorage(root, moves.folder, belowWatched(key));
     const to = inStorage(root, key);
     try {
       if (await fsp.lstat(to).then(() => true, () => false)) {
@@ -343,9 +304,9 @@ async function moveBackRecoveredFiles(moves, { log = () => {} } = {}) {
       + `${moves.folder}: ${failed.slice(0, 5).map((f) => `${f.path} (${f.error})`).join('; ')}`);
   }
   await removeEmptyFolders(path.join(root, ...moves.folder.split('/')));
-  await fsp.rmdir(path.join(root, RECOVERY_ROOT)).catch(() => {});
+  await fsp.rmdir(path.join(root, ...RECOVERY_ROOT.split('/'))).catch(() => {});
   moves.folder = null;
   return restored;
 }
 
-module.exports = { moveAsideUnknownEventFiles, moveBackRecoveredFiles, RECOVERY_ROOT };
+module.exports = { moveAsideUnknownEventFiles, moveBackRecoveredFiles, resumeHeldWatcher, watcherHeld, RECOVERY_ROOT };
