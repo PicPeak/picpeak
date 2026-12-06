@@ -1002,7 +1002,7 @@ class RestoreService {
         });
         await this.sendRestoreNotification('failed', { restoreType: options.restoreType, error });
         this.log('error', error, { migrationsPending });
-        if (this.recoveryMoves && this.recoveryMoves.resumeWatcher) {
+        if (require('./restoreRecovery').watcherHeld()) {
           // On a schema that lags this version, imports would fail; the
           // restart that runs the migrations starts it.
           this.log('warn', 'The file watcher stays stopped until the backend restarts with the migrations applied');
@@ -1020,9 +1020,10 @@ class RestoreService {
         };
       }
 
-      // Verified, migrated and done: the watcher moveAsideUnknownFiles held
-      // can scan the gallery folders again.
-      await this.resumeHeldWatcher('after the restore');
+      // Verified, migrated and done, with the gallery folders sorted in this
+      // run: the watcher held by this run or an earlier failed one can scan
+      // them again. A files-only or selective restore sorted nothing.
+      if (this.recoveryMoves) await this.resumeHeldWatcher('after the restore');
 
       // Update restore run record
       await persistRestoreRun(restoreRun, {
@@ -1114,9 +1115,11 @@ class RestoreService {
       // The watcher stopped by a move-aside that failed (issue 2699) starts
       // again only once the rollback has brought the rows back: before, its
       // scan would publish the files still in the gallery folders.
-      if (rollbackSucceeded) {
+      // Only the run that stopped it: rolling back a later run returns to the
+      // state the earlier failed one left, files without rows included.
+      if (rollbackSucceeded && this.recoveryMoves && this.recoveryMoves.heldWatcher) {
         await this.resumeHeldWatcher('after the rollback');
-      } else if (this.recoveryMoves && this.recoveryMoves.resumeWatcher) {
+      } else if (require('./restoreRecovery').watcherHeld()) {
         this.log('error', 'The file watcher stays stopped: files the backup does not hold may still be in the gallery '
           + 'folders without a row. Move them out of storage/events/active/ (the restore error names them) before '
           + 'restarting the backend, or its start-up scan imports them as visible photos.');
@@ -1755,28 +1758,27 @@ class RestoreService {
     }
   }
 
+  /** Start the watcher a move-aside stopped (this run or an earlier failed one), once. */
+  async resumeHeldWatcher(when) {
+    if (await require('./restoreRecovery').resumeHeldWatcher()) {
+      this.log('info', `File watcher started again ${when}`);
+    }
+  }
+
   /**
    * After a restore that replaced the database (full or database-only): the
    * files under events/active/ that the backup does not hold and no restored
-   * row names, uploads made after the backup, go to restore-recovery/<time>/
+   * row names, uploads made after the backup, go to
+   * events/active/.restore-recovery/<time>/
    * (issue 2699). Left in place, the watcher's boot scan imports each one as
    * a visible photo, even one that was hidden, under review or in the trash.
    * Runs in the same step as the file restore, before the restore ends and
    * anything can restart the watcher.
    * Throws when one cannot be moved; the restore then rolls back. The file
-   * watcher stays stopped from here until the restore has succeeded or
-   * rolled back (resumeHeldWatcher).
+   * watcher stays stopped from here until a restore has succeeded or this
+   * run has rolled back (resumeHeldWatcher), also across runs.
    * Files-only and selective restores keep the live rows and move nothing.
    */
-  /** Start the watcher moveAsideUnknownFiles stopped, once; a no-op when it stopped none. */
-  async resumeHeldWatcher(when) {
-    const resume = this.recoveryMoves && this.recoveryMoves.resumeWatcher;
-    if (!resume) return;
-    this.recoveryMoves.resumeWatcher = null;
-    await resume();
-    this.log('info', `File watcher started again ${when}`);
-  }
-
   async moveAsideUnknownFiles(manifest) {
     this.updateProgress('Moving files the backup does not hold out of the gallery folders...');
     const knownKeys = new Set(((manifest.files && manifest.files.manifest) || []).map(file => file.path));
