@@ -5,6 +5,18 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.212.0-beta.0...v3.212.1-beta.0) (2026-12-06)
+
+
+### Bug Fixes
+
+* **admin:** open the Languages section of an event's settings ([#2732](https://github.com/PicPeak/picpeak/issues/2732)) ([98ac43f](https://github.com/PicPeak/picpeak/commit/98ac43f498491dec878c65c7b866b15335c63150))
+* **deps:** tar 8 and fast-xml-parser 5.12.1 for the image scan; node-gyp 12 ([#2723](https://github.com/PicPeak/picpeak/issues/2723)) ([eb94847](https://github.com/PicPeak/picpeak/commit/eb94847ea1d31dfab42bb05f3d932634fc1bbf15))
+* **downloads:** do not finalize a zip archive that a cancel already aborted ([#2730](https://github.com/PicPeak/picpeak/issues/2730)) ([b605a94](https://github.com/PicPeak/picpeak/commit/b605a94512465980e745ddae2f344d808b97862b))
+* **downloads:** share the prebuilt zip's generation across replicas ([#2737](https://github.com/PicPeak/picpeak/issues/2737)) ([f5b225c](https://github.com/PicPeak/picpeak/commit/f5b225cb5ef799def8a2110eaa78ce30c15c324a))
+* **folders:** set the cover photo of any folder, subfolders included ([#2734](https://github.com/PicPeak/picpeak/issues/2734)) ([6b516fc](https://github.com/PicPeak/picpeak/commit/6b516fc0b31e4bbfac60b691ab75cec585bad949))
+* **restore:** move files a rolled-back restore leaves without a row out of the gallery folders ([#2739](https://github.com/PicPeak/picpeak/issues/2739)) ([be32237](https://github.com/PicPeak/picpeak/commit/be32237143912538811534f1c484fa4da2759f6d))
+
 ## [3.212.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.211.1-beta.0...v3.212.0-beta.0) (2026-12-04)
 
 
