@@ -1026,7 +1026,7 @@ class RestoreService {
       // Not while files were left in place (links in the gallery folders):
       // its scan would publish them at once.
       const leftovers = restoreResult && restoreResult.recoveredFiles && restoreResult.recoveredFiles.unmovedLeftovers;
-      if (leftovers && leftovers.count > 0) {
+      if (leftovers && leftovers.files.length > 0) {
         this.log('warn', `Auto-import stays off in this process: ${leftovers.count} file(s) the backup does not hold `
           + 'were left in the gallery folders because they hold links. Move them out of events/active/ (listed in the '
           + 'restore result) before the backend restarts, or its start-up scan imports them as visible photos.');
