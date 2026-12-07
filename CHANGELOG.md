@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.5-beta.0](https://github.com/PicPeak/picpeak/compare/v3.212.4-beta.0...v3.212.5-beta.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **print-sales:** count a fully delivered supplier file as downloaded ([#2757](https://github.com/PicPeak/picpeak/issues/2757)) ([4ba2493](https://github.com/PicPeak/picpeak/commit/4ba249376a5c08ddb7ad6034ddb8d81049570a99))
+
 ## [3.212.4-beta.0](https://github.com/PicPeak/picpeak/compare/v3.212.3-beta.0...v3.212.4-beta.0) (2026-12-07)
 
 
