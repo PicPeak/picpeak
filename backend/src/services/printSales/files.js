@@ -98,7 +98,11 @@ async function withVerifiedFile(storage, asset, consume, { signal, directory = o
       timer = setInterval(() => { heartbeat = heartbeat.then(() => fsp.utimes(dir, new Date(), new Date())).catch(() => {}); }, TEMP_LEASE_MS); timer.unref();
       const file = path.join(dir, 'verified');
       await pipeline(verifiedStream(storage, asset, { signal }), fs.createWriteStream(file, { flags: 'wx', mode: 0o600 }), { signal });
-      stream = fs.createReadStream(file);
+      // Bounded by the verified size, the stream ends with its last chunk instead
+      // of after one more read. A client that closes as soon as it has the whole
+      // body (nginx does, without an upstream keepalive) would otherwise close the
+      // response before it ends, and a complete download would count as failed.
+      stream = fs.createReadStream(file, { end: Math.max(Number(asset.size) - 1, 0) });
       return await consume(stream, Number(asset.size));
     } finally {
       clearInterval(timer); await heartbeat;

@@ -1209,6 +1209,8 @@ test.each(['missing', 'capacity', 'success'])('the status API reports the actual
     }
     const response = await authed(request(adminApp).get(path).query({ downloadId: id }));
     expect(response.status).toBe(reason === 'success' ? 200 : reason === 'missing' ? 409 : 503);
+    // The client has the body before the route records the outcome; the UI polls, the test waits.
+    await require('../../src/services/activeApplicationWork').drain();
     const state = await status(); expect(state.status).toBe(200);
     expect(state.body.status).toBe(reason === 'success' ? 'complete' : 'failed');
     if (reason !== 'success') expect(state.body.error).toMatch(reason === 'missing' ? /missing/ : /already in progress/);
@@ -1219,6 +1221,15 @@ test.each(['missing', 'capacity', 'success'])('the status API reports the actual
     await require('../../src/services/printSales/downloadStatus').createService(db).cleanup();
     expect((await status()).status).toBe(404);
   } finally { release?.(); await Promise.all(active); get.mockRestore(); }
+});
+test('the verified copy ends with its last byte, so a client closing on the full body is no failed download', async () => {
+  const row = await paidAndReady();
+  await fulfilment.download(row.id, admin, 'pack', async (stream, size) => {
+    let received = 0, endedWithLastByte;
+    stream.on('data', chunk => { if ((received += chunk.length) === size) setImmediate(() => { endedWithLastByte = stream.readableEnded; }); });
+    await require('stream/promises').finished(stream); await new Promise(r => setImmediate(r));
+    expect(endedWithLastByte).toBe(true);
+  });
 });
 test('HEAD authorises from metadata and GET reads only the requested file once', async () => {
   const row = await paidAndReady(), get = jest.spyOn(storage, 'get');
