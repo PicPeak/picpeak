@@ -7,7 +7,7 @@ import { inAllCategories, inCategory, photoCategoryNames } from '../photoCategor
 import { guestEditQuery } from '../imageTiers';
 import { creditKeyOf } from '../../../utils/photoCredits';
 import { photoDisplayFilename, photoMatchesFilenameSearch, photoNameCompare } from '../../../utils/photoFilename';
-export type GallerySort = 'date' | 'name' | 'size' | 'rating' | 'capture_date';
+export type GallerySort = 'date' | 'name' | 'size' | 'rating' | 'capture_date' | 'custom';
 export interface GalleryFilterOptions {
   sourcePhotos?: Photo[]; categories?: PhotoCategory[]; folderId: number | string | null;
   // "All photos" (issue 1786): containment off, every photo in one grid.
@@ -175,6 +175,17 @@ export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAl
         if (group !== 0) return group;
       }
       switch (sortBy) {
+        case 'custom': {
+          // The photographer's order (sort_order); photos not arranged yet
+          // follow, oldest upload first. One direction only, as on the server.
+          const posA = a.sort_order ?? Number.POSITIVE_INFINITY;
+          const posB = b.sort_order ?? Number.POSITIVE_INFINITY;
+          if (posA !== posB) return posA < posB ? -1 : 1;
+          const upA = new Date(a.uploaded_at).getTime();
+          const upB = new Date(b.uploaded_at).getTime();
+          if (upA !== upB) return upA - upB;
+          return a.id - b.id;
+        }
         case 'name':
           // Natural order is ascending (A-Z); flip when sortDesc=true
           return (sortDesc ? -1 : 1) * photoNameCompare(a, b);

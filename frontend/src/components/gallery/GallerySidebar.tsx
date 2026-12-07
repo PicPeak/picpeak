@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { X, Download, Filter, FolderTree, SortAsc, SortDesc, Search, Calendar, Type, HardDrive, Check, Star, Upload, Camera, ClipboardList, Grid2x2, HeartOff } from 'lucide-react';
+import { X, Download, Filter, FolderTree, SortAsc, SortDesc, Search, Calendar, Type, HardDrive, Check, Star, Upload, Camera, ClipboardList, Grid2x2, HeartOff, ListOrdered } from 'lucide-react';
+import type { GallerySortBy } from './GallerySortMenu';
 import { Button } from '../common';
 import { useEscapeClose } from '../common/useEscapeClose';
 import { PhotoCategory, type Photo } from '../../types';
@@ -32,11 +33,13 @@ interface GallerySidebarProps {
   onCategoryChange: (categoryId: number | string | null) => void;
   searchTerm: string;
   onSearchChange: (term: string) => void;
-  sortBy: 'date' | 'name' | 'size' | 'rating' | 'capture_date';
-  onSortChange: (sort: 'date' | 'name' | 'size' | 'rating' | 'capture_date') => void;
+  sortBy: GallerySortBy;
+  onSortChange: (sort: GallerySortBy) => void;
   // Sort direction (#889)
   sortDesc?: boolean;
   onSortDescChange?: (desc: boolean) => void;
+  // "Photographer's order" is offered only where the gallery has one.
+  showCustomOrder?: boolean;
   isSelectionMode: boolean;
   onToggleSelectionMode: () => void;
   // Whether a video is among the photos on screen: the Select control is
@@ -139,6 +142,7 @@ export const GallerySidebar: React.FC<GallerySidebarProps> = ({
   onSortChange,
   sortDesc = true,
   onSortDescChange,
+  showCustomOrder = false,
   isSelectionMode,
   onToggleSelectionMode,
   hasVideos = false,
@@ -247,6 +251,7 @@ export const GallerySidebar: React.FC<GallerySidebarProps> = ({
   }, [isMobile, isOpen]);
 
   const sortOptions = [
+    ...(showCustomOrder ? [{ value: 'custom', label: t('photoSort.photographersOrder', "Photographer's order"), icon: ListOrdered }] : []),
     { value: 'date', label: t('gallery.sortByDate'), icon: Calendar },
     { value: 'capture_date', label: t('gallery.sortByCaptureDate', 'Capture Date'), icon: Camera },
     { value: 'name', label: t('gallery.sortByName'), icon: Type },
@@ -660,7 +665,7 @@ export const GallerySidebar: React.FC<GallerySidebarProps> = ({
                     <button
                       key={option.value}
                       onClick={() => {
-                        onSortChange(option.value as 'date' | 'name' | 'size' | 'rating' | 'capture_date');
+                        onSortChange(option.value as GallerySortBy);
                         if (isMobile) onClose();
                       }}
                       className={`
@@ -679,11 +684,11 @@ export const GallerySidebar: React.FC<GallerySidebarProps> = ({
                 })}
               </div>
 
-              {/* Sort direction (#889) */}
+              {/* Sort direction (#889); a hand-made order has one. */}
               {/* Wraps onto two rows when the labels do not fit side by
                   side (German, French; English on the 320px panel), rather
                   than pushing "Sort descending" past the panel edge. */}
-              {onSortDescChange && (
+              {onSortDescChange && sortBy !== 'custom' && (
                 <div className="flex flex-wrap items-center gap-2 mt-3">
                   <Button
                     variant={!sortDesc ? 'primary' : 'outline'}

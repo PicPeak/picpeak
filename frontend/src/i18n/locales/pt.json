@@ -7009,7 +7009,8 @@
     "filenameZA": "Nome do arquivo (Z-A)",
     "dateTaken": "Data da captura",
     "videosFirst": "Mostrar vídeos primeiro",
-    "videosFirstHelp": "Lista todos os vídeos antes das fotos. A ordenação acima continua valendo dentro dos vídeos e dentro das fotos."
+    "videosFirstHelp": "Lista todos os vídeos antes das fotos. A ordenação acima continua valendo dentro dos vídeos e dentro das fotos.",
+    "photographersOrder": "Ordem do fotógrafo"
   },
   "highlights": {
     "mode": "Destaques",

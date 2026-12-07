@@ -72,6 +72,7 @@ import { LanguageSelector } from '../common/LanguageSelector';
 import { GallerySidebar } from './GallerySidebar';
 import { GalleryClientAccessDialog } from './GalleryClientAccessDialog';
 import { GalleryToolbar } from './GalleryToolbar';
+import type { GallerySortBy } from './GallerySortMenu';
 import { GalleryFilterPanel } from './GalleryFilterPanel';
 import { GalleryCategoryChips } from './GalleryCategoryChips';
 import { GridDensityControl } from './GridDensityControl';
@@ -165,7 +166,7 @@ interface GalleryViewProps {
 }
 
 // Convert default_photo_sort DB value to internal sortBy state
-const parseDefaultPhotoSort = (defaultSort?: string): { sortBy: 'date' | 'name' | 'size' | 'rating' | 'capture_date'; sortDesc: boolean } => {
+const parseDefaultPhotoSort = (defaultSort?: string): { sortBy: GallerySortBy; sortDesc: boolean } => {
   switch (defaultSort) {
     case 'upload_date_asc':
       return { sortBy: 'date', sortDesc: false };
@@ -177,6 +178,8 @@ const parseDefaultPhotoSort = (defaultSort?: string): { sortBy: 'date' | 'name' 
       return { sortBy: 'name', sortDesc: false };
     case 'filename_desc':
       return { sortBy: 'name', sortDesc: true };
+    case 'custom_asc':
+      return { sortBy: 'custom', sortDesc: false };
     case 'upload_date_desc':
     default:
       return { sortBy: 'date', sortDesc: true };
@@ -240,7 +243,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // address bar when its dialog is closed.
   const [resumeJobToken, setResumeJobToken] = useState<string | null>(() => readDownloadJobParam());
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState<'date' | 'name' | 'size' | 'rating' | 'capture_date'>('date');
+  const [sortBy, setSortBy] = useState<GallerySortBy>('date');
   const [sortDesc, setSortDesc] = useState(true);
   const [defaultSortApplied, setDefaultSortApplied] = useState(false);
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -1044,6 +1047,13 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // The nav heart of every full-page layout drives the "Liked" filter, which
   // keeps the viewer's own likes rather than every photo anyone liked.
   const likedIsOwn = isFullPage(theme.galleryLayout);
+  // "Photographer's order" is offered only where the photographer arranged
+  // the gallery (or made it the default).
+  const hasCustomOrder = useMemo(
+    () => data?.event?.default_photo_sort === 'custom_asc'
+      || (data?.photos || []).some((p) => p.sort_order != null),
+    [data?.event?.default_photo_sort, data?.photos],
+  );
   const filteredPhotos = useGalleryFiltering({
     sourcePhotos: data?.photos, categories: data?.categories, folderId: openFolderId, viewAll,
     selectedCategoryId, selectedCategoryIds: pickedCategoryIds, searchTerm, sortBy, sortDesc, watermarkEnabled, slug,
@@ -1804,7 +1814,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // layouts' toolbar below, Premium and Story through their `beforeGrid` row.
   // A feature added here reaches all of them; each layout only styles it.
   const toolboxSearch = { value: searchTerm, onChange: setSearchTerm };
-  const toolboxSort = { sortBy, onSortChange: setSortBy, sortDesc, onSortDescChange: setSortDesc };
+  const toolboxSort = { sortBy, onSortChange: setSortBy, sortDesc, onSortDescChange: setSortDesc, showCustomOrder: hasCustomOrder };
   // `shownPhotos`: what the layout shows, which "Select these N" picks.
   const buildToolboxFilters = (shownPhotos: Photo[]) => ({
     activeCount: activePanelFilterCount,
@@ -2506,6 +2516,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           onSortChange={setSortBy}
           sortDesc={sortDesc}
           onSortDescChange={setSortDesc}
+          showCustomOrder={hasCustomOrder}
           isSelectionMode={isSelectionMode}
           onToggleSelectionMode={toggleSelectionMode}
           hasVideos={hasVideoItems(scopedPhotos)}

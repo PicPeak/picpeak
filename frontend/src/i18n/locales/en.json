@@ -5786,7 +5786,8 @@
       "websiteGalleryOnPassword": "{{eventName}} was put on the website: the photos picked from it are public, although it has a password",
       "websiteGalleryOff": "{{eventName}} was taken off the website",
       "fontUploaded": "Font uploaded: {{family}}",
-      "fontDeleted": "Font removed: {{family}}"
+      "fontDeleted": "Font removed: {{family}}",
+      "photosReordered": "Photo order changed in {{eventName}}"
     },
     "notificationToasts": {
       "markedAllRead": "All notifications marked as read",
@@ -6024,6 +6025,37 @@
         "comments": "Comments",
         "colours": "Colour labels ({{count}})",
         "decisions": "Decisions ({{count}})"
+      },
+      "arrange": {
+        "title": "Arrange photos",
+        "help": "Drag photos into place, or use the arrows. Saving makes Photographer's order this gallery's default sort.",
+        "which": "Photos to arrange",
+        "allPhotos": "All photos",
+        "categories": "Categories",
+        "folders": "Folders",
+        "noFolder": "Top level (no folder)",
+        "shared_one": "{{count}} of these photos is also in another category. It has one place in the gallery, so moving it here moves it there too.",
+        "shared_other": "{{count}} of these photos are also in another category. Each has one place in the gallery, so moving them here moves them there too.",
+        "count_one": "{{count}} photo",
+        "count_other": "{{count}} photos",
+        "empty": "No photos here.",
+        "dragHandle": "Move {{name}} (drag, or Space then arrow keys)",
+        "earlier": "Move {{name}} earlier",
+        "later": "Move {{name}} later",
+        "save": "Save order",
+        "saved": "Photo order saved",
+        "saveFailed": "Could not save the photo order",
+        "loadFailed": "Could not load the photos",
+        "saveFirst": "Save or cancel first",
+        "discard": "Discard the changes to the order?",
+        "discardAction": "Discard",
+        "dnd": {
+          "start": "Picked up {{name}}, position {{position}} of {{count}}.",
+          "over": "{{name}} is now at position {{position}} of {{count}}.",
+          "end": "{{name}} dropped at position {{position}} of {{count}}.",
+          "cancel": "Moving {{name}} was cancelled.",
+          "instructions": "To move a photo, press Space or Enter, move it with the arrow keys, and press Space or Enter again to drop it. Press Escape to cancel."
+        }
       }
     },
     "events": {
@@ -6367,6 +6399,7 @@
       "selection_reopened": "Submission by {{guestName}} reopened in {{eventName}}",
       "photos_restored": "{{count}} photos restored from the trash of {{eventName}}",
       "photos_trash_purged": "{{count}} photos deleted permanently from the trash of {{eventName}}",
+      "photos_reordered": "Photo order changed in {{eventName}}",
       "album_product_reopened": "{{productName}} reopened for the client in {{eventName}}",
       "album_product_unlocked": "{{productName}} unlocked in {{eventName}}",
       "album_product_released": "{{productName}} released to the client in {{eventName}}",
@@ -8386,6 +8419,7 @@
     "filenameAZ": "Filename (A-Z)",
     "filenameZA": "Filename (Z-A)",
     "dateTaken": "Date Taken",
+    "photographersOrder": "Photographer's order",
     "videosFirst": "Show videos first",
     "videosFirstHelp": "Lists every video ahead of the photos. The sort above still applies within the videos and within the photos."
   },

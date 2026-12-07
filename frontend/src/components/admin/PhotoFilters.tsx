@@ -213,6 +213,7 @@ export const PhotoFilters: React.FC<PhotoFiltersProps> = ({
             <option value="likes">{t('gallery.sortByLikes', 'Sort by Likes')}</option>
             <option value="favorites">{t('gallery.sortByFavorites', 'Sort by Favorites')}</option>
             <option value="downloads">{t('gallery.sortByDownloads', 'Sort by Downloads')}</option>
+            <option value="custom">{t('photoSort.photographersOrder', "Photographer's order")}</option>
           </select>
           
           <button

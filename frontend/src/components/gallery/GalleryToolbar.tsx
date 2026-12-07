@@ -48,6 +48,7 @@ export interface GalleryToolbarProps {
     onSortChange: (sort: GallerySortBy) => void;
     sortDesc?: boolean;
     onSortDescChange?: (desc: boolean) => void;
+    showCustomOrder?: boolean;
   };
   /**
    * The filter panel (issue 1733, E7); `close` hides it again. It opens from
@@ -339,6 +340,7 @@ export const GalleryToolbar: React.FC<GalleryToolbarProps> = ({
           onSortChange={sort.onSortChange}
           sortDesc={sort.sortDesc}
           onSortDescChange={sort.onSortDescChange}
+          showCustomOrder={sort.showCustomOrder}
           onOpen={close}
         />
       )}

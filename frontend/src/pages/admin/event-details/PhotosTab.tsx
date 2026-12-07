@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ClipboardCheck, Copy, Folders, FolderTree, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, ArrowUpDown, ClipboardCheck, Copy, Folders, FolderTree, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
 import type { Event } from '../../../types';
 import { Badge, Button, Card, Loading } from '../../../components/common';
-import { AdminPhotoGrid, AdminPhotoViewer, PhotoFilters, PhotoUploadModal, PhotoFilterPanel, PhotoExportMenu, EventCategoryManager, PhotoTrashModal, photoTrashQueryKey, PhotoDuplicatesModal, photoDuplicatesQueryKey } from '../../../components/admin';
+import { AdminPhotoGrid, AdminPhotoViewer, PhotoFilters, PhotoUploadModal, PhotoFilterPanel, PhotoExportMenu, EventCategoryManager, PhotoTrashModal, photoTrashQueryKey, PhotoDuplicatesModal, photoDuplicatesQueryKey, PhotoArrangeModal } from '../../../components/admin';
 import { PermissionGate } from '../../../components/admin/PermissionGate';
 import { usePermissions } from '../../../contexts/PermissionsContext';
 import { AdminPhoto, photosService, CREDIT_FILTER_NONE, type PhotoFilters as PhotoFilterParams, type FeedbackFilters, type FilterSummary } from '../../../services/photos.service';
@@ -164,6 +164,8 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
   const trashCount = trash?.items.length ?? 0;
   // Byte-identical copies in this gallery (issue 2194).
   const [showDuplicates, setShowDuplicates] = useState(false);
+  // Arrange photos: the photographer's own order.
+  const [showArrange, setShowArrange] = useState(false);
 
   // Deleting, hiding/showing or reviewing photos from this tab changes the
   // review bar's counts too, so every refresh also re-reads them.
@@ -363,6 +365,18 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
           >
             {t('events.categories')}
           </Button>
+          <PermissionGate permission="photos.edit">
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<ArrowUpDown className="w-4 h-4" />}
+              onClick={() => setShowArrange(true)}
+              disabled={photos.length === 0}
+              data-testid="photo-arrange-open"
+            >
+              {t('admin.photos.arrange.title')}
+            </Button>
+          </PermissionGate>
           {canManageFolders && !showFolderBar && (
             <Button
               variant="outline"
@@ -422,6 +436,19 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
           </PermissionGate>
         </div>
       </div>
+
+      <PhotoArrangeModal
+        open={showArrange}
+        eventId={eventId}
+        categories={filterCategories}
+        folders={folders}
+        onClose={() => setShowArrange(false)}
+        onSaved={() => {
+          refetchPhotos();
+          // The gallery's default sort is now "Photographer's order".
+          queryClient.invalidateQueries({ queryKey: ['admin-event', id] });
+        }}
+      />
 
       {canDelete && (
         <PhotoTrashModal
