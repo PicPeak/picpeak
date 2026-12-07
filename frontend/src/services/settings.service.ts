@@ -49,6 +49,8 @@ export interface BrandingSettings {
   // Footer overhaul (#441 + #440). Empty strings hide each social
   // icon individually; promo_markdown empty hides the slot for events
   // in 'inherit' mode. Position controls global default placement.
+  // website_url: the gallery's logo and studio name link to it (empty = no link).
+  website_url?: string;
   facebook_url?: string;
   instagram_url?: string;
   whatsapp_url?: string;
@@ -408,6 +410,7 @@ export const settingsService = {
       // load. The next save then sent the empty form back to the
       // backend and wiped the saved values from the DB — even though
       // the gallery footer kept rendering them until the next save.
+      website_url: rawSettings.branding_website_url || '',
       facebook_url: rawSettings.branding_facebook_url || '',
       instagram_url: rawSettings.branding_instagram_url || '',
       whatsapp_url: rawSettings.branding_whatsapp_url || '',

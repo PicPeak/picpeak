@@ -148,6 +148,8 @@ router.get('/', async (req, res) => {
       // Footer overhaul (#441 + #440). Empty strings hide each social
       // icon individually; promo_markdown empty hides the slot for
       // events in 'inherit' mode.
+      // Studio website the gallery's logo and name link to; empty = no link.
+      branding_website_url: settingsObject.branding_website_url || '',
       branding_facebook_url: settingsObject.branding_facebook_url || '',
       branding_instagram_url: settingsObject.branding_instagram_url || '',
       branding_whatsapp_url: settingsObject.branding_whatsapp_url || '',

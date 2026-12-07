@@ -28,6 +28,7 @@ const RAW = {
   branding_promo_alignment: 'left',
   branding_info_markdown: '**Tipp:** use the menu button to filter',
   branding_facebook_url: 'https://facebook.com/studionord',
+  branding_website_url: 'https://studionord.example',
   branding_support_email: 'hello@studionord.example',
 };
 
@@ -47,6 +48,13 @@ describe('formatBrandingSettings — persisted values survive a page load', () =
     expect(formatted.promo_markdown).toBe('**Spring offer** — 20% off prints');
     expect(formatted.promo_position).toBe('below_footer');
     expect(formatted.promo_alignment).toBe('left');
+  });
+
+  it('maps the studio website the gallery logo links to', () => {
+    const formatted = settingsService.formatBrandingSettings(RAW);
+
+    expect(formatted.website_url).toBe('https://studionord.example');
+    expect(settingsService.formatBrandingSettings({}).website_url).toBe('');
   });
 
   it('defaults every text field to empty string, never undefined', () => {

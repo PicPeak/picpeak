@@ -1474,6 +1474,9 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
       // Footer overhaul (#441 + #440). Socials are URL strings (empty
       // hides the icon). Promo content is markdown (rendered via
       // marked → DOMPurify on the frontend, no raw HTML accepted).
+      // Studio website: the gallery's logo and studio name link to it
+      // (empty = no link).
+      website_url,
       facebook_url,
       instagram_url,
       whatsapp_url,
@@ -1518,6 +1521,22 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
     const normalizedPromoAlignment = allowedPromoAlignments.includes(promo_alignment)
       ? promo_alignment
       : 'center';
+
+    // website_url becomes a link on every gallery (logo + studio name), so
+    // only an absolute http(s) address is stored; empty clears it.
+    // Same rule as the Branding page (isAbsoluteHttpUrl): `https://` + a host.
+    if (website_url !== undefined && website_url !== null && String(website_url).trim() !== '') {
+      const website = String(website_url).trim();
+      let websiteOk = false;
+      try {
+        websiteOk = /^https?:\/\//i.test(website) && !!new URL(website).hostname;
+      } catch {
+        websiteOk = false;
+      }
+      if (!websiteOk) {
+        return res.status(400).json({ error: 'website_url must be an http:// or https:// address' });
+      }
+    }
 
     // logo_url names the uploaded logo (POST /logo writes it as
     // /uploads/logos/<file>); the PDF logo resolver reads it. Anything else is
@@ -1567,6 +1586,7 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
       // Footer overhaul (#441 + #440). String fields normalize empty/
       // undefined → '' so the column is always a known type. Only persist
       // when the request actually included the key (partial PUTs).
+      ...(website_url !== undefined   && { website_url:   String(website_url   || '').trim() }),
       ...(facebook_url !== undefined  && { facebook_url:  String(facebook_url  || '').trim() }),
       ...(instagram_url !== undefined && { instagram_url: String(instagram_url || '').trim() }),
       ...(whatsapp_url !== undefined  && { whatsapp_url:  String(whatsapp_url  || '').trim() }),

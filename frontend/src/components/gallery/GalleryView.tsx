@@ -829,6 +829,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     // Footer overhaul (#441 + #440). All five socials are optional;
     // empty strings → that icon is hidden. promo_markdown is the
     // global default; per-event override happens in GalleryLayout.
+    website_url: settingsData.branding_website_url || '',
     facebook_url: settingsData.branding_facebook_url || '',
     instagram_url: settingsData.branding_instagram_url || '',
     whatsapp_url: settingsData.branding_whatsapp_url || '',
@@ -2418,6 +2419,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           headerStyle={data?.event?.header_style || theme.headerStyle}
           heroDividerStyle={data?.event?.hero_divider_style || theme.heroDividerStyle || 'wave'}
           heroImageAnchor={data?.event?.hero_image_anchor || 'center'}
+          companyName={brandingSettings?.company_name}
+          websiteUrl={brandingSettings?.website_url}
           // Chapter markers (issue 2548): Story's scenes are its categories.
           categories={data?.categories}
           chapterMarkerStyle={data?.event?.chapter_marker_style || 'off'}
@@ -2864,6 +2867,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
             headerStyle={data?.event?.header_style || theme.headerStyle}
             heroDividerStyle={data?.event?.hero_divider_style || theme.heroDividerStyle || 'wave'}
             heroImageAnchor={data?.event?.hero_image_anchor || 'center'}
+            companyName={brandingSettings?.company_name}
+            websiteUrl={brandingSettings?.website_url}
             welcomeMessage={welcomeText.primary ?? undefined}
             isClient={isClient}
             onToggleVisibility={isClient ? handleToggleVisibility : undefined}
