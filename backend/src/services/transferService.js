@@ -41,6 +41,7 @@ const {
   setAttachmentHeaders, opaqueStoredName, normalizeMaxFiles, getTransferUploadPolicy, effectiveMaxFiles,
 } = require('./transferUploadPolicy');
 const { filterOwnedEventIds } = require('../middleware/ownership');
+const { MAX_BATCH_ROWS, MAX_BATCH_BINDINGS } = require('./portableImportRows');
 
 // Unambiguous alphabet for the client upload token — no 0/O/1/I/L to keep it
 // easy to read aloud / type from an email. 31 characters, so 10 of them give
@@ -563,16 +564,27 @@ async function addFiles(transferId, photoIds, admin) {
     .first();
   let order = (maxOrderRow && Number(maxOrderRow.max)) || 0;
 
+  const now = new Date().toISOString();
   const rows = ids
     .filter((pid) => validIds.has(pid) && !alreadySet.has(pid))
     .map((pid) => {
       order += 1;
-      return { transfer_id: transferId, photo_id: pid, sort_order: order, created_at: new Date() };
+      return { transfer_id: transferId, photo_id: pid, sort_order: order, created_at: now };
     });
 
   if (rows.length) {
-    await db('transfer_files').insert(rows);
-    await db('transfers').where({ id: transferId }).update({ updated_at: new Date() });
+    // In chunks (issue 2751): one multi-row insert compiles on SQLite to
+    // INSERT ... SELECT ... UNION ALL, capped at 500 terms, and the routes
+    // accept up to 5,000 photos. Sized as the portable import sizes its
+    // batches. One transaction keeps it all-or-nothing, as the single insert
+    // was; nothing in it touches the global db.
+    const perChunk = Math.min(MAX_BATCH_ROWS, Math.floor(MAX_BATCH_BINDINGS / Object.keys(rows[0]).length));
+    await db.transaction(async (trx) => {
+      for (let i = 0; i < rows.length; i += perChunk) {
+        await trx('transfer_files').insert(rows.slice(i, i + perChunk));
+      }
+      await trx('transfers').where({ id: transferId }).update({ updated_at: now });
+    });
   }
   return getTransfer(transferId);
 }
