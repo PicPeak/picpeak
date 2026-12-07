@@ -5,6 +5,15 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.3](https://github.com/PicPeak/picpeak/compare/v3.212.2...v3.212.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **archives:** restore a gallery of any size on SQLite (stable) ([#2750](https://github.com/PicPeak/picpeak/issues/2750)) ([debe560](https://github.com/PicPeak/picpeak/commit/debe560268d4e8d091374cb315f969e53f204351))
+* **print-sales:** count a fully delivered supplier file as downloaded (stable) ([#2758](https://github.com/PicPeak/picpeak/issues/2758)) ([c5a7515](https://github.com/PicPeak/picpeak/commit/c5a75158574f891a902a78dec9190195ef094a7b))
+* **transfers:** attach any number of photos to a transfer on SQLite (stable) ([#2753](https://github.com/PicPeak/picpeak/issues/2753)) ([bf0b01d](https://github.com/PicPeak/picpeak/commit/bf0b01d8b0e9755c9d4c0aea41d51130978ca58c))
+
 ## [3.212.2](https://github.com/PicPeak/picpeak/compare/v3.212.1...v3.212.2) (2026-12-06)
 
 
