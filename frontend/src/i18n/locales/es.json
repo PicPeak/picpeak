@@ -692,6 +692,12 @@
       "fileInstead": "Descargar archivo en su lugar",
       "body": "Su descarga está lista. Toque Guardar en Fotos y luego elija Guardar imagen en el menú de compartir.",
       "tooLarge": "Estas fotos son demasiado grandes para guardarlas en Fotos de una vez (más de 30 MB), así que llegan como ZIP. Seleccione menos para guardarlas en Fotos."
+    },
+    "share": {
+      "button": "Compartir",
+      "copyLink": "Copiar enlace",
+      "copied": "Enlace copiado",
+      "email": "Correo"
     }
   },
   "categories": {
@@ -1241,6 +1247,8 @@
     "neutralPhotoLabelsHelp": "Los invitados ven «Foto 12 de 84» en lugar del nombre de archivo de la cámara en la vista a pantalla completa, en los pies de foto y en el texto para lectores de pantalla. Las descargas conservan sus nombres de archivo y la lista «Copiar nombres de archivo» no se ofrece a los invitados. La vista de administración siempre muestra los nombres de archivo.",
     "walkthroughEnabled": "Mostrar un recorrido en la primera visita",
     "walkthroughEnabledHelp": "Clientes e invitados ven en su primera visita una breve guía de lo que ofrece esta galería. Pueden omitirla y volver a abrirla con el icono de ayuda.",
+    "allowSharing": "Mostrar un botón Compartir en la galería",
+    "allowSharingHelp": "Los visitantes pueden pasar el enlace de esta galería: copiarlo, enviarlo por correo o con el menú de compartir del teléfono. Es el mismo enlace que envías al cliente, así que quien lo reciba puede abrir la galería (una galería con contraseña la sigue pidiendo).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Los saltos de línea se conservan en los correos",
       "preview": "Vista previa:"

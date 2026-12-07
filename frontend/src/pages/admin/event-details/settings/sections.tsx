@@ -546,6 +546,19 @@ export const GuestsSection: React.FC<FieldsProps & {
         </label>
         <p className="text-xs text-muted mt-1 ml-6">{t('events.walkthroughEnabledHelp')}</p>
       </div>
+      {/* Share button in the gallery header. */}
+      <div>
+        <label className="flex items-center">
+          <input
+            type="checkbox"
+            checked={f.allow_sharing}
+            onChange={(e) => set({ allow_sharing: e.target.checked })}
+            className={checkboxClass}
+          />
+          <span className="ml-2 text-sm text-body">{t('events.allowSharing')}</span>
+        </label>
+        <p className="text-xs text-muted mt-1 ml-6">{t('events.allowSharingHelp')}</p>
+      </div>
       {feedback && (
         <div className="pt-4 border-t border-line">
           <h4 className="text-sm font-semibold text-heading mb-3">{t('feedback.settings.title', 'Guest Feedback Settings')}</h4>

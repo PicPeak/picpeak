@@ -1149,6 +1149,12 @@
       "fileInstead": "Baixar arquivo em vez disso",
       "body": "Seu download está pronto. Toque em Salvar em Fotos e depois escolha Salvar imagem no menu de compartilhar.",
       "tooLarge": "Estas fotos são grandes demais para salvar em Fotos de uma vez (mais de 30 MB), por isso vêm em ZIP. Selecione menos para salvá-las em Fotos."
+    },
+    "share": {
+      "button": "Compartilhar",
+      "copyLink": "Copiar link",
+      "copied": "Link copiado",
+      "email": "E-mail"
     }
   },
   "categories": {
@@ -1885,6 +1891,8 @@
     "neutralPhotoLabelsHelp": "Os convidados veem “Foto 12 de 84” em vez do nome de arquivo da câmera na visualização em tela cheia, nas legendas das miniaturas e no texto para leitores de tela. Os downloads mantêm os nomes de arquivo, e a lista “Copiar nomes de arquivo” não é oferecida aos convidados. A área de administração sempre mostra os nomes de arquivo.",
     "walkthroughEnabled": "Mostrar um tour na primeira visita",
     "walkthroughEnabledHelp": "Clientes e convidados veem na primeira visita um breve tour pelo que esta galeria oferece. Eles podem pular e abrir de novo pelo ícone de ajuda.",
+    "allowSharing": "Mostrar um botão Compartilhar na galeria",
+    "allowSharingHelp": "Os visitantes podem repassar o link desta galeria: copiar, enviar por e-mail ou pelo menu de compartilhamento do celular. É o mesmo link que você envia ao cliente, então quem o receber pode abrir a galeria (uma galeria com senha continua pedindo a senha).",
     "welcomeEditor": {
       "lineBreaksPreserved": "As quebras de linha são mantidas nos e-mails",
       "preview": "Pré-visualização:",
