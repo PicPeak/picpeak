@@ -11,7 +11,7 @@ import { useFeedbackChange } from './hooks/useFeedbackChange';
 import { UploadProcessingNotice } from './UploadProcessingNotice';
 import { NewPhotosPill } from './NewPhotosPill';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { photoCategoryIds } from './photoCategories';
+import { inCategory, photoCategoryIds } from './photoCategories';
 import { differenceInDays } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -45,9 +45,12 @@ import {
   photosInView,
   SELECTED_DOWNLOAD_LIMIT,
   folderKey,
+  findSetByKey,
   readFolderParam,
+  readSetParam,
   readViewParam,
   writeFolderParam,
+  writeSetParam,
   writeViewParam,
   type GalleryViewMode,
 } from './folders';
@@ -110,7 +113,7 @@ import { buildPhotoSalesConfig } from '../../features/photo-sales/photoSales';
 import { PhotoSalesProvider } from '../../features/photo-sales/PhotoSalesContext';
 import { PhotoSalesCartButton } from '../../features/photo-sales/PhotoSalesCartButton';
 import { PhotoSalesPromoBanner } from '../../features/photo-sales/PhotoSalesPromoBanner';
-import type { Photo } from '../../types';
+import type { Photo, PhotoCategory } from '../../types';
 import { resolveEventTheme } from '../../utils/resolveEventTheme';
 import { useGalleryFeedbackSettings } from '../../hooks/useGalleryFeedbackSettings';
 import { useBlockContextMenu } from './hooks/useBlockContextMenu';
@@ -212,6 +215,13 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   const setSelectedCategoryId = useCallback((categoryId: number | string | null) => {
     setSelectedCategoryIds(categoryId === null || categoryId === undefined ? [] : [categoryId]);
   }, []);
+  // A `?set=` category link still to be checked against the loaded gallery:
+  // the link on arrival, or a Back/Forward step. The pick itself is written
+  // back to `?set=` (pickCategory), so the address is a link to it.
+  const [pendingSetKeys, setPendingSetKeys] = useState<string[] | null>(() => {
+    const keys = readSetParam();
+    return keys.length > 0 ? keys : null;
+  });
   // Open folder (#1160), mirrored to `?folder=<slug>` so it is linkable and the
   // browser back button walks out of it. Seeded from the URL on first render.
   const [openFolderSlug, setOpenFolderSlug] = useState<string | null>(() => readFolderParam());
@@ -510,15 +520,26 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // Several categories per photo (issue 2742): a chip toggles instead of
   // replacing the pick.
   const multiCategory = data?.event?.multi_category === true;
+  // The pick is mirrored to `?set=` (one per picked category, in pick order),
+  // so the address is a link to it; All photos drops the param.
   const pickCategory = useCallback((categoryId: number | string | null) => {
-    if (!multiCategory || categoryId === null) {
-      setSelectedCategoryId(categoryId);
-      return;
+    let next: Array<number | string>;
+    if (categoryId === null) {
+      next = [];
+    } else if (!multiCategory) {
+      next = [categoryId];
+    } else {
+      next = selectedCategoryIds.some((id) => String(id) === String(categoryId))
+        ? selectedCategoryIds.filter((id) => String(id) !== String(categoryId))
+        : [...selectedCategoryIds, categoryId];
     }
-    setSelectedCategoryIds((current) => (current.some((id) => String(id) === String(categoryId))
-      ? current.filter((id) => String(id) !== String(categoryId))
-      : [...current, categoryId]));
-  }, [multiCategory, setSelectedCategoryId]);
+    setSelectedCategoryIds(next);
+    const categories = data?.categories || [];
+    writeSetParam(next.flatMap((id) => {
+      const category = categories.find((c) => String(c.id) === String(id));
+      return category ? [folderKey(category)] : [];
+    }));
+  }, [multiCategory, selectedCategoryIds, data?.categories]);
   const pickedCategoryIds = multiCategory ? selectedCategoryIds : undefined;
   // What the grid clears its photo selection on: the whole pick, so adding a
   // second category also clears photos the narrower grid no longer shows
@@ -1031,10 +1052,35 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
       } else {
         setPendingPhotoLink(photoParam);
       }
+      // Back/Forward between category tabs. A scope change above has already
+      // cleared the pick; the entry's own `?set=` (none: All photos) is picked
+      // again once it is checked against the new scope.
+      setPendingSetKeys(readSetParam());
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [resetScopeState, openFolderSlug, galleryView]);
+
+  // Resolve a `?set=` against the categories and the photos in scope. A key
+  // that names nothing, or a category with no photos here (its chip is
+  // hidden, so nothing would be left to clear it), is skipped; a gallery
+  // with one category per photo keeps the first that resolves. The address
+  // is then rewritten (no history entry) to what was picked, under each
+  // category's current key. Waits for the reveal (#838): until then the list
+  // is empty and every category would look empty.
+  useEffect(() => {
+    if (pendingSetKeys === null || !data?.categories || hiddenUntilReveal) return;
+    setPendingSetKeys(null);
+    const picked: PhotoCategory[] = [];
+    pendingSetKeys.forEach((key) => {
+      const category = findSetByKey(data.categories, key);
+      if (!category || picked.includes(category)) return;
+      if (scopedPhotos.some((photo) => inCategory(photo, category.id))) picked.push(category);
+    });
+    const kept = multiCategory ? picked : picked.slice(0, 1);
+    setSelectedCategoryIds(kept.map((category) => category.id));
+    writeSetParam(kept.map(folderKey), { replace: true });
+  }, [pendingSetKeys, data?.categories, hiddenUntilReveal, scopedPhotos, multiCategory]);
 
   // Premium and Story have no `favorite` control: their hearts write `like`
   // feedback and seed from `is_liked`, so there a like is the favourite.
@@ -1091,7 +1137,9 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // from the URL without a word. Waits for the reveal (#838): the list is
   // empty until then and the link would be lost for nothing.
   useEffect(() => {
-    if (pendingPhotoLink === null || !data?.photos || hiddenUntilReveal) return;
+    // After a `?set=` in the same link, so a photo outside that category
+    // clears it like any other filter instead of opening behind it.
+    if (pendingPhotoLink === null || !data?.photos || hiddenUntilReveal || pendingSetKeys !== null) return;
     setPendingPhotoLink(null);
     const resolved = resolvePhotoLink(data.photos, data.categories, pendingPhotoLink);
     if (!resolved) {
@@ -1109,6 +1157,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     }
     if (!filteredPhotos.some((photo) => photo.id === resolved.photo.id)) {
       setSelectedCategoryId(null);
+      writeSetParam([], { replace: true });
       setSearchTerm('');
       setActiveFilters([]);
       setActiveColorFilters([]);
@@ -1121,7 +1170,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
       setSelfiePhotoIds(null);
     }
     setLinkedPhotoId(resolved.photo.id);
-  }, [pendingPhotoLink, data?.photos, data?.categories, hiddenUntilReveal, viewAll, openFolderId, filteredPhotos, setSelectedPhotos, setSelectedCategoryId]);
+  }, [pendingPhotoLink, pendingSetKeys, data?.photos, data?.categories, hiddenUntilReveal, viewAll, openFolderId, filteredPhotos, setSelectedPhotos, setSelectedCategoryId]);
 
   // The lightbox's own moves, mirrored to the URL (photoLink.ts): one pushed
   // entry per opening, rewritten while stepping, left on close.

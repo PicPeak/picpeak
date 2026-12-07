@@ -24,6 +24,14 @@ import type { Photo, PhotoCategory } from '../../types';
 export const FOLDER_QUERY_PARAM = 'folder';
 
 /**
+ * A link to a category tab: `?set=<key>` opens the gallery with that filter
+ * category picked, so a guest can be sent straight to "Ceremony". Same key as
+ * a folder (folderKey), resolved on the trailing id for the same reason. A
+ * gallery with several categories per photo repeats it for each pick.
+ */
+export const SET_QUERY_PARAM = 'set';
+
+/**
  * Server-side cap on `/download-selected` and `/download-jobs`
  * (gallery/downloads.js refuses a longer id list). Mirrored here so the folder
  * download sends what the server takes and says so, instead of promising the
@@ -72,17 +80,21 @@ export function findFolderByKey(
   categories: PhotoCategory[] | undefined,
   key: string | null
 ): PhotoCategory | null {
+  return findByKey((categories || []).filter((c) => c.is_folder), key);
+}
+
+/** The shared lookup behind `?folder=` and `?set=`: trailing id first, then the whole key. */
+function findByKey(list: PhotoCategory[], key: string | null): PhotoCategory | null {
   if (!key) return null;
-  const list = categories || [];
 
   const trailing = key.split('-').pop();
   const id = trailing !== undefined && trailing !== '' ? Number(trailing) : NaN;
   if (Number.isInteger(id)) {
-    const byId = list.find((c) => c.is_folder && Number(c.id) === id);
+    const byId = list.find((c) => Number(c.id) === id);
     if (byId) return byId;
   }
 
-  return list.find((c) => c.is_folder && folderKey(c) === key) || null;
+  return list.find((c) => folderKey(c) === key) || null;
 }
 
 /** The view switch (issue 1786): "Folders" (containment on) or "All photos". */
@@ -383,6 +395,40 @@ export function filterCategories(categories: PhotoCategory[] | undefined): Photo
   return (categories || []).filter((c) => !c.is_folder);
 }
 
+/** The filter category a `?set=<key>` names, or null (folders never match). */
+export function findSetByKey(
+  categories: PhotoCategory[] | undefined,
+  key: string | null
+): PhotoCategory | null {
+  return findByKey(filterCategories(categories), key);
+}
+
+/**
+ * Read the picked categories' keys from the address bar, in pick order: one
+ * `set` param per category (a gallery with several categories per photo,
+ * issue 2742, can pick more than one).
+ */
+export function readSetParam(): string[] {
+  if (typeof window === 'undefined') return [];
+  return new URLSearchParams(window.location.search).getAll(SET_QUERY_PARAM).filter(Boolean);
+}
+
+/**
+ * Reflect the picked categories in the address bar, so copying the address
+ * gives a link to that pick and Back returns to the previous one. Preserves
+ * every other param, and adds no history entry when the pick is unchanged;
+ * none picked drops the param. `replace` is for tidying the URL (keys that
+ * resolved to nothing) without leaving an entry behind.
+ */
+export function writeSetParam(keys: string[], { replace = false } = {}): void {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.getAll(SET_QUERY_PARAM).join('\n') === keys.join('\n')) return;
+  url.searchParams.delete(SET_QUERY_PARAM);
+  keys.forEach((key) => url.searchParams.append(SET_QUERY_PARAM, key));
+  writeHistory({ [SET_QUERY_PARAM]: keys }, url, replace);
+}
+
 /** Read the open folder slug from the address bar. */
 export function readFolderParam(): string | null {
   if (typeof window === 'undefined') return null;
@@ -406,8 +452,10 @@ export function writeFolderParam(slug: string | null, { replace = false } = {}):
   } else {
     url.searchParams.delete(FOLDER_QUERY_PARAM);
   }
-  // Opening a folder is folder navigation, so it leaves "All photos".
+  // Opening a folder is folder navigation, so it leaves "All photos" and the
+  // picked category (the gallery clears both on a scope change).
   url.searchParams.delete(VIEW_QUERY_PARAM);
+  url.searchParams.delete(SET_QUERY_PARAM);
   writeHistory({ [FOLDER_QUERY_PARAM]: slug }, url, replace);
 }
 
@@ -440,5 +488,6 @@ export function writeViewParam(view: GalleryViewMode, { replace = false } = {}):
     url.searchParams.delete(VIEW_QUERY_PARAM);
   }
   url.searchParams.delete(FOLDER_QUERY_PARAM);
+  url.searchParams.delete(SET_QUERY_PARAM);
   writeHistory({ [VIEW_QUERY_PARAM]: view }, url, replace);
 }
