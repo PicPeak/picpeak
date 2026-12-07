@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.4-beta.0](https://github.com/PicPeak/picpeak/compare/v3.212.3-beta.0...v3.212.4-beta.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **transfers:** attach any number of photos to a transfer on SQLite ([#2752](https://github.com/PicPeak/picpeak/issues/2752)) ([2d6a228](https://github.com/PicPeak/picpeak/commit/2d6a22865272fe804a10c918c40dffd2bbc3e4ca))
+
 ## [3.212.3-beta.0](https://github.com/PicPeak/picpeak/compare/v3.212.2-beta.0...v3.212.3-beta.0) (2026-12-07)
 
 
