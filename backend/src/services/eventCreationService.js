@@ -120,6 +120,8 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
     show_credits_to_guests: showCreditsInput,
     // First-visit walkthrough (issue 2551). undefined = take the Event Defaults value.
     walkthrough_enabled: walkthroughInput,
+    // Share button in the gallery header, on unless sent as false.
+    allow_sharing = true,
     allow_downloads = true,
     disable_right_click = false,
     enable_devtools_protection: enableDevtoolsProtectionInput,
@@ -503,6 +505,7 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
     guest_name_mode,
     show_credits_to_guests: formatBoolean(show_credits_to_guests),
     walkthrough_enabled: formatBoolean(walkthrough_enabled),
+    allow_sharing: formatBoolean(parseBooleanInput(allow_sharing, true)),
     allow_downloads: formatBoolean(allow_downloads !== undefined ? allow_downloads : true),
     disable_right_click: formatBoolean(disable_right_click !== undefined ? disable_right_click : false),
     enable_devtools_protection: formatBoolean(effectiveEnableDevtoolsProtection),
