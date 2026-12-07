@@ -27,7 +27,34 @@ const {
 const { pipeStreamToResponse, answerVanished } = require('../utils/streamResponse');
 const { deleteEventRows } = require('./adminEvents/helpers');
 const { getStoragePath } = require('../config/storage');
+const { MAX_BATCH_ROWS, MAX_BATCH_BINDINGS } = require('../services/portableImportRows');
 const router = express.Router();
+
+/**
+ * The rebuilt photo rows, in chunks and in one transaction (issue 2748).
+ *
+ * A single multi-row insert compiles on SQLite to INSERT ... SELECT ...
+ * UNION ALL, capped at 500 terms, so a gallery of more than 500 photos never
+ * came back. Chunks are sized as the portable import sizes them: at most 100
+ * rows and 900 bound values, which also clears older SQLite builds' 999 and
+ * PostgreSQL's 65,535. The transaction keeps it all-or-nothing, as the single
+ * insert was: a failed chunk leaves no rows, the event stays archived, and a
+ * retry inserts everything again. Nothing but the inserts runs inside it.
+ *
+ * Every row carries every key, so each chunk writes a key a row lacks the
+ * way the single insert did (NULL on SQLite, the column default on
+ * PostgreSQL) whichever other rows share its chunk.
+ */
+async function insertRestoredPhotos(rows) {
+  const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  const uniform = rows.map((row) => Object.fromEntries(columns.map((column) => [column, row[column]])));
+  const perChunk = Math.max(1, Math.min(MAX_BATCH_ROWS, Math.floor(MAX_BATCH_BINDINGS / columns.length)));
+  await db.transaction(async (trx) => {
+    for (let i = 0; i < uniform.length; i += perChunk) {
+      await trx('photos').insert(uniform.slice(i, i + perChunk));
+    }
+  });
+}
 
 // external_relpath and selection_hidden of a rebuilt photo row, from its
 // manifest entry (issue 2356). A path another row of the event holds already
@@ -820,8 +847,8 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           // through knex is epoch milliseconds, so normalise to ISO
           // rather than write the number back.
           uploaded_at: toIso(manifestEntry?.uploaded_at) || new Date().toISOString(),
-          // Always written: every row goes into one multi-row insert,
-          // which on SQLite writes a key another row lacks as NULL,
+          // Always written: the rows go in as multi-row inserts, which
+          // on SQLite write a key another row lacks as NULL,
           // not the column default — and this column is NOT NULL.
           credit_visible_to_guests: false,
           ...creditFieldsOf(manifestEntry),
@@ -852,7 +879,7 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
 
       // Insert new photos if any
       if (extractedPhotos.length > 0) {
-        await db('photos').insert(extractedPhotos);
+        await insertRestoredPhotos(extractedPhotos);
         // Each copy back on the photo it was made from, by its new id; a
         // copy whose photo did not come back stands alone.
         if (duplicateLinks.some((link) => link.of != null)) {
