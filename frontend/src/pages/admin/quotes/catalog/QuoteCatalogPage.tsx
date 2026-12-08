@@ -18,6 +18,7 @@ import { toast } from 'react-toastify';
 import { Button, Card, Input, Loading, LocalizedDateInput } from '../../../../components/common';
 import { DecimalInput } from '../../../../components/common/DecimalInput';
 import { quotesService, type LineItemPreset } from '../../../../services/quotes.service';
+import { vatCodesService } from '../../../../services/vatCodes.service';
 import {
   quoteCatalogService,
   type PricingFactor, type QuotePackage, type QuotePromotion, type QuoteTextBlock, type TextBlockKind,
@@ -88,6 +89,8 @@ interface ServiceForm {
   pinnedRate: number;
   category: string;
   detailsText: string;
+  /** Output VAT code ('' = none); print sales and album product orders bill with it. */
+  vatCode: string;
   /** Pricing factors attached to the service (#2440). */
   factorIds: number[];
   /** Services offered as options under this one (migration 371). */
@@ -107,7 +110,7 @@ interface ServiceForm {
 
 const emptyService: ServiceForm = {
   name: '', description: '', unitPrice: NaN, currency: 'CHF', quantityDefault: 1, unit: '', priceMode: 'fixed',
-  pinnedRate: NaN, category: '', detailsText: '', factorIds: [], optionPresetIds: [],
+  pinnedRate: NaN, category: '', detailsText: '', vatCode: '', factorIds: [], optionPresetIds: [],
   bookable: false, bookingDurationMinutes: 60, bookingDurationFactorId: null,
   bookingDepositType: 'none', bookingDepositPercent: NaN, bookingDepositAmount: NaN, galleryUnlock: 'full_payment',
 };
@@ -209,6 +212,12 @@ const ServicesTab: React.FC = () => {
     queryKey: ['quote-catalog', 'factors', 'all'],
     queryFn: () => quoteCatalogService.listFactors(),
   });
+  // The active output VAT codes (same list and cache as the document editors' VatRateSelect).
+  const { data: vatCodes = [] } = useQuery({
+    queryKey: ['vat-codes', 'output'],
+    queryFn: () => vatCodesService.listOutput(),
+    staleTime: 5 * 60 * 1000,
+  });
   const [form, setForm] = useState<ServiceForm | null>(null);
   const bookingOn = useFeatureEnabled('calendarBooking');
   // Stripe's smallest charge per currency, for the deposit hint.
@@ -250,6 +259,7 @@ const ServicesTab: React.FC = () => {
     pinnedRate: p.pinnedRateMinor != null ? p.pinnedRateMinor / 100 : NaN,
     category: p.category || '',
     detailsText: p.detailsText || '',
+    vatCode: p.vatCode || '',
     factorIds: p.factorIds || [],
     optionPresetIds: p.optionPresetIds || [],
     loadedOptionPresetIds: p.optionPresetIds || [],
@@ -280,6 +290,7 @@ const ServicesTab: React.FC = () => {
       pinnedRateMinor: rateBased && Number.isFinite(form.pinnedRate) ? toMinor(form.pinnedRate) : null,
       category: form.category || null,
       detailsText: form.detailsText || null,
+      vatCode: form.vatCode || null,
       // Only factors in the service's currency: after a currency change the
       // others are no longer listed, so they must not be sent either. A
       // factor not loaded (yet) is sent as it is; the server checks it.
@@ -423,6 +434,27 @@ const ServicesTab: React.FC = () => {
                 </select>
               </div>
             </div>
+            {/* Shown once output VAT codes exist (Settings → Accounting), or to keep a stored one visible. */}
+            {(vatCodes.length > 0 || form.vatCode) && (
+              <div>
+                <label htmlFor="service-vat-code" className={labelCls}>{t('quotes.catalog.field.vatCode', 'Output VAT code')}</label>
+                <select id="service-vat-code" className={selectCls} value={form.vatCode}
+                  onChange={(e) => setForm({ ...form, vatCode: e.target.value })}>
+                  <option value="">{t('quotes.catalog.field.vatCodeNone', 'None')}</option>
+                  {form.vatCode && !vatCodes.some((c) => c.code === form.vatCode) && (
+                    <option value={form.vatCode}>
+                      {t('quotes.catalog.field.vatCodeMissing', '{{code}} (not configured)', { code: form.vatCode })}
+                    </option>
+                  )}
+                  {vatCodes.map((c) => (
+                    <option key={c.id} value={c.code}>{c.name} ({Number(c.rate).toFixed(1)}%)</option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-muted">
+                  {t('quotes.catalog.field.vatCodeHint', 'Needed when print sales or album product orders bill this service. Quotes and invoices you write use the VAT rate chosen on the document.')}
+                </p>
+              </div>
+            )}
             <div className="md:col-span-2">
               <label htmlFor="service-description" className={labelCls}>{t('quotes.catalog.field.description', 'Description')}</label>
               <textarea id="service-description" rows={2} className={inputCls} value={form.description}

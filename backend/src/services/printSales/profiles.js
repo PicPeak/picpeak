@@ -18,12 +18,22 @@ async function priceItem(tx, id, productId = null) {
   const query = tx('quote_line_item_presets').where({ id });
   if (tx.isTransaction) query.forUpdate();
   const p = await query.first();
-  if (!p || !isTruthyFlag(p.is_active) || p.price_mode !== 'fixed' ||
-      (productId ? p.product_id !== productId : p.product_id != null) ||
-      !Number.isSafeInteger(Number(p.unit_price_minor)) || Number(p.unit_price_minor) < 0 || !p.vat_code)
-    throw new AppError('Choose an active fixed-price CRM item with output VAT', 400);
+  // One message per reason, naming the item and what to change on it.
+  const refuse = message => { throw new AppError(message, 400); };
+  if (!p) refuse('Choose a CRM price item');
+  const item = `The CRM catalogue item "${p.name}"`;
+  if (!isTruthyFlag(p.is_active)) refuse(`${item} is archived; restore it or choose an active one`);
+  if (p.price_mode !== 'fixed') refuse(`${item} must have a fixed price, not an hourly or daily rate`);
+  if (productId && p.product_id !== productId)
+    refuse(`${item} is not linked to the catalogue product of this print variant; choose that product on the item`);
+  if (!productId && p.product_id != null)
+    refuse(`${item} is linked to a configurable product; a delivery price needs an item without one`);
+  if (!Number.isSafeInteger(Number(p.unit_price_minor)) || Number(p.unit_price_minor) < 0)
+    refuse(`${item} needs a unit price of zero or more`);
+  if (!p.vat_code) refuse(`Choose an output VAT code on the CRM catalogue item "${p.name}" (Quotes → Catalogue & templates)`);
   const vat = await tx('vat_codes').where({ code: p.vat_code, direction: 'output' }).first();
-  if (!vat || !isTruthyFlag(vat.active)) throw new AppError('Choose an active output VAT code', 400);
+  if (!vat || !isTruthyFlag(vat.active))
+    refuse(`The output VAT code "${p.vat_code}" on the CRM catalogue item "${p.name}" is inactive or no longer exists; choose an active one`);
   return { ...p, vatRate: Number(vat.rate) };
 }
 /** One revision for the complete configuration; commercial prices remain CRM-owned. */

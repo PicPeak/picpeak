@@ -20,7 +20,7 @@ export interface Profile {
 export interface Settings {
   revision: number; profiles: Profile[]; countries: string[]; policy: string; shippingPresetId: number | null;
   shippingZones?: DeliveryZone[];
-  products?: Product[]; presets?: { id: number; name: string; product_id: string | null; currency: string }[];
+  products?: Product[]; presets?: { id: number; name: string; product_id: string | null; currency: string; vat_code?: string | null }[];
 }
 export interface Variant {
   id: string; version: string; selection: Choice; artwork: { widthMm: number; heightMm: number };

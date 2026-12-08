@@ -10622,7 +10622,11 @@
         "quantityDefault": "Default quantity",
         "unitPrice": "Unit price",
         "validFrom": "Valid from",
-        "validUntil": "Valid until"
+        "validUntil": "Valid until",
+        "vatCode": "Output VAT code",
+        "vatCodeHint": "Needed when print sales or album product orders bill this service. Quotes and invoices you write use the VAT rate chosen on the document.",
+        "vatCodeMissing": "{{code}} (not configured)",
+        "vatCodeNone": "None"
       },
       "newPackage": "New package",
       "newPromotion": "New promotion",
@@ -13156,6 +13160,8 @@
     "rebind": "Use current catalogue version",
     "priceItem": "CRM price item",
     "choosePrice": "Choose a price item",
+    "noVatCode": "no output VAT code",
+    "priceItemNeedsVat": "This CRM item has no output VAT code. Choose one on the item under Quotes → Catalogue & templates before enabling this variant.",
     "trimWidth": "Trim width (mm)",
     "trimHeight": "Trim height (mm)",
     "bleed": "Bleed outside trim (mm)",

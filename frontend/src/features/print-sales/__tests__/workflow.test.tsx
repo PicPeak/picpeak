@@ -393,6 +393,20 @@ describe('print administration', () => {
     expect(result.manufacturing.fitModes).toEqual(['cover']); expect(result.supplierName).toBe('Our production partner');
     expect(result.instructions).toContain('\nOur packing instructions.');
   });
+  it('marks CRM price items without an output VAT code and explains the chosen one', () => {
+    const value: Profile = { cataloguePresetId: 11, definition: { id: 'profile', revision: 1, enabled: false, labReference: '',
+      selection: { productId: 'prod', productVersion: '', values: {} }, manufacturing: { capability: 'single-photo-rectangle',
+        trimMm: { width: 100, height: 150 }, bleedMm: { top: 0, right: 0, bottom: 0, left: 0 }, safeInsetMm: { top: 0, right: 0, bottom: 0, left: 0 },
+        resolution: { targetDpi: 300, minimumDpi: 150 }, output: { format: 'jpeg', colourSpace: 'srgb' }, fitModes: ['cover'] } } };
+    const presets = [{ id: 10, name: 'Print with VAT', product_id: 'prod', currency: 'EUR', vat_code: 'UN81' },
+      { id: 11, name: 'Print 10x15', product_id: 'prod', currency: 'EUR', vat_code: null }];
+    const { rerender } = render(<ProfileEditor value={value} products={[]} presets={presets} onChange={() => {}} />);
+    expect(screen.getByRole('option', { name: 'Print with VAT (EUR)' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Print 10x15 (EUR) · no output VAT code' })).toBeTruthy();
+    expect(screen.getByText(/This CRM item has no output VAT code/)).toBeTruthy();
+    rerender(<ProfileEditor value={{ ...value, cataloguePresetId: 10 }} products={[]} presets={presets} onChange={() => {}} />);
+    expect(screen.queryByText(/This CRM item has no output VAT code/)).toBeNull();
+  });
   it('copies generic dimensions and trim allowances without changing catalogue choices or prices, and requires a fresh enable', async () => {
     const initial: Profile = { cataloguePresetId: 10, definition: { id: 'profile', revision: 1, enabled: true, labReference: 'Our stock',
       selection: { productId: '', productVersion: 'frozen-version', values: { finish: ['matte'] } }, manufacturing: { capability: 'single-photo-rectangle',
