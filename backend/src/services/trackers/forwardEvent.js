@@ -11,29 +11,37 @@ const logger = require('../../utils/logger');
 const MAX_RESPONSE_BYTES = 16 * 1024;
 let cache = { at: 0, value: undefined };
 
+/**
+ * The collector `read(key)` describes, as { provider, site, base }, or null.
+ * Pure: callers pass their own settings reader (the usage report reads its
+ * injected database, never the global one).
+ */
+async function upstreamFrom(read, { warn = () => {} } = {}) {
+  const explicit = await read('analytics_tracker_provider');
+  const legacy = !explicit && await read('analytics_umami_enabled');
+  const provider = explicit || ((legacy === true || legacy === 'true') ? 'umami' : 'none');
+  if (provider !== 'umami' && provider !== 'rybbit') return null;
+  const raw = await read('analytics_' + provider + '_url');
+  const site = await read('analytics_' + provider + '_website_id');
+  // No collector configured yet is a normal state, not a warning per request.
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    const insecureDev = process.env.NODE_ENV !== 'production' && process.env.ANALYTICS_ALLOW_INSECURE_HTTP === 'true';
+    if ((url.protocol === 'https:' || (url.protocol === 'http:' && insecureDev))
+      && typeof site === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(site)) {
+      // Strip userinfo, query and fragment. Existing base subpaths survive.
+      return { provider, site, base: url.origin + url.pathname.replace(/\/+$/, '') };
+    }
+    warn('Analytics: configure an HTTPS collector and valid site ID; custom scripts are disabled');
+  } catch (_) { warn('Analytics: invalid collector URL'); }
+  return null;
+}
+
 /** The configured collector as { provider, site, base }, or null. Cached 30 s. */
 async function resolveUpstream() {
   if (cache.value !== undefined && Date.now() - cache.at < 30000) return cache.value;
-  const explicit = await getAppSetting('analytics_tracker_provider', null);
-  const legacy = !explicit && await getAppSetting('analytics_umami_enabled', false);
-  const provider = explicit || ((legacy === true || legacy === 'true') ? 'umami' : 'none');
-  let value = null;
-  if (provider === 'umami' || provider === 'rybbit') {
-    const raw = await getAppSetting('analytics_' + provider + '_url', null);
-    const site = await getAppSetting('analytics_' + provider + '_website_id', null);
-    // No collector configured yet is a normal state, not a warning per request.
-    if (raw) {
-      try {
-        const url = new URL(raw);
-        const insecureDev = process.env.NODE_ENV !== 'production' && process.env.ANALYTICS_ALLOW_INSECURE_HTTP === 'true';
-        if ((url.protocol === 'https:' || (url.protocol === 'http:' && insecureDev))
-          && typeof site === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(site)) {
-          // Strip userinfo, query and fragment. Existing base subpaths survive.
-          value = { provider, site, base: url.origin + url.pathname.replace(/\/+$/, '') };
-        } else logger.warn('Analytics: configure an HTTPS collector and valid site ID; custom scripts are disabled');
-      } catch (_) { logger.warn('Analytics: invalid collector URL'); }
-    }
-  }
+  const value = await upstreamFrom((key) => getAppSetting(key, null), { warn: (message) => logger.warn(message) });
   cache = { at: Date.now(), value };
   return value;
 }
@@ -96,4 +104,4 @@ async function forwardEvent(upstream, event, { userAgent, ip, hostname, cacheTok
   } finally { clearTimeout(timer); }
 }
 
-module.exports = { resolveUpstream, optedOut, forwardEvent };
+module.exports = { upstreamFrom, resolveUpstream, optedOut, forwardEvent };

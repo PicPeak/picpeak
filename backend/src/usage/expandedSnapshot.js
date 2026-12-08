@@ -199,9 +199,14 @@ async function expandV7(result, { exists, enabled, settings, db }) {
     query.where('state', 'published'));
   // The resolver the tracker proxy itself uses, so "configured" means the
   // provider actually receives events.
+  // Read from this report's database, not the global connection.
+  const readSetting = async (key) => {
+    const row = await db('app_settings').where({ setting_key: key }).first('setting_value');
+    return row ? parse(row.setting_value) : null;
+  };
   let upstream = null;
   try {
-    upstream = await require('../services/trackers/forwardEvent').resolveUpstream();
+    upstream = await require('../services/trackers/forwardEvent').upstreamFrom(readSetting);
   } catch {
     upstream = null;
   }

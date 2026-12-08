@@ -6,11 +6,9 @@
  * Timestamps are written as ISO strings (CLAUDE.md: Dates under Jest+SQLite
  * are stored as "[object Object]").
  */
-jest.mock('../../src/services/trackers/forwardEvent', () => ({ resolveUpstream: jest.fn() }));
 const fs = require('fs');
 const path = require('path');
 const knex = require('knex');
-const { resolveUpstream } = require('../../src/services/trackers/forwardEvent');
 const { UsageService } = require('../../src/usage/UsageService');
 const p = require('../../src/usage/protocol.cjs');
 const { expandSnapshot } = require('../../src/usage/expandedSnapshot');
@@ -66,7 +64,6 @@ const consent = (db, version) =>
 describe('usage.v7', () => {
   let db, client, clock;
   beforeEach(async () => {
-    resolveUpstream.mockResolvedValue(null);
     db = await bootDb();
     clock = now;
     client = new UsageService(db, { now: () => clock, secret: 'v7-test-only-secret'.repeat(3) });
@@ -253,8 +250,11 @@ describe('usage.v7', () => {
       { setting_key: 'backup_destination_type', setting_value: JSON.stringify('rsync') },
       { setting_key: 'backup_rsync_host', setting_value: JSON.stringify('PRIVATE.example.test') },
       { setting_key: 'analytics_rybbit_api_key', setting_value: JSON.stringify('PRIVATE') },
+      // Read from the report's own database, never the global connection.
+      { setting_key: 'analytics_tracker_provider', setting_value: JSON.stringify('rybbit') },
+      { setting_key: 'analytics_rybbit_url', setting_value: JSON.stringify('https://PRIVATE.example.test') },
+      { setting_key: 'analytics_rybbit_website_id', setting_value: JSON.stringify('PRIVATE') },
     ]);
-    resolveUpstream.mockResolvedValue({ provider: 'rybbit', site: 'PRIVATE', base: 'https://PRIVATE.example.test' });
     const after = await snap({ embed: true, printSales: true });
     for (const key of ['crm_customer_groups', 'contract_templates', 'contract_multi_signer', 'crm_quote_catalog',
       'crm_pricing_factors', 'pdf_custom_fonts', 'crm_project_brief', 'customer_portal_multi_login', 'gallery_download_limit',
