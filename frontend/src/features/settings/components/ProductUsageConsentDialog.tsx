@@ -151,11 +151,13 @@ export function ProductUsageConsentDialog({
           />
           <span>{t('productUsage.consentCheck')}</span>
         </label>
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" onClick={close} disabled={busy}>
+        {/* Stacked on narrow screens: side by side, the long consent label
+            pushed the cancel button out of the dialog at 390 px. */}
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <Button variant="outline" className="h-auto min-h-10 whitespace-normal" onClick={close} disabled={busy}>
             {t('productUsage.cancel')}
           </Button>
-          <Button onClick={enable} disabled={!checked || busy || !collector}>
+          <Button className="h-auto min-h-10 whitespace-normal" onClick={enable} disabled={!checked || busy || !collector}>
             {t(upgrade ? 'productUsage.upgrade' : 'productUsage.enable')}
           </Button>
         </div>
