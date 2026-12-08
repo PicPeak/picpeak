@@ -1,0 +1,1911 @@
+{
+  "schema_version": "usage.v7",
+  "consent_version": "usage-consent.v7",
+  "recent_use": {
+    "en": "For every feature with a use signal, used_30d is true when that use was last observed within the 30 days before the report. Locally only the day of the last observation is kept per feature; it never leaves the installation."
+  },
+  "features": {
+    "crm": {
+      "category": "crm",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "clients",
+      "name": {
+        "en": "Client management"
+      },
+      "configured": {
+        "en": "The clients capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "crm_quotes": {
+      "category": "crm",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "quotes",
+      "name": {
+        "en": "Quotes"
+      },
+      "configured": {
+        "en": "The quotes capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "crm_invoices": {
+      "category": "crm",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "bills",
+      "name": {
+        "en": "Invoices"
+      },
+      "configured": {
+        "en": "The bills capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "crm_contracts": {
+      "category": "crm",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "contracts",
+      "name": {
+        "en": "Contracts"
+      },
+      "configured": {
+        "en": "The contracts capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "crm_projects": {
+      "category": "crm",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "projects",
+      "name": {
+        "en": "Projects"
+      },
+      "configured": {
+        "en": "The projects capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "crm_calendar": {
+      "category": "crm",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "calendar",
+      "name": {
+        "en": "Admin calendar"
+      },
+      "configured": {
+        "en": "The calendar capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "crm_hours": {
+      "category": "crm",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "hoursLogging",
+      "name": {
+        "en": "Hours logging"
+      },
+      "configured": {
+        "en": "The hoursLogging capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "customer_portal": {
+      "category": "crm",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "customerPortal",
+      "name": {
+        "en": "Customer portal"
+      },
+      "configured": {
+        "en": "The customerPortal capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "accounting": {
+      "category": "accounting",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "accounting",
+      "name": {
+        "en": "Accounting"
+      },
+      "configured": {
+        "en": "The accounting capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "workflows": {
+      "category": "automation",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "workflows",
+      "name": {
+        "en": "Workflows"
+      },
+      "configured": {
+        "en": "The workflows capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "newsletters": {
+      "category": "communication",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "newsletters",
+      "name": {
+        "en": "Newsletters"
+      },
+      "configured": {
+        "en": "The newsletters capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "face_recognition": {
+      "category": "gallery",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "faces",
+      "name": {
+        "en": "ML face recognition"
+      },
+      "configured": {
+        "en": "The faces capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "custom_css": {
+      "category": "appearance",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Custom CSS"
+      },
+      "configured": {
+        "en": "Custom CSS is configured globally or applied through a gallery/theme/template; CSS text is not sent."
+      },
+      "used": {
+        "en": "Applied CSS observed after consent, without observing visitors."
+      }
+    },
+    "oauth": {
+      "category": "integration",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Admin SSO"
+      },
+      "configured": {
+        "en": "Admin OIDC is enabled and issuer/client configuration is present; no provider or credential values."
+      },
+      "used": {
+        "en": "Successful admin SSO login; no account, identity-provider or session details."
+      }
+    },
+    "smtp": {
+      "category": "communication",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "SMTP delivery"
+      },
+      "configured": {
+        "en": "An outgoing SMTP host is configured; no host, account, address or credentials."
+      },
+      "used": {
+        "en": "A successful explicitly initiated admin SMTP test/send; no recipients or messages."
+      }
+    },
+    "whatsapp": {
+      "category": "communication",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "WhatsApp integration"
+      },
+      "configured": {
+        "en": "The WhatsApp capability is enabled and a usable configuration is present; no phone number, token or template."
+      },
+      "used": {
+        "en": "Successful admin integration test; no recipient, message or delivery history."
+      }
+    },
+    "backup": {
+      "category": "operations",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Backups"
+      },
+      "configured": {
+        "en": "A full or database backup schedule is enabled; no schedule, path, storage sizes or backup names."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "s3_storage": {
+      "category": "integration",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "S3 storage"
+      },
+      "configured": {
+        "en": "S3 is configured for media or backups; no bucket, endpoint, credentials or object keys."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "share_mounts": {
+      "category": "integration",
+      "since": "usage.v1",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "External folders"
+      },
+      "configured": {
+        "en": "At least one gallery uses an external folder; only existence, no folder paths or gallery identifiers."
+      },
+      "used": {
+        "en": "An admin initiated an accepted external-folder import; no scanned paths, files or counts."
+      }
+    },
+    "galleries": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Gallery management"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "photo_management": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Media management"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "photo_exports": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Admin media export"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "photo_processing": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Media maintenance tools"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "archive_management": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Gallery archives"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "gallery_sharing": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Gallery sharing and QR"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "short_links": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Short links"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "category_editing": {
+      "category": "gallery",
+      "since": "usage.v5",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Category customization"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "An admin created, changed or deleted a category since consent. Seeded categories, reading and unchanged saves do not count. No names, memberships or identifiers are retained."
+      },
+      "replaces": "gallery_categories"
+    },
+    "event_type_editing": {
+      "category": "gallery",
+      "since": "usage.v5",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Event type customization"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "An admin created, changed or deleted an event type since consent. Seeded presets, reading and unchanged saves do not count. No names, presets or identifiers are retained."
+      },
+      "replaces": "event_types"
+    },
+    "slideshow": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "slideshow",
+      "name": {
+        "en": "Live slideshow"
+      },
+      "configured": {
+        "en": "The slideshow capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "transfers": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "transfers",
+      "name": {
+        "en": "PicTransfer"
+      },
+      "configured": {
+        "en": "The transfers capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "video_uploads": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Admin video uploads"
+      },
+      "configured": {
+        "en": "Video extensions are allowed in global upload settings; no uploaded-file metadata."
+      },
+      "used": {
+        "en": "At least one admin video file was successfully stored/accepted; no names, formats, lengths, sizes or processing/visitor history."
+      }
+    },
+    "camera_raw_uploads": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Admin camera RAW uploads"
+      },
+      "configured": {
+        "en": "Camera RAW (DNG) is allowed in global upload settings; no camera models or EXIF."
+      },
+      "used": {
+        "en": "At least one admin camera RAW upload was stored/accepted; only the capability bit, no filename or metadata."
+      }
+    },
+    "messaging": {
+      "category": "communication",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "messaging",
+      "name": {
+        "en": "Messaging tools"
+      },
+      "configured": {
+        "en": "The messaging capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "incoming_mail": {
+      "category": "communication",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "IMAP intake"
+      },
+      "configured": {
+        "en": "Incoming mail is enabled and an IMAP configuration is present; no mailbox, server, folders or credentials."
+      },
+      "used": {
+        "en": "A successful explicit admin connection test or non-skipped manual poll; no background intake, messages, attachments or counts."
+      }
+    },
+    "reminder_emails": {
+      "category": "communication",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "flag": "reminderEmails",
+      "name": {
+        "en": "Automatic event reminders"
+      },
+      "configured": {
+        "en": "The reminderEmails capability switch is effectively enabled; only a boolean."
+      },
+      "used": null
+    },
+    "email_template_editing": {
+      "category": "communication",
+      "since": "usage.v5",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Email template customization"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "An admin created a nonempty template or saved a real subject/body change since consent. Defaults, unchanged saves, previews and sending are excluded. This does not establish the current customization of templates edited before consent."
+      },
+      "replaces": "email_templates"
+    },
+    "email_webhook": {
+      "category": "communication",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Email webhook transport"
+      },
+      "configured": {
+        "en": "Both email webhook settings are present; no URL or secret."
+      },
+      "used": {
+        "en": "Successful explicitly initiated admin send/test through the webhook transport; no recipients, messages or automatic deliveries."
+      }
+    },
+    "accounting_incoming_invoices": {
+      "category": "accounting",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "incomingInvoices",
+      "name": {
+        "en": "Incoming invoices"
+      },
+      "configured": {
+        "en": "The incomingInvoices capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "accounting_expenses": {
+      "category": "accounting",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "expenses",
+      "name": {
+        "en": "Expenses"
+      },
+      "configured": {
+        "en": "The expenses capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "accounting_tax_report": {
+      "category": "accounting",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "taxReport",
+      "name": {
+        "en": "Tax reports"
+      },
+      "configured": {
+        "en": "The taxReport capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "accounting_ledger": {
+      "category": "accounting",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "accounting",
+      "name": {
+        "en": "Ledger and accounting export"
+      },
+      "configured": {
+        "en": "The accounting capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "crm_installments": {
+      "category": "crm",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Installment-plan tools"
+      },
+      "configured": {
+        "en": "Quotes or invoices are enabled; no actual payment plans, amounts or statuses are inspected."
+      },
+      "used": {
+        "en": "An admin saved an installment plan; no dates, amounts, currencies, payment status or document IDs."
+      }
+    },
+    "document_templates": {
+      "category": "crm",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Document presets and blocks"
+      },
+      "configured": {
+        "en": "Quotes or contracts are enabled, making document presets/blocks available; no template content."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "cms_content_editing": {
+      "category": "appearance",
+      "since": "usage.v5",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "CMS content editing"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "An admin saved a real change to an internal CMS page title or body since consent. Unchanged saves, external links, logos, seeded pages and page views do not count. This does not measure whether anyone read the page."
+      },
+      "replaces": "cms"
+    },
+    "public_site": {
+      "category": "appearance",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Public landing page"
+      },
+      "configured": {
+        "en": "The public landing-page setting is enabled; no page HTML, texts, domains or visitors."
+      },
+      "used": null
+    },
+    "branding_editing": {
+      "category": "appearance",
+      "since": "usage.v5",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Branding customization"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "An admin changed branding settings, a theme or a logo since consent. Reading settings and unchanged saves do not count. A change can also restore a default; this is not a claim about the current design."
+      },
+      "replaces": "branding"
+    },
+    "seo_editing": {
+      "category": "appearance",
+      "since": "usage.v5",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "SEO customization"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "An admin saved a real change to an allowlisted SEO setting since consent. Defaults, reading and unchanged saves do not count; no rules, paths or search-engine activity are collected."
+      },
+      "replaces": "seo_customization"
+    },
+    "admin_management": {
+      "category": "operations",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "userManagement",
+      "name": {
+        "en": "Admin and role management"
+      },
+      "configured": {
+        "en": "The userManagement capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "api_integration": {
+      "category": "integration",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "HTTP API integration"
+      },
+      "configured": {
+        "en": "An unrevoked, unexpired API credential exists; no tokens, names, scopes or owner data."
+      },
+      "used": {
+        "en": "Successful authenticated HTTP API capability call; only this bit, never URLs, request values, token/owner IDs or call counts. Does not trigger a report."
+      }
+    },
+    "webhooks": {
+      "category": "integration",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Outbound webhooks"
+      },
+      "configured": {
+        "en": "At least one active webhook is configured; no destinations, subscriptions, secrets or delivery logs."
+      },
+      "used": {
+        "en": "Successful delivery (HTTP 2xx) of any outbound webhook, whether triggered automatically by an event or by an explicit admin test/replay; no destinations, event types, payloads, timestamps or counts."
+      }
+    },
+    "restore": {
+      "category": "operations",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Restore"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "portable_backup": {
+      "category": "operations",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Portable PicPeak export/import"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "database_backup": {
+      "category": "operations",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Database backups"
+      },
+      "configured": {
+        "en": "Scheduled database backups are enabled; no schedules, file names or database contents."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "s3_photo_storage": {
+      "category": "integration",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "S3 media storage"
+      },
+      "configured": {
+        "en": "S3 is the configured media backend and required credentials are present; no values are sent."
+      },
+      "used": {
+        "en": "Successful admin media storage/accepted upload to S3; no buckets, objects or sizes."
+      }
+    },
+    "s3_backups": {
+      "category": "integration",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "S3 backup destination"
+      },
+      "configured": {
+        "en": "The configured backup destination is S3 with a bucket present; no bucket or credentials."
+      },
+      "used": {
+        "en": "An admin started a backup to the configured S3 destination or a successful S3 test upload; local exports never imply S3 use."
+      }
+    },
+    "analytics_dashboard": {
+      "category": "operations",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "analytics",
+      "name": {
+        "en": "Existing analytics module"
+      },
+      "configured": {
+        "en": "The analytics capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "feedback_moderation": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Feedback moderation"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "guest_management": {
+      "category": "gallery",
+      "since": "usage.v2",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Guest administration tools"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "A documented successful authenticated admin capability operation was observed since consent to this schema. No actor, operation history, parameters or counts."
+      }
+    },
+    "gallery_feedback_likes": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery likes enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_feedback_ratings": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery star ratings enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_feedback_comments": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery comments enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_feedback_favorites": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery favorites enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_feedback_reactions": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery reactions enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_feedback_color_labels": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery color labels enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_guest_accounts": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Guest identities enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_guest_uploads": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Guest uploads enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_downloads_restricted": {
+      "category": "gallery_configuration",
+      "since": "usage.v4",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery downloads restricted"
+      },
+      "configured": {
+        "en": "At least one gallery has downloads switched off; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "download_resolution_picker": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Download resolution picker enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_client_access": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Client access enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_watermarks": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Watermarks enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_image_protection": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Image protection enabled"
+      },
+      "configured": {
+        "en": "Enabled beyond the shipped defaults — a stronger protection level, canvas rendering, or right-click disabled — globally or on at least one gallery; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_reveal": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery reveal enabled"
+      },
+      "configured": {
+        "en": "Enabled in applicable gallery/global configuration; only existence across the installation, never gallery IDs or counts."
+      },
+      "used": null
+    },
+    "gallery_expiration": {
+      "category": "gallery_configuration",
+      "since": "usage.v2",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery expiration configured"
+      },
+      "configured": {
+        "en": "At least one gallery has an expiry configured; no dates, gallery IDs or counts."
+      },
+      "used": null
+    },
+    "photo_xmp_export": {
+      "category": "gallery",
+      "since": "usage.v3",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "XMP export"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "An admin successfully generated an XMP export; no sidecars, filenames, ratings, selections or counts."
+      }
+    },
+    "photo_replacement": {
+      "category": "gallery",
+      "since": "usage.v3",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Photo replacement"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "An admin upload actually replaced a photo successfully; no filenames, matching values, IDs or counts."
+      }
+    },
+    "photo_admin_marks": {
+      "category": "gallery",
+      "since": "usage.v3",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Photographer marks"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "An admin successfully saved their own photo mark; no rating, color, photo or admin identity."
+      }
+    },
+    "gallery_folders": {
+      "category": "gallery_configuration",
+      "since": "usage.v3",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Gallery folders configured"
+      },
+      "configured": {
+        "en": "An applicable global or gallery category is configured as a folder; no names, contents, counts or visitor activity."
+      },
+      "used": null
+    },
+    "transfer_upload_links": {
+      "category": "gallery_configuration",
+      "since": "usage.v3",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "PicTransfer upload links enabled"
+      },
+      "configured": {
+        "en": "PicTransfer is enabled and a non-deleted transfer allows unexpired uploads; no links, tokens, dates, recipients or uploads."
+      },
+      "used": null
+    },
+    "workflow_automation_enabled": {
+      "category": "automation",
+      "since": "usage.v3",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Workflow automation enabled"
+      },
+      "configured": {
+        "en": "The workflows module and at least one workflow are enabled; no names, graphs, triggers, decisions or runs."
+      },
+      "used": null
+    },
+    "s3_auto_import": {
+      "category": "integration",
+      "since": "usage.v3",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "S3 automatic import enabled"
+      },
+      "configured": {
+        "en": "S3 media storage is configured and STORAGE_AUTO_IMPORT is enabled; no bucket, prefix, credentials, polling or imported objects."
+      },
+      "used": null
+    },
+    "crm_invoice_import": {
+      "category": "crm",
+      "since": "usage.v3",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "name": {
+        "en": "Invoice import"
+      },
+      "configured": {
+        "en": "The required product capabilities are effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin successfully imported an existing invoice; no PDF, invoice number, amount, currency, customer or payment status."
+      },
+      "flag": "bills"
+    },
+    "crm_combined_billing": {
+      "category": "crm",
+      "since": "usage.v3",
+      "measurement": "configuration_and_use",
+      "configuration": "capability",
+      "name": {
+        "en": "Combined billing"
+      },
+      "configured": {
+        "en": "The required product capabilities are effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin successfully created a combined bill; no hours, expenses, customer, documents or financial values."
+      }
+    },
+    "crm_monthly_billing_manual": {
+      "category": "crm",
+      "since": "usage.v3",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "name": {
+        "en": "Manual monthly billing"
+      },
+      "configured": {
+        "en": "The required product capabilities are effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin successfully released a monthly draft for delivery; actual email delivery is not measured. No scheduler activity, customer, cadence or invoice values."
+      },
+      "flag": "bills"
+    },
+    "crm_document_conversion": {
+      "category": "crm",
+      "since": "usage.v3",
+      "measurement": "configuration_and_use",
+      "configuration": "capability",
+      "name": {
+        "en": "Document conversion"
+      },
+      "configured": {
+        "en": "The required product capabilities are effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin successfully converted a quote or contract into a document or gallery; no content, links, acceptance states or automatic workflows."
+      }
+    },
+    "gallery_capture_date_sort": {
+      "category": "gallery_configuration",
+      "since": "usage.v3",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Capture-date sorting configured"
+      },
+      "configured": {
+        "en": "A gallery defaults to sorting by capture date; no capture dates, EXIF or visitor sorting actions."
+      },
+      "used": null
+    },
+    "download_original_filenames": {
+      "category": "gallery_configuration",
+      "since": "usage.v3",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Original download filenames enabled"
+      },
+      "configured": {
+        "en": "The original-download-filenames switch is enabled; no filenames or downloads are read or sent."
+      },
+      "used": null
+    },
+    "email_template_delivery": {
+      "category": "integration",
+      "since": "usage.v5",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Emails sent using templates"
+      },
+      "configured": {
+        "en": "Built-in capability is available; this is not evidence of use."
+      },
+      "used": {
+        "en": "At least one real template email was accepted by SMTP or the configured mail webhook since consent, including background sends. Previews, test messages and template-free messages are excluded. Acceptance does not prove receipt or reading. No template key, recipient, contents, message identifier, send time or count is stored in usage markers."
+      }
+    },
+    "customer_documents": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "documents",
+      "name": {
+        "en": "Customer documents"
+      },
+      "configured": {
+        "en": "The documents capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin uploaded, replaced or removed a customer document or created a document request. No file names, contents, customers or counts."
+      }
+    },
+    "crm_customer_groups": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Customer groups"
+      },
+      "configured": {
+        "en": "At least one active customer group exists; no group names, members or counts."
+      },
+      "used": {
+        "en": "An admin created, changed or assigned a customer group. No group names, members or counts."
+      }
+    },
+    "contract_templates": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Contract templates"
+      },
+      "configured": {
+        "en": "At least one published contract template exists; no titles or clauses."
+      },
+      "used": {
+        "en": "An admin created or changed a contract template. No titles, clauses or counts."
+      }
+    },
+    "contract_multi_signer": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Contracts with several signers"
+      },
+      "configured": {
+        "en": "At least one contract has more than one signer; no names, addresses or counts."
+      },
+      "used": null
+    },
+    "contract_signing_reminders": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "builtin",
+      "name": {
+        "en": "Manual signing reminders"
+      },
+      "configured": {
+        "en": "Available wherever contracts are enabled; this does not measure adoption."
+      },
+      "used": {
+        "en": "An admin sent a manual reminder to a contract signer. No signer, contract or count."
+      }
+    },
+    "crm_quote_catalog": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Service catalogue and quote templates"
+      },
+      "configured": {
+        "en": "At least one catalogue service or quote template exists; no names, prices or counts."
+      },
+      "used": {
+        "en": "An admin created or changed a catalogue service or quote template. No names, prices or counts."
+      }
+    },
+    "crm_pricing_factors": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Pricing factors"
+      },
+      "configured": {
+        "en": "At least one pricing factor exists; no names, values or counts."
+      },
+      "used": null
+    },
+    "pdf_custom_fonts": {
+      "category": "appearance",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Uploaded PDF fonts"
+      },
+      "configured": {
+        "en": "At least one uploaded, unarchived PDF font exists; no font names or files."
+      },
+      "used": null
+    },
+    "crm_booking": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "calendarBooking",
+      "name": {
+        "en": "Booking requests"
+      },
+      "configured": {
+        "en": "The calendarBooking capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin accepted or declined a booking request or applied a deposit. No requester, date, amount or count."
+      }
+    },
+    "crm_gifts": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "customerGifts",
+      "name": {
+        "en": "Customer gifts"
+      },
+      "configured": {
+        "en": "The customerGifts capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin created or changed a customer gift. No recipients, contents or counts."
+      }
+    },
+    "crm_project_brief": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Project briefs"
+      },
+      "configured": {
+        "en": "At least one project has a brief; no answers, fields or projects."
+      },
+      "used": {
+        "en": "An admin created or changed a project brief. No answers, fields, projects or counts."
+      }
+    },
+    "customer_portal_multi_login": {
+      "category": "crm",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Several portal logins per customer"
+      },
+      "configured": {
+        "en": "At least one customer account has more than one portal login; no names, addresses or counts."
+      },
+      "used": null
+    },
+    "gallery_download_limit": {
+      "category": "gallery_configuration",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Per-gallery download limit"
+      },
+      "configured": {
+        "en": "At least one gallery has a download limit; no limits, galleries or counts."
+      },
+      "used": null
+    },
+    "gallery_default_download_limit": {
+      "category": "gallery_configuration",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Default download limit for new galleries"
+      },
+      "configured": {
+        "en": "A default download limit for new galleries is set; not the value."
+      },
+      "used": null
+    },
+    "gallery_photo_credits": {
+      "category": "gallery_configuration",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Uploader names and photo credits"
+      },
+      "configured": {
+        "en": "At least one gallery asks guests for a name or shows photo credits; no names."
+      },
+      "used": null
+    },
+    "gallery_password_recovery": {
+      "category": "gallery_configuration",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Recoverable gallery passwords"
+      },
+      "configured": {
+        "en": "Gallery passwords are stored recoverably for admins; no passwords."
+      },
+      "used": null
+    },
+    "share_mount_watch": {
+      "category": "operations",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Watched external folders"
+      },
+      "configured": {
+        "en": "At least one gallery imports automatically from a watched external folder; no paths."
+      },
+      "used": null
+    },
+    "gallery_team": {
+      "category": "gallery",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Gallery teams"
+      },
+      "configured": {
+        "en": "At least one gallery has an additional assigned admin; no admins, galleries or counts."
+      },
+      "used": null
+    },
+    "guest_upload_moderation": {
+      "category": "gallery",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "Guest upload moderation"
+      },
+      "configured": {
+        "en": "At least one gallery holds guest uploads for review; no galleries or counts."
+      },
+      "used": {
+        "en": "An admin approved or rejected a held guest upload. No photos, guests or counts."
+      }
+    },
+    "gallery_embed": {
+      "category": "gallery",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "flag",
+      "flag": "embed",
+      "name": {
+        "en": "Gallery embeds"
+      },
+      "configured": {
+        "en": "The embed capability is enabled and at least one gallery has an embed link; no links or galleries."
+      },
+      "used": null
+    },
+    "gallery_event_code": {
+      "category": "gallery",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Gallery event codes"
+      },
+      "configured": {
+        "en": "At least one gallery has an event code; no codes or galleries."
+      },
+      "used": null
+    },
+    "photo_editor": {
+      "category": "gallery",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "photoEditor",
+      "name": {
+        "en": "Photo editor"
+      },
+      "configured": {
+        "en": "The photoEditor capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin saved an edit in the photo editor. No photos, settings or counts."
+      }
+    },
+    "photo_sales": {
+      "category": "gallery",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Photo sales"
+      },
+      "configured": {
+        "en": "At least one gallery sells photos; no prices, products, orders or galleries."
+      },
+      "used": null
+    },
+    "print_sales": {
+      "category": "gallery",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "printSales",
+      "name": {
+        "en": "Print sales"
+      },
+      "configured": {
+        "en": "The printSales capability switch is effectively enabled and at least one gallery offers prints; no products or prices."
+      },
+      "used": {
+        "en": "An admin acted on a print order. No orders, customers, amounts or counts."
+      }
+    },
+    "album_products": {
+      "category": "gallery",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "albumProducts",
+      "name": {
+        "en": "Album products"
+      },
+      "configured": {
+        "en": "The albumProducts capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin created or changed an album product. No products, prices or counts."
+      }
+    },
+    "website_builder": {
+      "category": "appearance",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "flag",
+      "flag": "websiteBuilder",
+      "name": {
+        "en": "Website builder"
+      },
+      "configured": {
+        "en": "The websiteBuilder capability switch is effectively enabled; only a boolean."
+      },
+      "used": {
+        "en": "An admin saved, published or reverted the website. No content, pages, menu entries or counts."
+      }
+    },
+    "website_published": {
+      "category": "appearance",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Published website"
+      },
+      "configured": {
+        "en": "A website version built with the website builder is published; no content or address."
+      },
+      "used": null
+    },
+    "analytics_umami": {
+      "category": "integration",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Umami visitor analytics"
+      },
+      "configured": {
+        "en": "Umami is the active analytics provider with a valid address and site ID; no address, site ID or key."
+      },
+      "used": null
+    },
+    "analytics_rybbit": {
+      "category": "integration",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Rybbit visitor analytics"
+      },
+      "configured": {
+        "en": "Rybbit is the active analytics provider with a valid address and site ID; no address, site ID or key."
+      },
+      "used": null
+    },
+    "analytics_provider_api": {
+      "category": "integration",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "configuration",
+      "name": {
+        "en": "Analytics statistics in the dashboard"
+      },
+      "configured": {
+        "en": "The active analytics provider also has an API key, so the dashboard can show its statistics; no key."
+      },
+      "used": null
+    },
+    "admin_passkeys": {
+      "category": "operations",
+      "since": "usage.v7",
+      "measurement": "configuration",
+      "configuration": "presence",
+      "name": {
+        "en": "Admin passkeys"
+      },
+      "configured": {
+        "en": "At least one admin has registered a passkey; no admins, devices or counts."
+      },
+      "used": null
+    },
+    "rsync_backups": {
+      "category": "operations",
+      "since": "usage.v7",
+      "measurement": "configuration_and_use",
+      "configuration": "presence",
+      "name": {
+        "en": "rsync backup destination"
+      },
+      "configured": {
+        "en": "The configured backup destination is rsync with a host present; no host, path or credentials."
+      },
+      "used": {
+        "en": "An admin started a backup to the configured rsync destination. No host, path, size or count."
+      }
+    }
+  },
+  "inventory": {
+    "galleries": {
+      "name": {
+        "en": "Stored galleries"
+      },
+      "description": {
+        "en": "Current number of gallery records, including drafts, inactive and archived galleries. Deleted galleries are excluded. One total for the installation, no breakdown or identifiers."
+      }
+    },
+    "photos": {
+      "name": {
+        "en": "Stored photo records"
+      },
+      "description": {
+        "en": "Current number of non-video photo records, including RAW, guest uploads and records of archived galleries. One total for the installation; not unique files, thumbnails, processing success or photo contents. Deleted records are excluded."
+      }
+    },
+    "videos": {
+      "name": {
+        "en": "Stored videos"
+      },
+      "description": {
+        "en": "Current number of video records, including guest uploads and records of archived galleries. One total for the installation; no durations, sizes, formats or files. Deleted records are excluded."
+      }
+    },
+    "customers": {
+      "name": {
+        "en": "Active customers"
+      },
+      "description": {
+        "en": "Current number of active customer accounts. Deactivated and erased accounts are excluded. One total for the installation; no names, addresses or other customer data."
+      }
+    },
+    "projects": {
+      "name": {
+        "en": "Projects"
+      },
+      "description": {
+        "en": "Current number of projects in any status. Older installations include one project created automatically per gallery when projects were introduced. One total; no names, customers or amounts."
+      }
+    },
+    "galleries_downloads_disabled": {
+      "name": {
+        "en": "Galleries with downloads switched off"
+      },
+      "description": {
+        "en": "Current number of galleries whose downloads are switched off, including archived galleries. One total; no galleries."
+      }
+    },
+    "galleries_download_limit": {
+      "name": {
+        "en": "Galleries with a download limit"
+      },
+      "description": {
+        "en": "Current number of galleries with a download limit, including limits copied from the default for new galleries. One total; no limits or galleries."
+      }
+    },
+    "website_pages": {
+      "name": {
+        "en": "Website pages"
+      },
+      "description": {
+        "en": "Number of pages in the website builder's current draft. No titles, addresses or content."
+      }
+    },
+    "website_menu_items": {
+      "name": {
+        "en": "Website menu entries"
+      },
+      "description": {
+        "en": "Number of menu entries in the website builder's current draft. No labels or targets."
+      }
+    }
+  },
+  "activity": {
+    "guest_downloads": {
+      "name": {
+        "en": "Single-file guest downloads, last 30 days"
+      },
+      "description": {
+        "en": "Number of single photo or video downloads from galleries in the 30 days before the report, by guests and portal customers. Admin previews and API downloads are excluded. One total; no galleries, files, guests or times."
+      }
+    },
+    "guest_zip_downloads": {
+      "name": {
+        "en": "ZIP downloads, last 30 days"
+      },
+      "description": {
+        "en": "Number of ZIP downloads (whole gallery, a selection, or a delivered download job) in the 30 days before the report. One total; no galleries, guests or times."
+      }
+    },
+    "portal_logins": {
+      "name": {
+        "en": "Customer portal logins, last 30 days"
+      },
+      "description": {
+        "en": "Number of successful customer portal logins in the 30 days before the report. One total; no customers, addresses or times."
+      }
+    },
+    "portal_customers": {
+      "name": {
+        "en": "Customers who logged in, last 30 days"
+      },
+      "description": {
+        "en": "Number of distinct customer accounts with at least one portal login in the 30 days before the report. One total; no customers."
+      }
+    },
+    "projects_created": {
+      "name": {
+        "en": "Projects created, last 30 days"
+      },
+      "description": {
+        "en": "Number of projects created in the 30 days before the report. One total; no names, customers or amounts."
+      }
+    }
+  },
+  "website_blocks": {
+    "values": [
+      "hero",
+      "text",
+      "imageText",
+      "gallery",
+      "featuredGalleries",
+      "testimonials",
+      "pricing",
+      "contact",
+      "booking",
+      "instagram",
+      "spacer",
+      "divider",
+      "faq",
+      "steps",
+      "cta",
+      "logos",
+      "social",
+      "customHtml"
+    ],
+    "name": {
+      "en": "Website block types in use"
+    },
+    "description": {
+      "en": "Which block types from a fixed list appear in the website builder's current draft, without counts, order, pages or content."
+    }
+  },
+  "project_parts": {
+    "values": [
+      "brief",
+      "hours",
+      "quotes",
+      "contracts",
+      "invoices",
+      "documents",
+      "booking_requests"
+    ],
+    "name": {
+      "en": "Project parts in use"
+    },
+    "description": {
+      "en": "Which kinds of records from a fixed list are linked to at least one project: brief, hours, quotes, contracts, invoices, documents, booking requests. No projects, counts or contents. Older installations linked existing quotes and contracts automatically."
+    }
+  }
+}

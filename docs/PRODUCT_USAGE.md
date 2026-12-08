@@ -1,6 +1,18 @@
 # Optional product usage and feedback (#1110)
 
-Current scope: **usage.v6**. v4 replaced `gallery_downloads` with
+Current scope: **usage.v7**. v7 adds exact installation totals (videos,
+active customers, projects, galleries with downloads off or limited, website
+pages and menu entries), 30-day totals (single and ZIP guest downloads,
+customer-portal logins, customers who logged in, projects created), a
+`used_30d` bit per use signal, the website block types and project parts in
+use, 32 new capability keys and the `gallery-folio` layout. All are
+installation-wide totals or yes/no answers computed at report time; see
+[current coverage](FEATURE_COVERAGE.md) and [v7 inventory](usage-coverage.v7.json).
+The collector maintainer sees each installation's pseudonymous report; other
+participants only see aggregates of at least five installations. Opted-in
+installations stay on v6 until an admin consents to v7 (one-time invitation).
+
+Before v7: v4 replaced `gallery_downloads` with
 `gallery_downloads_restricted`, v5 added the edit and template-delivery
 signals, and v6 changes one definition: `webhooks` use is any successful
 delivery, not only a manual test/replay — each after explicit consent to
@@ -24,7 +36,7 @@ statements excluding all gallery/photo counts describe those earlier versions;
 v3 adds only the two installation totals above.
 
 Backward compatibility is required for future changes. The collector continues
-to accept v1–v6 reports, including omitted or null measurements, using their
+to accept v1–v7 reports, including omitted or null measurements, using their
 declared schema and original reporting day. Missing values remain unknown in
 aggregates and histories. PicPeak still emits complete reports through the
 unchanged sender schemas; only reception is more tolerant. Consent, field
@@ -212,7 +224,7 @@ Public voting uses a backend-authorized 15-minute session, never the lookup hash
 
 ## Contract
 
-The closed v1–v5 schemas and the current v6 schema are in `backend/src/usage/schema.cjs`, with signing in
+The closed v1–v6 schemas and the current v7 schema are in `backend/src/usage/schema.cjs`, with signing in
 `protocol.cjs`. Keep these and all versioned `features.v*.json` catalogs byte-identical to the collector's `protocol/` copies.
 The collector serves its schema and complete source archive publicly. Aggregate
 projections and the complete dataset are accessible to participating
@@ -231,7 +243,7 @@ cursor. Deletion removes the source publication; operators must also remove
 any externally copied content and follow the documented backup/log policies.
 
 Used flags represent successful allowlisted admin capability calls since
-consent to the current schema (v1: joining; v2–v6: joining or explicit upgrade),
+consent to the current schema (v1: joining; v2–v7: joining or explicit upgrade),
 not visitor behavior or counts. OAuth marks successful admin SSO;
 applied CSS is observed during report generation. Gallery layouts are controlled
 enums extracted from event themes without IDs or counts. Other signals use the

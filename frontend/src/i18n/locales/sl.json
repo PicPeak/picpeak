@@ -35,21 +35,13 @@
     "intro": "Pomagajte oblikovati PicPeak z neobveznimi poročili o uporabi izdelka. Pred odločitvijo preglejte psevdonimizirane podatke, kdo jih lahko vidi in kam se pošiljajo."
   },
   "productUsage": {
-    "fields": "Poročila usage.v6 vsebujejo prstni odtis namestitve, različico PicPeak, datum poročila po UTC in čas izdelave, metapodatke sheme/podpisovanja, nadzorovane postavitve galerij, 87 nespremenljivih signalov zmožnosti (64 parov nastavljeno/uporabljeno in 23 logičnih vrednosti samo za konfiguracijo) ter dve skupni vrednosti namestitve: shranjene galerije in zapise fotografij brez videov. Vključeni so osnutki in arhivirane galerije ter njihovi ohranjeni zapisi fotografij. Spodnji katalog opredeljuje vsako polje. Število dejanj in opazovanja obiskovalcev se ne zbirajo.",
-    "catalogTitle": "Celoten katalog: 87 signalov zmožnosti in 2 skupni vrednosti inventarja (usage.v6)",
-    "catalogExplanation": "Nastavljeno opisuje trenutno tehnično razpoložljivost ali konfiguracijo. Vgrajeno pomeni, da je funkcija na voljo, ne da je bila uporabljena. Uporabljeno je ena logična vrednost za celotno namestitev od soglasja k shemi poročanja; sprejeta opravila pomenijo začeta, ne nujno dokončana. Zmožnosti samo za konfiguracijo nimajo podatka o uporabi. Inventar vsebuje samo trenutno skupno število zapisov galerij/fotografij, brez razčlenitve po galerijah. V označevalnikih uporabe se ne hranijo izvajalec, identifikator entitete, čas dejanja ali pogostost.",
     "catalogSearch": "Išči po imenu ali ključu zmožnosti",
     "catalogEmpty": "Ni ujemajočih se zmožnosti.",
     "configuredLabel": "Razpoložljivost / konfiguracija",
     "usedLabel": "Uporabljeno",
     "configurationOnly": "Samo konfiguracija — dejanska uporaba se ne zbira.",
-    "versionDisclosure": "To soglasje zajema usage.v6 / usage-consent.v6: istih 87 zmožnosti in isti dve skupni vrednosti inventarja kot usage.v5. Edina sprememba: »Odhodni webhooki« veljajo za uporabljene po vsaki uspešni dostavi (HTTP 2xx), tudi pri dostavah, ki jih samodejno sprožijo dogodki, in ne več le po izrecnem skrbniškem testu/ponovitvi. Ostaja ena sama logična vrednost da/ne za celotno namestitev; cilji, vrste dogodkov, vsebine, časovni žigi ali števci se ne zbirajo. Opazovanje se začne šele po sprejetem soglasju. Prejšnje različice ohranijo svoj pomen in obseg do nadgradnje; paketi v čakalni vrsti ostanejo nespremenjeni, označevalniki pa se po potrditvi začnejo znova.",
     "currentSchema": "Trenutna shema poročanja: {{schema}}",
-    "reviewUpgrade": "Nadgradi na usage.v6",
-    "upgrade": "Izrecno soglašam z usage.v6",
-    "upgradeExplanation": "Vaše obstoječe sodelovanje ohrani trenutni obseg. Pred odločitvijo preglejte razširjeni katalog in dve skupni vrednosti inventarja. Zavrnitev ne konča sodelovanja.",
     "upgradePending": "Podpisana nadgradnja soglasja čaka na potrditev. Zbira se samo prej sprejeti obseg. Poskusite znova, ko bo zbiralnik dosegljiv, ali onemogočite sodelovanje, da ustavite zbiranje in izbrišete podatke.",
-    "pendingBlocksActions": "Nadgradnja v6 in portal uporabe nista na voljo, dokler čakajoče poročilo ni ponovno poslano ali dostavljeno — zgoraj uporabite »Ponovi / pošlji, če je čas«.",
     "pendingBlocksPortal": "Portal uporabe ni na voljo, dokler čakajoče poročilo ni ponovno poslano ali dostavljeno — zgoraj uporabite »Ponovi / pošlji, če je čas«.",
     "catalog": {
       "crm": {
@@ -519,11 +511,9 @@
     "sectionVisibility": "Kje je vidno",
     "sectionDeletion": "Izstop in brisanje",
     "sectionFeedback": "Povratne informacije so ločene",
-    "excluded": "Samodejna poročila ne vključujejo dejavnosti obiskovalcev, tokov klikov, razčlenitev po galerijah ali fotografijah, imen, e-poštnih naslovov, domen, imen datotek, vsebine slik, biometričnih rezultatov, finančnih vrednosti ali skrivnosti konfiguracije.",
     "transport": "Zaledje PicPeak hrani podpisni ključ in med skrbniško uporabo enkrat na dan po UTC pošlje podpisana poročila o uporabi na {{collector}}. Predogledate lahko poročila in prenesete vsako enolično sprejeto poročilo točno tako, kot je bilo prvič prejeto; ponovni poskusi prenosa se deduplicirajo. Zavrnjeni poskusi in ločeno poslane povratne informacije niso del tega izvoza poročil.",
     "sectionOneWay": "Samo pošiljanje — brez povratnega kanala",
     "oneWay": "PicPeak samo pošilja. Nikoli ničesar ne pridobiva iz zbiralnika, ga ne sprašuje za navodila in ne izpostavlja nobene končne točke, ki bi jo zbiralnik lahko klical — na tej poti ni načrtovanega opravila niti dohodne poti. Iz odgovora prebere samo potrditev paketa, ki ga je pravkar poslal, in pred sprejemom preveri vsako polje potrditve glede na paket; vse drugo zavrže. Izvoz podatkov, ki ga zahtevate sami, vam je predan kot datoteka in se nikoli ne razlaga ali izvaja. Ta kanal zato ne more dostaviti kode, konfiguracije ali vsebine v vašo namestitev — niti iz zbiralnika, ki bi bil kompromitiran.",
-    "visibility": "Sodelujoče namestitve lahko pregledajo skupni nabor podatkov o najnovejših kombinacijah funkcij in skupnih vrednostih inventarja, tudi skupine z enim članom, ter skupno agregirano zgodovino. Vzdrževalci lahko pregledajo in izvozijo vsa ohranjena izvirna poročila in zasebne povratne informacije. To ne dovoljuje objave zasebnih povratnih informacij. Shema in izvorna koda sta javna. Vaš prstni odtis in podatki so psevdonimni, ne anonimni. Svojo zasebno zgoščeno vrednost za dostop varujte: omogoča samo bralni dostop do vaših poročil in nabora podatkov udeležencev.",
     "deletion": "Onemogočanje takoj ustavi zbiranje in zahteva izbris poročil, prispevkov k agregatom, povratnih informacij, objavljenih elementov, glasov in sej. Med izpadom ostanejo samo poverilnice, potrebne za dokončanje izbrisa, vmesnik pa prikazuje čakajoč izbris. Po potrditvi se lokalna zgoščena vrednost in ključ izbrišeta; ponovna vključitev ustvari novo identiteto. Zbiralnik ohrani enosmerni povzetek preklica in kratkotrajne števce zlorab brez identitete. PicPeak ohrani lokalno potrdilo o izbrisu za prenos brez stare zgoščene vrednosti, ključa ali vsebine.",
     "feedbackDisclosure": "Povratne informacije so ločene od samodejnih poročil in se pošljejo samo, ko jih oddate. Vsak element je anonimen, razen če vključite ime, in zaseben za vzdrževalce, razen če izrecno dovolite objavo. Javni elementi zahtevajo pregled vzdrževalca. Uporaba izjave za trženje zahteva ločeno dovoljenje.",
     "consentCheck": "Prebral/-a sem to obvestilo in izrecno soglašam s sodelovanjem.",
@@ -583,18 +573,6 @@
     "abandonConfirm": "S tem izbrišete identiteto namestitve, ključni material in vse lokalne označevalnike. Zbiralnik ni obveščen in ohrani že poslana poročila — potrdilo to zabeleži kot nepotrjeno. Nato se lahko znova vključite.",
     "abandonConfirmUnregistered": "S tem izbrišete lokalno identiteto namestitve, ključni material in vse lokalne označevalnike. Zbiralnik tega sodelovanja nikoli ni sprejel, zato se drugje nič ne odstrani. Nato se lahko znova vključite.",
     "auditPreviousParticipation": "Potrditve izbrisa se nanašajo na prejšnje sodelovanje, ne na trenutno.",
-    "inventoryTitle": "Dve skupni vrednosti inventarja",
-    "inventoryExplanation": "Skupne vrednosti opisujejo trenutno shranjene zapise zbirke podatkov, ne dejavnosti nalaganja ali enoličnih datotek. Sličice in videi niso vključeni v skupno število fotografij. Namestitev zapustita samo ti dve številki.",
-    "inventory": {
-      "galleries": {
-        "name": "Shranjene galerije",
-        "description": "Trenutno število zapisov galerij, vključno z osnutki, neaktivnimi in arhiviranimi galerijami. Izbrisane galerije niso vključene. Ena skupna vrednost za namestitev, brez razčlenitve ali identifikatorjev."
-      },
-      "photos": {
-        "name": "Shranjeni zapisi fotografij",
-        "description": "Trenutno število zapisov fotografij, ki niso videi, vključno z RAW, nalaganji gostov in zapisi arhiviranih galerij. Ena skupna vrednost za namestitev; ne gre za enolične datoteke, sličice, uspešnost obdelave ali vsebino fotografij. Izbrisani zapisi niso vključeni."
-      }
-    },
     "builtinLabel": "Vgrajeno — razpoložljivost ne pomeni uporabe",
     "enabledLabel": "Omogočeno — lahko je privzeta nastavitev"
   },
@@ -6383,7 +6361,6 @@
       "oneWayTitle": "Poročanje ostaja pod vašim nadzorom",
       "oneWayDesc": "PicPeak pošilja podpisana poročila o uporabi. Ta kanal ne more izvajati ukazov v vaši namestitvi. Fotografije, imena strank, e-poštni naslovi in sledenje obiskovalcem galerij niso vključeni.",
       "mutualTitle": "Oglejte si, kaj uporabljajo drugi",
-      "mutualDesc": "Sodelujoči lahko pregledajo skupne kombinacije funkcij ter skupno število galerij/fotografij, tudi skupine z enim članom. Razkritje privolitve pojasnjuje celoten obseg.",
       "feedbackTitle": "Delite povratne informacije neposredno",
       "feedbackDesc": "Pošljite kratke povratne informacije ali predloge funkcij neposredno vzdrževalcu kar iz Nastavitev.",
       "enable": "Da, sodeloval/-a bom",

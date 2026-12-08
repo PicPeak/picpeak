@@ -1,7 +1,8 @@
 'use strict';
-const { CATALOGS, emptyFeatures } = require('./schema.cjs');
+const { CATALOGS, emptyFeatures, observesRecentUse, schemaRank } = require('./schema.cjs');
 const { formatBoolean } = require('../utils/dbCompat');
 const { RAW_UPLOAD_EXTENSIONS } = require('../utils/fileSecurityUtils');
+const { isFlagAvailable } = require('../utils/releaseChannel');
 
 const truth = (value) => value === true || value === 1 || value === '1';
 const parse = (value) => {
@@ -15,7 +16,7 @@ const parse = (value) => {
 // Technical configuration only. Never read photos, feedback contents, guest /
 // customer / admin profiles, messages, audit logs, delivery logs or counts.
 // Presence queries return a literal 1, not even a row's identifying primary key.
-async function expandSnapshot(db, { features, flags, used, now, version = 'usage.v2' }) {
+async function expandSnapshot(db, { features, flags, used, recent = new Set(), now, version = 'usage.v2' }) {
   const result = { ...emptyFeatures(version), ...features };
   const effective = { analytics: true, userManagement: true, ...flags };
   if (!effective.quotes) effective.bills = false;
@@ -28,14 +29,20 @@ async function expandSnapshot(db, { features, flags, used, now, version = 'usage
   effective.clients = ['customerPortal', 'quotes', 'bills', 'contracts', 'projects', 'calendar', 'hoursLogging', 'newsletters', 'customerGifts']
     .some((flag) => effective[flag]);
   if (['1', 'true', 'yes'].includes(String(process.env.PICPEAK_SINGLE_CONTAINER || '').toLowerCase())) effective.faces = false;
+  // A beta-only switch left on in the database does nothing on a stable build.
+  for (const flag of Object.keys(effective)) if (!isFlagAvailable(flag)) effective[flag] = false;
+  // Read before the loop below: `result` shares the legacy entry objects.
+  const customCssRecent = features.custom_css.used_30d ?? recent.has('custom_css');
   for (const [key, definition] of Object.entries(CATALOGS[version].features)) {
     if (definition.configuration === 'builtin') result[key].configured = true;
     if (definition.flag) result[key].configured = Boolean(effective[definition.flag]);
     if (definition.used && key !== 'custom_css') result[key].used = used.has(key);
     if (!definition.used) delete result[key].used;
+    if (observesRecentUse(key, version)) result[key].used_30d = recent.has(key);
   }
   // Applied custom CSS is detected locally without any visitor observation.
   result.custom_css.used = features.custom_css.used;
+  if (observesRecentUse('custom_css', version)) result.custom_css.used_30d = customCssRecent;
 
   const has = async (table, columns) => {
     if (!(await db.schema.hasTable(table))) return false;
@@ -55,7 +62,8 @@ async function expandSnapshot(db, { features, flags, used, now, version = 'usage
     'general_allowed_file_types', 'general_public_site_enabled',
     'download_resolution_picker_enabled', 'branding_watermark_enabled',
     'database_backup_enabled', 'backup_destination_type', 'backup_s3_bucket',
-    'default_protection_level', 'enable_devtools_protection', 'enable_canvas_rendering'
+    'default_protection_level', 'enable_devtools_protection', 'enable_canvas_rendering',
+    'event_default_download_limit', 'security_gallery_password_recoverable', 'backup_rsync_host'
   ];
   const settings = Object.fromEntries((await db('app_settings')
     .whereIn('setting_key', settingKeys).select('setting_key', 'setting_value'))
@@ -86,7 +94,7 @@ async function expandSnapshot(db, { features, flags, used, now, version = 'usage
     gallery_guest_uploads: 'allow_user_uploads',
     gallery_client_access: 'client_access_enabled', gallery_watermarks: 'watermark_downloads'
   })) result[key].configured = await enabled('events', column);
-  if (['usage.v4', 'usage.v5', 'usage.v6'].includes(version)) {
+  if (['usage.v4', 'usage.v5', 'usage.v6', 'usage.v7'].includes(version)) {
     result.gallery_downloads_restricted.configured = await exists('events', ['allow_downloads'], (query) =>
       query.where('allow_downloads', formatBoolean(false)));
   } else {
@@ -123,7 +131,7 @@ async function expandSnapshot(db, { features, flags, used, now, version = 'usage
     query.where({ feedback_enabled: formatBoolean(true), [column]: formatBoolean(true) }));
   result.gallery_guest_accounts.configured = await exists('event_feedback_settings', ['feedback_enabled', 'identity_mode'], (query) =>
     query.where('feedback_enabled', formatBoolean(true)).whereIn('identity_mode', ['guest', 'shared']));
-  if (['usage.v3', 'usage.v4', 'usage.v5', 'usage.v6'].includes(version)) {
+  if (['usage.v3', 'usage.v4', 'usage.v5', 'usage.v6', 'usage.v7'].includes(version)) {
     result.gallery_folders.configured = await exists('photo_categories', ['is_folder', 'event_id'], (query) =>
       query.where('is_folder', formatBoolean(true)).where((q) => q.whereNull('event_id').orWhereIn('event_id', db('events').select('id'))));
     result.transfer_upload_links.configured = Boolean(effective.transfers) && await exists('transfers',
@@ -141,6 +149,69 @@ async function expandSnapshot(db, { features, flags, used, now, version = 'usage
     const originalNames = await db('app_settings').where({ setting_key: 'general_use_original_filenames_for_downloads' }).first('setting_value');
     result.download_original_filenames.configured = truth(parse(originalNames?.setting_value));
   }
+  if (schemaRank(version) >= schemaRank('usage.v7')) await expandV7(result, { exists, enabled, settings, db });
   return result;
+}
+
+// usage.v7 configuration (issue 1636). Presence only: each check answers
+// "is there at least one", never which, how many or what it contains.
+// Feature switches (`definition.flag`) are already applied above; the keys
+// that need a switch AND a configured record narrow that result here.
+async function expandV7(result, { exists, enabled, settings, db }) {
+  const notNull = (table, column) => exists(table, [column], (query) => query.whereNotNull(column));
+  result.crm_customer_groups.configured = await exists('customer_groups', ['is_archived'], (query) =>
+    query.where('is_archived', formatBoolean(false)));
+  result.contract_templates.configured = await exists('contract_templates', ['status'], (query) =>
+    query.where('status', 'published'));
+  result.contract_multi_signer.configured = await exists('contract_signers', ['contract_id'], (query) =>
+    query.groupBy('contract_id').havingRaw('count(*) > 1'));
+  // A catalogue service is an active quote_line_item_presets row (the CRM
+  // catalogue); a quote template counts unless archived.
+  result.crm_quote_catalog.configured =
+    await enabled('quote_line_item_presets', 'is_active') ||
+    await exists('quote_templates', ['status'], (query) => query.whereNot('status', 'archived'));
+  // Archived factors are kept only because quotes still reference them.
+  result.crm_pricing_factors.configured = await enabled('pricing_factors', 'is_active');
+  result.pdf_custom_fonts.configured = await enabled('pdf_fonts', 'is_active');
+  result.crm_project_brief.configured = await notNull('project_briefs', 'project_id');
+  // The account holder signs in with the account's own password; every
+  // active contact (migration 346) is a further login to the same customer.
+  result.customer_portal_multi_login.configured = await exists('customer_contacts',
+    ['customer_account_id', 'is_active'], (query) => query.where('is_active', formatBoolean(true))
+      .whereIn('customer_account_id', db('customer_accounts').select('id')));
+  result.gallery_download_limit.configured = await notNull('events', 'download_limit');
+  const defaultLimit = Number(settings.event_default_download_limit);
+  result.gallery_default_download_limit.configured = Number.isInteger(defaultLimit) && defaultLimit > 0;
+  result.gallery_photo_credits.configured =
+    await exists('events', ['guest_name_mode'], (query) => query.whereNot('guest_name_mode', 'off')) ||
+    await enabled('events', 'show_credits_to_guests');
+  result.gallery_password_recovery.configured = truth(settings.security_gallery_password_recoverable);
+  result.share_mount_watch.configured = await enabled('events', 'external_watch');
+  result.gallery_team.configured = await exists('event_admin_assignments', ['event_id'], () => {});
+  result.guest_upload_moderation.configured = await enabled('events', 'moderate_guest_uploads');
+  result.gallery_embed.configured &&= await notNull('events', 'embed_token');
+  result.gallery_event_code.configured = await notNull('events', 'access_code');
+  result.photo_sales.configured = await enabled('events', 'is_priced');
+  result.print_sales.configured &&= await enabled('events', 'print_sales_enabled');
+  result.website_published.configured = await exists('website_documents', ['state'], (query) =>
+    query.where('state', 'published'));
+  // The resolver the tracker proxy itself uses, so "configured" means the
+  // provider actually receives events.
+  let upstream = null;
+  try {
+    upstream = await require('../services/trackers/forwardEvent').resolveUpstream();
+  } catch {
+    upstream = null;
+  }
+  result.analytics_umami.configured = upstream?.provider === 'umami';
+  result.analytics_rybbit.configured = upstream?.provider === 'rybbit';
+  if (upstream) {
+    const key = await db('app_settings').where({ setting_key: `analytics_${upstream.provider}_api_key` }).first('setting_value');
+    const value = parse(key?.setting_value);
+    result.analytics_provider_api.configured = typeof value === 'string' && value.trim() !== '';
+  }
+  result.admin_passkeys.configured = await exists('admin_webauthn_credentials', ['id'], () => {});
+  result.rsync_backups.configured = settings.backup_destination_type === 'rsync' &&
+    typeof settings.backup_rsync_host === 'string' && settings.backup_rsync_host.trim() !== '';
 }
 module.exports = { expandSnapshot };

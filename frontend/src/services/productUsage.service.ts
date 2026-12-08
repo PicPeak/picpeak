@@ -17,6 +17,8 @@ export interface UsageStatus {
   available_schema_version?: string;
   consent_version?: string;
   consent_update_available?: boolean;
+  /** Whether the one-time invitation to upgrade to the current schema has been shown. */
+  upgrade_prompt_shown?: boolean;
   last_report_date: string | null;
   last_error: string | null;
   /** Epoch ms the paced sender is waiting for, or null when nothing is paced. */
@@ -54,12 +56,12 @@ export const productUsageService = {
   async enable(): Promise<UsageStatus> {
     return (
       await api.post('/admin/usage/enable', {
-        consent_version: 'usage-consent.v6'
+        consent_version: 'usage-consent.v7'
       })
     ).data;
   },
   async upgradeConsent(): Promise<{ delivered: boolean; queued: boolean; state: UsageStatus }> {
-    return (await api.post('/admin/usage/consent', { consent_version: 'usage-consent.v6' })).data;
+    return (await api.post('/admin/usage/consent', { consent_version: 'usage-consent.v7' })).data;
   },
   async disable(): Promise<UsageStatus> {
     return (await api.post('/admin/usage/disable')).data;

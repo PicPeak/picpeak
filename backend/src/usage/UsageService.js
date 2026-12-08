@@ -19,13 +19,17 @@ const {
   ALL_FEATURE_KEYS,
   LEGACY_FEATURE_KEYS,
   CATALOG,
+  CATALOGS,
   CURRENT_SCHEMA_VERSION,
   CONSENT_VERSIONS,
   schemaForConsent,
   schemaRank,
   featureKeysFor,
   observesUse,
-  LAYOUTS
+  observesRecentUse,
+  inventoryKeysFor,
+  activityKeysFor,
+  layoutsFor
 } = require('./protocol.cjs');
 
 // The collector this installation reports to. Declared once rather than
@@ -87,13 +91,12 @@ const PRESET_LAYOUTS = {
   darkModern: 'masonry',
   galleryPremium: 'gallery-premium',
   galleryStory: 'gallery-story',
-  // Not in the schema's LAYOUTS, so it reports as `other`: every wire
-  // version shares that enum, and a new value would fail the collector's
-  // validation of all of them (issue 2617).
+  // Only usage.v7 and later know this value (layoutsFor); every earlier wire
+  // version reports it as `other`, which is what their enum accepts.
   galleryFolio: 'gallery-folio'
 };
 
-function resolveLayout(value) {
+function resolveLayout(value, version) {
   const named =
     typeof value === 'string'
       ? PRESET_LAYOUTS[value]
@@ -101,7 +104,7 @@ function resolveLayout(value) {
         ? value.galleryLayout
         : null;
   if (!named) return typeof value === 'string' ? 'other' : 'grid';
-  return LAYOUTS.includes(named) ? named : 'other';
+  return layoutsFor(version).includes(named) ? named : 'other';
 }
 const parse = (value) => {
   try {
@@ -275,6 +278,9 @@ class UsageService {
       available_schema_version: CURRENT_SCHEMA_VERSION,
       consent_version: state.consent_version || 'usage-consent.v1',
       consent_update_available: state.status === 'active' && this.schemaVersion(state) !== CURRENT_SCHEMA_VERSION,
+      // Whether the one-time invitation to the current schema has been shown
+      // to an installation still on an older consent (migration 393).
+      upgrade_prompt_shown: state.consent_prompt_version === CURRENT_SCHEMA_VERSION,
       last_report_date: state.last_report_date,
       last_error: state.last_error,
       // Epoch ms, or null when nothing is being paced. The settings page shows
@@ -354,10 +360,17 @@ class UsageService {
   // separate from `notice_dismissed`: that one only silences the persistent,
   // re-visitable dashboard banner and is unrelated to whether this one-time
   // prompt has already been shown.
+  //
+  // The same acknowledgement also covers the one-time invitation to upgrade
+  // an existing participation to the current schema: it records which
+  // schema was offered, so the next schema asks again, once.
   async markPromptShown() {
+    const update = { prompt_shown: formatBoolean(true) };
+    if (await this.db.schema.hasColumn('product_usage_state', 'consent_prompt_version'))
+      update.consent_prompt_version = CURRENT_SCHEMA_VERSION;
     await this.db('product_usage_state')
       .where({ id: 1 })
-      .update({ prompt_shown: formatBoolean(true) });
+      .update(update);
     return this.status();
   }
   async enable(consent) {
@@ -817,6 +830,10 @@ class UsageService {
       ALL_FEATURE_KEYS.includes(f)
     );
     if (!allowed.length) return;
+    // Read outside the transaction: a schema read on the plain connection
+    // while a SQLite transaction holds the only one would deadlock.
+    const dayColumn = await this.markerDayColumn();
+    const today = new Date(this.now()).toISOString().slice(0, 10);
     // Single-transaction status check prevents opt-out racing a late marker.
     await this.db.transaction(async (tx) => {
       const query = tx('product_usage_state').where({ id: 1 });
@@ -847,12 +864,47 @@ class UsageService {
           allowed.push('s3_storage');
           if (version !== 'usage.v1') allowed.push('s3_backups');
         }
+        // usage.v7: the same rule for an rsync destination.
+        if (destination && parse(destination.setting_value) === 'rsync' &&
+          featureKeysFor(version).includes('rsync_backups')) allowed.push('rsync_backups');
       }
-      await tx('product_usage_markers')
-        .insert([...new Set(allowed)].map((feature) => ({ feature })))
-        .onConflict('feature')
-        .ignore();
+      const keys = [...new Set(allowed)];
+      // usage.v7+ keeps the UTC day of the last observation (used_30d), and
+      // nothing finer. Earlier consents were given to "no action time", so
+      // their markers stay a bare capability name.
+      const recent = dayColumn ? keys.filter((feature) => observesRecentUse(feature, version)) : [];
+      const bare = keys.filter((feature) => !recent.includes(feature));
+      if (bare.length)
+        await tx('product_usage_markers')
+          .insert(bare.map((feature) => ({ feature })))
+          .onConflict('feature')
+          .ignore();
+      // Written only when the stored day is older, so repeated use on the
+      // same day costs no row update.
+      if (recent.length)
+        await tx('product_usage_markers')
+          .insert(recent.map((feature) => ({ feature, last_used_day: today })))
+          .onConflict('feature')
+          .merge(['last_used_day'])
+          .whereRaw('(product_usage_markers.last_used_day IS NULL OR product_usage_markers.last_used_day < excluded.last_used_day)');
     });
+  }
+
+  // Whether migration 393 has run. Only a positive answer is cached: the
+  // column never disappears while the process runs.
+  async markerDayColumn() {
+    if (!this.hasMarkerDay)
+      this.hasMarkerDay = await this.db.schema.hasColumn('product_usage_markers', 'last_used_day');
+    return this.hasMarkerDay;
+  }
+  // Features whose use was last observed within the 30 days before `now`
+  // (today and the 29 days before it, UTC). A marker without a day — written
+  // before migration 393 or under an earlier consent — is not recent.
+  async recentlyUsed() {
+    if (!(await this.markerDayColumn())) return new Set();
+    const first = new Date(this.now() - 29 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    return new Set(await this.db('product_usage_markers')
+      .whereNotNull('last_used_day').where('last_used_day', '>=', first).pluck('feature'));
   }
 
   // `persist` is false for the settings preview. snapshot() records applied
@@ -880,6 +932,7 @@ class UsageService {
     const used = new Set(
       await this.db('product_usage_markers').pluck('feature')
     );
+    const recent = CATALOGS[version]?.recent_use ? await this.recentlyUsed() : new Set();
     const features = Object.fromEntries(
       LEGACY_FEATURE_KEYS.map((key) => [
         key,
@@ -958,13 +1011,13 @@ class UsageService {
     const themes = await this.db('events').distinct('color_theme');
     const layouts = new Set();
     // An event with no theme of its own renders with the global one.
-    const inheritedLayout = resolveLayout(theme);
+    const inheritedLayout = resolveLayout(theme, version);
     for (const row of themes) {
       const value = parse(row.color_theme);
       if (row.color_theme === null || row.color_theme === '') {
         layouts.add(inheritedLayout);
       } else {
-        layouts.add(resolveLayout(value));
+        layouts.add(resolveLayout(value, version));
       }
       if (value && typeof value === 'object' && value.customCss)
         features.custom_css.configured = true;
@@ -974,18 +1027,24 @@ class UsageService {
     if (features.custom_css.configured) {
       if (persist) await this.markUsed(['custom_css']);
       features.custom_css.used = true;
+      // Applied now, so in use within the window by definition.
+      if (observesRecentUse('custom_css', version)) features.custom_css.used_30d = true;
     }
     const now = new Date(this.now()).toISOString();
     const expanded = version !== 'usage.v1'
-      ? await require('./expandedSnapshot').expandSnapshot(this.db, { features, flags, used, now: this.now(), version })
+      ? await require('./expandedSnapshot').expandSnapshot(this.db, { features, flags, used, recent, now: this.now(), version })
       : features;
+    const structure = require('./inventorySnapshot');
     return {
       picpeak_version: this.version,
       report_date: now.slice(0, 10),
       generated_at: now,
       features: expanded,
       gallery_layouts: [...layouts].sort(),
-      ...(['usage.v3', 'usage.v4', 'usage.v5', 'usage.v6'].includes(version) ? { inventory: await require('./inventorySnapshot').inventorySnapshot(this.db) } : {})
+      ...(inventoryKeysFor(version).length ? { inventory: await structure.inventorySnapshot(this.db, version) } : {}),
+      ...(activityKeysFor(version).length ? { activity: await require('./activitySnapshot').activitySnapshot(this.db, { now: this.now() }) } : {}),
+      ...(CATALOGS[version]?.website_blocks ? { website_blocks: await structure.websiteBlocksSnapshot(this.db) } : {}),
+      ...(CATALOGS[version]?.project_parts ? { project_parts: await structure.projectPartsSnapshot(this.db) } : {})
     };
   }
 
