@@ -76,6 +76,26 @@ const RULES_V2 = [
   [WRITE, /^\/feedback\/(?:feedback|word-filters)(?:\/|$)/, ['feedback_moderation']],
   [WRITE, /^\/events\/[^/]+\/guests(?:\/|$)/, ['guest_management']],
   [['GET'], /^\/events\/[^/]+\/guests\/(?:export-all|[^/]+\/export)\/?$/, ['guest_management']],
+  // usage.v7 keys (issue 1636). Older consents never record them:
+  // markUsed() keeps only keys of the consented catalog. Each rule adds a
+  // key; none removes one an earlier version already derives from the
+  // same route (the photo editor and moderation stay photo_management).
+  [WRITE, /^\/customers\/[^/]+\/(?:documents|document-requests)(?:\/|$)/, ['customer_documents']],
+  [WRITE, /^\/customers\/(?:groups(?:\/|$)|[^/]+\/groups\/?$)/, ['crm_customer_groups']],
+  [WRITE, /^\/contract-templates(?:\/?$|\/(?![^/]+\/(?:publish-check|preview|preview-content)\/?$))/, ['contract_templates']],
+  [['POST'], /^\/contracts\/[^/]+\/signers\/[^/]+\/remind\/?$/, ['contract_signing_reminders']],
+  [WRITE, /^\/quotes\/presets\/line-items(?:\/|$)/, ['crm_quote_catalog']],
+  [WRITE, /^\/quote-catalog\/templates(?:\/?$|\/(?![^/]+\/quotes\/?$))/, ['crm_quote_catalog']],
+  [['POST'], /^\/booking\/requests\/[^/]+\/(?:accept|decline|apply-deposit)\/?$/, ['crm_booking']],
+  [WRITE, /^\/gifts(?:\/|$)/, ['crm_gifts']],
+  [['PUT'], /^\/briefs\/(?:projects|customers)\/[^/]+\/?$/, ['crm_project_brief']],
+  [['POST'], /^\/(?:events|photos)\/[^/]+\/photos\/moderation\/?$/, ['guest_upload_moderation']],
+  [['PUT'], /^\/photos\/[^/]+\/photos\/[^/]+\/edit\/?$/, ['photo_editor']],
+  [['POST'], /^\/print-sales\/orders\/[^/]+\/actions\/?$/, ['print_sales']],
+  [WRITE, /^\/album-products(?:\/|$)/, ['album_products']],
+  // Saving, publishing and its settings; a preview, a link lookup or
+  // dismissing a notice changes nothing.
+  [WRITE, /^\/website\/(?!(?:preview|media\/resolve|notice\/dismiss)\/?$)/, ['website_builder']],
 ];
 
 function capabilityKeys(method, pathname) {

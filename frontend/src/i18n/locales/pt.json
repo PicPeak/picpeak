@@ -8557,21 +8557,13 @@
     "intro": "Ajude a melhorar o PicPeak com relatórios opcionais de uso do produto. Antes de decidir, revise os dados pseudonimizados, quem pode vê-los e para onde são enviados."
   },
   "productUsage": {
-    "fields": "Os relatórios usage.v6 contêm uma impressão digital da instalação, a versão do PicPeak, a data do relatório e o horário de geração em UTC, metadados de esquema/assinatura, layouts de galeria controlados, 87 sinais fixos de recursos (64 pares configurado/usado e 23 booleanos apenas de configuração) e dois totais da instalação: galerias armazenadas e registros de fotos, sem contar vídeos. Rascunhos, galerias arquivadas e os registros de fotos que elas mantêm estão incluídos. O catálogo abaixo define cada campo. Não há contagens de ações nem observações de visitantes.",
-    "catalogTitle": "Catálogo completo: 87 sinais de recursos e 2 totais de inventário (usage.v6)",
-    "catalogExplanation": "\"Configurado\" descreve a disponibilidade técnica ou a configuração atual. \"Integrado\" significa disponível, não utilizado. \"Usado\" é um único bit sim/não para toda a instalação desde o consentimento ao esquema de relatórios; tarefas aceitas significam iniciadas, não necessariamente concluídas. Recursos apenas de configuração omitem \"usado\". O inventário contém apenas os totais atuais de registros de galerias/fotos, sem detalhamento por galeria. Nenhum agente, identificador de entidade, horário ou frequência de ação é armazenado nos marcadores de uso.",
     "catalogSearch": "Pesquisar nome ou chave do recurso",
     "catalogEmpty": "Nenhum recurso encontrado.",
     "configuredLabel": "Disponibilidade / configuração",
     "usedLabel": "Usado",
     "configurationOnly": "Apenas configuração — o uso real não é coletado.",
-    "versionDisclosure": "Este consentimento abrange usage.v6 / usage-consent.v6: os mesmos 87 recursos e dois totais de inventário do usage.v5. A única mudança: Webhooks de saída conta como usado após qualquer entrega bem-sucedida (HTTP 2xx), incluindo entregas automáticas acionadas por eventos, e não só após um teste/reenvio explícito de um administrador. Continua sendo um único bit sim/não para toda a instalação; nenhum destino, tipo de evento, payload, data/hora ou contagem é coletado. As observações começam somente após o consentimento aceito. As versões anteriores mantêm seu significado e escopo até a atualização; os pacotes na fila permanecem inalterados e os marcadores recomeçam após a confirmação.",
     "currentSchema": "Esquema de relatórios atual: {{schema}}",
-    "reviewUpgrade": "Atualizar para usage.v6",
-    "upgrade": "Concordar explicitamente com usage.v6",
-    "upgradeExplanation": "Sua participação atual mantém o escopo existente. Revise o catálogo ampliado e os dois totais de inventário antes de decidir se deseja atualizar. Recusar não encerra a participação.",
     "upgradePending": "A atualização assinada do consentimento aguarda confirmação. Somente o escopo aceito anteriormente é coletado. Tente novamente quando o coletor estiver disponível ou desative a participação para interromper e excluir os dados.",
-    "pendingBlocksActions": "A atualização para v6 e o portal de uso ficam indisponíveis até que o relatório pendente seja reenviado ou entregue — use \"Tentar novamente / enviar se devido\" acima.",
     "pendingBlocksPortal": "O portal de uso fica indisponível até que o relatório pendente seja reenviado ou entregue — use \"Tentar novamente / enviar se devido\" acima.",
     "catalog": {
       "crm": {
@@ -9041,11 +9033,9 @@
     "sectionVisibility": "Onde fica visível",
     "sectionDeletion": "Saída e exclusão",
     "sectionFeedback": "O feedback é separado",
-    "excluded": "Nenhuma atividade de visitantes, fluxo de cliques, detalhamento por galeria ou por foto, nomes, e-mails, domínios, nomes de arquivos, conteúdo de imagens, resultados biométricos, valores financeiros ou segredos de configuração são incluídos nos relatórios automáticos.",
     "transport": "Seu backend do PicPeak guarda a chave de assinatura e envia relatórios de uso assinados para {{collector}} uma vez por dia (UTC) durante o uso administrativo. Pré-visualize os relatórios e baixe cada relatório único aceito exatamente como foi recebido pela primeira vez; novas tentativas de envio são deduplicadas. Tentativas rejeitadas e feedback enviado separadamente não fazem parte desta exportação de relatórios.",
     "sectionOneWay": "Somente envio — sem canal de retorno",
     "oneWay": "O PicPeak apenas envia. Ele nunca busca nada do coletor, nunca pede instruções a ele e não expõe nenhum endpoint que o coletor possa chamar — não há tarefa agendada nem rota de entrada neste caminho. De uma resposta, ele lê apenas a confirmação do pacote que acabou de enviar e verifica cada campo dessa confirmação em relação ao pacote antes de aceitá-la; qualquer outra coisa é descartada. Uma exportação de dados solicitada por você é entregue como arquivo e nunca é interpretada ou executada. Assim, este canal não pode introduzir código, configuração ou conteúdo na sua instalação — nem mesmo a partir de um coletor comprometido.",
-    "visibility": "As instalações participantes podem consultar o conjunto de dados compartilhado com as combinações de recursos e totais de inventário mais recentes, incluindo grupos de uma única instalação, e o histórico agregado compartilhado. Os mantenedores podem consultar e exportar todos os relatórios originais retidos e o feedback privado. Isso não autoriza a publicação de feedback privado. O esquema e o código-fonte são públicos. Sua impressão digital e seus dados são pseudonimizados, não anônimos. Mantenha seu hash de consulta em sigilo: ele concede acesso somente leitura aos seus próprios relatórios e ao conjunto de dados dos participantes.",
     "deletion": "Desativar interrompe imediatamente a coleta e solicita a exclusão de relatórios, contribuições agregadas, feedback, itens publicados, votos e sessões. Durante uma indisponibilidade, permanecem apenas as credenciais necessárias para concluir a exclusão e a interface mostra a exclusão como pendente. Após a confirmação, o hash e a chave locais são apagados; voltar a participar cria uma nova identidade. O coletor retém um resumo de revogação irreversível e contadores antiabuso temporários sem identidade. O PicPeak mantém um comprovante local de exclusão para download, sem o hash, a chave ou os dados antigos.",
     "feedbackDisclosure": "O feedback é separado dos relatórios automáticos e só é enviado quando você o envia. Cada item é anônimo, a menos que você inclua um nome, e privado aos mantenedores, a menos que você permita explicitamente a publicação. Itens públicos exigem revisão dos mantenedores. O uso de um depoimento em marketing exige permissão separada.",
     "consentCheck": "Li esta divulgação e concordo explicitamente em participar.",
@@ -9105,18 +9095,6 @@
     "abandonConfirm": "Isso exclui a identidade da instalação, o material de chave e todos os marcadores locais. O coletor não é notificado e mantém os relatórios já enviados — o comprovante registra isso como não confirmado. Você pode participar novamente depois.",
     "abandonConfirmUnregistered": "Isso exclui a identidade local da instalação, o material de chave e todos os marcadores locais. O coletor nunca aceitou esta participação, portanto nada é removido em outro lugar. Você pode participar novamente depois.",
     "auditPreviousParticipation": "As confirmações de exclusão se referem a uma participação anterior, não à atual.",
-    "inventoryTitle": "Dois totais de inventário",
-    "inventoryExplanation": "Os totais descrevem os registros atualmente armazenados no banco de dados, não a atividade de envio nem arquivos únicos. Miniaturas e vídeos ficam fora do total de fotos. Somente esses dois números saem da instalação.",
-    "inventory": {
-      "galleries": {
-        "name": "Galerias armazenadas",
-        "description": "Número atual de registros de galerias, incluindo rascunhos e galerias inativas e arquivadas. Galerias excluídas não são contadas. Um único total para a instalação, sem detalhamento ou identificadores."
-      },
-      "photos": {
-        "name": "Registros de fotos armazenados",
-        "description": "Número atual de registros de fotos (exceto vídeos), incluindo RAW, envios de convidados e registros de galerias arquivadas. Um único total para a instalação; não representa arquivos únicos, miniaturas, sucesso de processamento ou conteúdo das fotos. Registros excluídos não são contados."
-      }
-    },
     "builtinLabel": "Integrado — disponibilidade não é uso",
     "enabledLabel": "Ativado — pode ser um padrão"
   },
@@ -9467,7 +9445,6 @@
       "oneWayTitle": "O envio de relatórios fica sob o seu controle",
       "oneWayDesc": "O PicPeak envia relatórios de uso assinados. Este canal não pode executar comandos na sua instalação. Fotos, nomes de clientes, e-mails e o rastreamento de visitantes das galerias ficam de fora.",
       "mutualTitle": "Veja o que os outros usam",
-      "mutualDesc": "Os participantes podem consultar combinações de recursos compartilhadas e totais de galerias/fotos, incluindo grupos de uma única instalação. O termo de consentimento explica o escopo completo.",
       "feedbackTitle": "Envie feedback diretamente",
       "feedbackDesc": "Envie feedback rápido ou sugestões de recursos diretamente ao mantenedor, pelas Configurações.",
       "enable": "Sim, quero participar",

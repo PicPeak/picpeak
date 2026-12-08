@@ -13,7 +13,7 @@ vi.mock('../../../contexts/PermissionsContext', () => ({
   usePermissions: () => ({ hasPermission: () => permission.allowed }),
 }));
 vi.mock('../../../services/productUsage.service', () => ({ productUsageService: {
-  status: vi.fn(), promptSeen: vi.fn(), enable: vi.fn(),
+  status: vi.fn(), promptSeen: vi.fn(), enable: vi.fn(), upgradeConsent: vi.fn(),
 } }));
 const status = { status: 'disabled', prompt_shown: false, collector_url: 'https://custom-collector.example.test' };
 beforeEach(() => {
@@ -124,3 +124,38 @@ it('keeps consent open after failure and prevents Escape during an in-flight opt
   await waitFor(() => expect(consent.getByRole('button', { name: 'productUsage.cancel' })).toBeEnabled());
   expect(service.promptSeen).not.toHaveBeenCalled();
 });
+
+const behind = { ...status, status: 'active', prompt_shown: true, consent_update_available: true, upgrade_prompt_shown: false, pending_action: null };
+
+it('invites a participant on an older schema once to the current one, and agreeing upgrades', async () => {
+  vi.mocked(service.status).mockResolvedValue({ ...behind } as never);
+  vi.mocked(service.upgradeConsent).mockResolvedValue({ delivered: true, queued: false, state: behind } as never);
+  vi.mocked(service.promptSeen).mockResolvedValue({ ...behind, upgrade_prompt_shown: true } as never);
+  mount();
+  expect(await screen.findByRole('dialog', { name: 'productUsagePrompt.upgradeTitle' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'productUsage.reviewUpgrade' }));
+  const consent = within(screen.getByRole('dialog', { name: 'productUsage.consentTitle' }));
+  fireEvent.click(consent.getByRole('checkbox'));
+  fireEvent.click(consent.getByRole('button', { name: 'productUsage.upgrade' }));
+  await waitFor(() => expect(service.upgradeConsent).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(service.promptSeen).toHaveBeenCalledTimes(1));
+  expect(service.enable).not.toHaveBeenCalled();
+});
+
+it('declining the upgrade invitation records it without changing participation', async () => {
+  vi.mocked(service.status).mockResolvedValue({ ...behind } as never);
+  vi.mocked(service.promptSeen).mockResolvedValue({ ...behind, upgrade_prompt_shown: true } as never);
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'productUsagePrompt.later' }));
+  await waitFor(() => expect(service.promptSeen).toHaveBeenCalledTimes(1));
+  expect(service.upgradeConsent).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it.each([{ upgrade_prompt_shown: true }, { pending_action: 'report' }, { consent_update_available: false }])(
+  'does not invite a participant to upgrade when %o', async (over) => {
+    vi.mocked(service.status).mockResolvedValue({ ...behind, ...over } as never);
+    const { client } = mount();
+    await waitFor(() => expect(client.getQueryData(['productUsage'])).toBeDefined());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import catalog from './usageFeatures.v6.json';
+import catalog from './usageFeatures.v7.json';
 
 /** Local, static disclosure: opening it never contacts the collector. */
 export function UsageCatalog() {
@@ -18,6 +18,20 @@ export function UsageCatalog() {
         {Object.keys(catalog.inventory).map((key) => <p key={key}>
           <strong>{t(`productUsage.inventory.${key}.name`)}</strong>: {t(`productUsage.inventory.${key}.description`)}
         </p>)}
+      </section>
+      <section className="my-3 space-y-2 text-sm">
+        <h4 className="font-semibold">{t('productUsage.activityTitle')}</h4>
+        <p>{t('productUsage.activityExplanation')}</p>
+        {Object.keys(catalog.activity).map((key) => <p key={key}>
+          <strong>{t(`productUsage.activity.${key}.name`)}</strong>: {t(`productUsage.activity.${key}.description`)}
+        </p>)}
+      </section>
+      <section className="my-3 space-y-2 text-sm">
+        <h4 className="font-semibold">{t('productUsage.listsTitle')}</h4>
+        {(['websiteBlocks', 'projectParts'] as const).map((key) => <p key={key}>
+          <strong>{t(`productUsage.${key}.name`)}</strong>: {t(`productUsage.${key}.description`)}
+        </p>)}
+        <p><strong>{t('productUsage.recentUseLabel')}</strong>: {t('productUsage.recentUse')}</p>
       </section>
       <label className="block text-sm">
         {t('productUsage.catalogSearch')}
