@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.6-beta.0](https://github.com/PicPeak/picpeak/compare/v3.212.5-beta.0...v3.212.6-beta.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **quotes:** set the output VAT code of a catalogue service ([#2761](https://github.com/PicPeak/picpeak/issues/2761)) ([213731e](https://github.com/PicPeak/picpeak/commit/213731eae2ad0be99187f4ba5f8f1e3b4394ae58))
+
 ## [3.212.5-beta.0](https://github.com/PicPeak/picpeak/compare/v3.212.4-beta.0...v3.212.5-beta.0) (2026-12-07)
 
 
