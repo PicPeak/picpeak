@@ -10,6 +10,7 @@ export function ProfileEditor({ value, products, presets, onChange }: {
 }) {
   const { t } = useTranslation(), d = value.definition, m = d.manufacturing;
   const product = products.find(p => p.id === d.selection.productId);
+  const preset = presets?.find(p => p.id === value.cataloguePresetId);
   const definition = (patch: Partial<Profile['definition']>) => onChange({ ...value, definition: { ...d, ...patch } });
   return <article className="rounded-lg border border-line p-4 space-y-4">
     <label className="block">{t('printSales.product', 'Catalogue product')}
@@ -30,8 +31,12 @@ export function ProfileEditor({ value, products, presets, onChange }: {
     <label className="block">{t('printSales.priceItem', 'CRM price item')}
       <select className="input w-full" value={value.cataloguePresetId} onChange={e => onChange({ ...value, cataloguePresetId: Number(e.target.value) })}>
         <option value={0}>{t('printSales.choosePrice', 'Choose a price item')}</option>
-        {presets?.filter(p => p.product_id === d.selection.productId).map(p => <option key={p.id} value={p.id}>{p.name} ({p.currency})</option>)}
-      </select></label>
+        {presets?.filter(p => p.product_id === d.selection.productId).map(p => <option key={p.id} value={p.id}>{p.name} ({p.currency}){p.vat_code ? '' : ` · ${t('printSales.noVatCode', 'no output VAT code')}`}</option>)}
+      </select>
+      {/* Enabling needs an output VAT code on the item; say so before the save refuses it. */}
+      {preset && !preset.vat_code && <span className="block text-sm text-warning-text">
+        {t('printSales.priceItemNeedsVat', 'This CRM item has no output VAT code. Choose one on the item under Quotes → Catalogue & templates before enabling this variant.')}
+      </span>}</label>
     <ProductionStartingPoints value={m} onChange={manufacturing => definition({ manufacturing, enabled: false })} />
     <div className="grid gap-4 sm:grid-cols-2">
       {(['width', 'height'] as const).map(axis => <label className="block text-sm" key={axis}>

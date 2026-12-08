@@ -6,7 +6,7 @@ export function DeliveryEditor({ value, onChange }: { value: Settings; onChange:
   const update = (shippingZones: DeliveryZone[]) => onChange({ ...value, shippingZones, shippingPresetId: null,
     countries: [...new Set(shippingZones.flatMap(z => z.countries).filter(Boolean))].sort() });
   const priceOptions = <><option value="">{t('printSales.includedDelivery', 'Delivery included (no extra line)')}</option>
-    {value.presets?.filter(p => !p.product_id).map(p => <option key={p.id} value={p.id}>{p.name} ({p.currency})</option>)}</>;
+    {value.presets?.filter(p => !p.product_id).map(p => <option key={p.id} value={p.id}>{p.name} ({p.currency}){p.vat_code ? '' : ` · ${t('printSales.noVatCode', 'no output VAT code')}`}</option>)}</>;
   return <section className="space-y-4">
     <label className="block">{t('printSales.deliveryMethod', 'Delivery pricing')}
       <select className="input w-full" value={zones.length ? 'zones' : 'single'} onChange={e => {
