@@ -23,7 +23,7 @@ router.get('/settings', permissions('products.view'), handleAsync(async (_req, r
   const cat = await P.catalogue(db);
   res.json({ ...await P.settings(db), products: cat.products.filter(p => p.typeId).map(p => G.resolve(p, cat)),
     presets: await db('quote_line_item_presets').where({ is_active: formatBoolean(true), price_mode: 'fixed' })
-      .select('id', 'name', 'product_id', 'currency') });
+      .select('id', 'name', 'product_id', 'currency', 'vat_code') });
 }));
 router.put('/settings', ...requirePrintSalesFlags(),
   permissions('products.manage', 'bills.manage'), handleAsync(async (req, res) => {

@@ -10587,7 +10587,11 @@
         "quantityDefault": "Standardmenge",
         "unitPrice": "Einzelpreis",
         "validFrom": "Gültig ab",
-        "validUntil": "Gültig bis"
+        "validUntil": "Gültig bis",
+        "vatCode": "Ausgangs-MwSt-Code",
+        "vatCodeHint": "Nötig, wenn Bestellungen aus dem Druckverkauf oder zu Albumprodukten diese Leistung verrechnen. Angebote und Rechnungen, die Sie selbst schreiben, verwenden den MwSt-Satz des Dokuments.",
+        "vatCodeMissing": "{{code}} (nicht konfiguriert)",
+        "vatCodeNone": "Keiner"
       },
       "newPackage": "Neues Paket",
       "newPromotion": "Neue Aktion",
@@ -13169,6 +13173,8 @@
     "rebind": "Aktuelle Katalogversion verwenden",
     "priceItem": "CRM-Preisposition",
     "choosePrice": "Preisposition auswählen",
+    "noVatCode": "ohne Ausgangs-MwSt-Code",
+    "priceItemNeedsVat": "Diese CRM-Position hat keinen Ausgangs-MwSt-Code. Wählen Sie unter Angebote → Katalog & Vorlagen einen an der Position, bevor Sie diese Variante aktivieren.",
     "trimWidth": "Endbreite (mm)",
     "trimHeight": "Endhöhe (mm)",
     "bleed": "Beschnitt außerhalb des Endformats (mm)",
