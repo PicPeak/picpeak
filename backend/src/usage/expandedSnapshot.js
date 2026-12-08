@@ -206,7 +206,7 @@ async function expandV7(result, { exists, enabled, settings, db }) {
   };
   let upstream = null;
   try {
-    upstream = await require('../services/trackers/forwardEvent').upstreamFrom(readSetting);
+    upstream = await require('../services/trackers/upstream').upstreamFrom(readSetting);
   } catch {
     upstream = null;
   }
