@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.213.2-beta.0](https://github.com/PicPeak/picpeak/compare/v3.213.1-beta.0...v3.213.2-beta.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **settings:** stack the usage consent buttons on narrow screens ([#2769](https://github.com/PicPeak/picpeak/issues/2769)) ([39da5c8](https://github.com/PicPeak/picpeak/commit/39da5c87fe60b3d4076da57082a75728f2814915))
+
 ## [3.213.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.213.0-beta.0...v3.213.1-beta.0) (2026-12-08)
 
 
