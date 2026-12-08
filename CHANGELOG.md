@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.213.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.212.6-beta.0...v3.213.0-beta.0) (2026-12-08)
+
+
+### Features
+
+* **usage:** report usage.v7 with installation totals and 30-day activity ([#2765](https://github.com/PicPeak/picpeak/issues/2765)) ([41049c0](https://github.com/PicPeak/picpeak/commit/41049c06d4ec825afc379ec63bf4e54a603cd748))
+
 ## [3.212.6-beta.0](https://github.com/PicPeak/picpeak/compare/v3.212.5-beta.0...v3.212.6-beta.0) (2026-12-08)
 
 
