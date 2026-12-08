@@ -120,6 +120,7 @@ test('every used field has either a fixed route rule or explicit trusted success
 test.each([
   ['POST', '/events', 'galleries'], ['POST', '/events/123/publish', 'galleries'],
   ['POST', '/photos/repair-dimensions', 'photo_processing'], ['GET', '/events/123/photos/456/download', 'photo_exports'],
+  ['POST', '/photos/repair-thumb-hashes', 'photo_processing'], ['POST', '/photos/repair-content-hashes', 'photo_processing'],
   ['PUT', '/events/123/slideshow', 'slideshow'], ['POST', '/expenses/inbound', 'accounting_incoming_invoices'],
   ['POST', '/expenses', 'accounting_expenses'], ['GET', '/tax-report/csv', 'accounting_tax_report'],
   ['POST', '/deals/123/installment-plan', 'crm_installments'], ['GET', '/ledger/export', 'accounting_ledger'],
@@ -146,6 +147,7 @@ test.each([
 
 test.each([
   ['GET', '/events/faces/health'], ['GET', '/photos/repair-dimensions/status'],
+  ['GET', '/photos/repair-thumb-hashes/status'], ['POST', '/photos/repair-content-hashes/pause'],
   ['POST', '/events/123/validate-rename'], ['POST', '/photos/123/chunked-upload/init'],
   ['POST', '/photos/123/chunked-upload/456/chunk/0'], ['GET', '/dashboard/health'],
   ['GET', '/customers'], ['GET', '/email/queue'], ['POST', '/email/flush-queue'],
