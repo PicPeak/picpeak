@@ -53,7 +53,8 @@ async function bootDb() {
   await table('quote_templates', (t) => t.string('status'));
   await table('pricing_factors', (t) => t.boolean('is_active'));
   await table('pdf_fonts', (t) => t.boolean('is_active'));
-  await table('customer_contacts', (t) => { t.integer('customer_account_id'); t.boolean('is_active'); });
+  await table('customer_contacts', (t) => { t.integer('customer_account_id'); t.boolean('is_active'); t.string('email'); });
+  await table('customer_logins', (t) => { t.string('email'); t.string('password_hash'); });
   await table('event_admin_assignments', (t) => t.integer('event_id'));
   await table('admin_webauthn_credentials', (t) => t.string('name'));
   return db;
@@ -225,7 +226,7 @@ describe('usage.v7', () => {
     await db('contract_signers').insert([{ contract_id: 1 }, { contract_id: 2 }]);
     await db('quote_templates').insert({ status: 'archived' });
     await db('pricing_factors').insert({ is_active: false });
-    await db('customer_contacts').insert({ customer_account_id: 99, is_active: true });
+    await db('customer_contacts').insert({ customer_account_id: 99, is_active: true, email: 'orphan@example.test' });
     await db('events').insert({ embed_token: 'PRIVATE', print_sales_enabled: true });
     expect(await snap()).toEqual(before); // archived, draft, single-signer, orphan contact, switch off
 
@@ -237,7 +238,10 @@ describe('usage.v7', () => {
     await db('pdf_fonts').insert({ is_active: true });
     await db('project_briefs').insert({ project_id: 4 });
     await db('customer_accounts').insert({ is_active: true });
-    await db('customer_contacts').insert({ customer_account_id: 1, is_active: true });
+    // A contact without its own password is not a second login.
+    await db('customer_contacts').insert({ customer_account_id: 1, is_active: true, email: 'Second@example.test' });
+    expect((await snap()).customer_portal_multi_login.configured).toBe(false);
+    await db('customer_logins').insert({ email: 'second@example.test', password_hash: 'x' });
     await db('events').insert({ download_limit: 3, guest_name_mode: 'optional', external_watch: true,
       moderate_guest_uploads: true, access_code: 'PRIVATE', is_priced: true });
     await db('event_admin_assignments').insert({ event_id: 1 });

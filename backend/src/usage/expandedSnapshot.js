@@ -174,11 +174,13 @@ async function expandV7(result, { exists, enabled, settings, db }) {
   result.crm_pricing_factors.configured = await enabled('pricing_factors', 'is_active');
   result.pdf_custom_fonts.configured = await enabled('pdf_fonts', 'is_active');
   result.crm_project_brief.configured = await notNull('project_briefs', 'project_id');
-  // The account holder signs in with the account's own password; every
-  // active contact (migration 346) is a further login to the same customer.
+  // The account holder signs in with the account's own password. A contact
+  // (migration 346) starts without access; it is a further login only once a
+  // password exists for its address in customer_logins.
   result.customer_portal_multi_login.configured = await exists('customer_contacts',
-    ['customer_account_id', 'is_active'], (query) => query.where('is_active', formatBoolean(true))
-      .whereIn('customer_account_id', db('customer_accounts').select('id')));
+    ['customer_account_id', 'is_active', 'email'], (query) => query.where('is_active', formatBoolean(true))
+      .whereIn('customer_account_id', db('customer_accounts').select('id'))
+      .whereRaw('LOWER(customer_contacts.email) IN (SELECT LOWER(email) FROM customer_logins)'));
   result.gallery_download_limit.configured = await notNull('events', 'download_limit');
   const defaultLimit = Number(settings.event_default_download_limit);
   result.gallery_default_download_limit.configured = Number.isInteger(defaultLimit) && defaultLimit > 0;
