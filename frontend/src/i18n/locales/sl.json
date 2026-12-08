@@ -32,16 +32,27 @@
   },
   "productUsagePrompt": {
     "title": "Pomagajte oblikovati PicPeak?",
-    "intro": "Pomagajte oblikovati PicPeak z neobveznimi poročili o uporabi izdelka. Pred odločitvijo preglejte psevdonimizirane podatke, kdo jih lahko vidi in kam se pošiljajo."
+    "intro": "Pomagajte oblikovati PicPeak z neobveznimi poročili o uporabi izdelka. Pred odločitvijo preglejte psevdonimizirane podatke, kdo jih lahko vidi in kam se pošiljajo.",
+    "upgradeTitle": "Želite pregledati razširjeno poročilo o uporabi?",
+    "upgradeIntro": "Ta namestitev že deli podatke o uporabi izdelka po prejšnji različici. usage.v7 dodaja natančne seštevke namestitve in seštevke dejavnosti za 30 dni. Vaše trenutno sodelovanje se nadaljuje nespremenjeno, razen če soglašate.",
+    "later": "Ne zdaj"
   },
   "productUsage": {
+    "fields": "Poročila usage.v7 vsebujejo prstni odtis namestitve, različico PicPeak, datum poročila po UTC in čas nastanka, metapodatke sheme/podpisa, nadzorovane postavitve galerij in 119 fiksnih signalov zmožnosti (78 parov konfiguracija/uporaba, vsak z bitom za zadnjih 30 dni, in 41 logičnih vrednosti samo za konfiguracijo). Vsebujejo tudi natančne seštevke za celotno namestitev: shranjene galerije, zapise fotografij in videe, aktivne stranke, projekte, galerije z izklopljenimi ali omejenimi prenosi ter strani in menijske vnose spletnega mesta; seštevke za 30 dni za prenose posameznih datotek in prenose ZIP gostov, prijave v portal za stranke, stranke, ki so se prijavile, in ustvarjene projekte; ter katere vrste blokov spletnega mesta in deli projektov so v uporabi, s fiksnih seznamov. Spodnji katalog opredeljuje vsako polje.",
+    "catalogTitle": "Celoten katalog: 119 signalov zmožnosti, 9 seštevkov namestitve in 5 seštevkov za 30 dni (usage.v7)",
+    "catalogExplanation": "Konfiguracija opisuje trenutno tehnično razpoložljivost ali konfiguracijo. Vgrajeno pomeni na voljo, ne uporabljeno. Uporabljeno je en bit da/ne za celotno namestitev od soglasja s shemo poročanja; sprejeta opravila pomenijo sprožena, ne nujno dokončana. Uporabljeno v zadnjih 30 dneh je drugi bit da/ne za isti signal. Zmožnosti samo za konfiguracijo izpustijo oba. Lokalno označevalnik uporabe hrani samo ime zmožnosti in dan, ko je bila nazadnje zaznana — brez skrbnika, ure dneva, galerije ali števila.",
     "catalogSearch": "Išči po imenu ali ključu zmožnosti",
     "catalogEmpty": "Ni ujemajočih se zmožnosti.",
     "configuredLabel": "Razpoložljivost / konfiguracija",
     "usedLabel": "Uporabljeno",
     "configurationOnly": "Samo konfiguracija — dejanska uporaba se ne zbira.",
+    "versionDisclosure": "To soglasje zajema usage.v7 / usage-consent.v7. V primerjavi z usage.v6 dodaja: natančne seštevke namestitve (videi, aktivne stranke, projekti, galerije z izklopljenimi ali omejenimi prenosi, strani in menijski vnosi spletnega mesta); seštevke za 30 dni za prenose posameznih datotek in prenose ZIP gostov, prijave v portal za stranke, stranke, ki so se prijavile, in ustvarjene projekte, izračunane ob času poročila iz dnevnikov, ki jih PicPeak že hrani; ali je bila vsaka uporabljena zmožnost uporabljena v zadnjih 30 dneh; katere vrste blokov spletnega mesta in deli projektov so v uporabi; 32 novih signalov zmožnosti; ter postavitev galerije Folio kot lastno vrednost. Vse to so seštevki za celotno namestitev ali odgovori da/ne — brez imen, identifikatorjev ali vsebine. Opazovanja se začnejo šele po sprejetem soglasju. Prejšnje različice ohranijo svoj pomen in obseg do nadgradnje; paketi v čakalni vrsti ostanejo nespremenjeni, označevalniki pa se po potrditvi začnejo znova.",
     "currentSchema": "Trenutna shema poročanja: {{schema}}",
+    "reviewUpgrade": "Nadgradi na usage.v7",
+    "upgrade": "Izrecno soglašam z usage.v7",
+    "upgradeExplanation": "Vaše obstoječe sodelovanje ohrani trenutni obseg. usage.v7 dodaja natančne seštevke namestitve in seštevke dejavnosti za 30 dni; preglejte jih v katalogu, preden se odločite, ali boste nadgradili. Zavrnitev ne konča sodelovanja.",
     "upgradePending": "Podpisana nadgradnja soglasja čaka na potrditev. Zbira se samo prej sprejeti obseg. Poskusite znova, ko bo zbiralnik dosegljiv, ali onemogočite sodelovanje, da ustavite zbiranje in izbrišete podatke.",
+    "pendingBlocksActions": "Nadgradnja v7 in portal uporabe nista na voljo, dokler čakajoče poročilo ni ponovno poslano ali dostavljeno — zgoraj uporabite »Ponovi / pošlji, če je čas«.",
     "pendingBlocksPortal": "Portal uporabe ni na voljo, dokler čakajoče poročilo ni ponovno poslano ali dostavljeno — zgoraj uporabite »Ponovi / pošlji, če je čas«.",
     "catalog": {
       "crm": {
@@ -489,6 +500,148 @@
         "name": "E-poštna sporočila, poslana s predlogami",
         "configured": "Vgrajena funkcija je na voljo; to ni dokaz, da se uporablja.",
         "used": "Vsaj eno dejansko e-poštno sporočilo iz predloge je bilo po soglasju sprejeto prek SMTP ali nastavljenega e-poštnega webhooka, vključno s pošiljanjem v ozadju. Predogledi, testna sporočila in sporočila brez predloge so izključeni. Sprejem ne dokazuje prejema ali branja. V označevalnikih uporabe se ne hranijo ključ predloge, prejemnik, vsebina, identifikator sporočila, čas pošiljanja ali število."
+      },
+      "customer_documents": {
+        "name": "Dokumenti strank",
+        "configured": "Stikalo zmožnosti documents je dejansko omogočeno; beleži se le logična vrednost.",
+        "used": "Skrbnik je naložil, zamenjal ali odstranil dokument stranke ali ustvaril zahtevo za dokument. Brez imen datotek, vsebine, strank ali števila."
+      },
+      "crm_customer_groups": {
+        "name": "Skupine strank",
+        "configured": "Obstaja vsaj ena aktivna skupina strank; brez imen skupin, članov ali števila.",
+        "used": "Skrbnik je ustvaril, spremenil ali dodelil skupino strank. Brez imen skupin, članov ali števila."
+      },
+      "contract_templates": {
+        "name": "Predloge pogodb",
+        "configured": "Obstaja vsaj ena objavljena predloga pogodbe; brez naslovov ali določil.",
+        "used": "Skrbnik je ustvaril ali spremenil predlogo pogodbe. Brez naslovov, določil ali števila."
+      },
+      "contract_multi_signer": {
+        "name": "Pogodbe z več podpisniki",
+        "configured": "Vsaj ena pogodba ima več kot enega podpisnika; brez imen, naslovov ali števila."
+      },
+      "contract_signing_reminders": {
+        "name": "Ročni opomniki za podpis",
+        "configured": "Na voljo povsod, kjer so pogodbe omogočene; to ne meri dejanske uporabe.",
+        "used": "Skrbnik je podpisniku pogodbe poslal ročni opomnik. Brez podpisnika, pogodbe ali števila."
+      },
+      "crm_quote_catalog": {
+        "name": "Katalog storitev in predloge ponudb",
+        "configured": "Obstaja vsaj ena storitev iz kataloga ali predloga ponudbe; brez imen, cen ali števila.",
+        "used": "Skrbnik je ustvaril ali spremenil storitev iz kataloga ali predlogo ponudbe. Brez imen, cen ali števila."
+      },
+      "crm_pricing_factors": {
+        "name": "Cenovni dejavniki",
+        "configured": "Obstaja vsaj en cenovni dejavnik; brez imen, vrednosti ali števila."
+      },
+      "pdf_custom_fonts": {
+        "name": "Naložene pisave PDF",
+        "configured": "Obstaja vsaj ena naložena, nearhivirana pisava PDF; brez imen pisav ali datotek."
+      },
+      "crm_booking": {
+        "name": "Zahteve za rezervacijo",
+        "configured": "Stikalo zmožnosti calendarBooking je dejansko omogočeno; beleži se le logična vrednost.",
+        "used": "Skrbnik je sprejel ali zavrnil zahtevo za rezervacijo ali uveljavil polog. Brez vlagatelja zahteve, datuma, zneska ali števila."
+      },
+      "crm_gifts": {
+        "name": "Darila strankam",
+        "configured": "Stikalo zmožnosti customerGifts je dejansko omogočeno; beleži se le logična vrednost.",
+        "used": "Skrbnik je ustvaril ali spremenil darilo stranki. Brez prejemnikov, vsebine ali števila."
+      },
+      "crm_project_brief": {
+        "name": "Povzetki projektov",
+        "configured": "Vsaj en projekt ima povzetek; brez odgovorov, polj ali projektov.",
+        "used": "Skrbnik je ustvaril ali spremenil povzetek projekta. Brez odgovorov, polj, projektov ali števila."
+      },
+      "customer_portal_multi_login": {
+        "name": "Več prijav v portal na stranko",
+        "configured": "Vsaj en račun stranke ima več kot eno prijavo za portal; brez imen, naslovov ali števila."
+      },
+      "gallery_download_limit": {
+        "name": "Omejitev prenosov za posamezno galerijo",
+        "configured": "Vsaj ena galerija ima omejitev prenosov; brez omejitev, galerij ali števila."
+      },
+      "gallery_default_download_limit": {
+        "name": "Privzeta omejitev prenosov za nove galerije",
+        "configured": "Privzeta omejitev prenosov za nove galerije je nastavljena; brez vrednosti."
+      },
+      "gallery_photo_credits": {
+        "name": "Imena nalagateljev in avtorstvo fotografij",
+        "configured": "Vsaj ena galerija goste vpraša za ime ali prikazuje avtorstvo fotografij; brez imen."
+      },
+      "gallery_password_recovery": {
+        "name": "Obnovljiva gesla galerij",
+        "configured": "Gesla galerij so za skrbnike shranjena v obnovljivi obliki; brez gesel."
+      },
+      "share_mount_watch": {
+        "name": "Spremljane zunanje mape",
+        "configured": "Vsaj ena galerija samodejno uvaža iz spremljane zunanje mape; brez poti."
+      },
+      "gallery_team": {
+        "name": "Ekipe galerij",
+        "configured": "Vsaj ena galerija ima dodatnega dodeljenega skrbnika; brez skrbnikov, galerij ali števila."
+      },
+      "guest_upload_moderation": {
+        "name": "Moderiranje nalaganj gostov",
+        "configured": "Vsaj ena galerija zadrži nalaganja gostov v pregled; brez galerij ali števila.",
+        "used": "Skrbnik je odobril ali zavrnil zadržano nalaganje gosta. Brez fotografij, gostov ali števila."
+      },
+      "gallery_embed": {
+        "name": "Vdelave galerij",
+        "configured": "Zmožnost embed je omogočena in vsaj ena galerija ima povezavo za vdelavo; brez povezav ali galerij."
+      },
+      "gallery_event_code": {
+        "name": "Kode dogodkov galerij",
+        "configured": "Vsaj ena galerija ima kodo dogodka; brez kod ali galerij."
+      },
+      "photo_editor": {
+        "name": "Urejevalnik fotografij",
+        "configured": "Stikalo zmožnosti photoEditor je dejansko omogočeno; beleži se le logična vrednost.",
+        "used": "Skrbnik je shranil urejanje v urejevalniku fotografij. Brez fotografij, nastavitev ali števila."
+      },
+      "photo_sales": {
+        "name": "Prodaja fotografij",
+        "configured": "Vsaj ena galerija prodaja fotografije; brez cen, izdelkov, naročil ali galerij."
+      },
+      "print_sales": {
+        "name": "Prodaja tiskov",
+        "configured": "Stikalo zmožnosti printSales je dejansko omogočeno in vsaj ena galerija ponuja tiske; brez izdelkov ali cen.",
+        "used": "Skrbnik je izvedel dejanje pri naročilu tiska. Brez naročil, strank, zneskov ali števila."
+      },
+      "album_products": {
+        "name": "Izdelki albumov",
+        "configured": "Stikalo zmožnosti albumProducts je dejansko omogočeno; beleži se le logična vrednost.",
+        "used": "Skrbnik je ustvaril ali spremenil izdelek albuma. Brez izdelkov, cen ali števila."
+      },
+      "website_builder": {
+        "name": "Graditelj spletnih mest",
+        "configured": "Stikalo zmožnosti websiteBuilder je dejansko omogočeno; beleži se le logična vrednost.",
+        "used": "Skrbnik je shranil, objavil ali povrnil spletno mesto. Brez vsebine, strani, menijskih vnosov ali števila."
+      },
+      "website_published": {
+        "name": "Objavljeno spletno mesto",
+        "configured": "Objavljena je različica spletnega mesta, izdelana z graditeljem spletnih mest; brez vsebine ali naslova."
+      },
+      "analytics_umami": {
+        "name": "Analitika obiskovalcev Umami",
+        "configured": "Umami je aktivni ponudnik analitike z veljavnim naslovom in ID-jem spletnega mesta; brez naslova, ID-ja spletnega mesta ali ključa."
+      },
+      "analytics_rybbit": {
+        "name": "Analitika obiskovalcev Rybbit",
+        "configured": "Rybbit je aktivni ponudnik analitike z veljavnim naslovom in ID-jem spletnega mesta; brez naslova, ID-ja spletnega mesta ali ključa."
+      },
+      "analytics_provider_api": {
+        "name": "Statistika analitike na nadzorni plošči",
+        "configured": "Aktivni ponudnik analitike ima tudi ključ API, zato lahko nadzorna plošča prikaže njegovo statistiko; brez ključa."
+      },
+      "admin_passkeys": {
+        "name": "Skrbniški ključi za dostop",
+        "configured": "Vsaj en skrbnik je registriral ključ za dostop; brez skrbnikov, naprav ali števila."
+      },
+      "rsync_backups": {
+        "name": "Cilj varnostnih kopij rsync",
+        "configured": "Nastavljeni cilj varnostnih kopij je rsync in gostitelj je določen; brez gostitelja, poti ali poverilnic.",
+        "used": "Skrbnik je zagnal varnostno kopiranje v nastavljeni cilj rsync. Brez gostitelja, poti, velikosti ali števila."
       }
     },
     "auditTitle": "Potrdila o izvozu in izbrisu",
@@ -511,9 +664,11 @@
     "sectionVisibility": "Kje je vidno",
     "sectionDeletion": "Izstop in brisanje",
     "sectionFeedback": "Povratne informacije so ločene",
+    "excluded": "Brez imen, e-poštnih naslovov, domen, naslovov IP, imen datotek, vsebine slik ali dokumentov, besedil spletnega mesta, biometričnih rezultatov, finančnih vrednosti ali konfiguracijskih skrivnosti ter brez identifikatorjev galerij, fotografij, gostov, strank, projektov ali skrbnikov. Vsako število je en seštevek za celotno namestitev: brez razčlenitve po galerijah, strankah ali gostih, brez tokov klikov in brez časov.",
     "transport": "Zaledje PicPeak hrani podpisni ključ in med skrbniško uporabo enkrat na dan po UTC pošlje podpisana poročila o uporabi na {{collector}}. Predogledate lahko poročila in prenesete vsako enolično sprejeto poročilo točno tako, kot je bilo prvič prejeto; ponovni poskusi prenosa se deduplicirajo. Zavrnjeni poskusi in ločeno poslane povratne informacije niso del tega izvoza poročil.",
     "sectionOneWay": "Samo pošiljanje — brez povratnega kanala",
     "oneWay": "PicPeak samo pošilja. Nikoli ničesar ne pridobiva iz zbiralnika, ga ne sprašuje za navodila in ne izpostavlja nobene končne točke, ki bi jo zbiralnik lahko klical — na tej poti ni načrtovanega opravila niti dohodne poti. Iz odgovora prebere samo potrditev paketa, ki ga je pravkar poslal, in pred sprejemom preveri vsako polje potrditve glede na paket; vse drugo zavrže. Izvoz podatkov, ki ga zahtevate sami, vam je predan kot datoteka in se nikoli ne razlaga ali izvaja. Ta kanal zato ne more dostaviti kode, konfiguracije ali vsebine v vašo namestitev — niti iz zbiralnika, ki bi bil kompromitiran.",
+    "visibility": "Vzdrževalec zbiralnika lahko vidi psevdonimizirana poročila vsake namestitve z njihovimi natančnimi vrednostmi, lahko izvozi vsa hranjena izvirna poročila in zasebne povratne informacije ter jih uporablja samo za določanje prednostnih nalog PicPeak. Druge sodelujoče namestitve vidijo samo agregate in samo za skupine vsaj petih namestitev; nabora podatkov ne morejo prenesti. To ne dovoljuje objave zasebnih povratnih informacij. Shema in izvorna koda sta javni. Vaš prstni odtis in podatki so psevdonimizirani, ne anonimni. Svojo zgoščeno vrednost za dostop hranite zasebno: omogoča dostop samo za branje do vaših lastnih poročil.",
     "deletion": "Onemogočanje takoj ustavi zbiranje in zahteva izbris poročil, prispevkov k agregatom, povratnih informacij, objavljenih elementov, glasov in sej. Med izpadom ostanejo samo poverilnice, potrebne za dokončanje izbrisa, vmesnik pa prikazuje čakajoč izbris. Po potrditvi se lokalna zgoščena vrednost in ključ izbrišeta; ponovna vključitev ustvari novo identiteto. Zbiralnik ohrani enosmerni povzetek preklica in kratkotrajne števce zlorab brez identitete. PicPeak ohrani lokalno potrdilo o izbrisu za prenos brez stare zgoščene vrednosti, ključa ali vsebine.",
     "feedbackDisclosure": "Povratne informacije so ločene od samodejnih poročil in se pošljejo samo, ko jih oddate. Vsak element je anonimen, razen če vključite ime, in zaseben za vzdrževalce, razen če izrecno dovolite objavo. Javni elementi zahtevajo pregled vzdrževalca. Uporaba izjave za trženje zahteva ločeno dovoljenje.",
     "consentCheck": "Prebral/-a sem to obvestilo in izrecno soglašam s sodelovanjem.",
@@ -573,8 +728,83 @@
     "abandonConfirm": "S tem izbrišete identiteto namestitve, ključni material in vse lokalne označevalnike. Zbiralnik ni obveščen in ohrani že poslana poročila — potrdilo to zabeleži kot nepotrjeno. Nato se lahko znova vključite.",
     "abandonConfirmUnregistered": "S tem izbrišete lokalno identiteto namestitve, ključni material in vse lokalne označevalnike. Zbiralnik tega sodelovanja nikoli ni sprejel, zato se drugje nič ne odstrani. Nato se lahko znova vključite.",
     "auditPreviousParticipation": "Potrditve izbrisa se nanašajo na prejšnje sodelovanje, ne na trenutno.",
+    "inventoryTitle": "Seštevki namestitve",
+    "inventoryExplanation": "Vsak seštevek je eno število za celotno namestitev in opisuje trenutno shranjene zapise, ne dejavnosti ali enoličnih datotek. Nobena razčlenitev, identifikator ali vsebina ne zapusti namestitve.",
+    "inventory": {
+      "galleries": {
+        "name": "Shranjene galerije",
+        "description": "Trenutno število zapisov galerij, vključno z osnutki, neaktivnimi in arhiviranimi galerijami. Izbrisane galerije so izključene. En seštevek za namestitev, brez razčlenitve ali identifikatorjev."
+      },
+      "photos": {
+        "name": "Shranjeni zapisi fotografij",
+        "description": "Trenutno število zapisov fotografij, ki niso videi, vključno z RAW, nalaganji gostov in zapisi arhiviranih galerij. En seštevek za namestitev; ne enolične datoteke, sličice, uspešnost obdelave ali vsebina fotografij. Izbrisani zapisi so izključeni."
+      },
+      "videos": {
+        "name": "Shranjeni videi",
+        "description": "Trenutno število zapisov videov, vključno z nalaganji gostov in zapisi arhiviranih galerij. En seštevek za namestitev; brez trajanja, velikosti, formatov ali datotek. Izbrisani zapisi so izključeni."
+      },
+      "customers": {
+        "name": "Aktivne stranke",
+        "description": "Trenutno število aktivnih računov strank. Deaktivirani in izbrisani računi so izključeni. En seštevek za namestitev; brez imen, naslovov ali drugih podatkov strank."
+      },
+      "projects": {
+        "name": "Projekti",
+        "description": "Trenutno število projektov v katerem koli stanju. Starejše namestitve vključujejo po en projekt, ki je bil ob uvedbi projektov samodejno ustvarjen za vsako galerijo. En seštevek; brez imen, strank ali zneskov."
+      },
+      "galleries_downloads_disabled": {
+        "name": "Galerije z izklopljenimi prenosi",
+        "description": "Trenutno število galerij z izklopljenimi prenosi, vključno z arhiviranimi galerijami. En seštevek; brez galerij."
+      },
+      "galleries_download_limit": {
+        "name": "Galerije z omejitvijo prenosov",
+        "description": "Trenutno število galerij z omejitvijo prenosov, vključno z omejitvami, kopiranimi iz privzete vrednosti za nove galerije. En seštevek; brez omejitev ali galerij."
+      },
+      "website_pages": {
+        "name": "Strani spletnega mesta",
+        "description": "Število strani v trenutnem osnutku graditelja spletnih mest. Brez naslovov strani, spletnih naslovov ali vsebine."
+      },
+      "website_menu_items": {
+        "name": "Menijski vnosi spletnega mesta",
+        "description": "Število menijskih vnosov v trenutnem osnutku graditelja spletnih mest. Brez oznak ali ciljev."
+      }
+    },
     "builtinLabel": "Vgrajeno — razpoložljivost ne pomeni uporabe",
-    "enabledLabel": "Omogočeno — lahko je privzeta nastavitev"
+    "enabledLabel": "Omogočeno — lahko je privzeta nastavitev",
+    "activity": {
+      "guest_downloads": {
+        "name": "Prenosi posameznih datotek gostov, zadnjih 30 dni",
+        "description": "Število prenosov posameznih fotografij ali videov iz galerij v 30 dneh pred poročilom, ki so jih izvedli gostje in stranke portala. Skrbniški predogledi in prenosi prek API so izključeni. En seštevek; brez galerij, datotek, gostov ali časov."
+      },
+      "guest_zip_downloads": {
+        "name": "Prenosi ZIP, zadnjih 30 dni",
+        "description": "Število prenosov ZIP (celotna galerija, izbor ali dostavljeno opravilo prenosa) v 30 dneh pred poročilom. En seštevek; brez galerij, gostov ali časov."
+      },
+      "portal_logins": {
+        "name": "Prijave v portal za stranke, zadnjih 30 dni",
+        "description": "Število uspešnih prijav v portal za stranke v 30 dneh pred poročilom. En seštevek; brez strank, naslovov ali časov."
+      },
+      "portal_customers": {
+        "name": "Stranke, ki so se prijavile, zadnjih 30 dni",
+        "description": "Število različnih računov strank z vsaj eno prijavo v portal v 30 dneh pred poročilom. En seštevek; brez strank."
+      },
+      "projects_created": {
+        "name": "Ustvarjeni projekti, zadnjih 30 dni",
+        "description": "Število projektov, ustvarjenih v 30 dneh pred poročilom. En seštevek; brez imen, strank ali zneskov."
+      }
+    },
+    "websiteBlocks": {
+      "name": "Vrste blokov spletnega mesta v uporabi",
+      "description": "Katere vrste blokov s fiksnega seznama se pojavljajo v trenutnem osnutku graditelja spletnih mest, brez števila, vrstnega reda, strani ali vsebine."
+    },
+    "projectParts": {
+      "name": "Deli projektov v uporabi",
+      "description": "Katere vrste zapisov s fiksnega seznama so povezane z vsaj enim projektom: povzetek, ure, ponudbe, pogodbe, računi, dokumenti, zahteve za rezervacijo. Brez projektov, števila ali vsebine. Starejše namestitve so obstoječe ponudbe in pogodbe povezale samodejno."
+    },
+    "recentUse": "Za vsako funkcijo s signalom uporabe je used_30d true, če je bila ta uporaba nazadnje zaznana v 30 dneh pred poročilom. Lokalno se za vsako funkcijo hrani samo dan zadnje zaznave; ta nikoli ne zapusti namestitve.",
+    "activityTitle": "Seštevki zadnjih 30 dni",
+    "activityExplanation": "Izračunano ob času poročila iz dnevnikov, ki jih PicPeak že hrani; nič novega se ne beleži. Vsak je eno število za celotno namestitev, brez galerij, gostov, strank, naslovov IP ali časov.",
+    "listsTitle": "Fiksni seznami",
+    "recentUseLabel": "Uporabljeno v zadnjih 30 dneh"
   },
   "userManagement": {
     "title": "Upravljanje uporabnikov",
@@ -6361,6 +6591,7 @@
       "oneWayTitle": "Poročanje ostaja pod vašim nadzorom",
       "oneWayDesc": "PicPeak pošilja podpisana poročila o uporabi. Ta kanal ne more izvajati ukazov v vaši namestitvi. Fotografije, imena strank, e-poštni naslovi in sledenje obiskovalcem galerij niso vključeni.",
       "mutualTitle": "Oglejte si, kaj uporabljajo drugi",
+      "mutualDesc": "Udeleženci vidijo agregirane kombinacije funkcij in seštevke namestitev, samo za skupine vsaj petih namestitev; vzdrževalec vidi vsako psevdonimizirano poročilo. Razkritje soglasja pojasnjuje celoten obseg.",
       "feedbackTitle": "Delite povratne informacije neposredno",
       "feedbackDesc": "Pošljite kratke povratne informacije ali predloge funkcij neposredno vzdrževalcu kar iz Nastavitev.",
       "enable": "Da, sodeloval/-a bom",

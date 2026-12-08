@@ -8554,16 +8554,27 @@
   },
   "productUsagePrompt": {
     "title": "Quer ajudar a melhorar o PicPeak?",
-    "intro": "Ajude a melhorar o PicPeak com relatórios opcionais de uso do produto. Antes de decidir, revise os dados pseudonimizados, quem pode vê-los e para onde são enviados."
+    "intro": "Ajude a melhorar o PicPeak com relatórios opcionais de uso do produto. Antes de decidir, revise os dados pseudonimizados, quem pode vê-los e para onde são enviados.",
+    "upgradeTitle": "Revisar o relatório de uso ampliado?",
+    "upgradeIntro": "Esta instalação já compartilha o uso do produto em uma versão anterior. O usage.v7 adiciona totais exatos da instalação e totais de atividade de 30 dias. Sua participação atual continua inalterada, a menos que você concorde.",
+    "later": "Agora não"
   },
   "productUsage": {
+    "fields": "Os relatórios usage.v7 contêm uma impressão digital da instalação, a versão do PicPeak, a data do relatório e o horário de geração em UTC, metadados de esquema/assinatura, layouts de galeria controlados e 119 sinais fixos de recursos (78 pares configurado/usado, cada um com um bit dos últimos 30 dias, e 41 valores booleanos apenas de configuração). Eles também contêm totais exatos de toda a instalação: galerias armazenadas, registros de fotos e vídeos, clientes ativos, projetos, galerias com downloads desativados ou limitados, e páginas e entradas de menu do site; totais de 30 dias de downloads de arquivo único e ZIP por convidados, logins no portal do cliente, clientes que fizeram login e projetos criados; e quais tipos de bloco do site e partes de projeto estão em uso, a partir de listas fixas. O catálogo abaixo define cada campo.",
+    "catalogTitle": "Catálogo completo: 119 sinais de recursos, 9 totais da instalação e 5 totais de 30 dias (usage.v7)",
+    "catalogExplanation": "Configurado descreve a disponibilidade técnica ou a configuração atual. Integrado significa disponível, não usado. Usado é um único bit sim/não para toda a instalação desde o consentimento ao esquema de relatórios; tarefas aceitas significam iniciadas, não necessariamente concluídas. Usado nos últimos 30 dias é um segundo bit sim/não para o mesmo sinal. Recursos apenas de configuração omitem ambos. Localmente, um marcador de uso mantém apenas o nome do recurso e o dia em que foi observado pela última vez — sem administrador, horário, galeria ou contagem.",
     "catalogSearch": "Pesquisar nome ou chave do recurso",
     "catalogEmpty": "Nenhum recurso encontrado.",
     "configuredLabel": "Disponibilidade / configuração",
     "usedLabel": "Usado",
     "configurationOnly": "Apenas configuração — o uso real não é coletado.",
+    "versionDisclosure": "Este consentimento abrange usage.v7 / usage-consent.v7. Em comparação com o usage.v6, ele adiciona: totais exatos da instalação (vídeos, clientes ativos, projetos, galerias com downloads desativados ou limitados, páginas e entradas de menu do site); totais de 30 dias de downloads de arquivo único e ZIP por convidados, logins no portal do cliente, clientes que fizeram login e projetos criados, calculados no momento do relatório a partir de registros que o PicPeak já mantém; se cada recurso usado foi usado nos últimos 30 dias; quais tipos de bloco do site e partes de projeto estão em uso; 32 novos sinais de recursos; e o layout de galeria Folio como valor próprio. Tudo isso são totais de toda a instalação ou respostas sim/não — sem nomes, identificadores ou conteúdos. As observações começam somente após o consentimento aceito. As versões anteriores mantêm seus significados e escopo até a atualização; os pacotes na fila permanecem inalterados e os marcadores recomeçam após a confirmação.",
     "currentSchema": "Esquema de relatórios atual: {{schema}}",
+    "reviewUpgrade": "Atualizar para usage.v7",
+    "upgrade": "Concordar explicitamente com o usage.v7",
+    "upgradeExplanation": "Sua participação existente mantém o escopo atual. O usage.v7 adiciona totais exatos da instalação e totais de atividade de 30 dias; revise-os no catálogo antes de decidir se deseja atualizar. Recusar não encerra a participação.",
     "upgradePending": "A atualização assinada do consentimento aguarda confirmação. Somente o escopo aceito anteriormente é coletado. Tente novamente quando o coletor estiver disponível ou desative a participação para interromper e excluir os dados.",
+    "pendingBlocksActions": "A atualização para v7 e o portal de uso ficam indisponíveis até que o relatório pendente seja reenviado ou entregue — use \"Tentar novamente / enviar se devido\" acima.",
     "pendingBlocksPortal": "O portal de uso fica indisponível até que o relatório pendente seja reenviado ou entregue — use \"Tentar novamente / enviar se devido\" acima.",
     "catalog": {
       "crm": {
@@ -9011,6 +9022,148 @@
         "name": "E-mails enviados com templates",
         "configured": "O recurso integrado está disponível; isso não é evidência de uso.",
         "used": "Pelo menos um e-mail real baseado em template foi aceito pelo SMTP ou pelo webhook de e-mail configurado desde o consentimento, incluindo envios em segundo plano. Pré-visualizações, mensagens de teste e mensagens sem template são excluídas. A aceitação não comprova recebimento nem leitura. Nenhuma chave de template, destinatário, conteúdo, identificador de mensagem, horário de envio ou contagem é armazenado nos marcadores de uso."
+      },
+      "customer_documents": {
+        "name": "Documentos de clientes",
+        "configured": "A chave do recurso documents está efetivamente ativada; apenas um valor booleano.",
+        "used": "Um administrador enviou, substituiu ou removeu um documento de cliente ou criou uma solicitação de documento. Sem nomes de arquivos, conteúdos, clientes ou contagens."
+      },
+      "crm_customer_groups": {
+        "name": "Grupos de clientes",
+        "configured": "Existe pelo menos um grupo de clientes ativo; sem nomes de grupos, membros ou contagens.",
+        "used": "Um administrador criou, alterou ou atribuiu um grupo de clientes. Sem nomes de grupos, membros ou contagens."
+      },
+      "contract_templates": {
+        "name": "Modelos de contrato",
+        "configured": "Existe pelo menos um modelo de contrato publicado; sem títulos ou cláusulas.",
+        "used": "Um administrador criou ou alterou um modelo de contrato. Sem títulos, cláusulas ou contagens."
+      },
+      "contract_multi_signer": {
+        "name": "Contratos com vários signatários",
+        "configured": "Pelo menos um contrato tem mais de um signatário; sem nomes, endereços ou contagens."
+      },
+      "contract_signing_reminders": {
+        "name": "Lembretes manuais de assinatura",
+        "configured": "Disponível sempre que os contratos estão ativados; isso não mede a adoção.",
+        "used": "Um administrador enviou um lembrete manual a um signatário de contrato. Sem signatário, contrato ou contagem."
+      },
+      "crm_quote_catalog": {
+        "name": "Catálogo de serviços e modelos de orçamento",
+        "configured": "Existe pelo menos um serviço do catálogo ou modelo de orçamento; sem nomes, preços ou contagens.",
+        "used": "Um administrador criou ou alterou um serviço do catálogo ou modelo de orçamento. Sem nomes, preços ou contagens."
+      },
+      "crm_pricing_factors": {
+        "name": "Fatores de preço",
+        "configured": "Existe pelo menos um fator de preço; sem nomes, valores ou contagens."
+      },
+      "pdf_custom_fonts": {
+        "name": "Fontes de PDF enviadas",
+        "configured": "Existe pelo menos uma fonte de PDF enviada e não arquivada; sem nomes de fontes ou arquivos."
+      },
+      "crm_booking": {
+        "name": "Solicitações de agendamento",
+        "configured": "A chave do recurso calendarBooking está efetivamente ativada; apenas um valor booleano.",
+        "used": "Um administrador aceitou ou recusou uma solicitação de agendamento ou aplicou um sinal. Sem solicitante, data, valor ou contagem."
+      },
+      "crm_gifts": {
+        "name": "Presentes para clientes",
+        "configured": "A chave do recurso customerGifts está efetivamente ativada; apenas um valor booleano.",
+        "used": "Um administrador criou ou alterou um presente para cliente. Sem destinatários, conteúdos ou contagens."
+      },
+      "crm_project_brief": {
+        "name": "Briefings de projeto",
+        "configured": "Pelo menos um projeto tem um briefing; sem respostas, campos ou projetos.",
+        "used": "Um administrador criou ou alterou um briefing de projeto. Sem respostas, campos, projetos ou contagens."
+      },
+      "customer_portal_multi_login": {
+        "name": "Vários logins no portal por cliente",
+        "configured": "Pelo menos uma conta de cliente tem mais de um login no portal; sem nomes, endereços ou contagens."
+      },
+      "gallery_download_limit": {
+        "name": "Limite de downloads por galeria",
+        "configured": "Pelo menos uma galeria tem um limite de downloads; sem limites, galerias ou contagens."
+      },
+      "gallery_default_download_limit": {
+        "name": "Limite padrão de downloads para novas galerias",
+        "configured": "Um limite padrão de downloads para novas galerias está definido; não o valor."
+      },
+      "gallery_photo_credits": {
+        "name": "Nomes de quem envia e créditos das fotos",
+        "configured": "Pelo menos uma galeria pede um nome aos convidados ou exibe créditos das fotos; sem nomes."
+      },
+      "gallery_password_recovery": {
+        "name": "Senhas de galeria recuperáveis",
+        "configured": "As senhas das galerias são armazenadas de forma recuperável para administradores; sem senhas."
+      },
+      "share_mount_watch": {
+        "name": "Pastas externas monitoradas",
+        "configured": "Pelo menos uma galeria importa automaticamente de uma pasta externa monitorada; sem caminhos."
+      },
+      "gallery_team": {
+        "name": "Equipes de galeria",
+        "configured": "Pelo menos uma galeria tem um administrador adicional atribuído; sem administradores, galerias ou contagens."
+      },
+      "guest_upload_moderation": {
+        "name": "Moderação de envios de convidados",
+        "configured": "Pelo menos uma galeria retém envios de convidados para revisão; sem galerias ou contagens.",
+        "used": "Um administrador aprovou ou rejeitou um envio de convidado retido. Sem fotos, convidados ou contagens."
+      },
+      "gallery_embed": {
+        "name": "Incorporações de galeria",
+        "configured": "O recurso embed está ativado e pelo menos uma galeria tem um link de incorporação; sem links ou galerias."
+      },
+      "gallery_event_code": {
+        "name": "Códigos de evento da galeria",
+        "configured": "Pelo menos uma galeria tem um código de evento; sem códigos ou galerias."
+      },
+      "photo_editor": {
+        "name": "Editor de fotos",
+        "configured": "A chave do recurso photoEditor está efetivamente ativada; apenas um valor booleano.",
+        "used": "Um administrador salvou uma edição no editor de fotos. Sem fotos, ajustes ou contagens."
+      },
+      "photo_sales": {
+        "name": "Venda de fotos",
+        "configured": "Pelo menos uma galeria vende fotos; sem preços, produtos, pedidos ou galerias."
+      },
+      "print_sales": {
+        "name": "Venda de impressões",
+        "configured": "A chave do recurso printSales está efetivamente ativada e pelo menos uma galeria oferece impressões; sem produtos ou preços.",
+        "used": "Um administrador processou um pedido de impressão. Sem pedidos, clientes, valores ou contagens."
+      },
+      "album_products": {
+        "name": "Produtos de álbum",
+        "configured": "A chave do recurso albumProducts está efetivamente ativada; apenas um valor booleano.",
+        "used": "Um administrador criou ou alterou um produto de álbum. Sem produtos, preços ou contagens."
+      },
+      "website_builder": {
+        "name": "Criador de sites",
+        "configured": "A chave do recurso websiteBuilder está efetivamente ativada; apenas um valor booleano.",
+        "used": "Um administrador salvou, publicou ou reverteu o site. Sem conteúdo, páginas, entradas de menu ou contagens."
+      },
+      "website_published": {
+        "name": "Site publicado",
+        "configured": "Uma versão do site criada com o criador de sites está publicada; sem conteúdo ou endereço."
+      },
+      "analytics_umami": {
+        "name": "Análise de visitantes com Umami",
+        "configured": "O Umami é o provedor de análise ativo, com um endereço e um ID de site válidos; sem endereço, ID de site ou chave."
+      },
+      "analytics_rybbit": {
+        "name": "Análise de visitantes com Rybbit",
+        "configured": "O Rybbit é o provedor de análise ativo, com um endereço e um ID de site válidos; sem endereço, ID de site ou chave."
+      },
+      "analytics_provider_api": {
+        "name": "Estatísticas de análise no painel",
+        "configured": "O provedor de análise ativo também tem uma chave de API, para que o painel possa exibir suas estatísticas; sem chave."
+      },
+      "admin_passkeys": {
+        "name": "Passkeys de administradores",
+        "configured": "Pelo menos um administrador registrou uma passkey; sem administradores, dispositivos ou contagens."
+      },
+      "rsync_backups": {
+        "name": "Destino de backup via rsync",
+        "configured": "O destino de backup configurado é rsync, com um host definido; sem host, caminho ou credenciais.",
+        "used": "Um administrador iniciou um backup para o destino rsync configurado. Sem host, caminho, tamanho ou contagem."
       }
     },
     "auditTitle": "Comprovantes de exportação e exclusão",
@@ -9033,9 +9186,11 @@
     "sectionVisibility": "Onde fica visível",
     "sectionDeletion": "Saída e exclusão",
     "sectionFeedback": "O feedback é separado",
+    "excluded": "Sem nomes, endereços de e-mail, domínios, endereços IP, nomes de arquivos, conteúdos de imagens ou documentos, textos do site, resultados biométricos, valores financeiros ou segredos de configuração, e sem identificadores de galerias, fotos, convidados, clientes, projetos ou administradores. Cada número é um único total para toda a instalação: sem detalhamento por galeria, por cliente ou por convidado, sem fluxos de cliques e sem horários.",
     "transport": "Seu backend do PicPeak guarda a chave de assinatura e envia relatórios de uso assinados para {{collector}} uma vez por dia (UTC) durante o uso administrativo. Pré-visualize os relatórios e baixe cada relatório único aceito exatamente como foi recebido pela primeira vez; novas tentativas de envio são deduplicadas. Tentativas rejeitadas e feedback enviado separadamente não fazem parte desta exportação de relatórios.",
     "sectionOneWay": "Somente envio — sem canal de retorno",
     "oneWay": "O PicPeak apenas envia. Ele nunca busca nada do coletor, nunca pede instruções a ele e não expõe nenhum endpoint que o coletor possa chamar — não há tarefa agendada nem rota de entrada neste caminho. De uma resposta, ele lê apenas a confirmação do pacote que acabou de enviar e verifica cada campo dessa confirmação em relação ao pacote antes de aceitá-la; qualquer outra coisa é descartada. Uma exportação de dados solicitada por você é entregue como arquivo e nunca é interpretada ou executada. Assim, este canal não pode introduzir código, configuração ou conteúdo na sua instalação — nem mesmo a partir de um coletor comprometido.",
+    "visibility": "O mantenedor do coletor pode ver os relatórios pseudonimizados de cada instalação com seus valores exatos, pode exportar todos os relatórios originais retidos e o feedback privado, e os usa apenas para priorizar o PicPeak. Outras instalações participantes veem apenas agregados, e somente para grupos de pelo menos cinco instalações; elas não podem baixar o conjunto de dados. Isso não autoriza a publicação de feedback privado. O esquema e o código-fonte são públicos. Sua impressão digital e seus dados são pseudonimizados, não anônimos. Mantenha seu hash de consulta privado: ele concede acesso somente leitura aos seus próprios relatórios.",
     "deletion": "Desativar interrompe imediatamente a coleta e solicita a exclusão de relatórios, contribuições agregadas, feedback, itens publicados, votos e sessões. Durante uma indisponibilidade, permanecem apenas as credenciais necessárias para concluir a exclusão e a interface mostra a exclusão como pendente. Após a confirmação, o hash e a chave locais são apagados; voltar a participar cria uma nova identidade. O coletor retém um resumo de revogação irreversível e contadores antiabuso temporários sem identidade. O PicPeak mantém um comprovante local de exclusão para download, sem o hash, a chave ou os dados antigos.",
     "feedbackDisclosure": "O feedback é separado dos relatórios automáticos e só é enviado quando você o envia. Cada item é anônimo, a menos que você inclua um nome, e privado aos mantenedores, a menos que você permita explicitamente a publicação. Itens públicos exigem revisão dos mantenedores. O uso de um depoimento em marketing exige permissão separada.",
     "consentCheck": "Li esta divulgação e concordo explicitamente em participar.",
@@ -9095,8 +9250,83 @@
     "abandonConfirm": "Isso exclui a identidade da instalação, o material de chave e todos os marcadores locais. O coletor não é notificado e mantém os relatórios já enviados — o comprovante registra isso como não confirmado. Você pode participar novamente depois.",
     "abandonConfirmUnregistered": "Isso exclui a identidade local da instalação, o material de chave e todos os marcadores locais. O coletor nunca aceitou esta participação, portanto nada é removido em outro lugar. Você pode participar novamente depois.",
     "auditPreviousParticipation": "As confirmações de exclusão se referem a uma participação anterior, não à atual.",
+    "inventoryTitle": "Totais da instalação",
+    "inventoryExplanation": "Cada total é um único número para toda a instalação e descreve registros atualmente armazenados, não atividade nem arquivos únicos. Nenhum detalhamento, identificador ou conteúdo sai da instalação.",
+    "inventory": {
+      "galleries": {
+        "name": "Galerias armazenadas",
+        "description": "Número atual de registros de galerias, incluindo rascunhos e galerias inativas e arquivadas. Galerias excluídas não são contadas. Um único total para a instalação, sem detalhamento ou identificadores."
+      },
+      "photos": {
+        "name": "Registros de fotos armazenados",
+        "description": "Número atual de registros de fotos que não são vídeos, incluindo RAW, envios de convidados e registros de galerias arquivadas. Um único total para a instalação; não arquivos únicos, miniaturas, sucesso do processamento ou conteúdos das fotos. Registros excluídos não são contados."
+      },
+      "videos": {
+        "name": "Vídeos armazenados",
+        "description": "Número atual de registros de vídeos, incluindo envios de convidados e registros de galerias arquivadas. Um único total para a instalação; sem durações, tamanhos, formatos ou arquivos. Registros excluídos não são contados."
+      },
+      "customers": {
+        "name": "Clientes ativos",
+        "description": "Número atual de contas de clientes ativas. Contas desativadas e apagadas não são contadas. Um único total para a instalação; sem nomes, endereços ou outros dados de clientes."
+      },
+      "projects": {
+        "name": "Projetos",
+        "description": "Número atual de projetos em qualquer status. Instalações mais antigas incluem um projeto criado automaticamente por galeria quando os projetos foram introduzidos. Um único total; sem nomes, clientes ou valores."
+      },
+      "galleries_downloads_disabled": {
+        "name": "Galerias com downloads desativados",
+        "description": "Número atual de galerias cujos downloads estão desativados, incluindo galerias arquivadas. Um único total; sem galerias."
+      },
+      "galleries_download_limit": {
+        "name": "Galerias com limite de downloads",
+        "description": "Número atual de galerias com limite de downloads, incluindo limites copiados do padrão para novas galerias. Um único total; sem limites ou galerias."
+      },
+      "website_pages": {
+        "name": "Páginas do site",
+        "description": "Número de páginas no rascunho atual do criador de sites. Sem títulos, endereços ou conteúdo."
+      },
+      "website_menu_items": {
+        "name": "Entradas de menu do site",
+        "description": "Número de entradas de menu no rascunho atual do criador de sites. Sem rótulos ou destinos."
+      }
+    },
     "builtinLabel": "Integrado — disponibilidade não é uso",
-    "enabledLabel": "Ativado — pode ser um padrão"
+    "enabledLabel": "Ativado — pode ser um padrão",
+    "activity": {
+      "guest_downloads": {
+        "name": "Downloads de arquivo único por convidados, últimos 30 dias",
+        "description": "Número de downloads de fotos ou vídeos individuais das galerias nos 30 dias anteriores ao relatório, feitos por convidados e clientes do portal. Pré-visualizações de administradores e downloads via API não são contados. Um único total; sem galerias, arquivos, convidados ou horários."
+      },
+      "guest_zip_downloads": {
+        "name": "Downloads em ZIP, últimos 30 dias",
+        "description": "Número de downloads em ZIP (galeria inteira, uma seleção ou uma tarefa de download entregue) nos 30 dias anteriores ao relatório. Um único total; sem galerias, convidados ou horários."
+      },
+      "portal_logins": {
+        "name": "Logins no portal do cliente, últimos 30 dias",
+        "description": "Número de logins bem-sucedidos no portal do cliente nos 30 dias anteriores ao relatório. Um único total; sem clientes, endereços ou horários."
+      },
+      "portal_customers": {
+        "name": "Clientes que fizeram login, últimos 30 dias",
+        "description": "Número de contas de clientes distintas com pelo menos um login no portal nos 30 dias anteriores ao relatório. Um único total; sem clientes."
+      },
+      "projects_created": {
+        "name": "Projetos criados, últimos 30 dias",
+        "description": "Número de projetos criados nos 30 dias anteriores ao relatório. Um único total; sem nomes, clientes ou valores."
+      }
+    },
+    "websiteBlocks": {
+      "name": "Tipos de bloco do site em uso",
+      "description": "Quais tipos de bloco de uma lista fixa aparecem no rascunho atual do criador de sites, sem contagens, ordem, páginas ou conteúdo."
+    },
+    "projectParts": {
+      "name": "Partes de projeto em uso",
+      "description": "Quais tipos de registros de uma lista fixa estão vinculados a pelo menos um projeto: briefing, horas, orçamentos, contratos, faturas, documentos, solicitações de agendamento. Sem projetos, contagens ou conteúdos. Instalações mais antigas vincularam automaticamente orçamentos e contratos existentes."
+    },
+    "recentUse": "Para cada recurso com sinal de uso, used_30d é verdadeiro quando esse uso foi observado pela última vez nos 30 dias anteriores ao relatório. Localmente, apenas o dia da última observação é mantido por recurso; ele nunca sai da instalação.",
+    "activityTitle": "Totais dos últimos 30 dias",
+    "activityExplanation": "Calculados no momento do relatório a partir de registros que o PicPeak já mantém; nada de novo é registrado. Cada um é um único número para toda a instalação, sem galerias, convidados, clientes, endereços IP ou horários.",
+    "listsTitle": "Listas fixas",
+    "recentUseLabel": "Usado nos últimos 30 dias"
   },
   "transfers": {
     "title": "PicTransfer",
@@ -9445,6 +9675,7 @@
       "oneWayTitle": "O envio de relatórios fica sob o seu controle",
       "oneWayDesc": "O PicPeak envia relatórios de uso assinados. Este canal não pode executar comandos na sua instalação. Fotos, nomes de clientes, e-mails e o rastreamento de visitantes das galerias ficam de fora.",
       "mutualTitle": "Veja o que os outros usam",
+      "mutualDesc": "Os participantes veem combinações agregadas de recursos e totais da instalação, somente para grupos de pelo menos cinco instalações; o mantenedor vê cada relatório pseudonimizado. A divulgação de consentimento explica o escopo completo.",
       "feedbackTitle": "Envie feedback diretamente",
       "feedbackDesc": "Envie feedback rápido ou sugestões de recursos diretamente ao mantenedor, pelas Configurações.",
       "enable": "Sim, quero participar",
