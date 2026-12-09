@@ -102,6 +102,30 @@ export const ReminderTemplatesPage: React.FC = () => {
     errorMessage: () => t('reminderTemplates.settingsSaveError', 'Could not save reminder settings.'),
   });
 
+  // WhatsApp copy of the reminder (migration 394). Applies to the legacy pass
+  // and the workflow's "Send pre-event reminder" alike, so it shows either way.
+  const whatsappAvailable = !!flags.whatsapp;
+  const { data: whatsappSettings } = useQuery({
+    queryKey: ['reminder-whatsapp-setting'],
+    queryFn: () => settingsService.getSettings(['crm_event_reminders_whatsapp']),
+    enabled: whatsappAvailable,
+  });
+  const [whatsappChannel, setWhatsappChannel] = useState<boolean>(false);
+  const [loadedWhatsapp, setLoadedWhatsapp] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!whatsappSettings) return;
+    const v = whatsappSettings.crm_event_reminders_whatsapp;
+    const next = v === true || v === 'true' || v === 1 || v === '1';
+    setWhatsappChannel(next);
+    setLoadedWhatsapp(next);
+  }, [whatsappSettings]);
+  const saveWhatsappMutation = useMutationWithToast({
+    mutationFn: () => settingsService.updateSettings({ crm_event_reminders_whatsapp: whatsappChannel }),
+    successMessage: t('reminderTemplates.settingsSaved', 'Reminder settings saved.'),
+    invalidateKeys: [['reminder-whatsapp-setting']],
+    errorMessage: () => t('reminderTemplates.settingsSaveError', 'Could not save reminder settings.'),
+  });
+
   // ---- Event types catalog ---------------------------------------------
   const { data: eventTypes = [] } = useQuery({
     queryKey: ['event-types-active'],
@@ -206,9 +230,11 @@ export const ReminderTemplatesPage: React.FC = () => {
   const confirm = useConfirm();
   const settingsDirty = !!loadedSettings && (enabled !== loadedSettings.enabled || daysBefore !== loadedSettings.daysBefore);
   const templateDirty = JSON.stringify(translations) !== JSON.stringify(loadedTranslations);
-  const isDirty = settingsDirty || templateDirty;
+  const whatsappDirty = loadedWhatsapp !== null && whatsappChannel !== loadedWhatsapp;
+  const isDirty = settingsDirty || templateDirty || whatsappDirty;
   const discardAll = () => {
     if (loadedSettings) { setEnabled(loadedSettings.enabled); setDaysBefore(loadedSettings.daysBefore); }
+    if (loadedWhatsapp !== null) setWhatsappChannel(loadedWhatsapp);
     setTranslations(loadedTranslations);
   };
   const selectTemplate = async (key: string) => {
@@ -326,6 +352,26 @@ export const ReminderTemplatesPage: React.FC = () => {
           </>
         )}
       </Card>
+
+      {whatsappAvailable && (
+        <Card className="mb-4">
+          <label className="inline-flex items-start gap-2 text-sm text-body cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={whatsappChannel}
+              onChange={(e) => setWhatsappChannel(e.target.checked)}
+            />
+            <span>
+              <span className="font-medium">{t('reminderTemplates.whatsappLabel', 'Also send the reminder by WhatsApp')}</span>
+              <span className="block text-xs text-muted mt-0.5">
+                {t('reminderTemplates.whatsappHelp',
+                  'Goes to the event’s customer account when the customer agreed to WhatsApp messages and has a phone number, using the “Event reminder” template in Settings → WhatsApp. Sent once, together with the email.')}
+              </span>
+            </span>
+          </label>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Sidebar — same shape as EmailConfigPage + BlockLibraryPage. */}
@@ -482,9 +528,10 @@ export const ReminderTemplatesPage: React.FC = () => {
         // draft reads clean — but saving it is how the dedicated copy is
         // created, as the page says above the fields.
         saveClean={isNewPerType}
-        isSaving={saveSettingsMutation.isPending || saveMutation.isPending}
+        isSaving={saveSettingsMutation.isPending || saveMutation.isPending || saveWhatsappMutation.isPending}
         onSave={() => {
           if (settingsDirty) saveSettingsMutation.mutate();
+          if (whatsappDirty) saveWhatsappMutation.mutate(undefined, { onSuccess: () => setLoadedWhatsapp(whatsappChannel) });
           if (templateDirty || isNewPerType) saveMutation.mutate();
         }}
         onDiscard={discardAll}

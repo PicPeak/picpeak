@@ -163,6 +163,7 @@ const TEMPLATE_DISPLAY_NAMES: Record<string, string> = {
   transfer_link_expired: 'Transfer Link Expired',
   // customers
   customer_invitation: 'Customer Invitation',
+  customer_invitation_reminder: 'Customer Invitation Reminder',
   customer_password_reset: 'Customer Password Reset',
   customer_gallery_assigned: 'Gallery Assigned to Customer',
   customer_document_shared: 'Document Shared with Customer',

@@ -26,6 +26,7 @@ import { AssignedEventsDialog } from '../../components/admin/AssignedEventsDialo
 import { CustomerGroupsCard } from '../../components/admin/CustomerGroupsCard';
 import { CustomerGiftsCard } from '../../components/admin/CustomerGiftsCard';
 import { CustomerContactsCard } from '../../components/admin/CustomerContactsCard';
+import { CustomerWhatsAppConsentCard } from '../../components/admin/CustomerWhatsAppConsentCard';
 import { usePermissions } from '../../contexts/PermissionsContext';
 import {
   customerAdminService,
@@ -52,7 +53,7 @@ type EditableFields =
   | 'featureCalendar' | 'featureQuotes' | 'featureBills' | 'featureHoursLogging' | 'featureContracts'
   | 'featureDocuments'
   | 'hourlyRateMinor' | 'dayRateMinor' | 'billingCadence' | 'billingCycleDay' | 'skontoDisabled' | 'rebillAttachProof'
-  | 'marketingOptOut' | 'noAdminEmails';
+  | 'marketingOptOut' | 'noAdminEmails' | 'whatsappOptIn';
 
 // `fmtDate` (from useLocalizedDate, below) is the single canonical date
 // formatter. It honors the admin's `general_date_format` setting AND
@@ -172,6 +173,8 @@ export const CustomerDetailPage: React.FC = () => {
         // Newsletter consent (#1264). Opt-OUT, so the default is false.
         marketingOptOut: customer.marketingOptOut ?? false,
         noAdminEmails: customer.noAdminEmails ?? false,
+        // WhatsApp consent (migration 394). Opt-IN, so the default is false.
+        whatsappOptIn: customer.whatsappOptIn ?? false,
       } as any);
     }
   }, [customer, form]);
@@ -695,6 +698,18 @@ export const CustomerDetailPage: React.FC = () => {
           />
         </label>
       </Card>
+      )}
+
+      {/* WhatsApp consent (migration 394). Its own card, gated by the
+          `whatsapp` flag only, like the newsletter consent above. */}
+      {flags.whatsapp && (
+        <CustomerWhatsAppConsentCard
+          checked={!!form.whatsappOptIn}
+          onChange={(next) => setForm((prev) => ({ ...prev, whatsappOptIn: next } as any))}
+          since={customer?.whatsappOptInAt}
+          phone={form.phone as string | null | undefined}
+          formatDate={(value) => fmtDate(value)}
+        />
       )}
 
       {(flags.calendar || flags.quotes || flags.bills || flags.hoursLogging || flags.contracts || flags.documents) && (

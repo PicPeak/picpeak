@@ -40,6 +40,40 @@ export interface WhatsAppConfig {
   // gallery_ready shape so existing installs keep working unchanged.
   template_params: WhatsAppTemplateParam[];
   enabled: boolean;
+  // Per-kind Meta templates (migration 394): every kind is listed, stored or
+  // not. Sent back on PUT to save them.
+  templates?: WhatsAppMessageTemplate[];
+}
+
+// Message kinds with their own Meta template. `custom_N` are free slots for
+// the workflow "Send WhatsApp" block.
+export type WhatsAppMessageType =
+  | 'event_reminder'
+  | 'portal_invitation_reminder'
+  | 'custom_1'
+  | 'custom_2'
+  | 'custom_3';
+
+// Values a kind can send. Which ones a kind accepts comes from the server
+// (`allowed_params`); anything else is dropped there.
+export type WhatsAppMessageParam =
+  | 'customer_name'
+  | 'event_name'
+  | 'event_date'
+  | 'days_until'
+  | 'portal_link'
+  | 'invitation_link'
+  | 'expiry_date'
+  | 'business_name';
+
+export interface WhatsAppMessageTemplate {
+  message_type: WhatsAppMessageType;
+  template_name: string;
+  template_language: string;
+  template_params: WhatsAppMessageParam[];
+  enabled: boolean;
+  // Read-only, from GET.
+  allowed_params?: WhatsAppMessageParam[];
 }
 
 export const whatsappService = {

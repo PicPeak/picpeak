@@ -9,7 +9,9 @@ import {
   whatsappService,
   WHATSAPP_TEMPLATE_PARAMS,
   type WhatsAppTemplateParam,
+  type WhatsAppMessageTemplate,
 } from '../../../services/whatsapp.service';
+import { WhatsAppMessageTemplates, messageTemplatesValid } from './WhatsAppMessageTemplates';
 
 /**
  * WhatsApp Business API configuration tab (#640D).
@@ -32,6 +34,8 @@ interface WhatsAppDraft {
   templateLanguage: string;
   templateParams: WhatsAppTemplateParam[];
   enabled: boolean;
+  // Per-kind Meta templates (migration 394).
+  messageTemplates: WhatsAppMessageTemplate[];
 }
 
 export const WhatsAppTab: React.FC = () => {
@@ -51,6 +55,7 @@ export const WhatsAppTab: React.FC = () => {
     [...WHATSAPP_TEMPLATE_PARAMS],
   );
   const [enabled, setEnabled] = useState(false);
+  const [messageTemplates, setMessageTemplates] = useState<WhatsAppMessageTemplate[]>([]);
   const [showToken, setShowToken] = useState(false);
   const [testPhone, setTestPhone] = useState('');
 
@@ -58,7 +63,7 @@ export const WhatsAppTab: React.FC = () => {
   // shape. Dirty is a comparison of the two — the masked token ('********')
   // is seeded into both, so an untouched mask reads as clean.
   const draft: WhatsAppDraft = {
-    phoneNumberId, wabaId, accessToken, templateName, templateLanguage, templateParams, enabled,
+    phoneNumberId, wabaId, accessToken, templateName, templateLanguage, templateParams, enabled, messageTemplates,
   };
   const [loaded, setLoaded] = useState<WhatsAppDraft | null>(null);
   const isDirty = loaded !== null && JSON.stringify(draft) !== JSON.stringify(loaded);
@@ -71,6 +76,7 @@ export const WhatsAppTab: React.FC = () => {
     setTemplateLanguage(d.templateLanguage);
     setTemplateParams(d.templateParams);
     setEnabled(d.enabled);
+    setMessageTemplates(d.messageTemplates);
   };
 
   useEffect(() => {
@@ -89,6 +95,7 @@ export const WhatsAppTab: React.FC = () => {
           ? data.template_params
           : [...WHATSAPP_TEMPLATE_PARAMS],
         enabled: Boolean(data.enabled),
+        messageTemplates: data.templates || [],
       };
       applyDraft(next);
       setLoaded(next);
@@ -123,6 +130,8 @@ export const WhatsAppTab: React.FC = () => {
       template_language: templateLanguage,
       template_params: templateParams,
       enabled,
+      // allowed_params is read-only; the server ignores it, so leave it out.
+      templates: messageTemplates.map(({ allowed_params: _allowed, ...tpl }) => tpl),
     }),
     onSuccess: () => {
       toast.success(t('settings.whatsapp.savedToast', 'WhatsApp settings saved.'));
@@ -351,6 +360,10 @@ export const WhatsAppTab: React.FC = () => {
         </CardContent>
       </Card>
 
+      {messageTemplates.length > 0 && (
+        <WhatsAppMessageTemplates templates={messageTemplates} onChange={setMessageTemplates} />
+      )}
+
       {/* Test send card — separate so the admin sees it as a distinct action,
           not a sub-step of saving. */}
       <Card>
@@ -388,6 +401,7 @@ export const WhatsAppTab: React.FC = () => {
       <SettingsSaveBar
         isDirty={isDirty}
         isSaving={save.isPending}
+        canSave={messageTemplatesValid(messageTemplates)}
         onSave={() => save.mutate()}
         onDiscard={() => { if (loaded) applyDraft(loaded); }}
       />
