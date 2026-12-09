@@ -229,6 +229,57 @@ registry.registerAction('notify_pre_event', async (ctx) => {
   return res;
 });
 
+// Send a WhatsApp template message to the run's customer (migration 394).
+// config.messageType picks the template slot (whatsappTemplates
+// WORKFLOW_MESSAGE_TYPES: event_reminder, custom_1..3), each configured in
+// Settings → WhatsApp. The customer is the run's customerAccountId, else the
+// run's customer entity, else the customer account(s) of the run's event
+// (the same people its email reminder reaches). Each one needs the WhatsApp
+// opt-in and a phone; a kind without an enabled template is never queued.
+// Anything that stops the send records a skipped step with the reason.
+registry.registerAction('send_whatsapp', async (ctx) => {
+  const { WORKFLOW_MESSAGE_TYPES } = require('../whatsappTemplates');
+  const messageType = ctx.node.config?.messageType;
+  if (!WORKFLOW_MESSAGE_TYPES.includes(messageType)) {
+    return { skipped: true, reason: 'no WhatsApp template slot selected' };
+  }
+  if (ctx.vars?.__dryRun) return { dryRun: true, would: 'send_whatsapp', messageType };
+
+  const whatsappMessaging = require('../whatsappMessaging');
+  const status = await whatsappMessaging.channelStatus(messageType);
+  if (!status.ready) return { skipped: true, reason: status.reason };
+
+  const eventId = Number(ctx.vars?.eventId) > 0 ? Number(ctx.vars.eventId)
+    : (ctx.run.entity_type === 'event' && ctx.run.entity_id ? Number(ctx.run.entity_id) : null);
+  const event = eventId ? await ctx.db('events').where({ id: eventId }).first() : null;
+
+  const customerId = Number(ctx.vars?.customerAccountId) > 0 ? Number(ctx.vars.customerAccountId)
+    : (ctx.run.entity_type === 'customer' && ctx.run.entity_id ? Number(ctx.run.entity_id) : null);
+  let customers;
+  if (customerId) {
+    const account = await ctx.db('customer_accounts').where({ id: customerId }).first();
+    customers = account ? [account] : [];
+  } else if (event) {
+    customers = await whatsappMessaging.eventCustomers(event);
+  } else {
+    customers = [];
+  }
+  if (customers.length === 0) return { skipped: true, reason: 'no customer for this run' };
+
+  let queued = 0;
+  const reasons = [];
+  for (const customer of customers) {
+    const data = await whatsappMessaging.eventMessageData(event, customer);
+    const res = await whatsappMessaging.queueForCustomer({
+      customer, messageType, eventId: event ? event.id : null, data, channelChecked: true,
+    });
+    if (res.queued) queued += 1;
+    else reasons.push(res.reason);
+  }
+  if (queued === 0) return { skipped: true, reason: [...new Set(reasons)].join('; ') };
+  return { whatsapp_queued: queued, messageType };
+});
+
 // Call a webhook (the `webhook` node type + the "Call a webhook" action both
 // resolve here). The flow author picks a CONFIGURED webhook subscription
 // (config.webhookId, managed in Settings → Webhooks); this enqueues a real
