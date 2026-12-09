@@ -361,7 +361,9 @@ async function processWhatsAppQueue() {
         return 0;
       });
     if (claimed !== 1) continue;
-    const mine = () => db('whatsapp_queue').where({ id: item.id, status: 'sending' });
+    // Bound to THIS claim: a worker that outlived its lease must not act on
+    // the replacement claim another worker took after the release.
+    const mine = () => db('whatsapp_queue').where({ id: item.id, status: 'sending', claimed_at: claimedAt });
     try {
       stored = typeof item.message_data === 'string'
         ? JSON.parse(item.message_data || '{}')
