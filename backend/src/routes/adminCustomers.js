@@ -83,6 +83,10 @@ function transformCustomer(c) {
     marketingOptOut: c.marketing_opt_out === true || c.marketing_opt_out === 1
       || c.marketing_opt_out === '1',
     marketingOptOutAt: c.marketing_opt_out_at || null,
+    // WhatsApp consent (migration 394). Opt-IN: false (default) means
+    // nothing is sent to this customer by WhatsApp.
+    whatsappOptIn: c.whatsapp_opt_in === true || c.whatsapp_opt_in === 1 || c.whatsapp_opt_in === '1',
+    whatsappOptInAt: c.whatsapp_opt_in_at || null,
     // Passive customers (admin-only, no portal access) are identified
     // by a null password_hash. We never expose the hash itself —
     // this boolean is the only thing the frontend ever sees, and it
@@ -613,6 +617,8 @@ router.put('/:id', [
   body('is_active').optional().isBoolean(),
   // Newsletter consent (migration 199, #1264).
   body('marketing_opt_out').optional().isBoolean(),
+  // WhatsApp consent (migration 394).
+  body('whatsapp_opt_in').optional().isBoolean(),
   body('feature_calendar').optional().isBoolean(),
   body('feature_quotes').optional().isBoolean(),
   body('feature_bills').optional().isBoolean(),

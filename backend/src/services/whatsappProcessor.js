@@ -23,9 +23,10 @@ const logger = require('../utils/logger');
 const { sendWhatsAppMessage } = require('./whatsappService');
 const { getInstanceTimeZone, expiryCalendarDate } = require('../utils/galleryExpiry');
 const {
-  encryptEmailData, decryptEmailData, maskSecretFields, whatsappSealType,
+  encryptEmailData, decryptEmailData, maskSecretFields, whatsappSealType, isProtectedEmailType,
 } = require('../utils/emailQueueEncryption');
-const { redactEmailData, MASK } = require('../utils/emailSecretRedaction');
+const { redactEmailData, redactRecoveryLinksInData, MASK } = require('../utils/emailSecretRedaction');
+const { isMessageType, parseMessageTypeParams } = require('./whatsappTemplates');
 
 // IETF language tag (with hyphen or underscore) → Meta template language code.
 // Meta template languages: https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates/supported-languages
@@ -75,7 +76,12 @@ const MAX_RETRIES = 3;
 // The gallery password rides in message_data. It is sealed like a queued
 // email's password (emailQueueEncryption) while the row waits, and replaced
 // by the archive mask once the row is final; no queued WhatsApp is retried.
-const archivedData = (stored) => JSON.stringify(redactEmailData(maskSecretFields(stored, MASK)));
+// A kind sealed whole (the portal-invitation reminder: its link is a live
+// credential) is archived from its decrypted variables with the link masked.
+const archivedData = (stored, item, data) => (
+  isProtectedEmailType(whatsappSealType(item.message_type))
+    ? JSON.stringify(data ? redactRecoveryLinksInData(redactEmailData(data)) : {})
+    : JSON.stringify(redactEmailData(maskSecretFields(stored, MASK))));
 
 
 
@@ -198,11 +204,35 @@ function buildComponents(data, metaLang, params = DEFAULT_TEMPLATE_PARAMS) {
     case 'gallery_link':  return data.gallery_link || '';
     case 'password_line': return passwordLine;
     case 'expiry_date':   return expiryLine;
+    // Reminder kinds (migration 394, utils in whatsappTemplates.js).
+    case 'event_date':    return formatDate(data.event_date, metaLang);
+    case 'days_until':    return data.days_until == null ? '' : String(data.days_until);
+    case 'portal_link':   return data.portal_link || '';
+    case 'invitation_link': return data.invitation_link || '';
+    case 'business_name': return data.business_name || '';
     default:              return '';
     }
   };
 
   return params.map(valueFor);
+}
+
+/**
+ * The stored template of a message kind (whatsapp_message_templates), or
+ * null when the kind has none. Callers decide what "not enabled" means.
+ */
+async function getMessageTemplate(messageType) {
+  if (!isMessageType(messageType)) return null;
+  try {
+    return (await db('whatsapp_message_templates').where({ message_type: messageType }).first()) || null;
+  } catch (error) {
+    logger.debug('whatsappProcessor: failed to read whatsapp_message_templates', { error: error.message });
+    return null;
+  }
+}
+
+function isTemplateEnabled(row) {
+  return Boolean(row && (row.enabled === true || row.enabled === 1 || row.enabled === '1') && row.template_name);
 }
 
 async function getWhatsAppConfig() {
@@ -276,13 +306,18 @@ async function processWhatsAppQueue() {
 
   logger.info(`WhatsApp queue: processing ${pending.length} message(s)`);
 
+  // Per-kind templates (migration 394), read once per cycle.
+  const kindTemplates = new Map();
+  let systemLanguage = null;
+
   for (const item of pending) {
     let stored = {};
+    let data = null;
     try {
       stored = typeof item.message_data === 'string'
         ? JSON.parse(item.message_data || '{}')
         : item.message_data || {};
-      const data = { ...decryptEmailData(whatsappSealType(item.message_type), stored, item.recipient_phone) };
+      data = { ...decryptEmailData(whatsappSealType(item.message_type), stored, item.recipient_phone) };
 
       // The gallery expiry as its day in the instance time zone (see
       // utils/galleryExpiry), not the server's.
@@ -291,15 +326,41 @@ async function processWhatsAppQueue() {
       }
 
       const requestedLang = resolveLanguageCode(data.language);
-      const metaLang = requestedLang || defaultLanguage;
-      const components = buildComponents(data, metaLang, params);
+      let sendConfig = config;
+      let metaLang = requestedLang || defaultLanguage;
+      let components;
+      if (isMessageType(item.message_type)) {
+        // A reminder kind uses its own Meta template. One switched off (or
+        // removed) since the row was queued is not sent with another kind's.
+        if (!kindTemplates.has(item.message_type)) {
+          kindTemplates.set(item.message_type, await getMessageTemplate(item.message_type));
+        }
+        const template = kindTemplates.get(item.message_type);
+        if (!isTemplateEnabled(template)) {
+          await db('whatsapp_queue').where('id', item.id).update({
+            status: 'failed',
+            retry_count: MAX_RETRIES,
+            error_message: `No enabled WhatsApp template for message type ${item.message_type}`,
+            message_data: archivedData(stored, item, data),
+          });
+          continue;
+        }
+        sendConfig = { ...config, template_name: template.template_name };
+        // The template's pinned language wins: Meta looks the template up by
+        // the language it was registered in.
+        if (systemLanguage === null) systemLanguage = await getSystemDefaultLanguageCode();
+        metaLang = resolveLanguageCode(template.template_language) || requestedLang || systemLanguage;
+        components = buildComponents(data, metaLang, parseMessageTypeParams(template.template_params, item.message_type));
+      } else {
+        components = buildComponents(data, metaLang, params);
+      }
 
-      await sendWhatsAppMessage(item.recipient_phone, config, metaLang, components);
+      await sendWhatsAppMessage(item.recipient_phone, sendConfig, metaLang, components);
 
       await db('whatsapp_queue')
         .where('id', item.id)
         .update({
-          status: 'sent', sent_at: new Date(), error_message: null, message_data: archivedData(stored),
+          status: 'sent', sent_at: new Date(), error_message: null, message_data: archivedData(stored, item, data),
         });
     } catch (error) {
       const newRetryCount = (item.retry_count || 0) + 1;
@@ -309,7 +370,7 @@ async function processWhatsAppQueue() {
         .update({
           retry_count: newRetryCount,
           error_message: String(error.message).slice(0, 2000),
-          ...(exhausted ? { status: 'failed', message_data: archivedData(stored) } : {}),
+          ...(exhausted ? { status: 'failed', message_data: archivedData(stored, item, data) } : {}),
         });
       logger.error(
         `WhatsApp message ${item.id} ${exhausted ? 'failed (permanent)' : `retry ${newRetryCount}/${MAX_RETRIES}`}:`,
@@ -329,6 +390,8 @@ module.exports = {
   startWhatsAppQueueProcessor,
   stopWhatsAppQueueProcessor,
   getWhatsAppConfig,
+  getMessageTemplate,
+  isTemplateEnabled,
   // Exported for the admin route's test send + unit tests (#647 follow-up).
   buildComponents,
   parseTemplateParams,

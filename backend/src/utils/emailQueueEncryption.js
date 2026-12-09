@@ -22,6 +22,10 @@ const PROTECTED_TYPES = new Set([
   'admin_password_reset',
   'customer_invitation',
   'customer_password_reset',
+  // The portal-invitation reminder carries a fresh invitation link.
+  'customer_invitation_reminder',
+  // The same link sent by WhatsApp (whatsappSealType of the message type).
+  'whatsapp:portal_invitation_reminder',
 ]);
 
 let keyCache = null;

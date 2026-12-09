@@ -680,6 +680,7 @@ async function updateCustomer(id, updates, updatedByAdminId) {
   // Set when marketing_opt_out actually flips, so the dedicated consent
   // event can be logged after the write lands.
   let marketingConsentTransition = null;
+  let whatsappConsentTransition = null;
   const customer = await db('customer_accounts').where('id', id).first();
   if (!customer) {
     throw new NotFoundError('Customer', id);
@@ -728,6 +729,9 @@ async function updateCustomer(id, updates, updatedByAdminId) {
     // Business or consumer (migration 352, issue 2439). Null = decided from
     // company name / VAT ID (utils/customerKind).
     'customer_kind',
+    // WhatsApp consent (migration 394). Set by the admin once the customer
+    // agreed; nothing goes out by WhatsApp without it.
+    'whatsapp_opt_in',
   ];
   for (const f of fields) {
     if (updates[f] !== undefined) {
@@ -772,6 +776,16 @@ async function updateCustomer(id, updates, updatedByAdminId) {
           // named marketing_opt_out was touched — not the new value, and not
           // that an admin made the change on the customer's behalf.
           marketingConsentTransition = nowOptedOut;
+        }
+      } else if (f === 'whatsapp_opt_in') {
+        // Stamp only on the switch to on, like marketing_opt_out: a full
+        // profile save that leaves it on keeps the moment consent was given.
+        const wasOptedIn = [true, 1, '1'].includes(customer.whatsapp_opt_in);
+        const nowOptedIn = updates[f] === true || updates[f] === 'true' || updates[f] === 1 || updates[f] === '1';
+        allowed[f] = formatBoolean(nowOptedIn);
+        if (wasOptedIn !== nowOptedIn) {
+          allowed.whatsapp_opt_in_at = nowOptedIn ? new Date().toISOString() : null;
+          whatsappConsentTransition = nowOptedIn;
         }
       } else if (f === 'rebill_attach_proof') {
         // Tri-state override. null/'' → NULL (inherit global default);
@@ -893,6 +907,14 @@ async function updateCustomer(id, updates, updatedByAdminId) {
   if (marketingConsentTransition !== null) {
     await logActivity('customer_marketing_opt_out',
       { customerId: id, optOut: marketingConsentTransition, source: 'admin' },
+      null,
+      { type: 'admin', id: updatedByAdminId }
+    );
+  }
+
+  if (whatsappConsentTransition !== null) {
+    await logActivity('customer_whatsapp_opt_in',
+      { customerId: id, optIn: whatsappConsentTransition, source: 'admin' },
       null,
       { type: 'admin', id: updatedByAdminId }
     );
@@ -1027,7 +1049,8 @@ async function acceptedInvitationQueueIds(trx, customerId) {
   }
   if (!windows.length) return [];
   const rows = await trx('email_queue')
-    .where('email_type', 'customer_invitation')
+    // The reminder (migration 394) went to the same address in the same window.
+    .whereIn('email_type', ['customer_invitation', 'customer_invitation_reminder'])
     .whereIn('status', ['pending', PROTECTED_PENDING_STATUS, 'sent', 'failed', 'cancelled'])
     .where((w) => {
       for (const win of windows) {
@@ -1071,7 +1094,7 @@ async function acceptedInvitationQueueIds(trx, customerId) {
  * currentAddressSince covers only the latest one.
  */
 const ADMIN_ACCOUNT_MAIL = ['admin_invitation', 'admin_password_reset'];
-const NOT_FORMER_ADDRESS_MAIL = ['customer_invitation', ...ADMIN_ACCOUNT_MAIL];
+const NOT_FORMER_ADDRESS_MAIL = ['customer_invitation', 'customer_invitation_reminder', ...ADMIN_ACCOUNT_MAIL];
 
 async function formerAddressWindows(trx, customer) {
   const rows = await trx('accounting_change_history')
@@ -1507,6 +1530,8 @@ async function eraseCustomer(id, erasedByAdminId) {
       last_name: null,
       display_name: null,
       phone: null,
+      whatsapp_opt_in: formatBoolean(false),
+      whatsapp_opt_in_at: null,
       company_name: null,
       billing_email: null,
       vat_id: null,

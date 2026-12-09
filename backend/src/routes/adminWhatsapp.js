@@ -4,7 +4,9 @@
  * Admin WhatsApp configuration routes (#640 part D).
  *
  *   GET  /api/admin/whatsapp/config — returns config with access_token masked
- *   PUT  /api/admin/whatsapp/config — upsert; masked tokens preserved
+ *   PUT  /api/admin/whatsapp/config — upsert; masked tokens preserved. Also
+ *                                      takes `templates`: the per-kind Meta
+ *                                      templates (migration 394)
  *   POST /api/admin/whatsapp/test   — send a static test message to verify the
  *                                      Meta credentials + template approval
  *
@@ -26,12 +28,25 @@ const {
   parseTemplateParams,
   DEFAULT_TEMPLATE_PARAMS,
 } = require('../services/whatsappProcessor');
+const {
+  MESSAGE_TYPES, presentTemplate, sanitizeTemplateInput,
+} = require('../services/whatsappTemplates');
 const logger = require('../utils/logger');
 
 // Gate everything behind the feature flag — operators who haven't enabled
 // WhatsApp shouldn't see the routes (matches the accounting / contracts
 // pattern). The Settings UI hides the tab as well; this is defence in depth.
 router.use(requireFeatureFlag('whatsapp'));
+
+/**
+ * Per-kind Meta templates (migration 394): one entry for every known kind,
+ * stored or not, so the settings page always lists them all.
+ */
+async function listMessageTemplates() {
+  const rows = await db('whatsapp_message_templates').select('*');
+  const byType = new Map(rows.map((row) => [row.message_type, row]));
+  return MESSAGE_TYPES.map((type) => presentTemplate(type, byType.get(type)));
+}
 
 router.get('/config', adminAuth, requirePermission(['settings.view', 'whatsapp.view']), async (req, res) => {
   try {
@@ -45,6 +60,7 @@ router.get('/config', adminAuth, requirePermission(['settings.view', 'whatsapp.v
         template_language: '',
         template_params: DEFAULT_TEMPLATE_PARAMS,
         enabled: false,
+        templates: await listMessageTemplates(),
       });
     }
     res.json({
@@ -55,6 +71,7 @@ router.get('/config', adminAuth, requirePermission(['settings.view', 'whatsapp.v
       template_language: config.template_language || '',
       template_params: parseTemplateParams(config.template_params),
       enabled: Boolean(config.enabled),
+      templates: await listMessageTemplates(),
     });
   } catch (error) {
     logger.error('GET whatsapp-config error:', error);
@@ -64,7 +81,27 @@ router.get('/config', adminAuth, requirePermission(['settings.view', 'whatsapp.v
 
 router.put('/config', adminAuth, requirePermission('whatsapp.manage'), async (req, res) => {
   try {
-    const { phone_number_id, waba_id, access_token, template_name, template_language, template_params, enabled } = req.body;
+    const { phone_number_id, waba_id, access_token, template_name, template_language, template_params, enabled, templates } = req.body;
+
+    // Per-kind templates (migration 394), optional. Validated in full before
+    // anything is written, so a bad entry saves nothing.
+    let templateRows = null;
+    if (templates !== undefined) {
+      if (!Array.isArray(templates)) {
+        return res.status(400).json({ error: 'templates must be an array' });
+      }
+      templateRows = [];
+      const seen = new Set();
+      for (const entry of templates) {
+        const { row, error } = sanitizeTemplateInput(entry);
+        if (error) return res.status(400).json({ error });
+        if (seen.has(row.message_type)) {
+          return res.status(400).json({ error: `Duplicate template for ${row.message_type}` });
+        }
+        seen.add(row.message_type);
+        templateRows.push(row);
+      }
+    }
 
     const existing = await db('whatsapp_configs').first();
     const isEnabled = Boolean(enabled);
@@ -121,12 +158,20 @@ router.put('/config', adminAuth, requirePermission('whatsapp.manage'), async (re
       }
     }
 
-    if (existing) {
-      await db('whatsapp_configs').where('id', existing.id).update(data);
-    } else {
-      if (!data.access_token) data.access_token = '';
-      await db('whatsapp_configs').insert(data);
-    }
+    await db.transaction(async (trx) => {
+      if (existing) {
+        await trx('whatsapp_configs').where('id', existing.id).update(data);
+      } else {
+        if (!data.access_token) data.access_token = '';
+        await trx('whatsapp_configs').insert(data);
+      }
+      for (const row of templateRows || []) {
+        const stored = { ...row, updated_at: new Date().toISOString() };
+        const current = await trx('whatsapp_message_templates').where({ message_type: row.message_type }).first('id');
+        if (current) await trx('whatsapp_message_templates').where({ id: current.id }).update(stored);
+        else await trx('whatsapp_message_templates').insert(stored);
+      }
+    });
 
     await logActivity(
       'whatsapp_config_updated',
