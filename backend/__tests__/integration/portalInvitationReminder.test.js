@@ -150,6 +150,26 @@ describe('WhatsApp', () => {
     expect(linkToken(waData.invitation_link)).toBe(mailToken);
   });
 
+  test('WhatsApp only, template without the link: a nudge goes out and the original link keeps working', async () => {
+    await setSetting('crm_portal_invitation_reminder_email', false);
+    await db('whatsapp_message_templates').where({ message_type: 'portal_invitation_reminder' })
+      .update({ template_params: JSON.stringify(['customer_name']) });
+    try {
+      const inv = await invite();
+      await passiveCustomer(inv.email, { phone: '+41 79 555 44 33' });
+      await service.runPortalInvitationReminderPass();
+      expect(await db('whatsapp_queue').where({ recipient_phone: '+41795554433' })).toHaveLength(1);
+      const row = await db('customer_invitations').where({ id: inv.id }).first();
+      expect(row.reminder_sent_at).not.toBeNull();
+      // Nothing carried a new link, so the old one was not replaced.
+      expect(row.token_digest).toBe(digestCapabilityToken(inv.token));
+    } finally {
+      await db('whatsapp_message_templates').where({ message_type: 'portal_invitation_reminder' })
+        .update({ template_params: JSON.stringify(['customer_name', 'invitation_link']) });
+      await setSetting('crm_portal_invitation_reminder_email', true);
+    }
+  });
+
   test('WhatsApp only: no opt-in means nothing is sent and the link is left alone', async () => {
     await setSetting('crm_portal_invitation_reminder_email', false);
     try {

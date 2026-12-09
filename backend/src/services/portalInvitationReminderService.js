@@ -98,7 +98,13 @@ async function remindInvitation(invitation, settings, whatsappReady, now) {
     ? await db('customer_accounts').whereRaw('LOWER(email) = ?', [String(invitation.email).toLowerCase()]).first()
     : null;
   const sendWhatsapp = Boolean(customer && whatsappMessaging.customerPhone(customer).phone);
-  if (!settings.email && !sendWhatsapp) return false; // nothing could carry the new link
+  if (!settings.email && !sendWhatsapp) return false; // nothing to send
+  // The token is rotated only when a message carries the new link: the email
+  // always does, the WhatsApp template only if invitation_link is one of its
+  // parameters. A WhatsApp-only nudge without the link leaves the original
+  // link working.
+  const whatsappCarriesLink = sendWhatsapp && (await whatsappLinkParameter());
+  const rotate = settings.email || whatsappCarriesLink;
 
   const token = crypto.randomBytes(32).toString('hex');
   const stamp = new Date(now).toISOString();
@@ -112,7 +118,7 @@ async function remindInvitation(invitation, settings, whatsappReady, now) {
       .whereNull('accepted_at')
       .whereNull('reminder_sent_at')
       .where('token_digest', invitation.token_digest)
-      .update({ ...capabilityTokenColumns(token), reminder_sent_at: stamp });
+      .update({ ...(rotate ? capabilityTokenColumns(token) : {}), reminder_sent_at: stamp });
     if (claimed !== 1) return [];
     const queued = [];
     if (settings.email) {
@@ -127,7 +133,7 @@ async function remindInvitation(invitation, settings, whatsappReady, now) {
       const res = await whatsappMessaging.queueForCustomer({
         customer,
         messageType: 'portal_invitation_reminder',
-        data: { invitation_link: link, expiry_date: expiresAt, business_name: businessName },
+        data: { ...(rotate ? { invitation_link: link } : {}), expiry_date: expiresAt, business_name: businessName },
         channelChecked: true,
         trx,
       });
@@ -147,5 +153,14 @@ async function remindInvitation(invitation, settings, whatsappReady, now) {
 }
 
 class NothingQueued extends Error {}
+
+/** Whether the portal_invitation_reminder template sends the invitation link. */
+async function whatsappLinkParameter() {
+  const { getMessageTemplate } = require('./whatsappProcessor');
+  const { parseMessageTypeParams } = require('./whatsappTemplates');
+  const template = await getMessageTemplate('portal_invitation_reminder');
+  return Boolean(template)
+    && parseMessageTypeParams(template.template_params, 'portal_invitation_reminder').includes('invitation_link');
+}
 
 module.exports = { runPortalInvitationReminderPass, _internal: { reminderSettings } };

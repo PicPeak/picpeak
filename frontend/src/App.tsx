@@ -326,8 +326,9 @@ const router = createBrowserRouter(
                 newsletter-only install (portal off) must still
                 be able to open a customer to record a phone
                 opt-out (#1264). Gifts link here too: undo, No
-                gifts and the start date live on this page. */}
-            <Route element={<RequireFeature anyOf={['customerPortal', 'newsletters', 'customerGifts']} />}>
+                gifts and the start date live on this page; so does a
+                customer's WhatsApp opt-in. */}
+            <Route element={<RequireFeature anyOf={['customerPortal', 'newsletters', 'customerGifts', 'whatsapp']} />}>
               <Route path="accounts" element={<CustomerManagementPage />} />
               <Route path="accounts/:id" element={<CustomerDetailPage />} />
             </Route>
