@@ -41,7 +41,9 @@ const MESSAGE_TYPES = Object.keys(MESSAGE_TYPE_PARAMS);
 const WORKFLOW_MESSAGE_TYPES = ['event_reminder', 'custom_1', 'custom_2', 'custom_3'];
 
 // Meta template names: lowercase letters, digits and underscores.
-const TEMPLATE_NAME_RE = /^[a-z0-9_]{1,512}$/;
+// whatsapp_message_templates.template_name is 255 wide, like the gallery
+// template on whatsapp_configs.
+const TEMPLATE_NAME_RE = /^[a-z0-9_]{1,255}$/;
 
 function isMessageType(type) {
   return Object.prototype.hasOwnProperty.call(MESSAGE_TYPE_PARAMS, type);

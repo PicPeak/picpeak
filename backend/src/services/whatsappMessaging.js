@@ -120,7 +120,7 @@ async function queueForCustomer({ customer, messageType, eventId = null, data = 
     customer_name: customerDisplayName(customer),
     language: customer.preferred_language || null,
     ...data,
-  });
+  }, { customerAccountId: customer.id });
   return { queued: true };
 }
 

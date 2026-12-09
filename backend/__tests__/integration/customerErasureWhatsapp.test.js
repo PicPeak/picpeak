@@ -1,8 +1,10 @@
 /**
- * Customer erasure clears the customer's WhatsApp queue (migration 394):
- * reminders are queued to opted-in customers by phone number, so erasing a
- * customer must cancel what has not gone out and leave no row holding the
- * number or its message data. Other customers' rows are untouched.
+ * Customer erasure clears the customer's WhatsApp queue (migration 394).
+ * Rows are found by their owner (customer_account_id), so a number the
+ * customer used before is covered and another customer on the same number is
+ * not; rows without an owner (per-event gallery messages) fall back to the
+ * customer's current number. What has not gone out is cancelled, and no row
+ * keeps the number or its message data.
  */
 
 const { bootCrmDb } = require('./helpers/crmDb');
@@ -20,27 +22,35 @@ afterAll(async () => {
   await cleanup?.();
 });
 
-test('erasing a customer cancels and redacts their queued WhatsApp messages only', async () => {
+test('erasing a customer cancels and redacts their own queued WhatsApp messages only', async () => {
   const { normalizePhone } = require('../../src/services/whatsappService');
   const { eraseCustomer } = require('../../src/services/customerAccountsService');
-  const [{ id }] = await db('customer_accounts').insert({
-    email: 'erase-whatsapp@example.test', first_name: 'Private', phone: '+49 151 2345 6789',
-    is_active: true, whatsapp_opt_in: true, whatsapp_opt_in_at: new Date().toISOString(),
-  }).returning('id');
-  const phone = normalizePhone('+49 151 2345 6789');
-  const other = normalizePhone('+49 151 9999 0000');
-  const row = (recipient, status) => ({
-    recipient_phone: recipient, message_type: 'event_reminder', status, retry_count: 0,
+  const customer = (email, phone) => ({
+    email, first_name: 'Private', phone, is_active: true, whatsapp_opt_in: true,
+    whatsapp_opt_in_at: new Date().toISOString(),
+  });
+  const [{ id }] = await db('customer_accounts').insert(customer('erase-whatsapp@example.test', '+49 151 2345 6789')).returning('id');
+  const [{ id: otherId }] = await db('customer_accounts').insert(customer('same-number@example.test', '+49 151 2345 6789')).returning('id');
+  const current = normalizePhone('+49 151 2345 6789');
+  const previous = normalizePhone('+49 151 1111 2222');
+  const row = (recipient, status, owner) => ({
+    recipient_phone: recipient, message_type: 'event_reminder', status, retry_count: 0, customer_account_id: owner,
     message_data: JSON.stringify({ customer_name: 'Private' }), created_at: new Date().toISOString(),
   });
-  await db('whatsapp_queue').insert([row(phone, 'pending'), row(phone, 'sent'), row(other, 'pending')]);
+  await db('whatsapp_queue').insert([
+    row(previous, 'pending', id), // queued before the customer changed number
+    row(current, 'sending', id), // mid-send when the erasure starts
+    row(current, 'sent', id),
+    row(current, 'pending', null), // a per-event gallery message to this number
+    row(current, 'pending', otherId), // another customer sharing the number
+  ]);
 
   await eraseCustomer(Number(id));
 
   const rows = await db('whatsapp_queue').orderBy('id');
-  expect(rows.filter((r) => r.recipient_phone === phone)).toHaveLength(0);
   const erased = rows.filter((r) => r.recipient_phone === 'erased');
-  expect(erased.map((r) => r.status).sort()).toEqual(['cancelled', 'sent']);
+  expect(erased.map((r) => r.status)).toEqual(['cancelled', 'cancelled', 'sent', 'cancelled']);
   for (const r of erased) expect(JSON.stringify(r.message_data)).not.toContain('Private');
-  expect(rows.find((r) => r.recipient_phone === other).status).toBe('pending');
+  const kept = rows.find((r) => Number(r.customer_account_id) === Number(otherId));
+  expect(kept).toMatchObject({ recipient_phone: current, status: 'pending' });
 });

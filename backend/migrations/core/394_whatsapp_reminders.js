@@ -49,6 +49,13 @@ const COLUMNS = [
   ['customer_accounts', 'whatsapp_opt_in_at', (t) => t.timestamp('whatsapp_opt_in_at').nullable()],
   ['events', 'event_reminder_whatsapp_sent_at', (t) => t.timestamp('event_reminder_whatsapp_sent_at').nullable()],
   ['customer_invitations', 'reminder_sent_at', (t) => t.timestamp('reminder_sent_at').nullable()],
+  // The customer a queued message belongs to, so erasure and a withdrawn
+  // opt-in reach it by owner rather than by phone number (a number can change
+  // or be shared). Null for the per-event gallery messages.
+  ['whatsapp_queue', 'customer_account_id', (t) => { t.integer('customer_account_id').unsigned().nullable(); t.index(['customer_account_id']); }],
+  // When a processor claimed the row ('sending'); a claim older than the
+  // processor's lease is returned to 'pending' after a crash.
+  ['whatsapp_queue', 'claimed_at', (t) => t.timestamp('claimed_at').nullable()],
 ];
 
 async function refreshGuards(knex) {

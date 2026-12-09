@@ -1348,10 +1348,12 @@ async function eraseCustomer(id, erasedByAdminId) {
     : { type: 'system' };
   let erasedContracts = { cancelled: [], redacted: [], retained: [] };
   const signerQueueTargets = await contractSignerQueueTargets(contractPlan);
-  // WhatsApp (migration 394 queues reminders to opted-in customers): the
-  // customer's number in the form the queue stores it. Read before the
-  // transaction, like the other schema reads here.
+  // WhatsApp (migration 394 queues reminders to opted-in customers): rows
+  // are found by their owner. Rows without one (the per-event gallery
+  // messages) fall back to the customer's current number. Schema reads happen
+  // before the transaction, like the others here.
   const whatsappQueueTable = await db.schema.hasTable('whatsapp_queue');
+  const whatsappOwnerColumn = whatsappQueueTable && await db.schema.hasColumn('whatsapp_queue', 'customer_account_id');
   let whatsappPhone = null;
   if (whatsappQueueTable && customer.phone) {
     try {
@@ -1535,14 +1537,24 @@ async function eraseCustomer(id, erasedByAdminId) {
       touchedCampaignIds.add(row.campaign_id);
     }
 
-    // whatsapp_queue: a reminder still waiting for this number is cancelled,
-    // and no row keeps the number or its message data afterwards.
-    if (whatsappPhone) {
-      await trx('whatsapp_queue')
-        .where({ recipient_phone: whatsappPhone, status: 'pending' })
+    // whatsapp_queue: what has not gone out is cancelled (a row mid-send
+    // keeps its claim guard from being marked sent), and no row keeps the
+    // number or its message data afterwards.
+    const customerWhatsapp = (query) => query.where((q) => {
+      if (whatsappOwnerColumn) q.where('customer_account_id', id);
+      if (whatsappPhone) {
+        q.orWhere((legacy) => {
+          if (whatsappOwnerColumn) legacy.whereNull('customer_account_id');
+          legacy.where('recipient_phone', whatsappPhone);
+        });
+      }
+      if (!whatsappOwnerColumn && !whatsappPhone) q.whereRaw('1 = 0');
+    });
+    if (whatsappQueueTable) {
+      await customerWhatsapp(trx('whatsapp_queue'))
+        .whereIn('status', ['pending', 'sending'])
         .update({ status: 'cancelled' });
-      await trx('whatsapp_queue')
-        .where({ recipient_phone: whatsappPhone })
+      await customerWhatsapp(trx('whatsapp_queue'))
         .update({
           recipient_phone: 'erased',
           message_data: JSON.stringify({ redacted: true, reason: 'customer_erased' }),

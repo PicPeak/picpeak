@@ -72,6 +72,29 @@ const INTL_LOCALE_MAP = {
 const POLL_INTERVAL_MS = parseInt(process.env.WHATSAPP_QUEUE_POLL_MS || '30000', 10);
 const CYCLE_BATCH_SIZE = parseInt(process.env.WHATSAPP_QUEUE_BATCH || '10', 10);
 const MAX_RETRIES = 3;
+const CLAIM_LEASE_MS = 15 * 60 * 1000;
+
+/**
+ * Why a customer-owned row must not go out any more, or null. The customer
+ * is reloaded at delivery: erased, deactivated, opted out, or on another
+ * number than the one the row was queued for.
+ */
+async function customerWithdrawnReason(item) {
+  const customer = await db('customer_accounts')
+    .where('id', item.customer_account_id)
+    .first('is_active', 'whatsapp_opt_in', 'phone');
+  const on = (v) => v === true || v === 1 || v === '1' || v === 'true';
+  if (!customer || !on(customer.is_active)) return 'Customer is no longer active';
+  if (!on(customer.whatsapp_opt_in)) return 'Customer withdrew WhatsApp consent';
+  let phone = null;
+  try {
+    phone = customer.phone ? require('./whatsappService').normalizePhone(customer.phone) : null;
+  } catch (_) {
+    phone = null;
+  }
+  if (phone !== item.recipient_phone) return 'Customer phone number changed';
+  return null;
+}
 
 // The gallery password rides in message_data. It is sealed like a queued
 // email's password (emailQueueEncryption) while the row waits, and replaced
@@ -250,10 +273,11 @@ async function getWhatsAppConfig() {
  * flag before calling; that also keeps the customer-facing error path (silent
  * feature disabled vs. real queue failure) distinguishable.
  */
-async function queueWhatsapp(eventId, recipientPhone, messageType, messageData) {
+async function queueWhatsapp(eventId, recipientPhone, messageType, messageData, { customerAccountId = null } = {}) {
   try {
     await db('whatsapp_queue').insert({
       event_id: eventId,
+      ...(customerAccountId ? { customer_account_id: customerAccountId } : {}),
       recipient_phone: recipientPhone,
       message_type: messageType,
       message_data: JSON.stringify(encryptEmailData(whatsappSealType(messageType), messageData || {}, recipientPhone)),
@@ -292,6 +316,14 @@ async function processWhatsAppQueue() {
   const defaultLanguage = configLanguage || await getSystemDefaultLanguageCode();
   const params = parseTemplateParams(config.template_params);
 
+  // A claim whose processor died mid-send goes back to the queue once its
+  // lease is over: at-least-once, like a retry after a transient failure.
+  await db('whatsapp_queue')
+    .where('status', 'sending')
+    .where('claimed_at', '<', new Date(Date.now() - CLAIM_LEASE_MS).toISOString())
+    .update({ status: 'pending' })
+    .catch((error) => logger.error('WhatsApp queue: failed to release stale claims', { error: error.message }));
+
   let pending;
   try {
     pending = await db('whatsapp_queue')
@@ -315,6 +347,19 @@ async function processWhatsAppQueue() {
   for (const item of pending) {
     let stored = {};
     let data = null;
+    // Claim the row: erasure or a withdrawn opt-in may have cancelled it since
+    // the batch was read, and another replica may be on the same batch. Every
+    // later write is guarded on this claim, so a cancelled row stays cancelled.
+    const claimedAt = new Date().toISOString();
+    const claimed = await db('whatsapp_queue')
+      .where({ id: item.id, status: 'pending' })
+      .update({ status: 'sending', claimed_at: claimedAt })
+      .catch((error) => {
+        logger.error('WhatsApp queue: failed to claim a row', { id: item.id, error: error.message });
+        return 0;
+      });
+    if (claimed !== 1) continue;
+    const mine = () => db('whatsapp_queue').where({ id: item.id, status: 'sending' });
     try {
       stored = typeof item.message_data === 'string'
         ? JSON.parse(item.message_data || '{}')
@@ -339,7 +384,7 @@ async function processWhatsAppQueue() {
         }
         const template = kindTemplates.get(item.message_type);
         if (!isTemplateEnabled(template)) {
-          await db('whatsapp_queue').where('id', item.id).update({
+          await mine().update({
             status: 'failed',
             retry_count: MAX_RETRIES,
             error_message: `No enabled WhatsApp template for message type ${item.message_type}`,
@@ -357,22 +402,33 @@ async function processWhatsAppQueue() {
         components = buildComponents(data, metaLang, params);
       }
 
+      // A customer's message goes out only while that customer is still
+      // active, opted in and on this number (consent can be withdrawn after
+      // the row was queued).
+      if (item.customer_account_id) {
+        const reason = await customerWithdrawnReason(item);
+        if (reason) {
+          await mine().update({
+            status: 'cancelled', error_message: reason, message_data: archivedData(stored, item, data),
+          });
+          continue;
+        }
+      }
+
       await sendWhatsAppMessage(item.recipient_phone, sendConfig, metaLang, components);
 
-      await db('whatsapp_queue')
-        .where('id', item.id)
+      await mine()
         .update({
           status: 'sent', sent_at: new Date(), error_message: null, message_data: archivedData(stored, item, data),
         });
     } catch (error) {
       const newRetryCount = (item.retry_count || 0) + 1;
       const exhausted = newRetryCount >= MAX_RETRIES;
-      await db('whatsapp_queue')
-        .where('id', item.id)
+      await mine()
         .update({
           retry_count: newRetryCount,
           error_message: String(error.message).slice(0, 2000),
-          ...(exhausted ? { status: 'failed', message_data: archivedData(stored, item, data) } : {}),
+          ...(exhausted ? { status: 'failed', message_data: archivedData(stored, item, data) } : { status: 'pending' }),
         });
       logger.error(
         `WhatsApp message ${item.id} ${exhausted ? 'failed (permanent)' : `retry ${newRetryCount}/${MAX_RETRIES}`}:`,

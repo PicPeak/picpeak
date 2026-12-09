@@ -114,3 +114,64 @@ test('parameter lists are whitelisted per kind', () => {
   expect(parseMessageTypeParams('not json', 'event_reminder')).toEqual(['customer_name', 'event_name', 'event_date']);
   expect(parseMessageTypeParams(['password_line'], 'custom_2')).toEqual(['customer_name', 'event_name']);
 });
+
+describe('delivery-time guards', () => {
+  const customer = async (fields = {}) => {
+    const [{ id }] = await db('customer_accounts').insert({
+      email: `wa-${Math.random().toString(16).slice(2)}@example.test`, phone: '+49 170 0000020',
+      is_active: true, whatsapp_opt_in: true, whatsapp_opt_in_at: new Date().toISOString(), ...fields,
+    }).returning('id');
+    return Number(id);
+  };
+  const queueFor = (owner, phone = '+491700000020') => processor.queueWhatsapp(7, phone, 'event_reminder',
+    { customer_name: 'Ada', event_date: '2026-12-24', days_until: 7 }, { customerAccountId: owner });
+
+  test('a customer who withdrew consent after queueing gets nothing', async () => {
+    const owner = await customer();
+    await queueFor(owner);
+    await db('customer_accounts').where({ id: owner }).update({ whatsapp_opt_in: false });
+    await processor.processWhatsAppQueue();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await db('whatsapp_queue').where('id', await lastId()).first()).toMatchObject({
+      status: 'cancelled', error_message: 'Customer withdrew WhatsApp consent',
+    });
+  });
+
+  test('a changed number is not messaged at the old one', async () => {
+    const owner = await customer();
+    await queueFor(owner);
+    await db('customer_accounts').where({ id: owner }).update({ phone: '+49 170 0000099' });
+    await processor.processWhatsAppQueue();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect((await db('whatsapp_queue').where('id', await lastId()).first()).status).toBe('cancelled');
+  });
+
+  test('a row cancelled while the batch is in flight is neither sent nor revived', async () => {
+    const owner = await customer();
+    await queueFor(owner);
+    await queueFor(owner);
+    const [first, second] = (await db('whatsapp_queue').orderBy('id')).map((r) => r.id);
+    // Erasure lands while the first message is being sent.
+    mockSend.mockImplementationOnce(async () => {
+      await db('whatsapp_queue').where({ id: second }).update({ status: 'cancelled' });
+      return { messageId: 'm1' };
+    });
+    await processor.processWhatsAppQueue();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect((await db('whatsapp_queue').where({ id: first }).first()).status).toBe('sent');
+    expect((await db('whatsapp_queue').where({ id: second }).first()).status).toBe('cancelled');
+  });
+
+  test('a transient failure returns the row to the queue; a stale claim is released', async () => {
+    const owner = await customer();
+    await queueFor(owner);
+    mockSend.mockRejectedValueOnce(new Error('temporary'));
+    await processor.processWhatsAppQueue();
+    expect(await db('whatsapp_queue').where('id', await lastId()).first()).toMatchObject({ status: 'pending', retry_count: 1 });
+    // A processor that died mid-send left this claim behind.
+    await db('whatsapp_queue').where('id', await lastId())
+      .update({ status: 'sending', claimed_at: new Date(Date.now() - 60 * 60 * 1000).toISOString() });
+    await processor.processWhatsAppQueue();
+    expect((await db('whatsapp_queue').where('id', await lastId()).first()).status).toBe('sent');
+  });
+});
