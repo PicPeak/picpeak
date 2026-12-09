@@ -655,6 +655,35 @@ Zur Weiterleitung an das Inkasso / für die Betreibung.`,
       body_text: 'Guten Tag {{customer_name}},\n\nwir warten noch auf {{request_title}}. Bitte laden Sie das Dokument in Ihrem Kundenportal hoch.{{#if request_note}}\n\n{{request_note}}{{/if}}{{#if due_date}}\n\nBitte senden Sie es bis {{due_date}}.{{/if}}\n\nHochladen: {{upload_link}}\n\nFalls Sie es bereits gesendet haben, können Sie diese Erinnerung ignorieren.{{#if business_name}}\n\n{{business_name}}{{/if}}',
     },
   },
+  // Portal invitation not accepted after N days (migration 394,
+  // portalInvitationReminderService). invite_link is a fresh link: the
+  // reminder rotates the invitation's token, so the first one stops working.
+  customer_invitation_reminder: {
+    category: 'customers', feature_flag: 'customerPortal',
+    variables: ['invite_link', 'expires_at', 'business_name'],
+    en: {
+      subject: 'Reminder: your customer account is waiting',
+      body_html: `<h2>Your customer account is waiting</h2>
+<p>A little while ago you were invited to create a customer account, where you can view all of your event galleries in one place. The account has not been set up yet.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{invite_link}}" class="button">Set up your account</a></p>
+<p>This invitation expires on {{expires_at}}. Please use the link in this email: the link from the first invitation no longer works.</p>
+<p style="word-break: break-all; font-size: 13px; color: #666;">{{invite_link}}</p>
+<p>If you weren't expecting this email, you can safely ignore it.</p>
+{{#if business_name}}<p>{{business_name}}</p>{{/if}}`,
+      body_text: 'A little while ago you were invited to create a customer account, where you can view all of your event galleries in one place. The account has not been set up yet.\n\nSet up your account: {{invite_link}}\n\nThis invitation expires on {{expires_at}}. Please use the link in this email: the link from the first invitation no longer works.\n\nIf you weren\'t expecting this email, you can safely ignore it.{{#if business_name}}\n\n{{business_name}}{{/if}}',
+    },
+    de: {
+      subject: 'Erinnerung: Ihr Kundenkonto wartet auf Sie',
+      body_html: `<h2>Ihr Kundenkonto wartet auf Sie</h2>
+<p>Vor einiger Zeit haben wir Sie eingeladen, ein Kundenkonto anzulegen, in dem Sie alle Ihre Eventgalerien an einem Ort einsehen können. Das Konto ist noch nicht eingerichtet.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{invite_link}}" class="button">Konto einrichten</a></p>
+<p>Diese Einladung ist gültig bis {{expires_at}}. Bitte verwenden Sie den Link in dieser E-Mail: Der Link aus der ersten Einladung funktioniert nicht mehr.</p>
+<p style="word-break: break-all; font-size: 13px; color: #666;">{{invite_link}}</p>
+<p>Falls Sie diese E-Mail nicht erwartet haben, können Sie sie einfach ignorieren.</p>
+{{#if business_name}}<p>{{business_name}}</p>{{/if}}`,
+      body_text: 'Vor einiger Zeit haben wir Sie eingeladen, ein Kundenkonto anzulegen, in dem Sie alle Ihre Eventgalerien an einem Ort einsehen können. Das Konto ist noch nicht eingerichtet.\n\nKonto einrichten: {{invite_link}}\n\nDiese Einladung ist gültig bis {{expires_at}}. Bitte verwenden Sie den Link in dieser E-Mail: Der Link aus der ersten Einladung funktioniert nicht mehr.\n\nFalls Sie diese E-Mail nicht erwartet haben, können Sie sie einfach ignorieren.{{#if business_name}}\n\n{{business_name}}{{/if}}',
+    },
+  },
   // Album shipment (issue 2422): the customer of an album order, when the
   // studio records a parcel. portal_link is empty for a customer without a
   // portal login.

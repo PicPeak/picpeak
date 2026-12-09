@@ -91,4 +91,4 @@ async function sendWhatsAppMessage(recipientPhone, config, languageCode, compone
   }
 }
 
-module.exports = { sendWhatsAppMessage };
+module.exports = { sendWhatsAppMessage, normalizePhone };

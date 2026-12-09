@@ -403,6 +403,14 @@ describe('the command palette cannot offer what the sidebar hides', () => {
     flags = { clients: true, quotes: true, contracts: true, projects: true };
     expect(indexAt().some((h) => h.startsWith('/admin/clients'))).toBe(false);
   });
+
+  it('lists customer accounts on a CRM install with WhatsApp but no portal, where the opt-in is set', () => {
+    granted = new Set(['customers.view']);
+    flags = { clients: true, quotes: true, whatsapp: true };
+    expect(indexAt()).toContain('/admin/clients/accounts');
+    flags = { clients: true, quotes: true };
+    expect(indexAt()).not.toContain('/admin/clients/accounts');
+  });
 });
 
 describe('moved URLs keep working', () => {

@@ -101,6 +101,10 @@ const SETTING_KEYS = [
   'customer_documents_forbidden_alert_threshold',
   'customer_documents_request_reminder_days',
   'customer_documents_allowed_formats',
+  // Portal invitation reminder (migration 394).
+  'crm_portal_invitation_reminder_days',
+  'crm_portal_invitation_reminder_email',
+  'crm_portal_invitation_reminder_whatsapp',
 ];
 
 export const CrmSettingsPage: React.FC = () => {
@@ -120,7 +124,8 @@ export const CrmSettingsPage: React.FC = () => {
   const showContracts = !!flags.contracts;
   const showDashboardOverview = !!(flags.quotes || flags.bills);
   const showDocuments = !!flags.documents;
-  const anySection = showQuotes || showInvoices || showContracts || showDashboardOverview || showDocuments;
+  const showPortalInvitations = !!flags.customerPortal;
+  const anySection = showQuotes || showInvoices || showContracts || showDashboardOverview || showDocuments || showPortalInvitations;
   // The subtitle names what this tab configures on this install: a
   // documents-only install has no quotes or invoices to fine-tune.
   const subtitleAreas = [
@@ -693,6 +698,31 @@ export const CrmSettingsPage: React.FC = () => {
             label={t('crmSettings.customer_documents_request_reminder_days.label', 'Remind about requested documents after (days, comma-separated; empty = off)') as string}
             value={values.customer_documents_request_reminder_days ?? '3,7'}
             onChange={(e) => setVal('customer_documents_request_reminder_days', e.target.value)} />
+        </div>
+      </Card>
+      )}
+
+      {showPortalInvitations && (
+      /* Reminder for portal invitations nobody accepted (migration 394).
+         0 / empty days = off. The email channel defaults on (a missing row
+         reads as on, like the backend). */
+      <Card>
+        <h3 className="font-semibold text-heading mb-1">
+          {t('crmSettings.section.portalInvitations', 'Customer portal invitations')}
+        </h3>
+        <p className="text-xs text-muted mb-3">
+          {t('crmSettings.section.portalInvitationsHint',
+            'Remind customers who have not accepted their portal invitation yet. The reminder is sent once and carries a new link; the link from the first invitation stops working. Invitations expire after 7 days, so choose fewer days than that.')}
+        </p>
+        <div className="max-w-xs">
+          <Input type="number" min={0} max={6}
+            label={t('crmSettings.crm_portal_invitation_reminder_days.label', 'Remind after (days, 0 = off)') as string}
+            value={values.crm_portal_invitation_reminder_days ?? 0}
+            onChange={(e) => setVal('crm_portal_invitation_reminder_days', e.target.value === '' ? 0 : Number(e.target.value))} />
+        </div>
+        <div className="mt-2">
+          {checkboxDefaultOn('crm_portal_invitation_reminder_email', 'Send the reminder by email')}
+          {flags.whatsapp && checkbox('crm_portal_invitation_reminder_whatsapp', 'Also send it by WhatsApp (only to customers who agreed to WhatsApp messages and have a phone number)')}
         </div>
       </Card>
       )}

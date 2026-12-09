@@ -231,7 +231,7 @@ export function settingsTabGatedOff(flags: Flags): Partial<Record<SettingsTab, b
   return {
     albumProducts: !flags.albumProducts,
     printSales: !flags.printSales,
-    crm: !(flags.quotes || flags.bills || flags.contracts || flags.documents),
+    crm: !(flags.quotes || flags.bills || flags.contracts || flags.documents || flags.customerPortal),
     briefTemplates: !flags.projects,
     contracts: !flags.contracts,
     accounting: !flags.accounting,

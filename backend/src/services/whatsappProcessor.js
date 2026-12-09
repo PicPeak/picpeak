@@ -23,9 +23,10 @@ const logger = require('../utils/logger');
 const { sendWhatsAppMessage } = require('./whatsappService');
 const { getInstanceTimeZone, expiryCalendarDate } = require('../utils/galleryExpiry');
 const {
-  encryptEmailData, decryptEmailData, maskSecretFields, whatsappSealType,
+  encryptEmailData, decryptEmailData, maskSecretFields, whatsappSealType, isProtectedEmailType,
 } = require('../utils/emailQueueEncryption');
-const { redactEmailData, MASK } = require('../utils/emailSecretRedaction');
+const { redactEmailData, redactRecoveryLinksInData, MASK } = require('../utils/emailSecretRedaction');
+const { isMessageType, parseMessageTypeParams } = require('./whatsappTemplates');
 
 // IETF language tag (with hyphen or underscore) → Meta template language code.
 // Meta template languages: https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates/supported-languages
@@ -71,11 +72,39 @@ const INTL_LOCALE_MAP = {
 const POLL_INTERVAL_MS = parseInt(process.env.WHATSAPP_QUEUE_POLL_MS || '30000', 10);
 const CYCLE_BATCH_SIZE = parseInt(process.env.WHATSAPP_QUEUE_BATCH || '10', 10);
 const MAX_RETRIES = 3;
+const CLAIM_LEASE_MS = 15 * 60 * 1000;
+
+/**
+ * Why a customer-owned row must not go out any more, or null. The customer
+ * is reloaded at delivery: erased, deactivated, opted out, or on another
+ * number than the one the row was queued for.
+ */
+async function customerWithdrawnReason(item) {
+  const customer = await db('customer_accounts')
+    .where('id', item.customer_account_id)
+    .first('is_active', 'whatsapp_opt_in', 'phone');
+  const on = (v) => v === true || v === 1 || v === '1' || v === 'true';
+  if (!customer || !on(customer.is_active)) return 'Customer is no longer active';
+  if (!on(customer.whatsapp_opt_in)) return 'Customer withdrew WhatsApp consent';
+  let phone = null;
+  try {
+    phone = customer.phone ? require('./whatsappService').normalizePhone(customer.phone) : null;
+  } catch (_) {
+    phone = null;
+  }
+  if (phone !== item.recipient_phone) return 'Customer phone number changed';
+  return null;
+}
 
 // The gallery password rides in message_data. It is sealed like a queued
 // email's password (emailQueueEncryption) while the row waits, and replaced
 // by the archive mask once the row is final; no queued WhatsApp is retried.
-const archivedData = (stored) => JSON.stringify(redactEmailData(maskSecretFields(stored, MASK)));
+// A kind sealed whole (the portal-invitation reminder: its link is a live
+// credential) is archived from its decrypted variables with the link masked.
+const archivedData = (stored, item, data) => (
+  isProtectedEmailType(whatsappSealType(item.message_type))
+    ? JSON.stringify(data ? redactRecoveryLinksInData(redactEmailData(data)) : {})
+    : JSON.stringify(redactEmailData(maskSecretFields(stored, MASK))));
 
 
 
@@ -198,11 +227,35 @@ function buildComponents(data, metaLang, params = DEFAULT_TEMPLATE_PARAMS) {
     case 'gallery_link':  return data.gallery_link || '';
     case 'password_line': return passwordLine;
     case 'expiry_date':   return expiryLine;
+    // Reminder kinds (migration 394, utils in whatsappTemplates.js).
+    case 'event_date':    return formatDate(data.event_date, metaLang);
+    case 'days_until':    return data.days_until == null ? '' : String(data.days_until);
+    case 'portal_link':   return data.portal_link || '';
+    case 'invitation_link': return data.invitation_link || '';
+    case 'business_name': return data.business_name || '';
     default:              return '';
     }
   };
 
   return params.map(valueFor);
+}
+
+/**
+ * The stored template of a message kind (whatsapp_message_templates), or
+ * null when the kind has none. Callers decide what "not enabled" means.
+ */
+async function getMessageTemplate(messageType) {
+  if (!isMessageType(messageType)) return null;
+  try {
+    return (await db('whatsapp_message_templates').where({ message_type: messageType }).first()) || null;
+  } catch (error) {
+    logger.debug('whatsappProcessor: failed to read whatsapp_message_templates', { error: error.message });
+    return null;
+  }
+}
+
+function isTemplateEnabled(row) {
+  return Boolean(row && (row.enabled === true || row.enabled === 1 || row.enabled === '1') && row.template_name);
 }
 
 async function getWhatsAppConfig() {
@@ -220,10 +273,13 @@ async function getWhatsAppConfig() {
  * flag before calling; that also keeps the customer-facing error path (silent
  * feature disabled vs. real queue failure) distinguishable.
  */
-async function queueWhatsapp(eventId, recipientPhone, messageType, messageData) {
+async function queueWhatsapp(eventId, recipientPhone, messageType, messageData, { customerAccountId = null, trx = null } = {}) {
   try {
-    await db('whatsapp_queue').insert({
+    // trx: the caller's transaction, when the row must commit or roll back
+    // with the caller's own write (the invitation reminder's token rotation).
+    await (trx || db)('whatsapp_queue').insert({
       event_id: eventId,
+      ...(customerAccountId ? { customer_account_id: customerAccountId } : {}),
       recipient_phone: recipientPhone,
       message_type: messageType,
       message_data: JSON.stringify(encryptEmailData(whatsappSealType(messageType), messageData || {}, recipientPhone)),
@@ -231,7 +287,9 @@ async function queueWhatsapp(eventId, recipientPhone, messageType, messageData) 
       retry_count: 0,
       created_at: new Date(),
     });
-    logger.info(`WhatsApp queued: ${messageType} → ${recipientPhone}`);
+    // Never the full number in the log: the last three digits identify a
+    // send well enough for support.
+    logger.info(`WhatsApp queued: ${messageType} → …${String(recipientPhone).slice(-3)}`);
   } catch (error) {
     logger.error('Error queueing WhatsApp message:', error);
     throw error;
@@ -260,6 +318,14 @@ async function processWhatsAppQueue() {
   const defaultLanguage = configLanguage || await getSystemDefaultLanguageCode();
   const params = parseTemplateParams(config.template_params);
 
+  // A claim whose processor died mid-send goes back to the queue once its
+  // lease is over: at-least-once, like a retry after a transient failure.
+  await db('whatsapp_queue')
+    .where('status', 'sending')
+    .where('claimed_at', '<', new Date(Date.now() - CLAIM_LEASE_MS).toISOString())
+    .update({ status: 'pending' })
+    .catch((error) => logger.error('WhatsApp queue: failed to release stale claims', { error: error.message }));
+
   let pending;
   try {
     pending = await db('whatsapp_queue')
@@ -276,13 +342,33 @@ async function processWhatsAppQueue() {
 
   logger.info(`WhatsApp queue: processing ${pending.length} message(s)`);
 
+  // Per-kind templates (migration 394), read once per cycle.
+  const kindTemplates = new Map();
+  let systemLanguage = null;
+
   for (const item of pending) {
     let stored = {};
+    let data = null;
+    // Claim the row: erasure or a withdrawn opt-in may have cancelled it since
+    // the batch was read, and another replica may be on the same batch. Every
+    // later write is guarded on this claim, so a cancelled row stays cancelled.
+    const claimedAt = new Date().toISOString();
+    const claimed = await db('whatsapp_queue')
+      .where({ id: item.id, status: 'pending' })
+      .update({ status: 'sending', claimed_at: claimedAt })
+      .catch((error) => {
+        logger.error('WhatsApp queue: failed to claim a row', { id: item.id, error: error.message });
+        return 0;
+      });
+    if (claimed !== 1) continue;
+    // Bound to THIS claim: a worker that outlived its lease must not act on
+    // the replacement claim another worker took after the release.
+    const mine = () => db('whatsapp_queue').where({ id: item.id, status: 'sending', claimed_at: claimedAt });
     try {
       stored = typeof item.message_data === 'string'
         ? JSON.parse(item.message_data || '{}')
         : item.message_data || {};
-      const data = { ...decryptEmailData(whatsappSealType(item.message_type), stored, item.recipient_phone) };
+      data = { ...decryptEmailData(whatsappSealType(item.message_type), stored, item.recipient_phone) };
 
       // The gallery expiry as its day in the instance time zone (see
       // utils/galleryExpiry), not the server's.
@@ -291,25 +377,67 @@ async function processWhatsAppQueue() {
       }
 
       const requestedLang = resolveLanguageCode(data.language);
-      const metaLang = requestedLang || defaultLanguage;
-      const components = buildComponents(data, metaLang, params);
+      let sendConfig = config;
+      let metaLang = requestedLang || defaultLanguage;
+      let components;
+      if (isMessageType(item.message_type)) {
+        // A reminder kind uses its own Meta template. One switched off (or
+        // removed) since the row was queued is not sent with another kind's.
+        if (!kindTemplates.has(item.message_type)) {
+          kindTemplates.set(item.message_type, await getMessageTemplate(item.message_type));
+        }
+        const template = kindTemplates.get(item.message_type);
+        if (!isTemplateEnabled(template)) {
+          await mine().update({
+            status: 'failed',
+            retry_count: MAX_RETRIES,
+            error_message: `No enabled WhatsApp template for message type ${item.message_type}`,
+            message_data: archivedData(stored, item, data),
+          });
+          continue;
+        }
+        sendConfig = { ...config, template_name: template.template_name };
+        // The template's pinned language wins: Meta looks the template up by
+        // the language it was registered in.
+        if (systemLanguage === null) systemLanguage = await getSystemDefaultLanguageCode();
+        metaLang = resolveLanguageCode(template.template_language) || requestedLang || systemLanguage;
+        components = buildComponents(data, metaLang, parseMessageTypeParams(template.template_params, item.message_type));
+      } else {
+        components = buildComponents(data, metaLang, params);
+      }
 
-      await sendWhatsAppMessage(item.recipient_phone, config, metaLang, components);
+      // A customer's message goes out only while that customer is still
+      // active, opted in and on this number (consent can be withdrawn after
+      // the row was queued).
+      if (item.customer_account_id) {
+        const reason = await customerWithdrawnReason(item);
+        if (reason) {
+          await mine().update({
+            status: 'cancelled', error_message: reason, message_data: archivedData(stored, item, data),
+          });
+          continue;
+        }
+      }
 
-      await db('whatsapp_queue')
-        .where('id', item.id)
+      // Last look before it leaves: erasure may have cancelled the claimed row
+      // while this message was being prepared.
+      const stillClaimed = await mine().first('id');
+      if (!stillClaimed) continue;
+
+      await sendWhatsAppMessage(item.recipient_phone, sendConfig, metaLang, components);
+
+      await mine()
         .update({
-          status: 'sent', sent_at: new Date(), error_message: null, message_data: archivedData(stored),
+          status: 'sent', sent_at: new Date(), error_message: null, message_data: archivedData(stored, item, data),
         });
     } catch (error) {
       const newRetryCount = (item.retry_count || 0) + 1;
       const exhausted = newRetryCount >= MAX_RETRIES;
-      await db('whatsapp_queue')
-        .where('id', item.id)
+      await mine()
         .update({
           retry_count: newRetryCount,
           error_message: String(error.message).slice(0, 2000),
-          ...(exhausted ? { status: 'failed', message_data: archivedData(stored) } : {}),
+          ...(exhausted ? { status: 'failed', message_data: archivedData(stored, item, data) } : { status: 'pending' }),
         });
       logger.error(
         `WhatsApp message ${item.id} ${exhausted ? 'failed (permanent)' : `retry ${newRetryCount}/${MAX_RETRIES}`}:`,
@@ -329,6 +457,8 @@ module.exports = {
   startWhatsAppQueueProcessor,
   stopWhatsAppQueueProcessor,
   getWhatsAppConfig,
+  getMessageTemplate,
+  isTemplateEnabled,
   // Exported for the admin route's test send + unit tests (#647 follow-up).
   buildComponents,
   parseTemplateParams,

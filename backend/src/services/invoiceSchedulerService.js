@@ -12,6 +12,9 @@
  *   4. Two-stage delivery reminders to the studio (issue 1562) —
  *      `deliveryService.runDeliveryReminderPass()`, idempotent via
  *      `events.delivery_reminder_sent_at` / `delivery_overdue_notified_at`.
+ *   5. Portal-invitation reminders (migration 394) —
+ *      `portalInvitationReminderService.runPortalInvitationReminderPass()`,
+ *      idempotent via `customer_invitations.reminder_sent_at`.
  *
  * Jobs 1+2 delegate to `invoiceService.runScheduledTasks()`; job 3
  * to `eventReminderService.runEventReminderPass()`. The two service
@@ -49,6 +52,13 @@ async function runTickInternal() {
     await eventReminderService.runEventReminderPass();
   } catch (err) {
     logger.error('Event reminder pass failed', { err: err.message });
+  }
+  try {
+    // Portal invitations not accepted after N days (migration 394): one
+    // reminder by email and/or WhatsApp. Off unless the days setting is set.
+    await require('./portalInvitationReminderService').runPortalInvitationReminderPass();
+  } catch (err) {
+    logger.error('Portal invitation reminder pass failed', { err: err.message });
   }
   try {
     // Two-stage delivery (issue 1562): remind the studio before a promised

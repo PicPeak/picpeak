@@ -137,8 +137,14 @@ export function useClientsNavItems(): ClientsNavItem[] {
 
   // Bookings also stays listed while deposits wait for a decision with the
   // flag off (useBookingsReachable).
+  // Accounts opens for the same flags as its route (App.tsx): besides the
+  // portal, newsletters, gifts and WhatsApp each need the customer page
+  // (phone opt-out, gifts, WhatsApp opt-in).
+  const accountsReachable = (['customerPortal', 'newsletters', 'customerGifts', 'whatsapp'] as FeatureKey[])
+    .some((flag) => flags[flag]);
   return navItems.filter((item) =>
-    (flags[item.featureFlag] || (item.key === 'bookings' && bookingsReachable))
+    (flags[item.featureFlag] || (item.key === 'bookings' && bookingsReachable)
+      || (item.key === 'accounts' && accountsReachable))
     && (!item.permission || hasPermission(item.permission)));
 }
 

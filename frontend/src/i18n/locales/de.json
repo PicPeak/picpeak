@@ -1590,7 +1590,10 @@
       "gateHint": "Sendet dem Admin einen Bestätigen/Ablehnen-Link; führt zur „confirm“- oder „deny“-Kante.",
       "groups": "Kundengruppen",
       "groupsNoPermission": "Zum Auflisten der Kundengruppen ist die Berechtigung customers.view nötig.",
-      "groupsHint": "Wird geprüft, wenn dieser Schritt läuft. Braucht einen Kunden im Ablauf: Kunden-, Angebots-, Vertrags- und Rechnungs-Auslöser haben einen; bei Galerie- und Event-Auslösern ist das Ergebnis immer „nein“."
+      "groupsHint": "Wird geprüft, wenn dieser Schritt läuft. Braucht einen Kunden im Ablauf: Kunden-, Angebots-, Vertrags- und Rechnungs-Auslöser haben einen; bei Galerie- und Event-Auslösern ist das Ergebnis immer „nein“.",
+      "whatsappTemplate": "WhatsApp-Vorlage",
+      "whatsappTemplateNone": "— Vorlage wählen —",
+      "whatsappHint": "Geht an den Kunden des Laufs (oder das Kundenkonto des Events), nur wenn er WhatsApp-Nachrichten zugestimmt hat und eine Telefonnummer hinterlegt ist. Richten Sie die Vorlage unter Einstellungen → WhatsApp ein; sonst wird der Schritt übersprungen."
     },
     "confirmDeleteNamed": "„{{name}}“ löschen? Laufende Durchläufe werden beendet und der Ablauf kann nicht wiederhergestellt werden.",
     "deleteAction": "Workflow löschen",
@@ -4883,7 +4886,39 @@
       "testHelp": "Sendet eine statische Vorlagennachricht an die angegebene Telefonnummer, um Meta-Zugangsdaten und Vorlagenfreigabe zu prüfen. Mit Ländervorwahl (z. B. +49…).",
       "testSend": "Test senden",
       "testSending": "Senden…",
-      "testSentToast": "Testnachricht gesendet (ID: {{id}})."
+      "testSentToast": "Testnachricht gesendet (ID: {{id}}).",
+      "messageTemplates": {
+        "heading": "Nachrichtenvorlagen",
+        "hint": "WhatsApp stellt Nachrichten nur über von Meta freigegebene Vorlagen zu, daher braucht jede Art von Nachricht eine eigene Vorlage. Registrieren Sie jede Vorlage im Meta Business Manager und tragen Sie hier ihren Namen, ihre Sprache und die Reihenfolge ihrer Parameter ein. Nachrichten gehen nur an Kunden, die WhatsApp-Nachrichten zugestimmt haben und eine Telefonnummer hinterlegt haben.",
+        "enabled": "Aktiv",
+        "enabledFor": "{{type}} senden",
+        "nameInvalid": "Verwenden Sie nur Kleinbuchstaben, Ziffern und Unterstriche, wie im Meta Business Manager.",
+        "nameRequired": "Zum Aktivieren dieser Nachricht ist ein Vorlagenname erforderlich.",
+        "types": {
+          "event_reminder": "Event-Erinnerung",
+          "portal_invitation_reminder": "Erinnerung an die Kundenportal-Einladung",
+          "custom_1": "Workflow-Nachricht 1",
+          "custom_2": "Workflow-Nachricht 2",
+          "custom_3": "Workflow-Nachricht 3"
+        },
+        "typeHints": {
+          "event_reminder": "Wird mit der Erinnerungs-E-Mail vor dem Event gesendet, wenn „Auch per WhatsApp senden“ aktiv ist (Einstellungen der Erinnerungs-E-Mails), sowie vom Workflow-Baustein.",
+          "portal_invitation_reminder": "Wird mit der Erinnerung an nicht angenommene Kundenportal-Einladungen gesendet (CRM-Einstellungen).",
+          "custom_1": "Freier Platz für den Workflow-Baustein „WhatsApp senden“.",
+          "custom_2": "Freier Platz für den Workflow-Baustein „WhatsApp senden“.",
+          "custom_3": "Freier Platz für den Workflow-Baustein „WhatsApp senden“."
+        },
+        "params": {
+          "customer_name": "Kundenname",
+          "event_name": "Eventname",
+          "event_date": "Eventdatum",
+          "days_until": "Tage bis zum Event",
+          "portal_link": "Link zum Kundenportal",
+          "invitation_link": "Einladungslink",
+          "expiry_date": "Ablaufdatum der Einladung",
+          "business_name": "Firmenname"
+        }
+      }
     },
     "mfa": {
       "title": "Zwei-Faktor-Authentifizierung",
@@ -9010,7 +9045,11 @@
       "dayRate": "Standard-Tagessatz",
       "dayRateHint": "Für Angebotspositionen pro Tag. In {{currency}}. Leer lassen, um den Standard-Tagessatz aus Einstellungen → Buchhaltung zu verwenden.",
       "noAdminEmails": "Keine administrativen E-Mails",
-      "noAdminEmailsHint": "Angebote, Verträge, Rechnungen und Mahnungen werden wie gewohnt erstellt, aber dieser Kunde erhält dazu keine E-Mail. Mit Portalzugang sieht er sie dort, sonst übergeben Sie sie selbst. Zurückgehaltene E-Mails erscheinen im E-Mail-Protokoll als „Unterdrückt“. Galerie-E-Mails sind nicht betroffen. Kopien an weitere Empfänger desselben Dokuments (z. B. eine Treuhänderin in CC) werden ebenfalls zurückgehalten. E-Mails, die beim Einschalten bereits in der Warteschlange sind, gehen noch raus."
+      "noAdminEmailsHint": "Angebote, Verträge, Rechnungen und Mahnungen werden wie gewohnt erstellt, aber dieser Kunde erhält dazu keine E-Mail. Mit Portalzugang sieht er sie dort, sonst übergeben Sie sie selbst. Zurückgehaltene E-Mails erscheinen im E-Mail-Protokoll als „Unterdrückt“. Galerie-E-Mails sind nicht betroffen. Kopien an weitere Empfänger desselben Dokuments (z. B. eine Treuhänderin in CC) werden ebenfalls zurückgehalten. E-Mails, die beim Einschalten bereits in der Warteschlange sind, gehen noch raus.",
+      "whatsappOptIn": "Kunde hat WhatsApp-Nachrichten zugestimmt",
+      "whatsappOptInHelp": "Schalten Sie dies nur ein, wenn der Kunde zugestimmt hat, Nachrichten per WhatsApp zu erhalten. Erinnerungen und Workflow-Nachrichten gehen dann zusätzlich an seine Telefonnummer.",
+      "whatsappOptInSince": "Seit {{date}}",
+      "whatsappOptInNoPhone": "Es ist keine Telefonnummer hinterlegt, daher kann noch nichts per WhatsApp gesendet werden."
     },
     "hours": {
       "section": "Stunden",
@@ -9217,7 +9256,8 @@
       "noRebills": "Noch keine weiterverrechneten oder durchlaufenden Lieferantenrechnungen für diesen Kunden.",
       "companyName": "Firmenname",
       "marketingSection": "Newsletter-Einwilligung",
-      "groupsSection": "Gruppen"
+      "groupsSection": "Gruppen",
+      "whatsappSection": "WhatsApp-Nachrichten"
     },
     "billing": {
       "section": "Abrechnungsrhythmus",
@@ -11416,7 +11456,9 @@
       "dashboardOverview": "CRM-Übersicht im Dashboard",
       "dashboardOverviewHint": "CRM-Übersichtskacheln im Admin-Dashboard ausblenden. Alle Kacheln werden standardmäßig angezeigt; zum Ausblenden abwählen.",
       "documents": "Kundendokumente",
-      "documentsHint": "Dokumente, die Sie im Kundenportal mit Kunden austauschen. Uploads von Kunden bleiben für sie gesperrt, bis sie geprüft wurden."
+      "documentsHint": "Dokumente, die Sie im Kundenportal mit Kunden austauschen. Uploads von Kunden bleiben für sie gesperrt, bis sie geprüft wurden.",
+      "portalInvitations": "Kundenportal-Einladungen",
+      "portalInvitationsHint": "Erinnern Sie Kunden, die ihre Portal-Einladung noch nicht angenommen haben. Die Erinnerung wird einmal gesendet und enthält einen neuen Link; der Link aus der ersten Einladung funktioniert dann nicht mehr. Einladungen laufen nach 7 Tagen ab, wählen Sie also weniger Tage."
     },
     "installmentDefaults": {
       "help": "Vorbelegung der Trigger für neue Zeilen im Teilzahlungs-Panel. Pro-Dokument-Anpassungen überschreiben; bestehende Dokumente behalten ihren gespeicherten Plan.",
@@ -11611,6 +11653,15 @@
       "repeat": "Datum erneut ausgeben",
       "omit": "Zeile weglassen",
       "help": "Gilt nur, wenn das Leistungsdatum auf das Rechnungsdatum fällt; ein Leistungszeitraum wird immer ausgegeben. Das Steuerrecht in CH/LI und DE/AT verlangt den Leistungszeitpunkt auf der Rechnung — die Zeile wegzulassen ist eine Entscheidung, die Sie mit Ihrem Treuhänder bzw. Steuerberater abstimmen sollten."
+    },
+    "crm_portal_invitation_reminder_days": {
+      "label": "Erinnern nach (Tagen, 0 = aus)"
+    },
+    "crm_portal_invitation_reminder_email": {
+      "label": "Erinnerung per E-Mail senden"
+    },
+    "crm_portal_invitation_reminder_whatsapp": {
+      "label": "Zusätzlich per WhatsApp senden (nur an Kunden, die WhatsApp-Nachrichten zugestimmt haben und eine Telefonnummer hinterlegt haben)"
     }
   },
   "quoteResponse": {
@@ -11681,7 +11732,9 @@
     "bodyLabel": "Text",
     "noTranslation": "Noch keine Übersetzung",
     "saved": "Vorlage gespeichert.",
-    "saveError": "Vorlage konnte nicht gespeichert werden."
+    "saveError": "Vorlage konnte nicht gespeichert werden.",
+    "whatsappLabel": "Erinnerung zusätzlich per WhatsApp senden",
+    "whatsappHelp": "Geht an das Kundenkonto des Events, wenn der Kunde WhatsApp-Nachrichten zugestimmt hat und eine Telefonnummer hinterlegt ist, mit der Vorlage „Event-Erinnerung“ unter Einstellungen → WhatsApp. Wird einmal gesendet, zusammen mit der E-Mail."
   },
   "eventReminderOverride": {
     "title": "Erinnerung vor dem Event",

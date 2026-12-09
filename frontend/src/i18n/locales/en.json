@@ -1590,7 +1590,10 @@
       "gateHint": "Emails the admin a confirm/deny link; routes to the “confirm” or “deny” edge.",
       "groups": "Customer groups",
       "groupsNoPermission": "Listing customer groups needs the customers.view permission.",
-      "groupsHint": "Checked when this step runs. Needs a customer on the run: customer, quote, contract and invoice triggers have one; on gallery and event triggers this is always “no”."
+      "groupsHint": "Checked when this step runs. Needs a customer on the run: customer, quote, contract and invoice triggers have one; on gallery and event triggers this is always “no”.",
+      "whatsappTemplate": "WhatsApp template",
+      "whatsappTemplateNone": "— Select a template —",
+      "whatsappHint": "Goes to the run’s customer (or the event’s customer account) only if they agreed to WhatsApp messages and have a phone number. Set up the template in Settings → WhatsApp; otherwise the step is skipped."
     },
     "confirmDeleteNamed": "Delete \"{{name}}\"? Runs in progress stop and the flow cannot be restored.",
     "deleteAction": "Delete workflow",
@@ -4150,7 +4153,39 @@
       "testHelp": "Sends a static template message to the phone number below to verify Meta credentials + template approval. Includes country code (e.g. +49…).",
       "testSend": "Send test",
       "testSending": "Sending…",
-      "testSentToast": "Test message sent (id: {{id}})."
+      "testSentToast": "Test message sent (id: {{id}}).",
+      "messageTemplates": {
+        "heading": "Message templates",
+        "hint": "WhatsApp only delivers messages through templates Meta approved, so every kind of message needs its own template. Register each template in Meta Business Manager, then enter its name, language and the order of its parameters here. A message is only sent to customers who agreed to WhatsApp messages and have a phone number.",
+        "enabled": "Enabled",
+        "enabledFor": "Send {{type}}",
+        "nameInvalid": "Use lowercase letters, digits and underscores only, as in Meta Business Manager.",
+        "nameRequired": "A template name is required to enable this message.",
+        "types": {
+          "event_reminder": "Event reminder",
+          "portal_invitation_reminder": "Customer portal invitation reminder",
+          "custom_1": "Workflow message 1",
+          "custom_2": "Workflow message 2",
+          "custom_3": "Workflow message 3"
+        },
+        "typeHints": {
+          "event_reminder": "Sent with the pre-event reminder email when \"Also send by WhatsApp\" is on (Reminder emails settings), and by the workflow block.",
+          "portal_invitation_reminder": "Sent with the reminder for customer portal invitations that were not accepted (CRM settings).",
+          "custom_1": "Free slot for the \"Send WhatsApp\" workflow block.",
+          "custom_2": "Free slot for the \"Send WhatsApp\" workflow block.",
+          "custom_3": "Free slot for the \"Send WhatsApp\" workflow block."
+        },
+        "params": {
+          "customer_name": "Customer name",
+          "event_name": "Event name",
+          "event_date": "Event date",
+          "days_until": "Days until the event",
+          "portal_link": "Customer portal link",
+          "invitation_link": "Invitation link",
+          "expiry_date": "Invitation expiry date",
+          "business_name": "Business name"
+        }
+      }
     },
     "mfa": {
       "title": "Two-factor authentication",
@@ -9045,7 +9080,11 @@
       "dayRate": "Default day rate",
       "dayRateHint": "Used by per-day quote lines. Major units ({{currency}}). Leave blank to use the default day rate from Settings → Accounting.",
       "noAdminEmails": "No administrative emails",
-      "noAdminEmailsHint": "Quotes, contracts, invoices and reminders are created as usual, but no email about them is sent to this customer. With portal access they see them there; otherwise you hand them over yourself. Held-back emails appear as “Suppressed” in the email log. Gallery emails are not affected. Copies to other recipients of the same document (e.g. an accountant in CC) are held back too. Emails already queued when you turn this on still go out."
+      "noAdminEmailsHint": "Quotes, contracts, invoices and reminders are created as usual, but no email about them is sent to this customer. With portal access they see them there; otherwise you hand them over yourself. Held-back emails appear as “Suppressed” in the email log. Gallery emails are not affected. Copies to other recipients of the same document (e.g. an accountant in CC) are held back too. Emails already queued when you turn this on still go out.",
+      "whatsappOptIn": "Customer agreed to WhatsApp messages",
+      "whatsappOptInHelp": "Only switch this on once the customer has agreed to receive messages by WhatsApp. Reminders and workflow messages are then also sent to their phone number.",
+      "whatsappOptInSince": "Since {{date}}",
+      "whatsappOptInNoPhone": "No phone number is set, so nothing can be sent by WhatsApp yet."
     },
     "hours": {
       "section": "Hours",
@@ -9252,7 +9291,8 @@
       "noRebills": "No re-billed or passed-through supplier invoices for this customer yet.",
       "companyName": "Company name",
       "marketingSection": "Newsletter consent",
-      "groupsSection": "Groups"
+      "groupsSection": "Groups",
+      "whatsappSection": "WhatsApp messages"
     },
     "billing": {
       "section": "Billing cadence",
@@ -11451,7 +11491,9 @@
       "dashboardOverview": "Dashboard CRM overview",
       "dashboardOverviewHint": "Hide CRM overview tiles on the admin dashboard. All tiles render by default; uncheck to hide.",
       "documents": "Customer documents",
-      "documentsHint": "Documents exchanged with customers in their portal. Customer uploads stay unavailable to them until reviewed."
+      "documentsHint": "Documents exchanged with customers in their portal. Customer uploads stay unavailable to them until reviewed.",
+      "portalInvitations": "Customer portal invitations",
+      "portalInvitationsHint": "Remind customers who have not accepted their portal invitation yet. The reminder is sent once and carries a new link; the link from the first invitation stops working. Invitations expire after 7 days, so choose fewer days than that."
     },
     "paymentDefaults": {
       "help": "Pre-filled on every new quote and invoice. The editor still lets you pick a different combination per document.",
@@ -11646,6 +11688,15 @@
       "repeat": "Print the date again",
       "omit": "Leave the row out",
       "help": "Only applies when the service date falls on the invoice date; a service period always prints. Tax law in CH/LI and DE/AT wants the time of supply on the invoice, so leaving the row out is a decision to confirm with your tax advisor."
+    },
+    "crm_portal_invitation_reminder_days": {
+      "label": "Remind after (days, 0 = off)"
+    },
+    "crm_portal_invitation_reminder_email": {
+      "label": "Send the reminder by email"
+    },
+    "crm_portal_invitation_reminder_whatsapp": {
+      "label": "Also send it by WhatsApp (only to customers who agreed to WhatsApp messages and have a phone number)"
     }
   },
   "quoteResponse": {
@@ -11716,7 +11767,9 @@
     "bodyLabel": "Body",
     "noTranslation": "No translation yet",
     "saved": "Template saved.",
-    "saveError": "Could not save template."
+    "saveError": "Could not save template.",
+    "whatsappLabel": "Also send the reminder by WhatsApp",
+    "whatsappHelp": "Goes to the event’s customer account when the customer agreed to WhatsApp messages and has a phone number, using the “Event reminder” template in Settings → WhatsApp. Sent once, together with the email."
   },
   "eventReminderOverride": {
     "title": "Pre-event reminder",

@@ -27,6 +27,14 @@ const TOKEN_TABLES = [
   ['customer_password_resets', 'used_at'],
 ];
 const LINK_EMAIL_TYPES = new Set(['admin_invitation', 'customer_invitation', 'customer_password_reset']);
+// Mail types whose pending rows the database refuses to hold unsealed: the
+// account-recovery types plus the portal-invitation reminder, which carries
+// a fresh invitation link (migration 394). Kept in step with
+// PROTECTED_TYPES in utils/emailQueueEncryption.
+const GUARDED_EMAIL_TYPES_SQL = [
+  'admin_invitation', 'admin_password_reset', 'customer_invitation', 'customer_password_reset',
+  'customer_invitation_reminder',
+].map((type) => `'${type}'`).join(', ');
 const TOKEN_GUARD_TABLES = TOKEN_TABLES.map(([tableName]) => tableName);
 const EMAIL_GUARD_NAME = 'picpeak_recovery_email_queue_guard';
 
@@ -359,7 +367,7 @@ async function installAccountRecoveryWriteGuards(knex) {
     if (hasEmailQueue) await knex.raw(`
       CREATE FUNCTION picpeak_recovery_email_guard() RETURNS trigger AS $$
       BEGIN
-        IF NEW.email_type IN ('admin_invitation', 'admin_password_reset', 'customer_invitation', 'customer_password_reset')
+        IF NEW.email_type IN (${GUARDED_EMAIL_TYPES_SQL})
            AND NEW.status IN ('pending', '${PROTECTED_PENDING_STATUS}')
            AND (NEW.status <> '${PROTECTED_PENDING_STATUS}'
                 OR CASE WHEN jsonb_typeof(NEW.email_data::jsonb) = 'object' THEN
@@ -404,7 +412,7 @@ async function installAccountRecoveryWriteGuards(knex) {
     `);
   }
   const sqliteGuard = `
-    WHEN NEW.email_type IN ('admin_invitation', 'admin_password_reset', 'customer_invitation', 'customer_password_reset')
+    WHEN NEW.email_type IN (${GUARDED_EMAIL_TYPES_SQL})
       AND NEW.status IN ('pending', '${PROTECTED_PENDING_STATUS}')
       AND (NEW.status <> '${PROTECTED_PENDING_STATUS}' OR CASE
         WHEN json_valid(COALESCE(CAST(NEW.email_data AS TEXT), '')) = 1 THEN

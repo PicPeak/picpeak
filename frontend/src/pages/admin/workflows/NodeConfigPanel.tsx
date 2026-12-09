@@ -28,6 +28,7 @@ const ACTIONS = [
   ['queue_payment_check', 'Send payment-check email (dunning gate)'],
   ['escalate_to_collections', 'Hand off to collections (email admin)'],
   ['send_email', 'Send email'],
+  ['send_whatsapp', 'Send WhatsApp'],
   ['notify_pre_event', 'Send pre-event reminder'],
   ['notify_gallery_expiring', 'Send gallery-expiring warning'],
   ['notify_gallery_expired', 'Send gallery-expired email'],
@@ -41,6 +42,14 @@ const ACTIONS = [
   ['send_document', 'Send the document'],
   ['webhook', 'Call a webhook'],
   ['noop', 'Do nothing'],
+];
+// Template slots the "Send WhatsApp" block can use (backend
+// whatsappTemplates.WORKFLOW_MESSAGE_TYPES), configured in Settings → WhatsApp.
+const WHATSAPP_SLOTS = [
+  ['event_reminder', 'Event reminder'],
+  ['custom_1', 'Workflow message 1'],
+  ['custom_2', 'Workflow message 2'],
+  ['custom_3', 'Workflow message 3'],
 ];
 const CONDITIONS = [
   ['invoice_paid', 'Invoice is paid'],
@@ -120,6 +129,20 @@ export const NodeConfigPanel: React.FC<Props> = ({ nodeType, config, onChange, w
             <input className={field} value={config.emailType || ''} onChange={(e) => set({ emailType: e.target.value })} placeholder="invoice_reminder" />
           </Row>
         </>
+      )}
+
+      {nodeType === 'action' && config.action === 'send_whatsapp' && (
+        <Row label={t('workflows.editor.whatsappTemplate', 'WhatsApp template')}>
+          <select className={field} value={config.messageType || ''} onChange={(e) => set({ messageType: e.target.value || undefined })}>
+            <option value="">{t('workflows.editor.whatsappTemplateNone', '— Select a template —')}</option>
+            {WHATSAPP_SLOTS.map(([v, l]) => (
+              <option key={v} value={v}>{t(`settings.whatsapp.messageTemplates.types.${v}`, l)}</option>
+            ))}
+          </select>
+          <p className="text-xs text-muted mt-1">
+            {t('workflows.editor.whatsappHint', 'Goes to the run’s customer (or the event’s customer account) only if they agreed to WhatsApp messages and have a phone number. Set up the template in Settings → WhatsApp; otherwise the step is skipped.')}
+          </p>
+        </Row>
       )}
 
       {nodeType === 'action' && config.action === 'notify_pre_event' && (
