@@ -1354,13 +1354,26 @@ async function eraseCustomer(id, erasedByAdminId) {
   // before the transaction, like the others here.
   const whatsappQueueTable = await db.schema.hasTable('whatsapp_queue');
   const whatsappOwnerColumn = whatsappQueueTable && await db.schema.hasColumn('whatsapp_queue', 'customer_account_id');
-  let whatsappPhone = null;
-  if (whatsappQueueTable && customer.phone) {
+  const normalizeWhatsapp = (value) => {
     try {
-      whatsappPhone = require('./whatsappService').normalizePhone(customer.phone);
+      return value ? require('./whatsappService').normalizePhone(value) : null;
     } catch (_) {
-      whatsappPhone = null;
+      return null;
     }
+  };
+  const whatsappPhone = whatsappQueueTable ? normalizeWhatsapp(customer.phone) : null;
+  // Rows without an owner (the per-event gallery message) store the number
+  // as it was entered, spaces and all. Compare in normalised form: the ids of
+  // the ownerless rows addressed to this customer's number.
+  let ownerlessWhatsappIds = [];
+  if (whatsappPhone) {
+    const ownerless = await db('whatsapp_queue')
+      .modify((q) => { if (whatsappOwnerColumn) q.whereNull('customer_account_id'); })
+      .whereNot('recipient_phone', 'erased')
+      .select('id', 'recipient_phone');
+    ownerlessWhatsappIds = ownerless
+      .filter((row) => normalizeWhatsapp(row.recipient_phone) === whatsappPhone)
+      .map((row) => row.id);
   }
   // Campaigns touched by the email_queue cancellation below (#1593 bug 3) —
   // their email_campaign_recipients rows and counters are recomputed once
@@ -1542,13 +1555,8 @@ async function eraseCustomer(id, erasedByAdminId) {
     // number or its message data afterwards.
     const customerWhatsapp = (query) => query.where((q) => {
       if (whatsappOwnerColumn) q.where('customer_account_id', id);
-      if (whatsappPhone) {
-        q.orWhere((legacy) => {
-          if (whatsappOwnerColumn) legacy.whereNull('customer_account_id');
-          legacy.where('recipient_phone', whatsappPhone);
-        });
-      }
-      if (!whatsappOwnerColumn && !whatsappPhone) q.whereRaw('1 = 0');
+      if (ownerlessWhatsappIds.length) q.orWhereIn('id', ownerlessWhatsappIds);
+      if (!whatsappOwnerColumn && !ownerlessWhatsappIds.length) q.whereRaw('1 = 0');
     });
     if (whatsappQueueTable) {
       await customerWhatsapp(trx('whatsapp_queue'))

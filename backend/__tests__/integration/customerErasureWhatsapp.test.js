@@ -42,6 +42,7 @@ test('erasing a customer cancels and redacts their own queued WhatsApp messages 
     row(current, 'sending', id), // mid-send when the erasure starts
     row(current, 'sent', id),
     row(current, 'pending', null), // a per-event gallery message to this number
+    row('+49 151 2345 6789', 'pending', null), // the same, stored as entered
     row(current, 'pending', otherId), // another customer sharing the number
   ]);
 
@@ -49,7 +50,7 @@ test('erasing a customer cancels and redacts their own queued WhatsApp messages 
 
   const rows = await db('whatsapp_queue').orderBy('id');
   const erased = rows.filter((r) => r.recipient_phone === 'erased');
-  expect(erased.map((r) => r.status)).toEqual(['cancelled', 'cancelled', 'sent', 'cancelled']);
+  expect(erased.map((r) => r.status)).toEqual(['cancelled', 'cancelled', 'sent', 'cancelled', 'cancelled']);
   for (const r of erased) expect(JSON.stringify(r.message_data)).not.toContain('Private');
   const kept = rows.find((r) => Number(r.customer_account_id) === Number(otherId));
   expect(kept).toMatchObject({ recipient_phone: current, status: 'pending' });

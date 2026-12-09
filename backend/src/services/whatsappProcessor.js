@@ -417,6 +417,11 @@ async function processWhatsAppQueue() {
         }
       }
 
+      // Last look before it leaves: erasure may have cancelled the claimed row
+      // while this message was being prepared.
+      const stillClaimed = await mine().first('id');
+      if (!stillClaimed) continue;
+
       await sendWhatsAppMessage(item.recipient_phone, sendConfig, metaLang, components);
 
       await mine()
