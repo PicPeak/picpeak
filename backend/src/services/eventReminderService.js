@@ -267,7 +267,60 @@ async function sendReminderForEvent(eventId, { templateGroup = null } = {}) {
     sent += 1;
   }
   await db('events').where({ id: row.id }).update({ event_reminder_sent_at: new Date() });
-  return { sent, skipped: 0, offsetDays };
+  // The WhatsApp copy rides on the email send (migration 394): it is tried
+  // exactly when the email goes out, so the email stamp above already keeps a
+  // later tick from coming back. Its own failure never undoes the email.
+  let whatsapp = 0;
+  try {
+    whatsapp = await sendReminderWhatsapp(row);
+  } catch (err) {
+    logger.error('Event reminder WhatsApp failed', { eventId: row.id, err: err.message });
+  }
+  return { sent, skipped: 0, offsetDays, whatsapp };
+}
+
+/**
+ * Queue the event reminder by WhatsApp to the event's customer account(s),
+ * when `crm_event_reminders_whatsapp` is on and the channel, template,
+ * opt-in and phone checks (whatsappMessaging) pass. Claims
+ * `events.event_reminder_whatsapp_sent_at` first, so two replicas (or a
+ * workflow run next to the legacy pass) queue it once; the claim is handed
+ * back when nobody could be messaged. Returns the number queued.
+ */
+async function sendReminderWhatsapp(eventRow) {
+  const wanted = await getAppSetting('crm_event_reminders_whatsapp');
+  if (wanted !== true && wanted !== 'true' && wanted !== 1 && wanted !== '1') return 0;
+  if (eventRow.event_reminder_whatsapp_sent_at) return 0;
+  const whatsappMessaging = require('./whatsappMessaging');
+  const status = await whatsappMessaging.channelStatus('event_reminder');
+  if (!status.ready) return 0;
+  const customers = await whatsappMessaging.eventCustomers(eventRow);
+  const reachable = customers.filter((c) => whatsappMessaging.customerPhone(c).phone);
+  if (reachable.length === 0) return 0;
+
+  const stamp = new Date().toISOString();
+  const claimed = await db('events')
+    .where({ id: eventRow.id })
+    .whereNull('event_reminder_whatsapp_sent_at')
+    .update({ event_reminder_whatsapp_sent_at: stamp });
+  if (claimed !== 1) return 0;
+
+  let queued = 0;
+  try {
+    for (const customer of reachable) {
+      const data = await whatsappMessaging.eventMessageData(eventRow, customer);
+      const res = await whatsappMessaging.queueForCustomer({
+        customer, messageType: 'event_reminder', eventId: eventRow.id, data, channelChecked: true,
+      });
+      if (res.queued) queued += 1;
+    }
+  } finally {
+    if (queued === 0) {
+      await db('events').where({ id: eventRow.id, event_reminder_whatsapp_sent_at: stamp })
+        .update({ event_reminder_whatsapp_sent_at: null });
+    }
+  }
+  return queued;
 }
 
 /**
@@ -298,6 +351,7 @@ async function resolveReminderRecipients(eventRow) {
 module.exports = {
   runEventReminderPass,
   sendReminderForEvent,
+  sendReminderWhatsapp,
   // exported for tests
   _internal: {
     resolveTemplateKey,

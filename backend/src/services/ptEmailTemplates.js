@@ -219,6 +219,17 @@ const PT_EMAIL_TEMPLATES = {
 <p style="text-align: center; margin: 30px 0;"><a href="{{admin_link}}" class="button">Revisar no painel</a></p>`,
     body_text: '{{customer_name}} enviou {{document_title}} pelo portal do cliente. O documento fica indisponível para o cliente até ser revisado.\n\nRevisar: {{admin_link}}',
   },
+  customer_invitation_reminder: {
+    subject: 'Lembrete: sua conta de cliente está esperando por você',
+    body_html: `<h2>Sua conta de cliente está esperando por você</h2>
+<p>Há algum tempo você foi convidado a criar uma conta de cliente, onde pode ver todas as galerias dos seus eventos em um só lugar. A conta ainda não foi configurada.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{invite_link}}" class="button">Configurar minha conta</a></p>
+<p>Este convite expira em {{expires_at}}. Use o link deste e-mail: o link do primeiro convite não funciona mais.</p>
+<p style="word-break: break-all; font-size: 13px; color: #666;">{{invite_link}}</p>
+<p>Se você não esperava este e-mail, pode ignorá-lo com segurança.</p>
+{{#if business_name}}<p>{{business_name}}</p>{{/if}}`,
+    body_text: 'Há algum tempo você foi convidado a criar uma conta de cliente, onde pode ver todas as galerias dos seus eventos em um só lugar. A conta ainda não foi configurada.\n\nConfigurar minha conta: {{invite_link}}\n\nEste convite expira em {{expires_at}}. Use o link deste e-mail: o link do primeiro convite não funciona mais.\n\nSe você não esperava este e-mail, pode ignorá-lo com segurança.{{#if business_name}}\n\n{{business_name}}{{/if}}',
+  },
   delivery_due_reminder: {
     subject: '{{#if overdue}}Atrasada{{/if}}{{#if due_soon}}Prazo próximo{{/if}}: galeria completa de {{event_name}}',
     body_html: `<h2>{{#if overdue}}Galeria completa atrasada{{/if}}{{#if due_soon}}Prazo da galeria completa se aproximando{{/if}}</h2>
