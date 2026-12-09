@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.214.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.213.2-beta.0...v3.214.0-beta.0) (2026-12-09)
+
+
+### Features
+
+* **whatsapp:** event and portal-invitation reminders by WhatsApp, a Send WhatsApp workflow block and customer opt-in ([#2773](https://github.com/PicPeak/picpeak/issues/2773)) ([bde9cb7](https://github.com/PicPeak/picpeak/commit/bde9cb765e918a31cbc809fe3c4e0d84a7a3a03f))
+
 ## [3.213.2-beta.0](https://github.com/PicPeak/picpeak/compare/v3.213.1-beta.0...v3.213.2-beta.0) (2026-12-08)
 
 
