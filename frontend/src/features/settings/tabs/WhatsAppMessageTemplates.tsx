@@ -157,7 +157,7 @@ export const WhatsAppMessageTemplates: React.FC<Props> = ({ templates, onChange 
                   <p className="text-xs font-medium text-body mb-1">
                     {t('settings.whatsapp.templateParams', 'Template parameters')}
                   </p>
-                  <ul className="rounded-lg border border-line divide-y divide-line">
+                  <ul className="min-w-0 rounded-lg border border-line divide-y divide-line">
                     {allowed.map((key) => {
                       const idx = tpl.template_params.indexOf(key);
                       const included = idx >= 0;
@@ -171,14 +171,14 @@ export const WhatsAppMessageTemplates: React.FC<Props> = ({ templates, onChange 
                             className="rounded border-line-strong"
                             aria-label={`${label}: ${paramLabel}`}
                           />
-                          <span className="flex-1 text-sm text-body">
+                          <span className="flex-1 min-w-0 break-words text-sm text-body">
                             <span className="font-mono text-xs text-muted mr-2">
                               {included ? `{{${idx + 1}}}` : '—'}
                             </span>
                             {paramLabel}
                           </span>
                           {included && (
-                            <div className="flex items-center gap-1">
+                            <div className="flex flex-none items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => moveParam(tpl, idx, -1)}
