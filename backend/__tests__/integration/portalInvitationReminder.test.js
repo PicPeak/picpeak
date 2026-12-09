@@ -171,3 +171,20 @@ describe('WhatsApp', () => {
     }
   });
 });
+
+test('a failed queue insert leaves the invitation and its original link untouched', async () => {
+  const { id, token } = await invite();
+  const emailProcessor = require('../../src/services/emailProcessor');
+  const spy = jest.spyOn(emailProcessor, 'queueEmail').mockRejectedValueOnce(new Error('connection lost'));
+  try {
+    await service.runPortalInvitationReminderPass();
+  } finally {
+    spy.mockRestore();
+  }
+  const row = await db('customer_invitations').where({ id }).first();
+  expect(row.reminder_sent_at).toBeNull();
+  expect(row.token_digest).toBe(digestCapabilityToken(token));
+  // The next pass reminds it normally.
+  await service.runPortalInvitationReminderPass();
+  expect((await db('customer_invitations').where({ id }).first()).reminder_sent_at).not.toBeNull();
+});

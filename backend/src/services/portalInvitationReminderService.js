@@ -85,68 +85,67 @@ async function runPortalInvitationReminderPass(now = Date.now()) {
   return result;
 }
 
-/** Remind one invitation; true when something was queued. */
+/**
+ * Remind one invitation; true when something was queued. The token rotation
+ * and the queue rows commit in one transaction: a crash or lost connection in
+ * between leaves the invitation untouched (old link valid, no stamp), never a
+ * rotated token that no queued message carries.
+ */
 async function remindInvitation(invitation, settings, whatsappReady, now) {
-  // A passive customer with this address may be reachable by WhatsApp.
+  // Everything read from the global connection happens before the
+  // transaction (SQLite has one writer connection).
   const customer = whatsappReady
     ? await db('customer_accounts').whereRaw('LOWER(email) = ?', [String(invitation.email).toLowerCase()]).first()
     : null;
   const sendWhatsapp = Boolean(customer && whatsappMessaging.customerPhone(customer).phone);
   if (!settings.email && !sendWhatsapp) return false; // nothing could carry the new link
 
-  // Claim + rotate in one conditional write: a second replica, an acceptance
-  // or a cancellation in between leaves zero rows and this run stands down.
   const token = crypto.randomBytes(32).toString('hex');
   const stamp = new Date(now).toISOString();
-  const claimed = await db('customer_invitations')
-    .where({ id: invitation.id })
-    .whereNull('accepted_at')
-    .whereNull('reminder_sent_at')
-    .where('token_digest', invitation.token_digest)
-    .update({ ...capabilityTokenColumns(token), reminder_sent_at: stamp });
-  if (claimed !== 1) return false;
+  const link = `${await whatsappMessaging.frontendBase()}/customer/invite/${token}`;
+  const expiresAt = new Date(toMillis(invitation.expires_at)).toISOString();
+  const businessName = await whatsappMessaging.businessName();
 
-  const rotated = capabilityTokenColumns(token);
-  try {
-    const link = `${await whatsappMessaging.frontendBase()}/customer/invite/${token}`;
-    const expiresAt = new Date(toMillis(invitation.expires_at)).toISOString();
-    const businessName = await whatsappMessaging.businessName();
-    const channels = [];
+  const channels = await db.transaction(async (trx) => {
+    const claimed = await trx('customer_invitations')
+      .where({ id: invitation.id })
+      .whereNull('accepted_at')
+      .whereNull('reminder_sent_at')
+      .where('token_digest', invitation.token_digest)
+      .update({ ...capabilityTokenColumns(token), reminder_sent_at: stamp });
+    if (claimed !== 1) return [];
+    const queued = [];
     if (settings.email) {
-      await emailProcessor.queueEmail(null, invitation.email, 'customer_invitation_reminder', {
+      const ok = await emailProcessor.queueEmail(null, invitation.email, 'customer_invitation_reminder', {
         invite_link: link,
         expires_at: expiresAt,
         business_name: businessName,
-      });
-      channels.push('email');
+      }, { trx });
+      if (ok === true) queued.push('email'); // false: no recipient; 'suppressed': opted out
     }
     if (sendWhatsapp) {
-      try {
-        const res = await whatsappMessaging.queueForCustomer({
-          customer,
-          messageType: 'portal_invitation_reminder',
-          data: { invitation_link: link, expiry_date: expiresAt, business_name: businessName },
-          channelChecked: true,
-        });
-        if (res.queued) channels.push('whatsapp');
-      } catch (err) {
-        // The email (if any) already carries the new link, so the rotation
-        // stands; only with nothing queued is it handed back below.
-        logger.error('Portal invitation reminder WhatsApp failed', { invitationId: invitation.id, err: err.message });
-      }
+      const res = await whatsappMessaging.queueForCustomer({
+        customer,
+        messageType: 'portal_invitation_reminder',
+        data: { invitation_link: link, expiry_date: expiresAt, business_name: businessName },
+        channelChecked: true,
+        trx,
+      });
+      if (res.queued) queued.push('whatsapp');
     }
-    if (channels.length === 0) throw new Error('no channel queued the reminder');
-    await logActivity('customer_invitation_reminded',
-      { invitationId: invitation.id, channels }, null, { type: 'system', name: null });
-    return true;
-  } catch (err) {
-    // Hand the invitation back as it was: the earlier link works again and
-    // a later run may retry.
-    await db('customer_invitations')
-      .where({ id: invitation.id, token_digest: rotated.token_digest })
-      .update({ token: invitation.token, token_digest: invitation.token_digest, reminder_sent_at: null });
+    // Nothing carries the new link: roll the rotation back.
+    if (queued.length === 0) throw new NothingQueued();
+    return queued;
+  }).catch((err) => {
+    if (err instanceof NothingQueued) return [];
     throw err;
-  }
+  });
+  if (channels.length === 0) return false;
+  await logActivity('customer_invitation_reminded',
+    { invitationId: invitation.id, channels }, null, { type: 'system', name: null });
+  return true;
 }
+
+class NothingQueued extends Error {}
 
 module.exports = { runPortalInvitationReminderPass, _internal: { reminderSettings } };

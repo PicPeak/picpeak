@@ -94,6 +94,8 @@ const DOCUMENT_ACTION_PERMISSIONS = {
   queue_payment_check: () => ['bills.manage'],
   escalate_to_collections: () => ['bills.manage'],
   send_email: () => ['email.send'],
+  // Messages customers by WhatsApp: the permission POST /admin/whatsapp/test needs.
+  send_whatsapp: () => ['whatsapp.manage'],
 };
 
 function documentPermissionsFor(nodes = []) {

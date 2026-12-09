@@ -109,7 +109,7 @@ async function eventCustomers(eventRow) {
  * name are filled in when the caller leaves them out. Checks the channel
  * unless the caller already did (`channelChecked`).
  */
-async function queueForCustomer({ customer, messageType, eventId = null, data = {}, channelChecked = false }) {
+async function queueForCustomer({ customer, messageType, eventId = null, data = {}, channelChecked = false, trx = null }) {
   if (!channelChecked) {
     const status = await channelStatus(messageType);
     if (!status.ready) return { skipped: true, reason: status.reason };
@@ -120,7 +120,7 @@ async function queueForCustomer({ customer, messageType, eventId = null, data = 
     customer_name: customerDisplayName(customer),
     language: customer.preferred_language || null,
     ...data,
-  }, { customerAccountId: customer.id });
+  }, { customerAccountId: customer.id, trx });
   return { queued: true };
 }
 

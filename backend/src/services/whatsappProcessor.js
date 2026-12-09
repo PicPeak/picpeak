@@ -273,9 +273,11 @@ async function getWhatsAppConfig() {
  * flag before calling; that also keeps the customer-facing error path (silent
  * feature disabled vs. real queue failure) distinguishable.
  */
-async function queueWhatsapp(eventId, recipientPhone, messageType, messageData, { customerAccountId = null } = {}) {
+async function queueWhatsapp(eventId, recipientPhone, messageType, messageData, { customerAccountId = null, trx = null } = {}) {
   try {
-    await db('whatsapp_queue').insert({
+    // trx: the caller's transaction, when the row must commit or roll back
+    // with the caller's own write (the invitation reminder's token rotation).
+    await (trx || db)('whatsapp_queue').insert({
       event_id: eventId,
       ...(customerAccountId ? { customer_account_id: customerAccountId } : {}),
       recipient_phone: recipientPhone,

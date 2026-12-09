@@ -132,6 +132,7 @@ describe('saving a graph with document actions needs the matching CRM permission
     [{ action: 'send_document', document: 'contract' }],
     [{ action: 'send_email', recipientClass: 'customer', to: 'someone@example.test' }],
     [{ action: 'send_email', recipientClass: 'admin' }],
+    [{ action: 'send_whatsapp', messageType: 'event_reminder' }],
   ])('workflows.manage alone cannot create %j', async action => {
     const res = await request(app).post('/api/admin/workflows').set(as(workflowOnlyId)).send(graph(action));
     expect(res.status).toBe(403);
@@ -147,6 +148,14 @@ describe('saving a graph with document actions needs the matching CRM permission
   test('flows without document or mail actions still save with workflows.manage', async () => {
     expect((await request(app).post('/api/admin/workflows').set(as(workflowOnlyId))
       .send(graph({ action: 'log', message: 'hello' }))).status).toBe(201);
+  });
+
+  test('a WhatsApp action saves for an author holding whatsapp.manage', async () => {
+    const whatsappAuthorId = await adminWith('whatsapp-author', await roleWith('wf_whatsapp_fixture',
+      ['workflows.view', 'workflows.manage', 'whatsapp.manage']));
+    require('../../src/middleware/permissions').clearPermissionCache();
+    expect((await request(app).post('/api/admin/workflows').set(as(whatsappAuthorId))
+      .send(graph({ action: 'send_whatsapp', messageType: 'event_reminder' }))).status).toBe(201);
   });
 
   test('a mail action saves for an author holding email.send', async () => {
