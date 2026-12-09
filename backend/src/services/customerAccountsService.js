@@ -1348,6 +1348,18 @@ async function eraseCustomer(id, erasedByAdminId) {
     : { type: 'system' };
   let erasedContracts = { cancelled: [], redacted: [], retained: [] };
   const signerQueueTargets = await contractSignerQueueTargets(contractPlan);
+  // WhatsApp (migration 394 queues reminders to opted-in customers): the
+  // customer's number in the form the queue stores it. Read before the
+  // transaction, like the other schema reads here.
+  const whatsappQueueTable = await db.schema.hasTable('whatsapp_queue');
+  let whatsappPhone = null;
+  if (whatsappQueueTable && customer.phone) {
+    try {
+      whatsappPhone = require('./whatsappService').normalizePhone(customer.phone);
+    } catch (_) {
+      whatsappPhone = null;
+    }
+  }
   // Campaigns touched by the email_queue cancellation below (#1593 bug 3) —
   // their email_campaign_recipients rows and counters are recomputed once
   // this transaction commits (recomputeCounts reads through the shared
@@ -1521,6 +1533,20 @@ async function eraseCustomer(id, erasedByAdminId) {
         .where('status', 'queued')
         .update({ status: 'cancelled' });
       touchedCampaignIds.add(row.campaign_id);
+    }
+
+    // whatsapp_queue: a reminder still waiting for this number is cancelled,
+    // and no row keeps the number or its message data afterwards.
+    if (whatsappPhone) {
+      await trx('whatsapp_queue')
+        .where({ recipient_phone: whatsappPhone, status: 'pending' })
+        .update({ status: 'cancelled' });
+      await trx('whatsapp_queue')
+        .where({ recipient_phone: whatsappPhone })
+        .update({
+          recipient_phone: 'erased',
+          message_data: JSON.stringify({ redacted: true, reason: 'customer_erased' }),
+        });
     }
 
     await auditedUpdate(trx, 'customer_accounts', { id }, {

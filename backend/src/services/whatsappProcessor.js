@@ -261,7 +261,9 @@ async function queueWhatsapp(eventId, recipientPhone, messageType, messageData) 
       retry_count: 0,
       created_at: new Date(),
     });
-    logger.info(`WhatsApp queued: ${messageType} → ${recipientPhone}`);
+    // Never the full number in the log: the last three digits identify a
+    // send well enough for support.
+    logger.info(`WhatsApp queued: ${messageType} → …${String(recipientPhone).slice(-3)}`);
   } catch (error) {
     logger.error('Error queueing WhatsApp message:', error);
     throw error;
