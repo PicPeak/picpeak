@@ -1,0 +1,148 @@
+/**
+ * Issue 2777: the badges on a gallery tile follow the gallery's feedback
+ * settings.
+ *
+ * - The rating badge is hidden when Star Ratings is off, even for a photo
+ *   rated before the switch was turned off.
+ * - A photo with favorites gets a favorite badge when Favorites is on.
+ * - In Masonry the count chips sit in one row with the colour-label dots and
+ *   the guest's approve / reject mark. Positioned in the same corner on their
+ *   own, they covered the mark.
+ */
+import React from 'react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+import { GridGalleryLayout } from '../GridGalleryLayout';
+import { MasonryGalleryLayout } from '../MasonryGalleryLayout';
+import type { Photo } from '../../../../types';
+
+const theme = vi.hoisted(() => ({ gallerySettings: {} as Record<string, unknown> }));
+
+vi.mock('react-intersection-observer', () => ({ useInView: () => ({ ref: vi.fn(), inView: true }) }));
+vi.mock('../../../common', () => ({
+  AuthenticatedImage: ({ src, alt }: { src: string; alt?: string }) => <img src={src} alt={alt} />,
+  PoweredBy: () => null,
+  Button: ({ children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...rest}>{children}</button>,
+}));
+vi.mock('../../../../contexts/ThemeContext', () => ({ useTheme: () => ({ theme }) }));
+vi.mock('../../../../contexts/GuestIdentityContext', () => ({ useGuestIdentityOptional: () => null }));
+vi.mock('../../../../services/feedback.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../services/feedback.service')>()),
+  feedbackService: { submitFeedback: vi.fn(), getPhotoFeedback: vi.fn() },
+}));
+vi.mock('react-toastify', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, fallback?: unknown) => (typeof fallback === 'string' ? fallback : key),
+    i18n: { language: 'en' },
+  }),
+}));
+
+const photo = (id: number, extra: Partial<Photo>): Photo => ({
+  id,
+  filename: `IMG_${id}.jpg`,
+  url: `/api/gallery/x/photo/${id}`,
+  thumbnail_url: `/api/gallery/x/thumbnail/${id}`,
+  type: 'individual',
+  size: 1,
+  uploaded_at: '2026-01-01T00:00:00Z',
+  width: 4000,
+  height: 3000,
+  my_rating: null,
+  ...extra,
+} as Photo);
+
+// The reporter's four photos.
+const photos = [
+  photo(1, { average_rating: 5 }),                        // rated before ratings went off
+  photo(2, { favorite_count: 1 }),                        // favorited
+  photo(3, { like_count: 1, my_decision: 'approved' }),   // liked and approved
+  photo(4, { my_decision: 'rejected' }),                  // rejected, nothing else
+];
+
+const reporterSettings = { allowLikes: true, allowFavorites: true, allowRatings: false, allowComments: true };
+
+function renderLayout(Layout: React.ComponentType<never>, feedbackOptions: Record<string, boolean>) {
+  const props = {
+    photos,
+    slug: 'x',
+    onPhotoClick: () => {},
+    onOpenPhotoWithFeedback: () => {},
+    onDownload: () => {},
+    selectedPhotos: new Set<number>(),
+    isSelectionMode: false,
+    allowDownloads: true,
+    feedbackEnabled: true,
+    feedbackOptions,
+  } as never;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={queryClient}><Layout {...props} /></QueryClientProvider>);
+}
+
+const tileOf = (id: number) => screen.getByAltText(`IMG_${id}.jpg`).closest('.photo-card') as HTMLElement;
+const has = (id: number, icon: string) => tileOf(id).querySelector(`.lucide-${icon}`) !== null;
+
+beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true, writable: true,
+    value: (query: string) => ({
+      matches: false, media: query, onchange: null,
+      addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
+  Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 1440 });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  theme.gallerySettings = {};
+});
+
+describe('Grid tile badges (issue 2777)', () => {
+  it('hides the rating badge when ratings are off and shows the favorite badge', () => {
+    renderLayout(GridGalleryLayout as never, reporterSettings);
+    expect(has(1, 'star')).toBe(false);
+    expect(has(2, 'bookmark')).toBe(true);
+  });
+
+  it('shows the rating badge when ratings are on, and no favorite badge when favorites are off', () => {
+    renderLayout(GridGalleryLayout as never, { ...reporterSettings, allowRatings: true, allowFavorites: false });
+    expect(has(1, 'star')).toBe(true);
+    expect(has(2, 'bookmark')).toBe(false);
+  });
+});
+
+describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s mode tile badges (issue 2777)', (mode) => {
+  beforeEach(() => { theme.gallerySettings = { masonryMode: mode }; });
+
+  it('hides the rating chip when ratings are off and shows the favorite chip', () => {
+    renderLayout(MasonryGalleryLayout as never, reporterSettings);
+    expect(tileOf(1).textContent).not.toContain('5.0');
+    expect(has(1, 'star')).toBe(false);
+    expect(has(2, 'bookmark')).toBe(true);
+  });
+
+  it('shows the rating chip when ratings are on', () => {
+    renderLayout(MasonryGalleryLayout as never, { ...reporterSettings, allowRatings: true });
+    expect(tileOf(1).textContent).toContain('5.0');
+  });
+
+  it('keeps the approve / reject mark in one row with the count chips', () => {
+    renderLayout(MasonryGalleryLayout as never, reporterSettings);
+    const approved = screen.getByRole('img', { name: 'You approved this photo' });
+    expect(tileOf(3).contains(approved)).toBe(true);
+    // The like chip and the mark share one positioned row: two separately
+    // positioned boxes in the same corner paint one over the other.
+    const likeChip = tileOf(3).querySelector('.lucide-heart.text-danger')!;
+    const row = approved.closest('.absolute');
+    expect(row).not.toBeNull();
+    expect(row!.contains(likeChip)).toBe(true);
+
+    expect(tileOf(4).contains(screen.getByRole('img', { name: 'You rejected this photo' }))).toBe(true);
+  });
+});

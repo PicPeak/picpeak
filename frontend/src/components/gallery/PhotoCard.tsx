@@ -123,7 +123,11 @@ export interface PhotoCardProps {
    * otherwise, line up to its right in one row, followed by `topLeftExtras`.
    */
   topLeftControl?: React.ReactNode;
-  /** Rendered last in the `topLeftControl` row (Masonry's count chips). */
+  /**
+   * Rendered last in the top-left row (Masonry's count chips), after the
+   * colour-label dots. Opens that row on its own when there is no
+   * `topLeftControl`.
+   */
   topLeftExtras?: React.ReactNode;
   /**
    * One lane along the bottom edge instead of the corners (Gallery Folio,
@@ -702,7 +706,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
               decision={photo.my_decision}
               part="ring"
             />
-          ) : topLeftControl ? (
+          ) : topLeftControl || topLeftExtras ? (
             <>
               <ColorLabelBadge
                 colorLabel={photo.my_color_label}
@@ -711,7 +715,10 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
                 part="ring"
               />
               {/* The toggle takes the corner; the dots sit right of it, so
-                  neither covers the other (issue 1992). */}
+                  neither covers the other (issue 1992). Without a toggle the
+                  extras still join this row: placed in the same corner on
+                  their own, they painted over the dots and the guest's
+                  approve / reject mark (issue 2777). */}
               <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5">
                 {topLeftControl}
                 <ColorLabelBadge

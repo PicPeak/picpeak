@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageSquare, Star, Heart, Video } from 'lucide-react';
+import { MessageSquare, Star, Heart, Bookmark, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { PhotoCard } from '../PhotoCard';
@@ -31,6 +31,7 @@ interface GridPhotoProps {
   feedbackEnabled?: boolean;
   feedbackOptions?: {
     allowLikes?: boolean;
+    allowFavorites?: boolean;
     allowRatings?: boolean;
     allowComments?: boolean;
     requireNameEmail?: boolean;
@@ -82,7 +83,10 @@ const GridPhoto: React.FC<GridPhotoProps> = ({
     ? 'transition-opacity duration-300'
     : '';
   const likeCount = photo.like_count ?? 0;
-  const averageRating = photo.average_rating ?? 0;
+  // Each chip follows its own feedback setting: an average left over from
+  // before ratings were switched off is not shown (issue 2777).
+  const averageRating = feedbackOptions?.allowRatings ? (photo.average_rating ?? 0) : 0;
+  const favoriteCount = feedbackOptions?.allowFavorites ? (photo.favorite_count ?? 0) : 0;
   const commentCount = photo.comment_count ?? 0;
 
   const isVideo = (photo.media_type === 'video') ||
@@ -91,7 +95,7 @@ const GridPhoto: React.FC<GridPhotoProps> = ({
 
   // Feedback indicators own the bottom-left corner (one row higher on a
   // collage); the first-look pill sits above them (issue 1562).
-  const hasIndicators = commentCount > 0 || averageRating > 0 || likeCount > 0 || liked;
+  const hasIndicators = commentCount > 0 || averageRating > 0 || likeCount > 0 || liked || favoriteCount > 0;
   const firstLookRows = hasIndicators ? (photo.type === 'collage' ? 2 : 1) : 0;
 
   return (
@@ -189,11 +193,16 @@ const GridPhoto: React.FC<GridPhotoProps> = ({
       topLeftControl={visibilityToggle}
     >
       {/* Feedback Indicators (always visible, bottom-left). Show like immediately when user liked */}
-      {(commentCount > 0 || averageRating > 0 || likeCount > 0 || liked) && (
+      {hasIndicators && (
         <div className={`absolute ${photo.type === 'collage' ? 'bottom-8' : 'bottom-2'} left-2 flex items-center gap-1 z-10`}>
           {(likeCount > 0 || liked) && (
             <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/90 backdrop-blur-sm" title={t('gallery.tile.liked', 'Liked')}>
               <Heart className="w-3.5 h-3.5 text-danger" fill="currentColor" />
+            </span>
+          )}
+          {favoriteCount > 0 && (
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/90 backdrop-blur-sm" title={t('gallery.favorited', 'Favorited')}>
+              <Bookmark className="w-3.5 h-3.5 text-accent" fill="currentColor" />
             </span>
           )}
           {averageRating > 0 && (
