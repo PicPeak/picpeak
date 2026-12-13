@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { galleryService, splitIntoArchives } from '../services/gallery.service';
 import { isGalleryLimited } from '../utils/downloadLimit';
 import { DownloadResolutionModal } from '../components/gallery/DownloadResolutionModal';
+import { SaveToPhotosPrompt } from '../components/gallery/SaveToPhotosPrompt';
+import { notifyShareTooLarge } from '../services/shareTapPrompt';
 
 export type StartedArchive = Awaited<ReturnType<typeof galleryService.startDownloadJob>>;
 type Part = { index: number; total: number };
@@ -98,7 +100,9 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
       try {
         const share = await galleryService.trySaveSelectedToDevice(slug, photoIds);
         if (run !== lifetime.current) return false;
-        if (share !== 'fallback') return share === 'shared';
+        // Too much for the phone to hold at once (issue 2787): the zip, and why.
+        if (share === 'too_large') notifyShareTooLarge();
+        else if (share !== 'fallback') return share === 'shared';
       } finally { sharing.current = false; }
     }
     return prepare(slug, [...photoIds], part, onProgress);
@@ -122,6 +126,9 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
     /> }}>
       {children}
       {renderDialog && <ArchiveDownloadDialog />}
+      {/* "Save to Photos" under a fresh tap (issue 2787), for a selection
+          and a single photo alike. */}
+      <SaveToPhotosPrompt />
     </ArchiveDialogContext.Provider>
   </ArchiveDownloadContext.Provider>;
 };
