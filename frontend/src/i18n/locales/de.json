@@ -2980,7 +2980,8 @@
       "defaultHint": "Der Name, wie Sie ihn angelegt haben. Die Übersetzungen gelten nur für diese Galerie.",
       "saved": "Übersetzungen des Kategorienamens gespeichert",
       "saveFailed": "Die Übersetzungen des Kategorienamens konnten nicht gespeichert werden"
-    }
+    },
+    "foldersSeparateHint": "Ordner verwalten Sie in der Ordnerleiste des Fotos-Tabs. Kategorien filtern Fotos in jedem Ordner."
   },
   "eventCode": {
     "title": "Zu Ihrer Galerie",
@@ -4790,6 +4791,10 @@
       "photoEditor": {
         "title": "Fotobearbeitung",
         "description": "Schnelle, nicht-destruktive Korrekturen im Fotobetrachter: Zuschnitt, Ausrichten, Belichtung, Weißabgleich und Farbe, Filter, mit Vorgaben und dem Übertragen von Einstellungen auf andere Fotos. Gäste sehen und laden das bearbeitete Foto; das Original bleibt unverändert und kann von Admins weiterhin heruntergeladen werden. Ausschalten blendet die Bearbeitung und ihre Einstellungen überall aus; gespeicherte Bearbeitungen bleiben wirksam, Gäste sehen sie weiter."
+      },
+      "separateFolders": {
+        "title": "Ordner getrennt von Kategorien",
+        "description": "Ordner gliedern eine Galerie in einen Baum, durch den Gäste navigieren; Kategorien filtern Fotos über alle Ordner hinweg. Der Kategorien-Tab zeigt nur Filterkategorien, Ordner legen Sie in der Ordnerleiste des Fotos-Tabs an, benennen sie um, verschieben und löschen sie dort. Schalten Sie dies aus, um den Schalter zurückzubekommen, der eine Kategorie in einen Ordner umwandelt."
       }
     },
     "customerSurface": {

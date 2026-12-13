@@ -4,6 +4,7 @@ import { Plus, X, Loader2, Image as ImageIcon, Check, Download, DownloadCloud, A
 import { categoriesService, type CategoryChapterData, type PhotoCategory } from '../../services/categories.service';
 import { photosService } from '../../services/photos.service';
 import { folderQueryKey } from '../../services/folders.service';
+import { useFeatureEnabled } from '../../contexts/FeatureFlagsContext';
 import { Button, Card, AuthenticatedImage, useConfirm } from '../common';
 import { useTranslation } from 'react-i18next';
 import { useMutationWithToast, useModal } from '../../hooks';
@@ -228,14 +229,17 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
     queryFn: () => categoriesService.getEventCategories(eventId),
   });
   // Nested folders (issue 1786) are created, moved and deleted in the Photos
-  // tab's folder bar; this list orders what the gallery shows side by side:
-  // filter categories and top-level folders. Its "Show as folder" toggle
-  // stays (#1160) — the server moves the photos between category and folder.
+  // tab's folder bar. With folders managed apart from categories (issue 2742,
+  // separateFolders) this list holds filter categories only and has no
+  // "Show as folder" switch; the server refuses the conversion too. Without
+  // it, the list also orders the top-level folders, and the switch (#1160)
+  // moves the photos between category and folder.
+  const separateFolders = useFeatureEnabled('separateFolders');
   const categories = React.useMemo(
-    () => allCategories.filter((c) => !(c.is_folder && c.parent_id != null)),
-    [allCategories]
+    () => allCategories.filter((c) => (separateFolders ? !c.is_folder : !(c.is_folder && c.parent_id != null))),
+    [allCategories, separateFolders]
   );
-  const hasNestedFolders = categories.length !== allCategories.length;
+  const hasHiddenFolders = categories.length !== allCategories.length;
   // Folder changes move photos and reshape the folder bar.
   const folderViewKeys = [
     folderQueryKey(eventId),
@@ -624,7 +628,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                       only. Global categories are managed in Settings. */}
                   {!category.is_global && (
                     <>
-                      <button
+                      {!separateFolders && <button
                         onClick={() => folderToggleMutation.mutate({
                           category,
                           isFolder: !category.is_folder,
@@ -648,7 +652,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                         ) : (
                           <Folder className="w-3 h-3" />
                         )}
-                      </button>
+                      </button>}
                       <button
                         onClick={() => downloadToggleMutation.mutate({
                           category,
@@ -744,9 +748,11 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
         </div>
       )}
 
-      {hasNestedFolders && (
+      {hasHiddenFolders && (
         <p className="text-xs text-muted italic">
-          {t('categories.nestedFoldersHint', 'Folders inside folders are managed in the folder bar of the Photos tab.')}
+          {separateFolders
+            ? t('categories.foldersSeparateHint', 'Folders are managed in the folder bar of the Photos tab. Categories filter photos in every folder.')
+            : t('categories.nestedFoldersHint', 'Folders inside folders are managed in the folder bar of the Photos tab.')}
         </p>
       )}
 

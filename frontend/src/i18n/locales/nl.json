@@ -772,7 +772,8 @@
       "defaultHint": "De naam zoals u die hebt aangemaakt. De vertalingen gelden alleen voor deze galerij.",
       "saved": "Vertalingen van de categorienaam opgeslagen",
       "saveFailed": "De vertalingen van de categorienaam konden niet worden opgeslagen"
-    }
+    },
+    "foldersSeparateHint": "Mappen beheert u in de mappenbalk van het tabblad Foto's. Categorieën filteren foto's in elke map."
   },
   "eventCode": {
     "title": "Vind je galerij",
@@ -1878,6 +1879,10 @@
         "title": "Automatische tags",
         "description": "Tag foto's op scène (ceremonie, taart, dansen, buiten…) zodat gasten een galerij kunnen filteren. Draait op je eigen server in dezelfde optionele ML-container als de gezichtsdetectie, aangevuld met een tagmodel. Tags beschrijven scènes, geen personen. Blijft uit tot je het ook per galerij inschakelt.",
         "lockedSingleContainer": "Niet beschikbaar in de alles-in-één-image. Taggen heeft de aparte ML-container nodig."
+      },
+      "separateFolders": {
+        "title": "Mappen los van categorieën",
+        "description": "Mappen delen een galerij op in een boom waar gasten doorheen navigeren; categorieën filteren foto's over alle mappen heen. Het tabblad Categorieën toont alleen filtercategorieën, en mappen maakt, hernoemt, verplaatst en verwijdert u in de mappenbalk van het tabblad Foto's. Zet dit uit om de schakelaar terug te krijgen die een categorie in een map omzet."
       }
     },
     "customerSurface": {

@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ToggleRight,
+  FolderTree,
   Images,
   BellRing,
   MessageSquare,
@@ -176,6 +177,23 @@ export const FeaturesTab: React.FC = () => {
             sidebarHiddenLabel={sidebarHiddenLabel}
             enabled={staged.embed}
             onToggle={(next) => setFlag('embed', next)}
+          />
+
+          {/* Folders apart from filter categories (issue 2742): the
+              Categories tab lists filter categories only; folders are made
+              and edited in the Photos tab's folder bar. */}
+          <FeatureCard
+            icon={FolderTree}
+            title={t('settings.features.separateFolders.title', 'Folders separate from categories')}
+            description={t(
+              'settings.features.separateFolders.description',
+              'Folders organise a gallery into a tree guests navigate; categories filter photos across all folders. The Categories tab lists filter categories only, and folders are created, renamed, moved and deleted in the folder bar of the Photos tab. Turn this off to get back the switch that turns a category into a folder.',
+            )}
+            feature="separateFolders"
+            sidebarHidden
+            sidebarHiddenLabel={sidebarHiddenLabel}
+            enabled={staged.separateFolders}
+            onToggle={(next) => setFlag('separateFolders', next)}
           />
 
           {/* Photo editor: crop, light and colour corrections in

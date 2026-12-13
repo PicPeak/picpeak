@@ -1996,7 +1996,8 @@
       "defaultHint": "Ime, kot ste ga ustvarili. Prevodi veljajo samo za to galerijo.",
       "saved": "Prevodi imena kategorije so shranjeni",
       "saveFailed": "Prevodov imena kategorije ni bilo mogoče shraniti"
-    }
+    },
+    "foldersSeparateHint": "Mape upravljate v vrstici map na zavihku Fotografije. Kategorije filtrirajo fotografije v vseh mapah."
   },
   "eventCode": {
     "title": "Poiščite svojo galerijo",
@@ -3467,6 +3468,10 @@
         "title": "Samodejne oznake",
         "description": "Označite fotografije po prizorih (obred, torta, ples, na prostem …), da lahko gostje filtrirajo galerijo. Deluje na vašem strežniku v istem neobveznem vsebniku ML kot zaznavanje obrazov, z dodanim modelom za označevanje. Oznake opisujejo prizore, ne oseb. Ostane izklopljeno, dokler ga ne vklopite še za posamezno galerijo.",
         "lockedSingleContainer": "Ni na voljo v sliki »vse v enem«. Označevanje potrebuje ločen vsebnik ML."
+      },
+      "separateFolders": {
+        "title": "Mape ločene od kategorij",
+        "description": "Mape razdelijo galerijo v drevo, po katerem se gostje premikajo; kategorije filtrirajo fotografije v vseh mapah. Zavihek Kategorije prikazuje samo filtrirne kategorije, mape pa ustvarite, preimenujete, premaknete in izbrišete v vrstici map na zavihku Fotografije. Izklopite, da dobite nazaj stikalo, ki kategorijo spremeni v mapo."
       }
     },
     "customerSurface": {

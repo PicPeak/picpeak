@@ -116,7 +116,11 @@ export type FeatureKey =
   | 'photoEditor'
   // Website builder (migration 379, issue 2618) - pages built from blocks at
   // `/`. While off, `/` stays the single-page public site.
-  | 'websiteBuilder';
+  | 'websiteBuilder'
+  // Folders apart from filter categories (migration 395, issue 2742) - the
+  // Categories tab lists filter categories only; folders live in the folder
+  // bar. On by default.
+  | 'separateFolders';
 
 export type FeatureFlags = Record<FeatureKey, boolean>;
 

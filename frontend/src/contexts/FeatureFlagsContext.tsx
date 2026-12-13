@@ -97,6 +97,8 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   photoEditor: false,
   // Website builder (migration 379, issue 2618) - opt-in.
   websiteBuilder: false,
+  // Folders apart from filter categories (migration 395, issue 2742). On by default.
+  separateFolders: true,
 };
 
 export const FEATURE_FLAGS_QUERY_KEY = ['feature-flags'] as const;

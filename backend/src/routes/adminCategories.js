@@ -16,6 +16,7 @@ const logger = require('../utils/logger');
 const { isUniqueViolation } = require('../utils/dbErrors');
 const chapters = require('../services/categoryChapters');
 const { deleteCategoryTranslations } = require('../services/contentTranslations');
+const { isFeatureEnabled } = require('../middleware/requireFeatureFlag');
 const router = express.Router();
 
 /**
@@ -25,6 +26,21 @@ const router = express.Router();
 async function refuseWithoutFolderPermission(req, res) {
   if (await userHasAllPermissions(req.admin.id, ['folders.manage'])) return false;
   res.status(403).json({ error: 'The folders.manage permission is required to change folders' });
+  return true;
+}
+
+/**
+ * With folders managed apart from categories (separateFolders, issue 2742) a
+ * category does not become a folder and a folder does not become a category:
+ * folders are made in the folder bar (POST /admin/events/:id/folders).
+ * Answers the refusal itself.
+ */
+async function refuseFolderConversion(res) {
+  if (!(await isFeatureEnabled('separateFolders'))) return false;
+  res.status(409).json({
+    error: 'Folders and categories are managed separately; create and edit folders in the folder bar of the Photos tab',
+    code: 'FOLDERS_SEPARATE',
+  });
   return true;
 }
 
@@ -174,6 +190,7 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
     // parseBooleanInput, like the other flags: the string "false" is truthy.
     if (!parseBooleanInput(is_global, true) && await refuseForeignCategoryEvent(req, res, event_id)) return;
     if (parseBooleanInput(is_folder, false)) {
+      if (await refuseFolderConversion(res)) return;
       // Folders belong to one gallery (issue 1160, option b); a global folder
       // would restructure every gallery at once.
       if (parseBooleanInput(is_global, true) || !event_id) {
@@ -275,6 +292,7 @@ router.put('/:id', adminAuth, requirePermission('settings.edit'), [
     const togglesFolder = Object.prototype.hasOwnProperty.call(req.body, 'is_folder')
       && parseBooleanInput(req.body.is_folder, false) !== wasFolder;
     if ((wasFolder || togglesFolder) && await refuseWithoutFolderPermission(req, res)) return;
+    if (togglesFolder && await refuseFolderConversion(res)) return;
     if (togglesFolder && !wasFolder && (parseBooleanInput(category.is_global, false) || !category.event_id)) {
       return res.status(400).json({ error: 'Folders belong to one gallery; global categories cannot become folders' });
     }
