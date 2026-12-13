@@ -153,3 +153,14 @@ describe('shared archive preparation', () => {
     expect(galleryService.downloadJobFile).toHaveBeenCalledTimes(1);
   });
 });
+
+// Issue 2787: a selection too large to hold for the share sheet goes to the
+// zip, and the guest is told why.
+describe('selection over the share size cap', () => {
+  it('prepares the zip after a too_large share', async () => {
+    vi.mocked(galleryService.trySaveSelectedToDevice).mockResolvedValue('too_large');
+    view(); fireEvent.click(screen.getByText('Selection'));
+    await screen.findByRole('button', { name: 'Download' });
+    expect(galleryService.startDownloadJob).toHaveBeenCalledExactlyOnceWith('party', undefined, [1, 2]);
+  });
+});

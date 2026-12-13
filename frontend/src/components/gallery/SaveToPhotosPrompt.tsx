@@ -1,0 +1,78 @@
+import React, { useEffect, useState } from 'react';
+import { Download, ImageDown } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'react-toastify';
+import { Button, Modal } from '../common';
+import { setShareTapHost, type ShareTapRequest } from '../../services/shareTapPrompt';
+
+/**
+ * Asks for one more tap when iOS refused the share sheet because the tap
+ * that started the download had expired (issue 2787). "Save to Photos" calls
+ * navigator.share() inside this tap; the other button hands over the file or
+ * the zip instead. Dismissing the share sheet keeps the prompt open.
+ */
+export const SaveToPhotosPrompt: React.FC = () => {
+  const { t } = useTranslation();
+  const [request, setRequest] = useState<ShareTapRequest | null>(null);
+
+  useEffect(() => setShareTapHost({
+    show: (next) => {
+      setRequest((current) => {
+        // One at a time: a second request while one is open falls back.
+        if (current) {
+          next.resolve('fallback');
+          return current;
+        }
+        return next;
+      });
+    },
+    tooLarge: () => toast.info(t('gallery.saveToPhotos.tooLarge', 'These photos are too large to save to Photos at once (over 30 MB), so they come as a zip. Select fewer to save them to Photos.')),
+  }), [t]);
+  // A request still open when the prompt unmounts must not hang its caller.
+  // After close() this is a no-op: a promise settles once.
+  useEffect(() => () => request?.resolve('fallback'), [request]);
+
+  if (!request) return null;
+
+  const close = (choice: 'shared' | 'dismissed' | 'fallback') => {
+    request.resolve(choice);
+    setRequest(null);
+  };
+
+  const save = () => {
+    // Called inside the click, with nothing awaited before it: this tap is
+    // the user gesture share() needs.
+    navigator.share({ files: request.files, ...(request.title ? { title: request.title } : {}) })
+      .then(() => close('shared'))
+      .catch((error: DOMException) => {
+        // Sheet dismissed: stay here, the guest may still want the zip.
+        if (error?.name === 'AbortError') return;
+        close('fallback');
+      });
+  };
+
+  return (
+    <Modal
+      open
+      onClose={() => close('dismissed')}
+      title={t('gallery.saveToPhotos.title', 'Save to Photos')}
+      size="sm"
+      footer={
+        <>
+          <Button variant="outline" onClick={() => close('fallback')} leftIcon={<Download className="w-4 h-4" />}>
+            {request.fallback === 'zip'
+              ? t('gallery.saveToPhotos.zipInstead', 'Download zip instead')
+              : t('gallery.saveToPhotos.fileInstead', 'Download file instead')}
+          </Button>
+          <Button variant="primary" onClick={save} leftIcon={<ImageDown className="w-4 h-4" />}>
+            {t('gallery.saveToPhotos.save', 'Save to Photos')}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm text-body">
+        {t('gallery.saveToPhotos.body', 'Your download is ready. Tap Save to Photos, then choose Save Image in the share sheet.')}
+      </p>
+    </Modal>
+  );
+};

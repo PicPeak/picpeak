@@ -1,0 +1,68 @@
+/**
+ * The "Save to Photos" prompt (issue 2787): shown when iOS refused the share
+ * sheet because the tap had expired. Its button calls share() inside the
+ * click; dismissing the sheet keeps the prompt; the other button and the
+ * close resolve the request without sharing.
+ */
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { SaveToPhotosPrompt } from '../SaveToPhotosPrompt';
+import { notifyShareTooLarge, requestShareTap } from '../../../services/shareTapPrompt';
+import { toast } from 'react-toastify';
+
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-i18next')>()),
+  useTranslation: () => ({ t: (key: string, fallback?: unknown) => (typeof fallback === 'string' ? fallback : key), i18n: { language: 'en' } }),
+}));
+
+vi.mock('react-toastify', () => ({ toast: { info: vi.fn() } }));
+
+const file = new File(['x'], 'a.jpg', { type: 'image/jpeg' });
+
+beforeEach(() => {
+  Object.defineProperty(navigator, 'share', { configurable: true, value: vi.fn(async () => undefined) });
+});
+afterEach(cleanup);
+
+describe('SaveToPhotosPrompt', () => {
+  it('answers fallback when it is not mounted', async () => {
+    expect(await requestShareTap([file], 'zip')).toBe('fallback');
+  });
+
+  it('shares inside the click and resolves shared', async () => {
+    render(<SaveToPhotosPrompt />);
+    let result!: Promise<string>;
+    act(() => { result = requestShareTap([file], 'zip'); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Photos' }));
+    // Called synchronously by the click handler.
+    expect(navigator.share).toHaveBeenCalledWith({ files: [file] });
+    expect(await result).toBe('shared');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save to Photos' })).toBeNull());
+  });
+
+  it('stays open when the share sheet is dismissed, and hands over the zip on request', async () => {
+    vi.mocked(navigator.share).mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'));
+    render(<SaveToPhotosPrompt />);
+    let result!: Promise<string>;
+    act(() => { result = requestShareTap([file], 'zip'); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Photos' }));
+    await waitFor(() => expect(navigator.share).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Save to Photos' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download zip instead' }));
+    expect(await result).toBe('fallback');
+  });
+
+  it('names the single file for a one-photo request', async () => {
+    render(<SaveToPhotosPrompt />);
+    act(() => { void requestShareTap([file], 'file'); });
+    expect(await screen.findByRole('button', { name: 'Download file instead' })).toBeInTheDocument();
+  });
+
+  it('says why a selection too large for Photos comes as a zip', () => {
+    render(<SaveToPhotosPrompt />);
+    notifyShareTooLarge();
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('over 30 MB'));
+  });
+});
