@@ -39,6 +39,21 @@ export const LANE_CONTROL_BOX = 'w-8 h-8 shrink-0 items-center justify-center ro
 const LANE_CONTROL_SKIN = 'shadow-md transition-colors';
 const LANE_CONTROL_REST = 'bg-white/90 text-neutral-800 hover:bg-white';
 
+/**
+ * Compact tile actions (issue 2776). The tile is a named size container
+ * (`photo-tile`), and the overlay's buttons, their gaps and the rating stars
+ * shrink with its width instead of wrapping onto a second line or dropping
+ * the stars: 36 px buttons with 8 px gaps from 200 px up, 28 px with 6 px
+ * gaps down to 150 px, 24 px with 4 px gaps below. Four buttons then fit on
+ * one line down to a 110 px tile, which is where Masonry still hands the
+ * rating to the lightbox. The two ranges are disjoint so the result does not
+ * depend on the order Tailwind emits the variants in.
+ */
+const COMPACT_ACTION_BUTTON = '[@container_photo-tile_(min-width:150.01px)_and_(max-width:200px)]:p-1.5 [@container_photo-tile_(max-width:150px)]:p-1';
+const COMPACT_ACTION_ICON = '[@container_photo-tile_(max-width:200px)]:w-4 [@container_photo-tile_(max-width:200px)]:h-4';
+const COMPACT_ACTION_GAP = '[@container_photo-tile_(min-width:150.01px)_and_(max-width:200px)]:gap-1.5 [@container_photo-tile_(max-width:150px)]:gap-1';
+const TILE_CONTAINER_STYLE: React.CSSProperties = { containerType: 'inline-size', containerName: 'photo-tile' };
+
 interface PhotoCardFeedbackOptions {
   allowLikes?: boolean;
   allowFavorites?: boolean;
@@ -436,7 +451,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
     ? `${overlayBaseClassName} pointer-events-none ${overlayShown || keyboardInside
       ? 'opacity-100'
       : isTouchDevice ? 'opacity-0' : 'opacity-0 group-hover:opacity-100'}`
-    : `${overlayBaseClassName} ${revealed(overlayShown)}`;
+    : `${overlayBaseClassName} ${COMPACT_ACTION_GAP} ${revealed(overlayShown)}`;
 
   const checkboxVisibilityClass = revealed(
     isSelected || isSelectionMode || overlayVisible,
@@ -462,10 +477,10 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
   const actionButtonClass = lane
     ? `${laneActionShown} ${LANE_CONTROL_BOX} ${LANE_CONTROL_SKIN} ${LANE_CONTROL_REST}`
     : actionVariant === 'dark'
-      ? 'p-2 bg-white/20 hover:bg-white/40 rounded-full transition-colors'
-      : 'p-2 bg-white/90 rounded-full hover:bg-white transition-colors';
+      ? `p-2 bg-white/20 hover:bg-white/40 rounded-full transition-colors ${COMPACT_ACTION_BUTTON}`
+      : `p-2 bg-white/90 rounded-full hover:bg-white transition-colors ${COMPACT_ACTION_BUTTON}`;
   // 16 px glyphs in the lane's 32 px controls, in the control's own colour.
-  const actionIconClass = lane ? 'w-4 h-4' : actionVariant === 'dark' ? 'w-5 h-5 text-white' : 'w-5 h-5 text-neutral-800';
+  const actionIconClass = lane ? 'w-4 h-4' : actionVariant === 'dark' ? `w-5 h-5 text-white ${COMPACT_ACTION_ICON}` : `w-5 h-5 text-neutral-800 ${COMPACT_ACTION_ICON}`;
 
   const handlePhotoClick = (e: React.MouseEvent<HTMLDivElement>) => {
     // Purchase controls own their click instead of opening the lightbox.
@@ -573,7 +588,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
       <button
         className={lane
           ? `${laneActionShown} ${LANE_CONTROL_BOX} ${LANE_CONTROL_SKIN} ${liked ? 'bg-danger text-white hover:opacity-90' : LANE_CONTROL_REST}`
-          : `p-2 rounded-full transition-colors ${liked ? 'bg-danger hover:opacity-90' : 'bg-white/90 hover:bg-white'}`}
+          : `p-2 rounded-full transition-colors ${COMPACT_ACTION_BUTTON} ${liked ? 'bg-danger hover:opacity-90' : 'bg-white/90 hover:bg-white'}`}
         onClick={handleLike}
         aria-label={likeToggleLabels && liked ? t('gallery.tile.unlikePhoto', 'Unlike photo') : t('gallery.tile.likePhoto', 'Like photo')}
         aria-pressed={liked}
@@ -581,7 +596,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
       >
         <Heart className={lane
           ? `w-4 h-4${liked ? ' fill-current' : ''}`
-          : `w-5 h-5 ${liked ? 'text-white fill-white' : 'text-neutral-800'}`}
+          : `w-5 h-5 ${COMPACT_ACTION_ICON} ${liked ? 'text-white fill-white' : 'text-neutral-800'}`}
         />
       </button>
     ) : null;
@@ -676,7 +691,15 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
       ref={setContainerRef}
       className={className}
       data-tour="photo"
-      style={lazy ? { ...style, opacity: !inView && fadeInWhenVisible ? 0 : 1 } : style}
+      // The size container the compact tile actions measure (issue 2776).
+      // Not in the lane, which has no overlay buttons and its own container.
+      // Safe for every layout: a tile's width always comes from its grid
+      // cell, column or px box, never from its contents.
+      style={{
+        ...(lane ? null : TILE_CONTAINER_STYLE),
+        ...style,
+        ...(lazy ? { opacity: !inView && fadeInWhenVisible ? 0 : 1 } : null),
+      }}
       onClick={handlePhotoClick}
       onFocus={lane ? handleLaneFocus : undefined}
       onBlur={lane ? handleLaneBlur : undefined}

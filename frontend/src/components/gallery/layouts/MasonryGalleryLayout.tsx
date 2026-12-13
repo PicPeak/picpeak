@@ -85,8 +85,13 @@ const MeasuringSkeleton: React.FC<{ photos: Photo[] }> = ({ photos }) => (
   </div>
 );
 
-/** Four 36px action buttons (view, download, comment, like) and their three 8px gaps. */
-const MIN_TILE_WIDTH_FOR_ACTION_ROW = 168;
+/**
+ * Four action buttons (view, download, comment, like) on one line at their
+ * smallest: PhotoCard shrinks them with the tile (issue 2776) to 24 px with
+ * 4 px gaps, 108 px in all. Below this the row wraps and the stars go to the
+ * lightbox; it was 168 px, the full-size row, before the buttons shrank.
+ */
+const MIN_TILE_WIDTH_FOR_ACTION_ROW = 110;
 
 // Who owns the tile's top-left corner. With the client's visibility toggle
 // the count chips join its row, right of it and the colour-label dots
@@ -261,9 +266,10 @@ export const MasonryGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
   // the rows, flickr and quilted modes render directly (issue 1733).
   // `tileWidth` is the layout's px width where it computes one: these modes
   // put a portrait next to a landscape at one row height, so a tile can be
-  // narrower than the four action buttons. Such a tile wraps them onto a
-  // second line, which is where the rating row would sit, so it leaves the
-  // stars to the lightbox, as PhotoCard itself does on a short tile.
+  // narrower than the four action buttons even at their compact size. Such a
+  // tile wraps them onto a second line, which is where the rating row would
+  // sit, so it leaves the stars to the lightbox, as PhotoCard itself does on
+  // a short tile.
   const tileFeedbackProps = (photo: Photo, index: number, tileWidth?: number) => {
     const narrow = tileWidth !== undefined && tileWidth < MIN_TILE_WIDTH_FOR_ACTION_ROW;
     return {
