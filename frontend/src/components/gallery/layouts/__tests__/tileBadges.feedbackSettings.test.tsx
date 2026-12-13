@@ -16,6 +16,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { GridGalleryLayout } from '../GridGalleryLayout';
 import { MasonryGalleryLayout } from '../MasonryGalleryLayout';
+import { MosaicGalleryLayout } from '../MosaicGalleryLayout';
 import type { Photo } from '../../../../types';
 
 const theme = vi.hoisted(() => ({ gallerySettings: {} as Record<string, unknown> }));
@@ -64,9 +65,13 @@ const photos = [
 
 const reporterSettings = { allowLikes: true, allowFavorites: true, allowRatings: false, allowComments: true };
 
-function renderLayout(Layout: React.ComponentType<never>, feedbackOptions: Record<string, boolean>) {
+function renderLayout(
+  Layout: React.ComponentType<never>,
+  feedbackOptions: Record<string, boolean>,
+  { tiles = photos, feedbackEnabled = true }: { tiles?: Photo[]; feedbackEnabled?: boolean } = {},
+) {
   const props = {
-    photos,
+    photos: tiles,
     slug: 'x',
     onPhotoClick: () => {},
     onOpenPhotoWithFeedback: () => {},
@@ -74,7 +79,7 @@ function renderLayout(Layout: React.ComponentType<never>, feedbackOptions: Recor
     selectedPhotos: new Set<number>(),
     isSelectionMode: false,
     allowDownloads: true,
-    feedbackEnabled: true,
+    feedbackEnabled,
     feedbackOptions,
   } as never;
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -144,5 +149,52 @@ describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s mode tile ba
     expect(row!.contains(likeChip)).toBe(true);
 
     expect(tileOf(4).contains(screen.getByRole('img', { name: 'You rejected this photo' }))).toBe(true);
+  });
+});
+
+// The same rule for likes and comments, and for guest feedback as a whole:
+// a count left over from before a switch was turned off is not drawn.
+const counted = [photo(1, { like_count: 2, comment_count: 3 })];
+const likeChip = (id: number) => tileOf(id).querySelector('.lucide-heart.text-danger') !== null;
+const commentChip = (id: number) => tileOf(id).querySelector('.lucide-message-square.text-accent') !== null;
+const allOn = { allowLikes: true, allowFavorites: true, allowRatings: true, allowComments: true };
+
+describe.each([
+  ['Grid', GridGalleryLayout],
+  ['Masonry', MasonryGalleryLayout],
+])('%s like and comment chips follow the settings (issue 2777)', (_name, Layout) => {
+  it('shows both with likes and comments on', () => {
+    renderLayout(Layout as never, allOn, { tiles: counted });
+    expect(likeChip(1)).toBe(true);
+    expect(commentChip(1)).toBe(true);
+  });
+
+  it('hides the like chip with likes off and the comment chip with comments off', () => {
+    renderLayout(Layout as never, { ...allOn, allowLikes: false, allowComments: false }, { tiles: counted });
+    expect(likeChip(1)).toBe(false);
+    expect(commentChip(1)).toBe(false);
+  });
+
+  it('hides both with guest feedback off', () => {
+    renderLayout(Layout as never, allOn, { tiles: counted, feedbackEnabled: false });
+    expect(likeChip(1)).toBe(false);
+    expect(commentChip(1)).toBe(false);
+  });
+});
+
+describe('Mosaic liked chip follows the settings (issue 2777)', () => {
+  it('shows with likes on', () => {
+    renderLayout(MosaicGalleryLayout as never, allOn, { tiles: counted });
+    expect(likeChip(1)).toBe(true);
+  });
+
+  it('hides with likes off', () => {
+    renderLayout(MosaicGalleryLayout as never, { ...allOn, allowLikes: false }, { tiles: counted });
+    expect(likeChip(1)).toBe(false);
+  });
+
+  it('hides with guest feedback off', () => {
+    renderLayout(MosaicGalleryLayout as never, allOn, { tiles: counted, feedbackEnabled: false });
+    expect(likeChip(1)).toBe(false);
   });
 });

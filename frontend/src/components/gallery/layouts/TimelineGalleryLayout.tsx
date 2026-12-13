@@ -226,7 +226,9 @@ export const TimelineGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
                         {fmtTime(photo.uploaded_at)}
                       </div>
                     }
-                    afterOverlay={((photo.like_count ?? 0) > 0 || likedIds.has(photo.id))
+                    // Not once likes or guest feedback are off (issue 2777).
+                    afterOverlay={feedbackEnabled && feedbackOptions?.allowLikes
+                      && ((photo.like_count ?? 0) > 0 || likedIds.has(photo.id))
                       ? <LikedChip aboveCollage={photo.type === 'collage'} />
                       : undefined}
                   />

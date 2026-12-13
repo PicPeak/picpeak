@@ -206,8 +206,10 @@ describe.each(cases)('$name: client visibility toggle (issue 1992)', ({ Layout, 
 
 describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s: count chips share the eye row', (masonryMode) => {
   const withCounts = labelled.map((p) => ({ ...p, comment_count: 2 }));
+  // The chip's icon only: with comments on, the overlay's comment button
+  // carries the same glyph.
   const chipsOf = (container: HTMLElement) =>
-    Array.from(container.querySelectorAll('svg.lucide-message-square'), (icon) => icon.closest('div.rounded-full')!.parentElement as HTMLElement);
+    Array.from(container.querySelectorAll('svg.lucide-message-square.text-accent'), (icon) => icon.closest('div.rounded-full')!.parentElement as HTMLElement);
 
   beforeEach(() => {
     theme.gallerySettings = { masonryMode };
@@ -215,7 +217,7 @@ describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s: count chips
 
   it('lines up eye, dot and counts in one row, in that order', () => {
     const { container } = mount(<MasonryGalleryLayout {...baseProps({
-      photos: withCounts, feedbackEnabled: true, isClient: true, onToggleVisibility: vi.fn(),
+      photos: withCounts, feedbackEnabled: true, feedbackOptions: { allowComments: true }, isClient: true, onToggleVisibility: vi.fn(),
     })} />);
     const chips = chipsOf(container);
     expect(chips.length).toBe(2);
@@ -229,7 +231,7 @@ describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s: count chips
 
   it('keeps the counts in the corner row for a guest, after the dots', () => {
     const { container } = mount(<MasonryGalleryLayout {...baseProps({
-      photos: withCounts, feedbackEnabled: true, isClient: false,
+      photos: withCounts, feedbackEnabled: true, feedbackOptions: { allowComments: true }, isClient: false,
     })} />);
     const chips = chipsOf(container);
     expect(chips.length).toBe(2);
