@@ -158,6 +158,10 @@ const KNOWN_FLAGS = [
   // default: the Categories tab lists filter categories only and a category
   // cannot be switched into a folder (or back); folders live in the folder bar.
   'separateFolders',
+  // Several filter categories per photo (migration 396, issue 2742). On by
+  // default; needs separateFolders. Off, every reader sees the primary
+  // category only and the extra categories stay stored.
+  'multiCategory',
 ];
 
 // Spec defaults for any flag that has no row in feature_flags.
@@ -201,6 +205,7 @@ const DEFAULT_FLAGS = {
   photoEditor: false,
   websiteBuilder: false,
   separateFolders: true,
+  multiCategory: true,
 };
 
 async function readAllFlags() {
@@ -234,6 +239,8 @@ function applyDependencyRules(flags) {
   if (out.calendar === false) out.calendarBooking = false;
   // Accepting a booking request drafts a quote (#2440).
   if (out.quotes === false) out.calendarBooking = false;
+  // Several categories per photo build on folders being apart from them.
+  if (out.separateFolders === false) out.multiCategory = false;
   // Invoices (Bills) force-enable the Accounting master: invoice VAT config
   // (codes + label) and the hourly rate live under Settings → Accounting, so
   // an install with invoices must have Accounting available. Runs BEFORE the

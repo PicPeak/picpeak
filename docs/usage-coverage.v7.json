@@ -2660,6 +2660,10 @@
     "separateFolders": {
       "signals": [],
       "reason": "Excluded: managing folders apart from filter categories is admin presentation, not a capability of its own; no flag value, folder or category names or counts."
+    },
+    "multiCategory": {
+      "signals": [],
+      "reason": "Excluded: several filter categories per photo are reported as part of the gallery capability, not on their own; no flag value, category names, assignments or counts."
     }
   },
   "excluded_runtime": [

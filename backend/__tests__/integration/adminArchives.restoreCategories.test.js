@@ -142,6 +142,27 @@ describe('archive restore restores categories (flat archives included)', () => {
     expect(await categoryOf('b.jpg')).toBe('Ceremony');
   });
 
+  it('restores the extra categories a photo carried on top of its primary one (issue 2742)', async () => {
+    const manifest = JSON.stringify([
+      { filename: 'x1.jpg', original_filename: 'DSC_0101.jpg', category_name: 'Party', extra_category_names: ['Food', 'Party', 'Group photos'] },
+    ]);
+    const archiveRelPath = await writeArchive('extras.zip', {
+      'x1.jpg': PIXEL,
+      'photos_manifest.json': Buffer.from(manifest, 'utf8'),
+    });
+    const eventId = await seedArchivedEvent(archiveRelPath, 'extras-event');
+
+    const res = await request(app).post(`/admin/archives/${eventId}/restore`).send({});
+    expect(res.status).toBe(200);
+
+    expect(await categoryOf('x1.jpg')).toBe('Party');
+    const photo = await db('photos').where('filename', 'x1.jpg').first();
+    const extras = await db('photo_extra_categories as x').join('photo_categories as c', 'c.id', 'x.category_id')
+      .where('x.photo_id', photo.id).orderBy('x.id').pluck('c.name');
+    // The primary is not repeated as an extra.
+    expect(extras).toEqual(['Food', 'Group photos']);
+  });
+
   it('reuses an existing category row instead of creating a duplicate', async () => {
     const archiveRelPath = await writeArchive('reuse.zip', {
       'c.jpg': PIXEL,

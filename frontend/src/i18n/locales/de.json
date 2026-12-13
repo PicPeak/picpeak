@@ -4795,6 +4795,11 @@
       "separateFolders": {
         "title": "Ordner getrennt von Kategorien",
         "description": "Ordner gliedern eine Galerie in einen Baum, durch den Gäste navigieren; Kategorien filtern Fotos über alle Ordner hinweg. Der Kategorien-Tab zeigt nur Filterkategorien, Ordner legen Sie in der Ordnerleiste des Fotos-Tabs an, benennen sie um, verschieben und löschen sie dort. Schalten Sie dies aus, um den Schalter zurückzubekommen, der eine Kategorie in einen Ordner umwandelt."
+      },
+      "multiCategory": {
+        "title": "Mehrere Kategorien pro Foto",
+        "description": "Ein Foto kann in mehreren Kategorien sein, zum Beispiel Gruppenfotos und Party. Gäste können mehrere Kategorie-Filter wählen und sehen die Fotos, die in allen davon sind. Schalten Sie dies aus, behält jedes Foto eine Kategorie, die erste; die anderen bleiben gespeichert.",
+        "requires": "Benötigt „Ordner getrennt von Kategorien“."
       }
     },
     "customerSurface": {
@@ -8613,7 +8618,20 @@
     "noFeedbackYet": "Zu diesem Foto gibt es noch kein Feedback.",
     "ratingValue": "Bewertung: {{value}}",
     "commentCount_one": "{{count}} Kommentar",
-    "commentCount_other": "{{count}} Kommentare"
+    "commentCount_other": "{{count}} Kommentare",
+    "categoriesOfPhoto": "Kategorien dieses Fotos",
+    "moreCategories": "{{count}} weitere Kategorien",
+    "categoryMode": {
+      "legend": "Was soll passieren",
+      "set": "Kategorien ersetzen",
+      "add": "Kategorie hinzufügen",
+      "remove": "Kategorie entfernen",
+      "addConfirm": "Kategorie hinzufügen",
+      "removeConfirm": "Kategorie entfernen",
+      "added": "{{category}} zu {{count}} Fotos hinzugefügt",
+      "removed": "{{category}} von {{count}} Fotos entfernt",
+      "title": "Kategorien von {{count}} Fotos"
+    }
   },
   "customer": {
     "login": {

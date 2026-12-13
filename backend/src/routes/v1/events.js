@@ -1115,6 +1115,11 @@ function buildPhotoFilters(req) {
  *                         type: string
  *                         nullable: true
  *                         description: Camera-original name, preserved across replaces. Match on this.
+ *                       category: { type: string, nullable: true, description: The primary filter category. }
+ *                       categories:
+ *                         type: array
+ *                         items: { type: string }
+ *                         description: Every filter category of the photo by name, primary first.
  *                       average_rating: { type: number }
  *                       feedback_count: { type: integer }
  *                       like_count: { type: integer }
@@ -1276,6 +1281,9 @@ router.get(
             // upgrade, `category` went from the folder's name to null and
             // the name moved to `folder` (issue 1786).
             category: photo.category_name || null,
+            // Every filter category by name, primary first (issue 2742);
+            // `category` stays the primary one.
+            categories: photo.category_names || [],
             folder: photo.folder_name || null,
             average_rating: photo.average_rating ? parseFloat(photo.average_rating) : 0,
             feedback_count: photo.feedback_count || 0,

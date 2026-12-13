@@ -182,6 +182,9 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   // Picking a frame is photos.edit; a reader still sees which frame it is.
   const canEditPhotos = usePermission('photos.edit');
   const photoEditorEnabled = useFeatureEnabled('photoEditor');
+  // Several categories per photo (issue 2742): the menu ticks them instead
+  // of picking one.
+  const multiCategory = useFeatureEnabled('multiCategory');
   const queryClient = useQueryClient();
   const { formatDateTime: fmtDateTime } = useLocalizedDate();
   
@@ -333,6 +336,28 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
       toast.error(t('photos.categoryUpdateFailed', 'Failed to update category'));
     }
   };
+
+  // Tick or untick one category (issue 2742). Unticking the first one makes
+  // the next the primary; the server keeps that rule too.
+  const photoCategoryIds = currentPhoto.category_ids
+    ?? (typeof currentPhoto.category_id === 'number' ? [currentPhoto.category_id] : []);
+  const handleCategoryToggle = async (categoryId: number) => {
+    const next = photoCategoryIds.includes(categoryId)
+      ? photoCategoryIds.filter((id) => id !== categoryId)
+      : [...photoCategoryIds, categoryId];
+    try {
+      await photosService.updatePhotoCategories(eventId, currentPhoto.id, next);
+      toast.success(t('photos.categoryUpdated', 'Category updated'));
+      await queryClient.invalidateQueries({ queryKey: ['admin-event-photos', eventId.toString()] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-event-photos', eventId] });
+      onPhotoDeleted();
+    } catch {
+      toast.error(t('photos.categoryUpdateFailed', 'Failed to update category'));
+    }
+  };
+  const categoryNames = photoCategoryIds
+    .map((id) => categories.find((c) => c.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
 
   // Mutations for feedback moderation
   const moderateFeedbackMutation = useMutationWithToast({
@@ -617,10 +642,31 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
             <p className="text-white">
               {/* The list no longer names the default categories (issue 1430):
                   derive the label the way the grid badge does. */}
-              {defaultCategoryLabel(t, currentPhoto) || 'Uncategorized'}
+              {multiCategory && categoryNames.length > 1
+                ? categoryNames.join(', ')
+                : defaultCategoryLabel(t, currentPhoto) || 'Uncategorized'}
             </p>
-            
-            {categoryMenuModal.isOpen && (
+
+            {categoryMenuModal.isOpen && multiCategory && (
+              <div className="mt-2 bg-neutral-800 rounded-lg p-2" role="group" aria-label={t('photos.categoriesOfPhoto', 'Categories of this photo')}>
+                {categories.map(cat => (
+                  <label
+                    key={cat.id}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-white hover:bg-neutral-700 rounded cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      className="accent-accent"
+                      checked={photoCategoryIds.includes(cat.id)}
+                      onChange={() => handleCategoryToggle(cat.id)}
+                    />
+                    {cat.name}
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {categoryMenuModal.isOpen && !multiCategory && (
               <div className="mt-2 bg-neutral-800 rounded-lg p-2">
                 <button
                   onClick={() => handleCategoryChange(null)}

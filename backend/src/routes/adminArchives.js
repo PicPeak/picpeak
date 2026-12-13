@@ -547,6 +547,9 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       // A "Save as duplicate" copy's link (issue 2619), by the archive's ids:
       // the row each archived id became, and the copies to point at theirs.
       const idByArchivedId = new Map();
+      // Extra categories per restored photo (issue 2742), by storage key,
+      // written once the rows exist.
+      const extraCategoryNamesByPath = new Map();
       const duplicateLinks = [];
 
       // Source paths already held by a row of the event: the column is unique
@@ -797,6 +800,9 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
         const isVideoEntry = manifestEntry?.media_type === 'video'
           || String(manifestEntry?.mime_type || '').startsWith('video/')
           || VIDEO_EXTENSIONS.has(extension);
+        if (Array.isArray(manifestEntry?.extra_category_names) && manifestEntry.extra_category_names.length) {
+          extraCategoryNamesByPath.set(storageKey, manifestEntry.extra_category_names);
+        }
         extractedPhotos.push({
           event_id: archive.id,
           filename: filename,
@@ -880,6 +886,26 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       // Insert new photos if any
       if (extractedPhotos.length > 0) {
         await insertRestoredPhotos(extractedPhotos);
+        // Extra categories (issue 2742), resolved by name like the primary
+        // one; a name that now belongs to a folder, or repeats the primary,
+        // is skipped.
+        if (extraCategoryNamesByPath.size) {
+          const restored = await db('photos').where('event_id', archive.id)
+            .whereIn('path', [...extraCategoryNamesByPath.keys()]).select('id', 'path', 'category_id');
+          const links = [];
+          for (const photo of restored) {
+            const seen = new Set([Number(photo.category_id)]);
+            for (const name of extraCategoryNamesByPath.get(photo.path) || []) {
+              const categoryId = await resolveCategoryId(name);
+              if (!categoryId || seen.has(Number(categoryId))) continue;
+              const row = await db('photo_categories').where('id', categoryId).first('is_folder');
+              if (!row || parseBooleanInput(row.is_folder, false)) continue;
+              seen.add(Number(categoryId));
+              links.push({ photo_id: photo.id, category_id: categoryId, event_id: archive.id });
+            }
+          }
+          if (links.length) await db('photo_extra_categories').insert(links);
+        }
         // Each copy back on the photo it was made from, by its new id; a
         // copy whose photo did not come back stands alone.
         if (duplicateLinks.some((link) => link.of != null)) {

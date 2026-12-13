@@ -116,6 +116,26 @@ class PhotoExportService {
       }
     }
 
+    // Every filter category by name, primary first (issue 2742). With one
+    // category per photo it is just the primary.
+    const extraCategories = require('./photoExtraCategories');
+    const extras = await extraCategories.isMultiCategoryEnabled()
+      ? await db(extraCategories.TABLE + ' as x')
+        .join('photo_categories as c', 'c.id', 'x.category_id')
+        .whereIn('x.photo_id', photos.map((p) => p.id))
+        .orderBy('x.id', 'asc')
+        .select('x.photo_id', 'c.name')
+      : [];
+    const extraNames = new Map();
+    for (const row of extras) {
+      const key = Number(row.photo_id);
+      if (!extraNames.has(key)) extraNames.set(key, []);
+      extraNames.get(key).push(row.name);
+    }
+    for (const photo of photos) {
+      photo.category_names = [...new Set([photo.category_name, ...(extraNames.get(Number(photo.id)) || [])].filter(Boolean))];
+    }
+
     return photos;
   }
 
@@ -235,7 +255,8 @@ class PhotoExportService {
       photo.dominant_color_label || '',
       photo.my_rating ?? '',
       photo.my_color_label || '',
-      photo.category_name || '',
+      // One column; several categories (issue 2742) joined.
+      (photo.category_names || [photo.category_name].filter(Boolean)).join('; '),
       photo.width || '',
       photo.height || '',
       photo.size_bytes || '',
@@ -326,6 +347,8 @@ class PhotoExportService {
         filename: photo.filename,
         original_filename: cameraName(photo),
         category: photo.category_name || null,
+        // Every filter category, primary first (issue 2742).
+        categories: photo.category_names || [],
         rating: {
           average: photo.average_rating ? parseFloat(parseFloat(photo.average_rating).toFixed(2)) : 0,
           count: photo.feedback_count || 0

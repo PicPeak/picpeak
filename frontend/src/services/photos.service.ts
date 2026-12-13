@@ -25,6 +25,9 @@ export interface AdminPhoto {
   type: string;
   category_id: number | string | null;
   category_name: string | null;
+  // Every filter category, primary first (issue 2742); just the primary
+  // while several categories per photo are off.
+  category_ids?: number[];
   category_slug: string | null;
   size: number;
   uploaded_at: string;
@@ -502,6 +505,20 @@ class PhotosService {
   async updatePhotoPrice(eventId: number, photoId: number, photoPrice: number | null): Promise<AdminPhoto> {
     const response = await api.patch(`/admin/events/${eventId}/photos/${photoId}`, { photo_price: photoPrice });
     return response.data.photo;
+  }
+
+  /** Several categories at once (issue 2742): the first is the primary one. */
+  async updatePhotoCategories(eventId: number, photoId: number, categoryIds: number[]): Promise<AdminPhoto> {
+    const response = await api.patch(`/admin/events/${eventId}/photos/${photoId}`, { category_ids: categoryIds });
+    return response.data.photo;
+  }
+
+  /** Add one category to the photos, or take it off, keeping their others (issue 2742). */
+  async changePhotosCategory(eventId: number, photoIds: number[], op: 'add' | 'remove', categoryId: number): Promise<void> {
+    await api.post(`/admin/events/${eventId}/photos/bulk-update`, {
+      photoIds,
+      updates: op === 'add' ? { add_category_id: categoryId } : { remove_category_id: categoryId },
+    });
   }
 
   async updatePhotosCategory(eventId: number, photoIds: number[], categoryId: number | null): Promise<void> {

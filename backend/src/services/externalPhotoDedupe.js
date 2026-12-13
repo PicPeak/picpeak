@@ -265,6 +265,10 @@ async function deleteDuplicatePhotos(knex, doomedToSurvivor) {
   if (await knex.schema.hasTable('photo_tags')) {
     for (const ids of chunked(doomed)) await knex('photo_tags').whereIn('photo_id', ids).del();
   }
+  // Extra categories (issue 2742): the same inert cascade on SQLite.
+  if (await knex.schema.hasTable('photo_extra_categories')) {
+    for (const ids of chunked(doomed)) await knex('photo_extra_categories').whereIn('photo_id', ids).del();
+  }
 
   if (laddered.length) {
     const { deleteLadder } = require('./videoHlsService');

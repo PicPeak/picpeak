@@ -18,7 +18,7 @@ const SRC = path.join(__dirname, '../../src');
 
 // file: [bare references, why they see trashed rows too]
 const ALL_ROWS = {
-  'routes/adminArchives.js': [7, 'restoring an archive matches files to rows and inserts them, and reads the source paths every row holds (unique per event, trashed rows included), then the ids of the rows it inserted by their path, to put a "Save as duplicate" copy back on its photo, by id, with that photo\'s camera name (issue 2619); deleting one removes every thumbnail (the rows go through deleteEventRows in adminEvents/helpers.js)'],
+  'routes/adminArchives.js': [8, 'restoring an archive matches files to rows and inserts them, and reads the source paths every row holds (unique per event, trashed rows included), then the ids of the rows it inserted by their path, to put a "Save as duplicate" copy back on its photo, by id, with that photo\'s camera name (issue 2619), and to give them back their extra categories (issue 2742); deleting one removes every thumbnail (the rows go through deleteEventRows in adminEvents/helpers.js)'],
   'routes/adminCategories.js': [4, 'folder/category restructuring keeps trashed photos consistent for a restore'],
   'routes/adminDashboard.js': [1, 'storage: trashed photos still take space'],
   'routes/adminEvents/crud.js': [1, 'storage: the gallery size counts trashed photos'],
@@ -63,6 +63,7 @@ const ALL_ROWS = {
   'services/photoEditRows.js': [3, 'the edit of a photo a route or the pass found live, by id: its edit columns, the applied revision\'s columns for a rendition view, and whether a failing geometry edit withholds it from guests (issue 2619)'],
   'services/photoEditFilters.js': [1, 'the clean-up of unused filter LUTs: a LUT a trashed photo\'s edit names stays, since the photo can come back (issue 2619, review of PR 2697)'],
   'services/photoEdits.js': [3, 'the save of an edit to a photo a route found live, by id: the row re-read inside the save to merge a batch\'s parts onto it, the write, and its new revision read back (issue 2619)'],
+  'services/photoExtraCategories.js': [3, 'writes the category of photos by id, which its callers selected through livePhotos; a category change on a trashed photo cannot happen there'],
   'services/photoProcessor.js': [8, 'filename counters, inserts and the run in flight; a failed upload keeps any file a row still names, trashed or not'],
   'services/photoReplacementService.js': [7, 'writes to the replacement target found live just before; a preview or hero a trashed photo shares is kept too; a lost commit acknowledgement is detected on the row itself; the edit files the live target names just before the swap (issue 2619)'],
   'services/picpeakImportService.js': [1, 'portable import: the flag travels with the row'],

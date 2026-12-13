@@ -3,6 +3,7 @@ import type { Photo, PhotoCategory } from '../../../types';
 import type { ColorLabel } from '../../../services/feedback.service';
 import type { FeedbackFilterType } from '../GalleryFilter';
 import { photosInView } from '../folders';
+import { inAllCategories, inCategory } from '../photoCategories';
 import { guestEditQuery } from '../imageTiers';
 import { creditKeyOf } from '../../../utils/photoCredits';
 import { photoDisplayFilename, photoMatchesFilenameSearch, photoNameCompare } from '../../../utils/photoFilename';
@@ -11,7 +12,10 @@ export interface GalleryFilterOptions {
   sourcePhotos?: Photo[]; categories?: PhotoCategory[]; folderId: number | string | null;
   // "All photos" (issue 1786): containment off, every photo in one grid.
   viewAll?: boolean;
-  selectedCategoryId: number | string | null; searchTerm: string; sortBy: GallerySort; sortDesc: boolean;
+  selectedCategoryId: number | string | null;
+  /** Several picked categories (issue 2742): a photo has to be in all of them. Wins over selectedCategoryId. */
+  selectedCategoryIds?: Array<number | string>;
+  searchTerm: string; sortBy: GallerySort; sortDesc: boolean;
   watermarkEnabled: boolean; slug: string; activeFilters: FeedbackFilterType[]; activeColorFilters: ColorLabel[];
   mediaFilter: 'all' | 'photo' | 'video'; isGuestIdentityMode: boolean;
   myFeedbackPhotoIds: Record<FeedbackFilterType, Set<number>>; selectedPersonIds: number[]; peopleMatchAny: boolean;
@@ -39,7 +43,7 @@ export interface GalleryFilterOptions {
 }
 export const resolveMediaType = (photo: Photo): 'photo' | 'video' =>
   photo.media_type === 'video' || photo.mime_type?.startsWith('video/') || photo.type === 'video' ? 'video' : 'photo';
-export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAll = false, selectedCategoryId, searchTerm, sortBy, sortDesc, watermarkEnabled, slug, activeFilters, activeColorFilters, mediaFilter, isGuestIdentityMode, myFeedbackPhotoIds, selectedPersonIds, peopleMatchAny, selectedCreditKey = null, minRating = null, selectedTagKeys, likedIsOwn = false, favoritedIsOwn = isGuestIdentityMode, videosFirst = false, selfiePhotoIds = null, searchCategoryNames = false }: GalleryFilterOptions) {
+export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAll = false, selectedCategoryId, selectedCategoryIds, searchTerm, sortBy, sortDesc, watermarkEnabled, slug, activeFilters, activeColorFilters, mediaFilter, isGuestIdentityMode, myFeedbackPhotoIds, selectedPersonIds, peopleMatchAny, selectedCreditKey = null, minRating = null, selectedTagKeys, likedIsOwn = false, favoritedIsOwn = isGuestIdentityMode, videosFirst = false, selfiePhotoIds = null, searchCategoryNames = false }: GalleryFilterOptions) {
   return useMemo(() => {
     if (!sourcePhotos) return [];
 
@@ -59,8 +63,10 @@ export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAl
     // Apply category filter. Since issue 1786 a folder lives in `folder_id`
     // and `category_id` is a filter only, so this narrows inside a folder and
     // in "All photos" as well as at root.
-    if (selectedCategoryId) {
-      photos = photos.filter(photo => photo.category_id === selectedCategoryId);
+    if (selectedCategoryIds && selectedCategoryIds.length > 0) {
+      photos = photos.filter(photo => inAllCategories(photo, selectedCategoryIds));
+    } else if (selectedCategoryId) {
+      photos = photos.filter(photo => inCategory(photo, selectedCategoryId));
     }
 
     // Apply search filter
@@ -210,5 +216,5 @@ export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAl
     }
     
     return photos;
-  }, [sourcePhotos, categories, folderId, viewAll, selectedCategoryId, searchTerm, sortBy, sortDesc, watermarkEnabled, slug, activeFilters, activeColorFilters, mediaFilter, isGuestIdentityMode, myFeedbackPhotoIds, selectedPersonIds, peopleMatchAny, selectedCreditKey, minRating, selectedTagKeys, likedIsOwn, favoritedIsOwn, videosFirst, selfiePhotoIds, searchCategoryNames]);
+  }, [sourcePhotos, categories, folderId, viewAll, selectedCategoryId, selectedCategoryIds, searchTerm, sortBy, sortDesc, watermarkEnabled, slug, activeFilters, activeColorFilters, mediaFilter, isGuestIdentityMode, myFeedbackPhotoIds, selectedPersonIds, peopleMatchAny, selectedCreditKey, minRating, selectedTagKeys, likedIsOwn, favoritedIsOwn, videosFirst, selfiePhotoIds, searchCategoryNames]);
 }

@@ -27,6 +27,8 @@ interface GallerySidebarProps {
   onClose: () => void;
   categories: PhotoCategory[];
   selectedCategoryId: number | string | null;
+  /** Several picked categories (issue 2742); the caller toggles. */
+  selectedCategoryIds?: Array<number | string>;
   onCategoryChange: (categoryId: number | string | null) => void;
   searchTerm: string;
   onSearchChange: (term: string) => void;
@@ -132,6 +134,7 @@ export const GallerySidebar: React.FC<GallerySidebarProps> = ({
   onClose,
   categories,
   selectedCategoryId,
+  selectedCategoryIds,
   onCategoryChange,
   searchTerm,
   onSearchChange,
@@ -560,7 +563,7 @@ export const GallerySidebar: React.FC<GallerySidebarProps> = ({
                   }}
                   className={`
                     gallery-btn w-full text-left px-3 py-2 rounded-lg transition-colors flex items-center justify-between
-                    ${selectedCategoryId === null
+                    ${(selectedCategoryIds ? selectedCategoryIds.length === 0 : selectedCategoryId === null)
                       ? 'bg-accent-dark text-accent-fg'
                       : 'hover-surface text-muted-theme'
                     }
@@ -572,15 +575,19 @@ export const GallerySidebar: React.FC<GallerySidebarProps> = ({
 
                 {categories.map((category) => {
                   const count = photoCounts[category.id] || 0;
-                  const isSelected = selectedCategoryId === category.id;
+                  const isSelected = selectedCategoryIds
+                    ? selectedCategoryIds.some((picked) => String(picked) === String(category.id))
+                    : selectedCategoryId === category.id;
 
                   return (
                     <button
                       key={category.id}
                       onClick={() => {
                         onCategoryChange(category.id);
-                        if (isMobile) onClose();
+                        // Picking several (issue 2742) keeps the panel open.
+                        if (isMobile && !selectedCategoryIds) onClose();
                       }}
+                      aria-pressed={selectedCategoryIds ? isSelected : undefined}
                       className={`
                         gallery-btn w-full text-left px-3 py-2 rounded-lg transition-colors flex items-center justify-between
                         ${isSelected
