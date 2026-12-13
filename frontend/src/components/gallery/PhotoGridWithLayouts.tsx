@@ -34,6 +34,13 @@ import { isFullPageLayout as isFullPage, layoutOwnsLightbox as ownsLightbox } fr
 import { HeroHeader } from './HeroHeader';
 import type { HeaderStyleType, HeroDividerStyle } from '../../types/theme.types';
 
+/**
+ * A narrowed grid's least height (issue 2785): a screen, so a filter that
+ * leaves a row or nothing cannot make the page shorter than the place the
+ * guest scrolled to. svh, so the phone's collapsing toolbar does not change it.
+ */
+const NARROWED_MIN_HEIGHT: React.CSSProperties = { minHeight: '100svh' };
+
 interface PhotoGridWithLayoutsProps {
   photos: Photo[];
   slug: string;
@@ -111,6 +118,13 @@ interface PhotoGridWithLayoutsProps {
   suppressEmptyState?: boolean;
   /** The scope has photos, but the search or filters leave none on screen. */
   emptyIsFiltered?: boolean;
+  /**
+   * The search or filters leave fewer photos than the scope holds (issue
+   * 2785). The grid then keeps at least a screen of height, so the page does
+   * not shrink under the guest and the browser does not pull the view back
+   * up to the hero.
+   */
+  narrowed?: boolean;
   /** #1160: event-wide count + whole-gallery download for layout chrome. */
   eventPhotoCount?: number;
   onDownloadEverything?: () => void;
@@ -150,6 +164,7 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   videosFirst = false,
   suppressEmptyState = false,
   emptyIsFiltered = false,
+  narrowed = false,
   eventPhotoCount,
   onDownloadEverything,
   onCopyFilenames,
@@ -460,6 +475,46 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
     }
   };
 
+  // Determine if we should show hero header (decoupled from layout)
+  const effectiveHeaderStyle = headerStyle || theme.headerStyle;
+  const showHeroHeader = effectiveHeaderStyle === 'hero';
+
+  // Hero and welcome message, above the grid and above the empty message
+  // alike: leaving them out of the empty one made the page lose the hero's
+  // height whenever a filter found nothing, which threw the guest's view
+  // around (issue 2785).
+  const heroAndWelcome = (
+    <>
+        {/* Hero Header - shown when headerStyle is 'hero' (skip for full-page layouts with integrated hero) */}
+        {showHeroHeader && !fullPage && (
+          <HeroHeader
+            photos={photos}
+            slug={slug}
+            eventName={eventName}
+            eventLogo={eventLogo}
+            eventDate={eventDate}
+            expiresAt={expiresAt}
+            heroPhotoOverride={heroPhotoOverride}
+            heroLogoVisible={heroLogoVisible}
+            heroLogoSize={heroLogoSize}
+            heroLogoPosition={heroLogoPosition}
+            dividerStyle={heroDividerStyle}
+            heroImageAnchor={heroImageAnchor}
+          />
+        )}
+
+        {/* Welcome Message - shown for non-fullpage layouts when set */}
+        {!fullPage && (welcomeMessage || secondaryWelcome) && (
+          <div className="mb-6 px-4 py-3 rounded-lg bg-card-theme/50 border border-border-theme text-center">
+            <div className="text-sm text-muted-theme" data-welcome-message="">
+              <WelcomeMessageContent source={welcomeMessage} />
+              <GallerySecondaryText kind="welcome" />
+            </div>
+          </div>
+        )}
+    </>
+  );
+
   // The full-page layouts render their own empty state (with the upload
   // button and their way back from a filter), so only the others stop here.
   if (photos.length === 0 && !fullPage) {
@@ -470,8 +525,9 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
       // photo here must not take away the way into the other folders.
       return (
         <>
+          {heroAndWelcome}
           {afterHero}
-          <div className="text-center py-12">
+          <div className="text-center py-12" style={emptyIsFiltered ? NARROWED_MIN_HEIGHT : undefined}>
             <GalleryEmptyMessage filtered={emptyIsFiltered} />
           </div>
         </>
@@ -565,10 +621,6 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
     showOriginalFilename,
   };
 
-  // Determine if we should show hero header (decoupled from layout)
-  const effectiveHeaderStyle = headerStyle || theme.headerStyle;
-  const showHeroHeader = effectiveHeaderStyle === 'hero';
-
   let LayoutComponent;
   switch (galleryLayout) {
     case 'masonry':
@@ -598,38 +650,20 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
 
   return (
     <>
-      {/* Hero Header - shown when headerStyle is 'hero' (skip for full-page layouts with integrated hero) */}
-      {showHeroHeader && !fullPage && (
-        <HeroHeader
-          photos={photos}
-          slug={slug}
-          eventName={eventName}
-          eventLogo={eventLogo}
-          eventDate={eventDate}
-          expiresAt={expiresAt}
-          heroPhotoOverride={heroPhotoOverride}
-          heroLogoVisible={heroLogoVisible}
-          heroLogoSize={heroLogoSize}
-          heroLogoPosition={heroLogoPosition}
-          dividerStyle={heroDividerStyle}
-          heroImageAnchor={heroImageAnchor}
-        />
-      )}
-
-      {/* Welcome Message - shown for non-fullpage layouts when set */}
-      {!fullPage && (welcomeMessage || secondaryWelcome) && (
-        <div className="mb-6 px-4 py-3 rounded-lg bg-card-theme/50 border border-border-theme text-center">
-          <div className="text-sm text-muted-theme" data-welcome-message="">
-            <WelcomeMessageContent source={welcomeMessage} />
-            <GallerySecondaryText kind="welcome" />
-          </div>
-        </div>
-      )}
+      {heroAndWelcome}
 
       {!fullPage && afterHero}
 
-      {/* Render the selected layout, keyed by `layoutKey` (see above). */}
-      <LayoutComponent key={layoutKey} {...layoutProps} />
+      {/* Render the selected layout, keyed by `layoutKey` (see above). The
+          wrapper is always there, so narrowing never remounts the layout; the
+          full-page layouts place their own grid and keep their own height. */}
+      {fullPage ? (
+        <LayoutComponent key={layoutKey} {...layoutProps} />
+      ) : (
+        <div style={narrowed ? NARROWED_MIN_HEIGHT : undefined}>
+          <LayoutComponent key={layoutKey} {...layoutProps} />
+        </div>
+      )}
       {/* Full-page layouts place it themselves, ahead of their footer. */}
       {!fullPage && afterGrid}
 
