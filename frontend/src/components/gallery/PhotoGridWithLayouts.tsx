@@ -45,10 +45,15 @@ const NARROWED_MIN_HEIGHT: React.CSSProperties = { minHeight: '100svh' };
 function stickyTopOffset(): number {
   let bottom = 0;
   document.querySelectorAll<HTMLElement>('.gallery-header, .gallery-toolbar').forEach((el) => {
-    const position = getComputedStyle(el).position;
-    if (position !== 'sticky' && position !== 'fixed') return;
+    const style = getComputedStyle(el);
+    if (style.position !== 'sticky' && style.position !== 'fixed') return;
     const rect = el.getBoundingClientRect();
-    if (rect.top <= 1) bottom = Math.max(bottom, rect.bottom);
+    // Stuck where its own `top` puts it: the toolbar sticks below the header
+    // (GalleryToolbar), not at 0 (codex review).
+    const stuckAt = parseFloat(style.top);
+    if (rect.top <= 1 || (Number.isFinite(stuckAt) && Math.abs(rect.top - stuckAt) <= 1)) {
+      bottom = Math.max(bottom, rect.bottom);
+    }
   });
   return bottom;
 }
@@ -499,9 +504,15 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   // grid that still shows its photos (a live refresh, a filter near the top)
   // is not moved.
   const narrowedRef = useRef<HTMLDivElement>(null);
+  // The results last seen: only a change of them moves the view, not a new
+  // array with the same photos (a refresh after an unrelated upload).
+  const lastResultKey = useRef<string | null>(null);
   useLayoutEffect(() => {
+    const resultKey = photos.map((p) => p.id).join(',');
+    const changed = resultKey !== lastResultKey.current;
+    lastResultKey.current = resultKey;
     const box = narrowedRef.current;
-    if (!narrowed || !box) return;
+    if (!changed || !narrowed || !box) return;
     const boxRect = box.getBoundingClientRect();
     if (boxRect.height === 0) return; // not laid out (hidden, or a test DOM)
     const offset = stickyTopOffset();
@@ -556,7 +567,9 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
       // photo here must not take away the way into the other folders.
       return (
         <>
-          {heroAndWelcome}
+          {/* Above an empty filter result only: a gallery with nothing left
+              in it at all has no current hero to show (codex review). */}
+          {emptyIsFiltered && heroAndWelcome}
           {afterHero}
           <div ref={narrowedRef} className="text-center py-12" style={emptyIsFiltered ? NARROWED_MIN_HEIGHT : undefined}>
             <GalleryEmptyMessage filtered={emptyIsFiltered} />
