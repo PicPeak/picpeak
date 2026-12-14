@@ -103,8 +103,24 @@ const MeasuringSkeleton: React.FC<{ photos: Photo[] }> = ({ photos }) => (
   </div>
 );
 
-/** Four 36px action buttons (view, download, comment, like) and their three 8px gaps. */
-const MIN_TILE_WIDTH_FOR_ACTION_ROW = 168;
+/**
+ * Four action buttons (view, download, comment, like) on one line at their
+ * smallest: PhotoCard shrinks them with the tile (issue 2776) to 24 px with
+ * 4 px gaps, 108 px in all. Below this the row wraps and the stars go to the
+ * lightbox; it was 168 px, the full-size row, before the buttons shrank.
+ */
+const MIN_TILE_WIDTH_FOR_ACTION_ROW = 110;
+/**
+ * The full-size row, for a browser without container queries (Firefox
+ * before 110, Safari before 16): it never shrinks the buttons, so the old
+ * threshold stands there (codex review).
+ */
+const MIN_TILE_WIDTH_FOR_FULL_ACTION_ROW = 168;
+const minTileWidthForActionRow = () => (
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('container-type', 'inline-size')
+    ? MIN_TILE_WIDTH_FOR_ACTION_ROW
+    : MIN_TILE_WIDTH_FOR_FULL_ACTION_ROW
+);
 
 // The tile's top-left row: the client's visibility toggle when there is one
 // (issue 1992), the colour-label dots, then the count chips (issue 2777).
@@ -279,11 +295,12 @@ export const MasonryGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
   // the rows, flickr and quilted modes render directly (issue 1733).
   // `tileWidth` is the layout's px width where it computes one: these modes
   // put a portrait next to a landscape at one row height, so a tile can be
-  // narrower than the four action buttons. Such a tile wraps them onto a
-  // second line, which is where the rating row would sit, so it leaves the
-  // stars to the lightbox, as PhotoCard itself does on a short tile.
+  // narrower than the four action buttons even at their compact size. Such a
+  // tile wraps them onto a second line, which is where the rating row would
+  // sit, so it leaves the stars to the lightbox, as PhotoCard itself does on
+  // a short tile.
   const tileFeedbackProps = (photo: Photo, index: number, tileWidth?: number) => {
-    const narrow = tileWidth !== undefined && tileWidth < MIN_TILE_WIDTH_FOR_ACTION_ROW;
+    const narrow = tileWidth !== undefined && tileWidth < minTileWidthForActionRow();
     return {
       overlayBaseClassName: `absolute inset-0 bg-black/40 transition-opacity duration-200 rounded-lg flex items-center justify-center gap-2${narrow ? ' flex-wrap content-center' : ''}`,
       feedbackEnabled,
