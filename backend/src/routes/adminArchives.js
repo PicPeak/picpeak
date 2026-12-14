@@ -556,10 +556,10 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
         if (Array.isArray(entry?.extra_categories) && entry.extra_categories.length) {
           return entry.extra_categories
             .filter((c) => c && typeof c.name === 'string' && c.name)
-            .map((c) => ({ name: c.name, slug: typeof c.slug === 'string' && c.slug ? c.slug : null, global: c.global === true }));
+            .map((c) => ({ name: c.name, slug: typeof c.slug === 'string' && c.slug ? c.slug : null, global: c.global === true, auto: c.auto === true }));
         }
         if (Array.isArray(entry?.extra_category_names)) {
-          return entry.extra_category_names.filter((n) => typeof n === 'string' && n).map((name) => ({ name, slug: null, global: false }));
+          return entry.extra_category_names.filter((n) => typeof n === 'string' && n).map((name) => ({ name, slug: null, global: false, auto: false }));
         }
         return [];
       };
@@ -1024,17 +1024,20 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
             seen.add(Number(categoryId));
             if (primary == null) {
               primary = Number(categoryId);
-              primaries.push({ id: photo.id, categoryId: primary });
+              primaries.push({ id: photo.id, categoryId: primary, auto: extra.auto });
               continue;
             }
-            links.push({ photo_id: photo.id, category_id: categoryId, event_id: archive.id });
+            // Automatic ones stay automatic (codex review), so the face
+            // categories' undo still finds them.
+            links.push({ photo_id: photo.id, category_id: categoryId, event_id: archive.id, auto_assigned: extra.auto === true });
           }
         }
         // Small batches: SQLite caps a multi-row insert's compound SELECT
         // at 500 terms.
         await db.transaction(async (trx) => {
-          for (const { id, categoryId } of primaries) {
-            await trx('photos').where({ id }).whereNull('category_id').update({ category_id: categoryId });
+          for (const { id, categoryId, auto } of primaries) {
+            await trx('photos').where({ id }).whereNull('category_id')
+              .update({ category_id: categoryId, ...(auto ? { auto_categorized: true } : {}) });
           }
           for (let i = 0; i < links.length; i += 100) await trx('photo_extra_categories').insert(links.slice(i, i + 100));
         });

@@ -325,9 +325,35 @@ describe('faceAutoCategories (#1074 phase 3)', () => {
       expect(await extraRows(claimed)).toEqual([]);
       expect(await categoryOf(empty)).toBe('details');
     });
+    // Codex review of PR 2794.
+    it('after a scan adds an extra to the scanned photo only', async () => {
+      const eventId = await seedEvent('multi-scan-only');
+      const ceremony = await category(eventId, 'scan-ceremony');
+      const scanned = await addScannedPhoto(eventId, 9, { categoryId: ceremony });
+      const other = await addScannedPhoto(eventId, 9, { categoryId: ceremony });
+      const empty = await addScannedPhoto(eventId, 0);
+      await engine.categorizeEvent(eventId, { photoIds: [scanned] });
+      expect(await extraRows(scanned)).toHaveLength(1);
+      expect(await extraRows(other)).toEqual([]);
+      // An uncategorised photo is still swept, as before.
+      expect(await categoryOf(empty)).toBe('details');
+    });
+
+    it('never assigns a folder that holds the rule\'s slug', async () => {
+      const eventId = await seedEvent('multi-folder-slug');
+      await db('photo_categories').insert({
+        name: 'Groups', slug: 'groups', is_global: false, is_folder: true, event_id: eventId, created_at: new Date().toISOString(),
+      });
+      const ceremony = await category(eventId, 'folder-ceremony');
+      const claimed = await addScannedPhoto(eventId, 9, { categoryId: ceremony });
+      const empty = await addScannedPhoto(eventId, 9);
+      await engine.categorizeEvent(eventId);
+      expect(await extraRows(claimed)).toEqual([]);
+      expect((await db('photos').where({ id: empty }).first()).category_id).toBeNull();
+    });
   });
 
-  it('migration 396 adds auto_assigned to a table created before it existed, and runs twice', async () => {
+  it('migration 397 adds auto_assigned to the table 396 created, and runs twice', async () => {
     const knex = require('knex')({ client: 'sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     try {
       for (const name of ['photos', 'photo_categories', 'events']) {
@@ -341,7 +367,7 @@ describe('faceAutoCategories (#1074 phase 3)', () => {
         t.timestamp('created_at');
       });
       await knex('photo_extra_categories').insert({ photo_id: 1, category_id: 2, event_id: 3 });
-      const migration = require('../../migrations/core/396_photo_extra_categories');
+      const migration = require('../../migrations/core/397_photo_extra_categories_auto_assigned');
       await migration.up(knex);
       await migration.up(knex);
       expect(await knex.schema.hasColumn('photo_extra_categories', 'auto_assigned')).toBe(true);

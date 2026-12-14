@@ -32,18 +32,10 @@ exports.up = async function up(knex) {
         .references('id').inTable('photo_categories').onDelete('CASCADE');
       table.integer('event_id').unsigned().notNullable()
         .references('id').inTable('events').onDelete('CASCADE');
-      // Set by the automatic face categories (services/faceAutoCategories),
-      // so their undo removes exactly the rows it added.
-      table.boolean('auto_assigned').notNullable().defaultTo(false);
       table.timestamp('created_at').defaultTo(knex.fn.now());
       table.unique(['photo_id', 'category_id'], { indexName: 'photo_extra_categories_photo_category_unique' });
       table.index(['category_id'], 'photo_extra_categories_category_idx');
       table.index(['event_id'], 'photo_extra_categories_event_idx');
-    });
-  } else if (!(await knex.schema.hasColumn('photo_extra_categories', 'auto_assigned'))) {
-    // A database that ran this migration before the column was added.
-    await knex.schema.alterTable('photo_extra_categories', (table) => {
-      table.boolean('auto_assigned').notNullable().defaultTo(false);
     });
   }
   if (await knex.schema.hasTable('feature_flags')) {

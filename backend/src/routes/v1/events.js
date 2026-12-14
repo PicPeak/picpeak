@@ -109,9 +109,10 @@ const buildPhotoUpload = (maxFileSizeBytes, { storage, streamHandler, rejectBody
   storage,
   streamHandler,
   defParamCharset: 'utf8', // multer's latin1 default turns UTF-8 names into mojibake
-  // Only category_id and replaces_photo_id are consumed by this endpoint.
-  limits: { fileSize: maxFileSizeBytes, files: 1, fields: 2, fieldSize: 1024,
-    parts: 3, headerPairs: 2000, fieldArrayIndexLimit: 0 },
+  // Only category_id, category_ids (issue 2742) and replaces_photo_id are
+  // consumed by this endpoint; category_ids is one JSON array field.
+  limits: { fileSize: maxFileSizeBytes, files: 1, fields: 3, fieldSize: 1024,
+    parts: 4, headerPairs: 2000, fieldArrayIndexLimit: 0 },
   fileFilter: (req, file, cb) => {
     // Preserve v1's image contract; unlike the UI it accepts image types
     // understood by its processing path without the UI's extension allow-list.
@@ -537,8 +538,8 @@ router.get('/events/:id/categories', apiTokenAuth, requireApiScope('read'), requ
  *                 example: "[3,5]"
  *                 description: |
  *                   Optional. Several filter categories at once: a JSON
- *                   array of photo_categories ids as text, or the field
- *                   repeated once per id. The first becomes the photo's
+ *                   array of photo_categories ids as text, in one field.
+ *                   The first becomes the photo's
  *                   primary `category_id`, the others its extra categories.
  *                   Every id must belong to the event or be global, and
  *                   none may be a folder (400). While several categories

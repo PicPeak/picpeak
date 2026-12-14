@@ -188,6 +188,14 @@ describe('uploads with several categories (issue 2742)', () => {
       expect(await extrasOf(res.body.id)).toEqual([ceremony]);
     });
 
+    // Codex review: the bounded multipart parser took two text fields, so
+    // category_ids beside category_id was refused before the route ran.
+    it('takes category_ids beside category_id', async () => {
+      const res = await v1Upload(event, [['category_id', String(food)], ['category_ids', JSON.stringify([food, ceremony, party])]]);
+      expect(res.status).toBe(201);
+      expect(res.body.category_ids).toEqual([food, ceremony, party]);
+    });
+
     it('refuses another event\'s category, a folder, and several with multiCategory off', async () => {
       expect((await v1Upload(event, [['category_ids', JSON.stringify([food, foreign])]])).status).toBe(400);
       expect((await v1Upload(event, [['category_ids', JSON.stringify([folder])]])).status).toBe(400);

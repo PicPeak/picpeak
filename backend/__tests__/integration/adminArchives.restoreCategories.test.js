@@ -236,6 +236,23 @@ describe('archive restore restores categories (flat archives included)', () => {
     expect(extras).toEqual([globalPortraits, Number(renamed.id)]);
   });
 
+  it('keeps an automatic extra category automatic (codex review of PR 2794)', async () => {
+    const manifest = JSON.stringify([
+      { filename: 'au1.jpg', original_filename: 'AU1.jpg', category_name: 'AutoMain',
+        extra_categories: [{ name: 'AutoGroups', slug: 'autogroups', global: false, auto: true }, { name: 'ManualFood', slug: 'manualfood', global: false }] },
+    ]);
+    const archiveRelPath = await writeArchive('auto-extras.zip', {
+      'au1.jpg': PIXEL,
+      'photos_manifest.json': Buffer.from(manifest, 'utf8'),
+    });
+    const eventId = await seedArchivedEvent(archiveRelPath, 'auto-extras-event');
+    expect((await request(app).post(`/admin/archives/${eventId}/restore`).send({})).status).toBe(200);
+    const photo = await db('photos').where('filename', 'au1.jpg').first();
+    const rows = await db('photo_extra_categories as x').join('photo_categories as c', 'c.id', 'x.category_id')
+      .where('x.photo_id', photo.id).orderBy('x.id').select('c.name', 'x.auto_assigned');
+    expect(rows.map((r) => [r.name, Boolean(Number(r.auto_assigned))])).toEqual([['AutoGroups', true], ['ManualFood', false]]);
+  });
+
   it('reuses an existing category row instead of creating a duplicate', async () => {
     const archiveRelPath = await writeArchive('reuse.zip', {
       'c.jpg': PIXEL,

@@ -20,13 +20,21 @@ const TABLE = 'photo_extra_categories';
 const CHUNK = 500;
 const INSERT_BATCH = 100;
 
+/** A missing table: SQLite says so in the message, PostgreSQL with 42P01. */
+function isMissingTable(error) {
+  return error?.code === '42P01' || /no such table/i.test(String(error?.message || ''));
+}
+
 async function isMultiCategoryEnabled() {
   try {
     return (await isFeatureEnabled('separateFolders')) && (await isFeatureEnabled('multiCategory'));
-  } catch {
+  } catch (error) {
     // No feature_flags table yet (a half-migrated database): one category
     // per photo, as before migration 396, rather than a failing photo list.
-    return false;
+    // Any other failure is passed on (codex review): download permission
+    // reads this, and a lookup that failed must not read as "off" there.
+    if (isMissingTable(error)) return false;
+    throw error;
   }
 }
 

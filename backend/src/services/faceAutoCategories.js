@@ -72,12 +72,22 @@ const RULES = [
 async function resolveCategory(eventId, rule, cache) {
   if (cache.has(rule.slug)) return cache.get(rule.slug);
 
+  const inScope = function () {
+    this.where('event_id', eventId).orWhere('is_global', true);
+  };
+  // Filter categories only (codex review of issue 2742): a folder with the
+  // rule's slug is no category a photo can carry, and its slug is taken, so
+  // the rule has nothing to assign in this gallery.
   let category = await db('photo_categories')
     .where('slug', rule.slug)
-    .where(function () {
-      this.where('event_id', eventId).orWhere('is_global', true);
-    })
+    .where(inScope)
+    .where((q) => q.where('is_folder', false).orWhereNull('is_folder'))
     .first();
+
+  if (!category && await db('photo_categories').where('slug', rule.slug).where(inScope).first('id')) {
+    cache.set(rule.slug, null);
+    return null;
+  }
 
   if (!category) {
     const [inserted] = await db('photo_categories').insert({
@@ -109,7 +119,7 @@ function notAutoCategorized() {
  */
 async function addExtra(photo, categoryId) {
   return db.transaction(async (trx) => {
-    const current = await trx('photos')
+    const query = trx('photos')
       .where({ id: photo.id, face_status: 'done' })
       .modify((q) => {
         if (photo.face_count == null) q.whereNull('face_count');
@@ -119,6 +129,11 @@ async function addExtra(photo, categoryId) {
       .whereNot('category_id', categoryId)
       .where(notAutoCategorized)
       .first('id', 'event_id');
+    // Locked on PostgreSQL (codex review): a changed-file refresh or a manual
+    // category change between this check and the insert would otherwise
+    // leave a category matched against the previous state.
+    if (trx.client.config.client === 'pg') query.forUpdate();
+    const current = await query;
     if (!current) return false;
     const held = await trx(extraCategories.TABLE).where({ photo_id: photo.id, category_id: categoryId }).first('id');
     if (held) return false;
@@ -136,7 +151,7 @@ async function addExtra(photo, categoryId) {
  * Only touches photos that have been face-scanned (`face_status = 'done'`)
  * and have no category. Returns a per-slug tally.
  */
-async function categorizeEvent(eventId) {
+async function categorizeEvent(eventId, { photoIds = null } = {}) {
   const thresholds = await getThresholds();
   if (!thresholds.face_auto_categorize_enabled) {
     return { skipped: true, reason: 'disabled' };
@@ -151,8 +166,19 @@ async function categorizeEvent(eventId) {
     // category as an extra (addExtra), never in place of theirs. One this
     // engine categorised is left alone, as before.
     .modify((q) => {
-      if (multiCategory) q.where((w) => w.whereNull('category_id').orWhere(notAutoCategorized));
-      else q.whereNull('category_id');
+      // After a scan only the scanned photos take an extra (codex review): a
+      // photo a person categorised stays eligible for good, and reading them
+      // all again after every scan made a gallery's scans quadratic. The
+      // explicit run (no photoIds) still covers the whole gallery.
+      if (multiCategory) {
+        q.where((w) => {
+          w.whereNull('category_id');
+          w.orWhere((m) => {
+            m.where(notAutoCategorized).whereNotNull('category_id');
+            if (photoIds) m.whereIn('id', photoIds);
+          });
+        });
+      } else q.whereNull('category_id');
     })
     .select('id', 'event_id', 'category_id', 'face_count', 'width', 'height');
 
@@ -172,6 +198,15 @@ async function categorizeEvent(eventId) {
     }
   }
 
+  // The extras these photos already carry, read once: a photo that has the
+  // rule's category needs no transaction (codex review).
+  const heldExtras = new Set();
+  const categorised = photos.filter((p) => p.category_id != null).map((p) => p.id);
+  for (let i = 0; i < categorised.length; i += 500) {
+    (await db(extraCategories.TABLE).whereIn('photo_id', categorised.slice(i, i + 500)).select('photo_id', 'category_id'))
+      .forEach((r) => heldExtras.add(`${r.photo_id}:${r.category_id}`));
+  }
+
   const cache = new Map();
   const byCategory = {};
   let assigned = 0;
@@ -188,9 +223,11 @@ async function categorizeEvent(eventId) {
     if (!rule) continue;
 
     const category = await resolveCategory(eventId, rule, cache);
+    if (!category) continue;
 
     if (photo.category_id != null) {
       if (Number(photo.category_id) === Number(category.id)) continue;
+      if (heldExtras.has(`${photo.id}:${category.id}`)) continue;
       if (await addExtra(photo, category.id)) {
         assigned += 1;
         byCategory[rule.slug] = (byCategory[rule.slug] || 0) + 1;

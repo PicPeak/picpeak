@@ -445,15 +445,20 @@ async function buildArchive(event, lease) {
       // that have some.
       const extraCategories = new Map();
       if (await db.schema.hasTable('photo_extra_categories')) {
+        // Whether the automatic face categories added it (migration 397),
+        // so a restore keeps their undo working (codex review).
+        const hasAuto = await db.schema.hasColumn('photo_extra_categories', 'auto_assigned');
         const extras = await db('photo_extra_categories as x')
           .join('photo_categories as c', 'c.id', 'x.category_id')
           .where('x.event_id', event.id)
           .orderBy('x.id', 'asc')
-          .select('x.photo_id', 'c.name', 'c.slug', 'c.event_id');
+          .select('x.photo_id', 'c.name', 'c.slug', 'c.event_id', ...(hasAuto ? ['x.auto_assigned'] : []));
         for (const row of extras) {
           const key = Number(row.photo_id);
           if (!extraCategories.has(key)) extraCategories.set(key, []);
-          extraCategories.get(key).push({ name: row.name, slug: row.slug || null, global: row.event_id == null });
+          const entry = { name: row.name, slug: row.slug || null, global: row.event_id == null };
+          if (hasAuto && (row.auto_assigned === true || Number(row.auto_assigned) === 1)) entry.auto = true;
+          extraCategories.get(key).push(entry);
         }
       }
       manifestRows = manifestRows.map((row) => {
