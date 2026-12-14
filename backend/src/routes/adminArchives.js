@@ -548,8 +548,33 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       // the row each archived id became, and the copies to point at theirs.
       const idByArchivedId = new Map();
       // Extra categories per restored photo (issue 2742), by storage key,
-      // written once the rows exist.
-      const extraCategoryNamesByPath = new Map();
+      // written once the rows exist: [{ name, slug, global }].
+      const extraCategoriesByPath = new Map();
+      // A manifest entry's extra categories. Newer manifests name each by
+      // slug and scope too (extra_categories), older ones by name only.
+      const extraCategoriesOf = (entry) => {
+        if (Array.isArray(entry?.extra_categories) && entry.extra_categories.length) {
+          return entry.extra_categories
+            .filter((c) => c && typeof c.name === 'string' && c.name)
+            .map((c) => ({ name: c.name, slug: typeof c.slug === 'string' && c.slug ? c.slug : null, global: c.global === true }));
+        }
+        if (Array.isArray(entry?.extra_category_names)) {
+          return entry.extra_category_names.filter((n) => typeof n === 'string' && n).map((name) => ({ name, slug: null, global: false }));
+        }
+        return [];
+      };
+      // An existing category by the manifest's slug, in the scope it was
+      // archived in: this event's own, or a global one. Two categories can
+      // share a name; the slug tells them apart. Null without a match, and
+      // the name path takes over.
+      const categoryIdBySlug = async ({ slug, global }) => {
+        if (!slug) return null;
+        const query = db('photo_categories').where('slug', slug);
+        if (global) query.whereNull('event_id');
+        else query.where('event_id', archive.id);
+        const row = await query.orderBy('id').first('id');
+        return row ? row.id : null;
+      };
       // Of those, the photos whose rows were already there.
       const existingPhotoPaths = new Set();
       const duplicateLinks = [];
@@ -769,8 +794,9 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           // A restore that stopped after inserting the photos gets their
           // extra categories on the retry (issue 2742) — from categories that
           // exist only, never invented from a stale name (see below).
-          if (existingPhoto.path && Array.isArray(manifestEntry?.extra_category_names) && manifestEntry.extra_category_names.length) {
-            extraCategoryNamesByPath.set(existingPhoto.path, manifestEntry.extra_category_names);
+          const keptExtras = extraCategoriesOf(manifestEntry);
+          if (existingPhoto.path && keptExtras.length) {
+            extraCategoriesByPath.set(existingPhoto.path, keptExtras);
             existingPhotoPaths.add(existingPhoto.path);
           }
           continue;
@@ -809,9 +835,8 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
         const isVideoEntry = manifestEntry?.media_type === 'video'
           || String(manifestEntry?.mime_type || '').startsWith('video/')
           || VIDEO_EXTENSIONS.has(extension);
-        if (Array.isArray(manifestEntry?.extra_category_names) && manifestEntry.extra_category_names.length) {
-          extraCategoryNamesByPath.set(storageKey, manifestEntry.extra_category_names);
-        }
+        const newExtras = extraCategoriesOf(manifestEntry);
+        if (newExtras.length) extraCategoriesByPath.set(storageKey, newExtras);
         extractedPhotos.push({
           event_id: archive.id,
           filename: filename,
@@ -896,9 +921,10 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       // BEFORE the rows go in (codex review): a restore that stops after the
       // insert finds them on its retry, where those rows count as kept and
       // only existing categories are linked.
-      for (const [extraPath, names] of extraCategoryNamesByPath) {
+      // One the manifest names by slug and still exists needs nothing.
+      for (const [extraPath, extras] of extraCategoriesByPath) {
         if (existingPhotoPaths.has(extraPath)) continue;
-        for (const name of names) await resolveCategoryId(name);
+        for (const extra of extras) if (!(await categoryIdBySlug(extra))) await resolveCategoryId(extra.name);
       }
 
       // Insert new photos if any
@@ -946,13 +972,14 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
         }
       }
 
-      // Extra categories (issue 2742), resolved by name like the primary
-      // one; a name that now belongs to a folder, or repeats the primary, is
-      // skipped, and so is a link a previous run of this restore already
-      // wrote. Outside the insert above, so a retry after a failure here
-      // still adds them to the photos that run inserted.
-      if (extraCategoryNamesByPath.size) {
-        const paths = [...extraCategoryNamesByPath.keys()];
+      // Extra categories (issue 2742), resolved by slug where the manifest
+      // has one, else by name like the primary one; one that now is a
+      // folder, or repeats the primary, is skipped, and so is a link a
+      // previous run of this restore already wrote. Outside the insert
+      // above, so a retry after a failure here still adds them to the photos
+      // that run inserted.
+      if (extraCategoriesByPath.size) {
+        const paths = [...extraCategoriesByPath.keys()];
         const restored = [];
         for (let i = 0; i < paths.length; i += 500) {
           restored.push(...await db('photos').where('event_id', archive.id)
@@ -987,8 +1014,10 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           if (kept && hasExtras.has(Number(photo.id))) continue;
           let primary = photo.category_id == null ? null : Number(photo.category_id);
           const seen = new Set(primary == null ? [] : [primary]);
-          for (const name of extraCategoryNamesByPath.get(photo.path) || []) {
-            const categoryId = kept ? await existingCategoryId(name) : await resolveCategoryId(name);
+          for (const extra of extraCategoriesByPath.get(photo.path) || []) {
+            // By slug in its scope first, then by name (older manifests).
+            const categoryId = (await categoryIdBySlug(extra))
+              || (kept ? await existingCategoryId(extra.name) : await resolveCategoryId(extra.name));
             if (!categoryId || seen.has(Number(categoryId)) || linked.has(`${photo.id}:${categoryId}`)) continue;
             const row = await db('photo_categories').where('id', categoryId).first('is_folder');
             if (!row || parseBooleanInput(row.is_folder, false)) continue;
