@@ -4,8 +4,9 @@
  * A filter category pins the slideshow to its photos; a folder (issue 1786)
  * to the folder and everything below it. A global (pre-265) folder has no
  * event tree, so just itself. Rows that still carry their folder in
- * category_id (an older backup restored) match on that column, the way the
- * grid reads them.
+ * category_id (an older backup restored) match on that column only while
+ * they have no folder_id, the way the grid reads them (folderIdOf): once
+ * moved, the explicit folder decides.
  *
  * One reading for the photo list (galleryQueryService), the session and
  * state counts (routes/gallery/slideshow.js) and the media routes
@@ -32,7 +33,8 @@ async function slideshowPinScope(event) {
 function whereInSlideshowPin(query, scope) {
   if (!scope) return query;
   if (scope.folderIds) {
-    return query.where((q) => q.whereIn('photos.folder_id', scope.folderIds).orWhereIn('photos.category_id', scope.folderIds));
+    return query.where((q) => q.whereIn('photos.folder_id', scope.folderIds)
+      .orWhere((legacy) => legacy.whereNull('photos.folder_id').whereIn('photos.category_id', scope.folderIds)));
   }
   return query.where('photos.category_id', scope.categoryId);
 }
@@ -41,7 +43,8 @@ function whereInSlideshowPin(query, scope) {
 function photoInSlideshowPin(photo, scope) {
   if (!scope) return true;
   if (scope.folderIds) {
-    return scope.folderIds.includes(Number(photo.folder_id)) || scope.folderIds.includes(Number(photo.category_id));
+    if (photo.folder_id != null) return scope.folderIds.includes(Number(photo.folder_id));
+    return scope.folderIds.includes(Number(photo.category_id));
   }
   return Number(photo.category_id) === scope.categoryId;
 }
