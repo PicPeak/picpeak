@@ -117,6 +117,19 @@ describe('Grid tile badges (issue 2777)', () => {
   });
 });
 
+describe('Grid feedback row beside a video label (codex review)', () => {
+  it('sits a row higher on a video, as on a collage', () => {
+    const video = photo(9, { favorite_count: 1, media_type: 'video' } as Partial<Photo>);
+    render(<QueryClientProvider client={new QueryClient()}>
+      <GridGalleryLayout {...({ photos: [photos[1], video], slug: 'x', onPhotoClick: () => {}, onDownload: () => {},
+        selectedPhotos: new Set<number>(), isSelectionMode: false, allowDownloads: true, feedbackEnabled: true,
+        feedbackOptions: reporterSettings } as never)} />
+    </QueryClientProvider>);
+    expect(tileOf(2).querySelector('.lucide-bookmark')!.closest('.absolute')!.className).toContain('bottom-2');
+    expect(tileOf(9).querySelector('.lucide-bookmark')!.closest('.absolute')!.className).toContain('bottom-8');
+  });
+});
+
 describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s mode tile badges (issue 2777)', (mode) => {
   beforeEach(() => { theme.gallerySettings = { masonryMode: mode }; });
 
@@ -151,5 +164,10 @@ describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s mode tile ba
     const row = screen.getByRole('img', { name: 'You approved this photo' }).closest('.absolute') as HTMLElement;
     expect(row.className).toContain('flex-wrap');
     expect(row.className).toContain('max-w-[calc(100%-3rem)]');
+    // Decorative: a wrapped line must not take the action buttons' clicks.
+    expect(row.className).toContain('pointer-events-none');
+    // The chips wrap among themselves too.
+    const chips = tileOf(3).querySelector('.lucide-heart.text-danger')!.closest('div.rounded-full')!.parentElement!;
+    expect(chips.className).toContain('flex-wrap');
   });
 });
