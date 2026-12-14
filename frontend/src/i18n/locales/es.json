@@ -722,7 +722,10 @@
       "sharedHint": "Una categoría compartida: su nombre se cambia en Ajustes. Las traducciones de aquí son solo para esta galería.",
       "defaultHint": "El nombre tal como lo creaste. Las traducciones son solo para esta galería.",
       "saved": "Traducciones del nombre de la categoría guardadas",
-      "saveFailed": "No se pudieron guardar las traducciones del nombre de la categoría"
+      "saveFailed": "No se pudieron guardar las traducciones del nombre de la categoría",
+      "folderLabel": "Nombre de la carpeta",
+      "folderNames": "Nombres de carpetas en otros idiomas",
+      "editFolder": "Nombre de la carpeta en otros idiomas"
     },
     "foldersSeparateHint": "Las carpetas se gestionan en la barra de carpetas de la pestaña Fotos. Las categorías filtran fotos en todas las carpetas."
   },

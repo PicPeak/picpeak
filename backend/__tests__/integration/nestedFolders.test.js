@@ -341,6 +341,20 @@ describe('nested folders', () => {
       expect(Boolean(Number(row.value)) || row.value === true).toBe(true);
     });
 
+    it('is on without its row, as the Features page reports it', async () => {
+      const row = await db('feature_flags').where({ key: 'separateFolders' }).first();
+      await db('feature_flags').where({ key: 'separateFolders' }).del();
+      require('../../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+      try {
+        const res = await request(categoriesApp()).post('/api/admin/categories')
+          .send({ name: 'Rowless', is_global: false, event_id: eventId, is_folder: true });
+        expect(res.status).toBe(409);
+      } finally {
+        await db('feature_flags').insert({ key: 'separateFolders', value: row.value });
+        require('../../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+      }
+    });
+
     it('refuses to create a folder through the categories API', async () => {
       const res = await request(categoriesApp()).post('/api/admin/categories')
         .send({ name: 'Saturday', is_global: false, event_id: eventId, is_folder: true });

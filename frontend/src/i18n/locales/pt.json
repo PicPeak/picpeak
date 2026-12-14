@@ -1179,7 +1179,10 @@
       "sharedHint": "Uma categoria compartilhada: o nome é alterado nas Configurações. As traduções aqui valem apenas para esta galeria.",
       "defaultHint": "O nome como você o criou. As traduções valem apenas para esta galeria.",
       "saved": "Traduções do nome da categoria salvas",
-      "saveFailed": "Não foi possível salvar as traduções do nome da categoria"
+      "saveFailed": "Não foi possível salvar as traduções do nome da categoria",
+      "folderLabel": "Nome da pasta",
+      "folderNames": "Nomes de pastas em outros idiomas",
+      "editFolder": "Nome da pasta em outros idiomas"
     },
     "moveUp": "Mover para cima",
     "moveDown": "Mover para baixo",

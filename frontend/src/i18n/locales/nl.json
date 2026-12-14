@@ -771,7 +771,10 @@
       "sharedHint": "Een gedeelde categorie: de naam wijzigt u in Instellingen. De vertalingen hier gelden alleen voor deze galerij.",
       "defaultHint": "De naam zoals u die hebt aangemaakt. De vertalingen gelden alleen voor deze galerij.",
       "saved": "Vertalingen van de categorienaam opgeslagen",
-      "saveFailed": "De vertalingen van de categorienaam konden niet worden opgeslagen"
+      "saveFailed": "De vertalingen van de categorienaam konden niet worden opgeslagen",
+      "folderLabel": "Mapnaam",
+      "folderNames": "Mapnamen in andere talen",
+      "editFolder": "Mapnaam in andere talen"
     },
     "foldersSeparateHint": "Mappen beheert u in de mappenbalk van het tabblad Foto's. Categorieën filteren foto's in elke map."
   },
