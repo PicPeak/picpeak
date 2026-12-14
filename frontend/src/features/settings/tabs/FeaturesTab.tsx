@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ToggleRight,
+  FolderTree,
   Images,
   BellRing,
   MessageSquare,
@@ -176,6 +177,44 @@ export const FeaturesTab: React.FC = () => {
             sidebarHiddenLabel={sidebarHiddenLabel}
             enabled={staged.embed}
             onToggle={(next) => setFlag('embed', next)}
+          />
+
+          {/* Folders apart from filter categories (issue 2742): the
+              Categories tab lists filter categories only; folders are made
+              and edited in the Photos tab's folder bar. */}
+          <FeatureCard
+            icon={FolderTree}
+            title={t('settings.features.separateFolders.title', 'Folders separate from categories')}
+            description={t(
+              'settings.features.separateFolders.description',
+              'Folders organise a gallery into a tree guests navigate; categories filter photos across all folders. The Categories tab lists filter categories only, and folders are created, renamed, moved and deleted in the folder bar of the Photos tab. Turn this off to get back the switch that turns a category into a folder.',
+            )}
+            feature="separateFolders"
+            sidebarHidden
+            sidebarHiddenLabel={sidebarHiddenLabel}
+            enabled={staged.separateFolders}
+            onToggle={(next) => setFlag('separateFolders', next)}
+          />
+
+          {/* Several categories per photo (issue 2742, step 2). Needs
+              folders apart from categories (the dependency rules switch it
+              off without them). */}
+          <FeatureCard
+            icon={Tags}
+            title={t('settings.features.multiCategory.title', 'Several categories per photo')}
+            description={t(
+              'settings.features.multiCategory.description',
+              'A photo can be in more than one category, for example Group photos and Party. Guests can pick several category filters and see the photos that are in all of them. Turning this off keeps one category per photo, the first one; the others stay stored.',
+            )}
+            feature="multiCategory"
+            sidebarHidden
+            sidebarHiddenLabel={sidebarHiddenLabel}
+            enabled={staged.multiCategory}
+            onToggle={(next) => setFlag('multiCategory', next)}
+            disabled={!staged.separateFolders}
+            lockedReason={!staged.separateFolders
+              ? t('settings.features.multiCategory.requires', 'Needs Folders separate from categories.')
+              : undefined}
           />
 
           {/* Photo editor: crop, light and colour corrections in

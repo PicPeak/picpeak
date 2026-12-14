@@ -1140,6 +1140,14 @@
       "viewGallery": "Ver a galeria",
       "navLabel": "Galeria",
       "backToTop": "Voltar ao topo"
+    },
+    "saveToPhotos": {
+      "title": "Salvar em Fotos",
+      "save": "Salvar em Fotos",
+      "zipInstead": "Baixar ZIP em vez disso",
+      "fileInstead": "Baixar arquivo em vez disso",
+      "body": "Seu download está pronto. Toque em Salvar em Fotos e depois escolha Salvar imagem no menu de compartilhar.",
+      "tooLarge": "Estas fotos são grandes demais para salvar em Fotos de uma vez (mais de 30 MB), por isso vêm em ZIP. Selecione menos para salvá-las em Fotos."
     }
   },
   "categories": {
@@ -1179,7 +1187,10 @@
       "sharedHint": "Uma categoria compartilhada: o nome é alterado nas Configurações. As traduções aqui valem apenas para esta galeria.",
       "defaultHint": "O nome como você o criou. As traduções valem apenas para esta galeria.",
       "saved": "Traduções do nome da categoria salvas",
-      "saveFailed": "Não foi possível salvar as traduções do nome da categoria"
+      "saveFailed": "Não foi possível salvar as traduções do nome da categoria",
+      "folderLabel": "Nome da pasta",
+      "folderNames": "Nomes de pastas em outros idiomas",
+      "editFolder": "Nome da pasta em outros idiomas"
     },
     "moveUp": "Mover para cima",
     "moveDown": "Mover para baixo",
@@ -1199,7 +1210,8 @@
     "folderDisabled": "Esta categoria volta a filtrar a galeria",
     "failedToToggleFolder": "Falha ao atualizar a configuração de pasta",
     "disableFolderTitle": "Pasta: estas fotos ficam ocultas da grade principal e aparecem apenas dentro da pasta. Clique para transformá-la novamente em filtro.",
-    "enableFolderTitle": "Filtro: estas fotos continuam na grade principal. Clique para transformá-la em pasta — isso as oculta da grade, mas NÃO restringe o acesso."
+    "enableFolderTitle": "Filtro: estas fotos continuam na grade principal. Clique para transformá-la em pasta — isso as oculta da grade, mas NÃO restringe o acesso.",
+    "foldersSeparateHint": "As pastas são geridas na barra de pastas da aba Fotos. As categorias filtram fotos em todas as pastas."
   },
   "eventCode": {
     "title": "Encontre sua galeria",
@@ -2830,6 +2842,15 @@
         "title": "Presentes para clientes",
         "description": "Sugira presentes em marcos importantes dos clientes, controle o estoque de presentes e registre quem recebeu o quê. Cada presente é confirmado por um administrador.",
         "sidebar": "Presentes"
+      },
+      "separateFolders": {
+        "title": "Pastas separadas das categorias",
+        "description": "As pastas organizam uma galeria numa árvore por onde os convidados navegam; as categorias filtram fotos em todas as pastas. A aba Categorias mostra apenas categorias de filtro, e as pastas são criadas, renomeadas, movidas e excluídas na barra de pastas da aba Fotos. Desative para recuperar o botão que transforma uma categoria em pasta."
+      },
+      "multiCategory": {
+        "title": "Várias categorias por foto",
+        "description": "Uma foto pode estar em mais de uma categoria, por exemplo Fotos de grupo e Festa. Os convidados podem escolher vários filtros de categoria e ver as fotos que estão em todas elas. Desativado, cada foto mantém uma categoria, a primeira; as outras continuam guardadas.",
+        "requires": "Requer Pastas separadas das categorias."
       }
     },
     "customerSurface": {
@@ -7130,7 +7151,20 @@
     "noFeedbackYet": "Ainda não há feedback para esta foto.",
     "ratingValue": "Avaliação: {{value}}",
     "commentCount_one": "{{count}} comentário",
-    "commentCount_other": "{{count}} comentários"
+    "commentCount_other": "{{count}} comentários",
+    "categoriesOfPhoto": "Categorias desta foto",
+    "moreCategories": "Mais {{count}} categorias",
+    "categoryMode": {
+      "legend": "O que fazer",
+      "set": "Substituir as categorias",
+      "add": "Adicionar uma categoria",
+      "remove": "Remover uma categoria",
+      "addConfirm": "Adicionar categoria",
+      "removeConfirm": "Remover categoria",
+      "added": "{{category}} adicionada a {{count}} fotos",
+      "removed": "{{category}} removida de {{count}} fotos",
+      "title": "Categorias de {{count}} fotos"
+    }
   },
   "customer": {
     "login": {

@@ -211,23 +211,60 @@ describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s mode tile li
   });
 });
 
-describe.each(['rows', 'flickr'])('Masonry %s mode, tile narrower than the action buttons', (mode) => {
-  beforeEach(() => { masonryMode = mode; });
+describe.each(['rows', 'flickr'])('Masonry %s mode, narrow tiles', (mode) => {
+  // Container queries on, as in every current browser; jsdom has none.
+  const realCss = globalThis.CSS;
+  const containerQueries = (on: boolean) => {
+    Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { ...realCss, supports: () => on } });
+  };
+  beforeEach(() => { masonryMode = mode; containerQueries(true); });
+  afterEach(() => { Object.defineProperty(globalThis, 'CSS', { configurable: true, value: realCss }); });
 
-  it('wraps the buttons and leaves the rating to the lightbox', () => {
-    // A 1:3 portrait beside landscapes at one row height.
-    renderLayout({ photos: [photo(1, 4000, 3000), photo(2, 1000, 3000), photo(3, 4000, 3000)] });
-
+  // Codex review: without container queries the buttons never shrink, so
+  // the full-size threshold stands.
+  it('keeps wrapping below the full-size row without container queries', () => {
+    containerQueries(false);
+    const [w, h] = mode === 'rows' ? [2000, 5000] : [1000, 2000];
+    renderLayout({ photos: [photo(1, 4000, 3000), photo(2, w, h), photo(3, 4000, 3000)] });
     const narrow = tileOf(2);
     expect(parseFloat(narrow.style.width)).toBeLessThan(168);
     expect(narrow.querySelector('.flex-wrap')).not.toBeNull();
+    expect(narrow.querySelector('[aria-label="Rate 4 stars"]')).toBeNull();
+  });
+
+  // Issue 2776: PhotoCard shrinks the buttons and stars with the tile, so a
+  // tile narrower than the full-size row (168 px) keeps the rating on one
+  // line. Only below the compact row (110 px) does it still wrap.
+  it('keeps the rating on a tile narrower than the full-size row', () => {
+    // A portrait beside landscapes at one row height; the modes lay out at
+    // different row heights, so each gets the shape that lands in between.
+    const [w, h] = mode === 'rows' ? [2000, 5000] : [1000, 2000];
+    renderLayout({ photos: [photo(1, 4000, 3000), photo(2, w, h), photo(3, 4000, 3000)] });
+
+    const narrow = tileOf(2);
+    expect(parseFloat(narrow.style.width)).toBeLessThan(168);
+    expect(parseFloat(narrow.style.width)).toBeGreaterThanOrEqual(110);
+    expect(narrow.querySelector('.flex-wrap.content-center')).toBeNull();
+    expect(narrow.querySelector('[aria-label="Rate 4 stars"]')).not.toBeNull();
+    // The size container the compact sizes measure.
+    expect(narrow.style.containerType).toBe('inline-size');
+    expect(narrow.style.containerName).toBe('photo-tile');
+  });
+
+  it('wraps the buttons and leaves the rating to the lightbox below the compact row', () => {
+    // A 1:4 portrait: narrower than four 24 px buttons and their gaps.
+    renderLayout({ photos: [photo(1, 4000, 3000), photo(2, 1000, 4000), photo(3, 4000, 3000)] });
+
+    const narrow = tileOf(2);
+    expect(parseFloat(narrow.style.width)).toBeLessThan(110);
+    expect(narrow.querySelector('.flex-wrap.content-center')).not.toBeNull();
     expect(narrow.querySelector('[aria-label="Like photo"]')).not.toBeNull();
     expect(narrow.querySelector('[aria-label="Comment on photo"]')).not.toBeNull();
     expect(narrow.querySelector('[aria-label="Rate 4 stars"]')).toBeNull();
 
     const wide = tileOf(1);
     expect(parseFloat(wide.style.width)).toBeGreaterThanOrEqual(168);
-    expect(wide.querySelector('.flex-wrap')).toBeNull();
+    expect(wide.querySelector('.flex-wrap.content-center')).toBeNull();
     expect(wide.querySelector('[aria-label="Rate 4 stars"]')).not.toBeNull();
   });
 });

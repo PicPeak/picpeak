@@ -94,7 +94,11 @@ router.post('/:eventId/export', adminAuth, requirePermission('photos.download'),
       );
       // admin_id comes from the session, so a my-marks filter in the body can
       // only ever mean the caller's own marks.
-      filterBuilder.applyFilters({ ...filter, admin_id: req.admin.id });
+      filterBuilder.applyFilters({
+        ...filter,
+        admin_id: req.admin.id,
+        multi_category: await require('../services/photoExtraCategories').isMultiCategoryEnabled(),
+      });
       const filteredPhotos = await withRetry(() => filterBuilder.getQuery());
       photoIds = filteredPhotos.map(p => p.id);
     }

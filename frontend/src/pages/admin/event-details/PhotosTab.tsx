@@ -132,6 +132,7 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
   // The photo editor (issue 2619): its filter and marks while it is on, and
   // its start in the grid for an admin who may edit photos.
   const photoEditorOn = useFeatureEnabled('photoEditor');
+  const multiCategory = useFeatureEnabled('multiCategory');
   const canEditPhotos = photoEditorOn && (isSuperAdmin || hasPermission('photos.edit'));
   const editorFits = useEditorFits();
   // The editor started here keeps the photos it was opened with: a save can
@@ -468,6 +469,7 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
           // including cached lists. Selection itself is shared with Export.
           key={selectionScope}
           photos={photos}
+          multiCategory={multiCategory}
           eventId={parseInt(id!)}
           onPhotoClick={(photo, index) => setSelectedPhoto({ photo, index })}
           onPhotosDeleted={refreshAfterPhotoChange}

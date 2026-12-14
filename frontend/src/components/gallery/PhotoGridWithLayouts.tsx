@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { GallerySecondaryText, useGallerySecondaryText } from '../../hooks/useGalleryText';
 import { WelcomeMessageContent } from '../common/WelcomeMessageContent';
 import { GalleryEmptyMessage } from './GalleryEmptyMessage';
@@ -33,6 +33,30 @@ import {
 import { isFullPageLayout as isFullPage, layoutOwnsLightbox as ownsLightbox } from './layouts/fullPageLayouts';
 import { HeroHeader } from './HeroHeader';
 import type { HeaderStyleType, HeroDividerStyle } from '../../types/theme.types';
+
+/**
+ * A narrowed grid's least height (issue 2785): a screen, so a filter that
+ * leaves a row or nothing cannot make the page shorter than the place the
+ * guest scrolled to. svh, so the phone's collapsing toolbar does not change it.
+ */
+const NARROWED_MIN_HEIGHT: React.CSSProperties = { minHeight: '100svh' };
+
+/** How far down the sticky gallery header and toolbar reach, in px from the viewport top. */
+function stickyTopOffset(): number {
+  let bottom = 0;
+  document.querySelectorAll<HTMLElement>('.gallery-header, .gallery-toolbar').forEach((el) => {
+    const style = getComputedStyle(el);
+    if (style.position !== 'sticky' && style.position !== 'fixed') return;
+    const rect = el.getBoundingClientRect();
+    // Stuck where its own `top` puts it: the toolbar sticks below the header
+    // (GalleryToolbar), not at 0 (codex review).
+    const stuckAt = parseFloat(style.top);
+    if (rect.top <= 1 || (Number.isFinite(stuckAt) && Math.abs(rect.top - stuckAt) <= 1)) {
+      bottom = Math.max(bottom, rect.bottom);
+    }
+  });
+  return bottom;
+}
 
 interface PhotoGridWithLayoutsProps {
   photos: Photo[];
@@ -111,6 +135,13 @@ interface PhotoGridWithLayoutsProps {
   suppressEmptyState?: boolean;
   /** The scope has photos, but the search or filters leave none on screen. */
   emptyIsFiltered?: boolean;
+  /**
+   * The search or filters leave fewer photos than the scope holds (issue
+   * 2785). The grid then keeps at least a screen of height, so the page does
+   * not shrink under the guest and the browser does not pull the view back
+   * up to the hero.
+   */
+  narrowed?: boolean;
   /** #1160: event-wide count + whole-gallery download for layout chrome. */
   eventPhotoCount?: number;
   onDownloadEverything?: () => void;
@@ -150,6 +181,7 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   videosFirst = false,
   suppressEmptyState = false,
   emptyIsFiltered = false,
+  narrowed = false,
   eventPhotoCount,
   onDownloadEverything,
   onCopyFilenames,
@@ -460,6 +492,81 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
     }
   };
 
+  // Determine if we should show hero header (decoupled from layout)
+  const effectiveHeaderStyle = headerStyle || theme.headerStyle;
+  const showHeroHeader = effectiveHeaderStyle === 'hero';
+
+  // A filter that narrows the grid while the guest is deep in it (issue
+  // 2785, codex review): the minimum height keeps the page from collapsing,
+  // but the few photos left, or the empty message, start a screen above the
+  // place the browser clamps to. When none of them is in view any more, the
+  // results' top goes just under the sticky header and toolbar. Only then: a
+  // grid that still shows its photos (a live refresh, a filter near the top)
+  // is not moved.
+  const narrowedRef = useRef<HTMLDivElement>(null);
+  // Once narrowed, the grid keeps its screen of height while it stays
+  // mounted (codex review): clearing a filter in a small gallery otherwise
+  // made the page shorter at once, as more results came back into a short
+  // grid, and the browser clamped the view up to the hero. A gallery never
+  // filtered gets no extra height; a new scope remounts the grid.
+  const [heldHeight, setHeldHeight] = useState(false);
+  useEffect(() => { if (narrowed) setHeldHeight(true); }, [narrowed]);
+  const keepsHeight = narrowed || heldHeight;
+  // The results last seen: only a change of them moves the view, not a new
+  // array with the same photos (a refresh after an unrelated upload).
+  const lastResultKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const resultKey = photos.map((p) => p.id).join(',');
+    // The first results of a mount are no change: a folder switch remounts
+    // the grid and scrolls to the top itself (codex review).
+    const changed = lastResultKey.current !== null && resultKey !== lastResultKey.current;
+    lastResultKey.current = resultKey;
+    const box = narrowedRef.current;
+    if (!changed || !narrowed || !box) return;
+    const boxRect = box.getBoundingClientRect();
+    if (boxRect.height === 0) return; // not laid out (hidden, or a test DOM)
+    const offset = stickyTopOffset();
+    const content = box.lastElementChild ?? box;
+    if (content.getBoundingClientRect().bottom > offset) return;
+    window.scrollTo({ top: window.scrollY + boxRect.top - offset });
+  }, [narrowed, photos]);
+
+  // Hero and welcome message, above the grid and above the empty message
+  // alike: leaving them out of the empty one made the page lose the hero's
+  // height whenever a filter found nothing, which threw the guest's view
+  // around (issue 2785).
+  const heroAndWelcome = (
+    <>
+        {/* Hero Header - shown when headerStyle is 'hero' (skip for full-page layouts with integrated hero) */}
+        {showHeroHeader && !fullPage && (
+          <HeroHeader
+            photos={photos}
+            slug={slug}
+            eventName={eventName}
+            eventLogo={eventLogo}
+            eventDate={eventDate}
+            expiresAt={expiresAt}
+            heroPhotoOverride={heroPhotoOverride}
+            heroLogoVisible={heroLogoVisible}
+            heroLogoSize={heroLogoSize}
+            heroLogoPosition={heroLogoPosition}
+            dividerStyle={heroDividerStyle}
+            heroImageAnchor={heroImageAnchor}
+          />
+        )}
+
+        {/* Welcome Message - shown for non-fullpage layouts when set */}
+        {!fullPage && (welcomeMessage || secondaryWelcome) && (
+          <div className="mb-6 px-4 py-3 rounded-lg bg-card-theme/50 border border-border-theme text-center">
+            <div className="text-sm text-muted-theme" data-welcome-message="">
+              <WelcomeMessageContent source={welcomeMessage} />
+              <GallerySecondaryText kind="welcome" />
+            </div>
+          </div>
+        )}
+    </>
+  );
+
   // The full-page layouts render their own empty state (with the upload
   // button and their way back from a filter), so only the others stop here.
   if (photos.length === 0 && !fullPage) {
@@ -470,8 +577,11 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
       // photo here must not take away the way into the other folders.
       return (
         <>
+          {/* Above an empty filter result only: a gallery with nothing left
+              in it at all has no current hero to show (codex review). */}
+          {emptyIsFiltered && heroAndWelcome}
           {afterHero}
-          <div className="text-center py-12">
+          <div ref={narrowedRef} className="text-center py-12" style={emptyIsFiltered ? NARROWED_MIN_HEIGHT : undefined}>
             <GalleryEmptyMessage filtered={emptyIsFiltered} />
           </div>
         </>
@@ -565,10 +675,6 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
     showOriginalFilename,
   };
 
-  // Determine if we should show hero header (decoupled from layout)
-  const effectiveHeaderStyle = headerStyle || theme.headerStyle;
-  const showHeroHeader = effectiveHeaderStyle === 'hero';
-
   let LayoutComponent;
   switch (galleryLayout) {
     case 'masonry':
@@ -598,38 +704,20 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
 
   return (
     <>
-      {/* Hero Header - shown when headerStyle is 'hero' (skip for full-page layouts with integrated hero) */}
-      {showHeroHeader && !fullPage && (
-        <HeroHeader
-          photos={photos}
-          slug={slug}
-          eventName={eventName}
-          eventLogo={eventLogo}
-          eventDate={eventDate}
-          expiresAt={expiresAt}
-          heroPhotoOverride={heroPhotoOverride}
-          heroLogoVisible={heroLogoVisible}
-          heroLogoSize={heroLogoSize}
-          heroLogoPosition={heroLogoPosition}
-          dividerStyle={heroDividerStyle}
-          heroImageAnchor={heroImageAnchor}
-        />
-      )}
-
-      {/* Welcome Message - shown for non-fullpage layouts when set */}
-      {!fullPage && (welcomeMessage || secondaryWelcome) && (
-        <div className="mb-6 px-4 py-3 rounded-lg bg-card-theme/50 border border-border-theme text-center">
-          <div className="text-sm text-muted-theme" data-welcome-message="">
-            <WelcomeMessageContent source={welcomeMessage} />
-            <GallerySecondaryText kind="welcome" />
-          </div>
-        </div>
-      )}
+      {heroAndWelcome}
 
       {!fullPage && afterHero}
 
-      {/* Render the selected layout, keyed by `layoutKey` (see above). */}
-      <LayoutComponent key={layoutKey} {...layoutProps} />
+      {/* Render the selected layout, keyed by `layoutKey` (see above). The
+          wrapper is always there, so narrowing never remounts the layout; the
+          full-page layouts place their own grid and keep their own height. */}
+      {fullPage ? (
+        <LayoutComponent key={layoutKey} {...layoutProps} />
+      ) : (
+        <div ref={narrowedRef} style={keepsHeight ? NARROWED_MIN_HEIGHT : undefined}>
+          <LayoutComponent key={layoutKey} {...layoutProps} />
+        </div>
+      )}
       {/* Full-page layouts place it themselves, ahead of their footer. */}
       {!fullPage && afterGrid}
 

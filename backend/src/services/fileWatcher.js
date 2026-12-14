@@ -498,6 +498,7 @@ async function removePhoto(filePath) {
       await require('./heroPhotoLock').lockHeroEvents(trx, ids);
       await trx('photos').whereIn('id', ids).delete();
       await trx('photo_tags').whereIn('photo_id', ids).del();
+      await trx('photo_extra_categories').whereIn('photo_id', ids).del();
     });
   }
 

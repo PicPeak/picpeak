@@ -326,7 +326,18 @@ class PhotoFilterBuilder {
     const conditions = feedbackConditions(filters, this.identityMode);
 
     if (category_id) {
-      conditions.push(builder => builder.where('photos.category_id', category_id));
+      // With several categories per photo (issue 2742, the caller passes
+      // multi_category) a photo is in a category as its primary or as one
+      // of its extras, as in the admin photo list.
+      conditions.push(filters.multi_category
+        ? (builder) => builder.where(function () {
+          this.where('photos.category_id', category_id).orWhereExists(function () {
+            this.select(1).from('photo_extra_categories as pxc')
+              .whereRaw('pxc.photo_id = photos.id')
+              .where('pxc.category_id', category_id);
+          });
+        })
+        : (builder) => builder.where('photos.category_id', category_id));
     }
 
     // Apply conditions with AND/OR logic

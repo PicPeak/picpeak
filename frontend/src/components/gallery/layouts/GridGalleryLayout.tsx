@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageSquare, Star, Heart, Video } from 'lucide-react';
+import { MessageSquare, Star, Heart, Bookmark, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { PhotoCard } from '../PhotoCard';
@@ -31,6 +31,7 @@ interface GridPhotoProps {
   feedbackEnabled?: boolean;
   feedbackOptions?: {
     allowLikes?: boolean;
+    allowFavorites?: boolean;
     allowRatings?: boolean;
     allowComments?: boolean;
     requireNameEmail?: boolean;
@@ -81,9 +82,15 @@ const GridPhoto: React.FC<GridPhotoProps> = ({
     : animationType === 'fade'
     ? 'transition-opacity duration-300'
     : '';
-  const likeCount = photo.like_count ?? 0;
-  const averageRating = photo.average_rating ?? 0;
-  const commentCount = photo.comment_count ?? 0;
+  // Each chip follows guest feedback and its own setting: likes, ratings,
+  // favorites or comments left over from before a switch was turned off are
+  // not shown (issue 2777).
+  const likesOn = feedbackEnabled && Boolean(feedbackOptions?.allowLikes);
+  const likeCount = likesOn ? (photo.like_count ?? 0) : 0;
+  const likedShown = likesOn && liked;
+  const averageRating = feedbackEnabled && feedbackOptions?.allowRatings ? (photo.average_rating ?? 0) : 0;
+  const favoriteCount = feedbackEnabled && feedbackOptions?.allowFavorites ? (photo.favorite_count ?? 0) : 0;
+  const commentCount = feedbackEnabled && feedbackOptions?.allowComments ? (photo.comment_count ?? 0) : 0;
 
   const isVideo = (photo.media_type === 'video') ||
     (photo.mime_type && photo.mime_type.startsWith('video/')) ||
@@ -91,8 +98,11 @@ const GridPhoto: React.FC<GridPhotoProps> = ({
 
   // Feedback indicators own the bottom-left corner (one row higher on a
   // collage); the first-look pill sits above them (issue 1562).
-  const hasIndicators = commentCount > 0 || averageRating > 0 || likeCount > 0 || liked;
-  const firstLookRows = hasIndicators ? (photo.type === 'collage' ? 2 : 1) : 0;
+  const hasIndicators = commentCount > 0 || averageRating > 0 || likeCount > 0 || likedShown || favoriteCount > 0;
+  // One row up over a collage's chip, and over a video's label (codex review:
+  // with the favorite badge the row reaches the label on a phone tile).
+  const indicatorsLifted = photo.type === 'collage' || Boolean(isVideo);
+  const firstLookRows = hasIndicators ? (indicatorsLifted ? 2 : 1) : 0;
 
   return (
     <PhotoCard
@@ -189,11 +199,18 @@ const GridPhoto: React.FC<GridPhotoProps> = ({
       topLeftControl={visibilityToggle}
     >
       {/* Feedback Indicators (always visible, bottom-left). Show like immediately when user liked */}
-      {(commentCount > 0 || averageRating > 0 || likeCount > 0 || liked) && (
-        <div className={`absolute ${photo.type === 'collage' ? 'bottom-8' : 'bottom-2'} left-2 flex items-center gap-1 z-10`}>
-          {(likeCount > 0 || liked) && (
+      {hasIndicators && (
+        // Decorative: lifted over a video's label the row can reach the
+        // tile's rating stars, which keep their clicks (codex review).
+        <div className={`absolute ${indicatorsLifted ? 'bottom-8' : 'bottom-2'} left-2 flex items-center gap-1 z-10 pointer-events-none`}>
+          {(likeCount > 0 || likedShown) && (
             <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/90 backdrop-blur-sm" title={t('gallery.tile.liked', 'Liked')}>
               <Heart className="w-3.5 h-3.5 text-danger" fill="currentColor" />
+            </span>
+          )}
+          {favoriteCount > 0 && (
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/90 backdrop-blur-sm" title={t('gallery.favorited', 'Favorited')}>
+              <Bookmark className="w-3.5 h-3.5 text-accent" fill="currentColor" />
             </span>
           )}
           {averageRating > 0 && (

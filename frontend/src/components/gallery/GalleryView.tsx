@@ -11,6 +11,7 @@ import { useFeedbackChange } from './hooks/useFeedbackChange';
 import { UploadProcessingNotice } from './UploadProcessingNotice';
 import { NewPhotosPill } from './NewPhotosPill';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { photoCategoryIds } from './photoCategories';
 import { differenceInDays } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -97,6 +98,7 @@ import { useDevToolsProtection } from '../../hooks/useDevToolsProtection';
 import { beginPhotoDownload, endPhotoDownload, touchPhotoDownload, PHOTO_DOWNLOAD_STALE_MS } from '../../hooks/usePhotoDownloadPending';
 import { Upload, Menu, Eye, EyeOff, Shield, X, Download, ClipboardList, AlertCircle, Camera } from 'lucide-react';
 import { galleryService, splitIntoArchives } from '../../services/gallery.service';
+import { cancelShareTap } from '../../services/shareTapPrompt';
 import { feedbackService, type ColorLabel } from '../../services/feedback.service';
 import { explainFeedbackLock } from '../../utils/feedbackLock';
 import { GalleryConfirmDialog } from './GalleryConfirmDialog';
@@ -200,7 +202,16 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   const accessScope = isClient ? 'client' : viaCustomer ? 'customer' : fullView ? 'full' : 'guest';
   const { setTheme, theme } = useTheme();
   const queryClient = useQueryClient();
-  const [selectedCategoryId, setSelectedCategoryId] = useState<number | string | null>(null);
+  // The picked category filters. One at a time, unless the gallery offers
+  // several categories per photo (issue 2742, event.multi_category): then a
+  // chip toggles and a photo has to be in every picked one. The first picked
+  // is `selectedCategoryId` for what only follows one (the hero image, the
+  // layouts' own category tabs).
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Array<number | string>>([]);
+  const selectedCategoryId = selectedCategoryIds[0] ?? null;
+  const setSelectedCategoryId = useCallback((categoryId: number | string | null) => {
+    setSelectedCategoryIds(categoryId === null || categoryId === undefined ? [] : [categoryId]);
+  }, []);
   // Open folder (#1160), mirrored to `?folder=<slug>` so it is linkable and the
   // browser back button walks out of it. Seeded from the URL on first render.
   const [openFolderSlug, setOpenFolderSlug] = useState<string | null>(() => readFolderParam());
@@ -496,6 +507,23 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   const activeSelfiePhotoIds = selfieSearchEnabled ? selfiePhotoIds : null;
   // Automatic scene tags (issue 1733), from the same payload.
   const tagsEnabled = data?.event?.tags_enabled === true;
+  // Several categories per photo (issue 2742): a chip toggles instead of
+  // replacing the pick.
+  const multiCategory = data?.event?.multi_category === true;
+  const pickCategory = useCallback((categoryId: number | string | null) => {
+    if (!multiCategory || categoryId === null) {
+      setSelectedCategoryId(categoryId);
+      return;
+    }
+    setSelectedCategoryIds((current) => (current.some((id) => String(id) === String(categoryId))
+      ? current.filter((id) => String(id) !== String(categoryId))
+      : [...current, categoryId]));
+  }, [multiCategory, setSelectedCategoryId]);
+  const pickedCategoryIds = multiCategory ? selectedCategoryIds : undefined;
+  // What the grid clears its photo selection on: the whole pick, so adding a
+  // second category also clears photos the narrower grid no longer shows
+  // (codex review).
+  const categorySelectionKey = pickedCategoryIds ? pickedCategoryIds.join(',') || null : selectedCategoryId;
   const { data: peopleData, isFetched: peopleFetched, dataUpdatedAt: peopleUpdatedAt } = useQuery({
     queryKey: ['gallery-people', slug, accessScope],
     queryFn: () => galleryService.getPeople(slug),
@@ -961,7 +989,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     // in the new scope, and with it the only way to clear the filter.
     setSelectedCreditKey(null);
     setSelectedTagKeys([]);
-  }, [setSelectedPhotos]);
+  }, [setSelectedPhotos, setSelectedCategoryId]);
 
   const openFolderBySlug = useCallback((key: string | null) => {
     setOpenFolderSlug(key);
@@ -1018,7 +1046,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   const likedIsOwn = isFullPage(theme.galleryLayout);
   const filteredPhotos = useGalleryFiltering({
     sourcePhotos: data?.photos, categories: data?.categories, folderId: openFolderId, viewAll,
-    selectedCategoryId, searchTerm, sortBy, sortDesc, watermarkEnabled, slug,
+    selectedCategoryId, selectedCategoryIds: pickedCategoryIds, searchTerm, sortBy, sortDesc, watermarkEnabled, slug,
     activeFilters, activeColorFilters, mediaFilter, isGuestIdentityMode, myFeedbackPhotoIds,
     selectedPersonIds, peopleMatchAny,
     selfiePhotoIds: activeSelfiePhotoIds,
@@ -1042,6 +1070,9 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // `scopedPhotos` is the same scope with every search and filter off: tells
   // "nothing matches" from "nothing here yet" when the grid comes out empty.
   const emptyIsFiltered = filteredPhotos.length === 0 && scopedPhotos.length > 0;
+  // Fewer on screen than in the scope (issue 2785): the grid keeps a screen of
+  // height, so a filter change does not throw the guest back up to the hero.
+  const narrowed = filteredPhotos.length < scopedPhotos.length;
   const creditsVisible = data?.event?.credits_visible === true;
 
   // Tag chips (issue 1733): the gallery's tags, counted over the scope.
@@ -1090,7 +1121,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
       setSelfiePhotoIds(null);
     }
     setLinkedPhotoId(resolved.photo.id);
-  }, [pendingPhotoLink, data?.photos, data?.categories, hiddenUntilReveal, viewAll, openFolderId, filteredPhotos, setSelectedPhotos]);
+  }, [pendingPhotoLink, data?.photos, data?.categories, hiddenUntilReveal, viewAll, openFolderId, filteredPhotos, setSelectedPhotos, setSelectedCategoryId]);
 
   // The lightbox's own moves, mirrored to the URL (photoLink.ts): one pushed
   // entry per opening, rewritten while stepping, left on close.
@@ -1251,6 +1282,12 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // button takes the header slot instead.
   const salesCheckoutReady = photoSalesValue.checkoutReady;
   if (salesCheckoutReady && allowDownloads) allowDownloads = false;
+  // Downloads switched off while a "Save to Photos" prompt holds files of
+  // this gallery (issue 2787, codex review): it closes, nothing is handed over.
+  const downloadsOff = !!data && !allowDownloads;
+  useEffect(() => {
+    if (downloadsOff) cancelShareTap();
+  }, [downloadsOff]);
 
   // Guest uploads: the refetched /photos payload decides once it is here. The
   // `event` prop is the snapshot the page loaded with, so OR-ing it in kept the
@@ -1585,8 +1622,9 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         return true;
       })
       .forEach(photo => {
-      if (photo.category_id) {
-        counts[photo.category_id] = (counts[photo.category_id] || 0) + 1;
+      // Every category the photo is in (issue 2742).
+      for (const categoryId of photoCategoryIds(photo)) {
+        counts[categoryId] = (counts[categoryId] || 0) + 1;
       }
     });
     return counts;
@@ -2194,7 +2232,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           categories={folioCategories}
           photos={scopedPhotos}
           selectedCategoryId={selectedCategoryId}
-          onCategoryChange={setSelectedCategoryId}
+          selectedCategoryIds={pickedCategoryIds}
+          onCategoryChange={pickCategory}
           hasVideos={showMediaFilter}
         />
       ) : null;
@@ -2355,6 +2394,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           // silence the empty message without unmounting the shell (#1160).
           suppressEmptyState={rootIsFoldersOnly}
           emptyIsFiltered={emptyIsFiltered}
+          narrowed={narrowed}
           // Event-wide, so a layout's own Download All neither skips foldered
           // photos nor truncates at the 500-id cap (#1160).
           eventPhotoCount={data?.photos?.length || 0}
@@ -2376,7 +2416,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           slug={slug}
           people={peopleEnabled ? people : undefined}
           onSelectPerson={togglePerson}
-          categoryId={selectedCategoryId}
+          categoryId={categorySelectionKey}
           onFeedbackChange={handleFeedbackChange}
           heroPhotoOverride={staticHeroPhoto}
           feedbackEnabled={feedbackEnabled}
@@ -2489,7 +2529,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           clientAccessControl={clientAccessControl}
           categories={filterCategories(data?.categories).filter(cat => photoCounts[cat.id] > 0)}
           selectedCategoryId={selectedCategoryId}
-          onCategoryChange={setSelectedCategoryId}
+          selectedCategoryIds={pickedCategoryIds}
+          onCategoryChange={pickCategory}
           searchTerm={searchTerm}
           onSearchChange={setSearchTerm}
           sortBy={sortBy}
@@ -2777,7 +2818,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
             categories={filterCategories(data.categories)}
             photos={scopedPhotos}
             selectedCategoryId={selectedCategoryId}
-            onCategoryChange={setSelectedCategoryId}
+            selectedCategoryIds={pickedCategoryIds}
+            onCategoryChange={pickCategory}
             hasVideos={showMediaFilter}
           />
         )}
@@ -2817,11 +2859,12 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
             onLightboxPhotoChange={handleLightboxPhotoChange}
             suppressEmptyState={rootIsFoldersOnly}
             emptyIsFiltered={emptyIsFiltered}
+            narrowed={narrowed}
             afterHero={folderNav}
             slug={slug}
             people={peopleEnabled ? people : undefined}
             onSelectPerson={togglePerson} 
-            categoryId={selectedCategoryId}
+            categoryId={categorySelectionKey}
             onFeedbackChange={handleFeedbackChange}
             heroPhotoOverride={staticHeroPhoto}
             feedbackEnabled={feedbackEnabled}

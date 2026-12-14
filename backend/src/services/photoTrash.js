@@ -201,6 +201,8 @@ async function deletePhotoForGood(event, photo, { strict = false } = {}) {
     await require('./heroPhotoLock').lockHeroEvents(trx, [photo.id]);
     await trx('photos').where({ id: photo.id, event_id: photo.event_id }).delete();
     await trx('photo_tags').where({ photo_id: photo.id }).del();
+    // Its extra categories (issue 2742), the same inert-cascade reason.
+    await trx('photo_extra_categories').where({ photo_id: photo.id }).del();
   });
   await require('./videoHlsService').deleteLadder(ladder);
 }

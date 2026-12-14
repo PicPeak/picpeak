@@ -18,7 +18,7 @@ import { FirstLookBadge } from '../GalleryTileBadges';
 import { ClientVisibilityToggle, isHiddenFromGuests } from '../ClientVisibilityToggle';
 import 'yet-another-react-lightbox/plugins/captions.css';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Download as DownloadIcon, Heart, Check, Star, MessageSquare, Package, LogOut, Upload, Shield } from 'lucide-react';
+import { Download as DownloadIcon, Heart, Bookmark, Check, Star, MessageSquare, Package, LogOut, Upload, Shield } from 'lucide-react';
 import { BackToAccountLink } from '../BackToAccountLink';
 import { useTranslation } from 'react-i18next';
 import { useArchiveDownload } from '../../../contexts/ArchiveDownloadContext';
@@ -91,6 +91,10 @@ interface PhotoCardProps {
   // Like button respects it. `feedbackEnabled` alone isn't enough —
   // an event can have feedback on but likes specifically disabled.
   allowLikes?: boolean;
+  // Issue 2777: the indicator chips follow these, like the Like button.
+  allowRatings?: boolean;
+  allowFavorites?: boolean;
+  allowComments?: boolean;
   index: number;
   /** The client's hide/show handler (issue 1992); set only for the client. */
   onToggleVisibility?: (photoId: number, currentVisibility: string) => void;
@@ -116,6 +120,9 @@ const PhotoCard: React.FC<PhotoCardProps> = ({
   slug,
   feedbackEnabled = false,
   allowLikes = false,
+  allowRatings = false,
+  allowFavorites = false,
+  allowComments = false,
   index,
   onToggleVisibility,
   revealed,
@@ -149,9 +156,14 @@ const PhotoCard: React.FC<PhotoCardProps> = ({
     : null) || photo.thumbnail_url || photo.url;
   const photoLabels = usePhotoLabels();
 
-  const likeCount = photo.like_count ?? 0;
-  const averageRating = photo.average_rating ?? 0;
-  const commentCount = photo.comment_count ?? 0;
+  // Likes, ratings, favorites or comments left over from before a switch was
+  // turned off are not shown (issue 2777).
+  const likeCount = allowLikes ? (photo.like_count ?? 0) : 0;
+  const likedShown = allowLikes && isLiked;
+  const averageRating = allowRatings ? (photo.average_rating ?? 0) : 0;
+  const favoriteCount = allowFavorites ? (photo.favorite_count ?? 0) : 0;
+  const commentCount = allowComments ? (photo.comment_count ?? 0) : 0;
+  const hasIndicators = likeCount > 0 || averageRating > 0 || commentCount > 0 || likedShown || favoriteCount > 0;
 
   return (
     <motion.div
@@ -207,7 +219,7 @@ const PhotoCard: React.FC<PhotoCardProps> = ({
           a like button that is always shown on touch. */}
       <FirstLookBadge
         photo={photo}
-        className={feedbackEnabled && (likeCount > 0 || averageRating > 0 || commentCount > 0 || isLiked)
+        className={feedbackEnabled && hasIndicators
           ? 'bottom-10 left-2'
           : 'bottom-2 left-2'}
       />
@@ -256,11 +268,16 @@ const PhotoCard: React.FC<PhotoCardProps> = ({
       )}
 
       {/* Feedback Indicators */}
-      {feedbackEnabled && (likeCount > 0 || averageRating > 0 || commentCount > 0 || isLiked) && (
+      {feedbackEnabled && hasIndicators && (
         <div className="gallery-premium-feedback">
-          {(likeCount > 0 || isLiked) && (
+          {(likeCount > 0 || likedShown) && (
             <span className="gallery-premium-feedback-indicator" title={t('gallery.tile.liked', 'Liked')}>
               <Heart className="w-3.5 h-3.5 text-danger" fill="currentColor" />
+            </span>
+          )}
+          {favoriteCount > 0 && (
+            <span className="gallery-premium-feedback-indicator" title={t('gallery.favorited', 'Favorited')}>
+              <Bookmark className="w-3.5 h-3.5 text-accent" fill="currentColor" />
             </span>
           )}
           {averageRating > 0 && (
@@ -557,6 +574,9 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
         allowDownloads={allowDownloads}
         feedbackEnabled={feedbackEnabled}
         allowLikes={!!feedbackOptions?.allowLikes}
+        allowRatings={!!feedbackOptions?.allowRatings}
+        allowFavorites={!!feedbackOptions?.allowFavorites}
+        allowComments={!!feedbackOptions?.allowComments}
         index={photoIndex}
         onToggleVisibility={isClient ? onToggleVisibility : undefined}
         revealed={photos.length >= WINDOW_MIN_PHOTOS ? revealedRef.current : undefined}
