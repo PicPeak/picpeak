@@ -212,7 +212,25 @@ describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s mode tile li
 });
 
 describe.each(['rows', 'flickr'])('Masonry %s mode, narrow tiles', (mode) => {
-  beforeEach(() => { masonryMode = mode; });
+  // Container queries on, as in every current browser; jsdom has none.
+  const realCss = globalThis.CSS;
+  const containerQueries = (on: boolean) => {
+    Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { ...realCss, supports: () => on } });
+  };
+  beforeEach(() => { masonryMode = mode; containerQueries(true); });
+  afterEach(() => { Object.defineProperty(globalThis, 'CSS', { configurable: true, value: realCss }); });
+
+  // Codex review: without container queries the buttons never shrink, so
+  // the full-size threshold stands.
+  it('keeps wrapping below the full-size row without container queries', () => {
+    containerQueries(false);
+    const [w, h] = mode === 'rows' ? [2000, 5000] : [1000, 2000];
+    renderLayout({ photos: [photo(1, 4000, 3000), photo(2, w, h), photo(3, 4000, 3000)] });
+    const narrow = tileOf(2);
+    expect(parseFloat(narrow.style.width)).toBeLessThan(168);
+    expect(narrow.querySelector('.flex-wrap')).not.toBeNull();
+    expect(narrow.querySelector('[aria-label="Rate 4 stars"]')).toBeNull();
+  });
 
   // Issue 2776: PhotoCard shrinks the buttons and stars with the tile, so a
   // tile narrower than the full-size row (168 px) keeps the rating on one

@@ -423,7 +423,10 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
   useEffect(() => {
     const node = containerRef.current;
     if (!wantsRatingRow || !node || typeof ResizeObserver === 'undefined') return undefined;
-    const check = (height: number) => setTooShortForRating(height > 0 && height < minRatingHeight);
+    // Both heights are rem at heart: the rating row's place, its pill and the
+    // price chip all grow with the browser's font size (codex review).
+    const remScale = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
+    const check = (height: number) => setTooShortForRating(height > 0 && height < minRatingHeight * remScale);
     check(node.offsetHeight);
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];

@@ -92,6 +92,17 @@ const MeasuringSkeleton: React.FC<{ photos: Photo[] }> = ({ photos }) => (
  * lightbox; it was 168 px, the full-size row, before the buttons shrank.
  */
 const MIN_TILE_WIDTH_FOR_ACTION_ROW = 110;
+/**
+ * The full-size row, for a browser without container queries (Firefox
+ * before 110, Safari before 16): it never shrinks the buttons, so the old
+ * threshold stands there (codex review).
+ */
+const MIN_TILE_WIDTH_FOR_FULL_ACTION_ROW = 168;
+const minTileWidthForActionRow = () => (
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('container-type', 'inline-size')
+    ? MIN_TILE_WIDTH_FOR_ACTION_ROW
+    : MIN_TILE_WIDTH_FOR_FULL_ACTION_ROW
+);
 
 // Who owns the tile's top-left corner. With the client's visibility toggle
 // the count chips join its row, right of it and the colour-label dots
@@ -271,7 +282,7 @@ export const MasonryGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
   // sit, so it leaves the stars to the lightbox, as PhotoCard itself does on
   // a short tile.
   const tileFeedbackProps = (photo: Photo, index: number, tileWidth?: number) => {
-    const narrow = tileWidth !== undefined && tileWidth < MIN_TILE_WIDTH_FOR_ACTION_ROW;
+    const narrow = tileWidth !== undefined && tileWidth < minTileWidthForActionRow();
     return {
       overlayBaseClassName: `absolute inset-0 bg-black/40 transition-opacity duration-200 rounded-lg flex items-center justify-center gap-2${narrow ? ' flex-wrap content-center' : ''}`,
       feedbackEnabled,

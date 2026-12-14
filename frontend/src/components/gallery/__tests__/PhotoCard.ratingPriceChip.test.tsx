@@ -139,4 +139,19 @@ describe('PhotoCard rating row beside the price chip', () => {
     resize(150);
     await waitFor(() => expect(stars()).toHaveLength(5));
   });
+
+  // Codex review: the row's place, its pill and the chip are rem, so the
+  // height they need grows with the browser's font size.
+  it('needs more height with a larger browser font size', async () => {
+    document.documentElement.style.fontSize = '24px';
+    try {
+      renderCard({ ...PHOTO, sale_token: 'tok' } as Photo);
+      resize(200);
+      await waitFor(() => expect(stars()).toHaveLength(0));
+      resize(290);
+      await waitFor(() => expect(stars()).toHaveLength(5));
+    } finally {
+      document.documentElement.style.fontSize = '';
+    }
+  });
 });
