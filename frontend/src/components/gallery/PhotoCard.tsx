@@ -719,7 +719,10 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
                   extras still join this row: placed in the same corner on
                   their own, they painted over the dots and the guest's
                   approve / reject mark (issue 2777). */}
-              <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5">
+              {/* Bounded by the checkbox in the other corner and wrapping
+                  onto a second line, so four count chips on a narrow tile
+                  stay inside it; the toggle and the dots lead (issue 2777). */}
+              <div className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-3rem)] flex-wrap items-center gap-1.5">
                 {topLeftControl}
                 <ColorLabelBadge
                   colorLabel={photo.my_color_label}

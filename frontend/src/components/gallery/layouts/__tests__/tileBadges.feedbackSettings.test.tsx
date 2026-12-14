@@ -145,4 +145,11 @@ describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s mode tile ba
 
     expect(tileOf(4).contains(screen.getByRole('img', { name: 'You rejected this photo' }))).toBe(true);
   });
+
+  it('keeps the row inside a narrow tile: bounded and wrapping', () => {
+    renderLayout(MasonryGalleryLayout as never, reporterSettings);
+    const row = screen.getByRole('img', { name: 'You approved this photo' }).closest('.absolute') as HTMLElement;
+    expect(row.className).toContain('flex-wrap');
+    expect(row.className).toContain('max-w-[calc(100%-3rem)]');
+  });
 });
