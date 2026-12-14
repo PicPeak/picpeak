@@ -224,6 +224,50 @@ describe('every open draft of a customer', () => {
   });
 });
 
+describe('due date of an issued running bill', () => {
+  const { toDateOnly } = require('../../src/utils/dateOnly');
+  const plusDays = (iso, days) => new Date(Date.parse(iso) + days * 86400000).toISOString().slice(0, 10);
+
+  /** A filled draft opened on 2026-11-02 under a 10-day payment term. */
+  async function olderDraft(cadence, extra = {}) {
+    const customerId = await accumulatorCustomer(cadence);
+    await quoteService.convertToInvoiceOnly(await acceptedQuote(customerId), adminId);
+    const [draft] = await openDrafts(customerId);
+    await db('invoices').where({ id: draft.id }).update({
+      issue_date: '2026-11-02', due_date: '2026-11-02',
+      payment_term_snapshot: JSON.stringify({ net_days: 10 }),
+      ...extra,
+    });
+    return { customerId, draftId: draft.id };
+  }
+
+  test('"Trigger invoice now" runs the due date from today, not from the day the draft opened', async () => {
+    const { customerId, draftId } = await olderDraft('manual');
+    await invoiceService.triggerMonthlyBillNow(customerId, adminId);
+    const row = await db('invoices').where({ id: draftId }).first();
+    const today = new Date().toISOString().slice(0, 10);
+    expect(toDateOnly(row.issue_date)).toBe(today);
+    expect(toDateOnly(row.due_date)).toBe(plusDays(today, 10));
+  });
+
+  test('a due date the admin set on the draft is kept', async () => {
+    const { customerId, draftId } = await olderDraft('manual', { due_date: '2027-02-01' });
+    await invoiceService.triggerMonthlyBillNow(customerId, adminId);
+    const row = await db('invoices').where({ id: draftId }).first();
+    expect(toDateOnly(row.due_date)).toBe('2027-02-01');
+  });
+
+  test('the scheduler runs the due date of a monthly bill from its issue date', async () => {
+    const { draftId } = await olderDraft('monthly', { monthly_period_end: '2026-11-02' });
+    await require('../../src/services/invoice/scheduler').runScheduledTasks();
+    const row = await db('invoices').where({ id: draftId }).first();
+    expect(row.is_monthly_draft === false || row.is_monthly_draft === 0).toBe(true);
+    const issued = toDateOnly(row.issue_date);
+    expect(issued).not.toBe('2026-11-02');
+    expect(toDateOnly(row.due_date)).toBe(plusDays(issued, 10));
+  });
+});
+
 describe('booking flow for an accumulator customer', () => {
   test('prepare_invoice records the accumulation and send_document skips the running bill', async () => {
     const customerId = await accumulatorCustomer('monthly');

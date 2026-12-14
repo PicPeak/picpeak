@@ -8,6 +8,7 @@ const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
 const { extendedLineColumns } = require('../../utils/lineItemTotals');
 const { cleanNetMinor } = require('../../utils/invoiceRounding');
 const { vatMinorFor } = require('../../utils/vatAmount');
+const { toDateOnly } = require('../../utils/dateOnly');
 
 // Migration 119 line-item hierarchy helpers, shared with quoteService.
 // We import lazily inside the functions that use them to avoid a
@@ -211,6 +212,22 @@ async function resolveNetDaysForRow(invoice) {
 }
 
 /**
+ * The dates a running bill (a monthly or manual draft, invoice/drafts.js)
+ * takes when it is issued: the issue date, and a due date that runs from it
+ * by the bill's net days. A draft is opened with the same placeholder in
+ * both columns, so a due date still equal to the issue date was never set
+ * by hand and moves; one an admin changed in the editor stays.
+ */
+async function issuedDraftDates(draft, issueDateIso) {
+  const dates = { issue_date: issueDateIso };
+  if (toDateOnly(draft.due_date) === toDateOnly(draft.issue_date)) {
+    const netDays = await resolveNetDaysForRow(draft);
+    dates.due_date = computeDueDate(new Date(issueDateIso), netDays).toISOString().slice(0, 10);
+  }
+  return dates;
+}
+
+/**
  * Resolve the deal_uuid for a new invoice row (migration 140). Priority:
  *
  *   1. `payload.dealUuid` — explicit caller override. Used by
@@ -394,6 +411,7 @@ module.exports = {
   computeDueDate,
   resolveNetDays,
   resolveNetDaysForRow,
+  issuedDraftDates,
   resolveDealUuid,
   snapToNextBillingCycle,
   computeMonthlyCadenceDate,

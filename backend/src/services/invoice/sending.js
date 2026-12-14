@@ -13,7 +13,7 @@ const emailProcessor = require('../emailProcessor');
 const { ensureInt } = require('../../utils/numericHelpers');
 const { extendedLineColumns } = require('../../utils/lineItemTotals');
 const { frozenPaymentTerm } = require('./paymentTerm');
-const { cloneInvoiceLine, computeDueDate, ensureCustomerCanBill, formatMajor, getHierarchyHelpers, nextInvoiceNumber, resolveNetDaysForRow, isInvoiceEditable } = require('./helpers');
+const { cloneInvoiceLine, computeDueDate, ensureCustomerCanBill, formatMajor, getHierarchyHelpers, nextInvoiceNumber, resolveNetDaysForRow, isInvoiceEditable, issuedDraftDates } = require('./helpers');
 const { getInvoiceById, loadInvoiceLines } = require('./queries');
 const { createInvoice } = require('./create');
 const { buildInvoiceRenderContext } = require('./render');
@@ -886,15 +886,15 @@ async function triggerMonthlyBillNow(customerId, adminId) {
 
   const invoices = [];
   for (const draft of filled) {
-    // Arm the draft: clear the discriminator, pin issue_date to today,
-    // and set scheduled_send_at to now so the flush pass + sendInvoice
-    // path treats it like any other ready-to-send invoice. Logged as a
-    // distinct activity so the audit trail shows admin override vs the
-    // scheduler's automatic fire.
+    // Arm the draft: clear the discriminator, pin issue_date to today
+    // with the due date running from it, and set scheduled_send_at to now
+    // so the flush pass + sendInvoice path treats it like any other
+    // ready-to-send invoice. Logged as a distinct activity so the audit
+    // trail shows admin override vs the scheduler's automatic fire.
     const issueDate = new Date().toISOString().slice(0, 10);
     await auditedUpdate(db, 'invoices', { id: draft.id }, {
       is_monthly_draft: false,
-      issue_date: issueDate,
+      ...(await issuedDraftDates(draft, issueDate)),
       scheduled_send_at: toStoredTimestamp(new Date()),
       updated_at: new Date(),
     }, { actor: adminId, source: 'invoice.monthly.triggerNow' });

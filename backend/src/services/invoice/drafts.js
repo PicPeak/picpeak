@@ -172,7 +172,7 @@ async function getOrCreateMonthlyDraft(customer, adminId, trx, key = {}) {
     language,
     currency,
     issue_date: placeholderDate,
-    due_date: placeholderDate, // recomputed at issuance time
+    due_date: placeholderDate, // set from the issue date when issued (helpers.issuedDraftDates)
     installment_index: 0,
     installment_total: 1,
     status: 'scheduled',

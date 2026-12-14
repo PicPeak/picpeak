@@ -8,6 +8,7 @@ const { sendInvoice, releaseHoursForCancelledDraft } = require('./sending');
 const { auditedUpdate } = require('../accountingHistory');
 const { isUkBusiness } = require('../../utils/vatAmount');
 const { hasColumnCached } = require('../../utils/schemaCache');
+const { issuedDraftDates } = require('./helpers');
 
 
 /**
@@ -121,13 +122,12 @@ async function runScheduledTasks() {
         continue;
       }
       // Arm for the flush pass: clear the draft flag, set the send
-      // time to now, recompute due_date from issue_date + the global
-      // crm_invoices_net_days_default (best-effort; admin can override
-      // by editing the draft before the cadence day).
+      // time to now, and run the due date from the issue date by the
+      // bill's net days (a due date the admin set in the editor stays).
       const issueDate = monthlyToday.toISOString().slice(0, 10);
       await auditedUpdate(db, 'invoices', { id: draft.id }, {
         is_monthly_draft: false,
-        issue_date: issueDate,
+        ...(await issuedDraftDates(draft, issueDate)),
         scheduled_send_at: toStoredTimestamp(new Date()),
         updated_at: new Date(),
       }, { actor: 'scheduler', source: 'invoice.monthly.issue' });
