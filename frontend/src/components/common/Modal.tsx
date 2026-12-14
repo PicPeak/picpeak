@@ -21,6 +21,12 @@ interface ModalProps {
   closeOnBackdrop?: boolean;
   /** Focused on open instead of the first focusable element. */
   initialFocusRef?: React.RefObject<HTMLElement>;
+  /**
+   * The backdrop's stacking layer. z-50 by default; a gallery dialog takes
+   * the layer above the gallery's own bands (as DownloadResolutionModal
+   * does), which sit at z-[60].
+   */
+  layerClassName?: string;
   /** The body scrolls on its own; header and footer stay. */
   children: React.ReactNode;
   className?: string;
@@ -80,6 +86,7 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   closeOnBackdrop = true,
   initialFocusRef,
+  layerClassName = 'z-50',
   children,
   className,
 }) => {
@@ -150,7 +157,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 sm:p-4"
+      className={`fixed inset-0 ${layerClassName} flex items-end sm:items-center justify-center bg-black/50 sm:p-4`}
       onMouseDown={(e) => {
         if (closeOnBackdrop && e.target === e.currentTarget) onClose();
       }}
