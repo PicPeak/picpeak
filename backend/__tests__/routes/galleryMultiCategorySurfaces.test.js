@@ -179,6 +179,22 @@ describe('several categories per photo on the gallery surfaces (issue 2742)', ()
       expect((await ids(false)).sort()).toEqual([blockedPhoto, openPhoto].sort());
     });
 
+    // Codex review: SQLite keeps a string the categories route accepted.
+    it('reads a stored "false" as off, as the payload does', async () => {
+      const restricted = (await db('photo_categories').where({ slug: 'mcs-private' }).first('id')).id;
+      await db('photo_categories').where({ id: restricted }).update({ allow_downloads: 'false' });
+      try {
+        const res = await request(app).get(`/api/gallery/${SLUG}/download/${blockedPhoto}`)
+          .set('Authorization', `Bearer ${guestToken()}`);
+        expect(res.status).toBe(403);
+        const jobs = require('../../src/services/downloadJobService');
+        const ids = (await jobs.photoQuery(eventId, [blockedPhoto, openPhoto], 'guest', [], true).select('photos.id')).map((r) => Number(r.id));
+        expect(ids).toEqual([openPhoto]);
+      } finally {
+        await db('photo_categories').where({ id: restricted }).update({ allow_downloads: 0 });
+      }
+    });
+
     describe('with multiCategory off', () => {
       beforeEach(() => setFlag('multiCategory', false));
 

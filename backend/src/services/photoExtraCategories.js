@@ -96,7 +96,9 @@ function extraBlocksDownloads(photoIdColumn = 'photos.id') {
     this.select(db.raw('1')).from(`${TABLE} as xd`)
       .join('photo_categories as xdc', 'xdc.id', 'xd.category_id')
       .whereRaw(`xd.photo_id = ${photoIdColumn}`)
-      .where('xdc.allow_downloads', false);
+      // Every spelling parseBooleanInput reads as off (codex review): SQLite
+      // keeps a string the categories route accepted, such as "false".
+      .whereRaw("lower(trim(cast(xdc.allow_downloads as text))) in ('false', 'f', '0', 'no', 'off', '')");
   };
 }
 
@@ -158,14 +160,20 @@ async function removeCategory(trx, photos, categoryId) {
   }
   const primaries = photos.filter((p) => Number(p.category_id) === Number(categoryId));
   const changed = new Set([...hadExtra, ...primaries.map((p) => Number(p.id))]);
-  if (!primaries.length) return [...changed];
-  const extras = await extrasByPhoto(primaries.map((p) => p.id), trx);
+  // Photos whose new primary is an automatic extra (codex review): it moves
+  // up still automatic (auto_categorized), so the face categories' undo
+  // finds it, and the caller leaves their marker alone.
+  const autoPromoted = new Set();
   for (const photo of primaries) {
-    const [next = null] = extras.get(Number(photo.id)) || [];
-    await trx('photos').where('id', photo.id).update({ category_id: next });
-    if (next != null) await trx(TABLE).where({ photo_id: photo.id, category_id: next }).del();
+    const next = await trx(TABLE).where('photo_id', photo.id).orderBy('id', 'asc').first('category_id', 'auto_assigned');
+    const auto = Boolean(next) && (next.auto_assigned === true || Number(next.auto_assigned) === 1);
+    await trx('photos').where('id', photo.id).update({ category_id: next ? Number(next.category_id) : null, auto_categorized: auto });
+    if (next) await trx(TABLE).where({ photo_id: photo.id, category_id: Number(next.category_id) }).del();
+    if (auto) autoPromoted.add(Number(photo.id));
   }
-  return [...changed];
+  const result = [...changed];
+  result.autoPromoted = autoPromoted;
+  return result;
 }
 
 /** Drop the extras of these photos (a legacy "set the category" replaces them all). */

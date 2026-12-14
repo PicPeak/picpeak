@@ -352,4 +352,14 @@ describe('several categories per photo (issue 2742)', () => {
     await db('photo_categories').whereIn('id', many).del();
   }, 60000);
 
+
+  // Codex review of PR 2794: an automatic extra that moves up stays automatic.
+  it('a bulk removal moves an automatic extra up as an automatic primary', async () => {
+    await patch(photoId, { category_id: partyId });
+    await db('photo_extra_categories').insert({ photo_id: photoId, category_id: foodId, event_id: eventId, auto_assigned: true });
+    expect((await bulk([photoId], { remove_category_id: partyId })).status).toBe(200);
+    const row = await db('photos').where({ id: photoId }).first();
+    expect(Number(row.category_id)).toBe(foodId);
+    expect(Boolean(Number(row.auto_categorized))).toBe(true);
+  });
 });

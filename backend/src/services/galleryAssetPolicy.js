@@ -47,11 +47,12 @@ async function originalAssetDenial(req, photo = null, { display = false } = {}) 
   }
   // Several categories per photo (issue 2742): none of its extra ones may
   // have downloads off either, the most restrictive wins.
+  // Read in JS like the primary's, so a stored "false" counts (codex review).
   if (photo?.id && await extraCategories.isMultiCategoryEnabled()
-      && await db(extraCategories.TABLE).where(`${extraCategories.TABLE}.photo_id`, photo.id)
+      && (await db(extraCategories.TABLE).where(`${extraCategories.TABLE}.photo_id`, photo.id)
         .join('photo_categories', 'photo_categories.id', `${extraCategories.TABLE}.category_id`)
-        .where('photo_categories.allow_downloads', false)
-        .first(`${extraCategories.TABLE}.id`)) {
+        .pluck('photo_categories.allow_downloads'))
+        .some((value) => !parseBooleanInput(value, true))) {
     return { error: 'Downloads are disabled for this category' };
   }
   if (photo?.folder_id && (await folderTree.downloadBlockedFolderIds(req.event.id)).includes(Number(photo.folder_id))) {

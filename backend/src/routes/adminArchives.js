@@ -570,7 +570,9 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       const categoryIdBySlug = async ({ slug, global }) => {
         if (!slug) return null;
         const query = db('photo_categories').where('slug', slug);
-        if (global) query.whereNull('event_id');
+        // Global means both, as the primary's resolver reads it (codex
+        // review): a non-global row without an event is no global category.
+        if (global) query.whereNull('event_id').where('is_global', true);
         else query.where('event_id', archive.id);
         const row = await query.orderBy('id').first('id');
         return row ? row.id : null;

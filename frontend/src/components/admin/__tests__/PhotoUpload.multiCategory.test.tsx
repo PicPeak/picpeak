@@ -89,7 +89,7 @@ describe('PhotoUpload with several categories (issue 2742)', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: /Party/ })).toBeInTheDocument());
     const select = screen.getAllByRole('combobox').find((el) => within(el).queryByRole('option', { name: /Party/ }))!;
     await user.selectOptions(select, '1');
-    await user.click(screen.getByRole('checkbox', { name: 'Food' }));
+    await user.click(screen.getByRole('checkbox', { name: /Food/ }));
     await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, [file('a.jpg', 'image/jpeg', 1)]);
     await user.click(screen.getByRole('button', { name: /common\.upload/ }));
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
@@ -101,6 +101,6 @@ describe('PhotoUpload with several categories (issue 2742)', () => {
   it('offers no extra categories without several per photo', async () => {
     renderWithClient(<PhotoUpload eventId={7} />);
     await waitFor(() => expect(screen.getByRole('option', { name: /Party/ })).toBeInTheDocument());
-    expect(screen.queryByRole('checkbox', { name: 'Food' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /Food/ })).toBeNull();
   });
 });

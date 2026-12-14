@@ -185,10 +185,15 @@ async function categorizeEvent(eventId, { photoIds = null } = {}) {
   if (!photos.length) return { assigned: 0, byCategory: {} };
 
   // One query for every face box in the event, rather than one per photo.
-  const faceRows = await db('photo_faces')
-    .where({ event_id: eventId })
-    .whereIn('photo_id', photos.map((p) => p.id))
-    .select('photo_id', 'bbox_w', 'bbox_h');
+  // In batches (codex review): an explicit run can take thousands of photos.
+  const faceRows = [];
+  const photoIdList = photos.map((p) => p.id);
+  for (let i = 0; i < photoIdList.length; i += 500) {
+    faceRows.push(...await db('photo_faces')
+      .where({ event_id: eventId })
+      .whereIn('photo_id', photoIdList.slice(i, i + 500))
+      .select('photo_id', 'bbox_w', 'bbox_h'));
+  }
 
   const largestByPhoto = new Map();
   for (const row of faceRows) {
@@ -201,11 +206,29 @@ async function categorizeEvent(eventId, { photoIds = null } = {}) {
   // The extras these photos already carry, read once: a photo that has the
   // rule's category needs no transaction (codex review).
   const heldExtras = new Set();
+  // And which of them this engine added, per photo: a new scan result makes
+  // the others stale (codex review).
+  const autoExtrasOf = new Map();
   const categorised = photos.filter((p) => p.category_id != null).map((p) => p.id);
   for (let i = 0; i < categorised.length; i += 500) {
-    (await db(extraCategories.TABLE).whereIn('photo_id', categorised.slice(i, i + 500)).select('photo_id', 'category_id'))
-      .forEach((r) => heldExtras.add(`${r.photo_id}:${r.category_id}`));
+    (await db(extraCategories.TABLE).whereIn('photo_id', categorised.slice(i, i + 500)).select('photo_id', 'category_id', 'auto_assigned'))
+      .forEach((r) => {
+        heldExtras.add(`${r.photo_id}:${r.category_id}`);
+        if (r.auto_assigned === true || Number(r.auto_assigned) === 1) {
+          const key = Number(r.photo_id);
+          if (!autoExtrasOf.has(key)) autoExtrasOf.set(key, []);
+          autoExtrasOf.get(key).push(Number(r.category_id));
+        }
+      });
   }
+  // Drop the automatic extras of a photo the rules now put elsewhere, or
+  // nowhere: the rules are exclusive, so one scan result has one category.
+  const dropStaleAutoExtras = async (photo, keepCategoryId) => {
+    const stale = (autoExtrasOf.get(Number(photo.id)) || []).filter((id) => id !== keepCategoryId);
+    if (!stale.length) return;
+    await db(extraCategories.TABLE).where({ photo_id: photo.id, auto_assigned: true }).whereIn('category_id', stale).del();
+    stale.forEach((id) => heldExtras.delete(`${photo.id}:${id}`));
+  };
 
   const cache = new Map();
   const byCategory = {};
@@ -220,10 +243,9 @@ async function categorizeEvent(eventId, { photoIds = null } = {}) {
     };
 
     const rule = RULES.find((r) => r.match(photo, ctx));
-    if (!rule) continue;
-
-    const category = await resolveCategory(eventId, rule, cache);
-    if (!category) continue;
+    const category = rule ? await resolveCategory(eventId, rule, cache) : null;
+    if (photo.category_id != null) await dropStaleAutoExtras(photo, category ? Number(category.id) : null);
+    if (!rule || !category) continue;
 
     if (photo.category_id != null) {
       if (Number(photo.category_id) === Number(category.id)) continue;

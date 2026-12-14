@@ -339,6 +339,21 @@ describe('faceAutoCategories (#1074 phase 3)', () => {
       expect(await categoryOf(empty)).toBe('details');
     });
 
+    it('drops an automatic extra a new scan result no longer supports', async () => {
+      const eventId = await seedEvent('multi-rescan');
+      const ceremony = await category(eventId, 'rescan-ceremony');
+      const photo = await addScannedPhoto(eventId, 9, { categoryId: ceremony });
+      await engine.categorizeEvent(eventId);
+      expect(await slugOf((await extraRows(photo))[0].category_id)).toBe('groups');
+      // A rescan finds three faces: Groups no longer, Details instead.
+      await db('photos').where({ id: photo }).update({ face_count: 3 });
+      await engine.categorizeEvent(eventId, { photoIds: [photo] });
+      const rows = await extraRows(photo);
+      expect(rows).toHaveLength(1);
+      expect(await slugOf(rows[0].category_id)).not.toBe('groups');
+      expect(rows[0].auto).toBe(true);
+    });
+
     it('never assigns a folder that holds the rule\'s slug', async () => {
       const eventId = await seedEvent('multi-folder-slug');
       await db('photo_categories').insert({

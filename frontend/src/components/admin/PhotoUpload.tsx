@@ -556,7 +556,7 @@ export const PhotoUpload: React.FC<PhotoUploadProps> = ({
                       ? current.filter((id) => id !== category.id)
                       : [...current, category.id]))}
                   />
-                  {category.name}
+                  {category.name} {!category.is_global && t('upload.eventSpecific')}
                 </label>
               ))}
             </div>
