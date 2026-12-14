@@ -419,7 +419,10 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
   // conditions as the badge itself.
   const priceChipShown = !lane && hideDownloadBySales && Boolean(photo.sale_token)
     && photo.type !== 'video' && photo.media_type !== 'video';
-  const minRatingHeight = priceChipShown ? MIN_TILE_HEIGHT_FOR_RATING_ROW_WITH_PRICE : MIN_TILE_HEIGHT_FOR_RATING_ROW;
+  // A collage's chip sits in the same corner (Masonry's CollageChip, codex
+  // review), so it needs the same clearance.
+  const cornerChipShown = priceChipShown || (!lane && photo.type === 'collage');
+  const minRatingHeight = cornerChipShown ? MIN_TILE_HEIGHT_FOR_RATING_ROW_WITH_PRICE : MIN_TILE_HEIGHT_FOR_RATING_ROW;
   useEffect(() => {
     const node = containerRef.current;
     if (!wantsRatingRow || !node || typeof ResizeObserver === 'undefined') return undefined;

@@ -134,6 +134,13 @@ describe('PhotoCard rating row beside the price chip', () => {
     await waitFor(() => expect(stars()).toHaveLength(5));
   });
 
+  it('withholds them on a short collage tile, whose chip sits in the same corner', async () => {
+    sales.checkoutReady = false;
+    renderCard({ ...PHOTO, type: 'collage' } as Photo);
+    resize(150);
+    await waitFor(() => expect(stars()).toHaveLength(0));
+  });
+
   it('keeps them on the same tile without a chip', async () => {
     renderCard(PHOTO);
     resize(150);
