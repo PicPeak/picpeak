@@ -1937,6 +1937,14 @@
     },
     "language": {
       "switch": "Jezik"
+    },
+    "saveToPhotos": {
+      "title": "Shrani v Fotografije",
+      "save": "Shrani v Fotografije",
+      "zipInstead": "Namesto tega prenesi ZIP",
+      "fileInstead": "Namesto tega prenesi datoteko",
+      "body": "Prenos je pripravljen. Tapnite Shrani v Fotografije, nato v meniju za deljenje izberite Shrani sliko.",
+      "tooLarge": "Te fotografije so prevelike, da bi jih naenkrat shranili v Fotografije (več kot 30 MB), zato pridejo kot ZIP. Izberite manj, da jih shranite v Fotografije."
     }
   },
   "categories": {

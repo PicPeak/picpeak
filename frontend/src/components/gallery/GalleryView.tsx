@@ -97,6 +97,7 @@ import { useDevToolsProtection } from '../../hooks/useDevToolsProtection';
 import { beginPhotoDownload, endPhotoDownload, touchPhotoDownload, PHOTO_DOWNLOAD_STALE_MS } from '../../hooks/usePhotoDownloadPending';
 import { Upload, Menu, Eye, EyeOff, Shield, X, Download, ClipboardList, AlertCircle, Camera } from 'lucide-react';
 import { galleryService, splitIntoArchives } from '../../services/gallery.service';
+import { cancelShareTap } from '../../services/shareTapPrompt';
 import { feedbackService, type ColorLabel } from '../../services/feedback.service';
 import { explainFeedbackLock } from '../../utils/feedbackLock';
 import { GalleryConfirmDialog } from './GalleryConfirmDialog';
@@ -1254,6 +1255,12 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // button takes the header slot instead.
   const salesCheckoutReady = photoSalesValue.checkoutReady;
   if (salesCheckoutReady && allowDownloads) allowDownloads = false;
+  // Downloads switched off while a "Save to Photos" prompt holds files of
+  // this gallery (issue 2787, codex review): it closes, nothing is handed over.
+  const downloadsOff = !!data && !allowDownloads;
+  useEffect(() => {
+    if (downloadsOff) cancelShareTap();
+  }, [downloadsOff]);
 
   // Guest uploads: the refetched /photos payload decides once it is here. The
   // `event` prop is the snapshot the page loaded with, so OR-ing it in kept the
