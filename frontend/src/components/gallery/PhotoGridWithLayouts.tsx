@@ -504,6 +504,14 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   // grid that still shows its photos (a live refresh, a filter near the top)
   // is not moved.
   const narrowedRef = useRef<HTMLDivElement>(null);
+  // Once narrowed, the grid keeps its screen of height while it stays
+  // mounted (codex review): clearing a filter in a small gallery otherwise
+  // made the page shorter at once, as more results came back into a short
+  // grid, and the browser clamped the view up to the hero. A gallery never
+  // filtered gets no extra height; a new scope remounts the grid.
+  const [heldHeight, setHeldHeight] = useState(false);
+  useEffect(() => { if (narrowed) setHeldHeight(true); }, [narrowed]);
+  const keepsHeight = narrowed || heldHeight;
   // The results last seen: only a change of them moves the view, not a new
   // array with the same photos (a refresh after an unrelated upload).
   const lastResultKey = useRef<string | null>(null);
@@ -706,7 +714,7 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
       {fullPage ? (
         <LayoutComponent key={layoutKey} {...layoutProps} />
       ) : (
-        <div ref={narrowedRef} style={narrowed ? NARROWED_MIN_HEIGHT : undefined}>
+        <div ref={narrowedRef} style={keepsHeight ? NARROWED_MIN_HEIGHT : undefined}>
           <LayoutComponent key={layoutKey} {...layoutProps} />
         </div>
       )}

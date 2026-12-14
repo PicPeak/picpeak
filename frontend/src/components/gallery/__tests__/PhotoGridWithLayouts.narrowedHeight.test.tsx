@@ -59,6 +59,20 @@ describe('PhotoGridWithLayouts keeps its height when narrowed (issue 2785)', () 
     expect(screen.queryByTestId('hero')).toBeNull();
   });
 
+  // Codex review: clearing a filter must not shrink a short grid at once.
+  it('keeps the height after the filter is cleared, while mounted', () => {
+    const view = (narrowed: boolean) => (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <PhotoGridWithLayouts slug="demo" headerStyle="hero" welcomeMessage="Hello" afterHero={<div data-testid="bar" />} photos={[photo] as never} narrowed={narrowed} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(true));
+    rerender(view(false));
+    expect((screen.getByTestId('bar').nextElementSibling as HTMLElement).style.minHeight).toBe('100svh');
+  });
+
   it('gives a narrowed grid a screen of height, and an unfiltered one none', () => {
     const { container, unmount } = renderGrid({ photos: [photo], narrowed: true });
     const wrapper = (screen.getByTestId('bar').nextElementSibling as HTMLElement);
