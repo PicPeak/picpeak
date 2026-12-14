@@ -1720,6 +1720,11 @@
       "separateFolders": {
         "title": "Carpetas separadas de las categorías",
         "description": "Las carpetas organizan una galería en un árbol por el que navegan los invitados; las categorías filtran fotos en todas las carpetas. La pestaña Categorías solo muestra categorías de filtro, y las carpetas se crean, renombran, mueven y eliminan en la barra de carpetas de la pestaña Fotos. Desactívelo para recuperar el interruptor que convierte una categoría en carpeta."
+      },
+      "multiCategory": {
+        "title": "Varias categorías por foto",
+        "description": "Una foto puede estar en más de una categoría, por ejemplo Fotos de grupo y Fiesta. Los invitados pueden elegir varios filtros de categoría y ver las fotos que están en todas ellas. Si lo desactiva, cada foto conserva una categoría, la primera; las demás quedan guardadas.",
+        "requires": "Requiere Carpetas separadas de las categorías."
       }
     },
     "downloads": {
@@ -3578,6 +3583,19 @@
       "hiddenUntilApproved": "Oculta para invitados y clientes hasta que se apruebe",
       "skippedOnShow_one": "{{count}} foto espera revisión y sigue oculta hasta que se apruebe",
       "skippedOnShow_other": "{{count}} fotos esperan revisión y siguen ocultas hasta que se aprueben"
+    },
+    "categoriesOfPhoto": "Categorías de esta foto",
+    "moreCategories": "{{count}} categorías más",
+    "categoryMode": {
+      "legend": "Qué hacer",
+      "set": "Reemplazar sus categorías",
+      "add": "Añadir una categoría",
+      "remove": "Quitar una categoría",
+      "addConfirm": "Añadir categoría",
+      "removeConfirm": "Quitar categoría",
+      "added": "{{category}} añadida a {{count}} fotos",
+      "removed": "{{category}} quitada de {{count}} fotos",
+      "title": "Categorías de {{count}} fotos"
     }
   },
   "albumProducts": {

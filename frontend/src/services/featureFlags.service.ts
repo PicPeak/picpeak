@@ -120,7 +120,10 @@ export type FeatureKey =
   // Folders apart from filter categories (migration 395, issue 2742) - the
   // Categories tab lists filter categories only; folders live in the folder
   // bar. On by default.
-  | 'separateFolders';
+  | 'separateFolders'
+  // Several filter categories per photo (migration 396, issue 2742) - needs
+  // separateFolders. On by default.
+  | 'multiCategory';
 
 export type FeatureFlags = Record<FeatureKey, boolean>;
 

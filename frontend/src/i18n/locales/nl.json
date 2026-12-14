@@ -1894,6 +1894,11 @@
       "separateFolders": {
         "title": "Mappen los van categorieën",
         "description": "Mappen delen een galerij op in een boom waar gasten doorheen navigeren; categorieën filteren foto's over alle mappen heen. Het tabblad Categorieën toont alleen filtercategorieën, en mappen maakt, hernoemt, verplaatst en verwijdert u in de mappenbalk van het tabblad Foto's. Zet dit uit om de schakelaar terug te krijgen die een categorie in een map omzet."
+      },
+      "multiCategory": {
+        "title": "Meerdere categorieën per foto",
+        "description": "Een foto kan in meer dan één categorie zitten, bijvoorbeeld Groepsfoto's en Feest. Gasten kunnen meerdere categoriefilters kiezen en zien de foto's die in al die categorieën zitten. Zet u dit uit, dan houdt elke foto één categorie, de eerste; de andere blijven bewaard.",
+        "requires": "Vereist Mappen los van categorieën."
       }
     },
     "customerSurface": {
@@ -4077,6 +4082,19 @@
       "hiddenUntilApproved": "Verborgen voor gasten en klanten tot goedkeuring",
       "skippedOnShow_one": "{{count}} foto wacht op controle en blijft verborgen tot goedkeuring",
       "skippedOnShow_other": "{{count}} foto's wachten op controle en blijven verborgen tot goedkeuring"
+    },
+    "categoriesOfPhoto": "Categorieën van deze foto",
+    "moreCategories": "{{count}} andere categorieën",
+    "categoryMode": {
+      "legend": "Wat moet er gebeuren",
+      "set": "Hun categorieën vervangen",
+      "add": "Een categorie toevoegen",
+      "remove": "Een categorie verwijderen",
+      "addConfirm": "Categorie toevoegen",
+      "removeConfirm": "Categorie verwijderen",
+      "added": "{{category}} toegevoegd aan {{count}} foto's",
+      "removed": "{{category}} verwijderd van {{count}} foto's",
+      "title": "Categorieën van {{count}} foto's"
     }
   },
   "customer": {

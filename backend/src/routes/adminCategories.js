@@ -17,6 +17,7 @@ const { isUniqueViolation } = require('../utils/dbErrors');
 const chapters = require('../services/categoryChapters');
 const { deleteCategoryTranslations } = require('../services/contentTranslations');
 const { isFeatureEnabled } = require('../middleware/requireFeatureFlag');
+const extraCategories = require('../services/photoExtraCategories');
 const router = express.Router();
 
 /**
@@ -363,6 +364,8 @@ router.put('/:id', adminAuth, requirePermission('settings.edit'), [
       // filter category in category_id, so the flip moves them across.
       if (togglesFolder && !wasFolder) {
         await trx('photos').where('category_id', id).update({ folder_id: Number(id), category_id: null });
+        // A folder is no category a photo carries on top of another (issue 2742).
+        await extraCategories.deleteForCategory(trx, id);
       } else if (togglesFolder && wasFolder) {
         await trx('photos').where('folder_id', id).whereNull('category_id').update({ category_id: Number(id), folder_id: null });
         await trx('photos').where('folder_id', id).update({ folder_id: null });
@@ -539,16 +542,27 @@ router.delete('/:id', adminAuth, requirePermission('settings.edit'), async (req,
       return res.json({ message: 'Folder deleted successfully', moved_photos: moved });
     }
     
-    // Check if category has photos
-    const photoCount = await livePhotos(db).where('category_id', id).count('id as count').first();
-    if (photoCount.count > 0) {
+    // Check if category has photos: as their primary category, or as one of
+    // several (issue 2742), whether or not that is switched on right now.
+    const photoCount = await livePhotos(db).where(function () {
+      this.where('category_id', id).orWhereIn('id', db(extraCategories.TABLE).where('category_id', id).select('photo_id'));
+    }).count('id as count').first();
+    if (Number(photoCount.count) > 0) {
       return res.status(400).json({ 
         error: 'Cannot delete category with photos. Please reassign photos first.' 
       });
     }
     
     // Only photos in the trash are left in it: they come back uncategorised.
-    await db('photos').where('category_id', id).update({ category_id: null });
+    // Where it is their primary category, the next one they carry moves up
+    // (issue 2742), as when it is taken off in bulk; without one they come
+    // back uncategorised. Then the rows that carry it on top of another: the
+    // FK cascade is inert on SQLite.
+    await db.transaction(async (trx) => {
+      const trashed = await trx('photos').where('category_id', id).select('id', 'event_id', 'category_id');
+      await extraCategories.removeCategory(trx, trashed, Number(id));
+      await extraCategories.deleteForCategory(trx, id);
+    });
     // Chapter markers in every event (migration 369): SQLite leaves the FK cascade inert.
     await db('event_category_chapters').where('category_id', id).del();
     // Its translated names and chapter texts (migration 373), the same reason.

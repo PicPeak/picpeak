@@ -2846,6 +2846,11 @@
       "separateFolders": {
         "title": "Pastas separadas das categorias",
         "description": "As pastas organizam uma galeria numa árvore por onde os convidados navegam; as categorias filtram fotos em todas as pastas. A aba Categorias mostra apenas categorias de filtro, e as pastas são criadas, renomeadas, movidas e excluídas na barra de pastas da aba Fotos. Desative para recuperar o botão que transforma uma categoria em pasta."
+      },
+      "multiCategory": {
+        "title": "Várias categorias por foto",
+        "description": "Uma foto pode estar em mais de uma categoria, por exemplo Fotos de grupo e Festa. Os convidados podem escolher vários filtros de categoria e ver as fotos que estão em todas elas. Desativado, cada foto mantém uma categoria, a primeira; as outras continuam guardadas.",
+        "requires": "Requer Pastas separadas das categorias."
       }
     },
     "customerSurface": {
@@ -7146,7 +7151,20 @@
     "noFeedbackYet": "Ainda não há feedback para esta foto.",
     "ratingValue": "Avaliação: {{value}}",
     "commentCount_one": "{{count}} comentário",
-    "commentCount_other": "{{count}} comentários"
+    "commentCount_other": "{{count}} comentários",
+    "categoriesOfPhoto": "Categorias desta foto",
+    "moreCategories": "Mais {{count}} categorias",
+    "categoryMode": {
+      "legend": "O que fazer",
+      "set": "Substituir as categorias",
+      "add": "Adicionar uma categoria",
+      "remove": "Remover uma categoria",
+      "addConfirm": "Adicionar categoria",
+      "removeConfirm": "Remover categoria",
+      "added": "{{category}} adicionada a {{count}} fotos",
+      "removed": "{{category}} removida de {{count}} fotos",
+      "title": "Categorias de {{count}} fotos"
+    }
   },
   "customer": {
     "login": {

@@ -4073,6 +4073,11 @@
       "separateFolders": {
         "title": "Folders separate from categories",
         "description": "Folders organise a gallery into a tree guests navigate; categories filter photos across all folders. The Categories tab lists filter categories only, and folders are created, renamed, moved and deleted in the folder bar of the Photos tab. Turn this off to get back the switch that turns a category into a folder."
+      },
+      "multiCategory": {
+        "title": "Several categories per photo",
+        "description": "A photo can be in more than one category, for example Group photos and Party. Guests can pick several category filters and see the photos that are in all of them. Turning this off keeps one category per photo, the first one; the others stay stored.",
+        "requires": "Needs Folders separate from categories."
       }
     },
     "customerSurface": {
@@ -8659,7 +8664,20 @@
     "noFeedbackYet": "No feedback for this photo yet.",
     "ratingValue": "Rating: {{value}}",
     "commentCount_one": "{{count}} comment",
-    "commentCount_other": "{{count}} comments"
+    "commentCount_other": "{{count}} comments",
+    "categoriesOfPhoto": "Categories of this photo",
+    "moreCategories": "{{count}} more categories",
+    "categoryMode": {
+      "legend": "What to do",
+      "set": "Replace their categories",
+      "add": "Add a category",
+      "remove": "Remove a category",
+      "addConfirm": "Add category",
+      "removeConfirm": "Remove category",
+      "added": "{{category}} added to {{count}} photos",
+      "removed": "{{category}} removed from {{count}} photos",
+      "title": "Categories of {{count}} photos"
+    }
   },
   "customer": {
     "login": {

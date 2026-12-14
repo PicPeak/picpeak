@@ -196,6 +196,27 @@ export const FeaturesTab: React.FC = () => {
             onToggle={(next) => setFlag('separateFolders', next)}
           />
 
+          {/* Several categories per photo (issue 2742, step 2). Needs
+              folders apart from categories (the dependency rules switch it
+              off without them). */}
+          <FeatureCard
+            icon={Tags}
+            title={t('settings.features.multiCategory.title', 'Several categories per photo')}
+            description={t(
+              'settings.features.multiCategory.description',
+              'A photo can be in more than one category, for example Group photos and Party. Guests can pick several category filters and see the photos that are in all of them. Turning this off keeps one category per photo, the first one; the others stay stored.',
+            )}
+            feature="multiCategory"
+            sidebarHidden
+            sidebarHiddenLabel={sidebarHiddenLabel}
+            enabled={staged.multiCategory}
+            onToggle={(next) => setFlag('multiCategory', next)}
+            disabled={!staged.separateFolders}
+            lockedReason={!staged.separateFolders
+              ? t('settings.features.multiCategory.requires', 'Needs Folders separate from categories.')
+              : undefined}
+          />
+
           {/* Photo editor: crop, light and colour corrections in
               the admin photo viewer. Non-destructive; guests see the edit. */}
           {/* Beta-only (backend utils/releaseChannel.js): a stable build

@@ -41,6 +41,7 @@ export const FEATURE_STATUS: Record<FeatureKey | PortalFeatureKey, FeatureStatus
   photoEditor: { maturity: 'beta' },
   websiteBuilder: { maturity: 'beta' },
   separateFolders: { maturity: 'beta' },
+  multiCategory: { maturity: 'beta' },
   // Automation
   workflows: { maturity: 'beta' },
   // CRM

@@ -1923,6 +1923,11 @@
       "separateFolders": {
         "title": "Dossiers séparés des catégories",
         "description": "Les dossiers organisent une galerie en arborescence que les invités parcourent ; les catégories filtrent les photos dans tous les dossiers. L'onglet Catégories n'affiche que les catégories de filtre, et les dossiers se créent, se renomment, se déplacent et se suppriment dans la barre des dossiers de l'onglet Photos. Désactivez cette option pour retrouver l'interrupteur qui transforme une catégorie en dossier."
+      },
+      "multiCategory": {
+        "title": "Plusieurs catégories par photo",
+        "description": "Une photo peut appartenir à plusieurs catégories, par exemple Photos de groupe et Fête. Les invités peuvent choisir plusieurs filtres de catégorie et voir les photos qui sont dans toutes. Désactivé, chaque photo garde une catégorie, la première ; les autres restent enregistrées.",
+        "requires": "Nécessite Dossiers séparés des catégories."
       }
     },
     "customerSurface": {
@@ -4146,6 +4151,19 @@
       "hiddenUntilApproved": "Masquée pour les invités et les clients jusqu'à approbation",
       "skippedOnShow_one": "{{count}} photo attend une vérification et reste masquée jusqu'à son approbation",
       "skippedOnShow_other": "{{count}} photos attendent une vérification et restent masquées jusqu'à leur approbation"
+    },
+    "categoriesOfPhoto": "Catégories de cette photo",
+    "moreCategories": "{{count}} autres catégories",
+    "categoryMode": {
+      "legend": "Que faire",
+      "set": "Remplacer leurs catégories",
+      "add": "Ajouter une catégorie",
+      "remove": "Retirer une catégorie",
+      "addConfirm": "Ajouter la catégorie",
+      "removeConfirm": "Retirer la catégorie",
+      "added": "{{category}} ajoutée à {{count}} photos",
+      "removed": "{{category}} retirée de {{count}} photos",
+      "title": "Catégories de {{count}} photos"
     }
   },
   "customer": {
