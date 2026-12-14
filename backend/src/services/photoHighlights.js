@@ -84,6 +84,8 @@ function pinOf(value) {
  * the root. A row from before migration 265 (or restored from an older backup)
  * can carry its folder in category_id; the gallery shows it in that folder
  * (galleryQueryService's legacyFolderId), so it counts against that folder.
+ * Primary category only, by design: extra categories (issue 2742) do not
+ * move where a photo lives, and a highlight is a property of the photo.
  */
 function groupOf(row) {
   if (row.folder_id) return `f${row.folder_id}`;

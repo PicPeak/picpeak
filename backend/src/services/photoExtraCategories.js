@@ -20,13 +20,21 @@ const TABLE = 'photo_extra_categories';
 const CHUNK = 500;
 const INSERT_BATCH = 100;
 
+/** A missing table: SQLite says so in the message, PostgreSQL with 42P01. */
+function isMissingTable(error) {
+  return error?.code === '42P01' || /no such table/i.test(String(error?.message || ''));
+}
+
 async function isMultiCategoryEnabled() {
   try {
     return (await isFeatureEnabled('separateFolders')) && (await isFeatureEnabled('multiCategory'));
-  } catch {
+  } catch (error) {
     // No feature_flags table yet (a half-migrated database): one category
     // per photo, as before migration 396, rather than a failing photo list.
-    return false;
+    // Any other failure is passed on (codex review): download permission
+    // reads this, and a lookup that failed must not read as "off" there.
+    if (isMissingTable(error)) return false;
+    throw error;
   }
 }
 
@@ -79,6 +87,22 @@ function whereInCategory(query, categoryId, column = 'photos.category_id') {
 }
 
 /**
+ * A subquery for whereExists / whereNotExists: the photo at `photoIdColumn`
+ * carries an extra category whose downloads are off. Per-category download
+ * permission (#640) with several categories: the most restrictive wins.
+ */
+function extraBlocksDownloads(photoIdColumn = 'photos.id') {
+  return function () {
+    this.select(db.raw('1')).from(`${TABLE} as xd`)
+      .join('photo_categories as xdc', 'xdc.id', 'xd.category_id')
+      .whereRaw(`xd.photo_id = ${photoIdColumn}`)
+      // Every spelling parseBooleanInput reads as off (codex review): SQLite
+      // keeps a string the categories route accepted, such as "false".
+      .whereRaw("lower(trim(cast(xdc.allow_downloads as text))) in ('false', 'f', '0', 'no', 'off', '')");
+  };
+}
+
+/**
  * Replace one photo's extra categories; the caller has set its primary
  * (photos.category_id) in the same transaction.
  */
@@ -107,12 +131,21 @@ async function addCategory(trx, photos, categoryId) {
     const rows = await trx(TABLE).whereIn('photo_id', part).where('category_id', categoryId).select('photo_id');
     rows.forEach((r) => existing.add(Number(r.photo_id)));
   }
+  // An extra the automatic face categories added is a person's choice now:
+  // their undo leaves it alone.
+  for (const part of chunks([...existing])) {
+    await trx(TABLE).whereIn('photo_id', part).where({ category_id: categoryId, auto_assigned: true })
+      .update({ auto_assigned: false });
+  }
   const added = withPrimary.filter((p) => !existing.has(Number(p.id)));
   const rows = added.map((p) => ({ photo_id: p.id, category_id: categoryId, event_id: p.event_id }));
   // Small batches: SQLite compiles a multi-row insert into one compound
   // SELECT, which it caps at 500 terms.
   for (let i = 0; i < rows.length; i += INSERT_BATCH) await trx(TABLE).insert(rows.slice(i, i + INSERT_BATCH));
-  return [...without, ...added.map((p) => p.id)];
+  const result = [...without, ...added.map((p) => p.id)];
+  // Only these got a new primary: the automatic marker is about the primary.
+  result.primaryChanged = new Set(without.map(Number));
+  return result;
 }
 
 /**
@@ -130,14 +163,23 @@ async function removeCategory(trx, photos, categoryId) {
   }
   const primaries = photos.filter((p) => Number(p.category_id) === Number(categoryId));
   const changed = new Set([...hadExtra, ...primaries.map((p) => Number(p.id))]);
-  if (!primaries.length) return [...changed];
-  const extras = await extrasByPhoto(primaries.map((p) => p.id), trx);
+  // Photos whose new primary is an automatic extra (codex review): it moves
+  // up still automatic (auto_categorized), so the face categories' undo
+  // finds it, and the caller leaves their marker alone.
+  const autoPromoted = new Set();
   for (const photo of primaries) {
-    const [next = null] = extras.get(Number(photo.id)) || [];
-    await trx('photos').where('id', photo.id).update({ category_id: next });
-    if (next != null) await trx(TABLE).where({ photo_id: photo.id, category_id: next }).del();
+    const next = await trx(TABLE).where('photo_id', photo.id).orderBy('id', 'asc').first('category_id', 'auto_assigned');
+    const auto = Boolean(next) && (next.auto_assigned === true || Number(next.auto_assigned) === 1);
+    await trx('photos').where('id', photo.id).update({ category_id: next ? Number(next.category_id) : null, auto_categorized: auto });
+    if (next) await trx(TABLE).where({ photo_id: photo.id, category_id: Number(next.category_id) }).del();
+    if (auto) autoPromoted.add(Number(photo.id));
   }
-  return [...changed];
+  const result = [...changed];
+  result.autoPromoted = autoPromoted;
+  // A new primary that is not automatic (codex review): only these lose the
+  // marker, which is about the primary category.
+  result.primaryChanged = new Set(primaries.map((p) => Number(p.id)).filter((id) => !autoPromoted.has(id)));
+  return result;
 }
 
 /** Drop the extras of these photos (a legacy "set the category" replaces them all). */
@@ -149,22 +191,42 @@ async function clearExtras(trx, photoIds) {
  * Photos without a primary category that still carry extras (the primary
  * was cleared while several categories were off): the oldest extra becomes
  * the primary, so every reader agrees on the photo's categories again.
+ * `eventId` / `photoIds` narrow it to those photos. An automatic extra
+ * (auto_assigned) moves up as an automatic primary (auto_categorized).
  */
-async function promoteOrphanExtras(conn = db) {
-  const rows = await conn(`${TABLE} as x`)
+async function promoteOrphanExtras(conn = db, { eventId = null, photoIds = null } = {}) {
+  const query = conn(`${TABLE} as x`)
     .join('photos as p', 'p.id', 'x.photo_id')
     .whereNull('p.category_id')
     .orderBy('x.id', 'asc')
-    .select('x.photo_id', 'x.category_id');
+    .select('x.photo_id', 'x.category_id', 'x.auto_assigned');
+  if (eventId != null) query.where('x.event_id', eventId);
+  if (photoIds) query.whereIn('x.photo_id', toIds(photoIds));
+  const rows = photoIds && !photoIds.length ? [] : await query;
   const first = new Map();
-  for (const row of rows) if (!first.has(Number(row.photo_id))) first.set(Number(row.photo_id), Number(row.category_id));
-  for (const [photoId, categoryId] of first) {
+  for (const row of rows) if (!first.has(Number(row.photo_id))) first.set(Number(row.photo_id), row);
+  for (const [photoId, row] of first) {
+    const auto = row.auto_assigned === true || row.auto_assigned === 1 || row.auto_assigned === '1';
     // Only where the promotion won: a photo given a primary meanwhile keeps
     // this one as an extra (codex review).
-    const promoted = await conn('photos').where('id', photoId).whereNull('category_id').update({ category_id: categoryId });
-    if (promoted) await conn(TABLE).where({ photo_id: photoId, category_id: categoryId }).del();
+    const promoted = await conn('photos').where('id', photoId).whereNull('category_id')
+      .update({ category_id: Number(row.category_id), auto_categorized: auto });
+    if (promoted) await conn(TABLE).where({ photo_id: photoId, category_id: Number(row.category_id) }).del();
   }
   return first.size;
+}
+
+/**
+ * Remove the extras the automatic face categories added: those of an event
+ * (`eventId`) or of some photos (`photoIds`). Returns how many went.
+ */
+async function deleteAutoExtras(conn, { eventId = null, photoIds = null } = {}) {
+  if (eventId != null) return conn(TABLE).where({ event_id: eventId, auto_assigned: true }).del();
+  let removed = 0;
+  for (const part of chunks(toIds(photoIds))) {
+    removed += await conn(TABLE).whereIn('photo_id', part).where('auto_assigned', true).del();
+  }
+  return removed;
 }
 
 async function deleteForPhotos(conn, photoIds) {
@@ -185,11 +247,13 @@ module.exports = {
   extrasByPhoto,
   effectiveIds,
   whereInCategory,
+  extraBlocksDownloads,
   setExtras,
   addCategory,
   removeCategory,
   clearExtras,
   promoteOrphanExtras,
+  deleteAutoExtras,
   deleteForPhotos,
   deleteForCategory,
   deleteForEvent,

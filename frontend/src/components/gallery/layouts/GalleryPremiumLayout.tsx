@@ -26,7 +26,8 @@ import { parseISO } from 'date-fns';
 import { useInView } from 'react-intersection-observer';
 
 import type { BaseGalleryLayoutProps } from './BaseGalleryLayout';
-import type { Photo } from '../../../types';
+import type { Photo, PhotoCategory } from '../../../types';
+import { photoCategoryIds, photoCategoryNames } from '../photoCategories';
 import { PoweredBy } from '../../common';
 import { thumbnailUrlForTile } from '../imageTiers';
 import { TileImage } from '../TileImage';
@@ -299,6 +300,8 @@ const PhotoCard: React.FC<PhotoCardProps> = ({
 interface GalleryPremiumLayoutProps extends BaseGalleryLayoutProps {
   heroPhotoOverride?: Photo | null;
   suppressEmptyState?: boolean;
+  /** The gallery's categories, for the names of a photo's other categories (issue 2742). */
+  categories?: PhotoCategory[];
 }
 
 export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
@@ -307,6 +310,7 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
   emptyIsFiltered = false,
   afterGrid,
   beforeGrid,
+  categories: galleryCategories,
   photos,
   slug,
   onPhotoClick: _onPhotoClick,
@@ -400,36 +404,50 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
   const [showIdentityModal, setShowIdentityModal] = useState(false);
   const [pendingLikePhotoId, setPendingLikePhotoId] = useState<number | null>(null);
 
+  // Every category's current name by id, so a photo's other categories
+  // (issue 2742) count for the tabs as its primary one does.
+  const nameById = useMemo(() => new Map((galleryCategories || [])
+    .filter((category) => !category.is_folder)
+    .map((category) => [String(category.id), category.name])), [galleryCategories]);
+  const namesOf = useCallback((photo: Photo) => photoCategoryNames(photo, nameById), [nameById]);
+
   // Get unique categories from photos
   const categories = useMemo(() => {
     const cats = new Set<string>();
-    photos.forEach(photo => {
-      if (photo.category_name) {
-        cats.add(photo.category_name);
-      }
-    });
+    photos.forEach(photo => namesOf(photo).forEach((name) => cats.add(name)));
     return Array.from(cats);
-  }, [photos]);
+  }, [photos, namesOf]);
 
   // The chosen tab's current name: what its category is called now.
   const activeCategory = useMemo(() => {
     if (!activeTab) return null;
+    if (activeTab.categoryId != null && nameById.has(String(activeTab.categoryId))) {
+      return nameById.get(String(activeTab.categoryId))!;
+    }
     const current = activeTab.categoryId == null ? undefined
       : photos.find((photo) => photo.category_id != null && Number(photo.category_id) === activeTab.categoryId);
     return current?.category_name || activeTab.name;
-  }, [photos, activeTab]);
+  }, [photos, activeTab, nameById]);
   const chooseCategory = (name: string | null) => {
     if (name === null) return setActiveTab(null);
+    // The id from a photo on screen first (codex review): a global and an
+    // event category can share a name, and only the one shown here is meant.
+    const shownId = photos.flatMap((photo) => photoCategoryIds(photo))
+      .find((id) => nameById.get(String(id)) === name);
+    const known = [...nameById.entries()].find(([, n]) => n === name);
     const first = photos.find((photo) => photo.category_name === name);
-    setActiveTab({ categoryId: first?.category_id != null ? Number(first.category_id) : null, name });
+    const categoryId = shownId != null ? Number(shownId)
+      : known ? Number(known[0]) : first?.category_id != null ? Number(first.category_id) : null;
+    setActiveTab({ categoryId, name });
   };
 
   // Filter photos by active category. Tabs group by name, as before: two
-  // categories that share one are one tab.
+  // categories that share one are one tab. A photo is in every tab of its
+  // categories (issue 2742).
   const filteredPhotos = useMemo(() => {
     if (!activeCategory) return photos;
-    return photos.filter(photo => photo.category_name === activeCategory);
-  }, [photos, activeCategory]);
+    return photos.filter(photo => namesOf(photo).includes(activeCategory));
+  }, [photos, activeCategory, namesOf]);
 
   const currentLightboxPhoto = lightboxIndex >= 0 ? filteredPhotos[lightboxIndex] : null;
   // The row above the photos acts on what the category tab leaves (issues

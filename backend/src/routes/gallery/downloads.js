@@ -35,6 +35,7 @@ const downloadZipService = require('../../services/downloadZipService');
 const { requestPhotoPurchaseAccess } = require('../../modules/photoSales/purchaseAccess');
 const { isGalleryPriced, resolveForcedWatermarkSettingsForPhoto } = require('../../modules/photoSales/priceRules');
 const folderTree = require('../../services/folderTreeService');
+const extraCategories = require('../../services/photoExtraCategories');
 const {
   renderPhotoForDownload, renderPreviewForDownload, previewDownloadName, renderedDownloadType,
   resolveWatermarkSettings, resolveWatermarkSettingsForPhoto, isVideo,
@@ -714,6 +715,12 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
         .where('photo_categories.allow_downloads', false)
         .first('photos.id')
         .then(Boolean))
+        // An extra category counts too while several are on (issue 2742).
+        || (await extraCategories.isMultiCategoryEnabled() && await livePhotos(db)
+          .where('photos.event_id', req.event.id)
+          .whereExists(extraCategories.extraBlocksDownloads('photos.id'))
+          .first('photos.id')
+          .then(Boolean))
         || (await folderTree.downloadBlockedFolderIds(req.event.id)).length > 0;
     // A download limit (issue 1560) grants exactly the photos that ship. The
     // stream below knows that set; the prebuilt archive does not have to match
@@ -805,7 +812,7 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
     // The same set a download job of this viewer would package.
     const blockedFolders = await folderTree.downloadBlockedFolderIds(req.event.id);
     const photos = await downloadJobService
-      .photoQuery(req.event.id, null, viewerOf(req), blockedFolders)
+      .photoQuery(req.event.id, null, viewerOf(req), blockedFolders, await extraCategories.isMultiCategoryEnabled())
       .select('photos.*')
       .orderBy('photos.type', 'asc')
       .orderBy('photos.uploaded_at', 'desc');
@@ -1072,7 +1079,7 @@ router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken,
     // The same set as the download-all endpoint, narrowed to the selection.
     const blockedFolders = await folderTree.downloadBlockedFolderIds(req.event.id);
     const photos = await downloadJobService
-      .photoQuery(req.event.id, photoIds, viewerOf(req), blockedFolders)
+      .photoQuery(req.event.id, photoIds, viewerOf(req), blockedFolders, await extraCategories.isMultiCategoryEnabled())
       .select('photos.*')
       .orderBy('photos.uploaded_at', 'desc');
 
@@ -1317,7 +1324,7 @@ router.post('/:slug/download-jobs', verifyGalleryAccess, denySlideshowToken, blo
     const previewOnly = await isPreviewOnly(req);
     if (!previewOnly && downloadLimitOf(req.event) && !req.isAdminPreview) {
       const resolved = await downloadJobService
-        .photoQuery(req.event.id, photoIds, viewerOf(req), await folderTree.downloadBlockedFolderIds(req.event.id))
+        .photoQuery(req.event.id, photoIds, viewerOf(req), await folderTree.downloadBlockedFolderIds(req.event.id), await extraCategories.isMultiCategoryEnabled())
         .select('photos.id');
       const quota = await checkDownloads(req.event, resolved.map((r) => r.id));
       if (!quota.ok) return res.status(403).json(downloadLimitError(quota));

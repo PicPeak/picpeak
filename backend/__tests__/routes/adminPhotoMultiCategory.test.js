@@ -338,18 +338,39 @@ describe('several categories per photo (issue 2742)', () => {
     expect((await bulk([photoId], { add_category_id: true })).status).toBe(400);
   });
 
-  it('writes more extra categories than SQLite takes in one insert', async () => {
+  // Codex review of PR 2794: one bound for PATCH, uploads and v1.
+  it('takes at most 50 categories per photo', async () => {
     const many = [];
-    for (let i = 0; i < 510; i += 1) {
+    for (let i = 0; i < 50; i += 1) {
       many.push(unwrap(await db('photo_categories').insert({
         event_id: eventId, name: `Bulk ${i}`, slug: `mc-bulk-${i}`, is_global: false, created_at: new Date().toISOString(),
       }).returning('id')));
     }
-    const res = await patch(photoId, { category_ids: [partyId, ...many] });
-    expect(res.status).toBe(200);
-    expect((await extrasOf(photoId)).length).toBe(510);
+    const refused = await patch(photoId, { category_ids: [partyId, ...many] });
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('TOO_MANY_CATEGORIES');
+    expect((await patch(photoId, { category_ids: many })).status).toBe(200);
+    expect((await extrasOf(photoId)).length).toBe(49);
     await db('photo_extra_categories').del();
     await db('photo_categories').whereIn('id', many).del();
   }, 60000);
 
+
+  // Codex review of PR 2794: an automatic extra that moves up stays automatic.
+  it('a bulk removal moves an automatic extra up as an automatic primary', async () => {
+    await patch(photoId, { category_id: partyId });
+    await db('photo_extra_categories').insert({ photo_id: photoId, category_id: foodId, event_id: eventId, auto_assigned: true });
+    expect((await bulk([photoId], { remove_category_id: partyId })).status).toBe(200);
+    const row = await db('photos').where({ id: photoId }).first();
+    expect(Number(row.category_id)).toBe(foodId);
+    expect(Boolean(Number(row.auto_categorized))).toBe(true);
+  });
+
+  it('adding or removing an extra leaves an automatic primary automatic', async () => {
+    await patch(photoId, { category_id: partyId });
+    await db('photos').where({ id: photoId }).update({ auto_categorized: true });
+    await bulk([photoId], { add_category_id: foodId });
+    await bulk([photoId], { remove_category_id: foodId });
+    expect(Boolean(Number((await db('photos').where({ id: photoId }).first()).auto_categorized))).toBe(true);
+  });
 });

@@ -12,6 +12,7 @@ const { hasColumnCached } = require('../utils/schemaCache');
 const { livePhotos, wherePhotoProcessed, applyPhotoVisibilityFilter } = require('../utils/photoVisibility');
 const { captureDateOrderSql, captureNameTieBreakSql } = require('../utils/captureDateSql');
 const { photoWallClock } = require('../utils/dateNormalize');
+const extraCategories = require('./photoExtraCategories');
 
 const CHAPTER_STYLES = ['off', 'divider', 'hero'];
 
@@ -90,6 +91,7 @@ function wallTimeOf(photo) {
  * first, then id, so the marker takes the photo the gallery shows first.
  */
 async function suggestedChapterTimes(eventId) {
+  if (await extraCategories.isMultiCategoryEnabled()) return suggestedTimesWithExtras(eventId);
   const visible = applyPhotoVisibilityFilter(wherePhotoProcessed(livePhotos(db)), 'guest');
   const ranked = visible
     .where('event_id', Number(eventId))
@@ -99,6 +101,44 @@ async function suggestedChapterTimes(eventId) {
       'category_id', 'captured_at', 'captured_at_wall',
       db.raw(`ROW_NUMBER() OVER (PARTITION BY category_id ORDER BY ${captureDateOrderSql(db.client.config.client)}, `
         + `${captureNameTieBreakSql(db.client.config.client)}, id) as rn`)
+    )
+    .as('ranked');
+  const rows = await db.from(ranked).where('rn', 1).select('category_id', 'captured_at', 'captured_at_wall');
+  const times = new Map();
+  for (const row of rows) {
+    const time = wallTimeOf(row);
+    if (time) times.set(Number(row.category_id), time);
+  }
+  return times;
+}
+
+/**
+ * suggestedChapterTimes while several categories per photo are on (issue
+ * 2742): a photo counts for its primary category and for each extra one, so
+ * the earliest capture is taken over both memberships. Same visibility and
+ * the same order as above; the order keys are computed per branch, since the
+ * union no longer has a photos table to qualify them against.
+ */
+async function suggestedTimesWithExtras(eventId) {
+  const client = db.client.config.client;
+  const keys = [
+    'photos.id', 'photos.captured_at', 'photos.captured_at_wall',
+    db.raw(`${captureDateOrderSql(client)} as sort_date`),
+    db.raw(`${captureNameTieBreakSql(client)} as sort_name`),
+  ];
+  const visible = () => applyPhotoVisibilityFilter(wherePhotoProcessed(livePhotos(db)), 'guest')
+    .where('photos.event_id', Number(eventId))
+    .whereNotNull('photos.captured_at');
+  const primary = visible().whereNotNull('photos.category_id').select('photos.category_id as category_id', ...keys);
+  const extras = visible()
+    .join(`${extraCategories.TABLE} as x`, 'x.photo_id', 'photos.id')
+    .select('x.category_id as category_id', ...keys);
+  // Unwrapped: SQLite refuses parenthesised members of a compound select.
+  const memberships = primary.unionAll([extras]).as('memberships');
+  const ranked = db.from(memberships)
+    .select(
+      'category_id', 'captured_at', 'captured_at_wall',
+      db.raw(`ROW_NUMBER() OVER (PARTITION BY category_id ORDER BY sort_date, sort_name${client === 'pg' ? ' COLLATE "C"' : ''}, id) as rn`)
     )
     .as('ranked');
   const rows = await db.from(ranked).where('rn', 1).select('category_id', 'captured_at', 'captured_at_wall');

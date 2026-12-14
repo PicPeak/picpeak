@@ -95,6 +95,9 @@ async function galleryListQuery({ event, query = {}, identity, accessLevel, full
       // match on that column, the way the grid reads them.
       const ids = pinned.event_id ? await folderTree.subtreeIds(event.id, pinned.id) : [Number(pinned.id)];
       photosQuery = photosQuery.where((q) => q.whereIn('photos.folder_id', ids).orWhereIn('photos.category_id', ids));
+    } else if (await extraCategories.isMultiCategoryEnabled()) {
+      // Several categories per photo (issue 2742): its extra ones too.
+      photosQuery = extraCategories.whereInCategory(photosQuery, event.show_category_id, 'photos.category_id');
     } else {
       photosQuery = photosQuery.where('photos.category_id', event.show_category_id);
     }
@@ -607,7 +610,13 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
   const filterCategoryIdsOf = (photo) => extraCategories
     .effectiveIds(filterCategoryIdOf(photo), extrasOf.get(Number(photo.id)))
     .filter((id) => categoryMap[id] && !categoryMap[id].is_folder);
-    
+  // Per-category download permission (#640) over every category of the
+  // photo: the primary (as stored) and, while several are on, its extras.
+  // One with downloads off is enough, the most restrictive wins.
+  const categoryBlocksDownloads = (photo) => extraCategories
+    .effectiveIds(photo.category_id, extrasOf.get(Number(photo.id)))
+    .some((id) => categoryMap[id] && !parseBooleanInput(categoryMap[id].allow_downloads, true));
+
   // Include protection settings in response
   const protectionSettings = {
     protection_level: event.protection_level || 'standard',
@@ -888,8 +897,7 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
       // granted yet (routes/gallery/media.js), so point straight at the
       // preview instead of at a redirect.
       const downloadDisabled = !parseBooleanInput(event.allow_downloads, true)
-        || (photo.category_id && categoryMap[photo.category_id]
-          && !parseBooleanInput(categoryMap[photo.category_id].allow_downloads, true))
+        || categoryBlocksDownloads(photo)
         || (photo.folder_id && blockedFolderIds.has(Number(photo.folder_id)));
       const originalWithheld = !isVideo && !adminPreview && (accessLevel === 'slideshow'
         || downloadDisabled || (withholdOriginals && !deliveredIds.has(Number(photo.id))));
@@ -959,9 +967,9 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
         // without a category or for categories that pre-date migration 135.
         // Since issue 1786 the folder chain counts too (inherited, the most
         // restrictive wins) — the download routes apply the same rule.
-        category_allow_downloads: (photo.category_id && categoryMap[photo.category_id]
-          ? parseBooleanInput(categoryMap[photo.category_id].allow_downloads, true)
-          : true) && !(photo.folder_id && blockedFolderIds.has(Number(photo.folder_id))),
+        // Several categories (issue 2742): any of them with downloads off.
+        category_allow_downloads: !categoryBlocksDownloads(photo)
+          && !(photo.folder_id && blockedFolderIds.has(Number(photo.folder_id))),
         // Folder (issue 1786); null = gallery root.
         folder_id: folderIdOf(photo),
         // Delivered as part of a first look (issue 1562); the badge stays.

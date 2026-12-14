@@ -10,7 +10,7 @@ if (process.env.PICPEAK_PG_TEST_URL) engines.push(['PostgreSQL', 'pg']);
 describe.each(engines)('concurrent download-job admission on %s', (_name, client) => {
   let db, owner, schema, JobService, storage;
   const mockedModules = ['database/db', 'services/downloadRendition', 'services/storage',
-    'services/folderTreeService', 'utils/downloadResolutions', 'utils/logger'];
+    'services/folderTreeService', 'services/photoExtraCategories', 'utils/downloadResolutions', 'utils/logger'];
 
   beforeAll(async () => {
     if (client === 'pg') {
@@ -37,6 +37,8 @@ describe.each(engines)('concurrent download-job admission on %s', (_name, client
     jest.doMock('../../src/services/downloadRendition', () => ({ resolveWatermarkSettings: async () => null }));
     jest.doMock('../../src/services/storage', () => ({ getStorage: () => storage }));
     jest.doMock('../../src/services/folderTreeService', () => ({ downloadBlockedFolderIds: async () => [] }));
+    // No feature_flags table here; several categories per photo (issue 2742) read off.
+    jest.doMock('../../src/services/photoExtraCategories', () => ({ isMultiCategoryEnabled: async () => false }));
     jest.doMock('../../src/utils/downloadResolutions', () => ({ getDownloadGlobals: async () => ({ job_retention_hours: 1 }) }));
     jest.doMock('../../src/utils/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
     JobService = require('../../src/services/downloadJobService').constructor;

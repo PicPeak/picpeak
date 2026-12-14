@@ -383,7 +383,9 @@ async function processPhotoFaces(claimed) {
   // No-ops unless separately enabled.
   try {
     const { categorizeEvent } = require('./faceAutoCategories');
-    await categorizeEvent(photo.event_id);
+    // This photo only takes an extra category; uncategorised photos of the
+    // gallery are still swept (issue 2742, codex review).
+    await categorizeEvent(photo.event_id, { photoIds: [photo.id] });
   } catch (err) {
     logger.warn(`faceProcessor: auto-categorisation failed for event ${photo.event_id}`, {
       error: err.message,

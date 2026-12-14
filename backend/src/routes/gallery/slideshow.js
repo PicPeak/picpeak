@@ -17,8 +17,9 @@ const { getSlideshowGlobals } = require('../../utils/slideshowGlobals');
 const { normalizeSlideshowFit } = require('../../services/eventSettings');
 const { isFeatureEnabled } = require('../../middleware/requireFeatureFlag');
 const { slideshowCredentialClaim } = require('../../utils/galleryCredentialCutoff');
+const extraCategories = require('../../services/photoExtraCategories');
 
-function slideshowPhotosQuery(eventId, categoryId = null) {
+function slideshowPhotosQuery(eventId, categoryId = null, multiCategory = false) {
   // Processed, and not a file gone from the share (migration 312): what any
   // gallery view shows.
   const q = wherePhotoProcessed(livePhotos(db)
@@ -29,7 +30,9 @@ function slideshowPhotosQuery(eventId, categoryId = null) {
   whereNotVideo(q);
   // Category filter (#202) — keep the /session + /state count in sync with the
   // photos the kiosk actually renders.
-  if (categoryId) q.where('photos.category_id', categoryId);
+  // multiCategory (issue 2742): photos carrying it as an extra category too.
+  if (categoryId && multiCategory) extraCategories.whereInCategory(q, categoryId, 'photos.category_id');
+  else if (categoryId) q.where('photos.category_id', categoryId);
   return q;
 }
 
@@ -256,7 +259,7 @@ router.get('/:slug/show/:token/session', noStoreCache, handleAsync(async (req, r
   // the JWT, so neither outlives the other.
   setSlideshowAuthCookie(res, sessionToken, event.slug, SLIDESHOW_SESSION_SECONDS * 1000);
 
-  const [{ count }] = await slideshowPhotosQuery(event.id, event.show_category_id).count('* as count');
+  const [{ count }] = await slideshowPhotosQuery(event.id, event.show_category_id, await extraCategories.isMultiCategoryEnabled()).count('* as count');
 
   res.json({
     token: sessionToken,
@@ -282,7 +285,7 @@ router.get('/:slug/show/:token/state', noStoreCache, handleAsync(async (req, res
     throw new NotFoundError('Slideshow');
   }
 
-  const [{ count }] = await slideshowPhotosQuery(event.id, event.show_category_id).count('* as count');
+  const [{ count }] = await slideshowPhotosQuery(event.id, event.show_category_id, await extraCategories.isMultiCategoryEnabled()).count('* as count');
 
   res.json({
     ...(await slideshowSettings(event, req)),

@@ -404,6 +404,30 @@ describe('external re-scan of a file changed in place', () => {
     expect((await db('photos').where({ id: photo.id }).first()).category_id).toBe(categoryId);
   });
 
+  // Several categories per photo (issue 2742): the extras the scan added go
+  // too, and a person's extra moves up where the scan's primary went.
+  it('drops the extra categories the face scan added, keeps an admin\'s', async () => {
+    const eventId = await seedEvent();
+    const { photo } = await importWithRenditions(eventId);
+    const cat = async (slug) => {
+      const [row] = await db('photo_categories').insert({ name: slug, slug: `${slug}-${eventId}`, event_id: eventId }).returning('id');
+      return typeof row === 'object' ? row.id : row;
+    };
+    const scanned = await cat('groups');
+    const scannedExtra = await cat('details');
+    const manualExtra = await cat('food');
+    await db('photos').where({ id: photo.id }).update({ category_id: scanned, auto_categorized: true });
+    await db('photo_extra_categories').insert([
+      { photo_id: photo.id, category_id: scannedExtra, event_id: eventId, auto_assigned: true },
+      { photo_id: photo.id, category_id: manualExtra, event_id: eventId, auto_assigned: false },
+    ]);
+
+    await writeJpeg('shoot/a.jpg', { width: 300, height: 500, color: { r: 40, g: 20, b: 210 } });
+    expect((await runImport(eventId, 'shoot')).body.refreshed).toBe(1);
+    expect(Number((await db('photos').where({ id: photo.id }).first()).category_id)).toBe(manualExtra);
+    expect(await db('photo_extra_categories').where({ photo_id: photo.id }).pluck('category_id')).toEqual([]);
+  });
+
   it('leaves a changed file that is still being written for the next automatic pass', async () => {
     const eventId = await seedEvent();
     await db('events').where({ id: eventId }).update({

@@ -201,6 +201,58 @@ describe('archive restore restores categories (flat archives included)', () => {
     expect(await db('photo_categories').where({ event_id: eventId, name: 'GoneName' }).first()).toBeFalsy();
   });
 
+  it('matches extra categories by slug in their scope, by name when the slug is gone (issue 2742)', async () => {
+    const archiveRelPath = await writeArchive('scoped-extras.zip', {
+      's1.jpg': PIXEL,
+      'photos_manifest.json': Buffer.from(JSON.stringify([
+        {
+          filename: 's1.jpg', original_filename: 'S1.jpg', category_name: null,
+          extra_category_names: ['Portraits', 'Portraits', 'Renamed'],
+          extra_categories: [
+            // The event's own Portraits, then the global one of the same name.
+            { name: 'Portraits', slug: 'sx-portraits-own', global: false },
+            { name: 'Portraits', slug: 'sx-portraits-global', global: true },
+            // A slug that no longer exists: the name path creates it.
+            { name: 'Renamed', slug: 'sx-gone', global: false },
+          ],
+        },
+      ]), 'utf8'),
+    });
+    const eventId = await seedArchivedEvent(archiveRelPath, 'scoped-extras-event');
+    const idOf = (r) => Number(r[0]?.id ?? r[0]);
+    const globalPortraits = idOf(await db('photo_categories').insert({ event_id: null, name: 'Portraits', slug: 'sx-portraits-global', is_global: true }).returning('id'));
+    const ownPortraits = idOf(await db('photo_categories').insert({ event_id: eventId, name: 'Portraits', slug: 'sx-portraits-own', is_global: false }).returning('id'));
+    // An own row carrying the global slug: the scope keeps it out.
+    await db('photo_categories').insert({ event_id: eventId, name: 'Decoy', slug: 'sx-portraits-global', is_global: false });
+
+    const res = await request(app).post(`/admin/archives/${eventId}/restore`).send({});
+    expect(res.status).toBe(200);
+    const photo = await db('photos').where('filename', 's1.jpg').first();
+    // No primary in the manifest: the first extra becomes it.
+    expect(Number(photo.category_id)).toBe(ownPortraits);
+    const extras = (await db('photo_extra_categories').where('photo_id', photo.id).orderBy('id').pluck('category_id')).map(Number);
+    const renamed = await db('photo_categories').where({ event_id: eventId, name: 'Renamed' }).first();
+    expect(renamed).toBeTruthy();
+    expect(extras).toEqual([globalPortraits, Number(renamed.id)]);
+  });
+
+  it('keeps an automatic extra category automatic (codex review of PR 2794)', async () => {
+    const manifest = JSON.stringify([
+      { filename: 'au1.jpg', original_filename: 'AU1.jpg', category_name: 'AutoMain',
+        extra_categories: [{ name: 'AutoGroups', slug: 'autogroups', global: false, auto: true }, { name: 'ManualFood', slug: 'manualfood', global: false }] },
+    ]);
+    const archiveRelPath = await writeArchive('auto-extras.zip', {
+      'au1.jpg': PIXEL,
+      'photos_manifest.json': Buffer.from(manifest, 'utf8'),
+    });
+    const eventId = await seedArchivedEvent(archiveRelPath, 'auto-extras-event');
+    expect((await request(app).post(`/admin/archives/${eventId}/restore`).send({})).status).toBe(200);
+    const photo = await db('photos').where('filename', 'au1.jpg').first();
+    const rows = await db('photo_extra_categories as x').join('photo_categories as c', 'c.id', 'x.category_id')
+      .where('x.photo_id', photo.id).orderBy('x.id').select('c.name', 'x.auto_assigned');
+    expect(rows.map((r) => [r.name, Boolean(Number(r.auto_assigned))])).toEqual([['AutoGroups', true], ['ManualFood', false]]);
+  });
+
   it('reuses an existing category row instead of creating a duplicate', async () => {
     const archiveRelPath = await writeArchive('reuse.zip', {
       'c.jpg': PIXEL,

@@ -3,9 +3,9 @@
  *
  * photos.category_id stays the photo's primary category: every existing
  * writer (upload, guest upload, automatic face categories, the v1 API, event
- * archives) keeps setting it, and every reader that needs one category
- * (per-category downloads, the pinned slideshow, chapter markers, highlights)
- * keeps reading it. photo_extra_categories holds the categories a photo
+ * archives) keeps setting it, and highlights group by it. Download
+ * permission, the pinned slideshow and chapter times read the extras too.
+ * photo_extra_categories holds the categories a photo
  * carries on top of that one, so its effective categories are
  * {category_id} ∪ its extra rows. Filters match any of them.
  *

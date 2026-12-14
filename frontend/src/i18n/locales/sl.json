@@ -1197,7 +1197,8 @@
     "largeFileReplaceSkipped": "Zamenjava po imenu ni podprta za datoteke, večje od velikosti paketa; naložite jo brez zamenjave.",
     "capacity": {
       "paused": "Nalaganje je za trenutek zaustavljeno. Poskusite znova čez nekaj trenutkov."
-    }
+    },
+    "moreCategories": "Tudi v teh kategorijah"
   },
   "navigation": {
     "dashboard": "Nadzorna plošča",

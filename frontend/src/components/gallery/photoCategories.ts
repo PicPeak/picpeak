@@ -16,6 +16,23 @@ export function inCategory(photo: Pick<Photo, 'category_id' | 'category_ids'>, c
   return photoCategoryIds(photo).some((id) => String(id) === String(categoryId));
 }
 
+/**
+ * The names of every filter category the photo is in, primary first: the
+ * primary's from the photo, the others from the gallery's category list.
+ */
+export function photoCategoryNames(
+  photo: Pick<Photo, 'category_id' | 'category_ids' | 'category_name'>,
+  nameById: Map<string, string>,
+): string[] {
+  const names: string[] = [];
+  for (const id of photoCategoryIds(photo)) {
+    const name = nameById.get(String(id)) ?? (String(id) === String(photo.category_id) ? photo.category_name : undefined);
+    if (name && !names.includes(name)) names.push(name);
+  }
+  if (names.length === 0 && photo.category_name) names.push(photo.category_name);
+  return names;
+}
+
 /** Whether the photo is in every one of `categoryIds` (several picked filters combine with AND). */
 export function inAllCategories(photo: Pick<Photo, 'category_id' | 'category_ids'>, categoryIds: CategoryId[]): boolean {
   return categoryIds.every((id) => inCategory(photo, id));

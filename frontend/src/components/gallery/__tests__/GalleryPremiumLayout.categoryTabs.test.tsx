@@ -77,3 +77,25 @@ describe('Gallery Premium — category tabs across a language switch', () => {
     expect(shownIds()).toEqual([1, 2, 3, 4]);
   });
 });
+
+// Issue 2742: a photo is in the tab of each of its categories, and a category
+// held only on top of others still gets a tab.
+describe('Gallery Premium — several categories per photo', () => {
+  const categories = [
+    { id: 11, name: 'Ceremony', slug: 'ceremony' },
+    { id: 12, name: 'Party', slug: 'party' },
+    { id: 13, name: 'Group photos', slug: 'group' },
+  ];
+  const source = photos({ 11: 'Ceremony', 12: 'Party' }).map((photo) => ({
+    ...photo,
+    category_ids: photo.id === 1 ? [11, 13] : photo.id === 3 ? [12, 13] : [Number(photo.category_id)],
+  })) as Photo[];
+
+  it('shows a photo under each of its categories', () => {
+    render(<GalleryPremiumLayout photos={source} categories={categories as never} slug="demo" onPhotoClick={vi.fn()} onDownload={vi.fn()} allowDownloads={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Group photos' }));
+    expect(shownIds()).toEqual([1, 3]);
+    fireEvent.click(screen.getByRole('button', { name: 'Ceremony' }));
+    expect(shownIds()).toEqual([1, 2]);
+  });
+});

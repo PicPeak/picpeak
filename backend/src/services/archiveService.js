@@ -440,25 +440,35 @@ async function buildArchive(event, lease) {
         return names.length ? names.join('/') : null;
       };
       // The categories a photo carries on top of its primary one (issue
-      // 2742), by name like category_name. Only on photos that have some.
-      const extraNames = new Map();
+      // 2742), by name like category_name, and as { name, slug, global } so
+      // a restore can tell two categories of one name apart. Only on photos
+      // that have some.
+      const extraCategories = new Map();
       if (await db.schema.hasTable('photo_extra_categories')) {
+        // Whether the automatic face categories added it (migration 397),
+        // so a restore keeps their undo working (codex review).
+        const hasAuto = await db.schema.hasColumn('photo_extra_categories', 'auto_assigned');
         const extras = await db('photo_extra_categories as x')
           .join('photo_categories as c', 'c.id', 'x.category_id')
           .where('x.event_id', event.id)
           .orderBy('x.id', 'asc')
-          .select('x.photo_id', 'c.name');
+          .select('x.photo_id', 'c.name', 'c.slug', 'c.event_id', ...(hasAuto ? ['x.auto_assigned'] : []));
         for (const row of extras) {
           const key = Number(row.photo_id);
-          if (!extraNames.has(key)) extraNames.set(key, []);
-          extraNames.get(key).push(row.name);
+          if (!extraCategories.has(key)) extraCategories.set(key, []);
+          const entry = { name: row.name, slug: row.slug || null, global: row.event_id == null };
+          if (hasAuto && (row.auto_assigned === true || Number(row.auto_assigned) === 1)) entry.auto = true;
+          extraCategories.get(key).push(entry);
         }
       }
-      manifestRows = manifestRows.map((row) => ({
-        ...row,
-        folder_path: row.folder_id ? pathOf(row.folder_id) : null,
-        ...(extraNames.has(Number(row.id)) ? { extra_category_names: extraNames.get(Number(row.id)) } : {}),
-      }));
+      manifestRows = manifestRows.map((row) => {
+        const extras = extraCategories.get(Number(row.id));
+        return {
+          ...row,
+          folder_path: row.folder_id ? pathOf(row.folder_id) : null,
+          ...(extras ? { extra_category_names: extras.map((c) => c.name), extra_categories: extras } : {}),
+        };
+      });
     } catch (error) {
       logger.error(`Error building photos manifest for event ${event.slug}:`, error);
       // Non-fatal — restore will fall back to filename as original_filename

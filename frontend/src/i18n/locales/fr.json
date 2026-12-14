@@ -270,7 +270,8 @@
     "largeFileReplaceSkipped": "Le remplacement par nom n'est pas pris en charge pour les fichiers au-delà de la taille du lot ; téléversez-le sans remplacement.",
     "capacity": {
       "paused": "Le téléversement est suspendu pour un moment. Veuillez réessayer dans quelques instants."
-    }
+    },
+    "moreCategories": "Aussi dans ces catégories"
   },
   "navigation": {
     "dashboard": "Tableau de bord",
