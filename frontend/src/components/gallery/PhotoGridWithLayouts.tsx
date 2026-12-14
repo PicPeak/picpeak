@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { GallerySecondaryText, useGallerySecondaryText } from '../../hooks/useGalleryText';
 import { WelcomeMessageContent } from '../common/WelcomeMessageContent';
 import { GalleryEmptyMessage } from './GalleryEmptyMessage';
@@ -40,6 +40,18 @@ import type { HeaderStyleType, HeroDividerStyle } from '../../types/theme.types'
  * guest scrolled to. svh, so the phone's collapsing toolbar does not change it.
  */
 const NARROWED_MIN_HEIGHT: React.CSSProperties = { minHeight: '100svh' };
+
+/** How far down the sticky gallery header and toolbar reach, in px from the viewport top. */
+function stickyTopOffset(): number {
+  let bottom = 0;
+  document.querySelectorAll<HTMLElement>('.gallery-header, .gallery-toolbar').forEach((el) => {
+    const position = getComputedStyle(el).position;
+    if (position !== 'sticky' && position !== 'fixed') return;
+    const rect = el.getBoundingClientRect();
+    if (rect.top <= 1) bottom = Math.max(bottom, rect.bottom);
+  });
+  return bottom;
+}
 
 interface PhotoGridWithLayoutsProps {
   photos: Photo[];
@@ -479,6 +491,25 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   const effectiveHeaderStyle = headerStyle || theme.headerStyle;
   const showHeroHeader = effectiveHeaderStyle === 'hero';
 
+  // A filter that narrows the grid while the guest is deep in it (issue
+  // 2785, codex review): the minimum height keeps the page from collapsing,
+  // but the few photos left, or the empty message, start a screen above the
+  // place the browser clamps to. When none of them is in view any more, the
+  // results' top goes just under the sticky header and toolbar. Only then: a
+  // grid that still shows its photos (a live refresh, a filter near the top)
+  // is not moved.
+  const narrowedRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = narrowedRef.current;
+    if (!narrowed || !box) return;
+    const boxRect = box.getBoundingClientRect();
+    if (boxRect.height === 0) return; // not laid out (hidden, or a test DOM)
+    const offset = stickyTopOffset();
+    const content = box.lastElementChild ?? box;
+    if (content.getBoundingClientRect().bottom > offset) return;
+    window.scrollTo({ top: window.scrollY + boxRect.top - offset });
+  }, [narrowed, photos]);
+
   // Hero and welcome message, above the grid and above the empty message
   // alike: leaving them out of the empty one made the page lose the hero's
   // height whenever a filter found nothing, which threw the guest's view
@@ -527,7 +558,7 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
         <>
           {heroAndWelcome}
           {afterHero}
-          <div className="text-center py-12" style={emptyIsFiltered ? NARROWED_MIN_HEIGHT : undefined}>
+          <div ref={narrowedRef} className="text-center py-12" style={emptyIsFiltered ? NARROWED_MIN_HEIGHT : undefined}>
             <GalleryEmptyMessage filtered={emptyIsFiltered} />
           </div>
         </>
@@ -660,7 +691,7 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
       {fullPage ? (
         <LayoutComponent key={layoutKey} {...layoutProps} />
       ) : (
-        <div style={narrowed ? NARROWED_MIN_HEIGHT : undefined}>
+        <div ref={narrowedRef} style={narrowed ? NARROWED_MIN_HEIGHT : undefined}>
           <LayoutComponent key={layoutKey} {...layoutProps} />
         </div>
       )}

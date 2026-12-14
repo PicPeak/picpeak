@@ -6,7 +6,7 @@
  * view up to the hero.
  */
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -61,5 +61,34 @@ describe('PhotoGridWithLayouts keeps its height when narrowed (issue 2785)', () 
     renderGrid({ photos: [photo], narrowed: false });
     expect((screen.getByTestId('bar').nextElementSibling as HTMLElement).style.minHeight).toBe('');
     expect(container).toBeTruthy();
+  });
+
+  // Codex review: deep in the grid, a narrowing filter used to leave the
+  // results above the place the browser clamps to.
+  describe('narrowing deep in the grid', () => {
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 300, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    let scrollTo: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 5000 });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('brings the results back under the top when none of them is in view', () => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        // The wrapper starts 600 px above the viewport, its content ends 400 px above it.
+        return this.style.minHeight === '100svh' ? rect(-600, 844) : rect(-600, 200);
+      });
+      renderGrid({ photos: [photo], narrowed: true });
+      expect(scrollTo).toHaveBeenCalledWith({ top: 4400 });
+    });
+
+    it('leaves the view alone while the results are still in view', () => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return this.style.minHeight === '100svh' ? rect(-100, 844) : rect(-100, 400);
+      });
+      renderGrid({ photos: [photo], narrowed: true });
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
   });
 });
