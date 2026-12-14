@@ -220,14 +220,14 @@ describe.each(['rows', 'flickr'])('Masonry %s mode, tile narrower than the actio
 
     const narrow = tileOf(2);
     expect(parseFloat(narrow.style.width)).toBeLessThan(168);
-    expect(narrow.querySelector('.flex-wrap')).not.toBeNull();
+    expect(narrow.querySelector('.flex-wrap.content-center')).not.toBeNull();
     expect(narrow.querySelector('[aria-label="Like photo"]')).not.toBeNull();
     expect(narrow.querySelector('[aria-label="Comment on photo"]')).not.toBeNull();
     expect(narrow.querySelector('[aria-label="Rate 4 stars"]')).toBeNull();
 
     const wide = tileOf(1);
     expect(parseFloat(wide.style.width)).toBeGreaterThanOrEqual(168);
-    expect(wide.querySelector('.flex-wrap')).toBeNull();
+    expect(wide.querySelector('.flex-wrap.content-center')).toBeNull();
     expect(wide.querySelector('[aria-label="Rate 4 stars"]')).not.toBeNull();
   });
 });
