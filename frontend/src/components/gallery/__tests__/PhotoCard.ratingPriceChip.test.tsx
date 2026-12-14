@@ -161,4 +161,29 @@ describe('PhotoCard rating row beside the price chip', () => {
       document.documentElement.style.fontSize = '';
     }
   });
+
+  // Codex review: a font size change resizes no tile, and still counts.
+  it('re-checks when the browser font size changes, without a tile resize', async () => {
+    const targets: Array<{ el: Element; cb: (entries: unknown[]) => void }> = [];
+    vi.stubGlobal('ResizeObserver', class {
+      cb: (entries: unknown[]) => void;
+      constructor(cb: (entries: unknown[]) => void) { this.cb = cb; }
+      observe(el: Element) { targets.push({ el, cb: this.cb }); }
+      unobserve() {} disconnect() {}
+    });
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 200 });
+    try {
+      renderCard({ ...PHOTO, sale_token: 'tok' } as Photo);
+      await waitFor(() => expect(stars()).toHaveLength(5));
+      document.documentElement.style.fontSize = '24px';
+      const sentinel = targets.find((t) => (t.el as HTMLElement).style?.width === '1rem');
+      expect(sentinel).toBeDefined();
+      act(() => sentinel!.cb([]));
+      await waitFor(() => expect(stars()).toHaveLength(0));
+    } finally {
+      document.documentElement.style.fontSize = '';
+      if (height) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height);
+    }
+  });
 });

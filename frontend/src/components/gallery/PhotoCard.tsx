@@ -24,6 +24,7 @@ import { PhotoPurchaseBadge } from '../../features/photo-sales/PhotoPurchaseBadg
 import { usePhotoSales } from '../../features/photo-sales/PhotoSalesContext';
 import type { Photo } from '../../types';
 import { withFocalPosition } from '../../utils/focalPoint';
+import { useRootFontScale } from './useRootFontScale';
 
 export /** Action buttons (36px) + gap + rating pill (28px); below this the row would overlap the buttons. */
 const MIN_TILE_HEIGHT_FOR_RATING_ROW = 104;
@@ -415,6 +416,9 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
   // stays, as it did before the measurement existed.
   const wantsRatingRow = showFeedbackActions && Boolean(feedbackOptions?.allowRatings) && Boolean(slug);
   const [tooShortForRating, setTooShortForRating] = useState(false);
+  // Kept current while the gallery is open (codex review): a change of the
+  // browser's font size resizes no tile.
+  const remScale = useRootFontScale();
   // The price chip PhotoPurchaseBadge draws in the bottom-left corner: same
   // conditions as the badge itself.
   const priceChipShown = !lane && hideDownloadBySales && Boolean(photo.sale_token)
@@ -428,7 +432,6 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
     if (!wantsRatingRow || !node || typeof ResizeObserver === 'undefined') return undefined;
     // Both heights are rem at heart: the rating row's place, its pill and the
     // price chip all grow with the browser's font size (codex review).
-    const remScale = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
     const check = (height: number) => setTooShortForRating(height > 0 && height < minRatingHeight * remScale);
     check(node.offsetHeight);
     const observer = new ResizeObserver((entries) => {
@@ -437,7 +440,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [wantsRatingRow, inView, minRatingHeight]);
+  }, [wantsRatingRow, inView, minRatingHeight, remScale]);
 
   // #1263 - opacity hides pixels, not hit-testing. An `opacity-0` control is
   // still tappable, and on a touchscreen (no hover) it is invisible for good,
