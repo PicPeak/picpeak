@@ -29,6 +29,19 @@ interface ShareTapHost {
 }
 
 let host: ShareTapHost | null = null;
+// Bumped by cancelShareTap: a request started before it belongs to a gallery
+// or access the page has left (codex review).
+let generation = 0;
+
+/** The current generation; a download captures it before it starts. */
+export function shareGeneration(): number {
+  return generation;
+}
+
+/** Whether the page has left the gallery a download started in. */
+export function isStaleShare(startedIn: number): boolean {
+  return startedIn !== generation;
+}
 
 /** Mount a prompt; the returned function unmounts it. */
 export function setShareTapHost(next: ShareTapHost): () => void {
@@ -38,7 +51,10 @@ export function setShareTapHost(next: ShareTapHost): () => void {
   };
 }
 
-export function requestShareTap(files: File[], fallback: 'file' | 'zip', title?: string): Promise<ShareTapChoice> {
+export function requestShareTap(files: File[], fallback: 'file' | 'zip', title?: string, startedIn?: number): Promise<ShareTapChoice> {
+  // A download from a gallery the page has left asks nothing and hands
+  // nothing over.
+  if (startedIn !== undefined && isStaleShare(startedIn)) return Promise.resolve('dismissed');
   const current = host;
   if (!current) return Promise.resolve('fallback');
   return new Promise((resolve) => current.show({ files, title, fallback, resolve }));
@@ -49,6 +65,7 @@ export function requestShareTap(files: File[], fallback: 'file' | 'zip', title?:
  * access, the page has left (codex review).
  */
 export function cancelShareTap(): void {
+  generation += 1;
   host?.cancel?.();
 }
 
