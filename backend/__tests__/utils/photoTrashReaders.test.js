@@ -64,7 +64,7 @@ const ALL_ROWS = {
   'services/photoEditFilters.js': [1, 'the clean-up of unused filter LUTs: a LUT a trashed photo\'s edit names stays, since the photo can come back (issue 2619, review of PR 2697)'],
   'services/photoEdits.js': [3, 'the save of an edit to a photo a route found live, by id: the row re-read inside the save to merge a batch\'s parts onto it, the write, and its new revision read back (issue 2619)'],
   'services/photoExtraCategories.js': [4, 'writes the category of photos by id: the bulk routes select them through livePhotos; a category delete passes the trashed photos that still hold it, and re-enabling several categories repairs every photo, so a restored one comes back with a primary category (issue 2742)'],
-  'services/photoProcessor.js': [8, 'filename counters, inserts and the run in flight; a failed upload keeps any file a row still names, trashed or not'],
+  'services/photoProcessor.js': [9, 'filename counters, inserts (one in a transaction with its extra categories, issue 2742) and the run in flight; a failed upload keeps any file a row still names, trashed or not'],
   'services/photoReplacementService.js': [7, 'writes to the replacement target found live just before; a preview or hero a trashed photo shares is kept too; a lost commit acknowledgement is detected on the row itself; the edit files the live target names just before the swap (issue 2619)'],
   'services/picpeakImportService.js': [1, 'portable import: the flag travels with the row'],
   'services/portableImportMaintenance.js': [1, 'portable import: re-queues every imported row'],
