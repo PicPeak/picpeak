@@ -214,15 +214,22 @@ async function resolveNetDaysForRow(invoice) {
 /**
  * The dates a running bill (a monthly or manual draft, invoice/drafts.js)
  * takes when it is issued: the issue date, and a due date that runs from it
- * by the bill's net days. A draft is opened with the same placeholder in
- * both columns, so a due date still equal to the issue date was never set
- * by hand and moves; one an admin changed in the editor stays.
+ * by the bill's net days. The due date moves while it is still machine-set:
+ * the placeholder a draft opens with (equal to its issue date), or the
+ * editor's "auto" date (its issue date plus the net days). Any other due
+ * date an admin typed in the editor stays.
  */
 async function issuedDraftDates(draft, issueDateIso) {
   const dates = { issue_date: issueDateIso };
-  if (toDateOnly(draft.due_date) === toDateOnly(draft.issue_date)) {
-    const netDays = await resolveNetDaysForRow(draft);
-    dates.due_date = computeDueDate(new Date(issueDateIso), netDays).toISOString().slice(0, 10);
+  // A term of 0 net days ("Sofort fällig") is due on the day it is issued,
+  // as the editor counts it; resolveNetDaysForRow reads 0 as unset.
+  const snapDays = parseJsonObject(draft.payment_term_snapshot)?.net_days;
+  const netDays = snapDays != null && Number(snapDays) === 0 ? 0 : await resolveNetDaysForRow(draft);
+  const dueFrom = (iso) => computeDueDate(new Date(iso), netDays).toISOString().slice(0, 10);
+  const opened = toDateOnly(draft.issue_date);
+  const due = toDateOnly(draft.due_date);
+  if (due === opened || (opened && due === dueFrom(opened))) {
+    dates.due_date = dueFrom(issueDateIso);
   }
   return dates;
 }

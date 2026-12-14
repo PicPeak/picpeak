@@ -116,8 +116,9 @@ async function getOrCreateMonthlyDraft(customer, adminId, trx, key = {}) {
   }
   const periodStart = isManual ? null : new Date(target.getFullYear(), target.getMonth(), 1);
   const periodEnd = isManual ? null : target;
-  // Placeholder issue/due date for the empty draft row — recomputed at
-  // issuance time. Manual drafts have no period_end, so fall back to today.
+  // Placeholder issue/due date for the empty draft row; both are set from
+  // the real issue date when the draft is issued (helpers.issuedDraftDates).
+  // Manual drafts have no period_end, so fall back to today.
   const placeholderDate = (periodEnd || today).toISOString().slice(0, 10);
 
   // Route reads through the caller's connection: conversions and re-bills

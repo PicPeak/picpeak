@@ -124,7 +124,9 @@ async function runScheduledTasks() {
       // Arm for the flush pass: clear the draft flag, set the send
       // time to now, and run the due date from the issue date by the
       // bill's net days (a due date the admin set in the editor stays).
-      const issueDate = monthlyToday.toISOString().slice(0, 10);
+      // The UTC day of now, as sendInvoice stamps it from scheduled_send_at:
+      // local midnight would read as yesterday on a server east of UTC.
+      const issueDate = new Date().toISOString().slice(0, 10);
       await auditedUpdate(db, 'invoices', { id: draft.id }, {
         is_monthly_draft: false,
         ...(await issuedDraftDates(draft, issueDate)),
