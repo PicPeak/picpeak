@@ -104,6 +104,7 @@ const { isGalleryPriced, shouldForceWatermarkForPhoto, resolvePhotoSalesWatermar
 const { requestPhotoPurchaseAccess } = require('../../modules/photoSales/purchaseAccess');
 const { isVideo } = require('../../services/downloadRendition');
 const { eventWatermarksDownloads } = require('../../utils/watermarkDownloads');
+const { slideshowPinScope, photoInSlideshowPin } = require('../../services/slideshowPin');
 
 /**
  * Download limit (issue 1560): a video without a web copy has no preview
@@ -169,14 +170,16 @@ async function admitVideoStream(req, res, photo, { ladder = false, playback = tr
  * media routes must agree, or a link holder could request every other
  * category's photos by id. Applied by every route below that resolves a photo.
  */
-function isPhotoOutsideGrant(req, photo) {
+async function isPhotoOutsideGrant(req, photo) {
   if (isPhotoHiddenFromViewer(photo, viewerOf(req))) return true;
   // A photo the worker has not finished, or failed on, is not in the gallery
   // list (wherePhotoProcessed); by id it must not be either. The admin
   // preview keeps reaching it, as the admin views do.
   if (!req.isAdminPreview && !isPhotoProcessed(photo)) return true;
-  return req.accessLevel === 'slideshow' && req.event?.show_category_id != null
-    && Number(photo.category_id) !== Number(req.event.show_category_id);
+  // Pinned to a category or a folder (services/slideshowPin): a folder pin
+  // used to compare category_id only and refused every photo in the folder.
+  if (req.accessLevel !== 'slideshow' || req.event?.show_category_id == null) return false;
+  return !photoInSlideshowPin(photo, await slideshowPinScope(req.event));
 }
 
 /**
@@ -195,7 +198,7 @@ async function loadGalleryPhoto(req, res, { columns = [], sourceGrant = false } 
     res.status(404).json({ error: 'Photo not found' });
     return null;
   }
-  if (isPhotoOutsideGrant(req, photo) || (sourceGrant && grantDenial(req, photo))) {
+  if (await isPhotoOutsideGrant(req, photo) || (sourceGrant && grantDenial(req, photo))) {
     res.status(403).json({ error: 'Photo not available' });
     return null;
   }
@@ -226,7 +229,7 @@ router.post('/:slug/photo/:photoId/view',
   async (req, res) => {
     try {
       const photo = await loadGalleryPhoto(req, res, {
-        columns: ['id', 'visibility', 'selection_hidden', 'edit_reveal', 'moderation_status', 'category_id', 'processing_status', 'unavailable_reason'],
+        columns: ['id', 'visibility', 'selection_hidden', 'edit_reveal', 'moderation_status', 'category_id', 'folder_id', 'processing_status', 'unavailable_reason'],
       });
       if (!photo) return;
       // Admin preview (#981 review) is excluded from per-photo view analytics.
