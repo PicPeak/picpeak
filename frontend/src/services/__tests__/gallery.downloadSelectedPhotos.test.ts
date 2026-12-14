@@ -224,4 +224,10 @@ describe('iOS share after the tap expired (issue 2787)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('fetches nothing in a browser without Web Share', async () => {
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    expect(await galleryService.trySaveSelectedToDevice('party', [1, 2])).toBe('fallback');
+    expect(galleryService.fetchPhotoBlob).not.toHaveBeenCalled();
+  });
 });

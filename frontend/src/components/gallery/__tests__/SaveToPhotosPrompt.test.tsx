@@ -137,4 +137,15 @@ describe('SaveToPhotosPrompt', () => {
     expect(await result).toBe('dismissed');
     expect(screen.queryByRole('button', { name: 'Save to Photos' })).toBeNull();
   });
+
+  // Codex review round 3.
+  it('settles a request that arrives in the same update as the unmount', async () => {
+    const { unmount } = render(<SaveToPhotosPrompt />);
+    let result!: Promise<string>;
+    act(() => {
+      result = requestShareTap([file], 'zip');
+      unmount();
+    });
+    expect(await result).toBe('dismissed');
+  });
 });
