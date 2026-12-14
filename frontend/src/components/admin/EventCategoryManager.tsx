@@ -246,7 +246,13 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
   );
   const hasHiddenFolders = categories.length !== allCategories.length;
   // Every folder, by its path, for the folder-name translations below.
-  const folders = React.useMemo(() => allCategories.filter((c) => c.is_folder && !(c.is_global && c.event_id == null)), [allCategories]);
+  // The folders the list above does not show: every folder of the gallery
+  // with separateFolders, the nested ones without it (codex review: a
+  // translation made while it was on must stay editable after it is off).
+  const folders = React.useMemo(() => {
+    const listed = new Set(categories.map((c) => c.id));
+    return allCategories.filter((c) => c.is_folder && !listed.has(c.id) && !(c.is_global && c.event_id == null));
+  }, [allCategories, categories]);
   const folderPath = (folder: PhotoCategory): string => {
     const names: string[] = [];
     const seen = new Set<number>();
@@ -254,7 +260,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
     while (cur && !seen.has(cur.id)) {
       seen.add(cur.id);
       names.unshift(cur.name);
-      cur = cur.parent_id != null ? folders.find((f) => f.id === cur!.parent_id) : undefined;
+      cur = cur.parent_id != null ? allCategories.find((f) => f.id === cur!.parent_id) : undefined;
     }
     return names.join(' / ');
   };
@@ -788,7 +794,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
           place to translate their names, which the gallery still shows
           (codex review of issue 2742). Names only: everything else about a
           folder is edited in the folder bar. */}
-      {separateFolders && textLanguages.length > 0 && folders.length > 0 && (
+      {textLanguages.length > 0 && folders.length > 0 && (
         <div className="space-y-2">
           <h4 className="text-xs font-medium text-soft">{t('categories.translations.folderNames', 'Folder names in other languages')}</h4>
           {folders.map((folder) => (

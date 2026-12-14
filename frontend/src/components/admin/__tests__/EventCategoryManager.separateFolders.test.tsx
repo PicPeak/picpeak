@@ -134,4 +134,19 @@ describe('EventCategoryManager with folders apart from categories (issue 2742)',
     await screen.findByText('Party');
     expect(screen.queryByText('Folder names in other languages')).toBeNull();
   });
+
+  // Codex review round 3: a nested folder's translation stays editable with
+  // the flag off, where the list shows top-level folders only.
+  it('lists the nested folders for translation with the flag off', async () => {
+    flags.separateFolders = false;
+    mocks.getTranslations.mockResolvedValue({
+      text_language_mode: 'bilingual', text_primary_language: 'de', text_secondary_language: 'en',
+      translations: [], languages: ['de', 'en'],
+    });
+    show();
+    await screen.findByText('Folder names in other languages');
+    expect(screen.getByText('Friday / Ceremony')).toBeInTheDocument();
+    // Friday itself is in the main list, with its own translation button.
+    expect(screen.getAllByRole('button', { name: 'Folder name in other languages' })).toHaveLength(1);
+  });
 });
