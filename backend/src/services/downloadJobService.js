@@ -52,6 +52,7 @@ const { downloadLimitOf } = require('./downloadQuota');
 const { uniquifyZipNames } = require('../utils/filenameSanitizer');
 
 const blockedFoldersOf = (eventId) => require('./folderTreeService').downloadBlockedFolderIds(eventId);
+const extraCategories = require('./photoExtraCategories');
 
 // How long a finished archive stays downloadable before the sweep deletes it:
 // the "keep prepared downloads for" setting, one hour unless an admin raised
@@ -192,7 +193,7 @@ class DownloadJobService {
    * The photos a given requester would actually receive. Used both to build
    * the dedup identity and to build the archive, so the two can never drift.
    */
-  photoQuery(eventId, photoIds, accessLevel, blockedFolders = []) {
+  photoQuery(eventId, photoIds, accessLevel, blockedFolders = [], multiCategory = false) {
     // blockedFolders: folders whose downloads are off, inherited downwards
     // (issue 1786) — from folderTreeService.downloadBlockedFolderIds.
     // Only what the gallery list shows: no photo still processing (or failed).
@@ -205,6 +206,9 @@ class DownloadJobService {
           .orWhereNull('photo_categories.allow_downloads');
       })
       .where(require('./folderTreeService').whereFolderAllowsDownload(blockedFolders));
+    // multiCategory (photoExtraCategories.isMultiCategoryEnabled, issue
+    // 2742): an extra category with downloads off keeps the photo out too.
+    if (multiCategory) query = query.whereNotExists(extraCategories.extraBlocksDownloads('photos.id'));
     if (photoIds && photoIds.length) {
       query = query.whereIn('photos.id', photoIds);
     }
@@ -274,7 +278,7 @@ class DownloadJobService {
 
     // Resolve the photo set up front, under THIS requester's visibility, so
     // the dedup identity reflects what they may actually receive.
-    const resolved = await this.photoQuery(event.id, photoIds, accessLevel, await blockedFoldersOf(event.id)).select('photos.id');
+    const resolved = await this.photoQuery(event.id, photoIds, accessLevel, await blockedFoldersOf(event.id), await extraCategories.isMultiCategoryEnabled()).select('photos.id');
     const resolvedIds = resolved.map((r) => r.id);
     if (resolvedIds.length === 0) {
       const err = new Error('No photos available for this selection');
@@ -463,7 +467,7 @@ class DownloadJobService {
     if (!Array.isArray(ids) || ids.length === 0) return false;
 
     // Every packaged photo must still be visible to this requester.
-    const visible = await this.photoQuery(job.event_id, ids, accessLevel, await blockedFoldersOf(job.event_id))
+    const visible = await this.photoQuery(job.event_id, ids, accessLevel, await blockedFoldersOf(job.event_id), await extraCategories.isMultiCategoryEnabled())
       .select('photos.id', 'photos.media_type', 'photos.mime_type');
     if (visible.length !== ids.length) return false;
     // …and none of the photos it holds withheld for a crop or turn that
@@ -545,7 +549,8 @@ class DownloadJobService {
       if (!started) return;
       progress = createBuildProgress(this.stallTimeoutMs);
       const folders = await progress.wait(blockedFoldersOf(event.id));
-      const rows = await progress.wait(this.photoQuery(event.id, photoIds, accessLevel, folders)
+      const multiCategory = await progress.wait(extraCategories.isMultiCategoryEnabled());
+      const rows = await progress.wait(this.photoQuery(event.id, photoIds, accessLevel, folders, multiCategory)
         .select('photos.*').orderBy('photos.uploaded_at', 'desc'));
       if (!rows.length) throw new Error('No photos available for this selection');
 

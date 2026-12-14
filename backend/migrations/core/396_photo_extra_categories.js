@@ -3,9 +3,9 @@
  *
  * photos.category_id stays the photo's primary category: every existing
  * writer (upload, guest upload, automatic face categories, the v1 API, event
- * archives) keeps setting it, and every reader that needs one category
- * (per-category downloads, the pinned slideshow, chapter markers, highlights)
- * keeps reading it. photo_extra_categories holds the categories a photo
+ * archives) keeps setting it, and highlights group by it. Download
+ * permission, the pinned slideshow and chapter times read the extras too.
+ * photo_extra_categories holds the categories a photo
  * carries on top of that one, so its effective categories are
  * {category_id} ∪ its extra rows. Filters match any of them.
  *
@@ -32,10 +32,18 @@ exports.up = async function up(knex) {
         .references('id').inTable('photo_categories').onDelete('CASCADE');
       table.integer('event_id').unsigned().notNullable()
         .references('id').inTable('events').onDelete('CASCADE');
+      // Set by the automatic face categories (services/faceAutoCategories),
+      // so their undo removes exactly the rows it added.
+      table.boolean('auto_assigned').notNullable().defaultTo(false);
       table.timestamp('created_at').defaultTo(knex.fn.now());
       table.unique(['photo_id', 'category_id'], { indexName: 'photo_extra_categories_photo_category_unique' });
       table.index(['category_id'], 'photo_extra_categories_category_idx');
       table.index(['event_id'], 'photo_extra_categories_event_idx');
+    });
+  } else if (!(await knex.schema.hasColumn('photo_extra_categories', 'auto_assigned'))) {
+    // A database that ran this migration before the column was added.
+    await knex.schema.alterTable('photo_extra_categories', (table) => {
+      table.boolean('auto_assigned').notNullable().defaultTo(false);
     });
   }
   if (await knex.schema.hasTable('feature_flags')) {

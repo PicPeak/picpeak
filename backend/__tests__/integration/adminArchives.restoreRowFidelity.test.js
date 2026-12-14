@@ -700,6 +700,47 @@ describe('archive restore rebuilds the photo row faithfully', () => {
     expect((await columnByFilename(eventId, 'source_filename'))['original_edit_x1.jpg']).toBe('original.jpg');
   });
 
+  it('restores an extra category by its slug when two categories share its name (issue 2742)', async () => {
+    jest.doMock('../../src/services/emailProcessor', () => ({
+      queueEmail: async () => {},
+      getSupportEmail: async () => 'support@example.com',
+    }));
+    const { archiveEvent } = require('../../src/services/archiveService');
+    const slug = 'extra-slug-round-trip';
+    const [row] = await db('events').insert({
+      slug, event_type: 'wedding', event_name: slug, event_date: '2026-06-27', host_email: 'h@example.com',
+      admin_email: null, password_hash: 'x', share_link: `${slug}-share`, expires_at: new Date().toISOString(),
+    }).returning('id');
+    const eventId = typeof row === 'object' ? row.id : row;
+    const idOf = (r) => Number(r[0]?.id ?? r[0]);
+    const category = async (name, catSlug) => idOf(await db('photo_categories').insert({
+      event_id: eventId, name, slug: catSlug, is_global: false,
+    }).returning('id'));
+    const party = await category('Party', 'esr-party');
+    await category('Food', 'esr-food-lunch');
+    const dinner = await category('Food', 'esr-food-dinner');
+    const dir = path.join(storagePath, 'events/active', slug, 'individual');
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(path.join(dir, 'meal.jpg'), BYTES);
+    const photoId = idOf(await db('photos').insert({
+      event_id: eventId, filename: 'meal.jpg', original_filename: 'meal.jpg', path: `events/active/${slug}/individual/meal.jpg`,
+      type: 'individual', size_bytes: BYTES.length, category_id: party,
+    }).returning('id'));
+    await db('photo_extra_categories').insert({ photo_id: photoId, category_id: dinner, event_id: eventId });
+
+    await archiveEvent(await db('events').where('id', eventId).first());
+    // The rows are rebuilt from the archive; the categories stay.
+    await db('photo_extra_categories').where('event_id', eventId).del();
+    await db('photos').where('event_id', eventId).del();
+    await restore(eventId);
+
+    const restored = await db('photos').where({ event_id: eventId, filename: 'meal.jpg' }).first();
+    expect(Number(restored.category_id)).toBe(party);
+    const extras = (await db('photo_extra_categories').where('photo_id', restored.id).pluck('category_id')).map(Number);
+    // By name alone the lower id ("Food", lunch) would have won.
+    expect(extras).toEqual([dinner]);
+  });
+
   it('drops the browser-playable copy on archive and queues it again on restore (issue 1430)', async () => {
     jest.doMock('../../src/services/emailProcessor', () => ({
       queueEmail: async () => {},
