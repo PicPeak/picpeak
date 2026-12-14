@@ -140,4 +140,44 @@ describe('slideshow session media scope', () => {
     const original = await get(`/photo/${otherPhoto}`, guestToken());
     expect(original.status).not.toBe(403);
   });
+
+  // A folder pin (issue 1786): the photo list took the folder and everything
+  // below it, but the session count and the media routes read category_id
+  // only, so the count was 0 and every photo of the folder answered 403.
+  describe('pinned to a folder', () => {
+    let inFolder; let inSubfolder; let outside; let folderToken; let folderCount;
+    beforeAll(async () => {
+      const addFolder = async (name, parentId = null) => unwrap(await db('photo_categories').insert({
+        name, slug: `pin-${name}`, is_global: 0, event_id: eventId, is_folder: 1, parent_id: parentId, display_order: 0,
+      }).returning('id'));
+      const folder = await addFolder('day1');
+      const sub = await addFolder('day1-evening', folder);
+      const addPhoto = async (filename, folderId) => unwrap(await db('photos').insert({
+        event_id: eventId, filename, path: `events/${SLUG}/${filename}`, type: 'individual',
+        folder_id: folderId, uploaded_at: new Date().toISOString(),
+      }).returning('id'));
+      inFolder = await addPhoto('day1.jpg', folder);
+      inSubfolder = await addPhoto('day1-evening.jpg', sub);
+      outside = await addPhoto('root.jpg', null);
+      await db('events').where({ id: eventId }).update({ show_category_id: folder });
+      const session = await request(app).get(`/api/gallery/${SLUG}/show/${LINK}/session`);
+      expect(session.status).toBe(200);
+      folderToken = session.body.token;
+      folderCount = session.body.photo_count ?? session.body.count ?? session.body.total;
+    });
+
+    it('counts the folder and its subfolders', () => {
+      expect(folderCount).toBe(2);
+    });
+
+    it.each(['thumbnail', 'hero', 'preview'])('lets photos of the folder and below past the grant on /%s', async (route) => {
+      expect((await get(`/${route}/${inFolder}`, folderToken)).status).not.toBe(403);
+      expect((await get(`/${route}/${inSubfolder}`, folderToken)).status).not.toBe(403);
+    });
+
+    it('refuses a photo outside the folder', async () => {
+      expect((await get(`/thumbnail/${outside}`, folderToken)).status).toBe(403);
+      expect((await get(`/thumbnail/${shownPhoto}`, folderToken)).status).toBe(403);
+    });
+  });
 });
