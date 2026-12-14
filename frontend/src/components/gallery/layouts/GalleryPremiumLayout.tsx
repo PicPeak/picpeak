@@ -95,6 +95,7 @@ interface PhotoCardProps {
   // Issue 2777: the indicator chips follow these, like the Like button.
   allowRatings?: boolean;
   allowFavorites?: boolean;
+  allowComments?: boolean;
   index: number;
   /** The client's hide/show handler (issue 1992); set only for the client. */
   onToggleVisibility?: (photoId: number, currentVisibility: string) => void;
@@ -122,6 +123,7 @@ const PhotoCard: React.FC<PhotoCardProps> = ({
   allowLikes = false,
   allowRatings = false,
   allowFavorites = false,
+  allowComments = false,
   index,
   onToggleVisibility,
   revealed,
@@ -155,13 +157,14 @@ const PhotoCard: React.FC<PhotoCardProps> = ({
     : null) || photo.thumbnail_url || photo.url;
   const photoLabels = usePhotoLabels();
 
-  const likeCount = photo.like_count ?? 0;
-  // An average left over from before ratings were switched off is not shown
-  // (issue 2777).
+  // Likes, ratings, favorites or comments left over from before a switch was
+  // turned off are not shown (issue 2777).
+  const likeCount = allowLikes ? (photo.like_count ?? 0) : 0;
+  const likedShown = allowLikes && isLiked;
   const averageRating = allowRatings ? (photo.average_rating ?? 0) : 0;
   const favoriteCount = allowFavorites ? (photo.favorite_count ?? 0) : 0;
-  const commentCount = photo.comment_count ?? 0;
-  const hasIndicators = likeCount > 0 || averageRating > 0 || commentCount > 0 || isLiked || favoriteCount > 0;
+  const commentCount = allowComments ? (photo.comment_count ?? 0) : 0;
+  const hasIndicators = likeCount > 0 || averageRating > 0 || commentCount > 0 || likedShown || favoriteCount > 0;
 
   return (
     <motion.div
@@ -268,7 +271,7 @@ const PhotoCard: React.FC<PhotoCardProps> = ({
       {/* Feedback Indicators */}
       {feedbackEnabled && hasIndicators && (
         <div className="gallery-premium-feedback">
-          {(likeCount > 0 || isLiked) && (
+          {(likeCount > 0 || likedShown) && (
             <span className="gallery-premium-feedback-indicator" title={t('gallery.tile.liked', 'Liked')}>
               <Heart className="w-3.5 h-3.5 text-danger" fill="currentColor" />
             </span>
@@ -591,6 +594,7 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
         allowLikes={!!feedbackOptions?.allowLikes}
         allowRatings={!!feedbackOptions?.allowRatings}
         allowFavorites={!!feedbackOptions?.allowFavorites}
+        allowComments={!!feedbackOptions?.allowComments}
         index={photoIndex}
         onToggleVisibility={isClient ? onToggleVisibility : undefined}
         revealed={photos.length >= WINDOW_MIN_PHOTOS ? revealedRef.current : undefined}

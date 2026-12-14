@@ -106,13 +106,17 @@ const MosaicPhoto: React.FC<MosaicPhotoProps> = ({
   box,
 }) => {
   const bands = useLazyBands();
+  // Likes left over from before likes or guest feedback were switched off are
+  // not shown (issue 2777).
+  const showLikedChip = feedbackEnabled && Boolean(feedbackOptions?.allowLikes)
+    && ((photo.like_count ?? 0) > 0 || Boolean(liked));
 
   return (
     <PhotoCard
       photo={photo}
       // Above the like indicator and the collage chip, both bottom-left (issue 1562).
       firstLookClassName={firstLookAboveChips(
-        (((photo.like_count ?? 0) > 0 || liked) ? 1 : 0) + (photo.type === 'collage' ? 1 : 0)
+        (showLikedChip ? 1 : 0) + (photo.type === 'collage' ? 1 : 0)
       )}
       isSelected={isSelected}
       isSelectionMode={isSelectionMode}
@@ -164,7 +168,7 @@ const MosaicPhoto: React.FC<MosaicPhotoProps> = ({
       likeBeforeComment
       checkboxTestId
       topLeftControl={visibilityToggle}
-      afterOverlay={((photo.like_count ?? 0) > 0 || liked)
+      afterOverlay={showLikedChip
         ? <LikedChip aboveCollage={photo.type === 'collage'} />
         : undefined}
     >

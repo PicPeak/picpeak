@@ -48,16 +48,17 @@ function columnTileHeight(photo: Photo, columnWidth: number): number {
 // top-left row after the colour-label dots and the approve / reject mark
 // (issue 2777: positioned in that corner on their own, they covered both).
 // `withTitles` matches the columns-mode markup, which carries title attributes.
-// Each count follows its own feedback setting: an average left over from
-// before ratings were switched off is not shown (issue 2777).
+// Each count follows its own feedback setting: likes, ratings, favorites or
+// comments left over from before a switch was turned off are not shown
+// (issue 2777). Rendered only with guest feedback on.
 const FeedbackCountIndicators: React.FC<{
   photo: Photo;
-  options?: { allowRatings?: boolean; allowFavorites?: boolean };
+  options?: { allowLikes?: boolean; allowRatings?: boolean; allowFavorites?: boolean; allowComments?: boolean };
   withTitles?: boolean;
 }> = ({ photo, options, withTitles = false }) => {
-  const commentCount = photo.comment_count ?? 0;
+  const commentCount = options?.allowComments ? (photo.comment_count ?? 0) : 0;
   const averageRating = options?.allowRatings ? (photo.average_rating ?? 0) : 0;
-  const likeCount = photo.like_count ?? 0;
+  const likeCount = options?.allowLikes ? (photo.like_count ?? 0) : 0;
   const favoriteCount = options?.allowFavorites ? (photo.favorite_count ?? 0) : 0;
   if (!(commentCount > 0 || averageRating > 0 || likeCount > 0 || favoriteCount > 0)) {
     return null;
@@ -102,8 +103,24 @@ const MeasuringSkeleton: React.FC<{ photos: Photo[] }> = ({ photos }) => (
   </div>
 );
 
-/** Four 36px action buttons (view, download, comment, like) and their three 8px gaps. */
-const MIN_TILE_WIDTH_FOR_ACTION_ROW = 168;
+/**
+ * Four action buttons (view, download, comment, like) on one line at their
+ * smallest: PhotoCard shrinks them with the tile (issue 2776) to 24 px with
+ * 4 px gaps, 108 px in all. Below this the row wraps and the stars go to the
+ * lightbox; it was 168 px, the full-size row, before the buttons shrank.
+ */
+const MIN_TILE_WIDTH_FOR_ACTION_ROW = 110;
+/**
+ * The full-size row, for a browser without container queries (Firefox
+ * before 110, Safari before 16): it never shrinks the buttons, so the old
+ * threshold stands there (codex review).
+ */
+const MIN_TILE_WIDTH_FOR_FULL_ACTION_ROW = 168;
+const minTileWidthForActionRow = () => (
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('container-type', 'inline-size')
+    ? MIN_TILE_WIDTH_FOR_ACTION_ROW
+    : MIN_TILE_WIDTH_FOR_FULL_ACTION_ROW
+);
 
 // The tile's top-left row: the client's visibility toggle when there is one
 // (issue 1992), the colour-label dots, then the count chips (issue 2777).
@@ -278,11 +295,12 @@ export const MasonryGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
   // the rows, flickr and quilted modes render directly (issue 1733).
   // `tileWidth` is the layout's px width where it computes one: these modes
   // put a portrait next to a landscape at one row height, so a tile can be
-  // narrower than the four action buttons. Such a tile wraps them onto a
-  // second line, which is where the rating row would sit, so it leaves the
-  // stars to the lightbox, as PhotoCard itself does on a short tile.
+  // narrower than the four action buttons even at their compact size. Such a
+  // tile wraps them onto a second line, which is where the rating row would
+  // sit, so it leaves the stars to the lightbox, as PhotoCard itself does on
+  // a short tile.
   const tileFeedbackProps = (photo: Photo, index: number, tileWidth?: number) => {
-    const narrow = tileWidth !== undefined && tileWidth < MIN_TILE_WIDTH_FOR_ACTION_ROW;
+    const narrow = tileWidth !== undefined && tileWidth < minTileWidthForActionRow();
     return {
       overlayBaseClassName: `absolute inset-0 bg-black/40 transition-opacity duration-200 rounded-lg flex items-center justify-center gap-2${narrow ? ' flex-wrap content-center' : ''}`,
       feedbackEnabled,
