@@ -48,16 +48,17 @@ function columnTileHeight(photo: Photo, columnWidth: number): number {
 // top-left row after the colour-label dots and the approve / reject mark
 // (issue 2777: positioned in that corner on their own, they covered both).
 // `withTitles` matches the columns-mode markup, which carries title attributes.
-// Each count follows its own feedback setting: an average left over from
-// before ratings were switched off is not shown (issue 2777).
+// Each count follows its own feedback setting: likes, ratings, favorites or
+// comments left over from before a switch was turned off are not shown
+// (issue 2777). Rendered only with guest feedback on.
 const FeedbackCountIndicators: React.FC<{
   photo: Photo;
-  options?: { allowRatings?: boolean; allowFavorites?: boolean };
+  options?: { allowLikes?: boolean; allowRatings?: boolean; allowFavorites?: boolean; allowComments?: boolean };
   withTitles?: boolean;
 }> = ({ photo, options, withTitles = false }) => {
-  const commentCount = photo.comment_count ?? 0;
+  const commentCount = options?.allowComments ? (photo.comment_count ?? 0) : 0;
   const averageRating = options?.allowRatings ? (photo.average_rating ?? 0) : 0;
-  const likeCount = photo.like_count ?? 0;
+  const likeCount = options?.allowLikes ? (photo.like_count ?? 0) : 0;
   const favoriteCount = options?.allowFavorites ? (photo.favorite_count ?? 0) : 0;
   if (!(commentCount > 0 || averageRating > 0 || likeCount > 0 || favoriteCount > 0)) {
     return null;
