@@ -19,7 +19,7 @@ import { EventBookingSelect } from '../../../components/admin/EventBookingSelect
 import { formatMoneyMinor } from '../../../utils/money';
 import { sortedCountryOptions } from '../../../constants/countries';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
-import { useMutationWithToast } from '../../../hooks';
+import { useMutationWithToast, usePermission } from '../../../hooks';
 import {
   accountingService, categoryLabel,
   type InboundDocument, type Disposition, type MarkupType, type PaymentMethod, type ExpenseCategory,
@@ -134,6 +134,8 @@ const PayModal: React.FC<{ doc: InboundDocument; onClose: () => void; onDone: ()
 const ViewModal: React.FC<{ doc: InboundDocument; onClose: () => void }> = ({ doc, onClose }) => {
   const { t } = useTranslation();
   const { format } = useLocalizedDate();
+  // The invoice is a link only for an admin who can open it.
+  const canViewBills = usePermission('bills.view');
   const field = (label: string, value: React.ReactNode) => (
     <div className="flex justify-between gap-3 py-1 text-sm border-b border-line-faint">
       <span className="text-muted">{label}</span>
@@ -166,9 +168,11 @@ const ViewModal: React.FC<{ doc: InboundDocument; onClose: () => void }> = ({ do
             : t(`accounting.inbox.status.${doc.status}`, doc.status))}
           {/* The client invoice this re-bill / pass-through is billed on. */}
           {doc.billedInvoiceId && field(t('accounting.inbox.field.billedOn', 'Billed on invoice'), (
-            <Link to={`/admin/clients/bills/${doc.billedInvoiceId}`} className="text-accent hover:underline font-mono">
-              {doc.billedInvoiceNumber || `#${doc.billedInvoiceId}`}
-            </Link>
+            canViewBills ? (
+              <Link to={`/admin/clients/bills/${doc.billedInvoiceId}`} className="text-accent hover:underline font-mono">
+                {doc.billedInvoiceNumber || `#${doc.billedInvoiceId}`}
+              </Link>
+            ) : <span className="font-mono">{doc.billedInvoiceNumber || `#${doc.billedInvoiceId}`}</span>
           ))}
           {field(t('accounting.incoming.paid', 'Paid'), doc.supplierPaid
             ? (doc.supplierPaidAt ? format(doc.supplierPaidAt) : t('common.yes', 'Yes'))
@@ -363,9 +367,14 @@ export const AccountingInboxPage: React.FC = () => {
     let cancelled = false;
     accountingService.getInbound(deepLinkId)
       .then((doc) => { if (!cancelled) setViewDoc(doc); })
-      .catch(() => { if (!cancelled) toast.error(t('accounting.inbox.docNotFound', 'That incoming invoice could not be opened.')); });
+      .catch(() => {
+        if (cancelled) return;
+        toast.error(t('accounting.inbox.docNotFound', 'That incoming invoice could not be opened.'));
+        // Drop the dead link, so a reload does not toast again.
+        setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete('doc'); return next; }, { replace: true });
+      });
     return () => { cancelled = true; };
-  }, [deepLinkId, t]);
+  }, [deepLinkId, t, setSearchParams]);
   const closeViewDoc = () => {
     setViewDoc(null);
     if (searchParams.has('doc')) {
@@ -437,8 +446,9 @@ export const AccountingInboxPage: React.FC = () => {
 
       {/* Pending re-bills (#3): per-event customers accumulate categorised
           rebill/passthrough invoices here; bundle them into one invoice like
-          "Bill these hours". Monthly/manual customers never surface (they
-          consolidate onto their running draft at categorise time). */}
+          "Bill these hours". Monthly/manual customers consolidate onto their
+          running draft at categorise time; they surface only with an item that
+          came off that draft, and "Bill these" puts it back on it. */}
       {pendingItems.length > 0 && (
         <Card className="mb-6"><CardContent className="p-5">
           <h2 className="text-base font-semibold text-heading mb-1">{t('accounting.incoming.pendingTitle', 'Pending re-bills')}</h2>

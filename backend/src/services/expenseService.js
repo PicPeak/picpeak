@@ -688,26 +688,38 @@ async function stampBilledRebills(trx, docs, invoiceId, lineIds, adminId) {
 }
 
 /**
- * Per-event flow: bundle all pending rebill/passthrough documents for a
- * customer into ONE invoice, one line per document. Refuses for monthly/manual
- * customers (those bill immediately on categorise). Mirrors
- * customerHoursService.billUnbilledEntries.
+ * Bill a customer's pending rebill/passthrough documents. Per-event customers:
+ * ONE new invoice, one line per document (mirrors
+ * customerHoursService.billUnbilledEntries). Monthly/manual customers bill on
+ * categorise, so they only have pending items when one came off their draft
+ * (its line was removed, or the draft was cancelled): those go onto the
+ * running draft, the way categorising puts them there.
  */
 async function billPendingRebills(customerId, adminId) {
   const customer = await db('customer_accounts').where({ id: customerId }).first();
   if (!customer) throw new AppError('Customer not found', 404);
-  if (customer.billing_cadence === 'monthly' || customer.billing_cadence === 'manual') {
-    throw new AppError(
-      'Monthly/manual customers consolidate automatically on categorise; bundling is for per-event customers.',
-      409, 'CADENCE_MISMATCH',
-    );
-  }
+  const accumulates = customer.billing_cadence === 'monthly' || customer.billing_cadence === 'manual';
 
   const result = await db.transaction(async (trx) => {
     const { docs: pending, lineItems: rawLines } = await buildPendingRebillLineItems(trx, customer);
     if (pending.length === 0) throw new AppError('No pending re-bills to bill', 409, 'NO_PENDING');
-    const lineItems = rawLines.map((li, idx) => ({ ...li, position: idx + 1 }));
 
+    if (accumulates) {
+      let invoiceId = null;
+      for (const row of pending) {
+        const doc = transformInbound(row);
+        // eslint-disable-next-line no-await-in-loop
+        const markup = await resolveMarkup(
+          { markupType: doc.markupType, markupPercent: doc.markupPercent, markupFlatMinor: doc.markupFlatMinor },
+          null, null, trx,
+        );
+        // eslint-disable-next-line no-await-in-loop
+        invoiceId = await billInboundNow(trx, doc.id, customer.id, doc.eventId || null, doc.disposition, markup, adminId);
+      }
+      return { invoiceId, count: pending.length };
+    }
+
+    const lineItems = rawLines.map((li, idx) => ({ ...li, position: idx + 1 }));
     const { invoiceIds } = await invoiceService.createInvoice({
       customerAccountId: customer.id,
       lineItems,
@@ -1067,6 +1079,17 @@ async function invoiceLineSources(invoiceId) {
   return sources;
 }
 
+/** Does any re-billed incoming invoice or expense sit on one of these lines of the invoice? */
+async function hasBilledLines(trx, invoiceId, lineIds) {
+  const ids = [...lineIds];
+  if (ids.length === 0) return false;
+  for (const table of ['inbound_documents', 'expenses']) {
+    const row = await trx(table).where({ billed_invoice_id: invoiceId }).whereIn('billed_invoice_line_item_id', ids).first('id');
+    if (row) return true;
+  }
+  return false;
+}
+
 /**
  * Saving an unissued invoice deletes its lines and inserts them again, so the
  * line each re-billed document (and expense) points at gets a new id. Carry
@@ -1115,6 +1138,7 @@ module.exports = {
   listInvoiceRebillProofs,
   invoiceLineSources,
   followReplacedLines,
+  hasBilledLines,
   // Shared with the combined hours+re-bills orchestrator (#866).
   buildPendingRebillLineItems,
   stampBilledRebills,

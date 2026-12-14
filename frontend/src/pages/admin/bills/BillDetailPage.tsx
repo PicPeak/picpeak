@@ -31,7 +31,6 @@ const statusTone: Record<string, BadgeTone> = {
   scheduled: 'neutral', pending_delivery: 'info', sent: 'info', overdue: 'danger', paid: 'success', cancelled: 'neutral',
 };
 
-
 export const BillDetailPage: React.FC = () => {
   const { t } = useTranslation();
   // A UK business's invoice waits for its GBP rate (issue 2439).

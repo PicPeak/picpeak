@@ -6,7 +6,10 @@
  * link is lost after the first edit. A line the save removes bills nothing
  * any more: its document goes back to the pending pool (and a re-billed
  * expense back to open), or the cost would stay marked billed and never be
- * charged. Behind the incoming-invoices flag.
+ * charged; a monthly customer's released item goes back onto their running
+ * draft with "Bill these". A save from an editor that missed a save in
+ * between is refused while re-billed costs sit on the lines. The line tag is
+ * behind the incoming-invoices flag; keeping the links true is not.
  */
 
 const request = require('supertest');
@@ -70,7 +73,7 @@ async function invoiceWithPassthrough() {
     supplier_name: 'Druckerei AG', invoice_number: 'D-77', currency: 'CHF', total_amount_minor: 5000,
     invoice_date: '2026-12-01', disposition: 'durchlaufend', customer_account_id: customerId,
     billed_invoice_id: invoiceId, billed_invoice_line_item_id: lines[1].id,
-    created_at: new Date(), updated_at: new Date(),
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   }).returning('id'));
   return { invoiceId, lines, docId };
 }
@@ -106,16 +109,54 @@ test('editing the invoice keeps the line linked to its incoming invoice', async 
   expect(saved.body.lineItems[1].sourceIncomingInvoice).toBeNull();
 });
 
-test('an id from another invoice moves nothing', async () => {
+test('an id from another invoice is refused and moves nothing', async () => {
   const first = await invoiceWithPassthrough();
   const second = await invoiceWithPassthrough();
   const saved = await as(request(invoiceApp).put(`/api/admin/invoices/${second.invoiceId}`)).send({
     customerAccountId: customerId,
     lineItems: [{ id: first.lines[1].id, position: 1, quantity: 1, description: 'Other', unitPriceMinor: 100, discountPercent: 0 }],
   });
-  expect(saved.status).toBe(200);
+  expect(saved.status).toBe(409);
+  expect(saved.body.code).toBe('INVOICE_LINES_CHANGED');
   const doc = await db('inbound_documents').where({ id: first.docId }).first();
   expect(Number(doc.billed_invoice_line_item_id)).toBe(Number(first.lines[1].id));
+  // Refused as a whole: the second invoice keeps its lines and its item.
+  expect(await db('invoice_line_items').where({ invoice_id: second.invoiceId })).toHaveLength(2);
+  const own = await db('inbound_documents').where({ id: second.docId }).first();
+  expect(Number(own.billed_invoice_line_item_id)).toBe(Number(second.lines[1].id));
+});
+
+test('a second save from a stale editor is refused', async () => {
+  const { invoiceId, lines, docId } = await invoiceWithPassthrough();
+  const body = {
+    customerAccountId: customerId,
+    lineItems: [
+      { id: lines[0].id, position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, discountPercent: 0 },
+      { id: lines[1].id, position: 2, quantity: 1, description: 'Druckerei AG (Durchlaufende Position)', unitPriceMinor: 5000, discountPercent: 0 },
+    ],
+  };
+  // Two tabs: both hold the original line ids. The first save re-creates the
+  // lines, the second still sends the old ids.
+  expect((await as(request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`)).send(body)).status).toBe(200);
+  const second = await as(request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`)).send(body);
+  expect(second.status).toBe(409);
+  expect(second.body.code).toBe('INVOICE_LINES_CHANGED');
+  const lineIds = (await db('invoice_line_items').where({ invoice_id: invoiceId }).orderBy('position')).map((l) => Number(l.id));
+  const doc = await db('inbound_documents').where({ id: docId }).first();
+  expect(Number(doc.billed_invoice_id)).toBe(Number(invoiceId));
+  expect(Number(doc.billed_invoice_line_item_id)).toBe(lineIds[1]);
+});
+
+test('a stale save is still accepted when no re-billed cost sits on the invoice', async () => {
+  const created = await as(request(invoiceApp).post('/api/admin/invoices')).send({
+    customerAccountId: customerId, currency: 'CHF', vatRate: 0,
+    lineItems: [{ position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, discountPercent: 0 }],
+  });
+  const invoiceId = created.body.invoice.id;
+  const [line] = await db('invoice_line_items').where({ invoice_id: invoiceId });
+  const body = { customerAccountId: customerId, lineItems: [{ id: line.id, position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 90000, discountPercent: 0 }] };
+  expect((await as(request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`)).send(body)).status).toBe(200);
+  expect((await as(request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`)).send(body)).status).toBe(200);
 });
 
 test('with incoming invoices off, lines carry no source', async () => {
@@ -193,4 +234,47 @@ test('a document pointing at an unknown line id is left alone', async () => {
   const doc = await db('inbound_documents').where({ id: docId }).first();
   expect(Number(doc.billed_invoice_id)).toBe(Number(invoiceId));
   expect(Number(doc.billed_invoice_line_item_id)).toBe(999999);
+});
+
+test('a monthly customer\'s removed item goes back onto their running draft with Bill these', async () => {
+  const monthlyId = id(await db('customer_accounts').insert({
+    email: 'monthly@example.com', display_name: 'Monthly Kunde', password_hash: 'x',
+    preferred_language: 'de', is_active: 1, billing_cadence: 'monthly', created_at: new Date().toISOString(),
+  }).returning('id'));
+  const created = await as(request(invoiceApp).post('/api/admin/invoices')).send({
+    customerAccountId: monthlyId, currency: 'CHF', vatRate: 0,
+    lineItems: [
+      { position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, discountPercent: 0 },
+      { position: 2, quantity: 1, description: 'Druckerei AG (Durchlaufende Position)', unitPriceMinor: 5000, discountPercent: 0 },
+    ],
+  });
+  expect(created.status).toBe(201);
+  const draftId = created.body.invoice.id;
+  const lines = await db('invoice_line_items').where({ invoice_id: draftId }).orderBy('position');
+  const docId = id(await db('inbound_documents').insert({
+    source: 'upload', status: 'categorized', parse_status: 'parsed', parse_method: 'none',
+    supplier_name: 'Druckerei AG', currency: 'CHF', total_amount_minor: 5000, invoice_date: '2026-12-01',
+    disposition: 'durchlaufend', markup_type: 'none', customer_account_id: monthlyId,
+    billed_invoice_id: draftId, billed_invoice_line_item_id: lines[1].id,
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  }).returning('id'));
+
+  // Taken off the draft: pending again.
+  const saved = await as(request(invoiceApp).put(`/api/admin/invoices/${draftId}`)).send({
+    customerAccountId: monthlyId,
+    lineItems: [{ id: lines[0].id, position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, discountPercent: 0 }],
+  });
+  expect(saved.status).toBe(200);
+  expect((await db('inbound_documents').where({ id: docId }).first()).billed_invoice_id).toBeNull();
+
+  // Bill these: back onto the same running draft, on its own new line.
+  const expenseService = require('../../src/services/expenseService');
+  const billed = await expenseService.billPendingRebills(monthlyId, null);
+  expect(billed).toEqual({ invoiceId: draftId, count: 1 });
+  const doc = await db('inbound_documents').where({ id: docId }).first();
+  const after = await db('invoice_line_items').where({ invoice_id: draftId }).orderBy('position');
+  expect(after).toHaveLength(2);
+  expect(Number(doc.billed_invoice_id)).toBe(Number(draftId));
+  expect(Number(doc.billed_invoice_line_item_id)).toBe(Number(after[1].id));
+  expect(after[1].description).toBe('Druckerei AG (Durchlaufende Position)');
 });

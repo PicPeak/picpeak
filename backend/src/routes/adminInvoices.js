@@ -997,6 +997,15 @@ router.put(
       await db.transaction(async (trx) => {
         if (!(await accountingHistory.auditedUpdate(trx, 'invoices', unchanged, updates, history))) throw lockedError();
         const previousLineIds = new Set((await trx('invoice_line_items').where({ invoice_id: id }).select('id')).map((r) => Number(r.id)));
+        // An editor that missed a save in between (a second tab, a double
+        // click) sends line ids the invoice no longer has. With re-billed
+        // costs on the lines it cannot say which line is which, so refuse
+        // rather than lose or release a cost that is still on the invoice.
+        const stale = payload.lineItems.some((li) => li.configuration_source_line_id != null
+          && !previousLineIds.has(Number(li.configuration_source_line_id)));
+        if (stale && await expenseService.hasBilledLines(trx, id, previousLineIds)) {
+          throw new AppError('This invoice was changed in another window. Reload it, then save again.', 409, 'INVOICE_LINES_CHANGED');
+        }
         await accountingHistory.auditedDelete(trx, 'invoice_line_items', { invoice_id: id }, history);
         if (items.length > 0) {
           validateLineItemHierarchy(items);
@@ -1006,15 +1015,17 @@ router.put(
         // expense) on the line it is billed on, and release the ones whose
         // line was removed. The editor sends each kept line's old id;
         // positions are unique per invoice.
-        const newIdAt = new Map((await trx('invoice_line_items').where({ invoice_id: id }).select('id', 'position'))
-          .map((r) => [Number(r.position), Number(r.id)]));
-        const idMap = new Map();
-        payload.lineItems.forEach((li, idx) => {
-          const oldId = Number(li.configuration_source_line_id);
-          const newId = newIdAt.get(items[idx].position);
-          if (previousLineIds.has(oldId) && newId != null) idMap.set(oldId, newId);
-        });
-        await expenseService.followReplacedLines(trx, id, previousLineIds, idMap, history);
+        if (!stale) {
+          const newIdAt = new Map((await trx('invoice_line_items').where({ invoice_id: id }).select('id', 'position'))
+            .map((r) => [Number(r.position), Number(r.id)]));
+          const idMap = new Map();
+          payload.lineItems.forEach((li, idx) => {
+            if (li.configuration_source_line_id == null) return; // a new line
+            const newId = newIdAt.get(items[idx].position);
+            if (newId != null) idMap.set(Number(li.configuration_source_line_id), newId);
+          });
+          await expenseService.followReplacedLines(trx, id, previousLineIds, idMap, history);
+        }
       });
     } else if (!(await accountingHistory.auditedUpdate(db, 'invoices', unchanged, updates, history))) {
       throw lockedError();

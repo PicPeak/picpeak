@@ -116,10 +116,13 @@ describe('incoming-invoice categorise / re-bill chain', () => {
     expect(doc.billedInvoiceId).toBeNull();
   });
 
-  it('billPendingRebills refuses monthly/manual customers (they auto-consolidate)', async () => {
+  it('billPendingRebills with nothing pending refuses, monthly customers too', async () => {
+    // Monthly/manual customers bill on categorise; they only have pending items
+    // when one came off their draft (invoiceLineIncomingSource.test.js covers
+    // billing those onto the running draft).
     const customerId = await makeCustomer('monthly');
     await expect(expenseService.billPendingRebills(customerId, adminId))
-      .rejects.toMatchObject({ code: 'CADENCE_MISMATCH' });
+      .rejects.toMatchObject({ code: 'NO_PENDING' });
   });
 
   // ── The actual invoice-MINTING paths (billPendingRebills bundling a per-event

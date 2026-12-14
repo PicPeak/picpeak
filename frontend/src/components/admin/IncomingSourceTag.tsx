@@ -19,18 +19,19 @@ export const IncomingSourceTag: React.FC<{ source: InvoiceLineIncomingSource; li
   const label = t('bills.lineSource.label', '{{mode}} · incoming invoice {{doc}}', { mode, doc });
   const body = (
     <>
-      <Inbox className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-      <span className="truncate">{label}</span>
+      <Inbox className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden="true" />
+      {/* Wraps: German runs long, and the supplier number at the end matters. */}
+      <span className="min-w-0 break-words">{label}</span>
     </>
   );
   return linked ? (
     <Link
       to={`/admin/accounting/inbox?doc=${source.id}`}
-      className="mt-1 flex items-center gap-1 text-xs text-accent hover:underline whitespace-normal"
+      className="mt-1 flex items-start gap-1 text-xs text-accent hover:underline whitespace-normal"
     >
       {body}
     </Link>
   ) : (
-    <span className="mt-1 flex items-center gap-1 text-xs text-muted whitespace-normal">{body}</span>
+    <span className="mt-1 flex items-start gap-1 text-xs text-muted whitespace-normal">{body}</span>
   );
 };
