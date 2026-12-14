@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SaveToPhotosPrompt } from '../SaveToPhotosPrompt';
-import { notifyShareTooLarge, requestShareTap } from '../../../services/shareTapPrompt';
+import { cancelShareTap, notifyShareTooLarge, requestShareTap } from '../../../services/shareTapPrompt';
 import { toast } from 'react-toastify';
 
 vi.mock('react-i18next', async (importOriginal) => ({
@@ -64,5 +64,39 @@ describe('SaveToPhotosPrompt', () => {
     render(<SaveToPhotosPrompt />);
     notifyShareTooLarge();
     expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('over 30 MB'));
+  });
+
+  // Codex review.
+  it('takes one tap while the share sheet opens, and no fallback meanwhile', async () => {
+    let settle!: () => void;
+    vi.mocked(navigator.share).mockReturnValueOnce(new Promise<void>((r) => { settle = r; }));
+    render(<SaveToPhotosPrompt />);
+    let result!: Promise<string>;
+    act(() => { result = requestShareTap([file], 'zip'); });
+    const save = await screen.findByRole('button', { name: 'Save to Photos' });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(navigator.share).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Download zip instead' })).toBeDisabled();
+    await act(async () => { settle(); });
+    expect(await result).toBe('shared');
+  });
+
+  it('closes as dismissed when the gallery or its access changes', async () => {
+    render(<SaveToPhotosPrompt />);
+    let result!: Promise<string>;
+    act(() => { result = requestShareTap([file], 'zip'); });
+    await screen.findByRole('button', { name: 'Save to Photos' });
+    act(() => cancelShareTap());
+    expect(await result).toBe('dismissed');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save to Photos' })).toBeNull());
+  });
+
+  it('sits above the gallery bands and focuses Save to Photos', async () => {
+    render(<SaveToPhotosPrompt />);
+    act(() => { void requestShareTap([file], 'zip'); });
+    const save = await screen.findByRole('button', { name: 'Save to Photos' });
+    expect(save.closest('.fixed')?.className).toContain('z-[10000]');
+    await waitFor(() => expect(document.activeElement).toBe(save));
   });
 });

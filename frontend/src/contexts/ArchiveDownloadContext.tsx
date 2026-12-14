@@ -3,7 +3,7 @@ import { galleryService, splitIntoArchives } from '../services/gallery.service';
 import { isGalleryLimited } from '../utils/downloadLimit';
 import { DownloadResolutionModal } from '../components/gallery/DownloadResolutionModal';
 import { SaveToPhotosPrompt } from '../components/gallery/SaveToPhotosPrompt';
-import { notifyShareTooLarge } from '../services/shareTapPrompt';
+import { cancelShareTap, notifyShareTooLarge } from '../services/shareTapPrompt';
 
 export type StartedArchive = Awaited<ReturnType<typeof galleryService.startDownloadJob>>;
 type Part = { index: number; total: number };
@@ -50,10 +50,13 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
     pending.current = null;
     setRequest(null);
   }, []);
-  const cancel = useCallback(() => { lifetime.current += 1; finish(false); }, [finish]);
+  // Leaving the gallery's scope or access also closes a "Save to Photos"
+  // prompt still holding its files (issue 2787, codex review).
+  const cancel = useCallback(() => { lifetime.current += 1; cancelShareTap(); finish(false); }, [finish]);
   useEffect(() => {
     setRequest(null);
     return () => {
+      cancelShareTap();
       lifetime.current += 1;
       pending.current?.(false);
       pending.current = null;
@@ -97,13 +100,22 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
     if (!part) {
       sharing.current = true;
       const run = lifetime.current;
+      // Kept alive while the photos arrive and the prompt waits for a tap,
+      // as the zip's build keeps it alive (issue 2787, codex review).
+      const keepAlive = onProgress ? window.setInterval(onProgress, 10_000) : undefined;
       try {
-        const share = await galleryService.trySaveSelectedToDevice(slug, photoIds);
+        const share = await galleryService.trySaveSelectedToDevice(slug, photoIds, {
+          onProgress,
+          isCurrent: () => run === lifetime.current,
+        });
         if (run !== lifetime.current) return false;
         // Too much for the phone to hold at once (issue 2787): the zip, and why.
         if (share === 'too_large') notifyShareTooLarge();
         else if (share !== 'fallback') return share === 'shared';
-      } finally { sharing.current = false; }
+      } finally {
+        sharing.current = false;
+        if (keepAlive !== undefined) window.clearInterval(keepAlive);
+      }
     }
     return prepare(slug, [...photoIds], part, onProgress);
   }, [prepare]);

@@ -162,4 +162,14 @@ describe('iOS share after the tap expired (issue 2787)', () => {
     expect(download).toHaveBeenCalledTimes(1);
     fallback.unmount();
   });
+
+  it('reports progress per photo and asks no prompt for a page that moved on (codex review)', async () => {
+    const { seen, unmount } = host('shared');
+    const onProgress = vi.fn();
+    expired();
+    expect(await galleryService.trySaveSelectedToDevice('party', [1, 2], { onProgress, isCurrent: () => false })).toBe('fallback');
+    expect(seen).toHaveLength(0);
+    expect(onProgress.mock.calls.length).toBeGreaterThanOrEqual(2);
+    unmount();
+  });
 });
