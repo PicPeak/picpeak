@@ -162,5 +162,7 @@ describe('selection over the share size cap', () => {
     view(); fireEvent.click(screen.getByText('Selection'));
     await screen.findByRole('button', { name: 'Download' });
     expect(galleryService.startDownloadJob).toHaveBeenCalledExactlyOnceWith('party', undefined, [1, 2]);
+    // Said in the dialog: a toast would sit under it (codex review).
+    expect(screen.getByText(/too large to save to Photos/)).toBeInTheDocument();
   });
 });

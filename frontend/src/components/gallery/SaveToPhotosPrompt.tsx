@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, ImageDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'react-toastify';
 import { Button, Modal } from '../common';
 import { setShareTapHost, type ShareTapRequest } from '../../services/shareTapPrompt';
 
@@ -45,7 +44,6 @@ export const SaveToPhotosPrompt: React.FC = () => {
       setRequest(null);
       setSharing(false);
     },
-    tooLarge: () => toast.info(t('gallery.saveToPhotos.tooLarge', 'These photos are too large to save to Photos at once (over 30 MB), so they come as a zip. Select fewer to save them to Photos.')),
   }), [t]);
   // The request on screen, for the share's late answers (codex review): one
   // cancelled while its sheet was opening must not close the next one.

@@ -3,7 +3,7 @@ import { galleryService, splitIntoArchives } from '../services/gallery.service';
 import { isGalleryLimited } from '../utils/downloadLimit';
 import { DownloadResolutionModal } from '../components/gallery/DownloadResolutionModal';
 import { SaveToPhotosPrompt } from '../components/gallery/SaveToPhotosPrompt';
-import { cancelShareTap, notifyShareTooLarge } from '../services/shareTapPrompt';
+import { cancelShareTap } from '../services/shareTapPrompt';
 
 export type StartedArchive = Awaited<ReturnType<typeof galleryService.startDownloadJob>>;
 type Part = { index: number; total: number };
@@ -27,6 +27,8 @@ interface Request {
   part?: Part;
   onProgress?: () => void;
   photoIds?: number[];
+  /** Came here because the selection was too large to save to Photos (issue 2787). */
+  shareTooLarge?: boolean;
 }
 
 const ArchiveDialogContext = createContext<{ dialog: React.ReactNode; cancel: () => void } | null>(null);
@@ -69,7 +71,7 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
     return () => window.clearInterval(timer);
   }, [request]);
 
-  const prepare = useCallback((slug: string, photoIds?: number[], part?: Part, onProgress?: () => void): Promise<boolean> => {
+  const prepare = useCallback((slug: string, photoIds?: number[], part?: Part, onProgress?: () => void, shareTooLarge = false): Promise<boolean> => {
     if (pending.current) return Promise.resolve(false);
     return new Promise((resolve) => {
       pending.current = resolve;
@@ -80,7 +82,7 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
         void promise.catch(() => {});
         setRequest({
           slug, start: promise, retry: start, onProgress,
-          part, photoIds,
+          part, photoIds, shareTooLarge,
         });
       };
       start();
@@ -106,9 +108,10 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
           isCurrent: () => run === lifetime.current,
         });
         if (run !== lifetime.current) return false;
-        // Too much for the phone to hold at once (issue 2787): the zip, and why.
-        if (share === 'too_large') notifyShareTooLarge();
-        else if (share !== 'fallback') return share === 'shared';
+        // Too much for the phone to hold at once (issue 2787): the zip, and
+        // the dialog says why (a toast would sit under it).
+        if (share === 'too_large') return prepare(slug, [...photoIds], part, onProgress, true);
+        if (share !== 'fallback') return share === 'shared';
       } finally {
         sharing.current = false;
       }
@@ -130,7 +133,8 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
     <ArchiveDialogContext.Provider value={{ cancel, dialog: request && <DownloadResolutionModal
       slug={request.slug} choices={[]} startedJob={request.start} onRetry={request.retry}
       photoIds={request.photoIds}
-      part={request.part} onClose={() => finish(false)} onDownloaded={() => finish(true)}
+      part={request.part} shareTooLarge={request.shareTooLarge}
+      onClose={() => finish(false)} onDownloaded={() => finish(true)}
     /> }}>
       {children}
       {renderDialog && <ArchiveDownloadDialog />}
