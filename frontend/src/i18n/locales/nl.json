@@ -263,7 +263,8 @@
     "largeFileReplaceSkipped": "Vervangen op naam wordt niet ondersteund voor bestanden boven de batchgrootte; upload het bestand zonder vervangen.",
     "capacity": {
       "paused": "Uploaden is even gepauzeerd. Probeer het zo meteen opnieuw."
-    }
+    },
+    "moreCategories": "Ook in deze categorieën"
   },
   "navigation": {
     "dashboard": "Dashboard",

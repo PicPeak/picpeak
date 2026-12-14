@@ -1302,7 +1302,8 @@
       "overRequestLimit_other": "This upload would open {{adding}} folder requests, but the gallery already has {{current}} of at most {{limit}} open. Ask an administrator to approve or reject some first, or turn off “Keep folder structure”."
     },
     "largeFileReplaceSkipped": "Replace-by-name is not supported for files above the batch size; upload it without replace.",
-    "removeFile": "Remove {{name}}"
+    "removeFile": "Remove {{name}}",
+    "moreCategories": "Also in these categories"
   },
   "navigation": {
     "dashboard": "Dashboard",

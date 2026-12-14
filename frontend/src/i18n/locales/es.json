@@ -249,7 +249,8 @@
     "largeFileReplaceSkipped": "Reemplazar por nombre no está disponible para archivos que superan el tamaño del lote; súbelo sin reemplazar.",
     "capacity": {
       "paused": "La subida está en pausa por un momento. Inténtalo de nuevo en breve."
-    }
+    },
+    "moreCategories": "También en estas categorías"
   },
   "navigation": {
     "dashboard": "Panel",

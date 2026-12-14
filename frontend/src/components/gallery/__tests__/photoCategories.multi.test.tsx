@@ -74,3 +74,16 @@ describe('GalleryCategoryChips with several picks', () => {
     expect(onCategoryChange).toHaveBeenCalledWith(20);
   });
 });
+
+describe('gallery search by category name (issue 2742)', () => {
+  it('finds a photo by the name of one of its other categories', () => {
+    const run = (term: string) => renderHook(() => useGalleryFiltering({
+      sourcePhotos: photos, categories: categories as never, folderId: null, selectedCategoryId: null,
+      searchTerm: term, searchCategoryNames: true, sortBy: 'date', sortDesc: false, watermarkEnabled: false, slug: 'x',
+      activeFilters: new Set(), activeColorFilters: new Set(), mediaFilter: 'all', isGuestIdentityMode: false,
+      myFeedbackPhotoIds: new Set(), selectedPersonIds: [], peopleMatchAny: false,
+    } as never)).result.current.map((p: Photo) => p.id).sort();
+    // Photo 1's primary is Party; Group photos is one of its others.
+    expect(run('group')).toEqual([1, 3, 5]);
+  });
+});

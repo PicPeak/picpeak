@@ -284,6 +284,11 @@ export interface PhotoFilters {
 export interface UploadPlacement {
   /** Filter category for every file of the batch. */
   categoryId?: number | null;
+  /**
+   * Several categories for every file (issue 2742): the first is the primary
+   * (also sent as category_id), the rest extras. Sent only when more than one.
+   */
+  categoryIds?: number[];
   /** Target folder; null/absent = gallery root. */
   folderId?: number | null;
   /** Open folder request the batch waits on (the server parks it in the request's fallback folder). */
@@ -300,8 +305,9 @@ export type FolderPlacement = Omit<UploadPlacement, 'categoryId'>;
  * (as before); the folder fields only when set, so a plain upload's body is
  * unchanged.
  */
-export function uploadPlacementBody(placement: UploadPlacement): Record<string, number | boolean | null> {
-  const body: Record<string, number | boolean | null> = { category_id: placement.categoryId ?? null };
+export function uploadPlacementBody(placement: UploadPlacement): Record<string, number | boolean | null | number[]> {
+  const body: Record<string, number | boolean | null | number[]> = { category_id: placement.categoryId ?? null };
+  if (placement.categoryIds && placement.categoryIds.length > 1) body.category_ids = placement.categoryIds;
   if (placement.folderId) body.folder_id = placement.folderId;
   if (placement.folderRequestId) body.folder_request_id = placement.folderRequestId;
   if (placement.firstLook) body.first_look = true;
@@ -311,6 +317,7 @@ export function uploadPlacementBody(placement: UploadPlacement): Record<string, 
 /** The same fields on a multipart upload; only the ones that are set. */
 export function appendUploadPlacement(formData: FormData, placement: UploadPlacement): void {
   if (placement.categoryId) formData.append('category_id', placement.categoryId.toString());
+  if (placement.categoryIds && placement.categoryIds.length > 1) formData.append('category_ids', JSON.stringify(placement.categoryIds));
   if (placement.folderId) formData.append('folder_id', placement.folderId.toString());
   if (placement.folderRequestId) formData.append('folder_request_id', placement.folderRequestId.toString());
   if (placement.firstLook) formData.append('first_look', 'true');
