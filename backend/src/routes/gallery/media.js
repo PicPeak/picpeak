@@ -47,6 +47,7 @@ function focalVersionStale(photo, asked) {
   return `fp=${typeof asked === 'string' ? asked : ''}` !== (focalQuery(photo) || 'fp=');
 }
 const photoEdits = require('../../services/photoEdits');
+const extraCategories = require('../../services/photoExtraCategories');
 // How long a browser keeps a guest image under the URL naming its revision
 // (photoEdits.editCacheControl): thumbnails and the photo, and the previews.
 const IMAGE_CACHE_SECONDS = 1800;
@@ -169,14 +170,21 @@ async function admitVideoStream(req, res, photo, { ladder = false, playback = tr
  * media routes must agree, or a link holder could request every other
  * category's photos by id. Applied by every route below that resolves a photo.
  */
-function isPhotoOutsideGrant(req, photo) {
+async function isPhotoOutsideGrant(req, photo) {
   if (isPhotoHiddenFromViewer(photo, viewerOf(req))) return true;
   // A photo the worker has not finished, or failed on, is not in the gallery
   // list (wherePhotoProcessed); by id it must not be either. The admin
   // preview keeps reaching it, as the admin views do.
   if (!req.isAdminPreview && !isPhotoProcessed(photo)) return true;
-  return req.accessLevel === 'slideshow' && req.event?.show_category_id != null
-    && Number(photo.category_id) !== Number(req.event.show_category_id);
+  if (!(req.accessLevel === 'slideshow' && req.event?.show_category_id != null
+    && Number(photo.category_id) !== Number(req.event.show_category_id))) return false;
+  // Several categories per photo (issue 2742): the list pins on its extra
+  // categories too (galleryListQuery), so the media routes agree.
+  if (!(await extraCategories.isMultiCategoryEnabled())) return true;
+  const extra = await db(extraCategories.TABLE)
+    .where({ photo_id: photo.id, category_id: req.event.show_category_id })
+    .first('id');
+  return !extra;
 }
 
 /**
@@ -195,7 +203,7 @@ async function loadGalleryPhoto(req, res, { columns = [], sourceGrant = false } 
     res.status(404).json({ error: 'Photo not found' });
     return null;
   }
-  if (isPhotoOutsideGrant(req, photo) || (sourceGrant && grantDenial(req, photo))) {
+  if (await isPhotoOutsideGrant(req, photo) || (sourceGrant && grantDenial(req, photo))) {
     res.status(403).json({ error: 'Photo not available' });
     return null;
   }

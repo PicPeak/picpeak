@@ -73,6 +73,20 @@ function whereInCategory(query, categoryId, column = 'photos.category_id') {
 }
 
 /**
+ * A subquery for whereExists / whereNotExists: the photo at `photoIdColumn`
+ * carries an extra category whose downloads are off. Per-category download
+ * permission (#640) with several categories: the most restrictive wins.
+ */
+function extraBlocksDownloads(photoIdColumn = 'photos.id') {
+  return function () {
+    this.select(db.raw('1')).from(`${TABLE} as xd`)
+      .join('photo_categories as xdc', 'xdc.id', 'xd.category_id')
+      .whereRaw(`xd.photo_id = ${photoIdColumn}`)
+      .where('xdc.allow_downloads', false);
+  };
+}
+
+/**
  * Replace one photo's extra categories; the caller has set its primary
  * (photos.category_id) in the same transaction.
  */
@@ -179,6 +193,7 @@ module.exports = {
   extrasByPhoto,
   effectiveIds,
   whereInCategory,
+  extraBlocksDownloads,
   setExtras,
   addCategory,
   removeCategory,

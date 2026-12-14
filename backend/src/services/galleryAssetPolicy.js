@@ -2,6 +2,7 @@ const { db } = require('../database/db');
 const { parseBooleanInput } = require('../utils/parsers');
 const { isPhotoHiddenFromViewer, viewerOf } = require('../utils/photoVisibility');
 const folderTree = require('./folderTreeService');
+const extraCategories = require('./photoExtraCategories');
 const { currentDownloadLimit, isOriginalWithheld, drawsOnQuota, clientOnlyError } = require('./downloadQuota');
 const { ORIGINAL, resolveEventDownloadPolicy, pickRequestedResolution } = require('../utils/downloadResolutions');
 const { originalNeedsPreview } = require('../utils/rawFormats');
@@ -43,6 +44,15 @@ async function originalAssetDenial(req, photo = null, { display = false } = {}) 
     if (category && !parseBooleanInput(category.allow_downloads, true)) {
       return { error: 'Downloads are disabled for this category' };
     }
+  }
+  // Several categories per photo (issue 2742): none of its extra ones may
+  // have downloads off either, the most restrictive wins.
+  if (photo?.id && await extraCategories.isMultiCategoryEnabled()
+      && await db(extraCategories.TABLE).where(`${extraCategories.TABLE}.photo_id`, photo.id)
+        .join('photo_categories', 'photo_categories.id', `${extraCategories.TABLE}.category_id`)
+        .where('photo_categories.allow_downloads', false)
+        .first(`${extraCategories.TABLE}.id`)) {
+    return { error: 'Downloads are disabled for this category' };
   }
   if (photo?.folder_id && (await folderTree.downloadBlockedFolderIds(req.event.id)).includes(Number(photo.folder_id))) {
     return { error: 'Downloads are disabled for this folder' };
