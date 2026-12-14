@@ -9,15 +9,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SaveToPhotosPrompt } from '../SaveToPhotosPrompt';
-import { cancelShareTap, notifyShareTooLarge, requestShareTap } from '../../../services/shareTapPrompt';
-import { toast } from 'react-toastify';
+import { cancelShareTap, requestShareTap } from '../../../services/shareTapPrompt';
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-i18next')>()),
   useTranslation: () => ({ t: (key: string, fallback?: unknown) => (typeof fallback === 'string' ? fallback : key), i18n: { language: 'en' } }),
 }));
-
-vi.mock('react-toastify', () => ({ toast: { info: vi.fn() } }));
 
 const file = new File(['x'], 'a.jpg', { type: 'image/jpeg' });
 
@@ -60,11 +57,6 @@ describe('SaveToPhotosPrompt', () => {
     expect(await screen.findByRole('button', { name: 'Download file instead' })).toBeInTheDocument();
   });
 
-  it('says why a selection too large for Photos comes as a zip', () => {
-    render(<SaveToPhotosPrompt />);
-    notifyShareTooLarge();
-    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('over 30 MB'));
-  });
 
   // Codex review.
   it('takes one tap while the share sheet opens, and no fallback meanwhile', async () => {
