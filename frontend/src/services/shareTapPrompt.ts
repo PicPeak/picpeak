@@ -22,6 +22,8 @@ export interface ShareTapRequest {
 
 interface ShareTapHost {
   show: (request: ShareTapRequest) => void;
+  /** Close an open prompt without sharing (the gallery or its access changed). */
+  cancel?: () => void;
   /** Tell the guest a selection was too large for Photos and comes as a zip. */
   tooLarge?: () => void;
 }
@@ -40,6 +42,14 @@ export function requestShareTap(files: File[], fallback: 'file' | 'zip', title?:
   const current = host;
   if (!current) return Promise.resolve('fallback');
   return new Promise((resolve) => current.show({ files, title, fallback, resolve }));
+}
+
+/**
+ * Close an open prompt as dismissed: its files belong to a gallery, or an
+ * access, the page has left (codex review).
+ */
+export function cancelShareTap(): void {
+  host?.cancel?.();
 }
 
 /** The selection goes to the zip because it is too large (issue 2787); the prompt says so. */

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Download, ImageDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
@@ -14,6 +14,10 @@ import { setShareTapHost, type ShareTapRequest } from '../../services/shareTapPr
 export const SaveToPhotosPrompt: React.FC = () => {
   const { t } = useTranslation();
   const [request, setRequest] = useState<ShareTapRequest | null>(null);
+  // The share sheet is opening (codex review): until it settles, a second
+  // tap must not start another share, nor fall back to the zip.
+  const [sharing, setSharing] = useState(false);
+  const saveRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => setShareTapHost({
     show: (next) => {
@@ -26,6 +30,15 @@ export const SaveToPhotosPrompt: React.FC = () => {
         return next;
       });
     },
+    // The gallery or its access changed: these files are not for the page
+    // any more (codex review).
+    cancel: () => {
+      setRequest((current) => {
+        current?.resolve('dismissed');
+        return null;
+      });
+      setSharing(false);
+    },
     tooLarge: () => toast.info(t('gallery.saveToPhotos.tooLarge', 'These photos are too large to save to Photos at once (over 30 MB), so they come as a zip. Select fewer to save them to Photos.')),
   }), [t]);
   // A request still open when the prompt unmounts must not hang its caller.
@@ -37,16 +50,22 @@ export const SaveToPhotosPrompt: React.FC = () => {
   const close = (choice: 'shared' | 'dismissed' | 'fallback') => {
     request.resolve(choice);
     setRequest(null);
+    setSharing(false);
   };
 
   const save = () => {
+    if (sharing) return;
+    setSharing(true);
     // Called inside the click, with nothing awaited before it: this tap is
     // the user gesture share() needs.
     navigator.share({ files: request.files, ...(request.title ? { title: request.title } : {}) })
       .then(() => close('shared'))
       .catch((error: DOMException) => {
         // Sheet dismissed: stay here, the guest may still want the zip.
-        if (error?.name === 'AbortError') return;
+        if (error?.name === 'AbortError') {
+          setSharing(false);
+          return;
+        }
         close('fallback');
       });
   };
@@ -54,17 +73,21 @@ export const SaveToPhotosPrompt: React.FC = () => {
   return (
     <Modal
       open
-      onClose={() => close('dismissed')}
+      onClose={() => { if (!sharing) close('dismissed'); }}
       title={t('gallery.saveToPhotos.title', 'Save to Photos')}
       size="sm"
+      // Above the gallery's own bands (z-[60]) and its lightbox, like the
+      // download-size dialog (codex review).
+      layerClassName="z-[10000]"
+      initialFocusRef={saveRef}
       footer={
         <>
-          <Button variant="outline" onClick={() => close('fallback')} leftIcon={<Download className="w-4 h-4" />}>
+          <Button variant="outline" onClick={() => close('fallback')} disabled={sharing} leftIcon={<Download className="w-4 h-4" />}>
             {request.fallback === 'zip'
               ? t('gallery.saveToPhotos.zipInstead', 'Download zip instead')
               : t('gallery.saveToPhotos.fileInstead', 'Download file instead')}
           </Button>
-          <Button variant="primary" onClick={save} leftIcon={<ImageDown className="w-4 h-4" />}>
+          <Button ref={saveRef} variant="primary" onClick={save} disabled={sharing} leftIcon={<ImageDown className="w-4 h-4" />}>
             {t('gallery.saveToPhotos.save', 'Save to Photos')}
           </Button>
         </>

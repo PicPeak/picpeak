@@ -89,6 +89,15 @@ const MAX_WEB_SHARE_FILES = 25;
 // of a modern camera. Above this the selection goes to the zip.
 export const MAX_WEB_SHARE_BYTES = 30 * 1024 * 1024;
 
+/**
+ * For the iOS share path of a selection: `onProgress` is called as photos
+ * arrive, `isCurrent` says whether the page still wants the result.
+ */
+export interface DeviceSaveOptions {
+  onProgress?: () => void;
+  isCurrent?: () => boolean;
+}
+
 /** How the iOS share path for a selection ended (issue 2787 adds too_large). */
 export type DeviceSaveResult = 'shared' | 'dismissed' | 'fallback' | 'too_large';
 
@@ -398,11 +407,11 @@ export const galleryService = {
     });
   },
 
-  async trySaveSelectedToDevice(slug: string, photoIds: number[]): Promise<DeviceSaveResult> {
+  async trySaveSelectedToDevice(slug: string, photoIds: number[], options: DeviceSaveOptions = {}): Promise<DeviceSaveResult> {
     if (!isIOS() || isGalleryLimited(slug) || photoIds.length === 0 || photoIds.length > MAX_WEB_SHARE_FILES) return 'fallback';
     // Asked here, not by the fetches below: a refused fetch only falls back.
     await ensureDownloadIdentity(slug);
-    return this.trySaveMultipleToDevice(slug, photoIds);
+    return this.trySaveMultipleToDevice(slug, photoIds, options);
   },
 
   // ── Custom-resolution downloads (#858) ──────────────────────────────────
@@ -473,6 +482,7 @@ export const galleryService = {
   async trySaveMultipleToDevice(
     slug: string,
     photoIds: number[],
+    { onProgress, isCurrent }: DeviceSaveOptions = {},
   ): Promise<DeviceSaveResult> {
     const fetched: Array<{ blob: Blob; serverFilename: string | null }> = [];
     try {
@@ -483,7 +493,10 @@ export const galleryService = {
       // leave the user wondering which photos were saved.
       let total = 0;
       for (const id of photoIds) {
-        const entry = await this.fetchPhotoBlob(slug, id);
+        // The bytes arriving keep the caller's busy guard alive (codex
+        // review): 25 originals one after another can outlast it.
+        const entry = await this.fetchPhotoBlob(slug, id, onProgress);
+        onProgress?.();
         total += entry.blob.size;
         if (total > MAX_WEB_SHARE_BYTES) return 'too_large';
         fetched.push(entry);
@@ -509,7 +522,9 @@ export const galleryService = {
       return 'shared';
     } catch (err) {
       if ((err as DOMException)?.name === 'AbortError') return 'dismissed';
-      if (isExpiredGesture(err)) return requestShareTap(files, 'zip');
+      // Asked only while the page still shows the gallery these files came
+      // from (codex review): its access or scope may have changed meanwhile.
+      if (isExpiredGesture(err)) return isCurrent && !isCurrent() ? 'fallback' : requestShareTap(files, 'zip');
       return 'fallback';
     }
   },
