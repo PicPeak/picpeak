@@ -110,4 +110,25 @@ describe('AdminPhotoViewer with several categories per photo (issue 2742)', () =
     finish();
     await waitFor(() => expect(box('Party').disabled).toBe(false));
   });
+
+  it('shows a refreshed list once the saved one came back', async () => {
+    updatePhotoCategories.mockReset();
+    updatePhotoCategories.mockResolvedValue({});
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = (p: AdminPhoto) => (
+      <QueryClientProvider client={client}>
+        <AdminPhotoViewer photos={[p]} initialIndex={0} eventId={42} onClose={vi.fn()} onPhotoDeleted={vi.fn()} categories={categories} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(photo));
+    fireEvent.click(screen.getByText('Change'));
+    const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+    fireEvent.click(box('Portraits'));
+    await waitFor(() => expect(box('Party').disabled).toBe(false));
+    // The refetch brings the saved list, then someone else's change.
+    rerender(view({ ...photo, category_ids: [1, 2, 3] } as AdminPhoto));
+    rerender(view({ ...photo, category_ids: [3] } as AdminPhoto));
+    await waitFor(() => expect(box('Party').checked).toBe(false));
+    expect(box('Portraits').checked).toBe(true);
+  });
 });

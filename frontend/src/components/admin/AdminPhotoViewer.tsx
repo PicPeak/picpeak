@@ -347,6 +347,14 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   const [categoryDraft, setCategoryDraft] = useState<{ photoId: number; ids: number[] } | null>(null);
   const [savingCategories, setSavingCategories] = useState(false);
   const photoCategoryIds = categoryDraft?.photoId === currentPhoto.id ? categoryDraft.ids : savedCategoryIds;
+  // Retired once the refreshed photo carries the saved list (codex review),
+  // so a later change by someone else shows instead of a stale draft.
+  const savedKey = savedCategoryIds.join(',');
+  useEffect(() => {
+    if (!savingCategories && categoryDraft && categoryDraft.photoId === currentPhoto.id && categoryDraft.ids.join(',') === savedKey) {
+      setCategoryDraft(null);
+    }
+  }, [savingCategories, categoryDraft, currentPhoto.id, savedKey]);
   const handleCategoryToggle = async (categoryId: number) => {
     if (savingCategories) return;
     const before = photoCategoryIds;

@@ -329,4 +329,27 @@ describe('several categories per photo (issue 2742)', () => {
     const body = typeof res.body === 'object' && res.body.photos ? res.body : JSON.parse(res.text);
     expect(body.photos.map((p) => p.id)).toEqual([photoId]);
   });
+
+  // Codex review round 2.
+  it('refuses ids that only coerce to numbers', async () => {
+    for (const bad of [true, [partyId], '1e3', 2147483648]) {
+      expect((await patch(photoId, { category_ids: [bad] })).status).toBe(400);
+    }
+    expect((await bulk([photoId], { add_category_id: true })).status).toBe(400);
+  });
+
+  it('writes more extra categories than SQLite takes in one insert', async () => {
+    const many = [];
+    for (let i = 0; i < 510; i += 1) {
+      many.push(unwrap(await db('photo_categories').insert({
+        event_id: eventId, name: `Bulk ${i}`, slug: `mc-bulk-${i}`, is_global: false, created_at: new Date().toISOString(),
+      }).returning('id')));
+    }
+    const res = await patch(photoId, { category_ids: [partyId, ...many] });
+    expect(res.status).toBe(200);
+    expect((await extrasOf(photoId)).length).toBe(510);
+    await db('photo_extra_categories').del();
+    await db('photo_categories').whereIn('id', many).del();
+  }, 60000);
+
 });

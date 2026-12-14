@@ -74,7 +74,7 @@ const NATURAL_NAME_ORDER = new Intl.Collator('en', { numeric: true });
 // Category ids are resolved within one event's scope (#500 / #525); shared
 // with the gallery upload route.
 const { outOfScopeCategoryError, resolveCategoryAssignment } = require('../utils/categoryScope');
-const { parseBooleanInput } = require('../utils/parsers');
+const { parseBooleanInput, parsePositiveInt32 } = require('../utils/parsers');
 const { resolveUploadPlacement, placementColumns, afterUploadPlacement } = require('../services/uploadPlacement');
 
 /** `folder_id` from a request as a photo column: a folder of this event, or null for the root. */
@@ -135,8 +135,9 @@ async function categoryIdsUpdate(eventId, rawIds) {
   if (!Array.isArray(rawIds)) return { errorBody: { error: 'category_ids must be an array of category ids' } };
   const ids = [];
   for (const raw of rawIds) {
-    const id = Number(raw);
-    if (!Number.isInteger(id) || id <= 0) return { errorBody: { error: 'category_ids must be an array of category ids' } };
+    // Strictly: true or [1] are no id, and nothing past int4 (codex review).
+    const id = parsePositiveInt32(raw);
+    if (id === null) return { errorBody: { error: 'category_ids must be an array of category ids' } };
     const assignment = await resolveCategoryAssignment(eventId, id);
     if (!assignment) return { errorBody: outOfScopeCategoryError(id) };
     if (assignment.folder_id) return { errorBody: { error: 'A folder is not a category; move the photo with folder_id', code: 'CATEGORY_IS_FOLDER' } };
@@ -1352,10 +1353,15 @@ router.post('/:eventId/photos/bulk-update', adminAuth, requirePermission('photos
             .update(otherUpdates);
         }
         if (categoryOp) {
-          const rows = await livePhotos(trx)
+          // Locked on PostgreSQL (codex review): two bulk changes to the same
+          // photos would otherwise both read the old primary and the second
+          // would overwrite the first.
+          const query = livePhotos(trx)
             .whereIn('id', photoIds)
             .where('event_id', eventId)
             .select('id', 'event_id', 'category_id');
+          if (trx.client.config.client === 'pg') query.forUpdate();
+          const rows = await query;
           const apply = categoryOp.op === 'add' ? extraCategories.addCategory : extraCategories.removeCategory;
           const changed = await apply(trx, rows, categoryOp.categoryId);
           // No longer automatic, but only where the categories changed: a
@@ -1365,7 +1371,10 @@ router.post('/:eventId/photos/bulk-update', adminAuth, requirePermission('photos
             await trx('photos').whereIn('id', changed.slice(i, i + 500)).update({ auto_categorized: false });
           }
         } else if (multiCategory && Object.prototype.hasOwnProperty.call(otherUpdates, 'category_id')) {
-          await extraCategories.clearExtras(trx, photoIds);
+          // Only the photos still live: one trashed meanwhile kept its
+          // primary above, and keeps its extras too (codex review).
+          const live = await livePhotos(trx).whereIn('id', photoIds).where('event_id', eventId).pluck('id');
+          await extraCategories.clearExtras(trx, live);
         }
       });
     }

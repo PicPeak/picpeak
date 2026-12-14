@@ -79,11 +79,8 @@ function whereInCategory(query, categoryId, column = 'photos.category_id') {
 async function setExtras(trx, photo, extraIds) {
   const ids = toIds(extraIds);
   await trx(TABLE).where('photo_id', photo.id).del();
-  if (ids.length) {
-    await trx(TABLE).insert(ids.map((categoryId) => ({
-      photo_id: photo.id, category_id: categoryId, event_id: photo.event_id,
-    })));
-  }
+  const rows = ids.map((categoryId) => ({ photo_id: photo.id, category_id: categoryId, event_id: photo.event_id }));
+  for (let i = 0; i < rows.length; i += INSERT_BATCH) await trx(TABLE).insert(rows.slice(i, i + INSERT_BATCH));
   return ids;
 }
 

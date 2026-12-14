@@ -195,7 +195,9 @@ describe('archive restore restores categories (flat archives included)', () => {
     expect(res.status).toBe(200);
     const photoId = typeof photoRow === 'object' ? photoRow.id : photoRow;
     const foodId = typeof food === 'object' ? food.id : food;
-    expect((await db('photo_extra_categories').where('photo_id', photoId).pluck('category_id')).map(Number)).toEqual([Number(foodId)]);
+    // Without a primary, the first existing extra becomes it (codex review).
+    expect(Number((await db('photos').where('id', photoId).first()).category_id)).toBe(Number(foodId));
+    expect(await db('photo_extra_categories').where('photo_id', photoId).first()).toBeUndefined();
     expect(await db('photo_categories').where({ event_id: eventId, name: 'GoneName' }).first()).toBeFalsy();
   });
 

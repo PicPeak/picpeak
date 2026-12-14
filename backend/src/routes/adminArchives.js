@@ -892,6 +892,15 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
         duplicateLinks.push({ path: storageKey, archivedId: manifestEntry?.id ?? null, of: manifestEntry?.duplicate_of_photo_id ?? null });
       }
 
+      // The extra categories of the photos about to be inserted, created
+      // BEFORE the rows go in (codex review): a restore that stops after the
+      // insert finds them on its retry, where those rows count as kept and
+      // only existing categories are linked.
+      for (const [extraPath, names] of extraCategoryNamesByPath) {
+        if (existingPhotoPaths.has(extraPath)) continue;
+        for (const name of names) await resolveCategoryId(name);
+      }
+
       // Insert new photos if any
       if (extractedPhotos.length > 0) {
         await insertRestoredPhotos(extractedPhotos);
@@ -968,23 +977,36 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           return shared ? shared.id : null;
         };
         const links = [];
+        // A photo with extras but no primary takes the first as its primary
+        // (codex review): every photo with a category has one, as the admin
+        // routes keep it.
+        const primaries = [];
         for (const photo of restored) {
           const kept = existingPhotoPaths.has(photo.path);
           // A kept row that still has its extras needs nothing.
           if (kept && hasExtras.has(Number(photo.id))) continue;
-          const seen = new Set([Number(photo.category_id)]);
+          let primary = photo.category_id == null ? null : Number(photo.category_id);
+          const seen = new Set(primary == null ? [] : [primary]);
           for (const name of extraCategoryNamesByPath.get(photo.path) || []) {
             const categoryId = kept ? await existingCategoryId(name) : await resolveCategoryId(name);
             if (!categoryId || seen.has(Number(categoryId)) || linked.has(`${photo.id}:${categoryId}`)) continue;
             const row = await db('photo_categories').where('id', categoryId).first('is_folder');
             if (!row || parseBooleanInput(row.is_folder, false)) continue;
             seen.add(Number(categoryId));
+            if (primary == null) {
+              primary = Number(categoryId);
+              primaries.push({ id: photo.id, categoryId: primary });
+              continue;
+            }
             links.push({ photo_id: photo.id, category_id: categoryId, event_id: archive.id });
           }
         }
         // Small batches: SQLite caps a multi-row insert's compound SELECT
         // at 500 terms.
         await db.transaction(async (trx) => {
+          for (const { id, categoryId } of primaries) {
+            await trx('photos').where({ id }).whereNull('category_id').update({ category_id: categoryId });
+          }
           for (let i = 0; i < links.length; i += 100) await trx('photo_extra_categories').insert(links.slice(i, i + 100));
         });
       }
