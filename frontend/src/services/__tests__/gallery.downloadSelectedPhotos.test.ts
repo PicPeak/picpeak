@@ -6,7 +6,7 @@ import { galleryService } from '../gallery.service';
 import { markGalleryLimited } from '../../utils/downloadLimit';
 import { setDownloadIdentityGate } from '../../utils/downloadIdentity';
 import { MAX_WEB_SHARE_BYTES } from '../gallery.service';
-import { setShareTapHost, type ShareTapChoice } from '../shareTapPrompt';
+import { cancelShareTap, setShareTapHost, type ShareTapChoice } from '../shareTapPrompt';
 
 const ios = (enabled = true, ipad = false) => Object.defineProperties(navigator, {
   userAgent: { configurable: true, value: enabled && !ipad ? 'iPhone' : 'Macintosh' },
@@ -163,13 +163,65 @@ describe('iOS share after the tap expired (issue 2787)', () => {
     fallback.unmount();
   });
 
-  it('reports progress per photo and asks no prompt for a page that moved on (codex review)', async () => {
+  it('fetches nothing and asks nothing for a run the page has left (codex review)', async () => {
     const { seen, unmount } = host('shared');
-    const onProgress = vi.fn();
-    expired();
-    expect(await galleryService.trySaveSelectedToDevice('party', [1, 2], { onProgress, isCurrent: () => false })).toBe('fallback');
+    expect(await galleryService.trySaveSelectedToDevice('party', [1, 2], { isCurrent: () => false })).toBe('dismissed');
+    expect(galleryService.fetchPhotoBlob).not.toHaveBeenCalled();
     expect(seen).toHaveLength(0);
-    expect(onProgress.mock.calls.length).toBeGreaterThanOrEqual(2);
     unmount();
+  });
+
+  it('passes real progress to each fetch', async () => {
+    const onProgress = vi.fn();
+    await galleryService.trySaveSelectedToDevice('party', [1, 2], { onProgress });
+    expect(galleryService.fetchPhotoBlob).toHaveBeenCalledWith('party', 1, onProgress);
+    expect(galleryService.fetchPhotoBlob).toHaveBeenCalledWith('party', 2, onProgress);
+  });
+
+  it('stops between photos once the gallery is left', async () => {
+    const { seen, unmount } = host('shared');
+    vi.mocked(galleryService.fetchPhotoBlob).mockImplementationOnce(async () => {
+      cancelShareTap();
+      return { blob: new Blob(['x'], { type: 'image/jpeg' }), serverFilename: 'a.jpg' };
+    });
+    expect(await galleryService.trySaveSelectedToDevice('party', [1, 2, 3])).toBe('dismissed');
+    expect(galleryService.fetchPhotoBlob).toHaveBeenCalledTimes(1);
+    expect(navigator.share).not.toHaveBeenCalled();
+    expect(seen).toHaveLength(0);
+    unmount();
+  });
+
+  it('saves nothing of a single photo once the gallery is left while it arrives', async () => {
+    const download = vi.spyOn(galleryService, 'triggerBrowserDownload').mockImplementation(() => {});
+    vi.mocked(galleryService.fetchPhotoBlob).mockImplementationOnce(async () => {
+      cancelShareTap();
+      return { blob: new Blob(['x'], { type: 'image/jpeg' }), serverFilename: 'a.jpg' };
+    });
+    await galleryService.savePhotoToDeviceUnchecked('party', 1, 'a.jpg');
+    expect(navigator.share).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('keeps the busy guard alive only while the prompt waits', async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (c: ShareTapChoice) => void;
+      const unmount = setShareTapHost({ show: (request) => { answer = request.resolve; } });
+      const onProgress = vi.fn();
+      expired();
+      const result = galleryService.trySaveSelectedToDevice('party', [1], { onProgress });
+      await vi.advanceTimersByTimeAsync(0);
+      onProgress.mockClear();
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(onProgress).toHaveBeenCalledTimes(2);
+      answer('dismissed');
+      expect(await result).toBe('dismissed');
+      onProgress.mockClear();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onProgress).not.toHaveBeenCalled();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

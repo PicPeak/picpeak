@@ -12,7 +12,7 @@ import {
 } from '../utils/downloadLimit';
 import { SELECTED_DOWNLOAD_LIMIT } from '../components/gallery/folders';
 import { ensureDownloadIdentity, withDownloadIdentity, withGuestTicket } from '../utils/downloadIdentity';
-import { isExpiredGesture, requestShareTap } from './shareTapPrompt';
+import { isExpiredGesture, isStaleShare, requestShareTap, shareGeneration } from './shareTapPrompt';
 
 // Gallery pages beyond the first are fetched this many at a time (#1357).
 const PAGE_FETCH_CONCURRENCY = 4;
@@ -258,7 +258,12 @@ export const galleryService = {
       return;
     }
 
+    // The gallery this download started in (issue 2787, codex review): if
+    // the page leaves it while the photo arrives, nothing is shared, asked
+    // or saved.
+    const startedIn = shareGeneration();
     const fetched = await this.fetchPhotoBlob(slug, photoId, onProgress, resolution);
+    if (isStaleShare(startedIn)) return;
     const resolvedFilename = fetched.serverFilename || filename;
 
     // canShare() returns false on browsers without Web Share file
@@ -287,7 +292,7 @@ export const galleryService = {
         // 2787): ask for another one rather than handing over a file the
         // guest cannot save to Photos.
         if (isExpiredGesture(err)) {
-          const choice = await requestShareTap([file], 'file', resolvedFilename);
+          const choice = await requestShareTap([file], 'file', resolvedFilename, startedIn);
           if (choice !== 'fallback') return;
         }
       }
@@ -484,6 +489,10 @@ export const galleryService = {
     photoIds: number[],
     { onProgress, isCurrent }: DeviceSaveOptions = {},
   ): Promise<DeviceSaveResult> {
+    // The gallery and run this started in (codex review): once the page has
+    // left either, nothing more is fetched, shared or asked.
+    const startedIn = shareGeneration();
+    const stale = () => isStaleShare(startedIn) || (isCurrent ? !isCurrent() : false);
     const fetched: Array<{ blob: Blob; serverFilename: string | null }> = [];
     try {
       // One after another, counting the bytes (issue 2787): a selection
@@ -493,10 +502,11 @@ export const galleryService = {
       // leave the user wondering which photos were saved.
       let total = 0;
       for (const id of photoIds) {
+        if (stale()) return 'dismissed';
         // The bytes arriving keep the caller's busy guard alive (codex
-        // review): 25 originals one after another can outlast it.
+        // review): 25 originals one after another can outlast it. Real
+        // progress only: a stalled request still runs into its timeout.
         const entry = await this.fetchPhotoBlob(slug, id, onProgress);
-        onProgress?.();
         total += entry.blob.size;
         if (total > MAX_WEB_SHARE_BYTES) return 'too_large';
         fetched.push(entry);
@@ -516,6 +526,7 @@ export const galleryService = {
       navigator.canShare({ files });
 
     if (!canShareFiles) return 'fallback';
+    if (stale()) return 'dismissed';
 
     try {
       await navigator.share({ files });
@@ -524,7 +535,17 @@ export const galleryService = {
       if ((err as DOMException)?.name === 'AbortError') return 'dismissed';
       // Asked only while the page still shows the gallery these files came
       // from (codex review): its access or scope may have changed meanwhile.
-      if (isExpiredGesture(err)) return isCurrent && !isCurrent() ? 'fallback' : requestShareTap(files, 'zip');
+      if (isExpiredGesture(err)) {
+        if (stale()) return 'dismissed';
+        // The guest is choosing, not stalled: keep the caller's busy guard
+        // alive while the prompt waits, and only then.
+        const keepAlive = onProgress ? setInterval(onProgress, 10_000) : undefined;
+        try {
+          return await requestShareTap(files, 'zip', undefined, startedIn);
+        } finally {
+          if (keepAlive !== undefined) clearInterval(keepAlive);
+        }
+      }
       return 'fallback';
     }
   },

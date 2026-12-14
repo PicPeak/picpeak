@@ -99,4 +99,42 @@ describe('SaveToPhotosPrompt', () => {
     expect(save.closest('.fixed')?.className).toContain('z-[10000]');
     await waitFor(() => expect(document.activeElement).toBe(save));
   });
+
+  // Codex review round 2.
+  it('dismisses an open request when it unmounts', async () => {
+    const { unmount } = render(<SaveToPhotosPrompt />);
+    let result!: Promise<string>;
+    act(() => { result = requestShareTap([file], 'file'); });
+    await screen.findByRole('button', { name: 'Save to Photos' });
+    unmount();
+    expect(await result).toBe('dismissed');
+  });
+
+  it('lets a cancelled request\'s late share answer leave the next prompt alone', async () => {
+    let settleFirst!: () => void;
+    vi.mocked(navigator.share).mockReturnValueOnce(new Promise<void>((r) => { settleFirst = r; }));
+    render(<SaveToPhotosPrompt />);
+    act(() => { void requestShareTap([file], 'zip'); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Photos' }));
+    act(() => cancelShareTap());
+    let second!: Promise<string>;
+    act(() => { second = requestShareTap([file], 'file'); });
+    expect(await screen.findByRole('button', { name: 'Download file instead' })).toBeInTheDocument();
+    await act(async () => { settleFirst(); });
+    // The second prompt is still there, and still unanswered.
+    expect(screen.getByRole('button', { name: 'Download file instead' })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Download file instead' }));
+    expect(await second).toBe('fallback');
+  });
+
+  it('answers a request from a gallery the page has left without showing it', async () => {
+    render(<SaveToPhotosPrompt />);
+    const { shareGeneration } = await import('../../../services/shareTapPrompt');
+    const startedIn = shareGeneration();
+    act(() => cancelShareTap());
+    let result!: Promise<string>;
+    act(() => { result = requestShareTap([file], 'zip', undefined, startedIn); });
+    expect(await result).toBe('dismissed');
+    expect(screen.queryByRole('button', { name: 'Save to Photos' })).toBeNull();
+  });
 });

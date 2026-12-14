@@ -41,9 +41,14 @@ export const SaveToPhotosPrompt: React.FC = () => {
     },
     tooLarge: () => toast.info(t('gallery.saveToPhotos.tooLarge', 'These photos are too large to save to Photos at once (over 30 MB), so they come as a zip. Select fewer to save them to Photos.')),
   }), [t]);
-  // A request still open when the prompt unmounts must not hang its caller.
+  // The request on screen, for the share's late answers (codex review): one
+  // cancelled while its sheet was opening must not close the next one.
+  const activeRef = useRef<ShareTapRequest | null>(null);
+  activeRef.current = request;
+  // A request still open when the prompt unmounts must not hang its caller,
+  // nor start a download for a page the guest has left: it is dismissed.
   // After close() this is a no-op: a promise settles once.
-  useEffect(() => () => request?.resolve('fallback'), [request]);
+  useEffect(() => () => request?.resolve('dismissed'), [request]);
 
   if (!request) return null;
 
@@ -56,11 +61,14 @@ export const SaveToPhotosPrompt: React.FC = () => {
   const save = () => {
     if (sharing) return;
     setSharing(true);
+    const mine = request;
+    const stillMine = () => activeRef.current === mine;
     // Called inside the click, with nothing awaited before it: this tap is
     // the user gesture share() needs.
-    navigator.share({ files: request.files, ...(request.title ? { title: request.title } : {}) })
-      .then(() => close('shared'))
+    navigator.share({ files: mine.files, ...(mine.title ? { title: mine.title } : {}) })
+      .then(() => { if (stillMine()) close('shared'); })
       .catch((error: DOMException) => {
+        if (!stillMine()) return;
         // Sheet dismissed: stay here, the guest may still want the zip.
         if (error?.name === 'AbortError') {
           setSharing(false);

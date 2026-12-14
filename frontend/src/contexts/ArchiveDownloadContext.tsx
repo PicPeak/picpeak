@@ -100,9 +100,6 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
     if (!part) {
       sharing.current = true;
       const run = lifetime.current;
-      // Kept alive while the photos arrive and the prompt waits for a tap,
-      // as the zip's build keeps it alive (issue 2787, codex review).
-      const keepAlive = onProgress ? window.setInterval(onProgress, 10_000) : undefined;
       try {
         const share = await galleryService.trySaveSelectedToDevice(slug, photoIds, {
           onProgress,
@@ -114,7 +111,6 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
         else if (share !== 'fallback') return share === 'shared';
       } finally {
         sharing.current = false;
-        if (keepAlive !== undefined) window.clearInterval(keepAlive);
       }
     }
     return prepare(slug, [...photoIds], part, onProgress);
