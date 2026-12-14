@@ -81,4 +81,14 @@ describe('gallery payload: several categories per photo', () => {
     expect(data.photos.find((p) => p.id === photoId).category_ids).toEqual([partyId]);
     expect(data.categories.map((c) => c.id)).toEqual([partyId]);
   });
+
+  // Codex review round 3: a slideshow has no category filter, and its pinned
+  // selection is not what the extras lookup would see.
+  it('lists no extra categories for a slideshow', async () => {
+    await setFlag('multiCategory', true);
+    const event = await db('events').where('id', eventId).first();
+    const data = await service.getGalleryPhotos({ event, identity: { guestIdentifier: 'x' }, accessLevel: 'slideshow', slug: 'mcg' });
+    expect(data.categories.map((c) => c.id)).toEqual([partyId]);
+    expect(data.photos.find((p) => p.id === photoId).category_ids).toEqual([partyId]);
+  });
 });

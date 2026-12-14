@@ -153,8 +153,10 @@ async function promoteOrphanExtras(conn = db) {
   const first = new Map();
   for (const row of rows) if (!first.has(Number(row.photo_id))) first.set(Number(row.photo_id), Number(row.category_id));
   for (const [photoId, categoryId] of first) {
-    await conn('photos').where('id', photoId).whereNull('category_id').update({ category_id: categoryId });
-    await conn(TABLE).where({ photo_id: photoId, category_id: categoryId }).del();
+    // Only where the promotion won: a photo given a primary meanwhile keeps
+    // this one as an extra (codex review).
+    const promoted = await conn('photos').where('id', photoId).whereNull('category_id').update({ category_id: categoryId });
+    if (promoted) await conn(TABLE).where({ photo_id: photoId, category_id: categoryId }).del();
   }
   return first.size;
 }

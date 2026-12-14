@@ -514,7 +514,9 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
   // Several categories per photo (issue 2742): the extra ones of the photos
   // this viewer may see count as used too.
   const multiCategory = await extraCategories.isMultiCategoryEnabled();
-  const usedExtraIds = multiCategory && !hiddenForGuest
+  // Not for a slideshow (codex review): it has no category filter, and a
+  // pinned one shows a selection whose extras this lookup would not respect.
+  const usedExtraIds = multiCategory && !hiddenForGuest && accessLevel !== 'slideshow'
     ? await db(extraCategories.TABLE)
       // Processed photos only, as for the folders: a category held only by
       // a photo that is still processing or failed must not ship its name.
@@ -601,7 +603,7 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
   const filterCategoryIdOf = (photo) => (legacyFolderId(photo) ? null : (photo.category_id || null));
   // Every filter category of a photo, primary first (issue 2742); only ones
   // this payload lists, never a folder.
-  const extrasOf = multiCategory ? await extraCategories.extrasByPhoto(photos.map((p) => p.id)) : new Map();
+  const extrasOf = multiCategory && accessLevel !== 'slideshow' ? await extraCategories.extrasByPhoto(photos.map((p) => p.id)) : new Map();
   const filterCategoryIdsOf = (photo) => extraCategories
     .effectiveIds(filterCategoryIdOf(photo), extrasOf.get(Number(photo.id)))
     .filter((id) => categoryMap[id] && !categoryMap[id].is_folder);

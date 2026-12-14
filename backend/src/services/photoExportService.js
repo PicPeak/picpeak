@@ -119,13 +119,19 @@ class PhotoExportService {
     // Every filter category by name, primary first (issue 2742). With one
     // category per photo it is just the primary.
     const extraCategories = require('./photoExtraCategories');
-    const extras = await extraCategories.isMultiCategoryEnabled()
-      ? await db(extraCategories.TABLE + ' as x')
-        .join('photo_categories as c', 'c.id', 'x.category_id')
-        .whereIn('x.photo_id', photos.map((p) => p.id))
-        .orderBy('x.id', 'asc')
-        .select('x.photo_id', 'c.name')
-      : [];
+    // In batches, as extrasByPhoto reads them (codex review): a whole-gallery
+    // export would otherwise put every photo id into one statement.
+    const extras = [];
+    if (await extraCategories.isMultiCategoryEnabled()) {
+      const ids = photos.map((p) => p.id);
+      for (let i = 0; i < ids.length; i += 500) {
+        extras.push(...await db(extraCategories.TABLE + ' as x')
+          .join('photo_categories as c', 'c.id', 'x.category_id')
+          .whereIn('x.photo_id', ids.slice(i, i + 500))
+          .orderBy('x.id', 'asc')
+          .select('x.photo_id', 'c.name'));
+      }
+    }
     const extraNames = new Map();
     for (const row of extras) {
       const key = Number(row.photo_id);
