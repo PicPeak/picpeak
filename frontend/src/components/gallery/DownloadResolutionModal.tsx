@@ -78,6 +78,11 @@ interface DownloadResolutionModalProps {
   onClose: () => void;
   /** Called, before onClose, once a download was handed to the browser. */
   onDownloaded?: () => void;
+  /**
+   * The selection was too large to save to Photos and comes as this zip
+   * (issue 2787): said in the dialog, where a toast would sit under it.
+   */
+  shareTooLarge?: boolean;
 }
 
 export const DownloadResolutionModal: React.FC<DownloadResolutionModalProps> = ({
@@ -88,6 +93,7 @@ export const DownloadResolutionModal: React.FC<DownloadResolutionModalProps> = (
   startedJob,
   onRetry,
   part,
+  shareTooLarge = false,
   photoIds,
   quotaPhotos,
   photo,
@@ -356,6 +362,11 @@ export const DownloadResolutionModal: React.FC<DownloadResolutionModalProps> = (
             <X className="w-5 h-5" />
           </button>
         </div>
+        {shareTooLarge && (
+          <p className="mb-4 text-sm text-muted-theme" role="status">
+            {t('gallery.saveToPhotos.tooLarge', 'These photos are too large to save to Photos at once (over 30 MB), so they come as a zip. Select fewer to save them to Photos.')}
+          </p>
+        )}
 
         {phase === 'choose' && (
           <>

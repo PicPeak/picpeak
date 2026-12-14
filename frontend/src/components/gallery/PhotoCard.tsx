@@ -123,7 +123,11 @@ export interface PhotoCardProps {
    * otherwise, line up to its right in one row, followed by `topLeftExtras`.
    */
   topLeftControl?: React.ReactNode;
-  /** Rendered last in the `topLeftControl` row (Masonry's count chips). */
+  /**
+   * Rendered last in the top-left row (Masonry's count chips), after the
+   * colour-label dots. Opens that row on its own when there is no
+   * `topLeftControl`.
+   */
   topLeftExtras?: React.ReactNode;
   /**
    * One lane along the bottom edge instead of the corners (Gallery Folio,
@@ -702,7 +706,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
               decision={photo.my_decision}
               part="ring"
             />
-          ) : topLeftControl ? (
+          ) : topLeftControl || topLeftExtras ? (
             <>
               <ColorLabelBadge
                 colorLabel={photo.my_color_label}
@@ -711,8 +715,19 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
                 part="ring"
               />
               {/* The toggle takes the corner; the dots sit right of it, so
-                  neither covers the other (issue 1992). */}
-              <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5">
+                  neither covers the other (issue 1992). Without a toggle the
+                  extras still join this row: placed in the same corner on
+                  their own, they painted over the dots and the guest's
+                  approve / reject mark (issue 2777). */}
+              {/* Bounded by the checkbox in the other corner and wrapping
+                  onto a second line, so four count chips on a narrow tile
+                  stay inside it; the toggle and the dots lead (issue 2777).
+                  Decorative but for the toggle: a wrapped line can reach
+                  the centred action buttons on a short tile, and must not
+                  take their clicks (codex review). And bounded by the tile's
+                  height: on a very short tile the lines that do not fit are
+                  cut off rather than painted over the next photo. */}
+              <div className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-3rem)] max-h-[calc(100%-1rem)] overflow-hidden flex-wrap items-center gap-1.5 pointer-events-none [&>button]:pointer-events-auto">
                 {topLeftControl}
                 <ColorLabelBadge
                   colorLabel={photo.my_color_label}

@@ -12,6 +12,7 @@ import {
 } from '../utils/downloadLimit';
 import { SELECTED_DOWNLOAD_LIMIT } from '../components/gallery/folders';
 import { ensureDownloadIdentity, withDownloadIdentity, withGuestTicket } from '../utils/downloadIdentity';
+import { isExpiredGesture, isStaleShare, requestShareTap, shareGeneration } from './shareTapPrompt';
 
 // Gallery pages beyond the first are fetched this many at a time (#1357).
 const PAGE_FETCH_CONCURRENCY = 4;
@@ -82,6 +83,23 @@ function isIOS(): boolean {
 // would buffer 5 GB on the device. Above this cap we fall through to
 // the existing server-side zip flow.
 const MAX_WEB_SHARE_FILES = 25;
+
+// And on their size (issue 2787): every file is held in memory before the
+// share sheet opens, and a phone's memory runs out well before 25 originals
+// of a modern camera. Above this the selection goes to the zip.
+export const MAX_WEB_SHARE_BYTES = 30 * 1024 * 1024;
+
+/**
+ * For the iOS share path of a selection: `onProgress` is called as photos
+ * arrive, `isCurrent` says whether the page still wants the result.
+ */
+export interface DeviceSaveOptions {
+  onProgress?: () => void;
+  isCurrent?: () => boolean;
+}
+
+/** How the iOS share path for a selection ended (issue 2787 adds too_large). */
+export type DeviceSaveResult = 'shared' | 'dismissed' | 'fallback' | 'too_large';
 
 // Counts-only snapshot returned by GET /gallery/:slug/uploads/status.
 export interface UploadProcessingStatus {
@@ -240,7 +258,12 @@ export const galleryService = {
       return;
     }
 
+    // The gallery this download started in (issue 2787, codex review): if
+    // the page leaves it while the photo arrives, nothing is shared, asked
+    // or saved.
+    const startedIn = shareGeneration();
     const fetched = await this.fetchPhotoBlob(slug, photoId, onProgress, resolution);
+    if (isStaleShare(startedIn)) return;
     const resolvedFilename = fetched.serverFilename || filename;
 
     // canShare() returns false on browsers without Web Share file
@@ -265,6 +288,13 @@ export const galleryService = {
         // DataError, etc.) is unexpected; surface a download instead so
         // the user still gets the file.
         if ((err as DOMException)?.name === 'AbortError') return;
+        // The tap that started the download has expired by now (issue
+        // 2787): ask for another one rather than handing over a file the
+        // guest cannot save to Photos.
+        if (isExpiredGesture(err)) {
+          const choice = await requestShareTap([file], 'file', resolvedFilename, startedIn);
+          if (choice !== 'fallback') return;
+        }
       }
     }
 
@@ -382,11 +412,11 @@ export const galleryService = {
     });
   },
 
-  async trySaveSelectedToDevice(slug: string, photoIds: number[]): Promise<'shared' | 'dismissed' | 'fallback'> {
+  async trySaveSelectedToDevice(slug: string, photoIds: number[], options: DeviceSaveOptions = {}): Promise<DeviceSaveResult> {
     if (!isIOS() || isGalleryLimited(slug) || photoIds.length === 0 || photoIds.length > MAX_WEB_SHARE_FILES) return 'fallback';
     // Asked here, not by the fetches below: a refused fetch only falls back.
     await ensureDownloadIdentity(slug);
-    return this.trySaveMultipleToDevice(slug, photoIds);
+    return this.trySaveMultipleToDevice(slug, photoIds, options);
   },
 
   // ── Custom-resolution downloads (#858) ──────────────────────────────────
@@ -445,21 +475,47 @@ export const galleryService = {
   //   'dismissed' — user cancelled the share sheet (AbortError); do NOT fall back
   //   'fallback'  — capability missing or unexpected failure; caller should
   //                 use the server-side zip path instead
+  //   'too_large' — over MAX_WEB_SHARE_BYTES (issue 2787); the caller uses
+  //                 the zip and says why
+  //
+  // When iOS refuses the share because the tap has expired (the downloads
+  // took longer than the gesture lasts), the guest is asked to tap once more
+  // (requestShareTap); their choice decides between the sheet and the zip.
   //
   // Callers must gate by isIOS() + count <= MAX_WEB_SHARE_FILES before
   // invoking this; the method does not re-check those conditions.
   async trySaveMultipleToDevice(
     slug: string,
     photoIds: number[],
-  ): Promise<'shared' | 'dismissed' | 'fallback'> {
-    let fetched: Array<{ blob: Blob; serverFilename: string | null }>;
+    { onProgress, isCurrent }: DeviceSaveOptions = {},
+  ): Promise<DeviceSaveResult> {
+    // The gallery and run this started in (codex review): once the page has
+    // left either, nothing more is fetched, shared or asked.
+    const startedIn = shareGeneration();
+    const stale = () => isStaleShare(startedIn) || (isCurrent ? !isCurrent() : false);
+    // No Web Share in this browser or web view: the zip at once, without
+    // fetching every original first (codex review).
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+      return 'fallback';
+    }
+    const fetched: Array<{ blob: Blob; serverFilename: string | null }> = [];
     try {
-      // Parallel fetch — modern browsers cap at ~6 connections per origin
-      // on HTTP/1.1, unlimited on HTTP/2, so 25 concurrent requests is
-      // safe without an explicit semaphore. A single failed fetch
-      // collapses the whole selection back to the zip path; partial
-      // shares would leave the user wondering which photos were saved.
-      fetched = await Promise.all(photoIds.map((id) => this.fetchPhotoBlob(slug, id)));
+      // One after another, counting the bytes (issue 2787): a selection
+      // over MAX_WEB_SHARE_BYTES stops at the photo that crosses it instead
+      // of buffering every original first. A single failed fetch collapses
+      // the whole selection back to the zip path; partial shares would
+      // leave the user wondering which photos were saved.
+      let total = 0;
+      for (const id of photoIds) {
+        if (stale()) return 'dismissed';
+        // The bytes arriving keep the caller's busy guard alive (codex
+        // review): 25 originals one after another can outlast it. Real
+        // progress only: a stalled request still runs into its timeout.
+        const entry = await this.fetchPhotoBlob(slug, id, onProgress);
+        total += entry.blob.size;
+        if (total > MAX_WEB_SHARE_BYTES) return 'too_large';
+        fetched.push(entry);
+      }
     } catch {
       return 'fallback';
     }
@@ -475,12 +531,26 @@ export const galleryService = {
       navigator.canShare({ files });
 
     if (!canShareFiles) return 'fallback';
+    if (stale()) return 'dismissed';
 
     try {
       await navigator.share({ files });
       return 'shared';
     } catch (err) {
       if ((err as DOMException)?.name === 'AbortError') return 'dismissed';
+      // Asked only while the page still shows the gallery these files came
+      // from (codex review): its access or scope may have changed meanwhile.
+      if (isExpiredGesture(err)) {
+        if (stale()) return 'dismissed';
+        // The guest is choosing, not stalled: keep the caller's busy guard
+        // alive while the prompt waits, and only then.
+        const keepAlive = onProgress ? setInterval(onProgress, 10_000) : undefined;
+        try {
+          return await requestShareTap(files, 'zip', undefined, startedIn);
+        } finally {
+          if (keepAlive !== undefined) clearInterval(keepAlive);
+        }
+      }
       return 'fallback';
     }
   },
