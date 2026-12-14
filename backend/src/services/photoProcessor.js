@@ -18,6 +18,7 @@ const { sha256File } = require('./photoDuplicates');
 const mediaAttempts = require('./mediaAttemptService');
 const { refusal: mediaRefusal, isInterruption } = require('./mediaProcessPolicy');
 const { detectedFocalColumns, focalPointOf } = require('../utils/focalPoint');
+const writeUploadExtras = (...args) => require('./uploadPlacement').writeUploadExtras(...args);
 
 function normalizeFiles(files) {
   return Array.isArray(files) ? files.filter(Boolean) : [];
@@ -26,7 +27,9 @@ function normalizeFiles(files) {
 // `placement` (issue 1786): photo columns resolved by uploadPlacement —
 // category_id, folder_id, first_look, pending_folder_request_id. Before it
 // existed this path dropped the category of a chunked upload entirely.
-async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categoryId = null, placement = {}, uploadReservation = null) {
+async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categoryId = null, placement = {}, uploadReservation = null, { extraCategoryIds = [] } = {}) {
+  // extraCategoryIds: the extra categories each photo carries on top of
+  // placement.category_id (issue 2742), written with the row.
   const uploadedPhotos = [];
   const fileList = normalizeFiles(files);
 
@@ -296,9 +299,21 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
         const id = await uploadQuota.commitObject(promotion, 'photo', async ledgerTrx => {
           const inserted = await insertPhotoWithinCap(photoData, photoCapOf(event), ledgerTrx);
           if (!inserted) throw new Error('Photo cap reached');
-          return inserted[0]?.id || inserted[0];
+          const newId = inserted[0]?.id || inserted[0];
+          await writeUploadExtras(ledgerTrx, { id: newId, event_id: eventId }, extraCategoryIds);
+          return newId;
         });
         insertResult = [id];
+      } else if (extraCategoryIds.length) {
+        // One transaction for the row and its extra categories, opened only
+        // now: no media work runs inside it.
+        insertResult = await db.transaction(async (trx) => {
+          const insert = trx('photos').insert(photoData);
+          const rows = supportsReturning ? await insert.returning('id') : await insert;
+          const newId = rows[0]?.id ?? rows[0];
+          await writeUploadExtras(trx, { id: newId, event_id: eventId }, extraCategoryIds);
+          return [newId];
+        });
       } else if (supportsReturning) {
         insertResult = await db('photos')
           .insert(photoData)

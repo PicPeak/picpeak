@@ -76,6 +76,9 @@ const feedbackService = require('../../services/feedbackService');
 const archiver = require('archiver');
 const { translationRowsForEvent, groupTranslations } = require('../../services/contentTranslations');
 const { getEventCategoriesOrdered, categoryInEventScope } = require('../../utils/categoryOrder');
+const { resolveCategoryIds, categoryIdsField, multiCategoryDisabledError } = require('../../utils/categoryScope');
+const extraCategories = require('../../services/photoExtraCategories');
+const { writeUploadExtras } = require('../../services/uploadPlacement');
 const { Readable } = require('stream');
 const { getStorage } = require('../../services/storage');
 const { isStorageNotFoundError } = require('../../services/storage/storageErrors');
@@ -106,9 +109,10 @@ const buildPhotoUpload = (maxFileSizeBytes, { storage, streamHandler, rejectBody
   storage,
   streamHandler,
   defParamCharset: 'utf8', // multer's latin1 default turns UTF-8 names into mojibake
-  // Only category_id and replaces_photo_id are consumed by this endpoint.
-  limits: { fileSize: maxFileSizeBytes, files: 1, fields: 2, fieldSize: 1024,
-    parts: 3, headerPairs: 2000, fieldArrayIndexLimit: 0 },
+  // Only category_id, category_ids (issue 2742) and replaces_photo_id are
+  // consumed by this endpoint; category_ids is one JSON array field.
+  limits: { fileSize: maxFileSizeBytes, files: 1, fields: 3, fieldSize: 1024,
+    parts: 4, headerPairs: 2000, fieldArrayIndexLimit: 0 },
   fileFilter: (req, file, cb) => {
     // Preserve v1's image contract; unlike the UI it accepts image types
     // understood by its processing path without the UI's extension allow-list.
@@ -529,6 +533,19 @@ router.get('/events/:id/categories', apiTokenAuth, requireApiScope('read'), requ
  *                   places the photo in that folder (its `folder_id`)
  *                   rather than setting `category_id`, which holds filter
  *                   categories only.
+ *               category_ids:
+ *                 type: string
+ *                 example: "[3,5]"
+ *                 description: |
+ *                   Optional. Several filter categories at once: a JSON
+ *                   array of photo_categories ids as text, in one field.
+ *                   The first becomes the photo's
+ *                   primary `category_id`, the others its extra categories.
+ *                   Every id must belong to the event or be global, and
+ *                   none may be a folder (400). While several categories
+ *                   per photo are turned off, more than one id answers 409
+ *                   with code MULTI_CATEGORY_DISABLED. Sent with
+ *                   `category_id`, its first id must be that category.
  *     responses:
  *       201:
  *         description: Photo uploaded
@@ -543,9 +560,11 @@ router.get('/events/:id/categories', apiTokenAuth, requireApiScope('read'), requ
  *                 thumbnail_path: { type: string, nullable: true }
  *                 size_bytes: { type: integer }
  *                 category_id: { type: integer, nullable: true }
+ *                 category_ids: { type: array, items: { type: integer }, description: "The primary category first, then the extra ones; empty when uncategorised." }
  *                 media_type: { type: string, enum: [image, video] }
- *       400: { description: "No file, an invalid or disabled type, a file over its cap, or a replacement by another media type" }
+ *       400: { description: "No file, an invalid or disabled type, a file over its cap, or a replacement by another media type, or an invalid category_id or category_ids" }
  *       404: { description: "Event not found, or replaces_photo_id not in this event" }
+ *       409: { description: "category_ids names several categories while several categories per photo are turned off (MULTI_CATEGORY_DISABLED)" }
  *       422:
  *         description: |
  *           An image over one of the server's image limits (IMAGE_MAX_PIXELS,
@@ -688,6 +707,30 @@ async function handleV1PhotoUpload(req, res) {
       }
       // A folder (issue 1786) lives in folder_id since migration 265.
       if (parseBooleanInput(category.is_folder, false)) folderId = category.id;
+    }
+
+    // Several categories (issue 2742): `category_ids`, the first the
+    // primary, validated as the admin PATCH validates it (no folders, this
+    // event's or global categories, one id while multiCategory is off).
+    let extraCategoryIds = [];
+    if (req.body?.category_ids !== undefined) {
+      const refuse = async (status, body) => {
+        await fs.unlink(tempPath).catch(() => {});
+        tempPath = null;
+        return res.status(status).json(body);
+      };
+      const parsed = await resolveCategoryIds(event.id, categoryIdsField(req.body.category_ids));
+      if (parsed.errorBody) return refuse(400, parsed.errorBody);
+      const multiCategory = await extraCategories.isMultiCategoryEnabled();
+      if (!multiCategory && parsed.ids.length > 1) return refuse(409, multiCategoryDisabledError());
+      if (categoryId != null && Number(categoryId) !== parsed.ids[0]) {
+        return refuse(400, { error: 'category_id and category_ids name different categories; send category_ids alone' });
+      }
+      categoryId = parsed.ids[0] ?? null;
+      folderId = null;
+      const primary = parsed.categories[0];
+      photoType = primary && (primary.slug === 'collage' || primary.slug === 'collages') ? 'collage' : 'individual';
+      extraCategoryIds = multiCategory ? parsed.ids.slice(1) : [];
     }
 
     // Replacement (#745). The Lightroom plugin stores the picpeak photo id
@@ -895,7 +938,10 @@ async function handleV1PhotoUpload(req, res) {
     };
     const id = await uploadQuota.commitObject(object, 'photo', async conn => {
       const insertResult = await conn('photos').insert(photoData).returning('id');
-      return insertResult[0]?.id || insertResult[0];
+      const newId = insertResult[0]?.id || insertResult[0];
+      // In the row's transaction (issue 2742).
+      await writeUploadExtras(conn, { id: newId, event_id: event.id }, extraCategoryIds);
+      return newId;
     });
     releaseClaim();
 
@@ -936,6 +982,7 @@ async function handleV1PhotoUpload(req, res) {
       thumbnail_path: thumbRel,
       size_bytes: stat.size,
       category_id: categoryId,
+      category_ids: categoryId != null && !folderId ? [Number(categoryId), ...extraCategoryIds] : [],
       media_type: videoUpload ? 'video' : 'image'
     });
   } catch (error) {

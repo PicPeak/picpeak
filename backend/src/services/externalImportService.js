@@ -476,6 +476,8 @@ async function refreshChangedFile(row, f, { automatic, settleMs }) {
   const event = await db('events').where({ id: row.event_id }).first();
   const faceOn = await require('./faceSettings').isEnabledForEvent(event);
   const tagOn = await require('./tagSettings').isEnabledForEvent(event);
+  const extraCategories = require('./photoExtraCategories');
+  const multiCategory = await extraCategories.isMultiCategoryEnabled();
   const { purgePhotoFaces } = require('./faceProcessor');
   const { purgePhotoTags } = require('./tagProcessor');
 
@@ -578,6 +580,10 @@ async function refreshChangedFile(row, f, { automatic, settleMs }) {
     // A category an admin chose stays.
     await trx('photos').where({ id: row.id, auto_categorized: formatBoolean(true) })
       .update({ category_id: null, auto_categorized: formatBoolean(false) });
+    // The extra categories the scan added (issue 2742) go with it; a
+    // person's extra moves up where the scan's primary went.
+    await extraCategories.deleteAutoExtras(trx, { photoIds: [row.id] });
+    if (multiCategory) await extraCategories.promoteOrphanExtras(trx, { photoIds: [row.id] });
     await purgePhotoFaces(row.id, trx);
     await purgePhotoTags(row.id, trx);
     await trx('photos').where({ id: row.id }).update({

@@ -523,7 +523,8 @@
       "viewEvent": "Ver evento",
       "statusUnavailable": "Não foi possível ler o status do processamento — as fotos estão na fila e aparecem à medida que o processamento termina."
     },
-    "removeFile": "Remover {{name}}"
+    "removeFile": "Remover {{name}}",
+    "moreCategories": "Também nestas categorias"
   },
   "navigation": {
     "dashboard": "Painel de controle",

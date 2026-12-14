@@ -3,7 +3,7 @@ import type { Photo, PhotoCategory } from '../../../types';
 import type { ColorLabel } from '../../../services/feedback.service';
 import type { FeedbackFilterType } from '../GalleryFilter';
 import { photosInView } from '../folders';
-import { inAllCategories, inCategory } from '../photoCategories';
+import { inAllCategories, inCategory, photoCategoryNames } from '../photoCategories';
 import { guestEditQuery } from '../imageTiers';
 import { creditKeyOf } from '../../../utils/photoCredits';
 import { photoDisplayFilename, photoMatchesFilenameSearch, photoNameCompare } from '../../../utils/photoFilename';
@@ -69,11 +69,13 @@ export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAl
       photos = photos.filter(photo => inCategory(photo, selectedCategoryId));
     }
 
-    // Apply search filter
+    // Apply search filter. Every category's name counts, the photo's other
+    // categories too (issue 2742).
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
+      const nameById = new Map((categories || []).filter((c) => !c.is_folder).map((c) => [String(c.id), c.name]));
       photos = photos.filter(photo => photoMatchesFilenameSearch(photo, searchTerm)
-        || (searchCategoryNames && !!photo.category_name && photo.category_name.toLowerCase().includes(term)));
+        || (searchCategoryNames && photoCategoryNames(photo, nameById).some((name) => name.toLowerCase().includes(term))));
     }
     
     // Apply feedback filters. Multi-select (#889): a photo matching ANY
