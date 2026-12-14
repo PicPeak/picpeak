@@ -162,7 +162,7 @@ export const TileRating: React.FC<TileRatingProps> = ({
             type="button"
             // Smaller on a narrow tile (issue 2776), inside PhotoCard's
             // `photo-tile` container; full size anywhere else.
-            className="p-1 disabled:opacity-50 [@container_photo-tile_(max-width:200px)]:p-0.5"
+            className="p-1 disabled:opacity-50 [@container_photo-tile_(max-width:200px)]:p-[2px]"
             disabled={mutation.isPending}
             onClick={(e) => {
               e.stopPropagation();

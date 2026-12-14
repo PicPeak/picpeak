@@ -27,6 +27,13 @@ import { withFocalPosition } from '../../utils/focalPoint';
 
 export /** Action buttons (36px) + gap + rating pill (28px); below this the row would overlap the buttons. */
 const MIN_TILE_HEIGHT_FOR_RATING_ROW = 104;
+/**
+ * With the photo-sales price chip in the bottom-left corner (32 px, 8 px in):
+ * the rating row sits at min(50% + 24px, 100% - 28px), and only from this
+ * height does its 28 px pill end above the chip (50% + 52px <= 100% - 40px).
+ * Below it the chip would take clicks meant for the stars (codex review).
+ */
+const MIN_TILE_HEIGHT_FOR_RATING_ROW_WITH_PRICE = 184;
 
 /**
  * The lane's controls: one 32 px box and one skin, a white chip on the photo,
@@ -49,9 +56,12 @@ const LANE_CONTROL_REST = 'bg-white/90 text-neutral-800 hover:bg-white';
  * rating to the lightbox. The two ranges are disjoint so the result does not
  * depend on the order Tailwind emits the variants in.
  */
-const COMPACT_ACTION_BUTTON = '[@container_photo-tile_(min-width:150.01px)_and_(max-width:200px)]:p-1.5 [@container_photo-tile_(max-width:150px)]:p-1';
-const COMPACT_ACTION_ICON = '[@container_photo-tile_(max-width:200px)]:w-4 [@container_photo-tile_(max-width:200px)]:h-4';
-const COMPACT_ACTION_GAP = '[@container_photo-tile_(min-width:150.01px)_and_(max-width:200px)]:gap-1.5 [@container_photo-tile_(max-width:150px)]:gap-1';
+// In px, like the container widths and Masonry's 110 px threshold: in rem
+// they would grow with a larger browser font size and no longer fit the
+// tile widths they are chosen for (codex review).
+const COMPACT_ACTION_BUTTON = '[@container_photo-tile_(min-width:150.01px)_and_(max-width:200px)]:p-[6px] [@container_photo-tile_(max-width:150px)]:p-[4px]';
+const COMPACT_ACTION_ICON = '[@container_photo-tile_(max-width:200px)]:w-[16px] [@container_photo-tile_(max-width:200px)]:h-[16px]';
+const COMPACT_ACTION_GAP = '[@container_photo-tile_(min-width:150.01px)_and_(max-width:200px)]:gap-[6px] [@container_photo-tile_(max-width:150px)]:gap-[4px]';
 const TILE_CONTAINER_STYLE: React.CSSProperties = { containerType: 'inline-size', containerName: 'photo-tile' };
 
 interface PhotoCardFeedbackOptions {
@@ -405,10 +415,15 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
   // stays, as it did before the measurement existed.
   const wantsRatingRow = showFeedbackActions && Boolean(feedbackOptions?.allowRatings) && Boolean(slug);
   const [tooShortForRating, setTooShortForRating] = useState(false);
+  // The price chip PhotoPurchaseBadge draws in the bottom-left corner: same
+  // conditions as the badge itself.
+  const priceChipShown = !lane && hideDownloadBySales && Boolean(photo.sale_token)
+    && photo.type !== 'video' && photo.media_type !== 'video';
+  const minRatingHeight = priceChipShown ? MIN_TILE_HEIGHT_FOR_RATING_ROW_WITH_PRICE : MIN_TILE_HEIGHT_FOR_RATING_ROW;
   useEffect(() => {
     const node = containerRef.current;
     if (!wantsRatingRow || !node || typeof ResizeObserver === 'undefined') return undefined;
-    const check = (height: number) => setTooShortForRating(height > 0 && height < MIN_TILE_HEIGHT_FOR_RATING_ROW);
+    const check = (height: number) => setTooShortForRating(height > 0 && height < minRatingHeight);
     check(node.offsetHeight);
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -416,7 +431,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [wantsRatingRow, inView]);
+  }, [wantsRatingRow, inView, minRatingHeight]);
 
   // #1263 - opacity hides pixels, not hit-testing. An `opacity-0` control is
   // still tappable, and on a touchscreen (no hover) it is invisible for good,
