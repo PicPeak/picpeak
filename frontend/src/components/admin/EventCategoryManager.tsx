@@ -240,6 +240,19 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
     [allCategories, separateFolders]
   );
   const hasHiddenFolders = categories.length !== allCategories.length;
+  // Every folder, by its path, for the folder-name translations below.
+  const folders = React.useMemo(() => allCategories.filter((c) => c.is_folder), [allCategories]);
+  const folderPath = (folder: PhotoCategory): string => {
+    const names: string[] = [];
+    const seen = new Set<number>();
+    let cur: PhotoCategory | undefined = folder;
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      names.unshift(cur.name);
+      cur = cur.parent_id != null ? folders.find((f) => f.id === cur!.parent_id) : undefined;
+    }
+    return names.join(' / ');
+  };
   // Folder changes move photos and reshape the folder bar.
   const folderViewKeys = [
     folderQueryKey(eventId),
@@ -418,12 +431,53 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
     const next = [...ordered];
     [next[index], next[target]] = [next[target], next[index]];
     setOrdered(next); // optimistic — instant feedback
-    // The override replaces the event's whole order: keep the nested folders
-    // this list hides, after the rest and in their current order.
+    // The override replaces the event's whole order: the rows this list
+    // hides (nested folders, and every folder with separateFolders) keep
+    // their slots, and the shown ones fill theirs in the new order. Appending
+    // the hidden ones instead moved a folder's stored position every time a
+    // category was moved (codex review of issue 2742).
     const shown = new Set(next.map((c) => c.id));
-    const hidden = allCategories.filter((c) => !shown.has(c.id)).map((c) => c.id);
-    reorderMutation.mutate([...next.map((c) => c.id), ...hidden]);
+    const queue = next.map((c) => c.id);
+    reorderMutation.mutate(allCategories.map((c) => (shown.has(c.id) ? queue.shift()! : c.id)));
   };
+
+  // The translated-name editor (issue 2550), for a category row and for a
+  // folder in the folder-names list below.
+  const renderNameEditor = (category: PhotoCategory) => (
+    <div className="basis-full mt-2 pt-3 space-y-3 border-t border-line">
+      <TranslatableField
+        id={`category-${category.id}-name`}
+        label={category.is_folder
+          ? t('categories.translations.folderLabel', 'Folder name')
+          : t('categories.translations.label', 'Category name')}
+        primary={textPrimary}
+        languages={textLanguages}
+        value={category.name}
+        defaultHint={category.is_global
+          ? t('categories.translations.sharedHint', 'A shared category: its name is changed in Settings. The translations here are for this gallery only.')
+          : t('categories.translations.defaultHint', 'The name as you created it. The translations are for this gallery only.')}
+        translations={Object.fromEntries(Object.entries({ ...textsFor(textState?.translations, 'category', category.id, ['name']), ...nameEdits })
+          .map(([key, value]) => [key.slice(5), value]))}
+        onTranslationChange={(language, text) => setNameEdits((prev) => ({ ...prev, [`name:${language}`]: text }))}
+        maxLength={100}
+        inputClassName={chapterInputClass}
+        labelClassName="block text-xs font-medium text-soft mb-1"
+      />
+      <div className="flex flex-wrap gap-2 justify-end">
+        <Button variant="outline" size="sm" onClick={() => setNameEditId(null)}>
+          {t('common.cancel')}
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => nameMutation.mutate({ categoryId: category.id, edits: nameEdits })}
+          disabled={nameMutation.isPending}
+        >
+          {nameMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : t('common.save')}
+        </Button>
+      </div>
+    </div>
+  );
 
   const handleCreate = () => {
     if (newCategoryName.trim()) {
@@ -693,39 +747,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                     </>
                   )}
                 </div>
-                {nameEditId === category.id && textLanguages.length > 0 && (
-                  <div className="basis-full mt-2 pt-3 space-y-3 border-t border-line">
-                    <TranslatableField
-                      id={`category-${category.id}-name`}
-                      label={t('categories.translations.label', 'Category name')}
-                      primary={textPrimary}
-                      languages={textLanguages}
-                      value={category.name}
-                      defaultHint={category.is_global
-                        ? t('categories.translations.sharedHint', 'A shared category: its name is changed in Settings. The translations here are for this gallery only.')
-                        : t('categories.translations.defaultHint', 'The name as you created it. The translations are for this gallery only.')}
-                      translations={Object.fromEntries(Object.entries({ ...textsFor(textState?.translations, 'category', category.id, ['name']), ...nameEdits })
-                        .map(([key, value]) => [key.slice(5), value]))}
-                      onTranslationChange={(language, text) => setNameEdits((prev) => ({ ...prev, [`name:${language}`]: text }))}
-                      maxLength={100}
-                      inputClassName={chapterInputClass}
-                      labelClassName="block text-xs font-medium text-soft mb-1"
-                    />
-                    <div className="flex flex-wrap gap-2 justify-end">
-                      <Button variant="outline" size="sm" onClick={() => setNameEditId(null)}>
-                        {t('common.cancel')}
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => nameMutation.mutate({ categoryId: category.id, edits: nameEdits })}
-                        disabled={nameMutation.isPending}
-                      >
-                        {nameMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : t('common.save')}
-                      </Button>
-                    </div>
-                  </div>
-                )}
+                {nameEditId === category.id && textLanguages.length > 0 && renderNameEditor(category)}
                 {chapterEditId === category.id && (
                   <ChapterEditor
                     category={category}
@@ -754,6 +776,33 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
             ? t('categories.foldersSeparateHint', 'Folders are managed in the folder bar of the Photos tab. Categories filter photos in every folder.')
             : t('categories.nestedFoldersHint', 'Folders inside folders are managed in the folder bar of the Photos tab.')}
         </p>
+      )}
+
+      {/* Folder names in other languages (issue 2550). With folders apart
+          from categories the folders left this list, and with them the only
+          place to translate their names, which the gallery still shows
+          (codex review of issue 2742). Names only: everything else about a
+          folder is edited in the folder bar. */}
+      {separateFolders && textLanguages.length > 0 && folders.length > 0 && (
+        <div className="space-y-2">
+          <h4 className="text-xs font-medium text-soft">{t('categories.translations.folderNames', 'Folder names in other languages')}</h4>
+          {folders.map((folder) => (
+            <div key={folder.id} className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-md bg-subtle">
+              <FolderOpen className="w-3.5 h-3.5 text-faint shrink-0" aria-hidden="true" />
+              <span className="flex-1 min-w-0 truncate text-sm text-body">{folderPath(folder)}</span>
+              <button
+                onClick={() => openNameEditor(folder)}
+                className={`p-1 transition-colors ${nameEditId === folder.id ? 'text-accent' : 'text-faint hover:text-accent'}`}
+                title={t('categories.translations.editFolder', 'Folder name in other languages')}
+                aria-label={t('categories.translations.editFolder', 'Folder name in other languages')}
+                aria-expanded={nameEditId === folder.id}
+              >
+                <Languages className="w-3 h-3" />
+              </button>
+              {nameEditId === folder.id && renderNameEditor(folder)}
+            </div>
+          ))}
+        </div>
       )}
 
       {/* Hint about hero photo fallback */}

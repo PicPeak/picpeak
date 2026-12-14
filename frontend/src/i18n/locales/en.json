@@ -2246,7 +2246,10 @@
       "sharedHint": "A shared category: its name is changed in Settings. The translations here are for this gallery only.",
       "defaultHint": "The name as you created it. The translations are for this gallery only.",
       "saved": "Category name translations saved",
-      "saveFailed": "Failed to save the category name translations"
+      "saveFailed": "Failed to save the category name translations",
+      "folderLabel": "Folder name",
+      "folderNames": "Folder names in other languages",
+      "editFolder": "Folder name in other languages"
     },
     "foldersSeparateHint": "Folders are managed in the folder bar of the Photos tab. Categories filter photos in every folder."
   },

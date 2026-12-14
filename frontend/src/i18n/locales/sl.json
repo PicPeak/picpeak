@@ -1995,7 +1995,10 @@
       "sharedHint": "Skupna kategorija: njeno ime spremenite v Nastavitvah. Prevodi tukaj veljajo samo za to galerijo.",
       "defaultHint": "Ime, kot ste ga ustvarili. Prevodi veljajo samo za to galerijo.",
       "saved": "Prevodi imena kategorije so shranjeni",
-      "saveFailed": "Prevodov imena kategorije ni bilo mogoče shraniti"
+      "saveFailed": "Prevodov imena kategorije ni bilo mogoče shraniti",
+      "folderLabel": "Ime mape",
+      "folderNames": "Imena map v drugih jezikih",
+      "editFolder": "Ime mape v drugih jezikih"
     },
     "foldersSeparateHint": "Mape upravljate v vrstici map na zavihku Fotografije. Kategorije filtrirajo fotografije v vseh mapah."
   },

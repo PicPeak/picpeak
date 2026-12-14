@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   updateChapter: vi.fn(),
   getTranslations: vi.fn(),
   saveTranslations: vi.fn(),
+  reorderCategories: vi.fn(),
 }));
 
 vi.mock('react-i18next', async (importOriginal) => ({
@@ -33,6 +34,7 @@ vi.mock('../../../services/categories.service', () => ({
   categoriesService: {
     getEventCategories: mocks.getEventCategories,
     updateChapter: mocks.updateChapter,
+    reorderCategories: mocks.reorderCategories,
   },
 }));
 vi.mock('../../../services/photos.service', () => ({ photosService: { getEventPhotos: vi.fn().mockResolvedValue({ photos: [] }) } }));
@@ -85,5 +87,40 @@ describe('EventCategoryManager with folders apart from categories (issue 2742)',
     expect(screen.getByText('Friday')).toBeInTheDocument();
     expect(screen.queryByText('Ceremony')).toBeNull();
     expect(folderSwitch()).toHaveLength(2);
+  });
+
+  // Codex review: hidden folders keep their slots in the gallery's order.
+  it('moves a category without moving the folders it hides', async () => {
+    mocks.reorderCategories.mockResolvedValue(undefined);
+    mocks.getEventCategories.mockResolvedValue([
+      rows[0],                                                     // Party
+      rows[1],                                                     // Friday (folder)
+      { ...base, id: 4, name: 'Food', slug: 'food', is_folder: false, parent_id: null },
+      rows[2],                                                     // Ceremony (nested folder)
+    ]);
+    show();
+    await screen.findByText('Food');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    await waitFor(() => expect(mocks.reorderCategories).toHaveBeenCalledWith(4, [4, 2, 1, 3]));
+  });
+
+  // Codex review: the folder names stay translatable.
+  it('lists the folders for name translations when the gallery has languages', async () => {
+    mocks.getTranslations.mockResolvedValue({
+      text_language_mode: 'bilingual', text_primary_language: 'de', text_secondary_language: 'en',
+      translations: [], languages: ['de', 'en'],
+    });
+    show();
+    await screen.findByText('Folder names in other languages');
+    expect(screen.getByText('Friday')).toBeInTheDocument();
+    expect(screen.getByText('Friday / Ceremony')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Folder name in other languages' })[0]);
+    expect(await screen.findByText('Folder name')).toBeInTheDocument();
+  });
+
+  it('has no folder-name list without languages', async () => {
+    show();
+    await screen.findByText('Party');
+    expect(screen.queryByText('Folder names in other languages')).toBeNull();
   });
 });

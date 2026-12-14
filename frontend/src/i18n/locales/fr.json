@@ -784,7 +784,10 @@
       "sharedHint": "Une catégorie partagée : son nom se modifie dans les Paramètres. Les traductions ici ne valent que pour cette galerie.",
       "defaultHint": "Le nom tel que vous l’avez créé. Les traductions ne valent que pour cette galerie.",
       "saved": "Traductions du nom de catégorie enregistrées",
-      "saveFailed": "Impossible d’enregistrer les traductions du nom de catégorie"
+      "saveFailed": "Impossible d’enregistrer les traductions du nom de catégorie",
+      "folderLabel": "Nom du dossier",
+      "folderNames": "Noms des dossiers dans d'autres langues",
+      "editFolder": "Nom du dossier dans d'autres langues"
     },
     "foldersSeparateHint": "Les dossiers se gèrent dans la barre des dossiers de l'onglet Photos. Les catégories filtrent les photos dans tous les dossiers."
   },
