@@ -127,6 +127,11 @@ async function categoryAssignmentUpdate(eventId, categoryId) {
  * dropped so it rebuilds fresh, otherwise a hide→unhide cycle can leave the
  * stale cache omitting photos added in between (codex review).
  */
+/** A category whose photos are collages: its slug says so (the batch and chunked uploads alike). */
+function isCollageCategory(category) {
+  return Boolean(category) && (category.slug === 'collage' || category.slug === 'collages');
+}
+
 /**
  * Several categories for one photo (issue 2742, multiCategory): shared with
  * the uploads (categoryScope.resolveCategoryIds).
@@ -428,7 +433,7 @@ async function handleAdminPhotoUpload(req, res) {
       const category = resolvedCategory;
       categoryName = category.slug || category.name.toLowerCase().replace(/\s+/g, '_');
       // Use category slug for type determination
-      if (category.slug === 'collage' || category.slug === 'collages') {
+      if (isCollageCategory(category)) {
         photoType = 'collage';
       }
     } else if (category_id === 'collage') {
@@ -2756,7 +2761,7 @@ router.post('/:eventId/chunked-upload/:uploadId/complete', adminAuth, requirePer
     if (!event) {
       return res.status(404).json({ error: 'Event not found' });
     }
-    const { placement, error: placementError, status: placementStatus } = await resolveUploadPlacement(event.id, req.body);
+    const { placement, category: resolvedCategory, error: placementError, status: placementStatus } = await resolveUploadPlacement(event.id, req.body);
     if (placementError) {
       await chunkedUpload.abortUpload(uploadId, { owner: uploadOwner(req) }).catch(() => {});
       return res.status(placementStatus || 400).json(placementError);
@@ -2841,7 +2846,11 @@ router.post('/:eventId/chunked-upload/:uploadId/complete', adminAuth, requirePer
       [fileObj],
       mergedFile.eventId,
       'admin',
-      category_id || null,
+      // The photo's type, as the batch route reads it: a category with the
+      // collage(s) slug, or the legacy 'collage' string. The raw id here only
+      // ever matched the string, so a large file uploaded into the Collages
+      // category came out as an individual photo.
+      isCollageCategory(resolvedCategory) || category_id === 'collage' ? 'collage' : null,
       // Same uploader + review columns as the batch route (issue 743).
       { ...placementColumns(placement), ...(await adminUploadColumns(req.admin, event)) },
       mergedFile.uploadReservation,

@@ -320,6 +320,22 @@ describe('Duplicate detection by content hash (issue 1733)', () => {
       return request(app).post(`${base}/${init.body.uploadId}/complete`).set('Authorization', `Bearer ${adminToken}`).send(body);
     };
 
+    // The batch route reads a category's collage(s) slug as the photo's type;
+    // the chunked one only matched the literal 'collage', so a large file
+    // uploaded into the Collages category came out as an individual photo.
+    it('takes the collage type from a Collages category, as the batch upload does', async () => {
+      const event = await makeEvent();
+      const [row] = await db('photo_categories').insert({
+        name: 'Collages', slug: 'collages', is_global: false, event_id: event.id, created_at: new Date().toISOString(),
+      }).returning('id');
+      const collages = typeof row === 'object' ? row.id : row;
+      const res = await chunked(event, jpegA, { category_id: collages });
+      expect(res.status).toBe(200);
+      const [photo] = await photosOf(event);
+      expect(photo.type).toBe('collage');
+      expect(Number(photo.category_id)).toBe(collages);
+    });
+
     it('stores the hash, refuses a duplicate with its own code only when asked to detect', async () => {
       const event = await makeEvent();
       const first = await chunked(event, jpegA);
