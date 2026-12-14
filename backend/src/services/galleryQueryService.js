@@ -516,7 +516,9 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
   const multiCategory = await extraCategories.isMultiCategoryEnabled();
   const usedExtraIds = multiCategory && !hiddenForGuest
     ? await db(extraCategories.TABLE)
-      .whereIn('photo_id', applyPhotoVisibilityFilter(livePhotos(db).where('event_id', event.id), { accessLevel, fullView }).select('id'))
+      // Processed photos only, as for the folders: a category held only by
+      // a photo that is still processing or failed must not ship its name.
+      .whereIn('photo_id', applyPhotoVisibilityFilter(wherePhotoProcessed(livePhotos(db).where('event_id', event.id)), { accessLevel, fullView }).select('id'))
       .distinct('category_id')
       .pluck('category_id')
     : [];

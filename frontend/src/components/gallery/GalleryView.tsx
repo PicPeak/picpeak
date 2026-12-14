@@ -519,6 +519,10 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
       : [...current, categoryId]));
   }, [multiCategory, setSelectedCategoryId]);
   const pickedCategoryIds = multiCategory ? selectedCategoryIds : undefined;
+  // What the grid clears its photo selection on: the whole pick, so adding a
+  // second category also clears photos the narrower grid no longer shows
+  // (codex review).
+  const categorySelectionKey = pickedCategoryIds ? pickedCategoryIds.join(',') || null : selectedCategoryId;
   const { data: peopleData, isFetched: peopleFetched, dataUpdatedAt: peopleUpdatedAt } = useQuery({
     queryKey: ['gallery-people', slug, accessScope],
     queryFn: () => galleryService.getPeople(slug),
@@ -2401,7 +2405,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           slug={slug}
           people={peopleEnabled ? people : undefined}
           onSelectPerson={togglePerson}
-          categoryId={selectedCategoryId}
+          categoryId={categorySelectionKey}
           onFeedbackChange={handleFeedbackChange}
           heroPhotoOverride={staticHeroPhoto}
           feedbackEnabled={feedbackEnabled}
@@ -2848,7 +2852,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
             slug={slug}
             people={peopleEnabled ? people : undefined}
             onSelectPerson={togglePerson} 
-            categoryId={selectedCategoryId}
+            categoryId={categorySelectionKey}
             onFeedbackChange={handleFeedbackChange}
             heroPhotoOverride={staticHeroPhoto}
             feedbackEnabled={feedbackEnabled}

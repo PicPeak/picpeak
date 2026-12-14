@@ -61,9 +61,10 @@ const photo = {
   size: 1, uploaded_at: '2026-01-01T00:00:00Z',
 } as unknown as AdminPhoto;
 
+const onPhotoDeleted = vi.fn();
 const renderViewer = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <AdminPhotoViewer photos={[photo]} initialIndex={0} eventId={42} onClose={vi.fn()} onPhotoDeleted={vi.fn()} categories={categories} />
+    <AdminPhotoViewer photos={[photo]} initialIndex={0} eventId={42} onClose={vi.fn()} onPhotoDeleted={onPhotoDeleted} categories={categories} />
   </QueryClientProvider>
 );
 
@@ -86,8 +87,27 @@ describe('AdminPhotoViewer with several categories per photo (issue 2742)', () =
 
     fireEvent.click(box('Portraits'));
     await waitFor(() => expect(updatePhotoCategories).toHaveBeenCalledWith(42, 7, [1, 2, 3]));
-    // Unticking the primary leaves the next one first.
+    await waitFor(() => expect(box('Party').disabled).toBe(false));
+    // The next tick builds on the first one (codex review): the photo prop
+    // still holds the old list here.
     fireEvent.click(box('Party'));
-    await waitFor(() => expect(updatePhotoCategories).toHaveBeenLastCalledWith(42, 7, [2]));
+    await waitFor(() => expect(updatePhotoCategories).toHaveBeenLastCalledWith(42, 7, [2, 3]));
+    // The viewer stays open for more ticks.
+    expect(onPhotoDeleted).not.toHaveBeenCalled();
+  });
+
+  it('waits while one tick is saved, so a second cannot overwrite it', async () => {
+    let finish!: () => void;
+    updatePhotoCategories.mockReset();
+    updatePhotoCategories.mockReturnValueOnce(new Promise<void>((r) => { finish = r; }));
+    renderViewer();
+    fireEvent.click(screen.getByText('Change'));
+    const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+    fireEvent.click(box('Portraits'));
+    expect(box('Party').disabled).toBe(true);
+    fireEvent.click(box('Party'));
+    expect(updatePhotoCategories).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect(box('Party').disabled).toBe(false));
   });
 });

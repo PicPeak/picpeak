@@ -163,6 +163,42 @@ describe('archive restore restores categories (flat archives included)', () => {
     expect(extras).toEqual(['Food', 'Group photos']);
   });
 
+  it('restores more extra categories than SQLite takes in one insert (issue 2742)', async () => {
+    const names = Array.from({ length: 520 }, (_, i) => `Many ${i}`);
+    const archiveRelPath = await writeArchive('many-extras.zip', {
+      'm1.jpg': PIXEL,
+      'photos_manifest.json': Buffer.from(JSON.stringify([
+        { filename: 'm1.jpg', original_filename: 'M1.jpg', category_name: 'Main', extra_category_names: names },
+      ]), 'utf8'),
+    });
+    const eventId = await seedArchivedEvent(archiveRelPath, 'many-extras-event');
+    const res = await request(app).post(`/admin/archives/${eventId}/restore`).send({});
+    expect(res.status).toBe(200);
+    const photo = await db('photos').where('filename', 'm1.jpg').first();
+    expect(Number((await db('photo_extra_categories').where('photo_id', photo.id).count('id as c').first()).c)).toBe(520);
+  }, 60000);
+
+  it('gives a kept photo row its extras from existing categories only (issue 2742)', async () => {
+    const archiveRelPath = await writeArchive('kept-extras.zip', {
+      'individual/K2.jpg': PIXEL,
+      'photos_manifest.json': Buffer.from(JSON.stringify([
+        { filename: 'K2.jpg', original_filename: 'K2.jpg', category_name: null, extra_category_names: ['KeptFood', 'GoneName'] },
+      ]), 'utf8'),
+    });
+    const eventId = await seedArchivedEvent(archiveRelPath, 'kept-extras-event');
+    const [food] = await db('photo_categories').insert({ event_id: eventId, name: 'KeptFood', slug: 'kept-food', is_global: false }).returning('id');
+    const [photoRow] = await db('photos').insert({
+      event_id: eventId, filename: 'K2.jpg', path: 'kept/K2.jpg', type: 'individual',
+      uploaded_at: new Date().toISOString(),
+    }).returning('id');
+    const res = await request(app).post(`/admin/archives/${eventId}/restore`).send({});
+    expect(res.status).toBe(200);
+    const photoId = typeof photoRow === 'object' ? photoRow.id : photoRow;
+    const foodId = typeof food === 'object' ? food.id : food;
+    expect((await db('photo_extra_categories').where('photo_id', photoId).pluck('category_id')).map(Number)).toEqual([Number(foodId)]);
+    expect(await db('photo_categories').where({ event_id: eventId, name: 'GoneName' }).first()).toBeFalsy();
+  });
+
   it('reuses an existing category row instead of creating a duplicate', async () => {
     const archiveRelPath = await writeArchive('reuse.zip', {
       'c.jpg': PIXEL,

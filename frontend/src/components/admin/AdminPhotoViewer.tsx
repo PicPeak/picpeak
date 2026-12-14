@@ -338,21 +338,33 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   };
 
   // Tick or untick one category (issue 2742). Unticking the first one makes
-  // the next the primary; the server keeps that rule too.
-  const photoCategoryIds = currentPhoto.category_ids
+  // the next the primary; the server keeps that rule too. A local draft is
+  // what the next tick builds on, and the boxes wait while one is saved, so
+  // two quick ticks cannot each send a list without the other (codex
+  // review). The viewer stays open: the admin may tick several.
+  const savedCategoryIds = currentPhoto.category_ids
     ?? (typeof currentPhoto.category_id === 'number' ? [currentPhoto.category_id] : []);
+  const [categoryDraft, setCategoryDraft] = useState<{ photoId: number; ids: number[] } | null>(null);
+  const [savingCategories, setSavingCategories] = useState(false);
+  const photoCategoryIds = categoryDraft?.photoId === currentPhoto.id ? categoryDraft.ids : savedCategoryIds;
   const handleCategoryToggle = async (categoryId: number) => {
-    const next = photoCategoryIds.includes(categoryId)
-      ? photoCategoryIds.filter((id) => id !== categoryId)
-      : [...photoCategoryIds, categoryId];
+    if (savingCategories) return;
+    const before = photoCategoryIds;
+    const next = before.includes(categoryId)
+      ? before.filter((id) => id !== categoryId)
+      : [...before, categoryId];
+    setCategoryDraft({ photoId: currentPhoto.id, ids: next });
+    setSavingCategories(true);
     try {
       await photosService.updatePhotoCategories(eventId, currentPhoto.id, next);
       toast.success(t('photos.categoryUpdated', 'Category updated'));
       await queryClient.invalidateQueries({ queryKey: ['admin-event-photos', eventId.toString()] });
       await queryClient.invalidateQueries({ queryKey: ['admin-event-photos', eventId] });
-      onPhotoDeleted();
     } catch {
+      setCategoryDraft({ photoId: currentPhoto.id, ids: before });
       toast.error(t('photos.categoryUpdateFailed', 'Failed to update category'));
+    } finally {
+      setSavingCategories(false);
     }
   };
   const categoryNames = photoCategoryIds
@@ -658,6 +670,7 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
                       type="checkbox"
                       className="accent-accent"
                       checked={photoCategoryIds.includes(cat.id)}
+                      disabled={savingCategories}
                       onChange={() => handleCategoryToggle(cat.id)}
                     />
                     {cat.name}

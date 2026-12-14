@@ -554,10 +554,15 @@ router.delete('/:id', adminAuth, requirePermission('settings.edit'), async (req,
     }
     
     // Only photos in the trash are left in it: they come back uncategorised.
-    await db('photos').where('category_id', id).update({ category_id: null });
-    // And photos in the trash that carry it on top of another: the FK cascade
-    // is inert on SQLite.
-    await extraCategories.deleteForCategory(db, id);
+    // Where it is their primary category, the next one they carry moves up
+    // (issue 2742), as when it is taken off in bulk; without one they come
+    // back uncategorised. Then the rows that carry it on top of another: the
+    // FK cascade is inert on SQLite.
+    await db.transaction(async (trx) => {
+      const trashed = await trx('photos').where('category_id', id).select('id', 'event_id', 'category_id');
+      await extraCategories.removeCategory(trx, trashed, Number(id));
+      await extraCategories.deleteForCategory(trx, id);
+    });
     // Chapter markers in every event (migration 369): SQLite leaves the FK cascade inert.
     await db('event_category_chapters').where('category_id', id).del();
     // Its translated names and chapter texts (migration 373), the same reason.

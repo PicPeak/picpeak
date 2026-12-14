@@ -1101,27 +1101,34 @@ router.patch('/:eventId/photos/:photoId', adminAuth, requirePermission('photos.e
 
     // Several categories at once (issue 2742): `category_ids` replaces them
     // all, the first becoming the primary. Without multiCategory a photo
-    // holds one category, so a longer list is refused.
+    // holds one category: a longer list is refused, and one id (or none)
+    // sets the primary only, leaving the stored extras alone as a single
+    // category_id does.
     const multiCategory = await extraCategories.isMultiCategoryEnabled();
+    const has = (key) => Object.prototype.hasOwnProperty.call(req.body, key);
     let categoryIds = null;
-    if (Object.prototype.hasOwnProperty.call(req.body, 'category_ids')) {
+    if (has('category_ids')) {
       const parsed = await categoryIdsUpdate(parseInt(eventId, 10), req.body.category_ids);
       if (parsed.errorBody) return res.status(400).json(parsed.errorBody);
       if (!multiCategory && parsed.ids.length > 1) {
         return res.status(409).json({ error: 'Several categories per photo are turned off', code: 'MULTI_CATEGORY_DISABLED' });
       }
-      categoryIds = parsed.ids;
-      updateData.category_id = categoryIds[0] ?? null;
-    } else if (category_id === undefined && Object.prototype.hasOwnProperty.call(req.body, 'folder_id')) {
-      // A folder move alone (issue 1786) leaves the filter category alone.
+      if (multiCategory) categoryIds = parsed.ids;
+      updateData.category_id = parsed.ids[0] ?? null;
+    } else if (category_id === undefined && (has('folder_id') || has('photo_price') || has('visibility'))) {
+      // A folder move, a price or a visibility change alone (issue 1786,
+      // photo sales) leaves the category alone. Reading the missing field as
+      // "clear" wiped the category of every photo given a price.
     } else if (category_id === undefined) {
-      // No category sent: PATCH clears it (bulk-update leaves it).
+      // No category sent and nothing else: PATCH clears it (bulk-update leaves it).
       updateData.category_id = null;
     } else {
       const assignment = await categoryAssignmentUpdate(parseInt(eventId, 10), category_id);
       if (assignment.errorBody) return res.status(400).json(assignment.errorBody);
       Object.assign(updateData, assignment.patch);
     }
+    const categoryChanged = Object.prototype.hasOwnProperty.call(updateData, 'category_id')
+      || Object.prototype.hasOwnProperty.call(updateData, 'type');
 
     // Folder (issue 1786): null/0 = gallery root.
     if (Object.prototype.hasOwnProperty.call(req.body, 'folder_id')) {
@@ -1134,21 +1141,27 @@ router.patch('/:eventId/photos/:photoId', adminAuth, requirePermission('photos.e
     // A human just set (or cleared) this category, so it is no longer an
     // automatic assignment (#1074 phase 3). Without resetting the flag,
     // "undo automatic categories" would later wipe the photographer's own
-    // choice — exactly the guarantee the rule engine advertises.
-    updateData.auto_categorized = false;
+    // choice — exactly the guarantee the rule engine advertises. Only when
+    // the category changes: a price or visibility edit is no such choice.
+    if (categoryChanged) updateData.auto_categorized = false;
 
     // Update photo. Setting the category sets the whole list: one category
-    // (category_id) drops the extra ones, category_ids writes them.
-    await db.transaction(async (trx) => {
-      await livePhotos(trx)
-        .where({ id: photoId, event_id: eventId })
-        .update(updateData);
+    // (category_id) drops the extra ones, category_ids writes them. The
+    // extras follow only if the photo is still live: one trashed meanwhile
+    // is left alone (codex review).
+    const updated = await db.transaction(async (trx) => {
+      const live = Object.keys(updateData).length > 0
+        ? await livePhotos(trx).where({ id: photoId, event_id: eventId }).update(updateData)
+        : (await livePhotos(trx).where({ id: photoId, event_id: eventId }).first('id') ? 1 : 0);
+      if (!live) return false;
       if (categoryIds) {
-        await extraCategories.setPhotoCategories(trx, photo, categoryIds);
+        await extraCategories.setExtras(trx, photo, categoryIds.slice(1));
       } else if (multiCategory && Object.prototype.hasOwnProperty.call(updateData, 'category_id')) {
         await extraCategories.clearExtras(trx, [photo.id]);
       }
+      return true;
     });
+    if (!updated) return res.status(404).json({ error: 'Photo not found' });
 
     // A visibility or category change alters which photos belong in the
     // guest download bundle — drop the cached ZIP so it rebuilds fresh,
@@ -1309,7 +1322,6 @@ router.post('/:eventId/photos/bulk-update', adminAuth, requirePermission('photos
       const parsed = await categoryIdsUpdate(parseInt(eventId, 10), [updates[key]]);
       if (parsed.errorBody) return res.status(400).json(parsed.errorBody);
       categoryOp = { op, categoryId: parsed.ids[0] };
-      updateData.auto_categorized = false;
     }
 
     // Credit (#1561): correct or clear a name on many photos at once — the
@@ -1322,7 +1334,7 @@ router.post('/:eventId/photos/bulk-update', adminAuth, requirePermission('photos
       Object.assign(updateData, creditFields);
     }
 
-    if (Object.keys(updateData).length === 0) {
+    if (Object.keys(updateData).length === 0 && !categoryOp) {
       return res.status(400).json({ error: 'No updates provided' });
     }
 
@@ -1345,7 +1357,13 @@ router.post('/:eventId/photos/bulk-update', adminAuth, requirePermission('photos
             .where('event_id', eventId)
             .select('id', 'event_id', 'category_id');
           const apply = categoryOp.op === 'add' ? extraCategories.addCategory : extraCategories.removeCategory;
-          await apply(trx, rows, categoryOp.categoryId);
+          const changed = await apply(trx, rows, categoryOp.categoryId);
+          // No longer automatic, but only where the categories changed: a
+          // photo the removal did not touch keeps its automatic assignment,
+          // which "undo automatic categories" relies on (codex review).
+          for (let i = 0; i < changed.length; i += 500) {
+            await trx('photos').whereIn('id', changed.slice(i, i + 500)).update({ auto_categorized: false });
+          }
         } else if (multiCategory && Object.prototype.hasOwnProperty.call(otherUpdates, 'category_id')) {
           await extraCategories.clearExtras(trx, photoIds);
         }

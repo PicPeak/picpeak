@@ -120,6 +120,8 @@ describe('several categories per photo (issue 2742)', () => {
     app.use(express.json());
     app.use('/api/admin/photos', require('../../src/routes/adminPhotos'));
     app.use('/api/admin/categories', require('../../src/routes/adminCategories'));
+    app.use('/api/admin/feature-flags', require('../../src/routes/adminFeatureFlags'));
+    app.use('/api/admin/photo-export', require('../../src/routes/adminPhotoExport'));
   }, 120000);
 
   afterAll(async () => { if (cleanup) await cleanup(); });
@@ -251,5 +253,80 @@ describe('several categories per photo (issue 2742)', () => {
     const extras = require('../../src/services/photoExtraCategories');
     await db.transaction((trx) => extras.deleteForPhotos(trx, [photo.id]));
     expect(await extrasOf(photoId)).toEqual([]);
+  });
+
+  // Codex review round 1.
+  describe('edits that are not about categories', () => {
+    it('a price-only PATCH keeps the primary and the extra categories', async () => {
+      await patch(photoId, { category_ids: [partyId, foodId] });
+      expect((await patch(photoId, { photo_price: 12 })).status).toBe(200);
+      expect(await primaryOf(photoId)).toBe(partyId);
+      expect(await extrasOf(photoId)).toEqual([foodId]);
+    });
+
+    it('a visibility-only PATCH keeps them too, and the automatic marker', async () => {
+      await patch(photoId, { category_ids: [partyId, foodId] });
+      await db('photos').where({ id: photoId }).update({ auto_categorized: true });
+      expect((await patch(photoId, { visibility: 'hidden' })).status).toBe(200);
+      expect(await primaryOf(photoId)).toBe(partyId);
+      expect(await extrasOf(photoId)).toEqual([foodId]);
+      expect(Boolean(Number((await db('photos').where({ id: photoId }).first()).auto_categorized))).toBe(true);
+      await db('photos').where({ id: photoId }).update({ visibility: 'visible' });
+    });
+  });
+
+  it('with multiCategory off, one id in category_ids sets the primary and keeps the extras', async () => {
+    await patch(photoId, { category_ids: [partyId, foodId] });
+    await setFlag('multiCategory', false);
+    expect((await patch(photoId, { category_ids: [ownCategoryId] })).status).toBe(200);
+    expect(await primaryOf(photoId)).toBe(ownCategoryId);
+    expect(await extrasOf(photoId)).toEqual([foodId]);
+    expect((await patch(photoId, { category_ids: [] })).status).toBe(200);
+    expect(await extrasOf(photoId)).toEqual([foodId]);
+  });
+
+  it('a bulk removal keeps the automatic marker of photos it did not change', async () => {
+    await patch(photoId, { category_ids: [partyId] });
+    await patch(secondPhotoId, { category_ids: [foodId] });
+    await db('photos').whereIn('id', [photoId, secondPhotoId]).update({ auto_categorized: true });
+    expect((await bulk([photoId, secondPhotoId], { remove_category_id: partyId })).status).toBe(200);
+    const auto = async (id) => Boolean(Number((await db('photos').where({ id }).first()).auto_categorized));
+    expect(await auto(photoId)).toBe(false);
+    expect(await auto(secondPhotoId)).toBe(true);
+  });
+
+  it('deleting a trashed photo\'s primary category moves its next one up', async () => {
+    const temp = unwrap(await db('photo_categories').insert({
+      event_id: eventId, name: 'Temp', slug: 'mc-temp', is_global: false, created_at: new Date().toISOString(),
+    }).returning('id'));
+    await patch(photoId, { category_ids: [temp, foodId] });
+    await db('photos').where({ id: photoId }).update({ deleted_at: new Date().toISOString() });
+    try {
+      expect((await auth(request(app).delete(`/api/admin/categories/${temp}`))).status).toBe(200);
+      expect(await primaryOf(photoId)).toBe(foodId);
+      expect(await extrasOf(photoId)).toEqual([]);
+    } finally {
+      await db('photos').where({ id: photoId }).update({ deleted_at: null });
+    }
+  });
+
+  it('turning several categories back on gives a photo without a primary its oldest extra', async () => {
+    await patch(photoId, { category_ids: [partyId, foodId, ownCategoryId] });
+    await setFlag('multiCategory', false);
+    await patch(photoId, { category_id: null });
+    expect(await primaryOf(photoId)).toBeNull();
+    const res = await auth(request(app).put('/api/admin/feature-flags')).send({ multiCategory: true });
+    expect(res.status).toBe(200);
+    expect(await primaryOf(photoId)).toBe(foodId);
+    expect(await extrasOf(photoId)).toEqual([ownCategoryId]);
+  });
+
+  it('a category-filtered export includes photos that carry it as an extra', async () => {
+    await patch(photoId, { category_ids: [partyId, foodId] });
+    const res = await auth(request(app).post(`/api/admin/photo-export/${eventId}/export`))
+      .send({ format: 'json', filter: { category_id: foodId } });
+    expect(res.status).toBe(200);
+    const body = typeof res.body === 'object' && res.body.photos ? res.body : JSON.parse(res.text);
+    expect(body.photos.map((p) => p.id)).toEqual([photoId]);
   });
 });

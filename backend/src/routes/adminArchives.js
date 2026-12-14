@@ -550,6 +550,8 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       // Extra categories per restored photo (issue 2742), by storage key,
       // written once the rows exist.
       const extraCategoryNamesByPath = new Map();
+      // Of those, the photos whose rows were already there.
+      const existingPhotoPaths = new Set();
       const duplicateLinks = [];
 
       // Source paths already held by a row of the event: the column is unique
@@ -764,6 +766,13 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           .first();
         if (existingPhoto) {
           if (manifestEntry?.id != null) idByArchivedId.set(Number(manifestEntry.id), existingPhoto.id);
+          // A restore that stopped after inserting the photos gets their
+          // extra categories on the retry (issue 2742) — from categories that
+          // exist only, never invented from a stale name (see below).
+          if (existingPhoto.path && Array.isArray(manifestEntry?.extra_category_names) && manifestEntry.extra_category_names.length) {
+            extraCategoryNamesByPath.set(existingPhoto.path, manifestEntry.extra_category_names);
+            existingPhotoPaths.add(existingPhoto.path);
+          }
           continue;
         }
 
@@ -886,26 +895,6 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       // Insert new photos if any
       if (extractedPhotos.length > 0) {
         await insertRestoredPhotos(extractedPhotos);
-        // Extra categories (issue 2742), resolved by name like the primary
-        // one; a name that now belongs to a folder, or repeats the primary,
-        // is skipped.
-        if (extraCategoryNamesByPath.size) {
-          const restored = await db('photos').where('event_id', archive.id)
-            .whereIn('path', [...extraCategoryNamesByPath.keys()]).select('id', 'path', 'category_id');
-          const links = [];
-          for (const photo of restored) {
-            const seen = new Set([Number(photo.category_id)]);
-            for (const name of extraCategoryNamesByPath.get(photo.path) || []) {
-              const categoryId = await resolveCategoryId(name);
-              if (!categoryId || seen.has(Number(categoryId))) continue;
-              const row = await db('photo_categories').where('id', categoryId).first('is_folder');
-              if (!row || parseBooleanInput(row.is_folder, false)) continue;
-              seen.add(Number(categoryId));
-              links.push({ photo_id: photo.id, category_id: categoryId, event_id: archive.id });
-            }
-          }
-          if (links.length) await db('photo_extra_categories').insert(links);
-        }
         // Each copy back on the photo it was made from, by its new id; a
         // copy whose photo did not come back stands alone.
         if (duplicateLinks.some((link) => link.of != null)) {
@@ -946,6 +935,58 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
             .pluck('id');
           if (erased.length > 0) await clearGuestCredits(erased);
         }
+      }
+
+      // Extra categories (issue 2742), resolved by name like the primary
+      // one; a name that now belongs to a folder, or repeats the primary, is
+      // skipped, and so is a link a previous run of this restore already
+      // wrote. Outside the insert above, so a retry after a failure here
+      // still adds them to the photos that run inserted.
+      if (extraCategoryNamesByPath.size) {
+        const paths = [...extraCategoryNamesByPath.keys()];
+        const restored = [];
+        for (let i = 0; i < paths.length; i += 500) {
+          restored.push(...await db('photos').where('event_id', archive.id)
+            .whereIn('path', paths.slice(i, i + 500)).select('id', 'path', 'category_id'));
+        }
+        const linked = new Set();
+        const hasExtras = new Set();
+        for (let i = 0; i < restored.length; i += 500) {
+          (await db('photo_extra_categories').whereIn('photo_id', restored.slice(i, i + 500).map((p) => p.id))
+            .select('photo_id', 'category_id')).forEach((r) => {
+            linked.add(`${r.photo_id}:${r.category_id}`);
+            hasExtras.add(Number(r.photo_id));
+          });
+        }
+        // An existing row's category by name, without creating one: archiving
+        // keeps a photo's rows (and its extras), so a name that no longer
+        // exists is stale, as for the primary category above.
+        const existingCategoryId = async (name) => {
+          const own = await db('photo_categories').where({ event_id: archive.id, name }).orderBy('id').first('id');
+          if (own) return own.id;
+          const shared = await db('photo_categories').whereNull('event_id').where({ name }).orderBy('id').first('id');
+          return shared ? shared.id : null;
+        };
+        const links = [];
+        for (const photo of restored) {
+          const kept = existingPhotoPaths.has(photo.path);
+          // A kept row that still has its extras needs nothing.
+          if (kept && hasExtras.has(Number(photo.id))) continue;
+          const seen = new Set([Number(photo.category_id)]);
+          for (const name of extraCategoryNamesByPath.get(photo.path) || []) {
+            const categoryId = kept ? await existingCategoryId(name) : await resolveCategoryId(name);
+            if (!categoryId || seen.has(Number(categoryId)) || linked.has(`${photo.id}:${categoryId}`)) continue;
+            const row = await db('photo_categories').where('id', categoryId).first('is_folder');
+            if (!row || parseBooleanInput(row.is_folder, false)) continue;
+            seen.add(Number(categoryId));
+            links.push({ photo_id: photo.id, category_id: categoryId, event_id: archive.id });
+          }
+        }
+        // Small batches: SQLite caps a multi-row insert's compound SELECT
+        // at 500 terms.
+        await db.transaction(async (trx) => {
+          for (let i = 0; i < links.length; i += 100) await trx('photo_extra_categories').insert(links.slice(i, i + 100));
+        });
       }
     } catch (extractError) {
       logger.error('Archive extraction error:', extractError);

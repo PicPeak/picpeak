@@ -28,7 +28,7 @@ const cache = new Map(); // key -> { enabled, expires }
  * where it went missing, so enforcement and the Features page agree (codex
  * review of issue 2742). Kept in step with DEFAULT_FLAGS by a test.
  */
-const ON_WITHOUT_ROW = new Set(['separateFolders']);
+const ON_WITHOUT_ROW = new Set(['separateFolders', 'multiCategory']);
 
 function flagEnabledFromRow(row, key) {
   if (!row) return ON_WITHOUT_ROW.has(key);

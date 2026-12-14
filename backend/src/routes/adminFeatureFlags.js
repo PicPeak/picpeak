@@ -370,6 +370,13 @@ router.put('/', adminAuth, requirePermission('settings.features'), async (req, r
           await trx('feature_flags').insert({ key, value, updated_by: adminId });
         }
       }
+      // Several categories per photo coming back on (issue 2742): a photo
+      // whose primary category was cleared while it was off still carries
+      // its extras; the oldest becomes its primary again (codex review).
+      const multiOn = (flags) => Boolean(flags.separateFolders && flags.multiCategory);
+      if (!multiOn(before) && multiOn(merged)) {
+        await require('../services/photoExtraCategories').promoteOrphanExtras(trx);
+      }
     });
 
     // Drop the requireFeatureFlag middleware's short-TTL cache so a toggle takes
