@@ -730,8 +730,12 @@
       "sharedHint": "Una categoría compartida: su nombre se cambia en Ajustes. Las traducciones de aquí son solo para esta galería.",
       "defaultHint": "El nombre tal como lo creaste. Las traducciones son solo para esta galería.",
       "saved": "Traducciones del nombre de la categoría guardadas",
-      "saveFailed": "No se pudieron guardar las traducciones del nombre de la categoría"
-    }
+      "saveFailed": "No se pudieron guardar las traducciones del nombre de la categoría",
+      "folderLabel": "Nombre de la carpeta",
+      "folderNames": "Nombres de carpetas en otros idiomas",
+      "editFolder": "Nombre de la carpeta en otros idiomas"
+    },
+    "foldersSeparateHint": "Las carpetas se gestionan en la barra de carpetas de la pestaña Fotos. Las categorías filtran fotos en todas las carpetas."
   },
   "eventCode": {
     "title": "Encuentra tu galería",
@@ -1712,6 +1716,10 @@
         "title": "Etiquetas automáticas",
         "description": "Etiqueta las fotos por escena (ceremonia, tarta, baile, exterior…) para que los invitados puedan filtrar una galería. Se ejecuta en tu propio servidor, en el mismo contenedor de ML opcional que la detección de rostros, con un modelo de etiquetado añadido. Las etiquetas describen escenas, no personas. Permanece desactivado hasta que lo actives también en cada galería.",
         "lockedSingleContainer": "No disponible en la imagen todo en uno. El etiquetado necesita el contenedor de ML independiente."
+      },
+      "separateFolders": {
+        "title": "Carpetas separadas de las categorías",
+        "description": "Las carpetas organizan una galería en un árbol por el que navegan los invitados; las categorías filtran fotos en todas las carpetas. La pestaña Categorías solo muestra categorías de filtro, y las carpetas se crean, renombran, mueven y eliminan en la barra de carpetas de la pestaña Fotos. Desactívelo para recuperar el interruptor que convierte una categoría en carpeta."
       }
     },
     "downloads": {

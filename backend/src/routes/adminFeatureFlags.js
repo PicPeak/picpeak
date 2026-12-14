@@ -154,6 +154,10 @@ const KNOWN_FLAGS = [
   // Website builder (migration 379, issue 2618). While off, `/` stays the
   // single-page public site and every builder route answers 403/404.
   'websiteBuilder',
+  // Folders apart from filter categories (migration 395, issue 2742). On by
+  // default: the Categories tab lists filter categories only and a category
+  // cannot be switched into a folder (or back); folders live in the folder bar.
+  'separateFolders',
 ];
 
 // Spec defaults for any flag that has no row in feature_flags.
@@ -196,6 +200,7 @@ const DEFAULT_FLAGS = {
   embed: false,
   photoEditor: false,
   websiteBuilder: false,
+  separateFolders: true,
 };
 
 async function readAllFlags() {

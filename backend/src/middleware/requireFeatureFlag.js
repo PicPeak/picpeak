@@ -21,8 +21,18 @@ const { isFlagAvailable } = require('../utils/releaseChannel');
 const TTL_MS = 10_000;
 const cache = new Map(); // key -> { enabled, expires }
 
-function flagEnabledFromRow(row) {
-  return !!(row && (row.value === true || row.value === 1 || row.value === '1'));
+/**
+ * Flags that are on when their row is missing, as DEFAULT_FLAGS in
+ * routes/adminFeatureFlags.js reports them. Every other flag reads off
+ * without a row. Their migrations insert the row; this covers an install
+ * where it went missing, so enforcement and the Features page agree (codex
+ * review of issue 2742). Kept in step with DEFAULT_FLAGS by a test.
+ */
+const ON_WITHOUT_ROW = new Set(['separateFolders']);
+
+function flagEnabledFromRow(row, key) {
+  if (!row) return ON_WITHOUT_ROW.has(key);
+  return row.value === true || row.value === 1 || row.value === '1';
 }
 
 async function isFeatureEnabled(key) {
@@ -31,7 +41,7 @@ async function isFeatureEnabled(key) {
   const hit = cache.get(key);
   if (hit && hit.expires > now) return hit.enabled;
   const row = await db('feature_flags').where({ key }).first();
-  const enabled = flagEnabledFromRow(row);
+  const enabled = flagEnabledFromRow(row, key);
   cache.set(key, { enabled, expires: now + TTL_MS });
   return enabled;
 }
@@ -55,4 +65,4 @@ function requireFeatureFlag(key, code) {
   };
 }
 
-module.exports = { requireFeatureFlag, isFeatureEnabled, invalidateFeatureFlagCache };
+module.exports = { requireFeatureFlag, isFeatureEnabled, invalidateFeatureFlagCache, ON_WITHOUT_ROW };

@@ -792,8 +792,12 @@
       "sharedHint": "Une catégorie partagée : son nom se modifie dans les Paramètres. Les traductions ici ne valent que pour cette galerie.",
       "defaultHint": "Le nom tel que vous l’avez créé. Les traductions ne valent que pour cette galerie.",
       "saved": "Traductions du nom de catégorie enregistrées",
-      "saveFailed": "Impossible d’enregistrer les traductions du nom de catégorie"
-    }
+      "saveFailed": "Impossible d’enregistrer les traductions du nom de catégorie",
+      "folderLabel": "Nom du dossier",
+      "folderNames": "Noms des dossiers dans d'autres langues",
+      "editFolder": "Nom du dossier dans d'autres langues"
+    },
+    "foldersSeparateHint": "Les dossiers se gèrent dans la barre des dossiers de l'onglet Photos. Les catégories filtrent les photos dans tous les dossiers."
   },
   "eventCode": {
     "title": "Trouver votre galerie",
@@ -1915,6 +1919,10 @@
         "title": "Tags automatiques",
         "description": "Taguer les photos par scène (cérémonie, gâteau, danse, extérieur…) pour que les invités puissent filtrer une galerie. Fonctionne sur votre propre serveur, dans le même conteneur ML facultatif que la détection des visages, avec un modèle de tagage en plus. Les tags décrivent des scènes, pas des personnes. Reste désactivé tant que vous ne l'activez pas aussi pour chaque galerie.",
         "lockedSingleContainer": "Indisponible sur l'image tout-en-un. Le tagage nécessite le conteneur ML séparé."
+      },
+      "separateFolders": {
+        "title": "Dossiers séparés des catégories",
+        "description": "Les dossiers organisent une galerie en arborescence que les invités parcourent ; les catégories filtrent les photos dans tous les dossiers. L'onglet Catégories n'affiche que les catégories de filtre, et les dossiers se créent, se renomment, se déplacent et se suppriment dans la barre des dossiers de l'onglet Photos. Désactivez cette option pour retrouver l'interrupteur qui transforme une catégorie en dossier."
       }
     },
     "customerSurface": {

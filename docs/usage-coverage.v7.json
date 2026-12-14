@@ -2656,6 +2656,10 @@
         "website_builder"
       ],
       "reason": "usage.v7: the effective websiteBuilder switch is reported through website_builder; only a boolean, nothing it holds."
+    },
+    "separateFolders": {
+      "signals": [],
+      "reason": "Excluded: managing folders apart from filter categories is admin presentation, not a capability of its own; no flag value, folder or category names or counts."
     }
   },
   "excluded_runtime": [

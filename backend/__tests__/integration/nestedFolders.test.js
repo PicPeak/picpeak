@@ -24,6 +24,18 @@ describe('nested folders', () => {
 
   const idOf = (r) => Number(r[0]?.id ?? r[0]);
 
+  // Migration 395 turns separateFolders on (issue 2742): the categories API
+  // then refuses to turn a category into a folder or back. The flip tests
+  // below cover the legacy path, so they run with it off.
+  async function setSeparateFolders(value) {
+    await db('feature_flags').where({ key: 'separateFolders' }).update({ value });
+    require('../../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+  }
+  const legacyFolderSwitch = () => {
+    beforeEach(() => setSeparateFolders(false));
+    afterEach(() => setSeparateFolders(true));
+  };
+
   beforeAll(async () => {
     tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'picpeak-folders-'));
     process.env.NODE_ENV = 'test';
@@ -316,7 +328,66 @@ describe('nested folders', () => {
     });
   });
 
+  describe('folders apart from categories (issue 2742, separateFolders on)', () => {
+    const categoriesApp = () => {
+      const a = express();
+      a.use(express.json());
+      a.use('/api/admin/categories', require('../../src/routes/adminCategories'));
+      return a;
+    };
+
+    it('is on after the migrations', async () => {
+      const row = await db('feature_flags').where({ key: 'separateFolders' }).first();
+      expect(Boolean(Number(row.value)) || row.value === true).toBe(true);
+    });
+
+    it('is on without its row, as the Features page reports it', async () => {
+      const row = await db('feature_flags').where({ key: 'separateFolders' }).first();
+      await db('feature_flags').where({ key: 'separateFolders' }).del();
+      require('../../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+      try {
+        const res = await request(categoriesApp()).post('/api/admin/categories')
+          .send({ name: 'Rowless', is_global: false, event_id: eventId, is_folder: true });
+        expect(res.status).toBe(409);
+      } finally {
+        await db('feature_flags').insert({ key: 'separateFolders', value: row.value });
+        require('../../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+      }
+    });
+
+    it('refuses to create a folder through the categories API', async () => {
+      const res = await request(categoriesApp()).post('/api/admin/categories')
+        .send({ name: 'Saturday', is_global: false, event_id: eventId, is_folder: true });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('FOLDERS_SEPARATE');
+      expect(await db('photo_categories').where({ event_id: eventId, name: 'Saturday' }).first()).toBeUndefined();
+    });
+
+    it('refuses to turn a category into a folder, or a folder into a category', async () => {
+      const filter = idOf(await db('photo_categories').insert({ name: 'Party', slug: 'party-2742', is_global: false, event_id: eventId, is_folder: false }).returning('id'));
+      const toFolder = await request(categoriesApp()).put(`/api/admin/categories/${filter}`).send({ name: 'Party', is_folder: true });
+      expect(toFolder.status).toBe(409);
+      expect(toFolder.body.code).toBe('FOLDERS_SEPARATE');
+      expect(Boolean(Number((await db('photo_categories').where('id', filter).first()).is_folder))).toBe(false);
+
+      const { folderId } = await tree.ensurePath(eventId, ['Sunday']);
+      const toCategory = await request(categoriesApp()).put(`/api/admin/categories/${folderId}`).send({ name: 'Sunday', is_folder: false });
+      expect(toCategory.status).toBe(409);
+      expect(Boolean(Number((await db('photo_categories').where('id', folderId).first()).is_folder))).toBe(true);
+    });
+
+    it('still renames a category, and a folder sent with its own is_folder', async () => {
+      const filter = idOf(await db('photo_categories').insert({ name: 'Food', slug: 'food-2742', is_global: false, event_id: eventId, is_folder: false }).returning('id'));
+      const renamed = await request(categoriesApp()).put(`/api/admin/categories/${filter}`).send({ name: 'Dinner' });
+      expect(renamed.status).toBe(200);
+      const { folderId } = await tree.ensurePath(eventId, ['Monday']);
+      const same = await request(categoriesApp()).put(`/api/admin/categories/${folderId}`).send({ name: 'Monday', is_folder: true });
+      expect(same.status).toBe(200);
+    });
+  });
+
   describe('category flip (review concern 1)', () => {
+    legacyFolderSwitch();
     it('turning a folder back into a category clears its tree columns, and a later upload makes a new folder', async () => {
       const { folderId } = await tree.ensurePath(eventId, ['Selects']);
       const categoriesApp = express();
@@ -386,6 +457,8 @@ describe('nested folders', () => {
       expect(Number(rows.find((f) => f.name === 'Rings').parent_id)).toBe(rootId);
     });
 
+    describe('through the categories API, with the legacy folder switch', () => {
+    legacyFolderSwitch();
     it('the categories API refuses a folder that clashes with a sibling by name instead of a 500', async () => {
       await tree.ensurePath(eventId, ['Selects']);
       const categoriesApp = express();
@@ -421,6 +494,7 @@ describe('nested folders', () => {
       const slashed = await request(categoriesApp).post('/api/admin/categories')
         .send({ name: 'a/b', is_global: false, event_id: eventId, is_folder: true });
       expect(slashed.status).toBe(400);
+    });
     });
 
     it('reads is_global "false" as false', async () => {
