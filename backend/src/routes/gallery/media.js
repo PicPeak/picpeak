@@ -47,7 +47,6 @@ function focalVersionStale(photo, asked) {
   return `fp=${typeof asked === 'string' ? asked : ''}` !== (focalQuery(photo) || 'fp=');
 }
 const photoEdits = require('../../services/photoEdits');
-const extraCategories = require('../../services/photoExtraCategories');
 // How long a browser keeps a guest image under the URL naming its revision
 // (photoEdits.editCacheControl): thumbnails and the photo, and the previews.
 const IMAGE_CACHE_SECONDS = 1800;
@@ -105,6 +104,7 @@ const { isGalleryPriced, shouldForceWatermarkForPhoto, resolvePhotoSalesWatermar
 const { requestPhotoPurchaseAccess } = require('../../modules/photoSales/purchaseAccess');
 const { isVideo } = require('../../services/downloadRendition');
 const { eventWatermarksDownloads } = require('../../utils/watermarkDownloads');
+const { slideshowPinScope, photoInSlideshowPin } = require('../../services/slideshowPin');
 
 /**
  * Download limit (issue 1560): a video without a web copy has no preview
@@ -176,15 +176,10 @@ async function isPhotoOutsideGrant(req, photo) {
   // list (wherePhotoProcessed); by id it must not be either. The admin
   // preview keeps reaching it, as the admin views do.
   if (!req.isAdminPreview && !isPhotoProcessed(photo)) return true;
-  if (!(req.accessLevel === 'slideshow' && req.event?.show_category_id != null
-    && Number(photo.category_id) !== Number(req.event.show_category_id))) return false;
-  // Several categories per photo (issue 2742): the list pins on its extra
-  // categories too (galleryListQuery), so the media routes agree.
-  if (!(await extraCategories.isMultiCategoryEnabled())) return true;
-  const extra = await db(extraCategories.TABLE)
-    .where({ photo_id: photo.id, category_id: req.event.show_category_id })
-    .first('id');
-  return !extra;
+  // Pinned to a category or a folder (services/slideshowPin): a folder pin
+  // used to compare category_id only and refused every photo in the folder.
+  if (req.accessLevel !== 'slideshow' || req.event?.show_category_id == null) return false;
+  return !(await photoInSlideshowPin(photo, await slideshowPinScope(req.event)));
 }
 
 /**
@@ -234,7 +229,7 @@ router.post('/:slug/photo/:photoId/view',
   async (req, res) => {
     try {
       const photo = await loadGalleryPhoto(req, res, {
-        columns: ['id', 'visibility', 'selection_hidden', 'edit_reveal', 'moderation_status', 'category_id', 'processing_status', 'unavailable_reason'],
+        columns: ['id', 'visibility', 'selection_hidden', 'edit_reveal', 'moderation_status', 'category_id', 'folder_id', 'processing_status', 'unavailable_reason'],
       });
       if (!photo) return;
       // Admin preview (#981 review) is excluded from per-photo view analytics.

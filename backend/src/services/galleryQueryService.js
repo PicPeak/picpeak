@@ -52,6 +52,7 @@ const { isPhotoSellable, signPhotoSale } = require('../modules/photoSales/sellab
 const { configuration: paymentProviders } = require('../modules/photoSales/providers');
 const { isDiscountId } = require('../modules/photoSales/promoDiscount');
 const { applyPhotoVisibilityFilter, livePhotos, wherePhotoProcessed, whereNotVideo } = require('../utils/photoVisibility');
+const { slideshowPinScope, whereInSlideshowPin } = require('./slideshowPin');
 const {
   galleryFullResolutionDenial, isRemuxWebKey, MAXIMUM_PROTECTION_CAP, capsFullSizeView,
 } = require('./galleryAssetPolicy');
@@ -87,20 +88,8 @@ async function galleryListQuery({ event, query = {}, identity, accessLevel, full
   // slideshow only sees that category. NULL = all photos (unchanged).
   if (accessLevel === 'slideshow' && event.show_category_id) {
     // A folder (issue 1786) pins the slideshow to the folder and everything
-    // below it; a filter category to its own photos.
-    const pinned = await db('photo_categories').where('id', event.show_category_id).first('id', 'is_folder', 'event_id');
-    if (pinned && parseBooleanInput(pinned.is_folder, false)) {
-      // A global (pre-265) folder has no event tree: just itself. Rows that
-      // still carry their folder in category_id (an older backup restored)
-      // match on that column, the way the grid reads them.
-      const ids = pinned.event_id ? await folderTree.subtreeIds(event.id, pinned.id) : [Number(pinned.id)];
-      photosQuery = photosQuery.where((q) => q.whereIn('photos.folder_id', ids).orWhereIn('photos.category_id', ids));
-    } else if (await extraCategories.isMultiCategoryEnabled()) {
-      // Several categories per photo (issue 2742): its extra ones too.
-      photosQuery = extraCategories.whereInCategory(photosQuery, event.show_category_id, 'photos.category_id');
-    } else {
-      photosQuery = photosQuery.where('photos.category_id', event.show_category_id);
-    }
+    // below it; a filter category to its own photos (services/slideshowPin).
+    photosQuery = whereInSlideshowPin(photosQuery, await slideshowPinScope(event));
   }
 
   // Check if feedback should be visible to guests. Read BEFORE the filter
