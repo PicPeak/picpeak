@@ -244,7 +244,7 @@ describe.each(['rows', 'flickr'])('Masonry %s mode, narrow tiles', (mode) => {
     const narrow = tileOf(2);
     expect(parseFloat(narrow.style.width)).toBeLessThan(168);
     expect(parseFloat(narrow.style.width)).toBeGreaterThanOrEqual(110);
-    expect(narrow.querySelector('.flex-wrap')).toBeNull();
+    expect(narrow.querySelector('.flex-wrap.content-center')).toBeNull();
     expect(narrow.querySelector('[aria-label="Rate 4 stars"]')).not.toBeNull();
     // The size container the compact sizes measure.
     expect(narrow.style.containerType).toBe('inline-size');
@@ -257,14 +257,14 @@ describe.each(['rows', 'flickr'])('Masonry %s mode, narrow tiles', (mode) => {
 
     const narrow = tileOf(2);
     expect(parseFloat(narrow.style.width)).toBeLessThan(110);
-    expect(narrow.querySelector('.flex-wrap')).not.toBeNull();
+    expect(narrow.querySelector('.flex-wrap.content-center')).not.toBeNull();
     expect(narrow.querySelector('[aria-label="Like photo"]')).not.toBeNull();
     expect(narrow.querySelector('[aria-label="Comment on photo"]')).not.toBeNull();
     expect(narrow.querySelector('[aria-label="Rate 4 stars"]')).toBeNull();
 
     const wide = tileOf(1);
     expect(parseFloat(wide.style.width)).toBeGreaterThanOrEqual(168);
-    expect(wide.querySelector('.flex-wrap')).toBeNull();
+    expect(wide.querySelector('.flex-wrap.content-center')).toBeNull();
     expect(wide.querySelector('[aria-label="Rate 4 stars"]')).not.toBeNull();
   });
 });

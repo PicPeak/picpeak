@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import { MessageSquare, Star, Heart } from 'lucide-react';
+import { MessageSquare, Star, Heart, Bookmark } from 'lucide-react';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { PhotoCard } from '../PhotoCard';
 import { firstLookAboveChips } from '../GalleryTileBadges';
@@ -44,32 +44,49 @@ function columnTileHeight(photo: Photo, columnWidth: number): number {
   return Math.max(minHeight, Math.min(maxHeight, calculatedHeight));
 }
 
-// Count-style feedback indicators shared by all masonry modes (top-left).
+// Count-style feedback indicators shared by all masonry modes, in PhotoCard's
+// top-left row after the colour-label dots and the approve / reject mark
+// (issue 2777: positioned in that corner on their own, they covered both).
 // `withTitles` matches the columns-mode markup, which carries title attributes.
-// `inline` drops the corner positioning: beside the client's visibility
-// toggle they join PhotoCard's top-left row instead (issue 1992).
-const FeedbackCountIndicators: React.FC<{ photo: Photo; withTitles?: boolean; inline?: boolean }> = ({ photo, withTitles = false, inline = false }) => {
-  if (!((photo.comment_count ?? 0) > 0 || (photo.average_rating ?? 0) > 0 || (photo.like_count ?? 0) > 0)) {
+// Each count follows its own feedback setting: an average left over from
+// before ratings were switched off is not shown (issue 2777).
+const FeedbackCountIndicators: React.FC<{
+  photo: Photo;
+  options?: { allowRatings?: boolean; allowFavorites?: boolean };
+  withTitles?: boolean;
+}> = ({ photo, options, withTitles = false }) => {
+  const commentCount = photo.comment_count ?? 0;
+  const averageRating = options?.allowRatings ? (photo.average_rating ?? 0) : 0;
+  const likeCount = photo.like_count ?? 0;
+  const favoriteCount = options?.allowFavorites ? (photo.favorite_count ?? 0) : 0;
+  if (!(commentCount > 0 || averageRating > 0 || likeCount > 0 || favoriteCount > 0)) {
     return null;
   }
   return (
-    <div className={inline ? 'flex gap-1' : 'absolute top-2 left-2 flex gap-1 z-10'}>
-      {(photo.comment_count ?? 0) > 0 && (
-        <div className="bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 flex items-center gap-1" title={withTitles ? `${photo.comment_count ?? 0} comments` : undefined}>
+    // The chips wrap too, so all four fit a two-column phone tile.
+    <div className="flex flex-wrap gap-1">
+      {commentCount > 0 && (
+        <div className="bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 flex items-center gap-1" title={withTitles ? `${commentCount} comments` : undefined}>
           <MessageSquare className="w-3.5 h-3.5 text-accent" fill="currentColor" />
-          <span className="text-xs font-medium text-neutral-700">{photo.comment_count ?? 0}</span>
+          <span className="text-xs font-medium text-neutral-700">{commentCount}</span>
         </div>
       )}
-      {(photo.average_rating ?? 0) > 0 && (
-        <div className="bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 flex items-center gap-1" title={withTitles ? `Rating: ${Number(photo.average_rating ?? 0).toFixed(1)}` : undefined}>
+      {averageRating > 0 && (
+        <div className="bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 flex items-center gap-1" title={withTitles ? `Rating: ${Number(averageRating).toFixed(1)}` : undefined}>
           <Star className="w-3.5 h-3.5 text-rating" fill="currentColor" />
-          <span className="text-xs font-medium text-neutral-700">{Number(photo.average_rating ?? 0).toFixed(1)}</span>
+          <span className="text-xs font-medium text-neutral-700">{Number(averageRating).toFixed(1)}</span>
         </div>
       )}
-      {(photo.like_count ?? 0) > 0 && (
-        <div className="bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 flex items-center gap-1" title={withTitles ? `${photo.like_count ?? 0} likes` : undefined}>
+      {likeCount > 0 && (
+        <div className="bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 flex items-center gap-1" title={withTitles ? `${likeCount} likes` : undefined}>
           <Heart className="w-3.5 h-3.5 text-danger" fill="currentColor" />
-          <span className="text-xs font-medium text-neutral-700">{photo.like_count ?? 0}</span>
+          <span className="text-xs font-medium text-neutral-700">{likeCount}</span>
+        </div>
+      )}
+      {favoriteCount > 0 && (
+        <div className="bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 flex items-center gap-1" title={withTitles ? `${favoriteCount} favorites` : undefined}>
+          <Bookmark className="w-3.5 h-3.5 text-accent" fill="currentColor" />
+          <span className="text-xs font-medium text-neutral-700">{favoriteCount}</span>
         </div>
       )}
     </div>
@@ -104,12 +121,11 @@ const minTileWidthForActionRow = () => (
     : MIN_TILE_WIDTH_FOR_FULL_ACTION_ROW
 );
 
-// Who owns the tile's top-left corner. With the client's visibility toggle
-// the count chips join its row, right of it and the colour-label dots
-// (issue 1992); without it they keep the corner as before.
-const cornerProps = (toggle: React.ReactNode, counts: React.ReactNode) => (toggle
-  ? { topLeftControl: toggle, topLeftExtras: counts }
-  : { beforeOverlay: counts });
+// The tile's top-left row: the client's visibility toggle when there is one
+// (issue 1992), the colour-label dots, then the count chips (issue 2777).
+const cornerProps = (toggle: React.ReactNode, counts: React.ReactNode) => (
+  { topLeftControl: toggle, topLeftExtras: counts }
+);
 
 interface MasonryPhotoProps {
   photo: Photo;
@@ -124,6 +140,7 @@ interface MasonryPhotoProps {
   slug?: string;
   feedbackOptions?: {
     allowLikes?: boolean;
+    allowFavorites?: boolean;
     allowRatings?: boolean;
     allowComments?: boolean;
     requireNameEmail?: boolean;
@@ -234,7 +251,7 @@ const MasonryPhoto: React.FC<MasonryPhotoProps> = ({
       checkboxTestId
       {...cornerProps(
         visibilityToggle,
-        feedbackEnabled ? <FeedbackCountIndicators photo={photo} withTitles inline={Boolean(visibilityToggle)} /> : undefined,
+        feedbackEnabled ? <FeedbackCountIndicators photo={photo} options={feedbackOptions} withTitles /> : undefined,
       )}
     >
       {photo.type === 'collage' && <CollageChip />}
@@ -577,7 +594,7 @@ export const MasonryGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
       {...tileFeedbackProps(photo, index, box.width)}
       {...cornerProps(
         visibilityToggle(photo),
-        feedbackEnabled ? <FeedbackCountIndicators photo={photo} inline={showVisibilityToggle} /> : undefined,
+        feedbackEnabled ? <FeedbackCountIndicators photo={photo} options={feedbackOptions} /> : undefined,
       )}
     >
       {children}
@@ -709,7 +726,7 @@ export const MasonryGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
               overlayBaseClassName="absolute inset-0 bg-black/40 transition-opacity duration-200 flex items-center justify-center gap-2"
               {...cornerProps(
                 visibilityToggle(photo),
-                feedbackEnabled ? <FeedbackCountIndicators photo={photo} inline={showVisibilityToggle} /> : undefined,
+                feedbackEnabled ? <FeedbackCountIndicators photo={photo} options={feedbackOptions} /> : undefined,
               )}
             >
               {photo.type === 'collage' && <CollageChip />}
