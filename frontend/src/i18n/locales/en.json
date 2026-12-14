@@ -2188,7 +2188,15 @@
       "fullscreen": "Fullscreen",
       "exitFullscreen": "Exit fullscreen"
     },
-    "eventLogo": "Event logo"
+    "eventLogo": "Event logo",
+    "saveToPhotos": {
+      "title": "Save to Photos",
+      "save": "Save to Photos",
+      "zipInstead": "Download zip instead",
+      "fileInstead": "Download file instead",
+      "body": "Your download is ready. Tap Save to Photos, then choose Save Image in the share sheet.",
+      "tooLarge": "These photos are too large to save to Photos at once (over 30 MB), so they come as a zip. Select fewer to save them to Photos."
+    }
   },
   "categories": {
     "title": "Photo Categories",

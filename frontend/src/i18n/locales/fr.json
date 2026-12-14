@@ -745,6 +745,14 @@
     },
     "language": {
       "switch": "Langue"
+    },
+    "saveToPhotos": {
+      "title": "Enregistrer dans Photos",
+      "save": "Enregistrer dans Photos",
+      "zipInstead": "Télécharger le ZIP à la place",
+      "fileInstead": "Télécharger le fichier à la place",
+      "body": "Votre téléchargement est prêt. Touchez Enregistrer dans Photos, puis choisissez Enregistrer l'image dans le menu de partage.",
+      "tooLarge": "Ces photos sont trop volumineuses pour être enregistrées dans Photos en une fois (plus de 30 Mo) ; elles arrivent donc en ZIP. Sélectionnez-en moins pour les enregistrer dans Photos."
     }
   },
   "categories": {

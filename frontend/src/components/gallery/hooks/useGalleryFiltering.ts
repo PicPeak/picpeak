@@ -90,7 +90,10 @@ export function useGalleryFiltering({ sourcePhotos, categories, folderId, viewAl
           ? Boolean(photo.is_liked)
           : isGuestIdentityMode
             ? myFeedbackPhotoIds.liked.has(photo.id)
-            : (photo.like_count || 0) > 0,
+            // The viewer's own like counts too (issue 2784): with feedback
+            // hidden from guests the server sends like_count 0, but still
+            // is_liked, and the filter came up empty.
+            : (photo.like_count || 0) > 0 || Boolean(photo.is_liked),
         favorited: (photo) => favoritedIsOwn
           ? myFeedbackPhotoIds.favorited.has(photo.id)
           : (photo.favorite_count || 0) > 0,

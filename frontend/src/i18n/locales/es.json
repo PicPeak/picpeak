@@ -683,6 +683,14 @@
     },
     "language": {
       "switch": "Idioma"
+    },
+    "saveToPhotos": {
+      "title": "Guardar en Fotos",
+      "save": "Guardar en Fotos",
+      "zipInstead": "Descargar ZIP en su lugar",
+      "fileInstead": "Descargar archivo en su lugar",
+      "body": "Su descarga está lista. Toque Guardar en Fotos y luego elija Guardar imagen en el menú de compartir.",
+      "tooLarge": "Estas fotos son demasiado grandes para guardarlas en Fotos de una vez (más de 30 MB), así que llegan como ZIP. Seleccione menos para guardarlas en Fotos."
     }
   },
   "categories": {

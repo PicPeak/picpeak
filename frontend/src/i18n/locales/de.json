@@ -2921,7 +2921,15 @@
       "fullscreen": "Vollbild",
       "exitFullscreen": "Vollbild beenden"
     },
-    "eventLogo": "Event-Logo"
+    "eventLogo": "Event-Logo",
+    "saveToPhotos": {
+      "title": "In Fotos sichern",
+      "save": "In Fotos sichern",
+      "zipInstead": "Stattdessen als ZIP laden",
+      "fileInstead": "Stattdessen als Datei laden",
+      "body": "Ihr Download ist bereit. Tippen Sie auf „In Fotos sichern“ und wählen Sie dann im Teilen-Menü „Bild sichern“.",
+      "tooLarge": "Diese Fotos sind zu groß, um sie auf einmal in Fotos zu sichern (über 30 MB), deshalb kommen sie als ZIP. Wählen Sie weniger aus, um sie in Fotos zu sichern."
+    }
   },
   "categories": {
     "title": "Fotokategorien",

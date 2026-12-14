@@ -1140,6 +1140,14 @@
       "viewGallery": "Ver a galeria",
       "navLabel": "Galeria",
       "backToTop": "Voltar ao topo"
+    },
+    "saveToPhotos": {
+      "title": "Salvar em Fotos",
+      "save": "Salvar em Fotos",
+      "zipInstead": "Baixar ZIP em vez disso",
+      "fileInstead": "Baixar arquivo em vez disso",
+      "body": "Seu download está pronto. Toque em Salvar em Fotos e depois escolha Salvar imagem no menu de compartilhar.",
+      "tooLarge": "Estas fotos são grandes demais para salvar em Fotos de uma vez (mais de 30 MB), por isso vêm em ZIP. Selecione menos para salvá-las em Fotos."
     }
   },
   "categories": {

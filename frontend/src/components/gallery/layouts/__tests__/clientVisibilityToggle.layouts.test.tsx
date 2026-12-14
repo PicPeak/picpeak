@@ -227,13 +227,18 @@ describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s: count chips
     expect(Array.from(row.children)).toEqual([toggle, dotRow, chipRow]);
   });
 
-  it('keeps the counts in the corner for a guest', () => {
+  it('keeps the counts in the corner row for a guest, after the dots', () => {
     const { container } = mount(<MasonryGalleryLayout {...baseProps({
       photos: withCounts, feedbackEnabled: true, isClient: false,
     })} />);
     const chips = chipsOf(container);
     expect(chips.length).toBe(2);
-    chips.forEach((chip) => expect(chip.className).toContain('absolute top-2 left-2'));
+    // One positioned row, not a second box in the same corner: that one
+    // painted over the dots and the approve / reject mark (issue 2777).
+    chips.forEach((chip) => {
+      expect(chip.className).not.toContain('absolute');
+      expect(chip.parentElement!.className).toContain('absolute top-2 left-2');
+    });
   });
 });
 

@@ -732,6 +732,14 @@
     },
     "language": {
       "switch": "Taal"
+    },
+    "saveToPhotos": {
+      "title": "Bewaar in Foto's",
+      "save": "Bewaar in Foto's",
+      "zipInstead": "Download zip in plaats daarvan",
+      "fileInstead": "Download bestand in plaats daarvan",
+      "body": "Uw download staat klaar. Tik op Bewaar in Foto's en kies dan Bewaar afbeelding in het deelmenu.",
+      "tooLarge": "Deze foto's zijn te groot om in één keer in Foto's te bewaren (meer dan 30 MB), dus ze komen als zip. Selecteer er minder om ze in Foto's te bewaren."
     }
   },
   "categories": {

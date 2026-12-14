@@ -98,6 +98,7 @@ import { useDevToolsProtection } from '../../hooks/useDevToolsProtection';
 import { beginPhotoDownload, endPhotoDownload, touchPhotoDownload, PHOTO_DOWNLOAD_STALE_MS } from '../../hooks/usePhotoDownloadPending';
 import { Upload, Menu, Eye, EyeOff, Shield, X, Download, ClipboardList, AlertCircle, Camera } from 'lucide-react';
 import { galleryService, splitIntoArchives } from '../../services/gallery.service';
+import { cancelShareTap } from '../../services/shareTapPrompt';
 import { feedbackService, type ColorLabel } from '../../services/feedback.service';
 import { explainFeedbackLock } from '../../utils/feedbackLock';
 import { GalleryConfirmDialog } from './GalleryConfirmDialog';
@@ -1069,6 +1070,9 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // `scopedPhotos` is the same scope with every search and filter off: tells
   // "nothing matches" from "nothing here yet" when the grid comes out empty.
   const emptyIsFiltered = filteredPhotos.length === 0 && scopedPhotos.length > 0;
+  // Fewer on screen than in the scope (issue 2785): the grid keeps a screen of
+  // height, so a filter change does not throw the guest back up to the hero.
+  const narrowed = filteredPhotos.length < scopedPhotos.length;
   const creditsVisible = data?.event?.credits_visible === true;
 
   // Tag chips (issue 1733): the gallery's tags, counted over the scope.
@@ -1278,6 +1282,12 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   // button takes the header slot instead.
   const salesCheckoutReady = photoSalesValue.checkoutReady;
   if (salesCheckoutReady && allowDownloads) allowDownloads = false;
+  // Downloads switched off while a "Save to Photos" prompt holds files of
+  // this gallery (issue 2787, codex review): it closes, nothing is handed over.
+  const downloadsOff = !!data && !allowDownloads;
+  useEffect(() => {
+    if (downloadsOff) cancelShareTap();
+  }, [downloadsOff]);
 
   // Guest uploads: the refetched /photos payload decides once it is here. The
   // `event` prop is the snapshot the page loaded with, so OR-ing it in kept the
@@ -2384,6 +2394,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           // silence the empty message without unmounting the shell (#1160).
           suppressEmptyState={rootIsFoldersOnly}
           emptyIsFiltered={emptyIsFiltered}
+          narrowed={narrowed}
           // Event-wide, so a layout's own Download All neither skips foldered
           // photos nor truncates at the 500-id cap (#1160).
           eventPhotoCount={data?.photos?.length || 0}
@@ -2848,6 +2859,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
             onLightboxPhotoChange={handleLightboxPhotoChange}
             suppressEmptyState={rootIsFoldersOnly}
             emptyIsFiltered={emptyIsFiltered}
+            narrowed={narrowed}
             afterHero={folderNav}
             slug={slug}
             people={peopleEnabled ? people : undefined}
