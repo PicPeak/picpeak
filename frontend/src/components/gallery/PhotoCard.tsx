@@ -724,8 +724,10 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
                   stay inside it; the toggle and the dots lead (issue 2777).
                   Decorative but for the toggle: a wrapped line can reach
                   the centred action buttons on a short tile, and must not
-                  take their clicks (codex review). */}
-              <div className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-3rem)] flex-wrap items-center gap-1.5 pointer-events-none [&>button]:pointer-events-auto">
+                  take their clicks (codex review). And bounded by the tile's
+                  height: on a very short tile the lines that do not fit are
+                  cut off rather than painted over the next photo. */}
+              <div className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-3rem)] max-h-[calc(100%-1rem)] overflow-hidden flex-wrap items-center gap-1.5 pointer-events-none [&>button]:pointer-events-auto">
                 {topLeftControl}
                 <ColorLabelBadge
                   colorLabel={photo.my_color_label}
