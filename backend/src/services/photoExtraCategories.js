@@ -21,7 +21,13 @@ const CHUNK = 500;
 const INSERT_BATCH = 100;
 
 async function isMultiCategoryEnabled() {
-  return (await isFeatureEnabled('separateFolders')) && (await isFeatureEnabled('multiCategory'));
+  try {
+    return (await isFeatureEnabled('separateFolders')) && (await isFeatureEnabled('multiCategory'));
+  } catch {
+    // No feature_flags table yet (a half-migrated database): one category
+    // per photo, as before migration 396, rather than a failing photo list.
+    return false;
+  }
 }
 
 function chunks(ids) {
