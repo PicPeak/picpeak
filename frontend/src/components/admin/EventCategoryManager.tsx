@@ -236,12 +236,17 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
   // moves the photos between category and folder.
   const separateFolders = useFeatureEnabled('separateFolders');
   const categories = React.useMemo(
-    () => allCategories.filter((c) => (separateFolders ? !c.is_folder : !(c.is_folder && c.parent_id != null))),
+    // A legacy global folder (pre-265 data) is not in the folder bar, which
+    // lists the gallery's own folders only: it stays here, the only place
+    // to change its cover (codex review).
+    () => allCategories.filter((c) => (separateFolders
+      ? !c.is_folder || (c.is_global && c.event_id == null)
+      : !(c.is_folder && c.parent_id != null))),
     [allCategories, separateFolders]
   );
   const hasHiddenFolders = categories.length !== allCategories.length;
   // Every folder, by its path, for the folder-name translations below.
-  const folders = React.useMemo(() => allCategories.filter((c) => c.is_folder), [allCategories]);
+  const folders = React.useMemo(() => allCategories.filter((c) => c.is_folder && !(c.is_global && c.event_id == null)), [allCategories]);
   const folderPath = (folder: PhotoCategory): string => {
     const names: string[] = [];
     const seen = new Set<number>();
