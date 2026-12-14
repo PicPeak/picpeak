@@ -132,6 +132,8 @@ describe('Grid feedback row beside a video label (codex review)', () => {
     </QueryClientProvider>);
     expect(tileOf(2).querySelector('.lucide-bookmark')!.closest('.absolute')!.className).toContain('bottom-2');
     expect(tileOf(9).querySelector('.lucide-bookmark')!.closest('.absolute')!.className).toContain('bottom-8');
+    // Decorative: the rating stars it can reach keep their clicks.
+    expect(tileOf(9).querySelector('.lucide-bookmark')!.closest('.absolute')!.className).toContain('pointer-events-none');
   });
 });
 

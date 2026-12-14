@@ -200,7 +200,9 @@ const GridPhoto: React.FC<GridPhotoProps> = ({
     >
       {/* Feedback Indicators (always visible, bottom-left). Show like immediately when user liked */}
       {hasIndicators && (
-        <div className={`absolute ${indicatorsLifted ? 'bottom-8' : 'bottom-2'} left-2 flex items-center gap-1 z-10`}>
+        // Decorative: lifted over a video's label the row can reach the
+        // tile's rating stars, which keep their clicks (codex review).
+        <div className={`absolute ${indicatorsLifted ? 'bottom-8' : 'bottom-2'} left-2 flex items-center gap-1 z-10 pointer-events-none`}>
           {(likeCount > 0 || likedShown) && (
             <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/90 backdrop-blur-sm" title={t('gallery.tile.liked', 'Liked')}>
               <Heart className="w-3.5 h-3.5 text-danger" fill="currentColor" />
