@@ -16,6 +16,9 @@ import { childFolders, folderPathLabel } from '../../utils/folderTree';
 import { UploadStructurePreview } from './UploadStructurePreview';
 import { folderErrorMessage } from './folders/folderQueries';
 
+/** The most categories one photo takes (backend utils/categoryScope MAX_CATEGORY_IDS). */
+const MAX_UPLOAD_CATEGORIES = 50;
+
 interface PhotoUploadProps {
   eventId: number;
   /** Fired the moment the upload is handed to the session. The host (modal)
@@ -552,6 +555,8 @@ export const PhotoUpload: React.FC<PhotoUploadProps> = ({
                     type="checkbox"
                     className="accent-accent"
                     checked={extraCategoryIds.includes(category.id)}
+                    // 50 categories per photo at most, the server's bound.
+                    disabled={!extraCategoryIds.includes(category.id) && extraCategoryIds.length >= MAX_UPLOAD_CATEGORIES - 1}
                     onChange={() => setExtraCategoryIds((current) => (current.includes(category.id)
                       ? current.filter((id) => id !== category.id)
                       : [...current, category.id]))}

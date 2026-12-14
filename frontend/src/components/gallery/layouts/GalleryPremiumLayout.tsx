@@ -27,7 +27,7 @@ import { useInView } from 'react-intersection-observer';
 
 import type { BaseGalleryLayoutProps } from './BaseGalleryLayout';
 import type { Photo, PhotoCategory } from '../../../types';
-import { photoCategoryNames } from '../photoCategories';
+import { photoCategoryIds, photoCategoryNames } from '../photoCategories';
 import { PoweredBy } from '../../common';
 import { thumbnailUrlForTile } from '../imageTiers';
 import { TileImage } from '../TileImage';
@@ -413,9 +413,14 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
   }, [photos, activeTab, nameById]);
   const chooseCategory = (name: string | null) => {
     if (name === null) return setActiveTab(null);
+    // The id from a photo on screen first (codex review): a global and an
+    // event category can share a name, and only the one shown here is meant.
+    const shownId = photos.flatMap((photo) => photoCategoryIds(photo))
+      .find((id) => nameById.get(String(id)) === name);
     const known = [...nameById.entries()].find(([, n]) => n === name);
     const first = photos.find((photo) => photo.category_name === name);
-    const categoryId = known ? Number(known[0]) : first?.category_id != null ? Number(first.category_id) : null;
+    const categoryId = shownId != null ? Number(shownId)
+      : known ? Number(known[0]) : first?.category_id != null ? Number(first.category_id) : null;
     setActiveTab({ categoryId, name });
   };
 

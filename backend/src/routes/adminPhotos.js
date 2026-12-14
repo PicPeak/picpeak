@@ -1353,11 +1353,11 @@ router.post('/:eventId/photos/bulk-update', adminAuth, requirePermission('photos
           const rows = await query;
           const apply = categoryOp.op === 'add' ? extraCategories.addCategory : extraCategories.removeCategory;
           const result = await apply(trx, rows, categoryOp.categoryId);
-          // No longer automatic, but only where the categories changed: a
-          // photo the removal did not touch keeps its automatic assignment,
-          // which "undo automatic categories" relies on (codex review). Nor
-          // one whose new primary moved up from an automatic extra.
-          const changed = result.filter((id) => !result.autoPromoted?.has(Number(id)));
+          // No longer automatic, but only where the primary category changed
+          // to a manual one: an extra added or taken off leaves the primary,
+          // and with it the automatic assignment "undo automatic categories"
+          // relies on, alone (codex review).
+          const changed = [...result.primaryChanged];
           for (let i = 0; i < changed.length; i += 500) {
             await trx('photos').whereIn('id', changed.slice(i, i + 500)).update({ auto_categorized: false });
           }

@@ -142,7 +142,10 @@ async function addCategory(trx, photos, categoryId) {
   // Small batches: SQLite compiles a multi-row insert into one compound
   // SELECT, which it caps at 500 terms.
   for (let i = 0; i < rows.length; i += INSERT_BATCH) await trx(TABLE).insert(rows.slice(i, i + INSERT_BATCH));
-  return [...without, ...added.map((p) => p.id)];
+  const result = [...without, ...added.map((p) => p.id)];
+  // Only these got a new primary: the automatic marker is about the primary.
+  result.primaryChanged = new Set(without.map(Number));
+  return result;
 }
 
 /**
@@ -173,6 +176,9 @@ async function removeCategory(trx, photos, categoryId) {
   }
   const result = [...changed];
   result.autoPromoted = autoPromoted;
+  // A new primary that is not automatic (codex review): only these lose the
+  // marker, which is about the primary category.
+  result.primaryChanged = new Set(primaries.map((p) => Number(p.id)).filter((id) => !autoPromoted.has(id)));
   return result;
 }
 

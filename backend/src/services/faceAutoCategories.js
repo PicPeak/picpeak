@@ -226,7 +226,18 @@ async function categorizeEvent(eventId, { photoIds = null } = {}) {
   const dropStaleAutoExtras = async (photo, keepCategoryId) => {
     const stale = (autoExtrasOf.get(Number(photo.id)) || []).filter((id) => id !== keepCategoryId);
     if (!stale.length) return;
-    await db(extraCategories.TABLE).where({ photo_id: photo.id, auto_assigned: true }).whereIn('category_id', stale).del();
+    // Only while the photo still has the scan result this run read (codex
+    // review): a newer scan has its own result, and its own run.
+    await db(extraCategories.TABLE).where({ photo_id: photo.id, auto_assigned: true }).whereIn('category_id', stale)
+      .whereExists(function () {
+        this.select(db.raw('1')).from('photos')
+          .where({ 'photos.id': photo.id, 'photos.face_status': 'done' })
+          .modify((q) => {
+            if (photo.face_count == null) q.whereNull('photos.face_count');
+            else q.where('photos.face_count', photo.face_count);
+          });
+      })
+      .del();
     stale.forEach((id) => heldExtras.delete(`${photo.id}:${id}`));
   };
 

@@ -40,8 +40,18 @@ async function resolveCategoryAssignment(eventId, categoryId) {
  * be a filter category of the event, not a folder. The first is the primary.
  * Returns { ids, categories } (repeats dropped) or { errorBody }.
  */
+/**
+ * The most categories one photo takes at once (codex review): one bound for
+ * PATCH, uploads and the v1 API, small enough that the list fits the
+ * multipart parsers' 1 KiB field (50 ids of up to 10 digits and commas).
+ */
+const MAX_CATEGORY_IDS = 50;
+
 async function resolveCategoryIds(eventId, rawIds) {
   if (!Array.isArray(rawIds)) return { errorBody: { error: 'category_ids must be an array of category ids' } };
+  if (rawIds.length > MAX_CATEGORY_IDS) {
+    return { errorBody: { error: `category_ids takes at most ${MAX_CATEGORY_IDS} categories`, code: 'TOO_MANY_CATEGORIES' } };
+  }
   const ids = [];
   const categories = [];
   for (const raw of rawIds) {
@@ -80,6 +90,7 @@ function categoryIdsField(value) {
 const multiCategoryDisabledError = () => ({ error: 'Several categories per photo are turned off', code: 'MULTI_CATEGORY_DISABLED' });
 
 module.exports = {
+  MAX_CATEGORY_IDS,
   findScopedCategory,
   outOfScopeCategoryError,
   resolveCategoryAssignment,

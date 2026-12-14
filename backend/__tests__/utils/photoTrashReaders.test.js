@@ -42,7 +42,7 @@ const ALL_ROWS = {
   'services/externalPhotoDedupe.js': [8, 'dedupe decides which row owns a file and deletes the others outright, their streaming ladders included'],
   'services/externalSelection.js': [4, 'marks every photo of the source in or out of the selection, a trashed one too, so it is right when restored; a photo editor copy follows its original, trashed or not (issue 2619)'],
   'services/externalRelpathFold.js': [5, 'data backfill run by a migration'],
-  'services/faceAutoCategories.js': [4, 'derived categorisation kept consistent for a restore; a person-categorised photo re-read under the guard before an automatic extra category is added to it (issue 2742)'],
+  'services/faceAutoCategories.js': [5, 'derived categorisation kept consistent for a restore; a person-categorised photo re-read under the guard before an automatic extra category is added to it (issue 2742); the scan result re-checked before stale automatic extras are dropped (issue 2742)'],
   'services/faceFocalPoint.js': [1, 'the size of a photo whose faces a scan or a rebuild in flight just read'],
   'services/faceProcessor.js': [4, 'guard of a scan claim in flight, queueing (the queue skips trashed rows), purge of face data'],
   'services/faceQueue.js': [3, 'state of a claimed scan and the stuck-scan janitor; the claim itself is live only'],
