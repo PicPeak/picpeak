@@ -18,11 +18,18 @@
  *
  *   3. It is a separate step from detection and separately enableable. Some
  *      photographers want the sorting and not the people strip.
+ *
+ * With several categories per photo on (issue 2742), a photo whose primary
+ * category a person set gets the rule's category ON TOP, as an extra marked
+ * `auto_assigned` — the person's category stays where it is, so rule 1
+ * holds — and undo removes those rows too. Off, only empty photos are
+ * touched, as before.
  */
 
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 const { getThresholds } = require('./faceSettings');
+const extraCategories = require('./photoExtraCategories');
 
 /**
  * Category slugs this engine manages, in evaluation order. First match wins.
@@ -88,6 +95,41 @@ async function resolveCategory(eventId, rule, cache) {
   return category;
 }
 
+/** auto_categorized is false or (rows from before its default) NULL. */
+function notAutoCategorized() {
+  this.where('auto_categorized', false).orWhereNull('auto_categorized');
+}
+
+/**
+ * Several categories per photo: add `categoryId` to a photo a person
+ * categorised, as an automatic extra. Guarded like the primary update in
+ * categorizeEvent — the scan result it was matched against, and the photo
+ * still holding a person's primary category — and left alone when the
+ * photo already carries the category in any way. True when it added one.
+ */
+async function addExtra(photo, categoryId) {
+  return db.transaction(async (trx) => {
+    const current = await trx('photos')
+      .where({ id: photo.id, face_status: 'done' })
+      .modify((q) => {
+        if (photo.face_count == null) q.whereNull('face_count');
+        else q.where('face_count', photo.face_count);
+      })
+      .whereNotNull('category_id')
+      .whereNot('category_id', categoryId)
+      .where(notAutoCategorized)
+      .first('id', 'event_id');
+    if (!current) return false;
+    const held = await trx(extraCategories.TABLE).where({ photo_id: photo.id, category_id: categoryId }).first('id');
+    if (held) return false;
+    // A second writer racing on PostgreSQL meets the unique index instead.
+    await trx(extraCategories.TABLE)
+      .insert({ photo_id: photo.id, category_id: categoryId, event_id: current.event_id, auto_assigned: true })
+      .onConflict(['photo_id', 'category_id']).ignore();
+    return true;
+  });
+}
+
 /**
  * Apply the rules to one event.
  *
@@ -100,11 +142,19 @@ async function categorizeEvent(eventId) {
     return { skipped: true, reason: 'disabled' };
   }
 
+  // Read before any transaction below: on SQLite that holds the only connection.
+  const multiCategory = await extraCategories.isMultiCategoryEnabled();
   const photos = await db('photos')
     .where({ event_id: eventId, face_status: 'done' })
     // Rule 1, enforced in the query rather than trusted to a later branch.
-    .whereNull('category_id')
-    .select('id', 'face_count', 'width', 'height');
+    // With several categories, a photo a person categorised takes the rule's
+    // category as an extra (addExtra), never in place of theirs. One this
+    // engine categorised is left alone, as before.
+    .modify((q) => {
+      if (multiCategory) q.where((w) => w.whereNull('category_id').orWhere(notAutoCategorized));
+      else q.whereNull('category_id');
+    })
+    .select('id', 'event_id', 'category_id', 'face_count', 'width', 'height');
 
   if (!photos.length) return { assigned: 0, byCategory: {} };
 
@@ -138,6 +188,15 @@ async function categorizeEvent(eventId) {
     if (!rule) continue;
 
     const category = await resolveCategory(eventId, rule, cache);
+
+    if (photo.category_id != null) {
+      if (Number(photo.category_id) === Number(category.id)) continue;
+      if (await addExtra(photo, category.id)) {
+        assigned += 1;
+        byCategory[rule.slug] = (byCategory[rule.slug] || 0) + 1;
+      }
+      continue;
+    }
 
     // Guard the UPDATE on category_id still being NULL. Between the SELECT
     // above and here a photographer may have set one by hand, and their
@@ -175,12 +234,24 @@ async function categorizeEvent(eventId) {
  * untouched, which is the entire reason `auto_categorized` exists.
  */
 async function undoEvent(eventId) {
-  const cleared = await db('photos')
-    .where({ event_id: eventId, auto_categorized: true })
-    .update({ category_id: null, auto_categorized: false });
+  // Read before the transaction: on SQLite that holds the only connection.
+  const multiCategory = await extraCategories.isMultiCategoryEnabled();
+  const { cleared, clearedExtras } = await db.transaction(async (trx) => {
+    // The automatic extras go whichever way the flag is set: off, they
+    // would only come back with the flag.
+    const removedExtras = await extraCategories.deleteAutoExtras(trx, { eventId });
+    const clearedPrimaries = await trx('photos')
+      .where({ event_id: eventId, auto_categorized: true })
+      .update({ category_id: null, auto_categorized: false });
+    // A photo left with a person's extra category but no primary: the
+    // oldest extra moves up, so it keeps one (off, the flag's switch-on
+    // does this).
+    if (multiCategory) await extraCategories.promoteOrphanExtras(trx, { eventId });
+    return { cleared: clearedPrimaries, clearedExtras: removedExtras };
+  });
 
-  logger.info(`faceAutoCategories: cleared ${cleared} automatic category assignment(s) in event ${eventId}`);
-  return { cleared };
+  logger.info(`faceAutoCategories: cleared ${cleared} automatic category assignment(s) and ${clearedExtras} automatic extra category(ies) in event ${eventId}`);
+  return { cleared, clearedExtras };
 }
 
 module.exports = { categorizeEvent, undoEvent };

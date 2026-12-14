@@ -214,4 +214,140 @@ describe('faceAutoCategories (#1074 phase 3)', () => {
       expect(details).toHaveLength(1);
     });
   });
+
+  // Several categories per photo (issue 2742): a photo a person categorised
+  // gets the rule's category on top, marked automatic, and undo takes exactly
+  // those rows back. With the flag off nothing changes for such a photo.
+  describe('with several categories per photo (issue 2742)', () => {
+    const isTrue = (v) => v === true || v === 1 || v === '1';
+    async function setMulti(on) {
+      await db('feature_flags').where({ key: 'multiCategory' }).update({ value: on });
+      require('../../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+    }
+    async function category(eventId, slug) {
+      const [c] = await db('photo_categories').insert({
+        name: slug, slug, is_global: false, event_id: eventId, created_at: new Date().toISOString(),
+      }).returning('id');
+      return typeof c === 'object' ? c.id : c;
+    }
+    const extraRows = async (photoId) => (await db('photo_extra_categories').where({ photo_id: photoId }).orderBy('id'))
+      .map((r) => ({ category_id: Number(r.category_id), auto: isTrue(r.auto_assigned) }));
+    const slugOf = async (id) => (await db('photo_categories').where({ id }).first()).slug;
+
+    beforeEach(() => setMulti(true));
+    afterAll(() => setMulti(true));
+
+    it('adds the rule\'s category as an automatic extra to a photo a person categorised', async () => {
+      const eventId = await seedEvent('multi-add');
+      const ceremony = await category(eventId, 'multi-ceremony');
+      const claimed = await addScannedPhoto(eventId, 9, { categoryId: ceremony });
+      const empty = await addScannedPhoto(eventId, 0);
+
+      const first = await engine.categorizeEvent(eventId);
+      expect(first.assigned).toBe(2);
+      expect(await categoryOf(claimed)).toBe('multi-ceremony');
+      expect((await db('photos').where({ id: claimed }).first()).auto_categorized).toBeFalsy();
+      const added = await extraRows(claimed);
+      expect(added).toHaveLength(1);
+      expect(added[0].auto).toBe(true);
+      expect(await slugOf(added[0].category_id)).toBe('groups');
+      // The uncategorised photo still gets it as its primary.
+      expect(await categoryOf(empty)).toBe('details');
+      expect(await extraRows(empty)).toEqual([]);
+
+      // Idempotent.
+      expect((await engine.categorizeEvent(eventId)).assigned).toBe(0);
+      expect(await extraRows(claimed)).toHaveLength(1);
+    });
+
+    it('leaves a photo the engine categorised itself alone', async () => {
+      const eventId = await seedEvent('multi-auto-primary');
+      const photo = await addScannedPhoto(eventId, 0);
+      await engine.categorizeEvent(eventId);
+      // A re-scan found faces: the automatic primary stays, nothing goes on top.
+      await db('photos').where({ id: photo }).update({ face_count: 3 });
+      expect((await engine.categorizeEvent(eventId)).assigned).toBe(0);
+      expect(await extraRows(photo)).toEqual([]);
+    });
+
+    it('undo removes the automatic extras, keeps a person\'s, and moves one up where the primary goes', async () => {
+      const eventId = await seedEvent('multi-undo');
+      const ceremony = await category(eventId, 'multi-undo-ceremony');
+      const food = await category(eventId, 'multi-undo-food');
+      const claimed = await addScannedPhoto(eventId, 4, { categoryId: ceremony });
+      const auto = await addScannedPhoto(eventId, 0);
+      await engine.categorizeEvent(eventId);
+      // A person adds a category to the automatically categorised photo.
+      await db('photo_extra_categories').insert({ photo_id: auto, category_id: food, event_id: eventId });
+
+      const result = await engine.undoEvent(eventId);
+      expect(result.cleared).toBe(1);
+      expect(result.clearedExtras).toBe(1);
+      expect(await categoryOf(claimed)).toBe('multi-undo-ceremony');
+      expect(await extraRows(claimed)).toEqual([]);
+      // Its primary went; the person's extra became the primary.
+      expect(await categoryOf(auto)).toBe('multi-undo-food');
+      expect(await extraRows(auto)).toEqual([]);
+      expect((await db('photos').where({ id: auto }).first()).auto_categorized).toBeFalsy();
+    });
+
+    it('a person adding the category makes the automatic extra theirs, so undo keeps it', async () => {
+      const extras = require('../../src/services/photoExtraCategories');
+      const eventId = await seedEvent('multi-manual-flip');
+      const ceremony = await category(eventId, 'multi-flip-ceremony');
+      const claimed = await addScannedPhoto(eventId, 9, { categoryId: ceremony });
+      const viaPatch = await addScannedPhoto(eventId, 9, { categoryId: ceremony });
+      await engine.categorizeEvent(eventId);
+      const [{ category_id: groups }] = await extraRows(claimed);
+      expect((await extraRows(viaPatch))[0].auto).toBe(true);
+
+      // Bulk add (addCategory) and PATCH category_ids (setExtras).
+      await db.transaction(async (trx) => {
+        const rows = await trx('photos').whereIn('id', [claimed]).select('id', 'event_id', 'category_id');
+        await extras.addCategory(trx, rows, groups);
+        await extras.setExtras(trx, { id: viaPatch, event_id: eventId }, [groups]);
+      });
+      expect(await extraRows(claimed)).toEqual([{ category_id: groups, auto: false }]);
+      expect(await extraRows(viaPatch)).toEqual([{ category_id: groups, auto: false }]);
+
+      expect((await engine.undoEvent(eventId)).clearedExtras).toBe(0);
+      expect(await extraRows(claimed)).toEqual([{ category_id: groups, auto: false }]);
+    });
+
+    it('with several categories off, a person\'s photo gets nothing on top', async () => {
+      await setMulti(false);
+      const eventId = await seedEvent('multi-off');
+      const ceremony = await category(eventId, 'multi-off-ceremony');
+      const claimed = await addScannedPhoto(eventId, 9, { categoryId: ceremony });
+      const empty = await addScannedPhoto(eventId, 0);
+      const result = await engine.categorizeEvent(eventId);
+      expect(result.assigned).toBe(1);
+      expect(await extraRows(claimed)).toEqual([]);
+      expect(await categoryOf(empty)).toBe('details');
+    });
+  });
+
+  it('migration 396 adds auto_assigned to a table created before it existed, and runs twice', async () => {
+    const knex = require('knex')({ client: 'sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    try {
+      for (const name of ['photos', 'photo_categories', 'events']) {
+        await knex.schema.createTable(name, (t) => { t.increments('id'); });
+      }
+      await knex.schema.createTable('photo_extra_categories', (t) => {
+        t.increments('id');
+        t.integer('photo_id');
+        t.integer('category_id');
+        t.integer('event_id');
+        t.timestamp('created_at');
+      });
+      await knex('photo_extra_categories').insert({ photo_id: 1, category_id: 2, event_id: 3 });
+      const migration = require('../../migrations/core/396_photo_extra_categories');
+      await migration.up(knex);
+      await migration.up(knex);
+      expect(await knex.schema.hasColumn('photo_extra_categories', 'auto_assigned')).toBe(true);
+      expect(Number((await knex('photo_extra_categories').first()).auto_assigned)).toBe(0);
+    } finally {
+      await knex.destroy();
+    }
+  });
 });
