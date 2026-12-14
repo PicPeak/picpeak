@@ -509,7 +509,9 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
   const lastResultKey = useRef<string | null>(null);
   useLayoutEffect(() => {
     const resultKey = photos.map((p) => p.id).join(',');
-    const changed = resultKey !== lastResultKey.current;
+    // The first results of a mount are no change: a folder switch remounts
+    // the grid and scrolls to the top itself (codex review).
+    const changed = lastResultKey.current !== null && resultKey !== lastResultKey.current;
     lastResultKey.current = resultKey;
     const box = narrowedRef.current;
     if (!changed || !narrowed || !box) return;

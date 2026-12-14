@@ -80,20 +80,43 @@ describe('PhotoGridWithLayouts keeps its height when narrowed (issue 2785)', () 
     });
     afterEach(() => vi.restoreAllMocks());
 
+    const other = { ...photo, id: 2 };
+    const narrowTo = (props: Record<string, unknown>) => {
+      const view = (p: Record<string, unknown>) => (
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter>
+            <PhotoGridWithLayouts slug="demo" headerStyle="hero" welcomeMessage="Hello" afterHero={<div data-testid="bar" />} photos={[]} {...p as never} />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+      // Mounted with the whole set, then narrowed: a filter change.
+      const result = render(view({ photos: [photo, other], narrowed: false }));
+      result.rerender(view(props));
+      return result;
+    };
+
     it('brings the results back under the top when none of them is in view', () => {
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         // The wrapper starts 600 px above the viewport, its content ends 400 px above it.
         return this.style.minHeight === '100svh' ? rect(-600, 844) : rect(-600, 200);
       });
-      renderGrid({ photos: [photo], narrowed: true });
+      narrowTo({ photos: [photo], narrowed: true });
       expect(scrollTo).toHaveBeenCalledWith({ top: 4400 });
+    });
+
+    it('leaves the view alone on a mount that starts narrowed (a folder switch)', () => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return this.style.minHeight === '100svh' ? rect(-600, 844) : rect(-600, 200);
+      });
+      renderGrid({ photos: [photo], narrowed: true });
+      expect(scrollTo).not.toHaveBeenCalled();
     });
 
     it('leaves the view alone while the results are still in view', () => {
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         return this.style.minHeight === '100svh' ? rect(-100, 844) : rect(-100, 400);
       });
-      renderGrid({ photos: [photo], narrowed: true });
+      narrowTo({ photos: [photo], narrowed: true });
       expect(scrollTo).not.toHaveBeenCalled();
     });
 
@@ -101,7 +124,7 @@ describe('PhotoGridWithLayouts keeps its height when narrowed (issue 2785)', () 
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         return this.style.minHeight === '100svh' ? rect(-600, 844) : rect(-600, 200);
       });
-      const { rerender } = renderGrid({ photos: [photo], narrowed: true });
+      const { rerender } = narrowTo({ photos: [photo], narrowed: true });
       expect(scrollTo).toHaveBeenCalledTimes(1);
       rerender(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -124,7 +147,7 @@ describe('PhotoGridWithLayouts keeps its height when narrowed (issue 2785)', () 
           if (this === toolbar) return rect(56, 60);
           return this.style.minHeight === '100svh' ? rect(-600, 844) : rect(-600, 200);
         });
-        renderGrid({ photos: [photo], narrowed: true });
+        narrowTo({ photos: [photo], narrowed: true });
         // 5000 - 600 - (56 + 60)
         expect(scrollTo).toHaveBeenCalledWith({ top: 4284 });
       } finally {
