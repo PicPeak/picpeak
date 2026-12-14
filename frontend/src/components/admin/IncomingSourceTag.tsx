@@ -7,7 +7,8 @@ import type { InvoiceLineIncomingSource } from '../../services/bills.service';
 /**
  * Marks a line that re-bills an incoming invoice and links to that document,
  * so the admin can find the supplier proof without knowing where the line
- * came from. Not a link for an admin without accounting.view.
+ * came from. Not a link for an admin without accounting.view, nor for a
+ * document the inbox would not open for them (`openable`, the ownership rule).
  */
 export const IncomingSourceTag: React.FC<{ source: InvoiceLineIncomingSource; linked: boolean }> = ({ source, linked }) => {
   const { t } = useTranslation();
@@ -24,7 +25,7 @@ export const IncomingSourceTag: React.FC<{ source: InvoiceLineIncomingSource; li
       <span className="min-w-0 break-words">{label}</span>
     </>
   );
-  return linked ? (
+  return linked && source.openable ? (
     <Link
       to={`/admin/accounting/inbox?doc=${source.id}`}
       className="mt-1 flex items-start gap-1 text-xs text-accent hover:underline whitespace-normal"

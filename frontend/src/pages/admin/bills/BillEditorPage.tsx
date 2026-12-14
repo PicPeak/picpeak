@@ -226,8 +226,15 @@ export const BillForm = forwardRef<BillFormHandle, BillFormProps>(({ invoiceId, 
   // it also sees the loaded values.
   const [hydrations, setHydrations] = useState(0);
   const [snapshot, setSnapshot] = useState<string | null>(null);
+  // The line ids this editor loaded. The save sends them so the server can
+  // refuse when a re-billed line was added in the meantime (it would be
+  // deleted unseen otherwise).
+  const loadedLineIds = useRef<number[]>([]);
   const hydrate = (loaded: NonNullable<typeof existing>) => {
     setHydrations((n) => n + 1);
+    loadedLineIds.current = (loaded.lineItems || [])
+      .map((li) => li.id)
+      .filter((lineId): lineId is number => typeof lineId === 'number');
     const inv = loaded.invoice;
     setCustomerId(inv.customerAccountId);
     setCustomerLabel(inv.customer.companyName || inv.customer.displayName || inv.customer.email || '');
@@ -551,7 +558,7 @@ export const BillForm = forwardRef<BillFormHandle, BillFormProps>(({ invoiceId, 
     try {
       const payload = buildPayload();
       const saved = isEdit
-        ? await billsService.update(parseInt(id!, 10), payload)
+        ? await billsService.update(parseInt(id!, 10), { ...payload, loadedLineIds: loadedLineIds.current })
         : await billsService.create(payload);
       qc.invalidateQueries({ queryKey: ['invoices'] });
       if (saved.invoiceIds && saved.invoiceIds.length > 1) {
@@ -567,7 +574,16 @@ export const BillForm = forwardRef<BillFormHandle, BillFormProps>(({ invoiceId, 
       }
       return saved.invoice.id;
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || err.message || 'Save failed');
+      const linesChanged = err?.response?.data?.code === 'INVOICE_LINES_CHANGED';
+      toast.error(linesChanged
+        ? t('bills.errors.linesChanged', 'This invoice changed in another window. It has been reloaded: check it, then save again.')
+        : err?.response?.data?.error || err.message || 'Save failed');
+      // The invoice changed since it was loaded: fetch it again so the editor
+      // (and the line ids it sends) shows what is there now. Without this the
+      // cached copy is re-sent and refused on every save.
+      if (isEdit && linesChanged) {
+        await qc.invalidateQueries({ queryKey: ['invoice', id] });
+      }
       return null;
     } finally { setBusy(false); }
   };

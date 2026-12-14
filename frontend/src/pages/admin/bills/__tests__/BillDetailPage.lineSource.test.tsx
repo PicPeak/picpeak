@@ -1,8 +1,8 @@
 /**
  * A line that re-bills an incoming invoice (re-bill or pass-through) says so
  * and links to that supplier document in the accounting inbox, so the admin
- * finds the proof from the line itself. An admin without accounting.view
- * sees the note but no link.
+ * finds the proof from the line itself. An admin without accounting.view,
+ * or one the inbox would not open the document for, sees the note but no link.
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
@@ -49,7 +49,7 @@ const lineItems = [
   { id: 10, position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, lineTotalMinor: 100000, sourceIncomingInvoice: null },
   {
     id: 11, position: 2, quantity: 1, description: 'Druckerei AG (Durchlaufende Position)', unitPriceMinor: 5000, lineTotalMinor: 5000,
-    sourceIncomingInvoice: { id: 42, supplierName: 'Druckerei AG', supplierInvoiceNumber: 'D-77', mode: 'passthrough' },
+    sourceIncomingInvoice: { id: 42, supplierName: 'Druckerei AG', supplierInvoiceNumber: 'D-77', mode: 'passthrough', openable: true },
   },
 ];
 vi.mock('../../../../services/bills.service', async () => {
@@ -76,7 +76,10 @@ function renderPage() {
 }
 
 describe('BillDetailPage — line from an incoming invoice', () => {
-  afterEach(() => permissions.clear());
+  afterEach(() => {
+    permissions.clear();
+    lineItems[1].sourceIncomingInvoice!.openable = true;
+  });
 
   it('links the pass-through line to its incoming invoice', async () => {
     permissions.add('bills.view').add('accounting.view');
@@ -92,5 +95,29 @@ describe('BillDetailPage — line from an incoming invoice', () => {
     renderPage();
     expect(await screen.findByText(/Pass-through item · incoming invoice Druckerei AG/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: /incoming invoice/ })).toBeNull();
+  });
+
+  it('shows the note without a link when the inbox would not open the document', async () => {
+    permissions.add('bills.view').add('accounting.view');
+    lineItems[1].sourceIncomingInvoice!.openable = false;
+    renderPage();
+    expect(await screen.findByText(/Pass-through item · incoming invoice Druckerei AG/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /incoming invoice/ })).toBeNull();
+  });
+
+  it('puts quantity and unit price under the description for phones', async () => {
+    permissions.add('bills.view');
+    renderPage();
+    await screen.findByText('Shooting');
+    // The #, quantity and unit columns are hidden below sm; this line is
+    // their stand-in there and hidden from sm up.
+    const phoneLines = Array.from(document.querySelectorAll('td span.sm\\:hidden')).map((el) => el.textContent);
+    expect(phoneLines).toHaveLength(2);
+    expect(phoneLines.every((text) => /^1 × /.test(text || ''))).toBe(true);
+    for (const header of Array.from(document.querySelectorAll('thead th'))) {
+      const label = header.textContent;
+      if (label === 'Description' || label === 'Total') expect(header.className).not.toContain('hidden');
+      else expect(header.className).toContain('hidden sm:table-cell');
+    }
   });
 });

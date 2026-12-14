@@ -732,7 +732,13 @@ router.post(
 router.put(
   '/:id',
   requirePermission('bills.manage'),
-  [param('id').isInt({ min: 1 }), ...INVOICE_BODY_VALIDATORS],
+  [
+    param('id').isInt({ min: 1 }),
+    ...INVOICE_BODY_VALIDATORS,
+    // The line ids the editor loaded (see the stale check below).
+    body('loadedLineIds').optional().isArray({ max: 2000 }),
+    body('loadedLineIds.*').isInt({ min: 1 }),
+  ],
   handleAsync(async (req, res) => {
     validateRequest(req);
     const id = parseInt(req.params.id, 10);
@@ -1003,7 +1009,20 @@ router.put(
         // rather than lose or release a cost that is still on the invoice.
         const stale = payload.lineItems.some((li) => li.configuration_source_line_id != null
           && !previousLineIds.has(Number(li.configuration_source_line_id)));
-        if (stale && await expenseService.hasBilledLines(trx, id, previousLineIds)) {
+        // A line added while the editor was open (a re-bill appended to a
+        // monthly draft) is in neither list the editor sent, so the save
+        // would delete it and release its cost without anyone seeing it.
+        // The editor sends the line ids it loaded; refuse when a re-billed
+        // line exists that it never saw. A caller that omits the list keeps
+        // the older behaviour: the removed line's cost goes back to pending.
+        const loadedLineIds = Array.isArray(req.body.loadedLineIds)
+          ? new Set(req.body.loadedLineIds.map(Number))
+          : null;
+        const unseenLineIds = loadedLineIds
+          ? [...previousLineIds].filter((lineId) => !loadedLineIds.has(lineId))
+          : [];
+        if ((stale && await expenseService.hasBilledLines(trx, id, previousLineIds))
+          || (unseenLineIds.length > 0 && await expenseService.hasBilledLines(trx, id, unseenLineIds))) {
           throw new AppError('This invoice was changed in another window. Reload it, then save again.', 409, 'INVOICE_LINES_CHANGED');
         }
         await accountingHistory.auditedDelete(trx, 'invoice_line_items', { invoice_id: id }, history);

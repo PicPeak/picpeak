@@ -190,6 +190,8 @@ export interface InvoiceLineIncomingSource {
   supplierName: string | null;
   supplierInvoiceNumber: string | null;
   mode: 'passthrough' | 'rebill';
+  /** False when the inbox would not open this document for the viewer. */
+  openable: boolean;
 }
 
 export type InvoiceLineItem = QuoteLineItem & { sourceIncomingInvoice?: InvoiceLineIncomingSource | null };
@@ -296,7 +298,8 @@ export const billsService = {
     return data.data || data;
   },
 
-  async update(id: number, payload: Partial<InvoiceCreatePayload>): Promise<InvoiceWithLineItems> {
+  // loadedLineIds: the line ids the editor loaded (stale-save guard on the server).
+  async update(id: number, payload: Partial<InvoiceCreatePayload> & { loadedLineIds?: number[] }): Promise<InvoiceWithLineItems> {
     const { data } = await api.put(`/admin/invoices/${id}`, payload);
     return data.data || data;
   },

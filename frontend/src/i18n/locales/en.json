@@ -11188,7 +11188,8 @@
     },
     "errors": {
       "popupBlocked": "Allow pop-ups for this site to preview the PDF.",
-      "customerRequired": "Pick a customer first."
+      "customerRequired": "Pick a customer first.",
+      "linesChanged": "This invoice changed in another window. It has been reloaded: check it, then save again."
     },
     "confirmSend": "Send invoice to customer now?",
     "sentToast": "Invoice sent.",

@@ -649,7 +649,7 @@ async function listPendingRebillSummary() {
 // documents and build their invoice line items (no `position` yet — the caller
 // assigns it, so re-bills can be combined contiguously with hours in one
 // invoice; #866). Shared by the re-bills-only path and the combined orchestrator.
-async function buildPendingRebillLineItems(trx, customer) {
+async function buildPendingRebillLineItems(trx, customer, { withLines = true } = {}) {
   const pending = trx('inbound_documents')
     .modify(ownedBy('inbound_documents'))
     .where({ customer_account_id: customer.id })
@@ -661,7 +661,7 @@ async function buildPendingRebillLineItems(trx, customer) {
   if (trx.client.config.client === 'pg') pending.forNoKeyUpdate();
   const docs = await pending;
   const lineItems = [];
-  for (let i = 0; i < docs.length; i += 1) {
+  for (let i = 0; withLines && i < docs.length; i += 1) {
     const doc = transformInbound(docs[i]);
     // eslint-disable-next-line no-await-in-loop
     const markup = await resolveMarkup(
@@ -701,11 +701,13 @@ async function billPendingRebills(customerId, adminId) {
   const accumulates = customer.billing_cadence === 'monthly' || customer.billing_cadence === 'manual';
 
   const result = await db.transaction(async (trx) => {
-    const { docs: pending, lineItems: rawLines } = await buildPendingRebillLineItems(trx, customer);
+    // The running-draft path builds each line in billInboundNow instead.
+    const { docs: pending, lineItems: rawLines } = await buildPendingRebillLineItems(trx, customer, { withLines: !accumulates });
     if (pending.length === 0) throw new AppError('No pending re-bills to bill', 409, 'NO_PENDING');
 
     if (accumulates) {
       let invoiceId = null;
+      const billed = [];
       for (const row of pending) {
         const doc = transformInbound(row);
         // eslint-disable-next-line no-await-in-loop
@@ -715,8 +717,9 @@ async function billPendingRebills(customerId, adminId) {
         );
         // eslint-disable-next-line no-await-in-loop
         invoiceId = await billInboundNow(trx, doc.id, customer.id, doc.eventId || null, doc.disposition, markup, adminId);
+        billed.push({ inboundDocumentId: doc.id, invoiceId });
       }
-      return { invoiceId, count: pending.length };
+      return { invoiceId, count: pending.length, billed };
     }
 
     const lineItems = rawLines.map((li, idx) => ({ ...li, position: idx + 1 }));
@@ -733,7 +736,16 @@ async function billPendingRebills(customerId, adminId) {
 
     return { invoiceId, count: pending.length };
   });
-  // Audit log after commit (global-db write — see billInboundNow).
+  // Audit log after commit (global-db write — see billInboundNow). Items put
+  // back onto a running draft are logged one by one, as categorising does,
+  // since they did not make a new bundled invoice.
+  if (result.billed) {
+    for (const entry of result.billed) {
+      // eslint-disable-next-line no-await-in-loop
+      await logActivity('incoming_invoice_rebilled', entry, null, adminActor(adminId));
+    }
+    return { invoiceId: result.invoiceId, count: result.count };
+  }
   await logActivity('incoming_invoices_rebilled_bundle', { customerId: customer.id, invoiceId: result.invoiceId, count: result.count }, null, adminActor(adminId));
   return result;
 }
@@ -1067,6 +1079,13 @@ async function invoiceLineSources(invoiceId) {
     .whereNotNull('billed_invoice_line_item_id')
     .whereIn('disposition', CUSTOMER_DISPOSITIONS)
     .select('id', 'billed_invoice_line_item_id', 'supplier_name', 'invoice_number', 'disposition');
+  // The inbox opens a document only for an admin the ownership rule lets
+  // reach it (getInbound). Mark the others so the line names the document
+  // without offering a link that answers "could not be opened".
+  const openable = rows.length === 0 ? new Set() : new Set((await db('inbound_documents')
+    .whereIn('id', rows.map((r) => r.id))
+    .modify(ownedBy('inbound_documents'))
+    .select('id')).map((r) => Number(r.id)));
   const sources = new Map();
   for (const r of rows) {
     sources.set(Number(r.billed_invoice_line_item_id), {
@@ -1074,6 +1093,7 @@ async function invoiceLineSources(invoiceId) {
       supplierName: r.supplier_name || null,
       supplierInvoiceNumber: r.invoice_number || null,
       mode: r.disposition === 'durchlaufend' ? 'passthrough' : 'rebill',
+      openable: openable.has(Number(r.id)),
     });
   }
   return sources;

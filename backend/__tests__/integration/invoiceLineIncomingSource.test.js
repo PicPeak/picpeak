@@ -24,6 +24,7 @@ let cleanup;
 let tmpDir;
 let customerId;
 let token;
+let adminId;
 let invoiceApp;
 
 const prevCwd = process.cwd();
@@ -38,7 +39,6 @@ async function setFlag(key, value) {
 beforeAll(async () => {
   ({ db, cleanup, tmpDir } = await bootCrmDb());
   process.chdir(tmpDir);
-  let adminId;
   ({ adminId, customerId } = await seedMinimal(db));
   await assignAdminRole(db, adminId, 'super_admin');
   token = mintAdminToken(adminId);
@@ -85,7 +85,7 @@ test('the pass-through line names its incoming invoice', async () => {
   const [plain, passthrough] = res.body.lineItems;
   expect(plain.sourceIncomingInvoice).toBeNull();
   expect(passthrough.sourceIncomingInvoice).toEqual({
-    id: docId, supplierName: 'Druckerei AG', supplierInvoiceNumber: 'D-77', mode: 'passthrough',
+    id: docId, supplierName: 'Druckerei AG', supplierInvoiceNumber: 'D-77', mode: 'passthrough', openable: true,
   });
 });
 
@@ -107,6 +107,42 @@ test('editing the invoice keeps the line linked to its incoming invoice', async 
   expect(Number(doc.billed_invoice_line_item_id)).toBe(Number(newLines[0].id));
   expect(saved.body.lineItems[0].sourceIncomingInvoice.id).toBe(docId);
   expect(saved.body.lineItems[1].sourceIncomingInvoice).toBeNull();
+});
+
+test('a new line inserted in front keeps the pass-through link on its line', async () => {
+  const { invoiceId, lines, docId } = await invoiceWithPassthrough();
+  const saved = await as(request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`)).send({
+    customerAccountId: customerId,
+    loadedLineIds: [lines[0].id, lines[1].id],
+    lineItems: [
+      { position: 1, quantity: 1, description: 'Travel', unitPriceMinor: 8000, discountPercent: 0 },
+      { id: lines[0].id, position: 2, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, discountPercent: 0 },
+      { id: lines[1].id, position: 3, quantity: 1, description: 'Druckerei AG (Durchlaufende Position)', unitPriceMinor: 5000, discountPercent: 0 },
+    ],
+  });
+  expect(saved.status).toBe(200);
+  const newLines = await db('invoice_line_items').where({ invoice_id: invoiceId }).orderBy('position');
+  const doc = await db('inbound_documents').where({ id: docId }).first();
+  expect(Number(doc.billed_invoice_line_item_id)).toBe(Number(newLines[2].id));
+  expect(saved.body.lineItems.map((li) => (li.sourceIncomingInvoice ? li.sourceIncomingInvoice.id : null))).toEqual([null, null, docId]);
+});
+
+test('a re-billed sub-item keeps its link through a save', async () => {
+  const { invoiceId, lines, docId } = await invoiceWithPassthrough();
+  // The pass-through line becomes a sub-item of the shooting line.
+  const saved = await as(request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`)).send({
+    customerAccountId: customerId,
+    loadedLineIds: [lines[0].id, lines[1].id],
+    lineItems: [
+      { id: lines[0].id, position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, discountPercent: 0 },
+      { id: lines[1].id, position: 2, parentPosition: 1, quantity: 1, description: 'Druckerei AG (Durchlaufende Position)', unitPriceMinor: 5000, discountPercent: 0 },
+    ],
+  });
+  expect(saved.status).toBe(200);
+  const sub = await db('invoice_line_items').where({ invoice_id: invoiceId }).whereNotNull('parent_line_item_id').first();
+  expect(sub).toBeTruthy();
+  const doc = await db('inbound_documents').where({ id: docId }).first();
+  expect(Number(doc.billed_invoice_line_item_id)).toBe(Number(sub.id));
 });
 
 test('an id from another invoice is refused and moves nothing', async () => {
@@ -172,6 +208,100 @@ test('with incoming invoices off, lines carry no source', async () => {
 });
 
 // A re-billed expense on the invoice's first line, as rebillExpense stamps it.
+// Review round 1: a re-bill appended to the draft while the editor was open
+// is in neither list the editor sends, so without loadedLineIds the save
+// deleted it unseen.
+test('a re-billed line added while the editor was open is refused', async () => {
+  const { invoiceId, lines, docId } = await invoiceWithPassthrough();
+  // The editor loaded only the first line; the pass-through line arrived later.
+  const saved = await as(request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`)).send({
+    customerAccountId: customerId,
+    loadedLineIds: [lines[0].id],
+    lineItems: [{ id: lines[0].id, position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 90000, discountPercent: 0 }],
+  });
+  expect(saved.status).toBe(409);
+  expect(saved.body.code).toBe('INVOICE_LINES_CHANGED');
+  expect(await db('invoice_line_items').where({ invoice_id: invoiceId })).toHaveLength(2);
+  const doc = await db('inbound_documents').where({ id: docId }).first();
+  expect(Number(doc.billed_invoice_id)).toBe(Number(invoiceId));
+  expect(Number(doc.billed_invoice_line_item_id)).toBe(Number(lines[1].id));
+});
+
+test('a re-billed line the editor loaded and removed is still released', async () => {
+  const { invoiceId, lines, docId } = await invoiceWithPassthrough();
+  const saved = await as(request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`)).send({
+    customerAccountId: customerId,
+    loadedLineIds: [lines[0].id, lines[1].id],
+    lineItems: [{ id: lines[0].id, position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, discountPercent: 0 }],
+  });
+  expect(saved.status).toBe(200);
+  const doc = await db('inbound_documents').where({ id: docId }).first();
+  expect(doc.billed_invoice_id).toBeNull();
+});
+
+test('an unseen line without a re-billed cost does not block the save', async () => {
+  const created = await as(request(invoiceApp).post('/api/admin/invoices')).send({
+    customerAccountId: customerId, currency: 'CHF', vatRate: 0,
+    lineItems: [
+      { position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, discountPercent: 0 },
+      { position: 2, quantity: 1, description: 'Album', unitPriceMinor: 20000, discountPercent: 0 },
+    ],
+  });
+  const invoiceId = created.body.invoice.id;
+  const lines = await db('invoice_line_items').where({ invoice_id: invoiceId }).orderBy('position');
+  const saved = await as(request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`)).send({
+    customerAccountId: customerId,
+    loadedLineIds: [lines[0].id],
+    lineItems: [{ id: lines[0].id, position: 1, quantity: 1, description: 'Shooting', unitPriceMinor: 100000, discountPercent: 0 }],
+  });
+  expect(saved.status).toBe(200);
+});
+
+// Review round 1: the inbox opens a document only for an admin the ownership
+// rule lets reach it, so the line links only those (`openable`).
+test('a document outside the viewer\'s ownership is named but not openable', async () => {
+  const { formatBoolean } = require('../../src/utils/dbCompat');
+  const roleId = id(await db('roles').insert({ name: 'line_source_scoped', display_name: 'Photographer' }).returning('id'));
+  const permissions = await db('permissions').whereIn('name', ['accounting.view', 'bills.view', 'bills.manage']);
+  await db('role_permissions').insert(permissions.map((p) => ({ role_id: roleId, permission_id: p.id })));
+  const photographerId = id(await db('admin_users').insert({
+    username: 'line-source-photographer', email: 'photographer@example.test', password_hash: 'unused',
+    role_id: roleId, is_active: formatBoolean(true), must_change_password: formatBoolean(false),
+  }).returning('id'));
+  require('../../src/middleware/permissions').clearPermissionCache();
+  const photographer = (req) => req.set('Authorization', `Bearer ${mintAdminToken(photographerId)}`);
+
+  const created = await photographer(request(invoiceApp).post('/api/admin/invoices')).send({
+    customerAccountId: customerId, currency: 'CHF', vatRate: 0,
+    lineItems: [
+      { position: 1, quantity: 1, description: 'Print (theirs)', unitPriceMinor: 5000, discountPercent: 0 },
+      { position: 2, quantity: 1, description: 'Print (own)', unitPriceMinor: 3000, discountPercent: 0 },
+    ],
+  });
+  expect(created.status).toBe(201);
+  const invoiceId = created.body.invoice.id;
+  const lines = await db('invoice_line_items').where({ invoice_id: invoiceId }).orderBy('position');
+  const docOn = (lineId, createdBy, number) => db('inbound_documents').insert({
+    source: 'upload', status: 'categorized', parse_status: 'parsed', parse_method: 'none',
+    supplier_name: 'Druckerei AG', invoice_number: number, currency: 'CHF', total_amount_minor: 5000,
+    invoice_date: '2026-12-01', disposition: 'rebill', customer_account_id: customerId, created_by_admin_id: createdBy,
+    billed_invoice_id: invoiceId, billed_invoice_line_item_id: lineId,
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  }).returning('id');
+  await docOn(lines[0].id, adminId, 'D-THEIRS');
+  await docOn(lines[1].id, photographerId, 'D-OWN');
+
+  const res = await photographer(request(invoiceApp).get(`/api/admin/invoices/${invoiceId}`));
+  expect(res.status).toBe(200);
+  const [theirs, own] = res.body.lineItems;
+  expect(theirs.sourceIncomingInvoice).toMatchObject({ supplierInvoiceNumber: 'D-THEIRS', openable: false });
+  expect(own.sourceIncomingInvoice).toMatchObject({ supplierInvoiceNumber: 'D-OWN', openable: true });
+
+  // The super admin reaches both.
+  const asSuper = await as(request(invoiceApp).get(`/api/admin/invoices/${invoiceId}`));
+  expect(asSuper.body.lineItems.map((li) => li.sourceIncomingInvoice.openable)).toEqual([true, true]);
+});
+
 async function expenseOnLine(invoiceId, lineId) {
   return id(await db('expenses').insert({
     kind: 'amount', disposition: 'rebill', description: 'Parking', chf_amount_minor: 1500, gross_amount_minor: 1500,

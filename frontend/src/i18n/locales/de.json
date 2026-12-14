@@ -11216,7 +11216,8 @@
     },
     "errors": {
       "popupBlocked": "Erlauben Sie Pop-ups für diese Seite, um die PDF-Vorschau anzuzeigen.",
-      "customerRequired": "Bitte zuerst einen Kunden auswählen."
+      "customerRequired": "Bitte zuerst einen Kunden auswählen.",
+      "linesChanged": "Diese Rechnung wurde in einem anderen Fenster geändert. Sie wurde neu geladen: bitte prüfen und erneut speichern."
     },
     "confirmSend": "Diese Rechnung jetzt an den Kunden senden?",
     "sentToast": "Rechnung an Kunden gesendet.",
