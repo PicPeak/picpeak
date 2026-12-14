@@ -53,6 +53,12 @@ describe('PhotoGridWithLayouts keeps its height when narrowed (issue 2785)', () 
     expect(empty.style.minHeight).toBe('100svh');
   });
 
+  // Codex review round 2.
+  it('shows no hero above a gallery that has nothing left at all', () => {
+    renderGrid({ emptyIsFiltered: false });
+    expect(screen.queryByTestId('hero')).toBeNull();
+  });
+
   it('gives a narrowed grid a screen of height, and an unfiltered one none', () => {
     const { container, unmount } = renderGrid({ photos: [photo], narrowed: true });
     const wrapper = (screen.getByTestId('bar').nextElementSibling as HTMLElement);
@@ -89,6 +95,41 @@ describe('PhotoGridWithLayouts keeps its height when narrowed (issue 2785)', () 
       });
       renderGrid({ photos: [photo], narrowed: true });
       expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it('does not move the view for a new array with the same results', () => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return this.style.minHeight === '100svh' ? rect(-600, 844) : rect(-600, 200);
+      });
+      const { rerender } = renderGrid({ photos: [photo], narrowed: true });
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      rerender(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter>
+            <PhotoGridWithLayouts slug="demo" headerStyle="hero" welcomeMessage="Hello" afterHero={<div data-testid="bar" />} photos={[{ ...photo }] as never} narrowed />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+    });
+
+    it('puts the results under a toolbar stuck below the header', () => {
+      const toolbar = document.createElement('div');
+      toolbar.className = 'gallery-toolbar';
+      toolbar.style.position = 'sticky';
+      toolbar.style.top = '56px';
+      document.body.appendChild(toolbar);
+      try {
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+          if (this === toolbar) return rect(56, 60);
+          return this.style.minHeight === '100svh' ? rect(-600, 844) : rect(-600, 200);
+        });
+        renderGrid({ photos: [photo], narrowed: true });
+        // 5000 - 600 - (56 + 60)
+        expect(scrollTo).toHaveBeenCalledWith({ top: 4284 });
+      } finally {
+        toolbar.remove();
+      }
     });
   });
 });
