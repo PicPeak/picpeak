@@ -80,6 +80,17 @@ describe('EventCategoryManager with folders apart from categories (issue 2742)',
     expect(screen.getByText(/Folders are managed in the folder bar of the Photos tab/)).toBeInTheDocument();
   });
 
+  // Codex review: a legacy global folder is not in the folder bar.
+  it('keeps a legacy global folder, the only place to change its cover', async () => {
+    mocks.getEventCategories.mockResolvedValue([
+      ...rows,
+      { ...base, id: 9, name: 'Old global', slug: 'old-global', is_folder: true, is_global: true, event_id: null, parent_id: null },
+    ]);
+    show();
+    expect(await screen.findByText('Old global')).toBeInTheDocument();
+    expect(screen.queryByText('Friday')).toBeNull();
+  });
+
   it('keeps the top-level folders and the switch with the flag off', async () => {
     flags.separateFolders = false;
     show();
