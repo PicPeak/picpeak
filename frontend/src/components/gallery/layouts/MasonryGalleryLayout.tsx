@@ -64,7 +64,8 @@ const FeedbackCountIndicators: React.FC<{
     return null;
   }
   return (
-    <div className="flex gap-1">
+    // The chips wrap too, so all four fit a two-column phone tile.
+    <div className="flex flex-wrap gap-1">
       {commentCount > 0 && (
         <div className="bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 flex items-center gap-1" title={withTitles ? `${commentCount} comments` : undefined}>
           <MessageSquare className="w-3.5 h-3.5 text-accent" fill="currentColor" />

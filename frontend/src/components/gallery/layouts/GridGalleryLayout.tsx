@@ -99,7 +99,10 @@ const GridPhoto: React.FC<GridPhotoProps> = ({
   // Feedback indicators own the bottom-left corner (one row higher on a
   // collage); the first-look pill sits above them (issue 1562).
   const hasIndicators = commentCount > 0 || averageRating > 0 || likeCount > 0 || likedShown || favoriteCount > 0;
-  const firstLookRows = hasIndicators ? (photo.type === 'collage' ? 2 : 1) : 0;
+  // One row up over a collage's chip, and over a video's label (codex review:
+  // with the favorite badge the row reaches the label on a phone tile).
+  const indicatorsLifted = photo.type === 'collage' || Boolean(isVideo);
+  const firstLookRows = hasIndicators ? (indicatorsLifted ? 2 : 1) : 0;
 
   return (
     <PhotoCard
@@ -197,7 +200,7 @@ const GridPhoto: React.FC<GridPhotoProps> = ({
     >
       {/* Feedback Indicators (always visible, bottom-left). Show like immediately when user liked */}
       {hasIndicators && (
-        <div className={`absolute ${photo.type === 'collage' ? 'bottom-8' : 'bottom-2'} left-2 flex items-center gap-1 z-10`}>
+        <div className={`absolute ${indicatorsLifted ? 'bottom-8' : 'bottom-2'} left-2 flex items-center gap-1 z-10`}>
           {(likeCount > 0 || likedShown) && (
             <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/90 backdrop-blur-sm" title={t('gallery.tile.liked', 'Liked')}>
               <Heart className="w-3.5 h-3.5 text-danger" fill="currentColor" />
