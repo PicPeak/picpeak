@@ -168,6 +168,9 @@ describe.each(['columns', 'rows', 'flickr', 'quilted'])('Masonry %s mode tile ba
     expect(row.className).toContain('max-w-[calc(100%-3rem)]');
     // Decorative: a wrapped line must not take the action buttons' clicks.
     expect(row.className).toContain('pointer-events-none');
+    // And bounded by the tile's height, cut off rather than over the next photo.
+    expect(row.className).toContain('max-h-[calc(100%-1rem)]');
+    expect(row.className).toContain('overflow-hidden');
     // The chips wrap among themselves too.
     const chips = tileOf(3).querySelector('.lucide-heart.text-danger')!.closest('div.rounded-full')!.parentElement!;
     expect(chips.className).toContain('flex-wrap');
