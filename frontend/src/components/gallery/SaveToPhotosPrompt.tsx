@@ -19,24 +19,30 @@ export const SaveToPhotosPrompt: React.FC = () => {
   const [sharing, setSharing] = useState(false);
   const saveRef = useRef<HTMLButtonElement>(null);
 
+  // The request handed to this prompt, set at once rather than on the next
+  // render (codex review): one that arrives just before an unmount is still
+  // settled by it.
+  const pendingRef = useRef<ShareTapRequest | null>(null);
+  useEffect(() => () => {
+    pendingRef.current?.resolve('dismissed');
+    pendingRef.current = null;
+  }, []);
   useEffect(() => setShareTapHost({
     show: (next) => {
-      setRequest((current) => {
-        // One at a time: a second request while one is open falls back.
-        if (current) {
-          next.resolve('fallback');
-          return current;
-        }
-        return next;
-      });
+      if (pendingRef.current) {
+        next.resolve('fallback');
+        return;
+      }
+      // One at a time: a second request while one is open falls back (above).
+      pendingRef.current = next;
+      setRequest(next);
     },
     // The gallery or its access changed: these files are not for the page
     // any more (codex review).
     cancel: () => {
-      setRequest((current) => {
-        current?.resolve('dismissed');
-        return null;
-      });
+      pendingRef.current?.resolve('dismissed');
+      pendingRef.current = null;
+      setRequest(null);
       setSharing(false);
     },
     tooLarge: () => toast.info(t('gallery.saveToPhotos.tooLarge', 'These photos are too large to save to Photos at once (over 30 MB), so they come as a zip. Select fewer to save them to Photos.')),
@@ -45,15 +51,12 @@ export const SaveToPhotosPrompt: React.FC = () => {
   // cancelled while its sheet was opening must not close the next one.
   const activeRef = useRef<ShareTapRequest | null>(null);
   activeRef.current = request;
-  // A request still open when the prompt unmounts must not hang its caller,
-  // nor start a download for a page the guest has left: it is dismissed.
-  // After close() this is a no-op: a promise settles once.
-  useEffect(() => () => request?.resolve('dismissed'), [request]);
 
   if (!request) return null;
 
   const close = (choice: 'shared' | 'dismissed' | 'fallback') => {
     request.resolve(choice);
+    if (pendingRef.current === request) pendingRef.current = null;
     setRequest(null);
     setSharing(false);
   };

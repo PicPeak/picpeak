@@ -493,6 +493,11 @@ export const galleryService = {
     // left either, nothing more is fetched, shared or asked.
     const startedIn = shareGeneration();
     const stale = () => isStaleShare(startedIn) || (isCurrent ? !isCurrent() : false);
+    // No Web Share in this browser or web view: the zip at once, without
+    // fetching every original first (codex review).
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+      return 'fallback';
+    }
     const fetched: Array<{ blob: Blob; serverFilename: string | null }> = [];
     try {
       // One after another, counting the bytes (issue 2787): a selection
