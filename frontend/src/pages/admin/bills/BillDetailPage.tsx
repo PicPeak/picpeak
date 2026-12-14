@@ -16,6 +16,7 @@ import { usePermission } from '../../../hooks/usePermission';
 import { BillForm, type BillFormHandle, type BillFormState } from './BillEditorPage';
 import { DocumentLineageCard } from '../../../components/admin/DocumentLineageCard';
 import { billsService, isDraftInvoice } from '../../../services/bills.service';
+import { IncomingSourceTag } from '../../../components/admin/IncomingSourceTag';
 import { accountingService, type InvoiceRebillProof } from '../../../services/accounting.service';
 import { useFeatureFlags } from '../../../contexts/FeatureFlagsContext';
 import { formatMoney } from '../../../components/admin/LineItemsTable';
@@ -30,6 +31,7 @@ const statusTone: Record<string, BadgeTone> = {
   scheduled: 'neutral', pending_delivery: 'info', sent: 'info', overdue: 'danger', paid: 'success', cancelled: 'neutral',
 };
 
+
 export const BillDetailPage: React.FC = () => {
   const { t } = useTranslation();
   // A UK business's invoice waits for its GBP rate (issue 2439).
@@ -38,6 +40,8 @@ export const BillDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const { format: fmtDate } = useLocalizedDate();
   const { flags } = useFeatureFlags();
+  // The incoming invoice behind a re-billed line opens in the accounting inbox.
+  const canViewAccounting = usePermission('accounting.view');
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ['invoice', id],
@@ -103,6 +107,9 @@ export const BillDetailPage: React.FC = () => {
           <td className="py-2">{quantityText}</td>
           <td className={`py-2 whitespace-pre-line ${isSub ? 'pl-6' : ''}`}>
             {isSub ? '• ' : ''}{li.description}
+            {li.sourceIncomingInvoice && (
+              <IncomingSourceTag source={li.sourceIncomingInvoice} linked={canViewAccounting} />
+            )}
           </td>
           <td className="py-2 text-right tabular-nums">
             {priceless || isDiscount ? '' : formatMoneyMinor(Number(li.unitPriceMinor || 0), currency)}
@@ -132,7 +139,7 @@ export const BillDetailPage: React.FC = () => {
       }
     }
     return rows;
-  }, [data, t]);
+  }, [data, t, canViewAccounting]);
 
   const confirm = useConfirm();
   const canManage = usePermission('bills.manage');

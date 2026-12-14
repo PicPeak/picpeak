@@ -9707,9 +9707,11 @@
         "passthroughCustomerHint": "Optional — einen Kunden zuordnen, um diese durchlaufende Position weiterzuverrechnen; leer lassen, um sie nur auf die Galerie zu buchen.",
         "supplierCountry": "Lieferantenland",
         "supplierCountryNone": "— unbekannt —",
-        "supplierCountryHint": "Setzt die Steuerbehandlung automatisch: ausserhalb Ihrer Vorsteuer-Länder → ausländische MwSt (nicht abziehbar)."
+        "supplierCountryHint": "Setzt die Steuerbehandlung automatisch: ausserhalb Ihrer Vorsteuer-Länder → ausländische MwSt (nicht abziehbar).",
+        "billedOn": "Verrechnet auf Rechnung"
       },
-      "loadFailed": "Die eingehenden Rechnungen konnten nicht geladen werden"
+      "loadFailed": "Die eingehenden Rechnungen konnten nicht geladen werden",
+      "docNotFound": "Diese Eingangsrechnung konnte nicht geöffnet werden."
     },
     "paymentMethod": {
       "bank_transfer": "Überweisung",
@@ -11323,6 +11325,12 @@
     "depositAlert": {
       "refunded": "Die Buchungsanzahlung {{reference}} ist hier als bezahlt verbucht, wurde aber inzwischen zurückerstattet. Bitte eine negative Zahlung erfassen oder die Rechnung mit einer Stornorechnung stornieren.",
       "disputed": "Die Buchungsanzahlung {{reference}} ist hier als bezahlt verbucht, aber der Kunde hat die Zahlung angefochten. Geht die Rückbuchung verloren, bitte eine negative Zahlung erfassen oder die Rechnung mit einer Stornorechnung stornieren."
+    },
+    "lineSource": {
+      "passthrough": "Durchlaufender Posten",
+      "rebill": "Weiterverrechnete Kosten",
+      "unknownSupplier": "Lieferant",
+      "label": "{{mode}} · Eingangsrechnung {{doc}}"
     }
   },
   "businessProfile": {

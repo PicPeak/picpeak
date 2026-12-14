@@ -184,9 +184,19 @@ export interface InvoicePayment {
   createdAt: string;
 }
 
+/** The incoming invoice a re-billed or pass-through line bills (incoming-invoices flag). */
+export interface InvoiceLineIncomingSource {
+  id: number;
+  supplierName: string | null;
+  supplierInvoiceNumber: string | null;
+  mode: 'passthrough' | 'rebill';
+}
+
+export type InvoiceLineItem = QuoteLineItem & { sourceIncomingInvoice?: InvoiceLineIncomingSource | null };
+
 export interface InvoiceWithLineItems {
   invoice: InvoiceDetail;
-  lineItems: QuoteLineItem[];
+  lineItems: InvoiceLineItem[];
   payments: InvoicePayment[];
   /** Booking deposits booked here whose money was refunded or disputed since (#2440). */
   depositAlerts?: Array<{ requestId: number; reference: string; depositStatus: 'refunded' | 'disputed' }>;

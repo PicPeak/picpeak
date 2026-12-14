@@ -429,6 +429,16 @@ router.get(
   }),
 );
 
+// Tag each line that re-bills an incoming invoice with that document, so the
+// detail page can link from the line to the supplier proof. Behind the
+// incoming-invoices flag, like the Send dialog's proof list; bills.view.
+async function lineItemsWithSources(invoiceId, lineItems) {
+  const out = lineItems.map(lineItemToApi);
+  if (!(await isFeatureEnabled('incomingInvoices'))) return out;
+  const sources = await expenseService.invoiceLineSources(invoiceId);
+  return out.map((li) => ({ ...li, sourceIncomingInvoice: sources.get(Number(li.id)) || null }));
+}
+
 router.get(
   '/:id',
   requirePermission('bills.view'),
@@ -448,7 +458,7 @@ router.get(
     invoiceOut.skontoPercent = skontoPercent || null;
     return successResponse(res, {
       invoice: invoiceOut,
-      lineItems: data.lineItems.map(lineItemToApi),
+      lineItems: await lineItemsWithSources(id, data.lineItems),
       payments: data.payments.map(transformPaymentLog),
       // A booking deposit booked here that was refunded or disputed since.
       depositAlerts: await require('../services/bookingDeposits').depositAlertsForInvoice(data.payments),
@@ -986,11 +996,25 @@ router.put(
       const { validateLineItemHierarchy, insertLineItemsHierarchical } = quoteService._internal;
       await db.transaction(async (trx) => {
         if (!(await accountingHistory.auditedUpdate(trx, 'invoices', unchanged, updates, history))) throw lockedError();
+        const previousLineIds = new Set((await trx('invoice_line_items').where({ invoice_id: id }).select('id')).map((r) => Number(r.id)));
         await accountingHistory.auditedDelete(trx, 'invoice_line_items', { invoice_id: id }, history);
         if (items.length > 0) {
           validateLineItemHierarchy(items);
           await insertLineItemsHierarchical(trx, 'invoice_line_items', 'invoice_id', id, items, history);
         }
+        // The lines got new ids: keep each re-billed incoming invoice (and
+        // expense) on the line it is billed on, and release the ones whose
+        // line was removed. The editor sends each kept line's old id;
+        // positions are unique per invoice.
+        const newIdAt = new Map((await trx('invoice_line_items').where({ invoice_id: id }).select('id', 'position'))
+          .map((r) => [Number(r.position), Number(r.id)]));
+        const idMap = new Map();
+        payload.lineItems.forEach((li, idx) => {
+          const oldId = Number(li.configuration_source_line_id);
+          const newId = newIdAt.get(items[idx].position);
+          if (previousLineIds.has(oldId) && newId != null) idMap.set(oldId, newId);
+        });
+        await expenseService.followReplacedLines(trx, id, previousLineIds, idMap, history);
       });
     } else if (!(await accountingHistory.auditedUpdate(db, 'invoices', unchanged, updates, history))) {
       throw lockedError();
@@ -999,7 +1023,7 @@ router.put(
     const data = await invoiceService.getInvoiceById(id);
     return successResponse(res, {
       invoice: transformInvoice(data.invoice),
-      lineItems: data.lineItems.map(lineItemToApi),
+      lineItems: await lineItemsWithSources(id, data.lineItems),
     }, 200, 'Invoice updated');
   })
 );

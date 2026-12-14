@@ -6,7 +6,7 @@
  * client. PDFs are previewed as server-rasterised page images (never raw).
  */
 import React, { useRef, useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
@@ -164,6 +164,12 @@ const ViewModal: React.FC<{ doc: InboundDocument; onClose: () => void }> = ({ do
           {field(t('accounting.inbox.status.label', 'Status'), doc.customerAccountId && !doc.billedInvoiceId
             ? t('accounting.incoming.pendingRebill', 'Pending re-bill')
             : t(`accounting.inbox.status.${doc.status}`, doc.status))}
+          {/* The client invoice this re-bill / pass-through is billed on. */}
+          {doc.billedInvoiceId && field(t('accounting.inbox.field.billedOn', 'Billed on invoice'), (
+            <Link to={`/admin/clients/bills/${doc.billedInvoiceId}`} className="text-accent hover:underline font-mono">
+              {doc.billedInvoiceNumber || `#${doc.billedInvoiceId}`}
+            </Link>
+          ))}
           {field(t('accounting.incoming.paid', 'Paid'), doc.supplierPaid
             ? (doc.supplierPaidAt ? format(doc.supplierPaidAt) : t('common.yes', 'Yes'))
             : t('common.no', 'No'))}
@@ -348,6 +354,26 @@ export const AccountingInboxPage: React.FC = () => {
   const [triageDoc, setTriageDoc] = useState<InboundDocument | null>(null);
   const [payDoc, setPayDoc] = useState<InboundDocument | null>(null);
   const [viewDoc, setViewDoc] = useState<InboundDocument | null>(null);
+  // ?doc=<id> opens one document: an invoice line links here to the incoming
+  // invoice it re-bills. Fetched on its own, as it may be past the first page.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkId = Number(searchParams.get('doc')) || null;
+  useEffect(() => {
+    if (!deepLinkId) return;
+    let cancelled = false;
+    accountingService.getInbound(deepLinkId)
+      .then((doc) => { if (!cancelled) setViewDoc(doc); })
+      .catch(() => { if (!cancelled) toast.error(t('accounting.inbox.docNotFound', 'That incoming invoice could not be opened.')); });
+    return () => { cancelled = true; };
+  }, [deepLinkId, t]);
+  const closeViewDoc = () => {
+    setViewDoc(null);
+    if (searchParams.has('doc')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('doc');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // Auto-refresh so emails the IMAP poller ingests in the background appear
   // without a manual reload (the poller runs server-side every 60s).
@@ -505,7 +531,7 @@ export const AccountingInboxPage: React.FC = () => {
 
       {triageDoc && <TriageModal doc={triageDoc} categories={categories ?? []} onClose={() => setTriageDoc(null)} onDone={handleTriageDone} />}
       {payDoc && <PayModal doc={payDoc} onClose={() => setPayDoc(null)} onDone={() => { setPayDoc(null); refresh(); }} />}
-      {viewDoc && <ViewModal doc={viewDoc} onClose={() => setViewDoc(null)} />}
+      {viewDoc && <ViewModal doc={viewDoc} onClose={closeViewDoc} />}
     </div>
   );
 };

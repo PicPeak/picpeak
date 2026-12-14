@@ -142,6 +142,7 @@ function transformInbound(row) {
     markupFlatMinor: row.markup_flat_minor,
     billedInvoiceId: row.billed_invoice_id,
     billedInvoiceLineItemId: row.billed_invoice_line_item_id,
+    billedInvoiceNumber: row.billed_invoice_number || null,
     // re-bill customer linkage (migration 132) — the client a rebill/passthrough
     // is attached to. customerName/Email are denormalised from a LEFT JOIN in
     // list/get (null when the row came from a query without the join).
@@ -287,10 +288,13 @@ const INBOUND_CUSTOMER_SELECT = [
   'c.display_name as customer_display_name',
   'c.company_name as customer_company_name',
   'c.email as customer_email',
+  'bi.invoice_number as billed_invoice_number',
 ];
 function inboundWithCustomer() {
   return db('inbound_documents')
     .leftJoin('customer_accounts as c', 'inbound_documents.customer_account_id', 'c.id')
+    // The client invoice it is billed on, so its detail can link back to it.
+    .leftJoin('invoices as bi', 'inbound_documents.billed_invoice_id', 'bi.id')
     .modify(ownedBy('inbound_documents'));
 }
 
@@ -1039,6 +1043,62 @@ async function markExpensePaid(id, { paid, paidAt, paymentMethod, paymentReferen
   return getExpense(id);
 }
 
+/**
+ * The incoming invoice behind each line of one client invoice, keyed by line
+ * id: a re-billed or pass-through line names its supplier document, so the
+ * admin can get from the line to the proof without knowing where it came from.
+ * Lines with no source are absent from the map.
+ */
+async function invoiceLineSources(invoiceId) {
+  const rows = await db('inbound_documents')
+    .where({ billed_invoice_id: invoiceId })
+    .whereNotNull('billed_invoice_line_item_id')
+    .whereIn('disposition', CUSTOMER_DISPOSITIONS)
+    .select('id', 'billed_invoice_line_item_id', 'supplier_name', 'invoice_number', 'disposition');
+  const sources = new Map();
+  for (const r of rows) {
+    sources.set(Number(r.billed_invoice_line_item_id), {
+      id: r.id,
+      supplierName: r.supplier_name || null,
+      supplierInvoiceNumber: r.invoice_number || null,
+      mode: r.disposition === 'durchlaufend' ? 'passthrough' : 'rebill',
+    });
+  }
+  return sources;
+}
+
+/**
+ * Saving an unissued invoice deletes its lines and inserts them again, so the
+ * line each re-billed document (and expense) points at gets a new id. Carry
+ * the link over: `idMap` maps an old line id to the line that replaced it.
+ * A document whose line the save removed is billed nowhere any more: release
+ * it to the pending pool (as cancelling the invoice does), or the cost stays
+ * marked billed and is never charged. Only lines in `previousLineIds` (the
+ * invoice's lines before the save) are touched; an older, unknown line id is
+ * left as it is, since it cannot be told apart from a line still billed.
+ */
+async function followReplacedLines(trx, invoiceId, previousLineIds, idMap, audit) {
+  const oldIds = [...previousLineIds];
+  if (oldIds.length === 0) return;
+  for (const table of ['inbound_documents', 'expenses']) {
+    const rows = await trx(table)
+      .where({ billed_invoice_id: invoiceId })
+      .whereIn('billed_invoice_line_item_id', oldIds)
+      .select('id', 'billed_invoice_line_item_id', ...(table === 'expenses' ? ['status'] : []));
+    for (const r of rows) {
+      const next = idMap.get(Number(r.billed_invoice_line_item_id));
+      if (next != null) {
+        await auditedUpdate(trx, table, { id: r.id }, { billed_invoice_line_item_id: next, updated_at: new Date() }, audit);
+        continue;
+      }
+      const release = { billed_invoice_id: null, billed_invoice_line_item_id: null, updated_at: new Date() };
+      // An expense is 'invoiced' while on an invoice (rebillExpense); open again.
+      if (table === 'expenses') Object.assign(release, { billed_at: null, ...(r.status === 'invoiced' ? { status: 'open' } : {}) });
+      await auditedUpdate(trx, table, { id: r.id }, release, audit);
+    }
+  }
+}
+
 module.exports = {
   rebillExpense,
   markExpensePaid,
@@ -1053,6 +1113,8 @@ module.exports = {
   billPendingRebills,
   listCustomerRebills,
   listInvoiceRebillProofs,
+  invoiceLineSources,
+  followReplacedLines,
   // Shared with the combined hours+re-bills orchestrator (#866).
   buildPendingRebillLineItems,
   stampBilledRebills,

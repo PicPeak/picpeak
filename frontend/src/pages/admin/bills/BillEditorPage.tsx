@@ -33,6 +33,7 @@ import {
 } from '../../../components/admin/LineItemsTable';
 import { countedLines } from '../../../utils/lineItemTotals';
 import { InstallmentsPanel } from '../../../components/admin/InstallmentsPanel';
+import { IncomingSourceTag } from '../../../components/admin/IncomingSourceTag';
 import { customerAdminService } from '../../../services/customerAdmin.service';
 import {
   CcPdfField, PaymentTermSelects, useDefaultOutputVat, useDefaultPaymentTemplates,
@@ -294,6 +295,16 @@ export const BillForm = forwardRef<BillFormHandle, BillFormProps>(({ invoiceId, 
   // editor, so both read one cache.
   const quotesOn = useFeatureEnabled('quotes');
   const canViewCatalogue = usePermission('quotes.view');
+  // Lines that re-bill an incoming invoice link to it (by the saved line id, so
+  // it follows the line when lines are reordered; new lines have none).
+  const canViewAccounting = usePermission('accounting.view');
+  const lineSources = useMemo(() => new Map((existing?.lineItems || [])
+    .filter((li) => li.id != null && li.sourceIncomingInvoice)
+    .map((li) => [li.id as number, li.sourceIncomingInvoice!])), [existing]);
+  const lineAnnotation = (li: { id?: number }) => {
+    const source = li.id != null ? lineSources.get(li.id) : undefined;
+    return source ? <IncomingSourceTag source={source} linked={canViewAccounting} /> : null;
+  };
   const catalogueOn = quotesOn && canViewCatalogue;
   const { data: liPresets } = useQuery({
     queryKey: ['line-item-presets'],
@@ -773,7 +784,8 @@ export const BillForm = forwardRef<BillFormHandle, BillFormProps>(({ invoiceId, 
           roundTotal={appSettings?.crm_invoice_round_total === true}
           vatRoundDown={ukBusiness} onChange={setLineItems}
           presets={catalogueOn ? invoicePresets : []}
-          packages={catalogueOn ? invoicePackages : []} />
+          packages={catalogueOn ? invoicePackages : []}
+          lineAnnotation={lineAnnotation} />
         {foreignCurrencyLines > 0 && (
           <div className="mt-3">
             <Notice tone="warning">

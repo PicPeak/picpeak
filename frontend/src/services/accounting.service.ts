@@ -36,6 +36,8 @@ export interface InboundDocument {
   markupPercent: number | null;
   markupFlatMinor: number | null;
   billedInvoiceId: number | null;
+  /** Number of the client invoice it is billed on, when that invoice exists. */
+  billedInvoiceNumber?: string | null;
   /** Client a rebill/passthrough is attached to (migration 132). */
   customerAccountId: number | null;
   customerName: string | null;
@@ -207,6 +209,7 @@ export const accountingService = {
   async listInbound(params: { status?: InboundStatus; page?: number; pageSize?: number } = {}): Promise<Paginated<InboundDocument>> {
     const { data } = await api.get('/admin/expenses/inbound', { params }); return data;
   },
+  async getInbound(id: number): Promise<InboundDocument> { const { data } = await api.get(`/admin/expenses/inbound/${id}`); return data.document; },
   async updateInbound(id: number, fields: Partial<InboundDocument>): Promise<InboundDocument> { const { data } = await api.patch(`/admin/expenses/inbound/${id}`, fields); return data.document; },
   async categorizeInbound(id: number, payload: CategorizePayload): Promise<InboundDocument> { const { data } = await api.post(`/admin/expenses/inbound/${id}/categorize`, payload); return data.document; },
   /** Per-event customers with pending (categorised, unbilled) re-bills. */
