@@ -330,6 +330,9 @@ export interface Photo {
   // Filter category (Portraits, Ceremony …). Since migration 265 never a
   // folder: folders live in folder_id.
   category_id?: number | string | null;
+  // Every filter category the photo is in, primary first (issue 2742). Only
+  // the primary while several categories per photo are off.
+  category_ids?: number[];
   category_name?: string;
   category_slug?: string;
   // The folder the photo lives in (issue 1786); null/absent = gallery root.
@@ -605,6 +608,9 @@ export interface GalleryData {
     // Automatic scene tags (issue 1733): the feature flag and the gallery's
     // own switch are both on.
     tags_enabled?: boolean;
+    // Several categories per photo (issue 2742): the category filter takes
+    // more than one, and a photo has to be in all of them.
+    multi_category?: boolean;
     // Uploader names (#1561). guest_name_mode drives the upload dialog's name
     // step; credits_visible says whether photos carry credit_name at all.
     guest_name_mode?: GuestNameMode;

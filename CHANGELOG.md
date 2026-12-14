@@ -5,6 +5,24 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.215.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.214.0-beta.0...v3.215.0-beta.0) (2026-12-14)
+
+
+### Features
+
+* **categories:** manage folders apart from filter categories ([#2782](https://github.com/PicPeak/picpeak/issues/2782)) ([3f344dd](https://github.com/PicPeak/picpeak/commit/3f344dd212847c1d47a0c2a33ddcfe3d27b03f05))
+* **categories:** several filter categories per photo ([#2783](https://github.com/PicPeak/picpeak/issues/2783)) ([58fbe70](https://github.com/PicPeak/picpeak/commit/58fbe70d84e06620eeffddc529ce58dd78e1de53))
+* **gallery:** shrink the tile actions on narrow tiles instead of dropping the star rating ([#2780](https://github.com/PicPeak/picpeak/issues/2780)) ([95afd3e](https://github.com/PicPeak/picpeak/commit/95afd3e766bce552b2a069a8c0a2516fdac3260b))
+
+
+### Bug Fixes
+
+* **gallery:** a filter change no longer throws the view back up to the hero ([#2789](https://github.com/PicPeak/picpeak/issues/2789)) ([a0128e3](https://github.com/PicPeak/picpeak/commit/a0128e3379529291674d1184c580e87d8c524d70))
+* **gallery:** iOS asks for another tap to save to Photos instead of falling back to a zip ([#2790](https://github.com/PicPeak/picpeak/issues/2790)) ([d4b454b](https://github.com/PicPeak/picpeak/commit/d4b454b2fd18991897c32986d7072e22a733e5a1))
+* **gallery:** the Liked filter keeps the viewer's own likes when like counts are hidden ([#2788](https://github.com/PicPeak/picpeak/issues/2788)) ([81f05cc](https://github.com/PicPeak/picpeak/commit/81f05cc5e516b3072d83541e48f419206c210b2c))
+* **gallery:** tile badges follow the feedback settings and no longer cover the approve / reject mark ([#2778](https://github.com/PicPeak/picpeak/issues/2778)) ([0dc19ee](https://github.com/PicPeak/picpeak/commit/0dc19ee2a7e9660e7cdbde3f67d871037e1082a5))
+* **gallery:** tile like and comment chips follow the feedback settings ([#2781](https://github.com/PicPeak/picpeak/issues/2781)) ([0d4b4d7](https://github.com/PicPeak/picpeak/commit/0d4b4d7e5bd5cb7877f55d797cd78ed564547bc6))
+
 ## [3.214.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.213.2-beta.0...v3.214.0-beta.0) (2026-12-09)
 
 

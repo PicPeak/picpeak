@@ -67,6 +67,13 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
   const [showPhotoUpload, setShowPhotoUpload] = useState(false);
   const [showCategories, setShowCategories] = useState(initialCategoriesOpen);
   const [selectedPhoto, setSelectedPhoto] = useState<{ photo: AdminPhoto; index: number } | null>(null);
+  // The viewer's list emptied under it (issue 2742, codex review): its last
+  // photo was taken out of the filtered category. The viewer has nothing to
+  // show, so it is closed, rather than reopening on another photo once the
+  // filter changes.
+  useEffect(() => {
+    if (selectedPhoto && !photosLoading && photos.length === 0) setSelectedPhoto(null);
+  }, [selectedPhoto, photosLoading, photos.length]);
   // A selection belongs to one event and filter view. Sorting only changes
   // the order, so it does not start a new selection.
   const selectionScope = hashKey([id,
@@ -132,6 +139,7 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
   // The photo editor (issue 2619): its filter and marks while it is on, and
   // its start in the grid for an admin who may edit photos.
   const photoEditorOn = useFeatureEnabled('photoEditor');
+  const multiCategory = useFeatureEnabled('multiCategory');
   const canEditPhotos = photoEditorOn && (isSuperAdmin || hasPermission('photos.edit'));
   const editorFits = useEditorFits();
   // The editor started here keeps the photos it was opened with: a save can
@@ -195,6 +203,7 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
         eventId={parseInt(id!)}
         folderStructureDefault={toBoolean(event.folder_structure, false)}
         defaultFolderId={typeof folderFilter === 'number' ? folderFilter : null}
+        multiCategory={multiCategory}
       />
 
       {event.source_mode === 'reference' && event.external_path && (
@@ -468,6 +477,7 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
           // including cached lists. Selection itself is shared with Export.
           key={selectionScope}
           photos={photos}
+          multiCategory={multiCategory}
           eventId={parseInt(id!)}
           onPhotoClick={(photo, index) => setSelectedPhoto({ photo, index })}
           onPhotosDeleted={refreshAfterPhotoChange}

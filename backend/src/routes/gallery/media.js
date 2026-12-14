@@ -179,7 +179,7 @@ async function isPhotoOutsideGrant(req, photo) {
   // Pinned to a category or a folder (services/slideshowPin): a folder pin
   // used to compare category_id only and refused every photo in the folder.
   if (req.accessLevel !== 'slideshow' || req.event?.show_category_id == null) return false;
-  return !photoInSlideshowPin(photo, await slideshowPinScope(req.event));
+  return !(await photoInSlideshowPin(photo, await slideshowPinScope(req.event)));
 }
 
 /**

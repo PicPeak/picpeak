@@ -26,6 +26,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
   }),
 }));
 vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => true }));
 vi.mock('../../../services/categories.service', () => ({
   categoriesService: {
     getEventCategories: mocks.getEventCategories,

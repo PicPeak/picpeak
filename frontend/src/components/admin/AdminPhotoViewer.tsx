@@ -182,6 +182,9 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
   // Picking a frame is photos.edit; a reader still sees which frame it is.
   const canEditPhotos = usePermission('photos.edit');
   const photoEditorEnabled = useFeatureEnabled('photoEditor');
+  // Several categories per photo (issue 2742): the menu ticks them instead
+  // of picking one.
+  const multiCategory = useFeatureEnabled('multiCategory');
   const queryClient = useQueryClient();
   const { formatDateTime: fmtDateTime } = useLocalizedDate();
   
@@ -333,6 +336,48 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
       toast.error(t('photos.categoryUpdateFailed', 'Failed to update category'));
     }
   };
+
+  // Tick or untick one category (issue 2742). Unticking the first one makes
+  // the next the primary; the server keeps that rule too. A local draft is
+  // what the next tick builds on, and the boxes wait while one is saved, so
+  // two quick ticks cannot each send a list without the other (codex
+  // review). The viewer stays open: the admin may tick several.
+  const savedCategoryIds = currentPhoto.category_ids
+    ?? (typeof currentPhoto.category_id === 'number' ? [currentPhoto.category_id] : []);
+  const [categoryDraft, setCategoryDraft] = useState<{ photoId: number; ids: number[] } | null>(null);
+  const [savingCategories, setSavingCategories] = useState(false);
+  const photoCategoryIds = categoryDraft?.photoId === currentPhoto.id ? categoryDraft.ids : savedCategoryIds;
+  // Retired once the refreshed photo carries the saved list (codex review),
+  // so a later change by someone else shows instead of a stale draft.
+  const savedKey = savedCategoryIds.join(',');
+  useEffect(() => {
+    if (!savingCategories && categoryDraft && categoryDraft.photoId === currentPhoto.id && categoryDraft.ids.join(',') === savedKey) {
+      setCategoryDraft(null);
+    }
+  }, [savingCategories, categoryDraft, currentPhoto.id, savedKey]);
+  const handleCategoryToggle = async (categoryId: number) => {
+    if (savingCategories) return;
+    const before = photoCategoryIds;
+    const next = before.includes(categoryId)
+      ? before.filter((id) => id !== categoryId)
+      : [...before, categoryId];
+    setCategoryDraft({ photoId: currentPhoto.id, ids: next });
+    setSavingCategories(true);
+    try {
+      await photosService.updatePhotoCategories(eventId, currentPhoto.id, next);
+      toast.success(t('photos.categoryUpdated', 'Category updated'));
+      await queryClient.invalidateQueries({ queryKey: ['admin-event-photos', eventId.toString()] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-event-photos', eventId] });
+    } catch {
+      setCategoryDraft({ photoId: currentPhoto.id, ids: before });
+      toast.error(t('photos.categoryUpdateFailed', 'Failed to update category'));
+    } finally {
+      setSavingCategories(false);
+    }
+  };
+  const categoryNames = photoCategoryIds
+    .map((id) => categories.find((c) => c.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
 
   // Mutations for feedback moderation
   const moderateFeedbackMutation = useMutationWithToast({
@@ -617,10 +662,32 @@ const AdminPhotoViewerContent: React.FC<ViewerContentProps> = ({
             <p className="text-white">
               {/* The list no longer names the default categories (issue 1430):
                   derive the label the way the grid badge does. */}
-              {defaultCategoryLabel(t, currentPhoto) || 'Uncategorized'}
+              {multiCategory && categoryNames.length > 1
+                ? categoryNames.join(', ')
+                : defaultCategoryLabel(t, currentPhoto) || 'Uncategorized'}
             </p>
-            
-            {categoryMenuModal.isOpen && (
+
+            {categoryMenuModal.isOpen && multiCategory && (
+              <div className="mt-2 bg-neutral-800 rounded-lg p-2" role="group" aria-label={t('photos.categoriesOfPhoto', 'Categories of this photo')}>
+                {categories.map(cat => (
+                  <label
+                    key={cat.id}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-white hover:bg-neutral-700 rounded cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      className="accent-accent"
+                      checked={photoCategoryIds.includes(cat.id)}
+                      disabled={savingCategories}
+                      onChange={() => handleCategoryToggle(cat.id)}
+                    />
+                    {cat.name}
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {categoryMenuModal.isOpen && !multiCategory && (
               <div className="mt-2 bg-neutral-800 rounded-lg p-2">
                 <button
                   onClick={() => handleCategoryChange(null)}

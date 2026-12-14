@@ -435,6 +435,8 @@ async function deleteEventRows(trx, eventId, { notificationDismissals = false, s
   // photos, not with the face data above: a tagging worker locks the photo
   // row before its tags, and the reverse order can deadlock on PostgreSQL.
   await trx('photo_tags').where('event_id', eventId).del();
+  // Extra categories (issue 2742), the same reason.
+  await trx('photo_extra_categories').where('event_id', eventId).del();
   // The archive claim row (event_archive:<id>) has no FK to the event, so
   // it would outlive it. The archive delete removes only a claim nobody
   // holds, on claim()'s own terms: a restore that took the gallery after its

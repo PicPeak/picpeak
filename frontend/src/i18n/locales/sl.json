@@ -1197,7 +1197,8 @@
     "largeFileReplaceSkipped": "Zamenjava po imenu ni podprta za datoteke, večje od velikosti paketa; naložite jo brez zamenjave.",
     "capacity": {
       "paused": "Nalaganje je za trenutek zaustavljeno. Poskusite znova čez nekaj trenutkov."
-    }
+    },
+    "moreCategories": "Tudi v teh kategorijah"
   },
   "navigation": {
     "dashboard": "Nadzorna plošča",
@@ -1937,6 +1938,14 @@
     },
     "language": {
       "switch": "Jezik"
+    },
+    "saveToPhotos": {
+      "title": "Shrani v Fotografije",
+      "save": "Shrani v Fotografije",
+      "zipInstead": "Namesto tega prenesi ZIP",
+      "fileInstead": "Namesto tega prenesi datoteko",
+      "body": "Prenos je pripravljen. Tapnite Shrani v Fotografije, nato v meniju za deljenje izberite Shrani sliko.",
+      "tooLarge": "Te fotografije so prevelike, da bi jih naenkrat shranili v Fotografije (več kot 30 MB), zato pridejo kot ZIP. Izberite manj, da jih shranite v Fotografije."
     }
   },
   "categories": {
@@ -1995,8 +2004,12 @@
       "sharedHint": "Skupna kategorija: njeno ime spremenite v Nastavitvah. Prevodi tukaj veljajo samo za to galerijo.",
       "defaultHint": "Ime, kot ste ga ustvarili. Prevodi veljajo samo za to galerijo.",
       "saved": "Prevodi imena kategorije so shranjeni",
-      "saveFailed": "Prevodov imena kategorije ni bilo mogoče shraniti"
-    }
+      "saveFailed": "Prevodov imena kategorije ni bilo mogoče shraniti",
+      "folderLabel": "Ime mape",
+      "folderNames": "Imena map v drugih jezikih",
+      "editFolder": "Ime mape v drugih jezikih"
+    },
+    "foldersSeparateHint": "Mape upravljate v vrstici map na zavihku Fotografije. Kategorije filtrirajo fotografije v vseh mapah."
   },
   "eventCode": {
     "title": "Poiščite svojo galerijo",
@@ -3467,6 +3480,15 @@
         "title": "Samodejne oznake",
         "description": "Označite fotografije po prizorih (obred, torta, ples, na prostem …), da lahko gostje filtrirajo galerijo. Deluje na vašem strežniku v istem neobveznem vsebniku ML kot zaznavanje obrazov, z dodanim modelom za označevanje. Oznake opisujejo prizore, ne oseb. Ostane izklopljeno, dokler ga ne vklopite še za posamezno galerijo.",
         "lockedSingleContainer": "Ni na voljo v sliki »vse v enem«. Označevanje potrebuje ločen vsebnik ML."
+      },
+      "separateFolders": {
+        "title": "Mape ločene od kategorij",
+        "description": "Mape razdelijo galerijo v drevo, po katerem se gostje premikajo; kategorije filtrirajo fotografije v vseh mapah. Zavihek Kategorije prikazuje samo filtrirne kategorije, mape pa ustvarite, preimenujete, premaknete in izbrišete v vrstici map na zavihku Fotografije. Izklopite, da dobite nazaj stikalo, ki kategorijo spremeni v mapo."
+      },
+      "multiCategory": {
+        "title": "Več kategorij na fotografijo",
+        "description": "Fotografija je lahko v več kategorijah, na primer Skupinske fotografije in Zabava. Gostje lahko izberejo več filtrov kategorij in vidijo fotografije, ki so v vseh. Če to izklopite, ima vsaka fotografija eno kategorijo, prvo; ostale ostanejo shranjene.",
+        "requires": "Potrebuje Mape ločene od kategorij."
       }
     },
     "customerSurface": {
@@ -6989,6 +7011,19 @@
       "skippedOnShow_two": "{{count}} fotografiji čakata na pregled in ostaneta skriti do odobritve",
       "skippedOnShow_few": "{{count}} fotografije čakajo na pregled in ostanejo skrite do odobritve",
       "skippedOnShow_other": "{{count}} fotografij čaka na pregled in ostane skritih do odobritve"
+    },
+    "categoriesOfPhoto": "Kategorije te fotografije",
+    "moreCategories": "Še {{count}} kategorij",
+    "categoryMode": {
+      "legend": "Kaj narediti",
+      "set": "Zamenjaj njihove kategorije",
+      "add": "Dodaj kategorijo",
+      "remove": "Odstrani kategorijo",
+      "addConfirm": "Dodaj kategorijo",
+      "removeConfirm": "Odstrani kategorijo",
+      "added": "{{category}} dodana {{count}} fotografijam",
+      "removed": "{{category}} odstranjena s {{count}} fotografij",
+      "title": "Kategorije {{count}} fotografij"
     }
   },
   "customer": {

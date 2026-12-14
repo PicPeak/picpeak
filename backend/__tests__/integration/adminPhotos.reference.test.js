@@ -77,6 +77,7 @@ describe('Admin photos in reference mode', () => {
     const dbModule = require('../../src/database/db');
     db = dbModule.db;
 
+    await db.schema.dropTableIfExists('photo_extra_categories');
     await db.schema.dropTableIfExists('photo_feedback');
     await db.schema.dropTableIfExists('photos');
     await db.schema.dropTableIfExists('photo_categories');
@@ -158,6 +159,16 @@ describe('Admin photos in reference mode', () => {
       table.increments('id').primary();
       table.string('username');
       table.string('credit_name', 100).nullable();
+    });
+
+    // Mirrors migration 396 (issue 2742): the photo list and PATCH read a
+    // photo's extra categories while several categories per photo are on.
+    await db.schema.createTable('photo_extra_categories', (table) => {
+      table.increments('id').primary();
+      table.integer('photo_id').notNullable();
+      table.integer('category_id').notNullable();
+      table.integer('event_id').notNullable();
+      table.timestamp('created_at').defaultTo(db.fn.now());
     });
 
     await db.schema.createTable('photo_feedback', (table) => {

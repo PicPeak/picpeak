@@ -160,7 +160,9 @@ export const TileRating: React.FC<TileRatingProps> = ({
           <button
             key={star}
             type="button"
-            className="p-1 disabled:opacity-50"
+            // Smaller on a narrow tile (issue 2776), inside PhotoCard's
+            // `photo-tile` container; full size anywhere else.
+            className="p-1 disabled:opacity-50 [@container_photo-tile_(max-width:200px)]:p-[2px]"
             disabled={mutation.isPending}
             onClick={(e) => {
               e.stopPropagation();
@@ -172,7 +174,7 @@ export const TileRating: React.FC<TileRatingProps> = ({
             aria-pressed={star <= current}
           >
             <Star
-              className={`w-3.5 h-3.5 ${star <= current ? 'text-rating fill-rating' : emptyStarClass}`}
+              className={`w-3.5 h-3.5 [@container_photo-tile_(min-width:150.01px)_and_(max-width:200px)]:w-[13px] [@container_photo-tile_(min-width:150.01px)_and_(max-width:200px)]:h-[13px] [@container_photo-tile_(max-width:150px)]:w-[11px] [@container_photo-tile_(max-width:150px)]:h-[11px] ${star <= current ? 'text-rating fill-rating' : emptyStarClass}`}
             />
           </button>
         ))}

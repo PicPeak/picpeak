@@ -25,6 +25,9 @@ export interface AdminPhoto {
   type: string;
   category_id: number | string | null;
   category_name: string | null;
+  // Every filter category, primary first (issue 2742); just the primary
+  // while several categories per photo are off.
+  category_ids?: number[];
   category_slug: string | null;
   size: number;
   uploaded_at: string;
@@ -281,6 +284,11 @@ export interface PhotoFilters {
 export interface UploadPlacement {
   /** Filter category for every file of the batch. */
   categoryId?: number | null;
+  /**
+   * Several categories for every file (issue 2742): the first is the primary
+   * (also sent as category_id), the rest extras. Sent only when more than one.
+   */
+  categoryIds?: number[];
   /** Target folder; null/absent = gallery root. */
   folderId?: number | null;
   /** Open folder request the batch waits on (the server parks it in the request's fallback folder). */
@@ -297,8 +305,9 @@ export type FolderPlacement = Omit<UploadPlacement, 'categoryId'>;
  * (as before); the folder fields only when set, so a plain upload's body is
  * unchanged.
  */
-export function uploadPlacementBody(placement: UploadPlacement): Record<string, number | boolean | null> {
-  const body: Record<string, number | boolean | null> = { category_id: placement.categoryId ?? null };
+export function uploadPlacementBody(placement: UploadPlacement): Record<string, number | boolean | null | number[]> {
+  const body: Record<string, number | boolean | null | number[]> = { category_id: placement.categoryId ?? null };
+  if (placement.categoryIds && placement.categoryIds.length > 1) body.category_ids = placement.categoryIds;
   if (placement.folderId) body.folder_id = placement.folderId;
   if (placement.folderRequestId) body.folder_request_id = placement.folderRequestId;
   if (placement.firstLook) body.first_look = true;
@@ -308,6 +317,7 @@ export function uploadPlacementBody(placement: UploadPlacement): Record<string, 
 /** The same fields on a multipart upload; only the ones that are set. */
 export function appendUploadPlacement(formData: FormData, placement: UploadPlacement): void {
   if (placement.categoryId) formData.append('category_id', placement.categoryId.toString());
+  if (placement.categoryIds && placement.categoryIds.length > 1) formData.append('category_ids', JSON.stringify(placement.categoryIds));
   if (placement.folderId) formData.append('folder_id', placement.folderId.toString());
   if (placement.folderRequestId) formData.append('folder_request_id', placement.folderRequestId.toString());
   if (placement.firstLook) formData.append('first_look', 'true');
@@ -502,6 +512,20 @@ class PhotosService {
   async updatePhotoPrice(eventId: number, photoId: number, photoPrice: number | null): Promise<AdminPhoto> {
     const response = await api.patch(`/admin/events/${eventId}/photos/${photoId}`, { photo_price: photoPrice });
     return response.data.photo;
+  }
+
+  /** Several categories at once (issue 2742): the first is the primary one. */
+  async updatePhotoCategories(eventId: number, photoId: number, categoryIds: number[]): Promise<AdminPhoto> {
+    const response = await api.patch(`/admin/events/${eventId}/photos/${photoId}`, { category_ids: categoryIds });
+    return response.data.photo;
+  }
+
+  /** Add one category to the photos, or take it off, keeping their others (issue 2742). */
+  async changePhotosCategory(eventId: number, photoIds: number[], op: 'add' | 'remove', categoryId: number): Promise<void> {
+    await api.post(`/admin/events/${eventId}/photos/bulk-update`, {
+      photoIds,
+      updates: op === 'add' ? { add_category_id: categoryId } : { remove_category_id: categoryId },
+    });
   }
 
   async updatePhotosCategory(eventId: number, photoIds: number[], categoryId: number | null): Promise<void> {

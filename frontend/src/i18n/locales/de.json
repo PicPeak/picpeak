@@ -1302,7 +1302,8 @@
       "overRequestLimit_other": "Dieser Upload würde {{adding}} Ordneranfragen stellen, die Galerie hat aber schon {{current}} von höchstens {{limit}} offenen. Bitten Sie eine Administratorin oder einen Administrator, zuerst einige zu genehmigen oder abzulehnen, oder schalten Sie „Ordnerstruktur übernehmen“ aus."
     },
     "largeFileReplaceSkipped": "Ersetzen nach Dateiname ist für Dateien über der Stapelgröße nicht möglich; laden Sie die Datei ohne Ersetzen hoch.",
-    "removeFile": "{{name}} entfernen"
+    "removeFile": "{{name}} entfernen",
+    "moreCategories": "Auch in diesen Kategorien"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -2921,7 +2922,15 @@
       "fullscreen": "Vollbild",
       "exitFullscreen": "Vollbild beenden"
     },
-    "eventLogo": "Event-Logo"
+    "eventLogo": "Event-Logo",
+    "saveToPhotos": {
+      "title": "In Fotos sichern",
+      "save": "In Fotos sichern",
+      "zipInstead": "Stattdessen als ZIP laden",
+      "fileInstead": "Stattdessen als Datei laden",
+      "body": "Ihr Download ist bereit. Tippen Sie auf „In Fotos sichern“ und wählen Sie dann im Teilen-Menü „Bild sichern“.",
+      "tooLarge": "Diese Fotos sind zu groß, um sie auf einmal in Fotos zu sichern (über 30 MB), deshalb kommen sie als ZIP. Wählen Sie weniger aus, um sie in Fotos zu sichern."
+    }
   },
   "categories": {
     "title": "Fotokategorien",
@@ -2979,8 +2988,12 @@
       "sharedHint": "Eine gemeinsame Kategorie: ihr Name wird in den Einstellungen geändert. Die Übersetzungen hier gelten nur für diese Galerie.",
       "defaultHint": "Der Name, wie Sie ihn angelegt haben. Die Übersetzungen gelten nur für diese Galerie.",
       "saved": "Übersetzungen des Kategorienamens gespeichert",
-      "saveFailed": "Die Übersetzungen des Kategorienamens konnten nicht gespeichert werden"
-    }
+      "saveFailed": "Die Übersetzungen des Kategorienamens konnten nicht gespeichert werden",
+      "folderLabel": "Ordnername",
+      "folderNames": "Ordnernamen in anderen Sprachen",
+      "editFolder": "Ordnername in anderen Sprachen"
+    },
+    "foldersSeparateHint": "Ordner verwalten Sie in der Ordnerleiste des Fotos-Tabs. Kategorien filtern Fotos in jedem Ordner."
   },
   "eventCode": {
     "title": "Zu Ihrer Galerie",
@@ -4790,6 +4803,15 @@
       "photoEditor": {
         "title": "Fotobearbeitung",
         "description": "Schnelle, nicht-destruktive Korrekturen im Fotobetrachter: Zuschnitt, Ausrichten, Belichtung, Weißabgleich und Farbe, Filter, mit Vorgaben und dem Übertragen von Einstellungen auf andere Fotos. Gäste sehen und laden das bearbeitete Foto; das Original bleibt unverändert und kann von Admins weiterhin heruntergeladen werden. Ausschalten blendet die Bearbeitung und ihre Einstellungen überall aus; gespeicherte Bearbeitungen bleiben wirksam, Gäste sehen sie weiter."
+      },
+      "separateFolders": {
+        "title": "Ordner getrennt von Kategorien",
+        "description": "Ordner gliedern eine Galerie in einen Baum, durch den Gäste navigieren; Kategorien filtern Fotos über alle Ordner hinweg. Der Kategorien-Tab zeigt nur Filterkategorien, Ordner legen Sie in der Ordnerleiste des Fotos-Tabs an, benennen sie um, verschieben und löschen sie dort. Schalten Sie dies aus, um den Schalter zurückzubekommen, der eine Kategorie in einen Ordner umwandelt."
+      },
+      "multiCategory": {
+        "title": "Mehrere Kategorien pro Foto",
+        "description": "Ein Foto kann in mehreren Kategorien sein, zum Beispiel Gruppenfotos und Party. Gäste können mehrere Kategorie-Filter wählen und sehen die Fotos, die in allen davon sind. Schalten Sie dies aus, behält jedes Foto eine Kategorie, die erste; die anderen bleiben gespeichert.",
+        "requires": "Benötigt „Ordner getrennt von Kategorien“."
       }
     },
     "customerSurface": {
@@ -8608,7 +8630,20 @@
     "noFeedbackYet": "Zu diesem Foto gibt es noch kein Feedback.",
     "ratingValue": "Bewertung: {{value}}",
     "commentCount_one": "{{count}} Kommentar",
-    "commentCount_other": "{{count}} Kommentare"
+    "commentCount_other": "{{count}} Kommentare",
+    "categoriesOfPhoto": "Kategorien dieses Fotos",
+    "moreCategories": "{{count}} weitere Kategorien",
+    "categoryMode": {
+      "legend": "Was soll passieren",
+      "set": "Kategorien ersetzen",
+      "add": "Kategorie hinzufügen",
+      "remove": "Kategorie entfernen",
+      "addConfirm": "Kategorie hinzufügen",
+      "removeConfirm": "Kategorie entfernen",
+      "added": "{{category}} zu {{count}} Fotos hinzugefügt",
+      "removed": "{{category}} von {{count}} Fotos entfernt",
+      "title": "Kategorien von {{count}} Fotos"
+    }
   },
   "customer": {
     "login": {

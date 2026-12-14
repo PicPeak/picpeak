@@ -547,6 +547,38 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
       // A "Save as duplicate" copy's link (issue 2619), by the archive's ids:
       // the row each archived id became, and the copies to point at theirs.
       const idByArchivedId = new Map();
+      // Extra categories per restored photo (issue 2742), by storage key,
+      // written once the rows exist: [{ name, slug, global }].
+      const extraCategoriesByPath = new Map();
+      // A manifest entry's extra categories. Newer manifests name each by
+      // slug and scope too (extra_categories), older ones by name only.
+      const extraCategoriesOf = (entry) => {
+        if (Array.isArray(entry?.extra_categories) && entry.extra_categories.length) {
+          return entry.extra_categories
+            .filter((c) => c && typeof c.name === 'string' && c.name)
+            .map((c) => ({ name: c.name, slug: typeof c.slug === 'string' && c.slug ? c.slug : null, global: c.global === true, auto: c.auto === true }));
+        }
+        if (Array.isArray(entry?.extra_category_names)) {
+          return entry.extra_category_names.filter((n) => typeof n === 'string' && n).map((name) => ({ name, slug: null, global: false, auto: false }));
+        }
+        return [];
+      };
+      // An existing category by the manifest's slug, in the scope it was
+      // archived in: this event's own, or a global one. Two categories can
+      // share a name; the slug tells them apart. Null without a match, and
+      // the name path takes over.
+      const categoryIdBySlug = async ({ slug, global }) => {
+        if (!slug) return null;
+        const query = db('photo_categories').where('slug', slug);
+        // Global means both, as the primary's resolver reads it (codex
+        // review): a non-global row without an event is no global category.
+        if (global) query.whereNull('event_id').where('is_global', true);
+        else query.where('event_id', archive.id);
+        const row = await query.orderBy('id').first('id');
+        return row ? row.id : null;
+      };
+      // Of those, the photos whose rows were already there.
+      const existingPhotoPaths = new Set();
       const duplicateLinks = [];
 
       // Source paths already held by a row of the event: the column is unique
@@ -761,6 +793,14 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
           .first();
         if (existingPhoto) {
           if (manifestEntry?.id != null) idByArchivedId.set(Number(manifestEntry.id), existingPhoto.id);
+          // A restore that stopped after inserting the photos gets their
+          // extra categories on the retry (issue 2742) — from categories that
+          // exist only, never invented from a stale name (see below).
+          const keptExtras = extraCategoriesOf(manifestEntry);
+          if (existingPhoto.path && keptExtras.length) {
+            extraCategoriesByPath.set(existingPhoto.path, keptExtras);
+            existingPhotoPaths.add(existingPhoto.path);
+          }
           continue;
         }
 
@@ -797,6 +837,8 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
         const isVideoEntry = manifestEntry?.media_type === 'video'
           || String(manifestEntry?.mime_type || '').startsWith('video/')
           || VIDEO_EXTENSIONS.has(extension);
+        const newExtras = extraCategoriesOf(manifestEntry);
+        if (newExtras.length) extraCategoriesByPath.set(storageKey, newExtras);
         extractedPhotos.push({
           event_id: archive.id,
           filename: filename,
@@ -877,6 +919,16 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
         duplicateLinks.push({ path: storageKey, archivedId: manifestEntry?.id ?? null, of: manifestEntry?.duplicate_of_photo_id ?? null });
       }
 
+      // The extra categories of the photos about to be inserted, created
+      // BEFORE the rows go in (codex review): a restore that stops after the
+      // insert finds them on its retry, where those rows count as kept and
+      // only existing categories are linked.
+      // One the manifest names by slug and still exists needs nothing.
+      for (const [extraPath, extras] of extraCategoriesByPath) {
+        if (existingPhotoPaths.has(extraPath)) continue;
+        for (const extra of extras) if (!(await categoryIdBySlug(extra))) await resolveCategoryId(extra.name);
+      }
+
       // Insert new photos if any
       if (extractedPhotos.length > 0) {
         await insertRestoredPhotos(extractedPhotos);
@@ -920,6 +972,77 @@ router.post('/:id/restore', adminAuth, requirePermission('archives.restore'), re
             .pluck('id');
           if (erased.length > 0) await clearGuestCredits(erased);
         }
+      }
+
+      // Extra categories (issue 2742), resolved by slug where the manifest
+      // has one, else by name like the primary one; one that now is a
+      // folder, or repeats the primary, is skipped, and so is a link a
+      // previous run of this restore already wrote. Outside the insert
+      // above, so a retry after a failure here still adds them to the photos
+      // that run inserted.
+      if (extraCategoriesByPath.size) {
+        const paths = [...extraCategoriesByPath.keys()];
+        const restored = [];
+        for (let i = 0; i < paths.length; i += 500) {
+          restored.push(...await db('photos').where('event_id', archive.id)
+            .whereIn('path', paths.slice(i, i + 500)).select('id', 'path', 'category_id'));
+        }
+        const linked = new Set();
+        const hasExtras = new Set();
+        for (let i = 0; i < restored.length; i += 500) {
+          (await db('photo_extra_categories').whereIn('photo_id', restored.slice(i, i + 500).map((p) => p.id))
+            .select('photo_id', 'category_id')).forEach((r) => {
+            linked.add(`${r.photo_id}:${r.category_id}`);
+            hasExtras.add(Number(r.photo_id));
+          });
+        }
+        // An existing row's category by name, without creating one: archiving
+        // keeps a photo's rows (and its extras), so a name that no longer
+        // exists is stale, as for the primary category above.
+        const existingCategoryId = async (name) => {
+          const own = await db('photo_categories').where({ event_id: archive.id, name }).orderBy('id').first('id');
+          if (own) return own.id;
+          const shared = await db('photo_categories').whereNull('event_id').where({ name }).orderBy('id').first('id');
+          return shared ? shared.id : null;
+        };
+        const links = [];
+        // A photo with extras but no primary takes the first as its primary
+        // (codex review): every photo with a category has one, as the admin
+        // routes keep it.
+        const primaries = [];
+        for (const photo of restored) {
+          const kept = existingPhotoPaths.has(photo.path);
+          // A kept row that still has its extras needs nothing.
+          if (kept && hasExtras.has(Number(photo.id))) continue;
+          let primary = photo.category_id == null ? null : Number(photo.category_id);
+          const seen = new Set(primary == null ? [] : [primary]);
+          for (const extra of extraCategoriesByPath.get(photo.path) || []) {
+            // By slug in its scope first, then by name (older manifests).
+            const categoryId = (await categoryIdBySlug(extra))
+              || (kept ? await existingCategoryId(extra.name) : await resolveCategoryId(extra.name));
+            if (!categoryId || seen.has(Number(categoryId)) || linked.has(`${photo.id}:${categoryId}`)) continue;
+            const row = await db('photo_categories').where('id', categoryId).first('is_folder');
+            if (!row || parseBooleanInput(row.is_folder, false)) continue;
+            seen.add(Number(categoryId));
+            if (primary == null) {
+              primary = Number(categoryId);
+              primaries.push({ id: photo.id, categoryId: primary, auto: extra.auto });
+              continue;
+            }
+            // Automatic ones stay automatic (codex review), so the face
+            // categories' undo still finds them.
+            links.push({ photo_id: photo.id, category_id: categoryId, event_id: archive.id, auto_assigned: extra.auto === true });
+          }
+        }
+        // Small batches: SQLite caps a multi-row insert's compound SELECT
+        // at 500 terms.
+        await db.transaction(async (trx) => {
+          for (const { id, categoryId, auto } of primaries) {
+            await trx('photos').where({ id }).whereNull('category_id')
+              .update({ category_id: categoryId, ...(auto ? { auto_categorized: true } : {}) });
+          }
+          for (let i = 0; i < links.length; i += 100) await trx('photo_extra_categories').insert(links.slice(i, i + 100));
+        });
       }
     } catch (extractError) {
       logger.error('Archive extraction error:', extractError);

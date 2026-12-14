@@ -232,6 +232,39 @@ describe('category chapter markers (issue 2548)', () => {
     expect(list.find((c) => c.id === cat).chapter_time_suggestion).toBe('12:00');
   });
 
+  // Several categories per photo (issue 2742): a photo carrying the category
+  // as an extra counts for its earliest capture too, while the flag is on.
+  it('suggests from photos that carry the category as an extra, only while several are on', async () => {
+    const setFlag = async (value) => {
+      await db('feature_flags').where({ key: 'multiCategory' }).update({ value });
+      require('../../src/middleware/requireFeatureFlag').invalidateFeatureFlagCache();
+    };
+    const event = await makeEvent();
+    const ceremony = await makeCategory('Ceremony', event.id);
+    const party = await makeCategory('Party', event.id);
+    const at = (h, m = 0) => new Date(2026, 7, 1, h, m).toISOString();
+    await addPhoto(event.id, ceremony, 'ceremony.jpg', at(14));
+    await addPhoto(event.id, party, 'early-party.jpg', at(11, 30));
+    // Hidden: carries the category as an extra, but a guest does not see it.
+    await addPhoto(event.id, party, 'hidden-party.jpg', at(9), { visibility: 'hidden' });
+    const idOfFile = async (filename) => (await db('photos').where({ event_id: event.id, filename }).first('id')).id;
+    await db('photo_extra_categories').insert([
+      { photo_id: await idOfFile('early-party.jpg'), category_id: ceremony, event_id: event.id },
+      { photo_id: await idOfFile('hidden-party.jpg'), category_id: ceremony, event_id: event.id },
+    ]);
+    const suggestion = async (id) => (await admin(request(app).get(`/api/admin/categories/event/${event.id}`))
+      .expect(200)).body.find((c) => c.id === id).chapter_time_suggestion;
+    try {
+      await setFlag(true);
+      expect(await suggestion(ceremony)).toBe('11:30');
+      expect(await suggestion(party)).toBe('11:30');
+      await setFlag(false);
+      expect(await suggestion(ceremony)).toBe('14:00');
+    } finally {
+      await setFlag(true);
+    }
+  });
+
   describe('deleting leaves no chapter rows behind (SQLite FK cascades are inert)', () => {
     const chapterRow = (eventId, categoryId) => db('event_category_chapters').insert({
       event_id: eventId, category_id: categoryId, chapter_heading: 'x', updated_at: new Date().toISOString(),

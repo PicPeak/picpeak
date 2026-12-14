@@ -16,6 +16,9 @@ import { childFolders, folderPathLabel } from '../../utils/folderTree';
 import { UploadStructurePreview } from './UploadStructurePreview';
 import { folderErrorMessage } from './folders/folderQueries';
 
+/** The most categories one photo takes (backend utils/categoryScope MAX_CATEGORY_IDS). */
+const MAX_UPLOAD_CATEGORIES = 50;
+
 interface PhotoUploadProps {
   eventId: number;
   /** Fired the moment the upload is handed to the session. The host (modal)
@@ -25,6 +28,8 @@ interface PhotoUploadProps {
   folderStructureDefault?: boolean;
   /** Folder loose files go to at first (the folder open on the Photos tab); null = root. */
   defaultFolderId?: number | null;
+  /** Several categories per photo (issue 2742): more categories beside the first. */
+  multiCategory?: boolean;
 }
 
 // Wait this long after the last change before asking the server for the
@@ -47,6 +52,7 @@ export const PhotoUpload: React.FC<PhotoUploadProps> = ({
   onUploadStarted,
   folderStructureDefault = false,
   defaultFolderId = null,
+  multiCategory = false,
 }) => {
   const { t } = useTranslation();
   const { startUpload, isUploading } = useUploadSession();
@@ -67,6 +73,11 @@ export const PhotoUpload: React.FC<PhotoUploadProps> = ({
     setSelectedFiles(next);
   };
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+  // The categories beside the first (issue 2742), only with several per photo.
+  const [extraCategoryIds, setExtraCategoryIds] = useState<number[]>([]);
+  const uploadCategoryIds = multiCategory && selectedCategoryId
+    ? [selectedCategoryId, ...extraCategoryIds.filter((id) => id !== selectedCategoryId)]
+    : undefined;
   const [replaceByName, setReplaceByName] = useState(false);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -439,6 +450,10 @@ export const PhotoUpload: React.FC<PhotoUploadProps> = ({
     }
 
     batches = batches.filter((batch) => batch.files.length > 0);
+    // Every batch carries all chosen categories (issue 2742).
+    if (uploadCategoryIds && uploadCategoryIds.length > 1) {
+      batches = batches.map((batch) => ({ ...batch, placement: { ...batch.placement, categoryIds: uploadCategoryIds } }));
+    }
     if (batches.length === 0) {
       // Everything sat in hidden or skipped folders: say so instead of
       // closing the dialog as if an upload had started.
@@ -530,6 +545,28 @@ export const PhotoUpload: React.FC<PhotoUploadProps> = ({
             </option>
           ))}
         </select>
+        {multiCategory && selectedCategoryId && filterCategories.length > 1 && (
+          <fieldset className="mt-3">
+            <legend className="block text-xs font-medium text-soft mb-1">{t('upload.moreCategories', 'Also in these categories')}</legend>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {filterCategories.filter((category) => category.id !== selectedCategoryId).map((category) => (
+                <label key={category.id} className="flex items-center gap-1.5 text-sm text-body cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="accent-accent"
+                    checked={extraCategoryIds.includes(category.id)}
+                    // 50 categories per photo at most, the server's bound.
+                    disabled={!extraCategoryIds.includes(category.id) && extraCategoryIds.length >= MAX_UPLOAD_CATEGORIES - 1}
+                    onChange={() => setExtraCategoryIds((current) => (current.includes(category.id)
+                      ? current.filter((id) => id !== category.id)
+                      : [...current, category.id]))}
+                  />
+                  {category.name} {!category.is_global && t('upload.eventSpecific')}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
       </div>
 
       {/* Replace by name toggle */}

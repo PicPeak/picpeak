@@ -18,7 +18,7 @@ import type { ColumnMenuOption } from '../common';
 import { PermissionGate } from './PermissionGate';
 import { PhotoColumnChooser } from './PhotoColumnChooser';
 import { AdminAuthenticatedImage } from './AdminAuthenticatedImage';
-import { BulkCategoryModal } from './BulkCategoryModal';
+import { BulkCategoryModal, type BulkCategoryMode } from './BulkCategoryModal';
 import { BulkCreditModal } from './BulkCreditModal';
 import { FolderPickerModal } from './folders/FolderPickerModal';
 import { invalidateFolderViews } from './folders/folderQueries';
@@ -37,6 +37,8 @@ interface CategoryOption {
 
 interface AdminPhotoGridProps {
   photos: AdminPhoto[];
+  /** Several categories per photo (issue 2742): the bulk dialog adds or removes one. */
+  multiCategory?: boolean;
   eventId: number;
   onPhotoClick: (photo: AdminPhoto, index: number) => void;
   onPhotosDeleted: () => void;
@@ -64,6 +66,7 @@ const MODERATION_BATCH = 500;
 
 export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
   photos,
+  multiCategory = false,
   eventId,
   onPhotoClick,
   onPhotosDeleted,
@@ -371,23 +374,31 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
     }
   };
 
-  const handleMoveToCategory = async (categoryId: number | null) => {
+  const handleMoveToCategory = async (categoryId: number | null, mode: BulkCategoryMode = 'set') => {
     if (selectedPhotos.size === 0) return;
 
     setIsUpdatingCategory(true);
     const selectedIds = Array.from(selectedPhotos);
 
     try {
-      await photosService.updatePhotosCategory(eventId, selectedIds, categoryId);
       const categoryName = categoryId
         ? categories.find(c => Number(c.id) === categoryId)?.name || t('photos.selectedCategory', 'selected category')
         : t('photos.uncategorized', 'Uncategorized');
-      toast.success(
-        t('photos.movedToCategory', '{{count}} photos moved to {{category}}', {
-          count: selectedIds.length,
-          category: categoryName
-        })
-      );
+      if (mode !== 'set' && categoryId !== null) {
+        // Several categories per photo (issue 2742): keep their others.
+        await photosService.changePhotosCategory(eventId, selectedIds, mode, categoryId);
+        toast.success(mode === 'add'
+          ? t('photos.categoryMode.added', '{{category}} added to {{count}} photos', { count: selectedIds.length, category: categoryName })
+          : t('photos.categoryMode.removed', '{{category}} removed from {{count}} photos', { count: selectedIds.length, category: categoryName }));
+      } else {
+        await photosService.updatePhotosCategory(eventId, selectedIds, categoryId);
+        toast.success(
+          t('photos.movedToCategory', '{{count}} photos moved to {{category}}', {
+            count: selectedIds.length,
+            category: categoryName
+          })
+        );
+      }
       setSelectedPhotos(new Set());
       setAnchor(null);
       setIsSelectionMode(false);
@@ -892,6 +903,15 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
                     {defaultCategoryLabel(t, photo)}
                   </span>
                 )}
+                {/* Its other categories (issue 2742), counted. */}
+                {(photo.category_ids?.length ?? 0) > 1 && (
+                  <span
+                    className="shrink-0 px-1.5 py-1 text-xs font-medium bg-white/90 text-body rounded"
+                    title={t('photos.moreCategories', '{{count}} more categories', { count: (photo.category_ids?.length ?? 1) - 1 })}
+                  >
+                    +{(photo.category_ids?.length ?? 1) - 1}
+                  </span>
+                )}
                 {showEditMarks && <EditStatusIcons photo={photo} className="shrink-0 pointer-events-auto" />}
               </div>
             )}
@@ -1338,6 +1358,7 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
         photoCount={selectedPhotos.size}
         categories={categories}
         isLoading={isUpdatingCategory}
+        allowAddRemove={multiCategory}
       />
     </div>
   );
