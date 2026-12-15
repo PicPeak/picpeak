@@ -13,7 +13,7 @@ const { queueEmail } = require('./emailProcessor');
 const logger = require('../utils/logger');
 const applicationWork = require('./activeApplicationWork');
 const { formatBytes } = require('../utils/formatBytes');
-const { formatBoolean } = require('../utils/dbCompat');
+const { formatBoolean, isPostgreSQL } = require('../utils/dbCompat');
 const backupManifest = require('./backupManifest');
 const { latestMigration } = require('../utils/schemaLevel');
 const { collectLegacyStoredFiles, storedPathMap, storedPathChecksums } = require('../utils/legacyStoredFiles');
@@ -201,7 +201,7 @@ async function ensureDatabaseDumpForBackup(config) {
     throw new Error(
       'No database backup available to include in this file backup. ' +
       'Either keep backup_database_inline_dump enabled (default) or configure ' +
-      'backup_database_schedule and let it run at least once first.'
+      'database_backup_schedule and let it run at least once first.'
     );
   }
 
@@ -212,7 +212,7 @@ async function ensureDatabaseDumpForBackup(config) {
     if (statErr.code === 'ENOENT') {
       throw new Error(
         `Database backup file at ${databaseInfo.backupFile} is missing from disk. ` +
-        'Refusing to proceed with file backup; configure backup_database_schedule or ' +
+        'Refusing to proceed with file backup; configure database_backup_schedule or ' +
         'keep backup_database_inline_dump enabled.'
       );
     }
@@ -288,7 +288,7 @@ async function getDatabaseBackupInfoInternal() {
     }
 
     return {
-      type: process.env.DB_TYPE === 'postgresql' ? 'postgresql' : 'sqlite',
+      type: isPostgreSQL() ? 'postgresql' : 'sqlite',
       backupFile: null,
       size: 0,
       checksum: null,
