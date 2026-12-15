@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const yaml = require('js-yaml');
 const os = require('os');
 const { db } = require('../database/db');
+const { isPostgreSQL } = require('../utils/dbCompat');
 const logger = require('../utils/logger');
 const { latestMigration } = require('../utils/schemaLevel');
 const manifestKey = require('../utils/backupManifestKey');
@@ -411,7 +412,7 @@ class BackupManifestGenerator {
   }
 
   getDatabaseType() {
-    return process.env.DB_TYPE === 'postgresql' ? 'postgresql' : 'sqlite';
+    return isPostgreSQL() ? 'postgresql' : 'sqlite';
   }
 
   async getSchemaVersion() {
