@@ -5,6 +5,18 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.217.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.216.1-beta.0...v3.217.0-beta.0) (2026-12-15)
+
+
+### Features
+
+* **crm:** link a re-billed invoice line to its incoming invoice ([#2804](https://github.com/PicPeak/picpeak/issues/2804)) ([3cb11ce](https://github.com/PicPeak/picpeak/commit/3cb11cebe6f2938089fab2d2a5b53e45e129d3cd))
+
+
+### Bug Fixes
+
+* **crm:** run an issued running bill's due date from its issue date ([#2800](https://github.com/PicPeak/picpeak/issues/2800)) ([018b0d8](https://github.com/PicPeak/picpeak/commit/018b0d846fd60184b2cc398cc868df18013daf57))
+
 ## [3.216.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.216.0-beta.0...v3.216.1-beta.0) (2026-12-14)
 
 
