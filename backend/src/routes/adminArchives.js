@@ -1227,10 +1227,11 @@ router.delete('/:id', adminAuth, requirePermission('archives.delete'), requireEv
     // event row alone and rely on the FK cascade, which failed on PostgreSQL
     // (see deleteEventRows). The same rows as deleteEventCascade; not that
     // function, because it sweeps and audits as an event delete, and this is
-    // an archive delete. It leaves the bell dismissals alone and removes only
-    // an archive claim nobody holds.
+    // an archive delete. Removes bell dismissals and only an archive claim
+    // nobody holds.
     await db.transaction(async (trx) => {
       await deleteEventRows(trx, archive.id, {
+        notificationDismissals: true,
         staleArchiveClaimOnly: true,
         history: { actor: req.admin.id, source: 'archive.delete' },
       });

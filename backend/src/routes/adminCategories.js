@@ -189,12 +189,13 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
     const { slug, is_global = true, event_id = null, is_folder = false } = req.body;
     let { name } = req.body;
     // parseBooleanInput, like the other flags: the string "false" is truthy.
-    if (!parseBooleanInput(is_global, true) && await refuseForeignCategoryEvent(req, res, event_id)) return;
+    const isGlobal = parseBooleanInput(is_global, true);
+    if (!isGlobal && await refuseForeignCategoryEvent(req, res, event_id)) return;
     if (parseBooleanInput(is_folder, false)) {
       if (await refuseFolderConversion(res)) return;
       // Folders belong to one gallery (issue 1160, option b); a global folder
       // would restructure every gallery at once.
-      if (parseBooleanInput(is_global, true) || !event_id) {
+      if (isGlobal || !event_id) {
         return res.status(400).json({ error: 'Folders belong to one gallery; create them on the event' });
       }
       if (await refuseWithoutFolderPermission(req, res)) return;
@@ -211,7 +212,7 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
     // Check if slug already exists for this scope
     const existing = await db('photo_categories')
       .where('slug', categorySlug)
-      .where(inCategoryScope(is_global, event_id))
+      .where(inCategoryScope(isGlobal, event_id))
       .first();
     
     if (existing) {
@@ -221,7 +222,7 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
     // Append to the end of its scope so a new category doesn't jump to the
     // top of an admin-defined order (#782).
     const maxRow = await db('photo_categories')
-      .where(inCategoryScope(is_global, event_id))
+      .where(inCategoryScope(isGlobal, event_id))
       .max('display_order as maxOrder')
       .first();
     const nextOrder = (maxRow?.maxOrder || 0) + 1;
@@ -230,8 +231,8 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
     const insertResult = await db('photo_categories').insert({
       name,
       slug: categorySlug,
-      is_global,
-      event_id: is_global ? null : event_id,
+      is_global: formatBoolean(isGlobal),
+      event_id: isGlobal ? null : event_id,
       display_order: nextOrder,
       // #1160: a folder contains its photos instead of filtering them.
       // parseBooleanInput, not `!!`: express-validator's isBoolean() accepts the
@@ -249,8 +250,8 @@ router.post('/', adminAuth, requirePermission('settings.edit'), [
     
     // Log activity
     await logActivity('category_created', 
-      { categoryName: name, isGlobal: is_global },
-      event_id,
+      { categoryName: name, isGlobal },
+      isGlobal ? null : event_id,
       { type: 'admin', id: req.admin.id, name: req.admin.username }
     );
     
