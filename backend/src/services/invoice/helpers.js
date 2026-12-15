@@ -8,6 +8,7 @@ const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
 const { extendedLineColumns } = require('../../utils/lineItemTotals');
 const { cleanNetMinor } = require('../../utils/invoiceRounding');
 const { vatMinorFor } = require('../../utils/vatAmount');
+const { toDateOnly } = require('../../utils/dateOnly');
 
 // Migration 119 line-item hierarchy helpers, shared with quoteService.
 // We import lazily inside the functions that use them to avoid a
@@ -211,6 +212,29 @@ async function resolveNetDaysForRow(invoice) {
 }
 
 /**
+ * The dates a running bill (a monthly or manual draft, invoice/drafts.js)
+ * takes when it is issued: the issue date, and a due date that runs from it
+ * by the bill's net days. The due date moves while it is still machine-set:
+ * the placeholder a draft opens with (equal to its issue date), or the
+ * editor's "auto" date (its issue date plus the net days). Any other due
+ * date an admin typed in the editor stays.
+ */
+async function issuedDraftDates(draft, issueDateIso) {
+  const dates = { issue_date: issueDateIso };
+  // A term of 0 net days ("Sofort fällig") is due on the day it is issued,
+  // as the editor counts it; resolveNetDaysForRow reads 0 as unset.
+  const snapDays = parseJsonObject(draft.payment_term_snapshot)?.net_days;
+  const netDays = snapDays != null && Number(snapDays) === 0 ? 0 : await resolveNetDaysForRow(draft);
+  const dueFrom = (iso) => computeDueDate(new Date(iso), netDays).toISOString().slice(0, 10);
+  const opened = toDateOnly(draft.issue_date);
+  const due = toDateOnly(draft.due_date);
+  if (due === opened || (opened && due === dueFrom(opened))) {
+    dates.due_date = dueFrom(issueDateIso);
+  }
+  return dates;
+}
+
+/**
  * Resolve the deal_uuid for a new invoice row (migration 140). Priority:
  *
  *   1. `payload.dealUuid` — explicit caller override. Used by
@@ -394,6 +418,7 @@ module.exports = {
   computeDueDate,
   resolveNetDays,
   resolveNetDaysForRow,
+  issuedDraftDates,
   resolveDealUuid,
   snapToNextBillingCycle,
   computeMonthlyCadenceDate,
