@@ -87,8 +87,7 @@ router.get('/stats', adminAuth, requirePermission('analytics.view'), async (req,
     const now = new Date();
     
     // Same mixed-shape comparison as the events list's status=expiring
-    // (issue 1733): the tile and the list it sits next to must agree. Unlike
-    // the list, the tile still counts paused galleries.
+    // (issue 1733): the tile and the list it sits next to must agree.
     const expiringEvents = await applyEventScope(db('events'), req.admin, 'id')
       .modify(whereExpiringEvent, sevenDaysFromNow, now)
       .count('id as count')

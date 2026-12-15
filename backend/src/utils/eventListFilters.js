@@ -23,9 +23,9 @@ function whereActiveEvent(query) {
 }
 
 /**
- * A live, unarchived gallery that expires after `now` and no later than
- * `until`. Paused galleries are NOT excluded here: the events list adds
- * `temporarily_disabled = false` itself, the dashboard tile does not.
+ * A live, unarchived, unpaused gallery that expires after `now` and no later
+ * than `until`. Shared by both the events list (`status=expiring`) and the
+ * dashboard expiring tile so both always agree.
  * whereTimestamp: ISO-string binds compared the extend path's epoch-ms rows
  * lexicographically on SQLite (issue 1733).
  */
@@ -33,6 +33,7 @@ function whereExpiringEvent(query, until, now) {
   return query
     .where('is_active', formatBoolean(true))
     .where('is_archived', formatBoolean(false))
+    .where('temporarily_disabled', formatBoolean(false))
     .modify(whereTimestamp, 'expires_at', '<=', until)
     .modify(whereTimestamp, 'expires_at', '>', now);
 }
