@@ -588,7 +588,8 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplat
     const readColor = (val, fallback) => (val ? sanitizeCssColor(val) || fallback : fallback);
 
     if (branding.branding_logo_url)     logoUrl = branding.branding_logo_url;
-    if (branding.branding_company_name) companyName = branding.branding_company_name;
+    // Preserve an explicitly cleared ("") company name for white-label installs.
+    if (typeof branding.branding_company_name === 'string') companyName = branding.branding_company_name;
     primaryColor     = readColor(branding.email_primary_color, primaryColor);
     secondaryColor   = readColor(branding.email_secondary_color, secondaryColor);
     bodyBgColor      = readColor(branding.email_body_bg_color, bodyBgColor);
@@ -1332,7 +1333,8 @@ async function buildSignatureTextFor(language) {
     let brandingCompanyName = 'PicPeak';
     try {
       const configured = await getAppSetting('branding_company_name');
-      if (configured) brandingCompanyName = configured;
+      // Preserve an explicitly cleared ("") company name for white-label installs.
+      if (typeof configured === 'string') brandingCompanyName = configured;
     } catch (_) { /* fall back to the default name */ }
     return renderEmailSignatureText(signature, { brandingCompanyName, language });
   } catch (error) {

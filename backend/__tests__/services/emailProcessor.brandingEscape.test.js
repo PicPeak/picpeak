@@ -85,4 +85,11 @@ describe('wrapEmailHtml — branding settings are text, not markup', () => {
     expect(html).toContain('bgcolor="#5C8762"');
     expect(html).toContain('Willow Pine Studio. All rights reserved.');
   });
+
+  it('preserves an explicitly cleared ("") company name instead of falling back to PicPeak', async () => {
+    await setBranding({ branding_company_name: '' });
+    const html = await wrapEmailHtml('<p>body</p>', 'Subject', 'en');
+    expect(html).not.toContain('PicPeak');
+    expect(html).toContain('alt=""');
+  });
 });
