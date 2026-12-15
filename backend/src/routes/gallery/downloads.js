@@ -675,8 +675,25 @@ async function bumpEventDownloadCounts(eventId) {
   await livePhotos(db).where('event_id', eventId).increment('download_count', 1);
 }
 
-router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, blockHiddenGallery, resolveGuest, guestDownloadGate, async (req, res) => {
-  // Hoisted so the catch can reclaim reads opened before the failure.
+/**
+ * Stream a ZIP archive of `photos` directly to `res`.
+ * Shared by `GET /:slug/download-all` (fallback/streaming path) and
+ * `POST /:slug/download-selected` so admission, quota reservation, stream
+ * guards, pacing, preview/sales gating, editing renders, and download stats
+ * stay identical across both routes.
+ */
+async function streamPhotoArchive(req, res, {
+  photos,
+  filename,
+  route,
+  box,
+  previewOnly,
+  entryPath,
+  skipLogMessage,
+  activityMeta,
+  downloadAction,
+}) {
+  // Hoisted so the catch can reclaim reads opened before a failure.
   let guard = null;
   let admission = null;
   // The client hung up. An aborted archive rejects finalize() with ABORTED,
@@ -684,6 +701,211 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
   // headers already went out — ERR_HTTP_HEADERS_SENT, unhandled, on an
   // ordinary cancelled download.
   let cancelled = false;
+  try {
+    // One of a bounded number of archives this process builds at once.
+    admission = await admitStreamingArchive(res);
+    if (!admission) return;
+
+    // Download limit (issue 1560): the whole archive or nothing, decided
+    // before the zip headers go out. A share-link guest of a limited gallery
+    // gets preview-size copies and draws nothing from the quota.
+    const quota = previewOnly
+      ? { ok: true, newIds: [] }
+      : await grantDownloads(req.event, photos.map((p) => p.id), { isAdminPreview: req.isAdminPreview, reserve: true });
+    if (!quota.ok) return refuseDownload(res, quota);
+    const release = releaseUnshipped(res, req.event.id, quota);
+    // The guest left while the grant was being recorded: nothing to stream.
+    if (res.destroyed || res.closed) return;
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+
+    const archive = archiver('zip', { zlib: { level: 5 } });
+    // A throw here used to escape the event emitter as an uncaught exception.
+    const failArchive = (err) => {
+      if (cancelled) return;
+      cancelled = true;
+      abortStreamingArchive({ archive, guard, res, err, eventId: req.event.id, route });
+    };
+    archive.on('error', failArchive);
+
+    // Reclaim storage reads on every exit (#1399 follow-up). A guest closing
+    // the tab mid-download used to leave every appended-but-undrained read
+    // parked on its socket for the life of the process.
+    guard = createArchiveStreamGuard({
+      // A queued read that dies takes the archive with it: archiver has no
+      // listener on it yet, so it would otherwise sit in the queue and stall
+      // the download forever.
+      onFatalError: failArchive,
+    });
+    res.on('close', () => {
+      if (!res.writableFinished) {
+        cancelled = true;
+        abortStreamingArchive({ archive, guard, res, eventId: req.event.id, route });
+      }
+    });
+    release.track(archive);
+    const pacer = paceArchive(archive, res);
+
+    archive.pipe(res);
+
+    // Global setting OR the gallery's own flag, with the gallery's text.
+    const effectiveSettings = await resolveWatermarkSettings(req.event);
+
+    // Add photos to archive — managed photos via storage backend, external via local path.
+    const storage = getStorage();
+    // #493: resolve a unique display filename per photo up-front so collisions
+    // get a deterministic `_1` suffix before the entries hit the archive.
+    const useOriginal = await getUseOriginalFilenames();
+    // The studio's zone for a video's instant (issue 2705), read once.
+    const timeZone = await getInstanceTimeZone();
+    const entryNames = getZipEntryNames(photos.map(photoEdits.namedAsDelivered), useOriginal);
+    // A converted entry takes the new format's extension, which can give it
+    // the name of another entry: uniquify the final names as they ship.
+    const finalNames = new Map();
+    const uniqueName = (name) => uniquifyZipNames([name], finalNames)[0];
+    // Only photos whose append succeeded count as downloaded (#895) — the
+    // catch below deliberately skips missing/corrupt sources, and those
+    // never make it into the archive.
+    const appendedIds = [];
+    for (let i = 0; i < photos.length; i += 1) {
+      // A cancelled download stops rendering; nothing appended now ships.
+      if (cancelled) break;
+      // Render the next entry only once archiver has written the earlier ones.
+      if (!await pacer.room()) break;
+      // The row as listed: a preview shows its applied revision. Only a
+      // full-size entry is the edit's render, resolved below.
+      let photo = photos[i];
+      const archiveEntryName = entryPath(photo, entryNames[i]);
+
+      try {
+        if (previewOnly) {
+          const preview = await renderPreviewForDownload(photo, effectiveSettings);
+          if (!preview) throw new Error('No preview-size copy of this photo');
+          pacer.append(preview.buffer, { name: uniqueName(previewDownloadName(archiveEntryName, preview.extension)), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
+          appendedIds.push(photo.id);
+          continue;
+        }
+
+        // Photo sales: before the checkout every photo of a priced gallery
+        // ships only as the watermarked low-quality preview; free photos and
+        // non-priced galleries keep this path byte-identical. Videos have no
+        // preview tier and stay untouched.
+        let photoSettings = effectiveSettings;
+        if (isGalleryPriced(req.event) && !isVideo(photo)) {
+          photoSettings = await resolveForcedWatermarkSettingsForPhoto(req.event, photo);
+          const paidPreview = await renderPreviewForDownload(photo, photoSettings);
+          // No preview means no photo: the original must never stand in.
+          if (!paidPreview) throw new Error('No sales preview of this photo');
+          pacer.append(paidPreview.buffer, {
+            name: uniqueName(previewDownloadName(archiveEntryName, paidPreview.extension)),
+            photoId: photo.id,
+            date: await zipEntryDateFor(photo, timeZone),
+          });
+          appendedIds.push(photo.id);
+          release.appended(photo.id);
+          continue;
+        }
+
+        // An edited photo goes in as its render, drawn here when missing,
+        // behind the pacer; one that cannot be rendered throws and is skipped
+        // below like any unreadable photo, never sent as its original.
+        photo = await photoEdits.deliveredPhoto(photo);
+        const storageKey = resolvePhotoStorageKey(req.event, photo);
+        // Verify the source exists BEFORE appending — but only for local
+        // sources: fs.createReadStream is lazy, so its error fires outside
+        // this try/catch and the archive 'error' handler then kills the
+        // whole response instead of skipping one photo (#895 review). S3's
+        // get() awaits GetObject and rejects right here on a missing key,
+        // so a preflight HEAD per entry would just be a redundant serial
+        // round trip (500-photo zip = 500 extra HEADs).
+        if (storageKey && storage.kind() === 'local') {
+          const srcStat = await storage.stat(storageKey);
+          if (!srcStat) {
+            throw new Error(`Photo missing in storage: ${storageKey}`);
+          }
+        } else if (!storageKey && !fs.existsSync(resolvePhotoFilePath(req.event, photo))) {
+          throw new Error('Photo file missing on disk');
+        }
+
+        // Resize to the requested/standard resolution (#858) and/or watermark.
+        // renderPhotoForDownload returns null when neither applies, so the
+        // untransformed case still streams from storage rather than buffering.
+        const rendered = await renderPhotoForDownload(req.event, photo, box, photoSettings);
+        // photoId rides along to archiver's 'entry' event (releaseUnshipped).
+        if (rendered) {
+          // A capped HEIC/AVIF/RAW comes back as JPEG: name it so.
+          pacer.append(rendered, { name: uniqueName(renderedDownloadType(rendered, photo, archiveEntryName).name), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
+        } else if (storageKey) {
+          if (!await guard.acquire()) break;
+          const stream = await storage.get(storageKey);
+          pacer.append(guard.track(stream), { name: uniqueName(archiveEntryName), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
+        } else {
+          // append, not file(): file() stats in parallel and can reorder
+          // entries, and the limit's settlement relies on append order.
+          if (!await guard.acquire()) break;
+          pacer.append(guard.track(fs.createReadStream(resolvePhotoFilePath(req.event, photo))), { name: uniqueName(archiveEntryName), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
+        }
+        appendedIds.push(photo.id);
+        release.appended(photo.id);
+      } catch (err) {
+        logger.warn(skipLogMessage, {
+          slug: req.params.slug,
+          photoId: photo.id,
+          eventId: req.event.id,
+          error: err.message,
+        });
+      }
+    }
+
+    // Notification only after the response actually finished — finalize()
+    // ends Archiver's input, not the HTTP transfer (codex review of #849,
+    // confirmation round). Registered before finalize so it can't be missed.
+    // Admin preview (#868) streams the archive but is excluded from stats.
+    if (!req.isAdminPreview) {
+      res.on('finish', () => {
+        if (res.statusCode < 400) logActivity('gallery_downloaded', activityMeta, req.event.id, galleryActor(req));
+      });
+    }
+    if (cancelled) return;
+    await finalizeOrClose(archive, res);
+    // A failed or abandoned archive is not a download.
+    if (cancelled) return;
+
+    if (!req.isAdminPreview) {
+      await insertDownloadLog(req, {
+        event_id: req.event.id,
+        ip_address: req.ip,
+        user_agent: req.headers['user-agent'],
+        action: downloadAction,
+      })
+        // The archive is complete by now; a failed log write must not reach
+        // the catch below, which would destroy a response still draining.
+        .catch((err) => logger.warn('Gallery download log write failed', {
+          eventId: req.event.id,
+          error: err?.code || err?.name || 'Error',
+        }));
+      // Exactly the photos that made it into this archive (#895) — skipped
+      // (missing/corrupt) sources don't count.
+      if (appendedIds.length > 0) {
+        livePhotos(db).whereIn('id', appendedIds)
+          .increment('download_count', 1).catch(statsWriteFailed('photo download count'));
+      }
+    }
+  } catch (error) {
+    if (guard) guard.destroyAll();
+    if (admission) admission();
+    // Nothing to say to a client that already left, and the headers are gone.
+    // A half-sent archive must not be left open or ended as if complete.
+    if (cancelled || res.headersSent) {
+      if (!res.destroyed) res.destroy();
+      return;
+    }
+    throw error;
+  }
+}
+
+router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, blockHiddenGallery, resolveGuest, guestDownloadGate, async (req, res) => {
   try {
     // Check if downloads are allowed for this event
     const denial = await originalAssetDenial(req);
@@ -837,226 +1059,29 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
       return res.end();
     }
 
-    // One of a bounded number of archives this process builds at once.
-    admission = await admitStreamingArchive(res);
-    if (!admission) return;
-
-    // Download limit (issue 1560): the whole archive or nothing, decided
-    // before the zip headers go out.
-    const quota = previewOnly
-      ? { ok: true, newIds: [] }
-      : await grantDownloads(req.event, photos.map((p) => p.id), { isAdminPreview: req.isAdminPreview, reserve: true });
-    if (!quota.ok) return refuseDownload(res, quota);
-    const releaseAll = releaseUnshipped(res, req.event.id, quota);
-    // The guest left while the grant was being recorded: nothing to stream.
-    if (res.destroyed || res.closed) return;
-
-    // Count unique types
-    const uniqueTypes = new Set(photos.map(p => p.type)).size;
-    const hasMultipleTypes = uniqueTypes > 1;
-
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${req.event.slug}.zip"`);
-
-    const archive = archiver('zip', { zlib: { level: 5 } });
-    // A throw here used to escape the event emitter as an uncaught exception.
-    const failArchive = (err) => {
-      if (cancelled) return;
-      cancelled = true;
-      abortStreamingArchive({ archive, guard, res, err, eventId: req.event.id, route: 'download-all' });
-    };
-    archive.on('error', failArchive);
-
-    // Reclaim storage reads on every exit (#1399 follow-up). A guest closing
-    // the tab mid-download used to leave every appended-but-undrained read
-    // parked on its socket for the life of the process.
-    guard = createArchiveStreamGuard({
-      // A queued read that dies takes the archive with it: archiver has no
-      // listener on it yet, so it would otherwise sit in the queue and stall
-      // the download forever.
-      onFatalError: failArchive,
-    });
-    res.on('close', () => {
-      if (!res.writableFinished) {
-        cancelled = true;
-        abortStreamingArchive({ archive, guard, res, eventId: req.event.id, route: 'download-all' });
-      }
-    });
-    releaseAll.track(archive);
-    const pacer = paceArchive(archive, res);
-
-    archive.pipe(res);
-
-    // Global setting OR the gallery's own flag, with the gallery's text.
-    const effectiveSettings = await resolveWatermarkSettings(req.event);
-
     // The gallery's standard resolution applies to the streamed archive too,
     // not only the cached one (#858).
     const { standardBox: bulkBox } = await resolveEventDownloadPolicy(req.event);
+    const hasMultipleTypes = new Set(photos.map((p) => p.type)).size > 1;
 
-    // Add photos to archive — managed photos via storage backend, external via local path.
-    const storage = getStorage();
-    // #493: resolve a unique display filename per photo up-front so collisions
-    // get a deterministic `_1` suffix before the entries hit the archive.
-    const useOriginalBulk = await getUseOriginalFilenames();
-    // The studio's zone for a video's instant (issue 2705), read once.
-    const timeZone = await getInstanceTimeZone();
-    const bulkEntryNames = getZipEntryNames(photos.map(photoEdits.namedAsDelivered), useOriginalBulk);
-    // A converted entry takes the new format's extension, which can give it
-    // the name of another entry: uniquify the final names as they ship.
-    const bulkFinalNames = new Map();
-    const bulkName = (name) => uniquifyZipNames([name], bulkFinalNames)[0];
-    // Only photos whose append succeeded count as downloaded (#895) — the
-    // catch below deliberately skips missing/corrupt sources, and those
-    // never make it into the archive.
-    const appendedIds = [];
-    for (let i = 0; i < photos.length; i += 1) {
-      // A cancelled download stops rendering; nothing appended now ships.
-      if (cancelled) break;
-      // Render the next entry only once archiver has written the earlier ones.
-      if (!await pacer.room()) break;
-      // The row as listed: a preview shows its applied revision. Only a
-      // full-size entry is the edit's render, resolved below.
-      let photo = photos[i];
-      const entryName = bulkEntryNames[i];
-      const archiveName = zipEntryPath(photo, entryName, hasMultipleTypes);
-
-      try {
-        if (previewOnly) {
-          const preview = await renderPreviewForDownload(photo, effectiveSettings);
-          if (!preview) throw new Error('No preview-size copy of this photo');
-          pacer.append(preview.buffer, { name: bulkName(previewDownloadName(archiveName, preview.extension)), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
-          appendedIds.push(photo.id);
-          continue;
-        }
-
-        // Photo sales: before the checkout every photo of
-        // a priced gallery ships only as the watermarked low-quality
-        // preview; free photos and non-priced galleries keep this path
-        // byte-identical. Videos have no preview tier and stay untouched.
-        let photoSettings = effectiveSettings;
-        if (isGalleryPriced(req.event) && !isVideo(photo)) {
-          photoSettings = await resolveForcedWatermarkSettingsForPhoto(req.event, photo);
-          const paidPreview = await renderPreviewForDownload(photo, photoSettings);
-          // No preview means no photo: the original must never stand in.
-          if (!paidPreview) throw new Error('No sales preview of this photo');
-          pacer.append(paidPreview.buffer, {
-            name: bulkName(previewDownloadName(archiveName, paidPreview.extension)),
-            photoId: photo.id,
-            date: await zipEntryDateFor(photo, timeZone),
-          });
-          appendedIds.push(photo.id);
-          releaseAll.appended(photo.id);
-          continue;
-        }
-
-        // An edited photo goes in as its render, drawn here when
-        // missing, behind the pacer; one that cannot be rendered throws and
-        // is skipped below like any unreadable photo, never sent as its original.
-        photo = await photoEdits.deliveredPhoto(photo);
-        const storageKey = resolvePhotoStorageKey(req.event, photo);
-        // Verify the source exists BEFORE appending — but only for local
-        // sources: fs.createReadStream is lazy, so its error fires outside
-        // this try/catch and the archive 'error' handler then kills the
-        // whole response instead of skipping one photo (#895 review). S3's
-        // get() awaits GetObject and rejects right here on a missing key,
-        // so a preflight HEAD per entry would just be a redundant serial
-        // round trip (500-photo zip = 500 extra HEADs).
-        if (storageKey && storage.kind() === 'local') {
-          const srcStat = await storage.stat(storageKey);
-          if (!srcStat) {
-            throw new Error(`Photo missing in storage: ${storageKey}`);
-          }
-        } else if (!storageKey && !fs.existsSync(resolvePhotoFilePath(req.event, photo))) {
-          throw new Error('Photo file missing on disk');
-        }
-
-        // Resize to the gallery's standard resolution (#858) and/or watermark.
-        // This branch runs whenever the cached zip isn't usable — the first
-        // download after an invalidation, PIN clients, and galleries with
-        // hidden photos all land here, so skipping the cap would leak
-        // full-resolution files for exactly those cases.
-        const rendered = await renderPhotoForDownload(req.event, photo, bulkBox, photoSettings);
-        // photoId rides along to archiver's 'entry' event (releaseUnshipped).
-        if (rendered) {
-          // A capped HEIC/AVIF/RAW comes back as JPEG: name it so.
-          pacer.append(rendered, { name: bulkName(renderedDownloadType(rendered, photo, archiveName).name), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
-        } else if (storageKey) {
-          if (!await guard.acquire()) break;
-          const stream = await storage.get(storageKey);
-          pacer.append(guard.track(stream), { name: bulkName(archiveName), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
-        } else {
-          // append, not file(): file() stats in parallel and can reorder
-          // entries, and the limit's settlement relies on append order.
-          if (!await guard.acquire()) break;
-          pacer.append(guard.track(fs.createReadStream(resolvePhotoFilePath(req.event, photo))), { name: bulkName(archiveName), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
-        }
-        appendedIds.push(photo.id);
-        releaseAll.appended(photo.id);
-      } catch (err) {
-        logger.warn('Skipping photo in bulk download due to error', {
-          slug: req.params.slug,
-          photoId: photo.id,
-          eventId: req.event.id,
-          error: err.message,
-        });
-      }
-    }
-
-    // Notification only after the response actually finished — finalize()
-    // ends Archiver's input, not the HTTP transfer (codex review of #849,
-    // confirmation round). Registered before finalize so it can't be missed.
-    // Admin preview (#868) streams the archive but is excluded from stats.
-    if (!req.isAdminPreview) {
-      res.on('finish', () => {
-        if (res.statusCode < 400) logActivity('gallery_downloaded', { scope: 'all' }, req.event.id, galleryActor(req));
-      });
-    }
-    if (cancelled) return;
-    await finalizeOrClose(archive, res);
-    // A failed or abandoned archive is not a download.
-    if (cancelled) return;
-
-    if (!req.isAdminPreview) {
-      // Log bulk download
-      await insertDownloadLog(req, {
-        event_id: req.event.id,
-        ip_address: req.ip,
-        user_agent: req.headers['user-agent'],
-        action: 'download_all',
-      })
-        // The archive is complete by now; a failed log write must not reach
-        // the catch below, which would destroy a response still draining.
-        .catch((err) => logger.warn('Gallery download log write failed', {
-          eventId: req.event.id,
-          error: err?.code || err?.name || 'Error',
-        }));
-      // Exactly the photos that made it into this archive (#895) — skipped
-      // (missing/corrupt) sources don't count.
-      if (appendedIds.length > 0) {
-        livePhotos(db).whereIn('id', appendedIds)
-          .increment('download_count', 1).catch(statsWriteFailed('photo download count'));
-      }
-    }
+    await streamPhotoArchive(req, res, {
+      photos,
+      filename: `${req.event.slug}.zip`,
+      route: 'download-all',
+      box: bulkBox,
+      previewOnly,
+      entryPath: (photo, entryName) => zipEntryPath(photo, entryName, hasMultipleTypes),
+      skipLogMessage: 'Skipping photo in bulk download due to error',
+      activityMeta: { scope: 'all' },
+      downloadAction: 'download_all',
+    });
   } catch (error) {
-    if (guard) guard.destroyAll();
-    if (admission) admission();
-    // Nothing to say to a client that already left, and the headers are gone.
-    // A half-sent archive must not be left open or ended as if complete.
-    if (cancelled || res.headersSent) {
-      if (!res.destroyed) res.destroy();
-      return;
-    }
     errorResponse(res, error, 500, 'Failed to create download archive');
   }
 });
 
 // Download selected photos as ZIP
 router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken, blockHiddenGallery, resolveGuest, guestDownloadGate, async (req, res) => {
-  // Hoisted so the catch can reclaim reads opened before the failure.
-  let selectedGuard = null;
-  let selectedCancelled = false;
-  let selectedAdmission = null;
   try {
     // Check if downloads are allowed for this event
     const denial = await originalAssetDenial(req);
@@ -1096,187 +1121,20 @@ router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken,
     }
     const selectedBox = parseResolution(selectedResolution);
 
-    // One of a bounded number of archives this process builds at once.
-    selectedAdmission = await admitStreamingArchive(res);
-    if (!selectedAdmission) return;
-
-    // Download limit (issue 1560): the resolved, visibility-filtered set is
-    // what gets zipped, so it is what gets granted. All or nothing. A
-    // share-link guest gets preview-size copies and is granted nothing.
     const selectedPreviewOnly = await isPreviewOnly(req);
-    const selectedQuota = selectedPreviewOnly
-      ? { ok: true, newIds: [] }
-      : await grantDownloads(req.event, photos.map((p) => p.id), { isAdminPreview: req.isAdminPreview, reserve: true });
-    if (!selectedQuota.ok) return refuseDownload(res, selectedQuota);
-    const releaseSelected = releaseUnshipped(res, req.event.id, selectedQuota);
-    // The guest left while the grant was being recorded: nothing to stream.
-    if (res.destroyed || res.closed) return;
 
-    const archiveName = `${req.event.slug}-selected.zip`;
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${archiveName}"`);
-
-    const archive = archiver('zip', { zlib: { level: 5 } });
-    // The headers are already out, so a 500 here only ended the ZIP cleanly
-    // and truncated. Same abort as download-all.
-    const failSelected = (err) => {
-      if (selectedCancelled) return;
-      selectedCancelled = true;
-      abortStreamingArchive({
-        archive, guard: selectedGuard, res, err, eventId: req.event.id, route: 'download-selected',
-      });
-    };
-    archive.on('error', failSelected);
-
-    // Same reclaim contract as download-all above (#1399 follow-up).
-    selectedGuard = createArchiveStreamGuard({ onFatalError: failSelected });
-    res.on('close', () => {
-      if (!res.writableFinished) {
-        selectedCancelled = true;
-        abortStreamingArchive({
-          archive, guard: selectedGuard, res, eventId: req.event.id, route: 'download-selected',
-        });
-      }
+    await streamPhotoArchive(req, res, {
+      photos,
+      filename: `${req.event.slug}-selected.zip`,
+      route: 'download-selected',
+      box: selectedBox,
+      previewOnly: selectedPreviewOnly,
+      entryPath: (photo, entryName) => entryName || `photo-${photo.id}.jpg`,
+      skipLogMessage: 'Skipping selected photo due to error',
+      activityMeta: { scope: 'selected', photo_count: photoIds.length },
+      downloadAction: 'download_selected',
     });
-    releaseSelected.track(archive);
-    // Same pacing and idle timeout as download-all.
-    const pacer = paceArchive(archive, res);
-
-    archive.pipe(res);
-
-    // Global setting OR the gallery's own flag, with the gallery's text.
-    const effectiveSettings = await resolveWatermarkSettings(req.event);
-
-    const selectedStorage = getStorage();
-    // #493: same display-name resolution as bulk download, with dedup.
-    const useOriginalSelected = await getUseOriginalFilenames();
-    // The studio's zone for a video's instant (issue 2705), read once.
-    const timeZone = await getInstanceTimeZone();
-    const selectedEntryNames = getZipEntryNames(photos.map(photoEdits.namedAsDelivered), useOriginalSelected);
-    // Final names uniquified as they ship, as in download-all.
-    const selectedFinalNames = new Map();
-    const selectedName = (name) => uniquifyZipNames([name], selectedFinalNames)[0];
-    // Only photos whose append succeeded count as downloaded (#895).
-    const appendedIds = [];
-    for (let i = 0; i < photos.length; i += 1) {
-      // A cancelled download stops rendering; nothing appended now ships.
-      if (selectedCancelled) break;
-      if (!await pacer.room()) break;
-      // The row as listed: a preview shows its applied revision. Only a
-      // full-size entry is the edit's render, resolved below.
-      let photo = photos[i];
-      const name = selectedEntryNames[i] || `photo-${photo.id}.jpg`;
-      try {
-        if (selectedPreviewOnly) {
-          const preview = await renderPreviewForDownload(photo, effectiveSettings);
-          if (!preview) throw new Error('No preview-size copy of this photo');
-          pacer.append(preview.buffer, { name: selectedName(previewDownloadName(name, preview.extension)), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
-          appendedIds.push(photo.id);
-          continue;
-        }
-
-        // Photo sales: same per-photo rule as download-all:
-        // before the checkout every photo of a priced gallery ships only as
-        // the watermarked low-quality preview.
-        let selectedPhotoSettings = effectiveSettings;
-        if (isGalleryPriced(req.event) && !isVideo(photo)) {
-          selectedPhotoSettings = await resolveForcedWatermarkSettingsForPhoto(req.event, photo);
-          const paidPreview = await renderPreviewForDownload(photo, selectedPhotoSettings);
-          // No preview means no photo: the original must never stand in.
-          if (!paidPreview) throw new Error('No sales preview of this photo');
-          pacer.append(paidPreview.buffer, {
-            name: selectedName(previewDownloadName(name, paidPreview.extension)),
-            photoId: photo.id,
-            date: await zipEntryDateFor(photo, timeZone),
-          });
-          appendedIds.push(photo.id);
-          releaseSelected.appended(photo.id);
-          continue;
-        }
-
-        // An edited photo goes in as its render, drawn here when
-        // missing, behind the pacer; one that cannot be rendered throws and
-        // is skipped below like any unreadable photo, never sent as its original.
-        photo = await photoEdits.deliveredPhoto(photo);
-        const storageKey = resolvePhotoStorageKey(req.event, photo);
-        // Same pre-append source check as download-all (#895 review),
-        // local backend only: a lazy fs stream's async error would kill
-        // the response instead of skipping the photo; S3's get() rejects
-        // at the await below, so no redundant per-entry HEAD there.
-        if (storageKey && selectedStorage.kind() === 'local') {
-          const srcStat = await selectedStorage.stat(storageKey);
-          if (!srcStat) {
-            throw new Error(`Photo missing in storage: ${storageKey}`);
-          }
-        } else if (!storageKey && !fs.existsSync(resolvePhotoFilePath(req.event, photo))) {
-          throw new Error('Photo file missing on disk');
-        }
-
-        // Resize (#858) and/or watermark. renderPhotoForDownload returns null
-        // when neither applies, so the untransformed case still streams from
-        // storage rather than buffering the whole photo.
-        const rendered = await renderPhotoForDownload(req.event, photo, selectedBox, selectedPhotoSettings);
-        if (rendered) {
-          pacer.append(rendered, { name: selectedName(renderedDownloadType(rendered, photo, name).name), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
-        } else if (storageKey) {
-          if (!await selectedGuard.acquire()) break;
-          const stream = await selectedStorage.get(storageKey);
-          pacer.append(selectedGuard.track(stream), { name: selectedName(name), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
-        } else {
-          // append, not file(): see download-all.
-          if (!await selectedGuard.acquire()) break;
-          pacer.append(selectedGuard.track(fs.createReadStream(resolvePhotoFilePath(req.event, photo))), { name: selectedName(name), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
-        }
-        appendedIds.push(photo.id);
-        releaseSelected.appended(photo.id);
-      } catch (err) {
-        logger.warn('Skipping selected photo due to error', {
-          slug: req.params.slug,
-          photoId: photo.id,
-          eventId: req.event.id,
-          error: err.message,
-        });
-      }
-    }
-
-    // See download-all: notify only on response 'finish'.
-    // Admin preview (#868) streams the archive but is excluded from stats.
-    if (!req.isAdminPreview) {
-      res.on('finish', () => {
-        if (res.statusCode < 400) logActivity('gallery_downloaded', { scope: 'selected', photo_count: photoIds.length }, req.event.id, galleryActor(req));
-      });
-    }
-    if (selectedCancelled) return;
-    await finalizeOrClose(archive, res);
-    if (selectedCancelled) return;
-
-    if (!req.isAdminPreview) {
-      await insertDownloadLog(req, {
-        event_id: req.event.id,
-        ip_address: req.ip,
-        user_agent: req.headers['user-agent'],
-        action: 'download_selected',
-      })
-        // The archive is complete by now; a failed log write must not reach
-        // the catch below, which would destroy a response still draining.
-        .catch((err) => logger.warn('Gallery download log write failed', {
-          eventId: req.event.id,
-          error: err?.code || err?.name || 'Error',
-        }));
-      // Exactly the photos that made it into this archive (#895) — skipped
-      // (missing/corrupt) sources don't count.
-      if (appendedIds.length > 0) {
-        livePhotos(db).whereIn('id', appendedIds)
-          .increment('download_count', 1).catch(statsWriteFailed('photo download count'));
-      }
-    }
   } catch (error) {
-    if (selectedGuard) selectedGuard.destroyAll();
-    if (selectedAdmission) selectedAdmission();
-    if (selectedCancelled || res.headersSent) {
-      if (!res.destroyed) res.destroy();
-      return;
-    }
     errorResponse(res, error, 500, 'Failed to download selected photos');
   }
 });
