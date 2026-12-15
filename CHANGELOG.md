@@ -5,6 +5,19 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.217.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.217.0-beta.0...v3.217.1-beta.0) (2026-12-15)
+
+
+### Bug Fixes
+
+* **admin:** normalize category is_global, clean archive notification_dismissals, and exclude paused galleries from expiring stats ([#2807](https://github.com/PicPeak/picpeak/issues/2807)) ([031e7ea](https://github.com/PicPeak/picpeak/commit/031e7ea80cabff6b71f7c7f2929d60a1d3cc4571))
+* **backup:** fix S3 test-upload file paths, restore manifest filesCount, and restore settings email logging ([#2806](https://github.com/PicPeak/picpeak/issues/2806)) ([13c2b66](https://github.com/PicPeak/picpeak/commit/13c2b66da9665f705c98628ed9c430acb2d6a016))
+
+
+### Documentation
+
+* **ci:** note that manual docker-build workflow dispatch always pushes images ([#2808](https://github.com/PicPeak/picpeak/issues/2808)) ([69b0338](https://github.com/PicPeak/picpeak/commit/69b0338d2170af041087b2b0704f08a50c45fcbd))
+
 ## [3.217.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.216.1-beta.0...v3.217.0-beta.0) (2026-12-15)
 
 
