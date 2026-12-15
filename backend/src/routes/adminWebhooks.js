@@ -273,24 +273,15 @@ router.post(
       })();
 
       // Fire a synthetic event WITHOUT writing to webhooks table — the test
-      // bypasses subscription matching by inserting a delivery directly.
-      const crypto = require('crypto');
-      const deliveryId = crypto.randomUUID();
-      const payload = {
-        id: deliveryId,
-        type: eventType,
-        created_at: new Date().toISOString(),
-        data: { test: true, fired_by: req.admin.username, webhook_id: row.id },
-      };
-      await db('webhook_deliveries').insert({
+      // bypasses subscription matching by enqueueing a delivery directly.
+      const result = await webhookService.enqueueForWebhook(row.id, eventType, {
+        test: true,
+        fired_by: req.admin.username,
         webhook_id: row.id,
-        event_type: eventType,
-        payload: JSON.stringify(payload),
-        attempt_count: 0,
-        status: 'pending',
-        next_retry_at: new Date(),
-        created_at: new Date(),
       });
+      if (!result.enqueued) {
+        return res.status(500).json({ error: 'Failed to enqueue test event' });
+      }
 
       res.status(202).json({ enqueued: true, event_type: eventType });
     } catch (err) {

@@ -68,28 +68,15 @@ async function deliverOne(row) {
 
   if (!webhook) {
     // Webhook was deleted while a delivery was pending. Mark failed and move on.
-    await db('webhook_deliveries')
-      .where({ id: row.id })
-      .update({
-        status: 'failed',
-        last_error: 'webhook subscription no longer exists',
-        completed_at: new Date().toISOString(),
-        attempt_count: row.attempt_count + 1,
-      });
+    await markFailedFinal(row, 'webhook subscription no longer exists', { touchWebhook: false });
     return;
   }
 
   if (!webhook.active) {
     // Subscription disabled mid-flight. Don't abandon — leave as failed
-    // so the deliveries page reflects the reality.
-    await db('webhook_deliveries')
-      .where({ id: row.id })
-      .update({
-        status: 'failed',
-        last_error: 'webhook is disabled',
-        completed_at: new Date().toISOString(),
-        attempt_count: row.attempt_count + 1,
-      });
+    // so the deliveries page reflects the reality, without stamping
+    // last_failure_at (the endpoint itself did not fail).
+    await markFailedFinal(row, 'webhook is disabled', { touchWebhook: false });
     return;
   }
 
@@ -108,7 +95,7 @@ async function deliverOne(row) {
       // normal retry/backoff instead — no request is made. A confirmed
       // policy rejection (resolves-to-private / malformed) is permanent.
       if (urlCheck.reason === 'unresolved') {
-        await scheduleTransientRetry(row, webhook, 'URL host did not resolve — retrying');
+        await recordFailureAttempt(row, webhook, 'URL host did not resolve — retrying');
       } else {
         await markFailedFinal(row, `URL rejected: ${urlCheck.error}`);
       }
@@ -203,65 +190,45 @@ async function deliverOne(row) {
     ? `network error: ${networkError.code || networkError.message}`
     : `non-2xx status: ${response?.status}`;
 
-  if (newAttempt >= MAX_ATTEMPTS) {
-    await db('webhook_deliveries')
-      .where({ id: row.id })
-      .update({
-        status: 'failed',
-        response_status: response?.status || null,
-        response_body: response ? truncate(stringifyBody(response.data), RESPONSE_TRUNCATE_BYTES) : null,
-        last_error: errorMsg,
-        latency_ms: latency,
-        attempt_count: newAttempt,
-        completed_at: new Date().toISOString(),
-        next_retry_at: null,
-      });
-    await db('webhooks').where({ id: webhook.id }).update({ last_failure_at: new Date().toISOString() });
-    return;
-  }
-
-  const backoff = BACKOFF_MS[Math.min(newAttempt - 1, BACKOFF_MS.length - 1)];
-  await db('webhook_deliveries')
-    .where({ id: row.id })
-    .update({
-      status: 'pending',
-      response_status: response?.status || null,
-      response_body: response ? truncate(stringifyBody(response.data), RESPONSE_TRUNCATE_BYTES) : null,
-      last_error: errorMsg,
-      latency_ms: latency,
-      attempt_count: newAttempt,
-      next_retry_at: new Date(Date.now() + backoff).toISOString(),
-    });
-  await db('webhooks').where({ id: webhook.id }).update({ last_failure_at: new Date().toISOString() });
+  await recordFailureAttempt(row, webhook, errorMsg, {
+    response_status: response?.status || null,
+    response_body: response ? truncate(stringifyBody(response.data), RESPONSE_TRUNCATE_BYTES) : null,
+    latency_ms: latency,
+  });
 }
 
-async function markFailedFinal(row, reason) {
+async function markFailedFinal(row, reason, { touchWebhook = true } = {}) {
+  const now = new Date().toISOString();
   await db('webhook_deliveries')
     .where({ id: row.id })
     .update({
       status: 'failed',
       last_error: reason,
       attempt_count: row.attempt_count + 1,
-      completed_at: new Date().toISOString(),
+      completed_at: now,
       next_retry_at: null,
     });
-  await db('webhooks').where({ id: row.webhook_id }).update({ last_failure_at: new Date().toISOString() });
+  if (touchWebhook) {
+    await db('webhooks').where({ id: row.webhook_id }).update({ last_failure_at: now });
+  }
 }
 
-// Schedule the normal retry/backoff for a transient failure that must not
-// make a network request (e.g. the SSRF preflight lookup failed). Mirrors
-// the failure branch of the main delivery path: retry until MAX_ATTEMPTS,
-// then give up. No response fields — nothing was sent.
-async function scheduleTransientRetry(row, webhook, errorMsg) {
+// Record a failed delivery attempt and either schedule the next backoff try
+// or mark the delivery permanently failed once MAX_ATTEMPTS is reached.
+// Used by both the HTTP/network failure path and transient preflight errors
+// (such as an unresolved DNS lookup, where no response fields are written).
+async function recordFailureAttempt(row, webhook, errorMsg, extras = {}) {
   const newAttempt = row.attempt_count + 1;
+  const now = new Date().toISOString();
   if (newAttempt >= MAX_ATTEMPTS) {
     await db('webhook_deliveries')
       .where({ id: row.id })
       .update({
+        ...extras,
         status: 'failed',
         last_error: errorMsg,
         attempt_count: newAttempt,
-        completed_at: new Date().toISOString(),
+        completed_at: now,
         next_retry_at: null,
       });
   } else {
@@ -269,13 +236,14 @@ async function scheduleTransientRetry(row, webhook, errorMsg) {
     await db('webhook_deliveries')
       .where({ id: row.id })
       .update({
+        ...extras,
         status: 'pending',
         last_error: errorMsg,
         attempt_count: newAttempt,
         next_retry_at: new Date(Date.now() + backoff).toISOString(),
       });
   }
-  await db('webhooks').where({ id: webhook.id }).update({ last_failure_at: new Date().toISOString() });
+  await db('webhooks').where({ id: webhook.id }).update({ last_failure_at: now });
 }
 
 function stringifyBody(data) {
