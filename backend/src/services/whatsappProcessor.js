@@ -19,6 +19,7 @@
  */
 
 const { db } = require('../database/db');
+const { getAppSetting } = require('../utils/appSettings');
 const logger = require('../utils/logger');
 const { sendWhatsAppMessage } = require('./whatsappService');
 const { getInstanceTimeZone, expiryCalendarDate } = require('../utils/galleryExpiry');
@@ -138,12 +139,8 @@ function resolveLanguageCode(lang) {
 
 async function getSystemDefaultLanguageCode() {
   try {
-    const row = await db('app_settings')
-      .where('setting_key', 'general_default_language')
-      .first();
-    if (row && row.setting_value) {
-      let lang = row.setting_value;
-      try { lang = JSON.parse(lang); } catch (_) { /* not JSON, use raw */ }
+    const lang = await getAppSetting('general_default_language');
+    if (lang) {
       const resolved = resolveLanguageCode(typeof lang === 'string' ? lang.trim() : '');
       if (resolved) return resolved;
     }

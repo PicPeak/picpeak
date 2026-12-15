@@ -4,6 +4,7 @@
  */
 
 const { db } = require('../database/db');
+const { getAppSettings } = require('../utils/appSettings');
 const { checkForUpdates } = require('./updateCheckService');
 const { sendTemplateEmail } = require('./emailProcessor');
 const logger = require('../utils/logger');
@@ -14,22 +15,11 @@ const { getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
  */
 async function getUpdateNotificationSettings() {
   try {
-    const settings = await db('app_settings')
-      .whereIn('setting_key', [
-        'update_email_notifications_enabled',
-        'update_email_recipients',
-        'last_notified_version'
-      ])
-      .select('setting_key', 'setting_value');
-
-    const result = {};
-    for (const setting of settings) {
-      try {
-        result[setting.setting_key] = JSON.parse(setting.setting_value);
-      } catch (e) {
-        result[setting.setting_key] = setting.setting_value;
-      }
-    }
+    const result = await getAppSettings([
+      'update_email_notifications_enabled',
+      'update_email_recipients',
+      'last_notified_version'
+    ]);
 
     return {
       enabled: result.update_email_notifications_enabled === true,
