@@ -5,8 +5,9 @@ process.env.WEBHOOK_ALLOW_PRIVATE_URLS = 'true';
 process.env.WEBHOOK_DELIVERY_INTERVAL_MS = '50';
 
 const http = require('http');
-const { bootCrmDb, seedMinimal } = require('./helpers/crmDb');
-let db, cleanup, adminId;
+const request = require('supertest');
+const { bootCrmDb, seedMinimal, assignAdminRole, mintAdminToken, buildRouteApp } = require('./helpers/crmDb');
+let db, cleanup, adminId, adminToken, webhooksApp;
 let webhookService;
 let __test, startWebhookDeliveryWorker, stopWebhookDeliveryWorker;
 
@@ -59,8 +60,12 @@ describe('webhook delivery worker (#327)', () => {
   beforeAll(async () => {
     ({ db, cleanup } = await bootCrmDb());
     ({ adminId } = await seedMinimal(db));
+    await assignAdminRole(db, adminId, 'super_admin');
+    require('../../src/middleware/permissions').clearPermissionCache();
+    adminToken = mintAdminToken(adminId);
     webhookService = require('../../src/services/webhookService');
     ({ __test, startWebhookDeliveryWorker, stopWebhookDeliveryWorker } = require('../../src/services/webhookDeliveryWorker'));
+    webhooksApp = buildRouteApp('/api/admin/webhooks', require('../../src/routes/adminWebhooks'));
   }, 30000);
 
   afterAll(async () => {
@@ -201,10 +206,56 @@ describe('webhook delivery worker (#327)', () => {
       expect(row.last_error).toMatch(/disabled/i);
       expect(row.next_retry_at).toBeNull();
       const hook = await db('webhooks').where({ id }).first();
-      expect(hook.last_failure_at).toBeTruthy();
+      expect(hook.last_failure_at).toBeNull();
     } finally {
       await stub.close();
     }
+  });
+
+  describe('POST /api/admin/webhooks/:id/test', () => {
+    test('returns 202 and enqueues a test delivery via enqueueForWebhook with ISO timestamps', async () => {
+      const { id } = await insertWebhook('https://hooks.example/test', ['photo.uploaded']);
+      const res = await request(webhooksApp)
+        .post(`/api/admin/webhooks/${id}/test`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({});
+
+      expect(res.status).toBe(202);
+      expect(res.body).toEqual({ enqueued: true, event_type: 'photo.uploaded' });
+
+      const row = await db('webhook_deliveries').where({ webhook_id: id }).first();
+      expect(row).toBeTruthy();
+      expect(row.status).toBe('pending');
+      expect(row.event_type).toBe('photo.uploaded');
+      expect(typeof row.next_retry_at).toBe('string');
+      expect(Number.isNaN(Date.parse(row.next_retry_at))).toBe(false);
+      expect(typeof row.created_at).toBe('string');
+      const payload = JSON.parse(row.payload);
+      expect(payload.data).toMatchObject({ test: true, fired_by: 'tester', webhook_id: id });
+    });
+
+    test('returns 400 when the webhook is disabled', async () => {
+      const { id } = await insertWebhook('https://hooks.example/disabled', ['event.published'], { active: false });
+      const res = await request(webhooksApp)
+        .post(`/api/admin/webhooks/${id}/test`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'Webhook is disabled' });
+      const rows = await db('webhook_deliveries').where({ webhook_id: id });
+      expect(rows).toHaveLength(0);
+    });
+
+    test('returns 404 when the webhook does not exist', async () => {
+      const res = await request(webhooksApp)
+        .post('/api/admin/webhooks/999999/test')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({});
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'Webhook not found' });
+    });
   });
 
   test('enqueueForWebhook writes ISO timestamps and delivers through the worker', async () => {

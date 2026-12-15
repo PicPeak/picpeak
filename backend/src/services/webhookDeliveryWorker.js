@@ -74,8 +74,9 @@ async function deliverOne(row) {
 
   if (!webhook.active) {
     // Subscription disabled mid-flight. Don't abandon — leave as failed
-    // so the deliveries page reflects the reality.
-    await markFailedFinal(row, 'webhook is disabled');
+    // so the deliveries page reflects the reality, without stamping
+    // last_failure_at (the endpoint itself did not fail).
+    await markFailedFinal(row, 'webhook is disabled', { touchWebhook: false });
     return;
   }
 
