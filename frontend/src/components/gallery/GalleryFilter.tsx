@@ -19,9 +19,6 @@ interface GalleryFilterProps {
    * "Liked" without likes, and so on. Absent: all of them.
    */
   available?: FeedbackFilterType[];
-  likeCount?: number;
-  favoriteCount?: number;
-  ratedCount?: number;
   className?: string;
 }
 

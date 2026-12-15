@@ -77,11 +77,8 @@ interface GallerySidebarProps {
   /** The feedback filters the gallery's settings allow (issue 2505). */
   feedbackFilters?: FeedbackFilterType[];
   onFilterChange?: (filter: FilterType) => void;
-  likeCount?: number;
   /** The viewer's own likes and the step that takes them all back (issue 2561). */
   clearOwnLikes?: { count: number; onClick: () => void };
-  favoriteCount?: number;
-  ratedCount?: number;
   // Colour-label filters (#1044).
   colorLabelsEnabled?: boolean;
   activeColorFilters?: ColorLabel[];
@@ -167,10 +164,7 @@ export const GallerySidebar: React.FC<GallerySidebarProps> = ({
   activeFilters = [],
   feedbackFilters,
   onFilterChange,
-  likeCount = 0,
   clearOwnLikes,
-  favoriteCount = 0,
-  ratedCount = 0,
   colorLabelsEnabled = false,
   activeColorFilters = [],
   onColorFilterChange,
@@ -460,9 +454,6 @@ export const GallerySidebar: React.FC<GallerySidebarProps> = ({
                 // sidebar open so several can be combined in one visit.
                 onFilterChange={onFilterChange}
                 feedbackEnabled={feedbackEnabled}
-                likeCount={likeCount}
-                favoriteCount={favoriteCount}
-                ratedCount={ratedCount}
                 className="w-full"
               />
               {/* Undo many likes at once (issue 2561); the container confirms. */}
