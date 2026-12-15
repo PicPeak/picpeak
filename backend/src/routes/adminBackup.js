@@ -6,6 +6,7 @@ const { triggerManualBackup, getBackupStatus, getBackupManifest } = require('../
 const logger = require('../utils/logger');
 const { errorResponse, getPagination } = require('../utils/routeHelpers');
 const fs = require('fs').promises;
+const os = require('os');
 const path = require('path');
 const archiver = require('archiver');
 const S3StorageAdapter = require('../services/storage/s3Storage');
@@ -849,25 +850,44 @@ router.post('/s3/test-upload', adminAuth, requirePermission('backup.create'), as
     
     const s3Adapter = new S3StorageAdapter(backupS3Settings(config, {}, { routeFlags: true }));
     
-    // Create test content
+    // Create test content in a temp directory — S3StorageAdapter.upload/download take file paths
     const testKey = `test/backup-test-${Date.now()}.txt`;
     const testContent = `PicPeak S3 backup test\nTimestamp: ${new Date().toISOString()}\nEndpoint: ${config.backup_s3_endpoint || 'AWS'}\nBucket: ${config.backup_s3_bucket}`;
-    
-    // Test upload
-    const uploadStart = Date.now();
-    await s3Adapter.upload(testKey, Buffer.from(testContent));
-    const uploadTime = Date.now() - uploadStart;
-    
-    // Test download
-    const downloadStart = Date.now();
-    const downloadedContent = await s3Adapter.download(testKey);
-    const downloadTime = Date.now() - downloadStart;
-    
-    // Verify content
-    const contentMatch = downloadedContent.toString() === testContent;
-    
-    // Test deletion
-    await s3Adapter.delete(testKey);
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'picpeak-s3-test-'));
+    const uploadPath = path.join(tmpDir, 'upload.txt');
+    const downloadPath = path.join(tmpDir, 'download.txt');
+
+    let uploadTime;
+    let downloadTime;
+    let contentMatch;
+    let uploaded = false;
+    try {
+      await fs.writeFile(uploadPath, testContent, 'utf8');
+
+      // Test upload
+      const uploadStart = Date.now();
+      await s3Adapter.upload(uploadPath, testKey);
+      uploaded = true;
+      uploadTime = Date.now() - uploadStart;
+
+      // Test download
+      const downloadStart = Date.now();
+      await s3Adapter.download(testKey, downloadPath);
+      downloadTime = Date.now() - downloadStart;
+
+      // Verify content
+      const downloadedContent = await fs.readFile(downloadPath, 'utf8');
+      contentMatch = downloadedContent === testContent;
+
+      // Test deletion
+      await s3Adapter.delete(testKey);
+      uploaded = false;
+    } finally {
+      if (uploaded) {
+        await s3Adapter.delete(testKey).catch(() => {});
+      }
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
 
     if (contentMatch) require('../usage/capabilityEvidence').capabilityEvidence(res, 's3_storage', 's3_backups');
     
