@@ -142,6 +142,7 @@ function transformInbound(row) {
     markupFlatMinor: row.markup_flat_minor,
     billedInvoiceId: row.billed_invoice_id,
     billedInvoiceLineItemId: row.billed_invoice_line_item_id,
+    billedInvoiceNumber: row.billed_invoice_number || null,
     // re-bill customer linkage (migration 132) — the client a rebill/passthrough
     // is attached to. customerName/Email are denormalised from a LEFT JOIN in
     // list/get (null when the row came from a query without the join).
@@ -287,10 +288,13 @@ const INBOUND_CUSTOMER_SELECT = [
   'c.display_name as customer_display_name',
   'c.company_name as customer_company_name',
   'c.email as customer_email',
+  'bi.invoice_number as billed_invoice_number',
 ];
 function inboundWithCustomer() {
   return db('inbound_documents')
     .leftJoin('customer_accounts as c', 'inbound_documents.customer_account_id', 'c.id')
+    // The client invoice it is billed on, so its detail can link back to it.
+    .leftJoin('invoices as bi', 'inbound_documents.billed_invoice_id', 'bi.id')
     .modify(ownedBy('inbound_documents'));
 }
 
@@ -645,7 +649,7 @@ async function listPendingRebillSummary() {
 // documents and build their invoice line items (no `position` yet — the caller
 // assigns it, so re-bills can be combined contiguously with hours in one
 // invoice; #866). Shared by the re-bills-only path and the combined orchestrator.
-async function buildPendingRebillLineItems(trx, customer) {
+async function buildPendingRebillLineItems(trx, customer, { withLines = true } = {}) {
   const pending = trx('inbound_documents')
     .modify(ownedBy('inbound_documents'))
     .where({ customer_account_id: customer.id })
@@ -657,7 +661,7 @@ async function buildPendingRebillLineItems(trx, customer) {
   if (trx.client.config.client === 'pg') pending.forNoKeyUpdate();
   const docs = await pending;
   const lineItems = [];
-  for (let i = 0; i < docs.length; i += 1) {
+  for (let i = 0; withLines && i < docs.length; i += 1) {
     const doc = transformInbound(docs[i]);
     // eslint-disable-next-line no-await-in-loop
     const markup = await resolveMarkup(
@@ -684,26 +688,41 @@ async function stampBilledRebills(trx, docs, invoiceId, lineIds, adminId) {
 }
 
 /**
- * Per-event flow: bundle all pending rebill/passthrough documents for a
- * customer into ONE invoice, one line per document. Refuses for monthly/manual
- * customers (those bill immediately on categorise). Mirrors
- * customerHoursService.billUnbilledEntries.
+ * Bill a customer's pending rebill/passthrough documents. Per-event customers:
+ * ONE new invoice, one line per document (mirrors
+ * customerHoursService.billUnbilledEntries). Monthly/manual customers bill on
+ * categorise, so they only have pending items when one came off their draft
+ * (its line was removed, or the draft was cancelled): those go onto the
+ * running draft, the way categorising puts them there.
  */
 async function billPendingRebills(customerId, adminId) {
   const customer = await db('customer_accounts').where({ id: customerId }).first();
   if (!customer) throw new AppError('Customer not found', 404);
-  if (customer.billing_cadence === 'monthly' || customer.billing_cadence === 'manual') {
-    throw new AppError(
-      'Monthly/manual customers consolidate automatically on categorise; bundling is for per-event customers.',
-      409, 'CADENCE_MISMATCH',
-    );
-  }
+  const accumulates = customer.billing_cadence === 'monthly' || customer.billing_cadence === 'manual';
 
   const result = await db.transaction(async (trx) => {
-    const { docs: pending, lineItems: rawLines } = await buildPendingRebillLineItems(trx, customer);
+    // The running-draft path builds each line in billInboundNow instead.
+    const { docs: pending, lineItems: rawLines } = await buildPendingRebillLineItems(trx, customer, { withLines: !accumulates });
     if (pending.length === 0) throw new AppError('No pending re-bills to bill', 409, 'NO_PENDING');
-    const lineItems = rawLines.map((li, idx) => ({ ...li, position: idx + 1 }));
 
+    if (accumulates) {
+      let invoiceId = null;
+      const billed = [];
+      for (const row of pending) {
+        const doc = transformInbound(row);
+        // eslint-disable-next-line no-await-in-loop
+        const markup = await resolveMarkup(
+          { markupType: doc.markupType, markupPercent: doc.markupPercent, markupFlatMinor: doc.markupFlatMinor },
+          null, null, trx,
+        );
+        // eslint-disable-next-line no-await-in-loop
+        invoiceId = await billInboundNow(trx, doc.id, customer.id, doc.eventId || null, doc.disposition, markup, adminId);
+        billed.push({ inboundDocumentId: doc.id, invoiceId });
+      }
+      return { invoiceId, count: pending.length, billed };
+    }
+
+    const lineItems = rawLines.map((li, idx) => ({ ...li, position: idx + 1 }));
     const { invoiceIds } = await invoiceService.createInvoice({
       customerAccountId: customer.id,
       lineItems,
@@ -717,7 +736,16 @@ async function billPendingRebills(customerId, adminId) {
 
     return { invoiceId, count: pending.length };
   });
-  // Audit log after commit (global-db write — see billInboundNow).
+  // Audit log after commit (global-db write — see billInboundNow). Items put
+  // back onto a running draft are logged one by one, as categorising does,
+  // since they did not make a new bundled invoice.
+  if (result.billed) {
+    for (const entry of result.billed) {
+      // eslint-disable-next-line no-await-in-loop
+      await logActivity('incoming_invoice_rebilled', entry, null, adminActor(adminId));
+    }
+    return { invoiceId: result.invoiceId, count: result.count };
+  }
   await logActivity('incoming_invoices_rebilled_bundle', { customerId: customer.id, invoiceId: result.invoiceId, count: result.count }, null, adminActor(adminId));
   return result;
 }
@@ -1039,6 +1067,81 @@ async function markExpensePaid(id, { paid, paidAt, paymentMethod, paymentReferen
   return getExpense(id);
 }
 
+/**
+ * The incoming invoice behind each line of one client invoice, keyed by line
+ * id: a re-billed or pass-through line names its supplier document, so the
+ * admin can get from the line to the proof without knowing where it came from.
+ * Lines with no source are absent from the map.
+ */
+async function invoiceLineSources(invoiceId) {
+  const rows = await db('inbound_documents')
+    .where({ billed_invoice_id: invoiceId })
+    .whereNotNull('billed_invoice_line_item_id')
+    .whereIn('disposition', CUSTOMER_DISPOSITIONS)
+    .select('id', 'billed_invoice_line_item_id', 'supplier_name', 'invoice_number', 'disposition');
+  // The inbox opens a document only for an admin the ownership rule lets
+  // reach it (getInbound). Mark the others so the line names the document
+  // without offering a link that answers "could not be opened".
+  const openable = rows.length === 0 ? new Set() : new Set((await db('inbound_documents')
+    .whereIn('id', rows.map((r) => r.id))
+    .modify(ownedBy('inbound_documents'))
+    .select('id')).map((r) => Number(r.id)));
+  const sources = new Map();
+  for (const r of rows) {
+    sources.set(Number(r.billed_invoice_line_item_id), {
+      id: r.id,
+      supplierName: r.supplier_name || null,
+      supplierInvoiceNumber: r.invoice_number || null,
+      mode: r.disposition === 'durchlaufend' ? 'passthrough' : 'rebill',
+      openable: openable.has(Number(r.id)),
+    });
+  }
+  return sources;
+}
+
+/** Does any re-billed incoming invoice or expense sit on one of these lines of the invoice? */
+async function hasBilledLines(trx, invoiceId, lineIds) {
+  const ids = [...lineIds];
+  if (ids.length === 0) return false;
+  for (const table of ['inbound_documents', 'expenses']) {
+    const row = await trx(table).where({ billed_invoice_id: invoiceId }).whereIn('billed_invoice_line_item_id', ids).first('id');
+    if (row) return true;
+  }
+  return false;
+}
+
+/**
+ * Saving an unissued invoice deletes its lines and inserts them again, so the
+ * line each re-billed document (and expense) points at gets a new id. Carry
+ * the link over: `idMap` maps an old line id to the line that replaced it.
+ * A document whose line the save removed is billed nowhere any more: release
+ * it to the pending pool (as cancelling the invoice does), or the cost stays
+ * marked billed and is never charged. Only lines in `previousLineIds` (the
+ * invoice's lines before the save) are touched; an older, unknown line id is
+ * left as it is, since it cannot be told apart from a line still billed.
+ */
+async function followReplacedLines(trx, invoiceId, previousLineIds, idMap, audit) {
+  const oldIds = [...previousLineIds];
+  if (oldIds.length === 0) return;
+  for (const table of ['inbound_documents', 'expenses']) {
+    const rows = await trx(table)
+      .where({ billed_invoice_id: invoiceId })
+      .whereIn('billed_invoice_line_item_id', oldIds)
+      .select('id', 'billed_invoice_line_item_id', ...(table === 'expenses' ? ['status'] : []));
+    for (const r of rows) {
+      const next = idMap.get(Number(r.billed_invoice_line_item_id));
+      if (next != null) {
+        await auditedUpdate(trx, table, { id: r.id }, { billed_invoice_line_item_id: next, updated_at: new Date() }, audit);
+        continue;
+      }
+      const release = { billed_invoice_id: null, billed_invoice_line_item_id: null, updated_at: new Date() };
+      // An expense is 'invoiced' while on an invoice (rebillExpense); open again.
+      if (table === 'expenses') Object.assign(release, { billed_at: null, ...(r.status === 'invoiced' ? { status: 'open' } : {}) });
+      await auditedUpdate(trx, table, { id: r.id }, release, audit);
+    }
+  }
+}
+
 module.exports = {
   rebillExpense,
   markExpensePaid,
@@ -1053,6 +1156,9 @@ module.exports = {
   billPendingRebills,
   listCustomerRebills,
   listInvoiceRebillProofs,
+  invoiceLineSources,
+  followReplacedLines,
+  hasBilledLines,
   // Shared with the combined hours+re-bills orchestrator (#866).
   buildPendingRebillLineItems,
   stampBilledRebills,

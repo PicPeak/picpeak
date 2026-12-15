@@ -6,7 +6,7 @@
  * client. PDFs are previewed as server-rasterised page images (never raw).
  */
 import React, { useRef, useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
@@ -19,7 +19,7 @@ import { EventBookingSelect } from '../../../components/admin/EventBookingSelect
 import { formatMoneyMinor } from '../../../utils/money';
 import { sortedCountryOptions } from '../../../constants/countries';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
-import { useMutationWithToast } from '../../../hooks';
+import { useMutationWithToast, usePermission } from '../../../hooks';
 import {
   accountingService, categoryLabel,
   type InboundDocument, type Disposition, type MarkupType, type PaymentMethod, type ExpenseCategory,
@@ -134,6 +134,8 @@ const PayModal: React.FC<{ doc: InboundDocument; onClose: () => void; onDone: ()
 const ViewModal: React.FC<{ doc: InboundDocument; onClose: () => void }> = ({ doc, onClose }) => {
   const { t } = useTranslation();
   const { format } = useLocalizedDate();
+  // The invoice is a link only for an admin who can open it.
+  const canViewBills = usePermission('bills.view');
   const field = (label: string, value: React.ReactNode) => (
     <div className="flex justify-between gap-3 py-1 text-sm border-b border-line-faint">
       <span className="text-muted">{label}</span>
@@ -164,6 +166,14 @@ const ViewModal: React.FC<{ doc: InboundDocument; onClose: () => void }> = ({ do
           {field(t('accounting.inbox.status.label', 'Status'), doc.customerAccountId && !doc.billedInvoiceId
             ? t('accounting.incoming.pendingRebill', 'Pending re-bill')
             : t(`accounting.inbox.status.${doc.status}`, doc.status))}
+          {/* The client invoice this re-bill / pass-through is billed on. */}
+          {doc.billedInvoiceId && field(t('accounting.inbox.field.billedOn', 'Billed on invoice'), (
+            canViewBills ? (
+              <Link to={`/admin/clients/bills/${doc.billedInvoiceId}`} className="text-accent hover:underline font-mono">
+                {doc.billedInvoiceNumber || `#${doc.billedInvoiceId}`}
+              </Link>
+            ) : <span className="font-mono">{doc.billedInvoiceNumber || `#${doc.billedInvoiceId}`}</span>
+          ))}
           {field(t('accounting.incoming.paid', 'Paid'), doc.supplierPaid
             ? (doc.supplierPaidAt ? format(doc.supplierPaidAt) : t('common.yes', 'Yes'))
             : t('common.no', 'No'))}
@@ -348,6 +358,31 @@ export const AccountingInboxPage: React.FC = () => {
   const [triageDoc, setTriageDoc] = useState<InboundDocument | null>(null);
   const [payDoc, setPayDoc] = useState<InboundDocument | null>(null);
   const [viewDoc, setViewDoc] = useState<InboundDocument | null>(null);
+  // ?doc=<id> opens one document: an invoice line links here to the incoming
+  // invoice it re-bills. Fetched on its own, as it may be past the first page.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkId = Number(searchParams.get('doc')) || null;
+  useEffect(() => {
+    if (!deepLinkId) return;
+    let cancelled = false;
+    accountingService.getInbound(deepLinkId)
+      .then((doc) => { if (!cancelled) setViewDoc(doc); })
+      .catch(() => {
+        if (cancelled) return;
+        toast.error(t('accounting.inbox.docNotFound', 'That incoming invoice could not be opened.'));
+        // Drop the dead link, so a reload does not toast again.
+        setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete('doc'); return next; }, { replace: true });
+      });
+    return () => { cancelled = true; };
+  }, [deepLinkId, t, setSearchParams]);
+  const closeViewDoc = () => {
+    setViewDoc(null);
+    if (searchParams.has('doc')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('doc');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // Auto-refresh so emails the IMAP poller ingests in the background appear
   // without a manual reload (the poller runs server-side every 60s).
@@ -411,8 +446,9 @@ export const AccountingInboxPage: React.FC = () => {
 
       {/* Pending re-bills (#3): per-event customers accumulate categorised
           rebill/passthrough invoices here; bundle them into one invoice like
-          "Bill these hours". Monthly/manual customers never surface (they
-          consolidate onto their running draft at categorise time). */}
+          "Bill these hours". Monthly/manual customers consolidate onto their
+          running draft at categorise time; they surface only with an item that
+          came off that draft, and "Bill these" puts it back on it. */}
       {pendingItems.length > 0 && (
         <Card className="mb-6"><CardContent className="p-5">
           <h2 className="text-base font-semibold text-heading mb-1">{t('accounting.incoming.pendingTitle', 'Pending re-bills')}</h2>
@@ -505,7 +541,7 @@ export const AccountingInboxPage: React.FC = () => {
 
       {triageDoc && <TriageModal doc={triageDoc} categories={categories ?? []} onClose={() => setTriageDoc(null)} onDone={handleTriageDone} />}
       {payDoc && <PayModal doc={payDoc} onClose={() => setPayDoc(null)} onDone={() => { setPayDoc(null); refresh(); }} />}
-      {viewDoc && <ViewModal doc={viewDoc} onClose={() => setViewDoc(null)} />}
+      {viewDoc && <ViewModal doc={viewDoc} onClose={closeViewDoc} />}
     </div>
   );
 };

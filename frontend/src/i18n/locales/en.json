@@ -9742,9 +9742,11 @@
         "passthroughCustomerHint": "Optional — attach a client to re-bill this passthrough; leave empty to only book it to the gallery.",
         "supplierCountry": "Supplier country",
         "supplierCountryNone": "— unknown —",
-        "supplierCountryHint": "Sets the tax treatment automatically: outside your VAT-reclaim countries → foreign VAT (not reclaimable)."
+        "supplierCountryHint": "Sets the tax treatment automatically: outside your VAT-reclaim countries → foreign VAT (not reclaimable).",
+        "billedOn": "Billed on invoice"
       },
-      "loadFailed": "Could not load the incoming invoices"
+      "loadFailed": "Could not load the incoming invoices",
+      "docNotFound": "That incoming invoice could not be opened."
     },
     "paymentMethod": {
       "bank_transfer": "Bank transfer",
@@ -11186,7 +11188,8 @@
     },
     "errors": {
       "popupBlocked": "Allow pop-ups for this site to preview the PDF.",
-      "customerRequired": "Pick a customer first."
+      "customerRequired": "Pick a customer first.",
+      "linesChanged": "This invoice changed in another window. It has been reloaded: check it, then save again."
     },
     "confirmSend": "Send invoice to customer now?",
     "sentToast": "Invoice sent.",
@@ -11358,6 +11361,12 @@
     "depositAlert": {
       "refunded": "The booking deposit {{reference}} is booked here as paid, but it was refunded since. Record a negative payment, or cancel the invoice with a Storno.",
       "disputed": "The booking deposit {{reference}} is booked here as paid, but the client disputed the payment. If you lose the dispute, record a negative payment or cancel the invoice with a Storno."
+    },
+    "lineSource": {
+      "passthrough": "Pass-through item",
+      "rebill": "Re-billed cost",
+      "unknownSupplier": "Supplier",
+      "label": "{{mode}} · incoming invoice {{doc}}"
     }
   },
   "businessProfile": {

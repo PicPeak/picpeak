@@ -164,6 +164,8 @@ interface Props {
    */
   factors?: PricingFactor[];
   priceWithFactors?: (presetId: number, values: Record<string, FactorValue>) => Promise<FactorPriceResult>;
+  /** Read-only note under a line's description, e.g. the incoming invoice a re-billed line bills. */
+  lineAnnotation?: (item: EditableLineItem) => React.ReactNode;
 }
 
 function nextFreshPosition(items: EditableLineItem[]) {
@@ -262,7 +264,7 @@ function lineFromCatalogue(
 export const LineItemsTable: React.FC<Props> = ({
   items, currency, showDiscount = true, vatRate = 0, shippingAmount = 0, roundTotal = false,
   vatRoundDown = false, onChange, presets = [], mode = 'invoice', hours = null, days = null, packages = [],
-  factors = [], priceWithFactors,
+  factors = [], priceWithFactors, lineAnnotation,
 }) => {
   const { t } = useTranslation();
   const confirm = useConfirm();
@@ -860,6 +862,7 @@ export const LineItemsTable: React.FC<Props> = ({
                         onChange={(e) => setItem(idx, { description: e.target.value })}
                         placeholder={t('crm.lineItems.descriptionPlaceholder', 'Description (multi-line OK)') as string}
                       />
+                      {lineAnnotation?.(li)}
                       {/* Migration 220 — unit, rate and add-on controls. */}
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-soft">
                         <label className={`inline-flex items-center gap-1 ${dim}`}>

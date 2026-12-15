@@ -16,6 +16,7 @@ import { usePermission } from '../../../hooks/usePermission';
 import { BillForm, type BillFormHandle, type BillFormState } from './BillEditorPage';
 import { DocumentLineageCard } from '../../../components/admin/DocumentLineageCard';
 import { billsService, isDraftInvoice } from '../../../services/bills.service';
+import { IncomingSourceTag } from '../../../components/admin/IncomingSourceTag';
 import { accountingService, type InvoiceRebillProof } from '../../../services/accounting.service';
 import { useFeatureFlags } from '../../../contexts/FeatureFlagsContext';
 import { formatMoney } from '../../../components/admin/LineItemsTable';
@@ -38,6 +39,8 @@ export const BillDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const { format: fmtDate } = useLocalizedDate();
   const { flags } = useFeatureFlags();
+  // The incoming invoice behind a re-billed line opens in the accounting inbox.
+  const canViewAccounting = usePermission('accounting.view');
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ['invoice', id],
@@ -92,6 +95,11 @@ export const BillDetailPage: React.FC = () => {
       const quantityText = isDiscount
         ? ''
         : li.unit === 'flat' ? unitLabel : `${Number(li.quantity)}${unitLabel ? ` ${unitLabel}` : ''}`;
+      const phoneQuantity = isDiscount || !quantityText
+        ? ''
+        : priceless || li.unit === 'flat'
+          ? quantityText
+          : `${quantityText} × ${formatMoneyMinor(Number(li.unitPriceMinor || 0), currency)}`;
       rows.push(
         <tr
           key={`row-${li.id ?? li.position}`}
@@ -99,15 +107,23 @@ export const BillDetailPage: React.FC = () => {
             isSub ? 'text-muted' : ''
           }`}
         >
-          <td className="py-2">{isDiscount ? '' : isSub ? `${topCount}.${subCount}` : topCount}</td>
-          <td className="py-2">{quantityText}</td>
-          <td className={`py-2 whitespace-pre-line ${isSub ? 'pl-6' : ''}`}>
+          <td className="hidden sm:table-cell py-2">{isDiscount ? '' : isSub ? `${topCount}.${subCount}` : topCount}</td>
+          <td className="hidden sm:table-cell py-2">{quantityText}</td>
+          <td className={`py-2 whitespace-pre-line [overflow-wrap:anywhere] ${isSub ? 'pl-6' : ''}`}>
             {isSub ? '• ' : ''}{li.description}
+            {/* Phones drop the #, quantity and unit columns so the card
+                fits 390px; quantity and unit price move under the text. */}
+            {phoneQuantity && (
+              <span className="block sm:hidden text-xs text-muted tabular-nums">{phoneQuantity}</span>
+            )}
+            {li.sourceIncomingInvoice && (
+              <IncomingSourceTag source={li.sourceIncomingInvoice} linked={canViewAccounting} />
+            )}
           </td>
-          <td className="py-2 text-right tabular-nums">
+          <td className="hidden sm:table-cell py-2 text-right tabular-nums">
             {priceless || isDiscount ? '' : formatMoneyMinor(Number(li.unitPriceMinor || 0), currency)}
           </td>
-          <td className={`py-2 text-right tabular-nums ${isSub ? 'italic' : ''}`}>
+          <td className={`py-2 pl-3 text-right tabular-nums whitespace-nowrap ${isSub ? 'italic' : ''}`}>
             {priceless
               ? ''
               : isSub
@@ -119,20 +135,22 @@ export const BillDetailPage: React.FC = () => {
       if (li.detailsText && String(li.detailsText).trim().length > 0) {
         rows.push(
           <tr key={`details-${li.id ?? li.position}`} className="border-b border-line-faint">
-            <td className="py-1"></td>
-            <td className="py-1"></td>
+            <td className="hidden sm:table-cell py-1"></td>
+            <td className="hidden sm:table-cell py-1"></td>
+            {/* Description + total on phones; the unit column joins from sm up. */}
             <td
-              className={`py-1 text-xs italic text-muted whitespace-pre-line ${isSub ? 'pl-10' : 'pl-4'}`}
-              colSpan={3}
+              className={`py-1 text-xs italic text-muted whitespace-pre-line [overflow-wrap:anywhere] ${isSub ? 'pl-10' : 'pl-4'}`}
+              colSpan={2}
             >
               {li.detailsText}
             </td>
+            <td className="hidden sm:table-cell py-1"></td>
           </tr>
         );
       }
     }
     return rows;
-  }, [data, t]);
+  }, [data, t, canViewAccounting]);
 
   const confirm = useConfirm();
   const canManage = usePermission('bills.manage');
@@ -497,16 +515,18 @@ export const BillDetailPage: React.FC = () => {
 
           <Card>
             <h3 className="font-semibold mb-3">{t('bills.section.lineItems', 'Line items')}</h3>
-            <table className="w-full text-sm">
-              <thead><tr className="border-b border-line">
-                <th className="text-left py-2">#</th>
-                <th className="text-left py-2">{t('crm.lineItems.quantity', 'Qty')}</th>
-                <th className="text-left py-2">{t('crm.lineItems.description', 'Description')}</th>
-                <th className="text-right py-2">{t('crm.lineItems.unitPrice', 'Unit')}</th>
-                <th className="text-right py-2">{t('crm.lineItems.total', 'Total')}</th>
-              </tr></thead>
-              <tbody>{lineItemRows}</tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b border-line">
+                  <th className="hidden sm:table-cell text-left py-2">#</th>
+                  <th className="hidden sm:table-cell text-left py-2">{t('crm.lineItems.quantity', 'Qty')}</th>
+                  <th className="text-left py-2">{t('crm.lineItems.description', 'Description')}</th>
+                  <th className="hidden sm:table-cell text-right py-2">{t('crm.lineItems.unitPrice', 'Unit')}</th>
+                  <th className="text-right py-2 pl-3">{t('crm.lineItems.total', 'Total')}</th>
+                </tr></thead>
+                <tbody>{lineItemRows}</tbody>
+              </table>
+            </div>
           </Card>
 
           <Card>
