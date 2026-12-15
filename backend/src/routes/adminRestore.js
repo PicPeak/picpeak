@@ -499,7 +499,9 @@ async function parseManifestMetadata(filePath) {
 
   const completed = stats.mtime;
 
-  const filesCount = Array.isArray(parsed?.files) ? parsed.files.length : null;
+  const filesCount = Array.isArray(parsed?.files)
+    ? parsed.files.length
+    : (typeof parsed?.files?.count === 'number' ? parsed.files.count : null);
 
   return {
     type: 'local',
@@ -654,7 +656,7 @@ router.put('/settings', requirePermission('backup.restore'), [
     }
     
     logger.info('Restore settings updated', {
-      user: req.user.email,
+      userId: req.admin.id,
       settings: req.body
     });
     
