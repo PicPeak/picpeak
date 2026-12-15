@@ -457,10 +457,8 @@ module.exports = (router) => {
       } else if (status === 'expiring') {
         const sevenDaysFromNow = new Date();
         sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7);
-        // Paused galleries are left out here; the dashboard tile counts them.
         query = query
-          .modify(whereExpiringEvent, sevenDaysFromNow, new Date())
-          .where('temporarily_disabled', formatBoolean(false));
+          .modify(whereExpiringEvent, sevenDaysFromNow, new Date());
       } else if (status === 'awaiting_delivery') {
         // Two-stage delivery (issue 1562): a first look is out, the full
         // gallery is not yet.
