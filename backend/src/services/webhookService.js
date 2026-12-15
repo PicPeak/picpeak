@@ -172,33 +172,18 @@ async function fire(eventType, data) {
 
     if (subscribed.length === 0) return;
 
-    const now = new Date();
-    const buildEnvelope = (deliveryUuid) => ({
-      id: deliveryUuid,
-      type: eventType,
-      created_at: now.toISOString(),
-      data,
-    });
+    const nowIso = new Date().toISOString();
 
     const rows = [];
     for (const w of subscribed) {
-      const deliveryUuid = crypto.randomUUID();
-      const envelope = buildEnvelope(deliveryUuid);
+      const envelope = buildDeliveryEnvelope(eventType, data, nowIso);
 
       // Filter (#327 follow-up): per-webhook predicate evaluated against
       // the payload. Skip insertion when it doesn't match.
       const filter = parseJsonField(w.filter, {});
       if (!payloadMatchesFilter(filter, envelope)) continue;
 
-      rows.push({
-        webhook_id: w.id,
-        event_type: eventType,
-        payload: JSON.stringify(envelope),
-        attempt_count: 0,
-        status: 'pending',
-        next_retry_at: now.toISOString(),
-        created_at: now.toISOString(),
-      });
+      rows.push(buildPendingDeliveryRow(w.id, eventType, envelope, nowIso));
     }
 
     if (rows.length === 0) return;
@@ -216,32 +201,43 @@ function parseJsonField(value, fallback) {
   try { return JSON.parse(value) ?? fallback; } catch { return fallback; }
 }
 
+function buildDeliveryEnvelope(eventType, data, nowIso) {
+  return {
+    id: crypto.randomUUID(),
+    type: eventType,
+    created_at: nowIso,
+    data,
+  };
+}
+
+function buildPendingDeliveryRow(webhookId, eventType, envelope, nowIso) {
+  return {
+    webhook_id: webhookId,
+    event_type: String(eventType).slice(0, 64),
+    payload: JSON.stringify(envelope),
+    attempt_count: 0,
+    status: 'pending',
+    next_retry_at: nowIso,
+    created_at: nowIso,
+  };
+}
+
 /**
  * Enqueue a delivery for ONE specific active webhook subscription, bypassing the
  * event-type subscription matching that `fire` does. Used by the workflow engine
- * `webhook` action: the flow author picks a configured webhook (which carries
- * the URL + signing secret + create-time URL validation), and the delivery then
- * rides the SAME worker pipeline as every other webhook — per-delivery SSRF
- * re-validation, HMAC signing, retries/backoff and the audit log, all for free.
+ * `webhook` action and the admin test-delivery endpoint: the delivery rides the
+ * SAME worker pipeline as every other webhook — per-delivery SSRF re-validation,
+ * HMAC signing, retries/backoff and the audit log, all for free.
  * Never throws. Returns { enqueued, reason?, deliveryId? }.
  */
 async function enqueueForWebhook(webhookId, eventType, data) {
   try {
     const w = await db('webhooks').where({ id: webhookId, active: true }).first();
     if (!w) return { enqueued: false, reason: 'webhook not found or inactive' };
-    const now = new Date();
-    const deliveryUuid = crypto.randomUUID();
-    const envelope = { id: deliveryUuid, type: eventType, created_at: now.toISOString(), data };
-    await db('webhook_deliveries').insert({
-      webhook_id: w.id,
-      event_type: String(eventType).slice(0, 64),
-      payload: JSON.stringify(envelope),
-      attempt_count: 0,
-      status: 'pending',
-      next_retry_at: now.toISOString(),
-      created_at: now.toISOString(),
-    });
-    return { enqueued: true, webhookId: w.id, deliveryId: deliveryUuid };
+    const nowIso = new Date().toISOString();
+    const envelope = buildDeliveryEnvelope(eventType, data, nowIso);
+    await db('webhook_deliveries').insert(buildPendingDeliveryRow(w.id, eventType, envelope, nowIso));
+    return { enqueued: true, webhookId: w.id, deliveryId: envelope.id };
   } catch (err) {
     logger.error(`[webhookService.enqueueForWebhook] failed for #${webhookId}: ${err.message}`);
     return { enqueued: false, reason: err.message };

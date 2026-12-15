@@ -199,6 +199,31 @@ describe('webhook delivery worker (#327)', () => {
       const row = await db('webhook_deliveries').where({ webhook_id: id }).first();
       expect(row.status).toBe('failed');
       expect(row.last_error).toMatch(/disabled/i);
+      expect(row.next_retry_at).toBeNull();
+      const hook = await db('webhooks').where({ id }).first();
+      expect(hook.last_failure_at).toBeTruthy();
+    } finally {
+      await stub.close();
+    }
+  });
+
+  test('enqueueForWebhook writes ISO timestamps and delivers through the worker', async () => {
+    const stub = await makeStub({ status: 200 });
+    try {
+      const { id } = await insertWebhook(stub.url, ['event.created']);
+      const res = await webhookService.enqueueForWebhook(id, 'event.published', { test: true });
+      expect(res).toMatchObject({ enqueued: true, webhookId: id });
+      expect(res.deliveryId).toBeTruthy();
+
+      const pending = await db('webhook_deliveries').where({ webhook_id: id }).first();
+      expect(typeof pending.next_retry_at).toBe('string');
+      expect(Number.isNaN(Date.parse(pending.next_retry_at))).toBe(false);
+      expect(typeof pending.created_at).toBe('string');
+
+      await __test.tick();
+      expect(stub.requests).toHaveLength(1);
+      const delivered = await db('webhook_deliveries').where({ id: pending.id }).first();
+      expect(delivered.status).toBe('success');
     } finally {
       await stub.close();
     }
