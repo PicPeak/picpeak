@@ -6,7 +6,7 @@
  * on every save.
  */
 import React, { createRef } from 'react';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -42,7 +42,14 @@ vi.mock('../../../../components/admin/DocumentEditorFields', () => ({
 }));
 vi.mock('../../../../components/admin/LineItemsTable', async () => {
   const actual = await vi.importActual<typeof import('../../../../components/admin/LineItemsTable')>('../../../../components/admin/LineItemsTable');
-  return { ...actual, LineItemsTable: () => null };
+  // The descriptions show when the form has hydrated from the loaded invoice:
+  // a save before that has no customer yet and never reaches update.
+  return {
+    ...actual,
+    LineItemsTable: ({ items }: { items: Array<{ description: string }> }) => (
+      <ul>{items.map((li) => <li key={li.description}>{li.description}</li>)}</ul>
+    ),
+  };
 });
 vi.mock('../../../../services/businessProfile.service', () => ({ businessProfileService: { listBankAccounts: () => Promise.resolve([]), get: () => Promise.resolve({}) } }));
 vi.mock('../../../../services/quotes.service', () => ({ quotesService: { listLineItemPresets: () => Promise.resolve([]) } }));
@@ -89,13 +96,13 @@ it('sends the loaded line ids, and after a 409 reloads so the next save sends th
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(ref.current).toBeTruthy());
+  await screen.findByText('Shooting');
 
   await act(async () => { await ref.current!.save(); });
   expect(update.mock.calls[0][1].loadedLineIds).toEqual([10]);
   // The refusal triggers a fresh load of the invoice.
   await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  await screen.findByText('Druckerei AG');
 
   await act(async () => { await ref.current!.save(); });
   expect(update.mock.calls[1][1].loadedLineIds).toEqual([10, 11]);

@@ -108,7 +108,7 @@ You can manually trigger the workflow from the Actions tab:
 
 1. Go to Actions → "Build and Push Docker Images"
 2. Click "Run workflow"
-3. Select branch and whether to push images
+3. Select the branch (manual dispatch always pushes images to the registry)
 4. Click "Run workflow"
 
 ## Security Scanning
