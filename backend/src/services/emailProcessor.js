@@ -3,6 +3,7 @@ const { queueTimestamp, toMillis } = require('../utils/queueTimestamps');
 const nodemailer = require('nodemailer');
 const { smtpConnectionOptions } = require('../utils/mailConnection');
 const { db } = require('../database/db');
+const { getAppSetting, getAppSettings } = require('../utils/appSettings');
 const { EMAIL_MAX_ATTEMPTS } = require('../utils/emailQueueRetry');
 const logger = require('../utils/logger');
 const { getFrontendBaseUrl } = require('../utils/frontendUrl');
@@ -196,19 +197,8 @@ async function initializeTransporter(forceReinit = false) {
 // degrade by hiding the line via a {{#if support_email}} block.
 async function getSupportEmail() {
   try {
-    const row = await db('app_settings')
-      .where('setting_key', 'branding_support_email')
-      .first();
-    if (row && row.setting_value) {
-      try {
-        const parsed = JSON.parse(row.setting_value);
-        if (typeof parsed === 'string' && parsed.trim()) return parsed.trim();
-      } catch (e) {
-        if (typeof row.setting_value === 'string' && row.setting_value.trim()) {
-          return row.setting_value.trim();
-        }
-      }
-    }
+    const value = await getAppSetting('branding_support_email');
+    if (typeof value === 'string' && value.trim()) return value.trim();
   } catch (err) {
     logger.debug('getSupportEmail: app_settings lookup failed', { error: err.message });
   }
@@ -264,14 +254,8 @@ async function getRecipientLanguage(email, eventId = null) {
 
   // Third priority: Check app_settings for general default language
   try {
-    const langSetting = await db('app_settings')
-      .where('setting_key', 'general_default_language')
-      .first();
-    if (langSetting && langSetting.setting_value) {
-      let lang = langSetting.setting_value;
-      try { lang = JSON.parse(lang); } catch (_) { /* non-fatal */ }
-      if (typeof lang === 'string' && lang.trim()) return lang.trim();
-    }
+    const lang = await getAppSetting('general_default_language');
+    if (typeof lang === 'string' && lang.trim()) return lang.trim();
   } catch (error) {
     logger.error('Error fetching app settings language:', error);
   }
@@ -574,7 +558,7 @@ function isUsableLogoUrl(value) {
 // `seededTemplate` marks a body that comes from an email template (sends and
 // the template preview): only those carry the legacy green as the accent.
 // Newsletters, test mails and other hand-written bodies keep their colours.
-async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplate = false } = {}) {
+async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplate = false, accent = null } = {}) {
   // Email colour palette. The two original settings (email_primary_color and
   // email_secondary_color) keep their existing semantics so emails sent by
   // upgraded instances render byte-for-byte identically until an admin
@@ -592,43 +576,31 @@ async function wrapEmailHtml(htmlBody, subject, language = 'en', { seededTemplat
   let mutedTextColor = '#666666';      // footer text
   let buttonTextColor = null;          // CTA text on primary button; unset: readable on it
   try {
-    const brandingSettings = await db('app_settings')
-      .whereIn('setting_key', [
-        'branding_logo_url', 'branding_company_name',
-        'email_primary_color', 'email_secondary_color',
-        'email_body_bg_color', 'email_container_bg_color',
-        'email_list_bg_color', 'email_body_text_color',
-        'email_muted_text_color', 'email_button_text_color'
-      ])
-      .select('setting_key', 'setting_value');
+    const branding = await getAppSettings([
+      'branding_logo_url', 'branding_company_name',
+      'email_primary_color', 'email_secondary_color',
+      'email_body_bg_color', 'email_container_bg_color',
+      'email_list_bg_color', 'email_body_text_color',
+      'email_muted_text_color', 'email_button_text_color'
+    ]);
 
-    const readSetting = (val, fallback) => {
-      if (!val) return fallback;
-      try { return JSON.parse(val); } catch (e) { return val; }
-    };
     // A stored value that is not a colour keeps the default.
-    const readColor = (val, fallback) => sanitizeCssColor(readSetting(val, fallback)) || fallback;
+    const readColor = (val, fallback) => (val ? sanitizeCssColor(val) || fallback : fallback);
 
-    brandingSettings.forEach(setting => {
-      const val = setting.setting_value;
-      switch (setting.setting_key) {
-      case 'branding_logo_url':       logoUrl = readSetting(val, logoUrl); break;
-      case 'branding_company_name':   companyName = readSetting(val, companyName); break;
-      case 'email_primary_color':     primaryColor = readColor(val, primaryColor); break;
-      case 'email_secondary_color':   secondaryColor = readColor(val, secondaryColor); break;
-      case 'email_body_bg_color':     bodyBgColor = readColor(val, bodyBgColor); break;
-      case 'email_container_bg_color': containerBgColor = readColor(val, containerBgColor); break;
-      case 'email_list_bg_color':     listBgColor = readColor(val, listBgColor); break;
-      case 'email_body_text_color':   bodyTextColor = readColor(val, bodyTextColor); break;
-      case 'email_muted_text_color':  mutedTextColor = readColor(val, mutedTextColor); break;
-      case 'email_button_text_color': buttonTextColor = readColor(val, buttonTextColor); break;
-      default: break;
-      }
-    });
+    if (branding.branding_logo_url)     logoUrl = branding.branding_logo_url;
+    if (branding.branding_company_name) companyName = branding.branding_company_name;
+    primaryColor     = readColor(branding.email_primary_color, primaryColor);
+    secondaryColor   = readColor(branding.email_secondary_color, secondaryColor);
+    bodyBgColor      = readColor(branding.email_body_bg_color, bodyBgColor);
+    containerBgColor = readColor(branding.email_container_bg_color, containerBgColor);
+    listBgColor      = readColor(branding.email_list_bg_color, listBgColor);
+    bodyTextColor    = readColor(branding.email_body_text_color, bodyTextColor);
+    mutedTextColor   = readColor(branding.email_muted_text_color, mutedTextColor);
+    buttonTextColor  = readColor(branding.email_button_text_color, buttonTextColor);
   } catch (error) {
     logger.error('Error fetching branding settings:', error);
   }
-  ({ primary: primaryColor, buttonText: buttonTextColor } = await resolveEmailAccent(primaryColor, buttonTextColor));
+  ({ primary: primaryColor, buttonText: buttonTextColor } = accent || await resolveEmailAccent(primaryColor, buttonTextColor));
   // Seeded templates carry the legacy green inline (boxes, links, a few
   // buttons); it is the email accent, so it follows it — darkened where the
   // accent is too light to read as link text on the card. Template bodies
@@ -1263,6 +1235,7 @@ async function processTemplate(template, variables, language = 'en') {
 
   subject = safeTemplateReplace(subject, textVariables);
   htmlBody = safeTemplateReplace(htmlBody, processedVariables, { escapeHtml: true });
+  let resolvedAccent = null;
   textBody = safeTemplateReplace(textBody, textVariables);
 
   // Inject client access section if client_link is provided (#172)
@@ -1311,16 +1284,10 @@ async function processTemplate(template, variables, language = 'en') {
     let cli_primary = LEGACY_EMAIL_GREEN;
     let cli_buttonText = '#ffffff';
     try {
-      const rows = await db('app_settings')
-        .whereIn('setting_key', ['email_primary_color', 'email_button_text_color'])
-        .select('setting_key', 'setting_value');
-      const read = (key) => {
-        const row = rows.find((r) => r.setting_key === key);
-        if (!row || !row.setting_value) return null;
-        try { return JSON.parse(row.setting_value); } catch (e) { return row.setting_value; }
-      };
-      ({ primary: cli_primary, buttonText: cli_buttonText } = await resolveEmailAccent(
-        read('email_primary_color'), read('email_button_text_color')));
+      const colors = await getAppSettings(['email_primary_color', 'email_button_text_color']);
+      resolvedAccent = await resolveEmailAccent(
+        colors.email_primary_color || null, colors.email_button_text_color || null);
+      ({ primary: cli_primary, buttonText: cli_buttonText } = resolvedAccent);
     } catch (e) {
       // Non-fatal — fall back to literals so the email still renders.
       logger.warn('Failed to read email colours for client-access block', { error: e.message });
@@ -1345,7 +1312,10 @@ async function processTemplate(template, variables, language = 'en') {
   }
 
   // Wrap HTML body in styled template
-  const styledHtmlBody = await wrapEmailHtml(htmlBody, subject, language, { seededTemplate: true });
+  const styledHtmlBody = await wrapEmailHtml(htmlBody, subject, language, {
+    seededTemplate: true,
+    accent: resolvedAccent,
+  });
 
   return { subject, htmlBody: styledHtmlBody, textBody };
 }
@@ -1361,10 +1331,8 @@ async function buildSignatureTextFor(language) {
     if (!signature) return '';
     let brandingCompanyName = 'PicPeak';
     try {
-      const row = await db('app_settings').where('setting_key', 'branding_company_name').first();
-      if (row && row.setting_value) {
-        try { brandingCompanyName = JSON.parse(row.setting_value); } catch (_) { brandingCompanyName = row.setting_value; }
-      }
+      const configured = await getAppSetting('branding_company_name');
+      if (configured) brandingCompanyName = configured;
     } catch (_) { /* fall back to the default name */ }
     return renderEmailSignatureText(signature, { brandingCompanyName, language });
   } catch (error) {
