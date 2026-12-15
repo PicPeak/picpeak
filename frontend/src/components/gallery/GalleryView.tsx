@@ -1136,25 +1136,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     }
   }, []);
 
-  // Counts shown in the filter chips ("Liked (N)", etc.). In guest
-  // mode these need to mirror the per-guest filter behaviour above —
-  // otherwise the chip says "Liked (5)" globally but clicking it
-  // surfaces 3 (the guest's own subset), which is the same confusing
-  // mismatch #538 reported for the filter itself. Fall back to the
-  // global aggregate in simple mode where no per-person identity
-  // exists.
-  const likeCount = useMemo(() => {
-    // Scoped (#1160): a chip counting another folder's likes advertises matches
-    // that clicking it — which filters scopedPhotos — can never produce.
-    if (isGuestIdentityMode) {
-      return scopedPhotos.filter(p => myFeedbackPhotoIds.liked.has(p.id)).length;
-    }
-    return scopedPhotos.filter(p => (p.like_count ?? 0) > 0).length;
-  }, [scopedPhotos, isGuestIdentityMode, myFeedbackPhotoIds]);
-
   // The viewer's own likes across the whole gallery (is_liked is per viewer in
-  // every identity mode), for "Remove my likes" (issue 2561). Not the chip's
-  // likeCount: in simple mode that counts every guest's likes in the scope.
+  // every identity mode), for "Remove my likes" (issue 2561).
   const ownLikeCount = useMemo(
     () => (data?.photos || []).filter((p) => p.is_liked).length,
     [data?.photos],
@@ -1183,20 +1166,6 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
       onConfirm={clearOwnLikes}
     />
   );
-
-  const favoriteCount = useMemo(() => {
-    if (savedIsOwn) {
-      return scopedPhotos.filter(p => myFeedbackPhotoIds.favorited.has(p.id)).length;
-    }
-    return scopedPhotos.filter(p => (p.favorite_count ?? 0) > 0).length;
-  }, [scopedPhotos, savedIsOwn, myFeedbackPhotoIds]);
-
-  const ratedCount = useMemo(() => {
-    if (isGuestIdentityMode) {
-      return scopedPhotos.filter(p => myFeedbackPhotoIds.rated.has(p.id)).length;
-    }
-    return scopedPhotos.filter(p => (p.total_ratings || 0) > 0 || (p.average_rating || 0) > 0).length;
-  }, [scopedPhotos, isGuestIdentityMode, myFeedbackPhotoIds]);
 
   // Per-colour chip counts (#1044) — the viewer's own labels, matching what
   // the filter actually selects.
@@ -2568,13 +2537,10 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           mediaFilter={mediaFilter}
           onMediaFilterChange={setMediaFilter}
           showMediaFilter={showMediaFilter}
-          likeCount={likeCount}
           clearOwnLikes={feedbackSettings?.allow_likes ? {
             count: ownLikeCount,
             onClick: () => { if (isMobile) setSidebarOpen(false); setConfirmClearLikes(true); },
           } : undefined}
-          favoriteCount={favoriteCount}
-          ratedCount={ratedCount}
           colorLabelsEnabled={!!feedbackSettings?.allow_color_labels}
           activeColorFilters={activeColorFilters}
           onColorFilterChange={handleColorFilterToggle}
