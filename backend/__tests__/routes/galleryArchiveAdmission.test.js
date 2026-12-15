@@ -173,4 +173,42 @@ describe('gallery ZIP routes under the shared admission', () => {
     expect((await all()).status).toBe(200);
     expect(streamingArchiveAdmission.active).toBe(0);
   });
+
+  it('re-evaluates preview-only after admission so a limit set while queued still applies', async () => {
+    const slot1 = await streamingArchiveAdmission.acquire();
+    const slot2 = await streamingArchiveAdmission.acquire();
+    let released = false;
+    const releaseSlots = () => {
+      if (released) return;
+      released = true;
+      slot1();
+      slot2();
+    };
+    try {
+      // Supertest Test objects are lazy: calling .then() dispatches the request.
+      const pending = selected().then((r) => r);
+      // Wait until the request is parked in the admission queue.
+      for (let i = 0; i < 100 && streamingArchiveAdmission.waiting < 1; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(streamingArchiveAdmission.waiting).toBe(1);
+
+      // Admin enables a download limit while the share-link guest is queued.
+      await db('events').where({ id: eventId }).update({ download_limit: 1 });
+      releaseSlots();
+
+      const res = await pending;
+      expect(res.status).toBe(200);
+      // Share-link guest must be treated as preview-only: no quota drawn and
+      // no full-size originals streamed from storage.
+      const grants = await db('event_download_grants').where({ event_id: eventId });
+      expect(grants).toHaveLength(0);
+      expect(mockStorage.get).not.toHaveBeenCalled();
+    } finally {
+      releaseSlots();
+      await db('events').where({ id: eventId }).update({ download_limit: null });
+      await db('event_download_grants').where({ event_id: eventId }).del();
+    }
+    expect(streamingArchiveAdmission.active).toBe(0);
+  });
 });

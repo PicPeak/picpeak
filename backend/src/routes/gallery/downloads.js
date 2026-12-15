@@ -687,7 +687,6 @@ async function streamPhotoArchive(req, res, {
   filename,
   route,
   box,
-  previewOnly,
   entryPath,
   skipLogMessage,
   activityMeta,
@@ -706,9 +705,10 @@ async function streamPhotoArchive(req, res, {
     admission = await admitStreamingArchive(res);
     if (!admission) return;
 
-    // Download limit (issue 1560): the whole archive or nothing, decided
-    // before the zip headers go out. A share-link guest of a limited gallery
-    // gets preview-size copies and draws nothing from the quota.
+    // Download limit (issue 1560): decide preview-only AFTER admission so a
+    // limit enabled while this request waited in the queue still applies.
+    // The whole archive or nothing, decided before the zip headers go out.
+    const previewOnly = await isPreviewOnly(req);
     const quota = previewOnly
       ? { ok: true, newIds: [] }
       : await grantDownloads(req.event, photos.map((p) => p.id), { isAdminPreview: req.isAdminPreview, reserve: true });
@@ -901,6 +901,8 @@ async function streamPhotoArchive(req, res, {
       if (!res.destroyed) res.destroy();
       return;
     }
+    // Only reached when !cancelled && !res.headersSent, so the route's catch
+    // can safely send its JSON errorResponse without risking ERR_HTTP_HEADERS_SENT.
     throw error;
   }
 }
@@ -1043,15 +1045,11 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
       return res.status(404).json({ error: 'No photos found' });
     }
 
-    // Download limit (issue 1560): a share-link guest of a limited gallery
-    // gets an archive of preview-size copies and draws nothing from the quota.
-    const previewOnly = await isPreviewOnly(req);
-
     // Download limit (issue 1560): a HEAD probe (a download manager asking
     // for the size first) answers without taking any of the quota — and on
     // an unlimited gallery without building or counting an archive (issue 2139).
     if (req.method === 'HEAD') {
-      if (!previewOnly) {
+      if (!(await isPreviewOnly(req))) {
         const check = await checkDownloads(req.event, photos.map((p) => p.id), { isAdminPreview: req.isAdminPreview });
         if (!check.ok) return res.status(403).end();
       }
@@ -1069,7 +1067,6 @@ router.get('/:slug/download-all', verifyGalleryAccess, denySlideshowToken, block
       filename: `${req.event.slug}.zip`,
       route: 'download-all',
       box: bulkBox,
-      previewOnly,
       entryPath: (photo, entryName) => zipEntryPath(photo, entryName, hasMultipleTypes),
       skipLogMessage: 'Skipping photo in bulk download due to error',
       activityMeta: { scope: 'all' },
@@ -1121,14 +1118,11 @@ router.post('/:slug/download-selected', verifyGalleryAccess, denySlideshowToken,
     }
     const selectedBox = parseResolution(selectedResolution);
 
-    const selectedPreviewOnly = await isPreviewOnly(req);
-
     await streamPhotoArchive(req, res, {
       photos,
       filename: `${req.event.slug}-selected.zip`,
       route: 'download-selected',
       box: selectedBox,
-      previewOnly: selectedPreviewOnly,
       entryPath: (photo, entryName) => entryName || `photo-${photo.id}.jpg`,
       skipLogMessage: 'Skipping selected photo due to error',
       activityMeta: { scope: 'selected', photo_count: photoIds.length },
