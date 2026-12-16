@@ -2,7 +2,7 @@ const { changedFields } = require('../usage/adoptionEvidence');
 const express = require('express');
 const { capabilityEvidence } = require('../usage/capabilityEvidence');
 const nodemailer = require('nodemailer');
-const { smtpConnectionOptions, mailHostRejection } = require('../utils/mailConnection');
+const { smtpOptionsFromConfig, mailHostRejection } = require('../utils/mailConnection');
 const { body, query, validationResult } = require('express-validator');
 const { db, logActivity } = require('../database/db');
 const { adminAuth } = require('../middleware/auth');
@@ -576,21 +576,10 @@ router.post('/test', adminAuth, requirePermission('email.send'), async (req, res
     }
 
     // Create transporter with detailed logging
-    const transportConfig = {
-      host: config.smtp_host,
-      port: parseInt(config.smtp_port),
-      secure: config.smtp_secure === true || config.smtp_secure === 1,
-      auth: config.smtp_user && config.smtp_pass ? {
-        user: config.smtp_user,
-        pass: config.smtp_pass
-      } : undefined,
-      tls: {
-        // Allow ignoring SSL certificate errors when tls_reject_unauthorized is false
-        rejectUnauthorized: config.tls_reject_unauthorized !== false
-      },
+    const transportConfig = smtpOptionsFromConfig(config, {
       logger: process.env.NODE_ENV === 'development',
-      debug: process.env.NODE_ENV === 'development'
-    };
+      debug: process.env.NODE_ENV === 'development',
+    });
 
     logger.info('Creating email transporter with config:', {
       host: transportConfig.host,
@@ -599,7 +588,7 @@ router.post('/test', adminAuth, requirePermission('email.send'), async (req, res
       auth: transportConfig.auth ? 'configured' : 'none'
     });
 
-    const transporter = nodemailer.createTransport(smtpConnectionOptions(transportConfig));
+    const transporter = nodemailer.createTransport(transportConfig);
 
     // Send test email with the same wrapper used for all other emails
     const subject = 'Test Email - Photo Sharing Platform';

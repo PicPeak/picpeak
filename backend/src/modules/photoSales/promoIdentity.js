@@ -55,26 +55,19 @@ function verifiedIdentity(grant, galleryId, browserKey) {
 // installations. This is checkout verification, never feedback registration.
 async function sendCodeEmail({ to, code, language }) {
   const mailer = require('../../services/emailProcessor');
-  const webhook = require('../../services/emailWebhookTransport');
   const de = language === 'de';
   const subject = de ? 'E-Mail für Ihren Galerie-Rabatt bestätigen' : 'Verify your email for your gallery promo';
   const intro = de ? 'Geben Sie diesen Code in PicPeak ein, um Ihren Galerie-Rabatt zu verwenden.'
     : 'Enter this code in PicPeak to use your gallery promo.';
   const expiry = de ? 'Der Code ist 15 Minuten gültig. Falls Sie ihn nicht angefordert haben, ignorieren Sie diese E-Mail.'
     : 'The code expires in 15 minutes. If you did not request it, ignore this email.';
-  const identity = await mailer.resolveFromIdentity();
-  if (!identity) throw new Error('Email configuration unavailable');
-  const mail = {
-    from: `${identity.fromName} <${identity.fromEmail}>`, to, subject,
-    html: await mailer.wrapEmailHtml(`<p>${intro}</p><p style="font-size:32px;letter-spacing:8px"><strong>${code}</strong></p><p>${expiry}</p>`, subject, de ? 'de' : 'en'),
-    text: `${intro}\n\n${code}\n\n${expiry}${await mailer.buildSignatureTextFor(de ? 'de' : 'en')}`,
-  };
-  if (webhook.isEnabled()) await webhook.send(mail);
-  else {
-    const transporter = await mailer.initializeTransporter();
-    if (!transporter) throw new Error('Email service unavailable');
-    await transporter.sendMail(mail);
-  }
+  const locale = de ? 'de' : 'en';
+  await mailer.sendRawEmail({
+    to,
+    subject,
+    html: await mailer.wrapEmailHtml(`<p>${intro}</p><p style="font-size:32px;letter-spacing:8px"><strong>${code}</strong></p><p>${expiry}</p>`, subject, locale),
+    text: `${intro}\n\n${code}\n\n${expiry}${await mailer.buildSignatureTextFor(locale)}`,
+  });
 }
 
 /** Configuration readiness only; delivery is still verified by the actual send. */
