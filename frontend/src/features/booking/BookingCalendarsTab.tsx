@@ -4,7 +4,9 @@
  * Connects external calendars for real-time availability conflict checks and
  * automatic two-way booking write-back:
  *   - Google Calendar (OAuth 2.0, Calendar API v3)
+ *   - Microsoft 365 / Outlook (OAuth 2.0, Microsoft Graph v1.0)
  *   - CalDAV (Apple iCloud, Fastmail, Nextcloud, Radicale, Baïkal, Mailbox.org, Synology, etc.)
+ *   - iCal URL (.ics / webcal:// read-only subscription feeds)
  */
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,7 +38,9 @@ const PRESET_HINTS = [
 
 const PROVIDER_LABELS: Record<CalendarProviderId, string> = {
   google: 'Google Calendar',
+  microsoft: 'Microsoft 365',
   caldav: 'CalDAV',
+  ics: 'iCal URL',
 };
 
 interface OAuthPanelProps {
@@ -339,6 +343,12 @@ export const BookingCalendarsTab: React.FC<BookingCalendarsTabProps> = ({
     failClosed: true,
     writeBackMode: 'accepted' as WriteBackMode,
   });
+  const [icsForm, setIcsForm] = useState({
+    name: '',
+    serverUrl: '',
+    allowPrivateNetwork: false,
+    failClosed: true,
+  });
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
 
@@ -399,6 +409,33 @@ export const BookingCalendarsTab: React.FC<BookingCalendarsTabProps> = ({
         allowPrivateNetwork: false,
         failClosed: true,
         writeBackMode: 'accepted',
+      });
+      toast.success(t('booking.admin.calendars.connectedToast', 'Calendar connected and verified.'));
+      refreshList();
+    } catch (err) {
+      toast.error(apiErrorText(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const connectIcs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await bookingService.createCalendarConnection({
+        provider: 'ics',
+        name: icsForm.name.trim(),
+        serverUrl: icsForm.serverUrl.trim(),
+        allowPrivateNetwork: icsForm.allowPrivateNetwork,
+        failClosed: icsForm.failClosed,
+        writeBackMode: 'off',
+      });
+      setIcsForm({
+        name: '',
+        serverUrl: '',
+        allowPrivateNetwork: false,
+        failClosed: true,
       });
       toast.success(t('booking.admin.calendars.connectedToast', 'Calendar connected and verified.'));
       refreshList();
@@ -544,28 +581,37 @@ export const BookingCalendarsTab: React.FC<BookingCalendarsTabProps> = ({
               )}
 
               <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3 border-t border-line-faint pt-3">
-                <div>
-                  <label htmlFor={`write-back-${conn.id}`} className={labelCls}>
-                    {t('booking.admin.calendars.writeBackMode', 'Write PicPeak bookings back')}
-                  </label>
-                  <select
-                    id={`write-back-${conn.id}`}
-                    className={inputCls}
-                    disabled={busyId === conn.id}
-                    value={conn.writeBackMode}
-                    onChange={(e) => updateConn(conn, { writeBackMode: e.target.value as WriteBackMode })}
-                  >
-                    <option value="accepted">
-                      {t('booking.admin.calendars.modeAccepted', 'When a booking is accepted')}
-                    </option>
-                    <option value="pending">
-                      {t('booking.admin.calendars.modePending', 'On tentative holds and accepted bookings')}
-                    </option>
-                    <option value="off">
-                      {t('booking.admin.calendars.modeOff', 'Off (check conflicts only)')}
-                    </option>
-                  </select>
-                </div>
+                {conn.provider === 'ics' ? (
+                  <div className="flex items-center text-xs text-muted">
+                    {t(
+                      'booking.admin.calendars.ics.cardReadOnlyNote',
+                      'Read-only iCal feed — used for real-time availability conflict checks only.',
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor={`write-back-${conn.id}`} className={labelCls}>
+                      {t('booking.admin.calendars.writeBackMode', 'Write PicPeak bookings back')}
+                    </label>
+                    <select
+                      id={`write-back-${conn.id}`}
+                      className={inputCls}
+                      disabled={busyId === conn.id}
+                      value={conn.writeBackMode}
+                      onChange={(e) => updateConn(conn, { writeBackMode: e.target.value as WriteBackMode })}
+                    >
+                      <option value="accepted">
+                        {t('booking.admin.calendars.modeAccepted', 'When a booking is accepted')}
+                      </option>
+                      <option value="pending">
+                        {t('booking.admin.calendars.modePending', 'On tentative holds and accepted bookings')}
+                      </option>
+                      <option value="off">
+                        {t('booking.admin.calendars.modeOff', 'Off (check conflicts only)')}
+                      </option>
+                    </select>
+                  </div>
+                )}
                 <div className="flex items-end">
                   <label className="flex items-start gap-2 text-sm text-body cursor-pointer">
                     <input
@@ -649,8 +695,8 @@ export const BookingCalendarsTab: React.FC<BookingCalendarsTabProps> = ({
             <h3 className="text-base font-semibold text-heading">
               {t('booking.admin.calendars.connectAnyTitle', 'Connect a calendar')}
             </h3>
-            <div role="tablist" aria-label={t('booking.admin.calendars.providerSelector', 'Calendar provider') as string} className="inline-flex rounded-md border border-line bg-shell p-0.5">
-              {(['google', 'caldav'] as CalendarProviderId[]).map((pid) => (
+            <div role="tablist" aria-label={t('booking.admin.calendars.providerSelector', 'Calendar provider') as string} className="inline-flex flex-wrap rounded-md border border-line bg-shell p-0.5">
+              {(['google', 'microsoft', 'caldav', 'ics'] as CalendarProviderId[]).map((pid) => (
                 <button
                   key={pid}
                   type="button"
@@ -683,6 +729,88 @@ export const BookingCalendarsTab: React.FC<BookingCalendarsTabProps> = ({
               onConfigSaved={refreshOAuthConfig}
               onRedirect={onRedirect}
             />
+          )}
+
+          {providerTab === 'microsoft' && (
+            <OAuthProviderPanel
+              provider="microsoft"
+              providerName="Microsoft 365"
+              consoleHint={t(
+                'booking.admin.calendars.microsoft.hint',
+                'Register a Web application in Microsoft Entra ID (Azure) with Calendars.ReadWrite and User.Read delegated permissions, add the redirect URI below, and authorize your Microsoft 365 or Outlook.com account.',
+              )}
+              namePlaceholder={t('booking.admin.calendars.microsoft.namePlaceholder', 'Studio Outlook Calendar') as string}
+              connectButtonLabel={t('booking.admin.calendars.microsoft.connectButton', 'Connect with Microsoft') as string}
+              config={oauthConfigs.microsoft}
+              showTenantId
+              onConfigSaved={refreshOAuthConfig}
+              onRedirect={onRedirect}
+            />
+          )}
+
+          {providerTab === 'ics' && (
+            <form onSubmit={connectIcs} className="space-y-3">
+              <p className="text-xs text-muted">
+                {t(
+                  'booking.admin.calendars.ics.hint',
+                  'Subscribe to any read-only .ics or webcal:// feed (Proton Calendar, shared team calendars, Airbnb/Booking.com, etc.) to block conflicting slots. Feed URLs are stored encrypted.',
+                )}
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="ics-name" className={labelCls}>
+                    {t('booking.admin.calendars.fieldName', 'Label')}
+                  </label>
+                  <input
+                    id="ics-name"
+                    required
+                    maxLength={120}
+                    className={inputCls}
+                    placeholder={t('booking.admin.calendars.ics.namePlaceholder', 'Proton Calendar (read-only)') as string}
+                    value={icsForm.name}
+                    onChange={(e) => setIcsForm({ ...icsForm, name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ics-url" className={labelCls}>
+                    {t('booking.admin.calendars.ics.fieldUrl', 'iCal / webcal feed URL')}
+                  </label>
+                  <input
+                    id="ics-url"
+                    required
+                    className={inputCls}
+                    placeholder="https://calendar.example.com/private/basic.ics"
+                    value={icsForm.serverUrl}
+                    onChange={(e) => setIcsForm({ ...icsForm, serverUrl: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-col gap-2">
+                <label className="inline-flex items-center gap-2 text-sm text-body cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={icsForm.failClosed}
+                    onChange={(e) => setIcsForm({ ...icsForm, failClosed: e.target.checked })}
+                  />
+                  {t('booking.admin.calendars.failClosed', 'Block slots if this calendar is unreachable')}
+                </label>
+                <label className="inline-flex items-center gap-2 text-sm text-body cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={icsForm.allowPrivateNetwork}
+                    onChange={(e) => setIcsForm({ ...icsForm, allowPrivateNetwork: e.target.checked })}
+                  />
+                  {t('booking.admin.calendars.allowPrivate', 'Allow self-hosted LAN / private network server')}
+                </label>
+              </div>
+              <div className="flex justify-end pt-1">
+                <Button type="submit" disabled={submitting || !icsForm.name.trim() || !icsForm.serverUrl.trim()}>
+                  {submitting
+                    ? t('booking.admin.calendars.connecting', 'Testing & connecting…')
+                    : t('booking.admin.calendars.ics.connectButton', 'Connect iCal feed')}
+                </Button>
+              </div>
+            </form>
           )}
 
           {providerTab === 'caldav' && (

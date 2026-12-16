@@ -50,8 +50,8 @@ export interface BookingRequest {
   invoices: Array<{ id: number; number: string | null; status: string; currency: string; totalMinor: number; paidMinor: number }>;
 }
 
-export type CalendarProviderId = 'caldav' | 'google';
-export type OAuthCalendarProviderId = 'google';
+export type CalendarProviderId = 'caldav' | 'google' | 'microsoft' | 'ics';
+export type OAuthCalendarProviderId = 'google' | 'microsoft';
 export type WriteBackMode = 'off' | 'accepted' | 'pending';
 
 export interface OAuthProviderConfig {
@@ -230,8 +230,8 @@ export const bookingService = {
     provider?: CalendarProviderId;
     name: string;
     serverUrl: string;
-    username: string;
-    password: string;
+    username?: string;
+    password?: string;
     allowPrivateNetwork?: boolean;
     failClosed?: boolean;
     writeBackMode?: WriteBackMode;
