@@ -392,10 +392,18 @@ function renderEmailSignature(signature, { mutedTextColor, brandingCompanyName, 
 
   // Free text (Handelsregister line, disclaimer, …). Plain text, never
   // HTML — escaped, then newlines become <br> so a pasted 3-line legal
-  // notice keeps its shape.
+  // notice keeps its shape. {{company_disclosures}} expands to the statutory
+  // company/trader disclosure lines from the business profile (#2446).
   if (signature.extra) {
-    const extra = escapeHtml(signature.extra).replace(/\r\n|\r|\n/g, '<br />');
-    rows.push(`<p style="${lineStyle}font-size:11px;">${extra}</p>`);
+    const { rawLegalDisclosureLines, expandSignatureDisclosures } = require('../utils/legalDisclosures');
+    const resolvedExtra = expandSignatureDisclosures(
+      signature.extra,
+      rawLegalDisclosureLines(signature.disclosureProfile, language || 'en'),
+    );
+    if (resolvedExtra) {
+      const extra = escapeHtml(resolvedExtra).replace(/\r\n|\r|\n/g, '<br />');
+      rows.push(`<p style="${lineStyle}font-size:11px;">${extra}</p>`);
+    }
   }
 
   if (!rows.length) return '';
@@ -436,7 +444,14 @@ function renderEmailSignatureText(signature, { brandingCompanyName, language } =
     const label = signature.vatIdLabel || SIGNATURE_VAT_LABELS[language] || SIGNATURE_VAT_LABELS.en;
     lines.push(`${label}: ${signature.vatId}`);
   }
-  if (signature.extra) lines.push(signature.extra);
+  if (signature.extra) {
+    const { rawLegalDisclosureLines, expandSignatureDisclosures } = require('../utils/legalDisclosures');
+    const resolvedExtra = expandSignatureDisclosures(
+      signature.extra,
+      rawLegalDisclosureLines(signature.disclosureProfile, language || 'en'),
+    );
+    if (resolvedExtra) lines.push(resolvedExtra);
+  }
 
   if (!lines.length) return '';
   // A visual separator, the plain-text equivalent of the footer's top border.

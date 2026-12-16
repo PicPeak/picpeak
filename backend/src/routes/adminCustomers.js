@@ -394,6 +394,7 @@ router.post('/invite', [
   body('prefill.city').optional({ nullable: true }).isString().isLength({ max: 120 }),
   body('prefill.state').optional({ nullable: true }).isString().isLength({ max: 120 }),
   body('prefill.country_code').optional({ values: 'falsy' }).isLength({ min: 2, max: 2 }).isAlpha().withMessage('country_code must be a 2-letter ISO code').customSanitizer((v) => (v || '').toUpperCase()),
+  body('prefill.customer_kind').optional({ nullable: true }).isIn(['business', 'consumer']),
   // Per-customer preferred language. Drives portal UI + quote/invoice
   // PDF locale. Defaults at insert time to the business profile's
   // default_locale when the admin doesn't supply one (see
@@ -452,6 +453,7 @@ router.post('/', [
   body('prefill.country_code').optional({ values: 'falsy' }).isLength({ min: 2, max: 2 }).isAlpha().withMessage('country_code must be a 2-letter ISO code').customSanitizer((v) => (v || '').toUpperCase()),
   body('prefill.country_name').optional({ nullable: true }).isString().isLength({ max: 120 }),
   body('prefill.preferred_language').optional({ nullable: true }).isString().isLength({ min: 2, max: 8 }),
+  body('prefill.customer_kind').optional({ nullable: true }).isIn(['business', 'consumer']),
   // At least one human-readable identifier so the record isn't a
   // nameless row that's impossible to recognise in lists later.
   body('prefill').custom((prefill) => {

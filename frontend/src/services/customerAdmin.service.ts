@@ -198,6 +198,7 @@ export interface CustomerInvitePrefill {
   /** ISO 639 / BCP-47 locale code. Defaults at insert time to the
    *  business profile's default_locale when not supplied. */
   preferred_language?: string;
+  customer_kind?: 'business' | 'consumer' | null;
 }
 
 export interface CustomerInvitationSummary {

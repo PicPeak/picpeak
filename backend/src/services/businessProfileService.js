@@ -537,6 +537,22 @@ async function getEmailSignature() {
         // A US business's tax number is its EIN, whatever the mail's language.
         vatIdLabel: isUnitedStates(profile.country_code) ? 'EIN' : null,
         extra: profile.email_signature_extra || '',
+        // Carried so {{company_disclosures}} in `extra` renders in the mail's language (#2446).
+        disclosureProfile: {
+          countryCode: profile.country_code || '',
+          companyName: profile.company_name || '',
+          addressLine1: profile.address_line1 || '',
+          addressLine2: profile.address_line2 || '',
+          postalCode: profile.postal_code || '',
+          city: profile.city || '',
+          state: profile.state || '',
+          legalForm: profile.legal_form || null,
+          registeredName: profile.registered_name || '',
+          companyNumber: profile.company_number || '',
+          registeredOffice: profile.registered_office || '',
+          jurisdiction: profile.jurisdiction || null,
+          proprietorName: profile.proprietor_name || '',
+        },
       };
     }
   } catch (error) {
