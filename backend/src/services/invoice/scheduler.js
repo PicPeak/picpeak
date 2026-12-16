@@ -42,6 +42,11 @@ async function runScheduledTasks() {
           .andWhere(function() { this.whereNull('vat_gbp_rate').orWhere('vat_gbp_rate', '<=', 0); });
       });
     })
+    // Never-failed due invoices go first so persistently failing rows can
+    // never fill the 20-row batch and starve newly due invoices; among
+    // previously failed rows, retry the least-recently-failed first.
+    .orderByRaw('CASE WHEN last_send_failed_at IS NULL THEN 0 ELSE 1 END ASC')
+    .orderBy('last_send_failed_at', 'asc')
     .orderBy('scheduled_send_at', 'asc')
     .orderBy('id', 'asc')
     .limit(20);
@@ -50,6 +55,18 @@ async function runScheduledTasks() {
       await sendInvoice(inv.id, null);
     } catch (err) {
       logger.error('Scheduled invoice send failed', { invoiceId: inv.id, err: err.message });
+      try {
+        const message = String(err?.message || 'Scheduled send failed').trim().slice(0, 500);
+        await auditedUpdate(db, 'invoices', { id: inv.id, status: 'scheduled' }, {
+          last_send_error: message,
+          last_send_failed_at: toStoredTimestamp(new Date()),
+          updated_at: new Date(),
+        }, { actor: 'scheduler', source: 'invoice.scheduledSendFailed' });
+      } catch (markErr) {
+        logger.error('Failed to persist scheduled send error on invoice', {
+          invoiceId: inv.id, err: markErr.message,
+        });
+      }
     }
   }
 

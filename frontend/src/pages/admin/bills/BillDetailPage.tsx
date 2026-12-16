@@ -451,6 +451,11 @@ export const BillDetailPage: React.FC = () => {
             {t('bills.needsGbpRateBody', 'A UK VAT invoice in {{currency}} also states its VAT in GBP. Enter the rate below; until then it can\'t be sent, and a scheduled send waits.', { currency: inv.currency })}
           </Notice>
         )}
+        {inv.status === 'scheduled' && inv.lastSendError && (
+          <Notice tone="danger" title={t('bills.sendFailedTitle', 'Scheduled send failed.')}>
+            {inv.lastSendError}
+          </Notice>
+        )}
         {inv.kind === 'storno' && inv.cancelsInvoiceId && (
           <Notice tone="neutral">
             {t('bills.stornoCancelsLabel', 'This Stornorechnung cancels invoice')}{' '}

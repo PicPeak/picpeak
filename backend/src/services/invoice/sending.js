@@ -193,8 +193,9 @@ async function sendInvoiceOnce(id, adminId, options = {}) {
   // The revision guards even zero-priced products without raw CRM queries.
   const claimed = await auditedUpdate(db, 'invoices', { id, status: invoice.status, ...(invoice.product_items_revision == null ? {} : { product_items_revision: invoice.product_items_revision }) }, {
     status: newStatus, sent_at: new Date(), pdf_path: storedPath, updated_at: new Date(),
-    // Sent, a held invoice (migration 358) is released.
+    // Sent, a held invoice (migration 358) or prior scheduled send failure (migration 399) is cleared.
     ...(invoice.send_held_at ? { send_held_at: null } : {}),
+    ...(invoice.last_send_error || invoice.last_send_failed_at ? { last_send_error: null, last_send_failed_at: null } : {}),
   }, { actor: adminId, source: 'invoice.send' });
   if (!claimed) {
     const current = await db('invoices').where({ id }).first('status');
@@ -541,6 +542,7 @@ async function sendStornoOnce(stornoId, adminId) {
     sent_at: new Date(),
     pdf_path: storedPath,
     updated_at: new Date(),
+    ...(storno.last_send_error || storno.last_send_failed_at ? { last_send_error: null, last_send_failed_at: null } : {}),
   }, { actor: adminId, source: 'invoice.storno.send' });
   if (!claimed) return { status: 'sent' };
 
@@ -746,7 +748,12 @@ async function releaseForDelivery(id, adminId) {
   // so the release is refused first and the invoice stays awaiting delivery.
   await assertGbpRateEntered(invoice);
   const now = new Date();
-  const updates = { status: 'scheduled', scheduled_send_at: toStoredTimestamp(now), updated_at: now };
+  const updates = {
+    status: 'scheduled',
+    scheduled_send_at: toStoredTimestamp(now),
+    updated_at: now,
+    ...(invoice.last_send_error || invoice.last_send_failed_at ? { last_send_error: null, last_send_failed_at: null } : {}),
+  };
   // Until now the dates assume delivery on event day + 14. Payment runs from
   // the real delivery, unless an admin set the due date by hand. This has to
   // happen here: sendInvoice compares against scheduled_send_at, which from
@@ -812,6 +819,7 @@ async function cancelInvoice(id, adminId) {
     const cancelled = await db.transaction(async (trx) => {
       const changed = await auditedUpdate(trx, 'invoices', { id, status: invoice.status }, {
         status: 'cancelled', is_monthly_draft: false, updated_at: new Date(),
+        ...(invoice.last_send_error || invoice.last_send_failed_at ? { last_send_error: null, last_send_failed_at: null } : {}),
       }, { actor: adminId, source: 'invoice.cancel' });
       if (!changed) return changed;
       // Free any re-billed supplier invoices so the cost isn't stranded (#866 review).

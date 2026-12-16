@@ -183,4 +183,38 @@ describe('email signature card', () => {
     )) as HTMLTextAreaElement;
     expect(textarea.maxLength).toBe(500);
   });
+
+  it('expands {{company_disclosures}} in the preview for UK and Irish companies', async () => {
+    profileFixture = {
+      ...baseProfile,
+      countryCode: 'GB',
+      countryName: 'United Kingdom',
+      companyName: 'North Light Studio',
+      legalForm: 'ltd',
+      registeredName: 'North Light Studio Ltd',
+      companyNumber: '12345678',
+      jurisdiction: 'england_wales',
+      registeredOffice: '10 High Street, London SW1A 1AA',
+      emailSignatureExtra: 'Thank you.\n{{company_disclosures}}',
+    };
+    renderPage();
+
+    const preview = within(await screen.findByTestId('email-signature-preview'));
+    expect(preview.queryByText(/\{\{company_disclosures\}\}/)).not.toBeInTheDocument();
+    expect(preview.getByText(/North Light Studio Ltd · Registered in England and Wales · Company no\. 12345678/)).toBeInTheDocument();
+    expect(preview.getByText(/Registered office: 10 High Street, London SW1A 1AA/)).toBeInTheDocument();
+  });
+
+  it('collapses {{company_disclosures}} cleanly outside the UK and Ireland', async () => {
+    profileFixture = {
+      ...baseProfile,
+      countryCode: 'LI',
+      emailSignatureExtra: 'Thank you.\n{{company_disclosures}}',
+    };
+    renderPage();
+
+    const preview = within(await screen.findByTestId('email-signature-preview'));
+    expect(preview.queryByText(/\{\{company_disclosures\}\}/)).not.toBeInTheDocument();
+    expect(preview.getByText('Thank you.')).toBeInTheDocument();
+  });
 });

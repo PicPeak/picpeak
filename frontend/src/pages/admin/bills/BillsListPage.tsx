@@ -198,6 +198,14 @@ export const BillsListPage: React.FC = () => {
                               {t('bills.needsGbpRate', 'Needs GBP rate')}
                             </span>
                           )}
+                          {inv.status === 'scheduled' && inv.lastSendError && (
+                            <span
+                              className="px-2 py-0.5 rounded text-xs font-medium bg-danger-soft text-danger-text whitespace-nowrap"
+                              title={inv.lastSendError}
+                            >
+                              {t('bills.sendFailed', 'Send failed')}
+                            </span>
+                          )}
                           </div>
                         </td>
                       </tr>
