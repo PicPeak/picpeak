@@ -100,4 +100,35 @@ describe('Ireland (IE) jurisdiction: VAT validation, contracts, disclosures, and
       businessProfileService.updateProfile({ country_code: 'GB', vat_id: '', legal_form: 'dac' }, 1)
     ).rejects.toThrow(/Invalid legal_form/);
   });
+
+  test('expands {{company_disclosures}} in email signatures for Irish companies including CRO and directors', async () => {
+    const emailProcessor = require('../../src/services/emailProcessor');
+    await businessProfileService.updateProfile({
+      country_code: 'IE',
+      company_name: 'Emerald Light Studio',
+      legal_form: 'ltd',
+      registered_name: 'Emerald Light Studio Limited',
+      company_number: '654321',
+      registered_office: '14 Grafton Street, Dublin 2, D02 R598',
+      director_names: 'Aoife Murphy, Liam O\'Connor (British)',
+      email_signature_enabled: true,
+      email_signature_extra: 'Kind regards,\n{{company_disclosures}}',
+    }, 1);
+    businessProfileService.invalidateEmailSignatureCache();
+
+    const sig = await businessProfileService.getEmailSignature();
+    const html = await emailProcessor.wrapEmailHtml('<p>Hello</p>', 'Subject', 'en');
+    const text = emailProcessor.renderEmailSignatureText(sig, {
+      brandingCompanyName: 'Emerald Light Studio',
+      language: 'en',
+    });
+
+    expect(html).not.toContain('{{company_disclosures}}');
+    expect(html).toContain('Emerald Light Studio Limited');
+    expect(html).toContain('CRO no. 654321');
+    expect(html).toContain('14 Grafton Street, Dublin 2, D02 R598');
+    expect(html).toContain('Aoife Murphy');
+    expect(text).toContain('CRO no. 654321');
+    expect(text).toContain('Aoife Murphy');
+  });
 });

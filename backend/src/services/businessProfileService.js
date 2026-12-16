@@ -574,6 +574,7 @@ async function getEmailSignature() {
           registeredOffice: profile.registered_office || '',
           jurisdiction: profile.jurisdiction || null,
           proprietorName: profile.proprietor_name || '',
+          directorNames: profile.director_names || '',
         },
       };
     }
