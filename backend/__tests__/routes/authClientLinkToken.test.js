@@ -89,6 +89,7 @@ beforeEach(() => {
     client_password_hash: 'pin-hash',
     client_share_token: CURRENT_TOKEN,
     event_name: 'Private client gallery',
+    photo_cap: 50,
   });
 });
 
@@ -101,6 +102,9 @@ describe('POST /auth/gallery/:slug/client-login private-link binding', () => {
     const res = await login({ password: '2468', token: CURRENT_TOKEN });
     expect(res.status).toBe(200);
     expect(typeof res.body.token).toBe('string');
+    expect(res.body.accessLevel).toBe('client');
+    expect(res.body.event.require_password).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(res.body.event, 'photo_cap')).toBe(false);
     expect(mockSetGalleryAuthCookies).toHaveBeenCalledTimes(1);
     expect(mockTrackSuccessfulLogin).toHaveBeenCalledTimes(1);
   });

@@ -618,6 +618,39 @@ router.post('/logout', async (req, res) => {
   }
 });
 
+function signGalleryToken(event, ipAddress, extraClaims = {}) {
+  return jwt.sign({
+    eventId: event.id,
+    eventSlug: event.slug,
+    type: 'gallery',
+    // Unique per token: the revocation key falls back to eventId+iat otherwise,
+    // so one guest's logout would revoke every same-second login (#1357).
+    jti: crypto.randomUUID(),
+    ip: ipAddress,
+    loginTime: Date.now(),
+    ...extraClaims,
+  }, process.env.JWT_SECRET, {
+    expiresIn: '24h',
+    issuer: 'picpeak-auth',
+  });
+}
+
+async function buildGalleryAuthEvent(event, { requirePassword, includePhotoCap = true }) {
+  return {
+    id: event.id,
+    event_name: event.event_name,
+    event_type: event.event_type,
+    event_date: toDateOnly(event.event_date),
+    welcome_message: event.welcome_message,
+    color_theme: (await publicThemeFields(event)).color_theme,
+    expires_at: event.expires_at,
+    allow_user_uploads: event.allow_user_uploads,
+    upload_category_id: event.upload_category_id,
+    require_password: requirePassword,
+    ...(includePhotoCap ? { photo_cap: event.photo_cap } : {}),
+  };
+}
+
 // Gallery password verification with enhanced security
 router.post('/gallery/verify', [
   body('slug').isString().trim().notEmpty().isLength({ max: 255 }),
@@ -706,38 +739,13 @@ router.post('/gallery/verify', [
       event_id: event.id, ip_address: ipAddress, user_agent: userAgent, action: 'login_success',
     });
 
-    const token = jwt.sign({ 
-      eventId: event.id, 
-      eventSlug: event.slug,
-      type: 'gallery',
-      // Unique per token: the revocation key falls back to eventId+iat otherwise,
-      // so one guest's logout would revoke every same-second login (#1357).
-      jti: crypto.randomUUID(),
-      ip: ipAddress,
-      loginTime: Date.now(),
-      ...fullView,
-    }, process.env.JWT_SECRET, { 
-      expiresIn: '24h',
-      issuer: 'picpeak-auth'
-    });
+    const token = signGalleryToken(event, ipAddress, fullView);
 
     setGalleryAuthCookies(res, token, event.slug);
-    
+
     res.json({
       token,
-      event: {
-        id: event.id,
-        event_name: event.event_name,
-        event_type: event.event_type,
-        event_date: toDateOnly(event.event_date),
-        welcome_message: event.welcome_message,
-        color_theme: (await publicThemeFields(event)).color_theme,
-        expires_at: event.expires_at,
-        allow_user_uploads: event.allow_user_uploads,
-        upload_category_id: event.upload_category_id,
-        require_password: requiresPassword,
-        photo_cap: event.photo_cap
-      },
+      event: await buildGalleryAuthEvent(event, { requirePassword: requiresPassword }),
       ...(fullView.view ? { full_view: true } : {}),
     });
   } catch (error) {
@@ -798,38 +806,14 @@ router.post('/gallery/:slug/client-login', [
     assertGalleryEnabled(event);
     await trackSuccessfulLogin(`client:${slug}`, ipAddress, userAgent);
 
-    const token = jwt.sign({
-      eventId: event.id,
-      eventSlug: event.slug,
-      type: 'gallery',
-      // Unique per token: the revocation key falls back to eventId+iat otherwise,
-      // so one guest's logout would revoke every same-second login (#1357).
-      jti: crypto.randomUUID(),
-      accessLevel: 'client',
-      ip: ipAddress,
-      loginTime: Date.now()
-    }, process.env.JWT_SECRET, {
-      expiresIn: '24h',
-      issuer: 'picpeak-auth'
-    });
+    const token = signGalleryToken(event, ipAddress, { accessLevel: 'client' });
 
     setGalleryAuthCookies(res, token, event.slug);
 
     res.json({
       token,
-      event: {
-        id: event.id,
-        event_name: event.event_name,
-        event_type: event.event_type,
-        event_date: toDateOnly(event.event_date),
-        welcome_message: event.welcome_message,
-        color_theme: (await publicThemeFields(event)).color_theme,
-        expires_at: event.expires_at,
-        allow_user_uploads: event.allow_user_uploads,
-        upload_category_id: event.upload_category_id,
-        require_password: true
-      },
-      accessLevel: 'client'
+      event: await buildGalleryAuthEvent(event, { requirePassword: true, includePhotoCap: false }),
+      accessLevel: 'client',
     });
   } catch (error) {
     if (GALLERY_CLOSED_CODES.has(error.code)) {
@@ -898,38 +882,14 @@ router.post('/gallery/share-login', [
     }
 
     assertGalleryEnabled(event);
-    const jwtToken = jwt.sign({
-      eventId: event.id,
-      eventSlug: event.slug,
-      type: 'gallery',
-      // Unique per token: the revocation key falls back to eventId+iat otherwise,
-      // so one guest's logout would revoke every same-second login (#1357).
-      jti: crypto.randomUUID(),
-      ip: ipAddress,
-      loginTime: Date.now()
-    }, process.env.JWT_SECRET, {
-      expiresIn: '24h',
-      issuer: 'picpeak-auth'
-    });
+    const jwtToken = signGalleryToken(event, ipAddress);
 
     await trackSuccessfulLogin(`gallery:${event.slug}:share`, ipAddress, userAgent);
     setGalleryAuthCookies(res, jwtToken, event.slug);
 
     res.json({
       token: jwtToken,
-      event: {
-        id: event.id,
-        event_name: event.event_name,
-        event_type: event.event_type,
-        event_date: toDateOnly(event.event_date),
-        welcome_message: event.welcome_message,
-        color_theme: (await publicThemeFields(event)).color_theme,
-        expires_at: event.expires_at,
-        allow_user_uploads: event.allow_user_uploads,
-        upload_category_id: event.upload_category_id,
-        require_password: requiresPassword,
-        photo_cap: event.photo_cap
-      }
+      event: await buildGalleryAuthEvent(event, { requirePassword: requiresPassword }),
     });
   } catch (error) {
     if (GALLERY_CLOSED_CODES.has(error.code)) {

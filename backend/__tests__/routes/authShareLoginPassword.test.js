@@ -101,6 +101,7 @@ describe('POST /auth/gallery/share-login password enforcement', () => {
     events.push({
       id: 2, slug: 'public-gallery', is_active: 1, is_archived: 0,
       require_password: false, share_token: SHARE_TOKEN, event_name: 'Public',
+      photo_cap: 50,
     });
     const res = await request(makeApp())
       .post('/auth/gallery/share-login')
@@ -109,6 +110,8 @@ describe('POST /auth/gallery/share-login password enforcement', () => {
     expect(res.status).toBe(200);
     expect(typeof res.body.token).toBe('string');
     expect(res.body.event).toBeDefined();
+    expect(res.body.event.require_password).toBe(false);
+    expect(res.body.event.photo_cap).toBe(50);
     expect(mockSetGalleryAuthCookies).toHaveBeenCalledTimes(1);
   });
 
