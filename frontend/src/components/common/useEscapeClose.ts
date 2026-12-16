@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { pushDialogLayer } from './Modal';
+import { isImeComposing } from '../../utils/imeComposition';
 
 /**
  * Escape closes an overlay that is not a `Modal` — a drawer, a menu, a
@@ -19,7 +20,7 @@ export function useEscapeClose(open: boolean, onClose: () => void, { enabled = t
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !layer.isTop()) return;
       // An Escape that cancels an IME composition belongs to the field.
-      if (e.isComposing || e.keyCode === 229) return;
+      if (isImeComposing(e)) return;
       e.stopPropagation();
       if (enabledRef.current) onCloseRef.current();
     };
