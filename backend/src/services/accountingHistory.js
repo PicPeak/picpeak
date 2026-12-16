@@ -78,9 +78,13 @@ const AUDITED_TABLES = {
 //     recorded and changes with it, so the history still shows that the
 //     frozen text changed, and the text itself lives on the contract and in
 //     the stored PDF.
+//   last_send_failed_at advances on every scheduler retry so failing rows
+//     rotate fairly; last_send_error itself IS recorded, so the first failure,
+//     a changed error, and its clearance still produce one history row without
+//     hourly noise while an invoice keeps failing for the same reason.
 const IGNORED_COLUMNS = new Set([
   'updated_at', 'raw_parsed', 'create_idempotency_key', 'workflow_response_emitted_at',
-  'audit_chain_head', 'rendered_content',
+  'audit_chain_head', 'rendered_content', 'last_send_failed_at',
 ]);
 // Never copy anything shaped like a credential into the history.
 const SECRET_COLUMN = /token|secret|password/i;

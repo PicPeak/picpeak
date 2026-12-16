@@ -189,4 +189,40 @@ describe('Scheduled invoice send failure marker and batch starvation (#2446)', (
     expect(recoveredRow.last_send_error).toBeNull();
     expect(recoveredRow.last_send_failed_at).toBeNull();
   });
+
+  test('repeated identical failures do not add duplicate accounting_change_history rows while advancing last_send_failed_at', async () => {
+    const id = await createScheduledInvoice(blockedCustomerId, 60);
+    await db('customer_accounts').where({ id: blockedCustomerId }).update({ is_active: false });
+
+    await scheduler.runScheduledTasks();
+    const afterFirst = await db('invoices').where({ id }).first('last_send_error', 'last_send_failed_at');
+    const historyCount1 = Number((await db('accounting_change_history')
+      .where({ document_type: 'invoice', document_id: id, source: 'invoice.scheduledSendFailed' })
+      .count('* as n').first()).n);
+    expect(historyCount1).toBe(1);
+
+    // Ensure clock ticks at least 2ms so last_send_failed_at advances.
+    await new Promise((r) => setTimeout(r, 5));
+    await scheduler.runScheduledTasks();
+    const afterSecond = await db('invoices').where({ id }).first('last_send_error', 'last_send_failed_at');
+    const historyCount2 = Number((await db('accounting_change_history')
+      .where({ document_type: 'invoice', document_id: id, source: 'invoice.scheduledSendFailed' })
+      .count('* as n').first()).n);
+
+    expect(afterSecond.last_send_error).toBe(afterFirst.last_send_error);
+    expect(afterSecond.last_send_failed_at > afterFirst.last_send_failed_at).toBe(true);
+    expect(historyCount2).toBe(1);
+  });
+
+  test('formatScheduledSendError keeps AppError messages and hides non-operational hostnames', () => {
+    const { AppError } = require('../../src/utils/errors');
+    const { formatScheduledSendError } = scheduler._internal;
+
+    expect(formatScheduledSendError(new AppError('Customer is deactivated', 409)))
+      .toBe('Customer is deactivated');
+    expect(formatScheduledSendError(new Error('connect ECONNREFUSED smtp.internal.lan:587')))
+      .not.toContain('smtp.internal.lan');
+    expect(formatScheduledSendError(new Error('connect ECONNREFUSED smtp.internal.lan:587')))
+      .toBe('Scheduled send failed due to a server error. Check server logs for details.');
+  });
 });
