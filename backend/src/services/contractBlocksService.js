@@ -530,13 +530,14 @@ async function createBlock(payload) {
     updated_at: new Date(),
   };
   // Schema-drift guard — on an install whose contract_blocks table lacks
-  // these columns, only EN+DE bodies persist; the other four fields are
+  // these columns, only EN+DE bodies persist; the other five fields are
   // accepted from the payload but silently dropped.
   for (const [field, payloadKey] of [
     ['body_text_ru', 'bodyTextRu'],
     ['body_text_pt', 'bodyTextPt'],
     ['body_text_nl', 'bodyTextNl'],
     ['body_text_fr', 'bodyTextFr'],
+    ['body_text_pl', 'bodyTextPl'],
   ]) {
     if (payload[payloadKey] != null
         && await hasColumnCached('contract_blocks', field)) {
@@ -590,6 +591,7 @@ async function updateBlock(id, payload) {
     ['body_text_pt', 'bodyTextPt'],
     ['body_text_nl', 'bodyTextNl'],
     ['body_text_fr', 'bodyTextFr'],
+    ['body_text_pl', 'bodyTextPl'],
   ]) {
     if (payloadKey in payload
         && await hasColumnCached('contract_blocks', field)) {

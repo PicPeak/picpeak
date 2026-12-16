@@ -28,7 +28,7 @@ test('adds the missing translations of the update mail and keeps edited ones', a
   await db('email_template_translations').where({ template_id: template.id, language: 'de' }).update({ subject: 'Edited by the studio' });
   await migration.up(db);
   const rows = await db('email_template_translations').where({ template_id: template.id });
-  expect(rows.map((r) => r.language).sort()).toEqual(['de', 'en', 'es', 'fr', 'nl', 'pt', 'ru', 'sl']);
+  expect(rows.map((r) => r.language).sort()).toEqual(['de', 'en', 'es', 'fr', 'nl', 'pl', 'pt', 'ru', 'sl']);
   expect(rows.find((r) => r.language === 'de').subject).toBe('Edited by the studio');
   expect(rows.find((r) => r.language === 'fr').subject).toBe(migration.TRANSLATIONS.fr.subject);
 });

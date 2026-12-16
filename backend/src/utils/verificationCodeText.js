@@ -10,6 +10,7 @@ const VERIFICATION_CODE_TEXT = {
   en: (code) => `Your verification code is ${code}. It expires in 15 minutes.`,
   de: (code) => `Ihr Bestätigungscode lautet ${code}. Er ist 15 Minuten gültig.`,
   pt: (code) => `Seu código de verificação é ${code}. Ele expira em 15 minutos.`,
+  pl: (code) => `Twój kod weryfikacyjny to ${code}. Wygasa za 15 minut.`,
 };
 
 module.exports = { VERIFICATION_CODE_TEXT };

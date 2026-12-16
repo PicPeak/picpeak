@@ -190,7 +190,7 @@ export const CONTRACT_SECTIONS: ContractBlockSection[] = [
 ];
 
 /** A text per language (#1445): clause overrides and free-text sections. */
-export type ContractLocaleText = Partial<Record<'de' | 'en' | 'fr' | 'nl' | 'pt' | 'ru', string>>;
+export type ContractLocaleText = Partial<Record<'de' | 'en' | 'fr' | 'nl' | 'pt' | 'ru' | 'pl', string>>;
 
 /** A free-text section on a contract (from its template). */
 export interface ContractTextSection {
@@ -249,6 +249,7 @@ export interface ContractBlock {
   bodyTextPt: string | null;
   bodyTextNl: string | null;
   bodyTextFr: string | null;
+  bodyTextPl?: string | null;
   isSystem: boolean;
   isActive: boolean;
   displayOrder: number;
@@ -439,6 +440,7 @@ export interface ContractBlockCreatePayload {
   bodyTextPt?: string | null;
   bodyTextNl?: string | null;
   bodyTextFr?: string | null;
+  bodyTextPl?: string | null;
   description?: string | null;
   displayOrder?: number;
   isActive?: boolean;

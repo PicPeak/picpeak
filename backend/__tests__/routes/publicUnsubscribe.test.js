@@ -175,5 +175,35 @@ describe('GET /api/public/newsletter/unsubscribe/:token', () => {
         valid.text.replace(/action="[^"]*"/, '')
       );
     });
+
+    it('speaks the language of the email link, and keeps it through the confirmation', async () => {
+      const token = newsletterService.unsubscribeToken(customerId);
+      const res = await request(app).get(`${MOUNT}/unsubscribe/${token}?lang=pl`);
+      expect(res.text).toContain('<html lang="pl">');
+      expect(res.text).toContain('Tak, wypisz mnie');
+      expect(res.text).toContain(`/unsubscribe/${token}?lang=pl`);
+      const done = await request(app).post(`${MOUNT}/unsubscribe/${token}?lang=pl`);
+      expect(done.text).toContain('Wypisano Cię z newslettera');
+    });
+
+    it('falls back to the browser language, then English, and never to the customer record', async () => {
+      await db('customer_accounts').where({ id: customerId }).update({ preferred_language: 'pl' });
+      const token = newsletterService.unsubscribeToken(customerId);
+      const polishBrowser = await request(app).get(`${MOUNT}/unsubscribe/${token}`).set('Accept-Language', 'pl-PL,pl;q=0.9');
+      expect(polishBrowser.text).toContain('<html lang="pl">');
+      const german = await request(app).get(`${MOUNT}/unsubscribe/${token}`).set('Accept-Language', 'de-DE,de;q=0.9');
+      expect(german.text).toContain('<html lang="en">');
+      expect(german.text).toContain('Yes, unsubscribe me');
+      const plain = await get(token);
+      expect(plain.text).toContain('<html lang="en">');
+      const unknown = await request(app).get(`${MOUNT}/unsubscribe/${token}?lang=xx`);
+      expect(unknown.text).toContain('<html lang="en">');
+    });
+
+    it('renders the same Polish page for a forged token', async () => {
+      const valid = await request(app).get(`${MOUNT}/unsubscribe/${newsletterService.unsubscribeToken(customerId)}?lang=pl`);
+      const forged = await request(app).get(`${MOUNT}/unsubscribe/bm90LWEtdG9rZW4?lang=pl`);
+      expect(forged.text.replace(/action="[^"]*"/, '')).toBe(valid.text.replace(/action="[^"]*"/, ''));
+    });
   });
 });

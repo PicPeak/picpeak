@@ -7,9 +7,9 @@ import { api } from '../config/api';
 import type { AttachmentSelection, IncludedAttachment } from './documentAttachments.service';
 import type { ContractBlockSection, ContractBodyContent } from './contracts.service';
 
-export type ContractLocale = 'de' | 'en' | 'fr' | 'nl' | 'pt' | 'ru';
+export type ContractLocale = 'de' | 'en' | 'fr' | 'nl' | 'pt' | 'ru' | 'pl';
 /** Tab order in the editors: German and English first. */
-export const CONTRACT_LOCALES: ContractLocale[] = ['de', 'en', 'fr', 'nl', 'pt', 'ru'];
+export const CONTRACT_LOCALES: ContractLocale[] = ['de', 'en', 'fr', 'nl', 'pt', 'ru', 'pl'];
 export type LocaleText = Partial<Record<ContractLocale, string>>;
 
 /**
@@ -85,7 +85,7 @@ export interface ContractConsentDefinition {
   key: string;
   required: boolean;
   version?: number;
-  text: { en?: string; de?: string };
+  text: { en?: string; de?: string; pl?: string };
 }
 
 /** Where a copy came from, and whether the source has a newer version (never applied by itself). */

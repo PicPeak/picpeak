@@ -31,6 +31,7 @@ import { usePublicSettings } from '../../hooks/usePublicSettings';
 import { usePublicDarkMode } from '../../hooks/usePublicDarkMode';
 import { SALUTATION_OPTIONS } from './salutation';
 import { pickThemedLogo } from '../../utils/themedLogo';
+import { isPolishUi, serverErrorMessage } from '../../utils/serverErrorMessage';
 
 interface FormState {
   display_name: string;
@@ -167,9 +168,13 @@ export const CustomerAcceptInvitePage: React.FC = () => {
       if (error.response?.status === 409) {
         setErrors({ form: t('customer.acceptInvite.alreadyExists', 'An account with this email already exists. Please log in instead.') });
       } else if (error.response?.data?.details?.length) {
-        setErrors({ password: error.response.data.details.join(' ') });
+        setErrors({ password: isPolishUi() ? t('customer.acceptInvite.passwordHint', 'At least 8 characters, with one uppercase letter and one number.') : error.response.data.details.join(' ') });
       } else if (error.response?.status === 400) {
-        setErrors({ form: error.response?.data?.error || t('customer.acceptInvite.invalidSubmission', 'Could not create your account.') });
+        setErrors({ form: serverErrorMessage(
+          error,
+          error.response?.data?.error || t('customer.acceptInvite.invalidSubmission', 'Could not create your account.'),
+          t('customer.acceptInvite.invalidSubmission', 'Could not create your account.'),
+        ) });
       } else {
         toast.error(t('customer.acceptInvite.generalError', 'Could not create your account. Please try again.'));
       }

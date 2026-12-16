@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, Input } from '../common';
 import { useGuestIdentity } from '../../contexts/GuestIdentityContext';
 import { useGalleryDialog } from './hooks/useGalleryDialog';
+import { serverErrorMessage } from '../../utils/serverErrorMessage';
 
 interface GuestNamePromptModalProps {
   requireEmail?: boolean;
@@ -67,7 +68,8 @@ export const GuestNamePromptModal: React.FC<GuestNamePromptModalProps> = ({
       await register(name.trim(), email.trim() || undefined);
     } catch (err) {
       const error = err as { response?: { data?: { error?: string } } };
-      setSubmitError(error.response?.data?.error || t('gallery.guestPrompt.error', 'Registration failed'));
+      const fallback = t('gallery.guestPrompt.error', 'Registration failed');
+      setSubmitError(serverErrorMessage(err, error.response?.data?.error || fallback, fallback));
     } finally {
       setSubmitting(false);
     }

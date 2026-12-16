@@ -45,16 +45,16 @@ function escapeHtml(text) {
  * lookup. A confirmation page that needs the API to be healthy in order to
  * render is a confirmation page that fails when it matters.
  */
-function page(title, message, formAction) {
+function page(title, message, formAction, language = 'en') {
   const action = formAction
     ? `
     <form method="POST" action="${escapeHtml(formAction)}" style="margin-top:20px;">
       <button type="submit" style="background:#5C8762;color:#fff;border:0;border-radius:6px;
-        padding:12px 24px;font-size:14px;cursor:pointer;">Yes, unsubscribe me</button>
+        padding:12px 24px;font-size:14px;cursor:pointer;">${escapeHtml(PAGE_TEXT[language].button)}</button>
     </form>`
     : '';
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${language}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -79,13 +79,38 @@ function page(title, message, formAction) {
 </html>`;
 }
 
-const OK_TITLE = 'You have been unsubscribed';
-const OK_MESSAGE = 'You will no longer receive newsletters from us. '
-  + 'Transactional emails about your galleries, quotes and invoices are not affected.';
+const PAGE_TEXT = {
+  en: {
+    okTitle: 'You have been unsubscribed',
+    okMessage: 'You will no longer receive newsletters from us. '
+      + 'Transactional emails about your galleries, quotes and invoices are not affected.',
+    confirmTitle: 'Unsubscribe from our newsletter?',
+    confirmMessage: 'Confirm below and you will no longer receive newsletters from us. '
+      + 'Transactional emails about your galleries, quotes and invoices are not affected.',
+    button: 'Yes, unsubscribe me',
+  },
+  pl: {
+    okTitle: 'Wypisano Cię z newslettera',
+    okMessage: 'Nie będziesz już otrzymywać od nas newsletterów. '
+      + 'Nie dotyczy to wiadomości o Twoich galeriach, ofertach i fakturach.',
+    confirmTitle: 'Wypisać się z newslettera?',
+    confirmMessage: 'Potwierdź poniżej, a nie będziesz już otrzymywać od nas newsletterów. '
+      + 'Nie dotyczy to wiadomości o Twoich galeriach, ofertach i fakturach.',
+    button: 'Tak, wypisz mnie',
+  },
+};
 
-const CONFIRM_TITLE = 'Unsubscribe from our newsletter?';
-const CONFIRM_MESSAGE = 'Confirm below and you will no longer receive newsletters from us. '
-  + 'Transactional emails about your galleries, quotes and invoices are not affected.';
+/**
+ * The page's language, English or Polish: the email's own (`?lang=`, set on
+ * the link the newsletter carries), else the browser's, else English. Never the
+ * customer's stored preference — looking that up would make the page differ
+ * between a valid and an invalid token, the very oracle this file avoids.
+ */
+function pageLanguage(req) {
+  const fromLink = String(req.query.lang || '').toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(PAGE_TEXT, fromLink)) return fromLink;
+  return req.acceptsLanguages(...Object.keys(PAGE_TEXT)) || 'en';
+}
 
 // The GET only ASKS. Mail-security scanners, link prefetchers and corporate
 // gateways follow every URL in a message before a human ever sees it — a GET
@@ -98,13 +123,16 @@ router.get(
   (req, res) => {
     // Rendered for ANY token, valid or not — see the file header. A scanner
     // and a real recipient must not be able to tell the difference.
-    const action = `/api/public/newsletter/unsubscribe/${encodeURIComponent(req.params.token)}`;
+    const language = pageLanguage(req);
+    const text = PAGE_TEXT[language];
+    const action = `/api/public/newsletter/unsubscribe/${encodeURIComponent(req.params.token)}`
+      + (language === 'en' ? '' : `?lang=${language}`);
     return res
       .status(200)
       .type('html')
       .set('Cache-Control', 'no-store')
       .set('X-Robots-Tag', 'noindex, nofollow')
-      .send(page(CONFIRM_TITLE, CONFIRM_MESSAGE, action));
+      .send(page(text.confirmTitle, text.confirmMessage, action, language));
   }
 );
 
@@ -113,12 +141,14 @@ router.post(
   unsubscribeLimiter,
   async (req, res) => {
     // Every branch answers identically — the anti-enumeration property.
+    const language = pageLanguage(req);
+    const text = PAGE_TEXT[language];
     const respond = () => res
       .status(200)
       .type('html')
       .set('Cache-Control', 'no-store')
       .set('X-Robots-Tag', 'noindex, nofollow')
-      .send(page(OK_TITLE, OK_MESSAGE));
+      .send(page(text.okTitle, text.okMessage, undefined, language));
 
     try {
       const customerId = newsletterService.verifyUnsubscribeToken(req.params.token);

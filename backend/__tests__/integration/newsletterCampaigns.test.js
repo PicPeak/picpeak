@@ -241,6 +241,28 @@ describe('newsletter campaigns', () => {
       expect((await newsletterService.renderForRecipient(campaign, german)).language).toBe('de');
     });
 
+    it('writes the appended unsubscribe link in the recipient language and carries it to the page', async () => {
+      const polish = await seedCustomer({ preferred_language: 'pl' });
+      const campaign = await seedCampaign({ bodyHtml: '<p>No link in here</p>', language: 'en' });
+
+      const { html } = await newsletterService.renderForRecipient(campaign, polish);
+
+      expect(html).toContain('Wypisz się z tych wiadomości');
+      const match = html.match(/\/api\/public\/newsletter\/unsubscribe\/([A-Za-z0-9_-]+)\?lang=pl/);
+      expect(match).not.toBeNull();
+      expect(newsletterService.verifyUnsubscribeToken(match[1])).toBe(polish.id);
+    });
+
+    it('leaves the footer of every other language as it was', async () => {
+      const german = await seedCustomer({ preferred_language: 'de' });
+      const campaign = await seedCampaign({ bodyHtml: '<p>No link in here</p>', language: 'en' });
+
+      const { html } = await newsletterService.renderForRecipient(campaign, german);
+
+      expect(html).toContain('Unsubscribe from these emails');
+      expect(html).not.toContain('?lang=');
+    });
+
     it('falls back to the campaign language when the customer has none', async () => {
       const customer = await seedCustomer({ preferred_language: null });
       const campaign = await seedCampaign({ language: 'de' });

@@ -14,7 +14,8 @@ const { bookableServices } = require('../bookingService');
 const publicSite = require('../publicSiteService');
 const { collectReferences, MAX_CUSTOM_CSS, LEGAL_SLUGS } = require('./document');
 const media = require('./media');
-const { legalPageName } = require('./renderer');
+const { legalPageName, WEBSITE_LOCALES } = require('./renderer');
+const { cmsVersion } = require('../../utils/cmsLanguage');
 const { FONT_NAME_PATTERN, flag, safeUrl } = require('./validators');
 
 function firstFamily(value) {
@@ -158,7 +159,11 @@ async function legalPages(locale) {
   for (const slug of LEGAL_SLUGS) {
     const row = bySlug.get(slug);
     if (!row) continue;
-    pages[slug] = { href: externalLegalUrl(row) || `/${slug}`, label: (locale === 'de' ? row.title_de : row.title_en) || legalPageName(locale, slug) };
+    const version = cmsVersion(row, locale);
+    // A language without its own version of the page still gets the page's
+    // usual name in that language, not the English title.
+    const label = version.language === locale ? version.title : null;
+    pages[slug] = { href: externalLegalUrl(row) || `/${slug}`, label: label || legalPageName(locale, slug) };
     if (flag(row.show_in_footer)) footer.push(pages[slug]);
   }
   return { pages, footer };
@@ -190,7 +195,7 @@ async function buildContext(document, page, {
   const settings = await getAppSettings([
     'general_default_language', 'seo_allow_indexing', 'seo_meta_noindex', 'seo_meta_nofollow', 'seo_meta_noai',
   ]);
-  const locale = settings.general_default_language === 'de' ? 'de' : 'en';
+  const locale = WEBSITE_LOCALES.includes(settings.general_default_language) ? settings.general_default_language : 'en';
   const [themeInfo, photos, assets, events, packages, booking, legal, baseUrl] = await Promise.all([
     resolveTheme(document.theme),
     media.loadEligiblePhotos(refs.photoIds, { views }),

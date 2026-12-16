@@ -23,6 +23,7 @@ import { bookingService, type PublicRequestResult, type PublicService, type Slot
 import type { FactorValue, PricingFactor } from '../../services/quoteCatalog.service';
 import { formatMoneyMinor } from '../../utils/money';
 import { addDays, isoWeekday, zonedWallClock } from '../../utils/zonedWallClock';
+import { serverErrorMessage } from '../../utils/serverErrorMessage';
 
 /** The public factor shape as the shared inputs expect it (prices stay on the server). */
 function asFactor(f: PublicService['factors'][number], currency: string): PricingFactor {
@@ -35,7 +36,7 @@ function asFactor(f: PublicService['factors'][number], currency: string): Pricin
   };
 }
 
-const errorText = (err: any, fallback: string): string => err?.response?.data?.error || fallback;
+const errorText = (err: any, fallback: string): string => serverErrorMessage(err, err?.response?.data?.error || fallback, fallback);
 
 export const BookingPage: React.FC = () => {
   const { t, i18n } = useTranslation();

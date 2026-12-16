@@ -3,7 +3,7 @@
 /**
  * The declarations a signer confirms (#1446).
  *
- * A template version defines them: `[{ key, required, version, text: { en, de } }]`.
+ * A template version defines them: `[{ key, required, version, text: { en, de, pl } }]`.
  * Publishing freezes them with the version (they are part of its content
  * hash), sending copies them into the contract's content snapshot (so the
  * hash a signature is bound to covers the wording), and signing records
@@ -22,7 +22,7 @@ const { ensureInt } = require('../../utils/numericHelpers');
 const KEY_RE = /^[a-z0-9_]{1,40}$/;
 const MAX_CONSENTS = 8;
 const MAX_TEXT = 1000;
-const LOCALES = ['en', 'de'];
+const LOCALES = ['en', 'de', 'pl'];
 
 // Today's wording, which every existing version was backfilled with
 // (migration 252) and which a contract made without a template signs with.
@@ -35,6 +35,22 @@ const DEFAULT_CONSENTS = Object.freeze([Object.freeze({
     de: 'Ich habe diesen Vertrag gelesen und erkläre mich mit seinen Bedingungen einverstanden.',
   }),
 })]);
+
+// The shipped declaration's Polish wording. Added to a Polish contract's own
+// snapshot only (forContract), never to DEFAULT_CONSENTS: the wording's
+// sha256 covers every language, so changing the default would change what
+// every other contract's signers are recorded as having confirmed.
+const POLISH_DEFAULT_ACCEPTANCE = 'Zapoznałem(-am) się z treścią tej umowy i akceptuję jej warunki.';
+
+/** A Polish contract's declarations: the shipped one, unchanged by the studio, gains its Polish wording. */
+function withPolishDefault(list) {
+  const shipped = DEFAULT_CONSENTS[0];
+  return list.map((c) => {
+    const untouched = c.key === shipped.key && c.text.en === shipped.text.en
+      && (c.text.de === undefined || c.text.de === shipped.text.de);
+    return untouched && !c.text.pl ? { ...c, text: { ...c.text, pl: POLISH_DEFAULT_ACCEPTANCE } } : c;
+  });
+}
 
 const invalid = (message) => new AppError(message, 400, 'TEMPLATE_INVALID');
 
@@ -108,12 +124,13 @@ function sanitizeConsents(input, previous = []) {
  */
 async function forContract(contract) {
   const { db } = require('../../database/db');
+  const forLanguage = (list) => (contract.language === 'pl' ? withPolishDefault(list) : list);
   if (contract.template_version_id) {
     const version = await db('contract_template_versions').where({ id: contract.template_version_id }).first('consents');
     const list = parseConsents(version && version.consents);
-    if (list && list.length) return list;
+    if (list && list.length) return forLanguage(list);
   }
-  return parseConsents(JSON.stringify(DEFAULT_CONSENTS));
+  return forLanguage(parseConsents(JSON.stringify(DEFAULT_CONSENTS)));
 }
 
 /** Problems that keep a version from being published. */
@@ -164,6 +181,8 @@ function answers(frozen, submitted) {
 module.exports = {
   DEFAULT_CONSENTS,
   MAX_CONSENTS,
+  POLISH_DEFAULT_ACCEPTANCE,
+  _internal: { withPolishDefault },
   parseConsents,
   forContract,
   sanitizeConsents,

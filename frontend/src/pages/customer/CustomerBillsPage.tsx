@@ -21,6 +21,7 @@ import { toast } from 'react-toastify';
 import { formatMoney } from '../../utils/money';
 import { formatShortDate } from '../../utils/dateShort';
 import { FilterSortBar, PortalLoadError, sortPortalRows, type SortKey } from './PortalListControls';
+import { serverErrorMessage } from '../../utils/serverErrorMessage';
 
 type StatusFilter = 'all' | 'sent' | 'paid' | 'overdue' | 'outstanding';
 
@@ -83,7 +84,11 @@ export const CustomerBillsPage: React.FC = () => {
       win.location.href = url;
     } catch (err: any) {
       win.close();
-      toast.error(err?.response?.data?.error || err.message || 'Failed to load invoice PDF');
+      toast.error(serverErrorMessage(
+        err,
+        err?.response?.data?.error || err.message || 'Failed to load invoice PDF',
+        t('customer.bills.pdfError', 'The invoice PDF could not be loaded. Please try again.'),
+      ));
     }
   };
 

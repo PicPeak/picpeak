@@ -20,6 +20,7 @@ import { toast } from 'react-toastify';
 import { formatMoneyMinor } from '../../utils/money';
 import { formatShortDate } from '../../utils/dateShort';
 import { FilterSortBar, PortalLoadError, sortPortalRows, type SortKey } from './PortalListControls';
+import { serverErrorMessage } from '../../utils/serverErrorMessage';
 
 type StatusFilter = 'all' | 'sent' | 'accepted' | 'declined' | 'expired' | 'converted';
 
@@ -128,7 +129,11 @@ const QuoteRow: React.FC<{ q: CustomerQuote }> = ({ q }) => {
       win.location.href = url;
     } catch (err: any) {
       win.close();
-      toast.error(err?.response?.data?.error || err.message || 'Failed to load quote PDF');
+      toast.error(serverErrorMessage(
+        err,
+        err?.response?.data?.error || err.message || 'Failed to load quote PDF',
+        t('customer.quotes.pdfError', 'The quote PDF could not be loaded. Please try again.'),
+      ));
     }
   };
 

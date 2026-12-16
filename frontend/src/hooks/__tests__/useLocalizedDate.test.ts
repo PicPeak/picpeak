@@ -31,6 +31,7 @@ describe('useLocalizedDate locale resolution', () => {
     ['pt', 'março', 'quarta-feira'],
     ['ru', 'марта', 'среда'],
     ['sl', 'marec', 'sreda'],
+    ['pl', 'marca', 'środa'],
     ['de-DE', 'März', 'Mittwoch'],
     ['pt-BR', 'março', 'quarta-feira'],
   ])('%s → month %s, weekday %s', (lang, month, weekday) => {

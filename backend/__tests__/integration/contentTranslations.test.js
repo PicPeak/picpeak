@@ -115,7 +115,7 @@ describe('multilingual gallery texts (issue 2550)', () => {
     ]);
     expect(res.status).toBe(200);
     expect(res.body.text_language_mode).toBe('off');
-    expect(res.body.languages).toEqual(['en', 'de', 'es', 'fr', 'nl', 'pt', 'ru', 'sl']);
+    expect(res.body.languages).toEqual(['en', 'de', 'es', 'fr', 'nl', 'pt', 'ru', 'sl', 'pl']);
     const byKey = Object.fromEntries(res.body.translations.map((r) => [`${r.entity_type}:${r.field}`, r.text]));
     expect(byKey).toEqual({
       'event:event_name': 'Wedding',

@@ -94,10 +94,21 @@ const TEXT = {
     uploadHere: 'Tukaj naložite svoje datoteke.',
     uploadFiles: 'Naloži datoteke',
   },
+  pl: {
+    galleryOn: 'Galeria zdjęć {name} z {date}.',
+    gallery: 'Galeria zdjęć {name}.',
+    shared: 'Galeria zdjęć udostępniona w PicPeak.',
+    untitled: 'Galeria zdjęć',
+    viewGallery: 'Zobacz galerię',
+    filesShared: 'Pliki udostępnione dla Ciebie.',
+    viewFiles: 'Zobacz pliki',
+    uploadHere: 'Prześlij tutaj swoje pliki.',
+    uploadFiles: 'Prześlij pliki',
+  },
 };
 
 const OG_LOCALE = {
-  en: 'en_US', de: 'de_DE', es: 'es_ES', fr: 'fr_FR', nl: 'nl_NL', pt: 'pt_BR', ru: 'ru_RU', sl: 'sl_SI',
+  en: 'en_US', de: 'de_DE', es: 'es_ES', fr: 'fr_FR', nl: 'nl_NL', pt: 'pt_BR', ru: 'ru_RU', sl: 'sl_SI', pl: 'pl_PL',
 };
 
 function normaliseLanguage(value) {

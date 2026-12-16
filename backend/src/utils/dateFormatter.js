@@ -9,7 +9,7 @@ const DEFAULT_FORMAT = {
   locale: 'en-GB'
 };
 
-const LANGUAGE_LOCALES = { es: 'es-ES', fr: 'fr-FR', nl: 'nl-NL', ru: 'ru-RU', sl: 'sl-SI' };
+const LANGUAGE_LOCALES = { es: 'es-ES', fr: 'fr-FR', nl: 'nl-NL', pl: 'pl-PL', ru: 'ru-RU', sl: 'sl-SI' };
 
 // Format date based on system settings. `monthNames: true` names the month
 // of a long date in every app language, not only de and pt (the link preview,

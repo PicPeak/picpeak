@@ -21,7 +21,7 @@ const translations = async () => {
 
 test('the default confirmation texts carry no visitor text', async () => {
   const { template, rows } = await translations();
-  expect(rows).toHaveLength(3);
+  expect(rows).toHaveLength(4); // en, de, pt (382) and pl (398)
   for (const row of rows) expect(`${row.subject}${row.body_html}${row.body_text}`).not.toContain('{{sender_name}}');
   expect(JSON.parse(template.variables)).toEqual(['business_name']);
 });

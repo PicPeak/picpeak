@@ -63,6 +63,7 @@ import {
   type SigningSessionContract,
 } from '../../services/publicContractSigning.service';
 import { radioGroupKeyDown } from '../../utils/ariaKeyboard';
+import { serverErrorMessage } from '../../utils/serverErrorMessage';
 
 const PRIMARY_BUTTON = 'px-4 py-2 rounded-md bg-accent-strong text-accent-fg text-sm hover:opacity-90 disabled:opacity-50';
 const SECONDARY_BUTTON = 'px-3 py-1.5 rounded-md border border-border-token text-sm inline-flex items-center gap-1 disabled:opacity-50 text-theme';
@@ -1480,7 +1481,7 @@ export const ContractResponseView: React.FC<{ adapter: ContractDocumentAdapter }
     },
     onError: (err: any) => {
       if (handleAccessError(err)) return;
-      setError(err?.response?.data?.error || 'Failed to sign');
+      setError(serverErrorMessage(err, err?.response?.data?.error || 'Failed to sign', t('publicContract.signFailed', 'The contract could not be signed. Please try again.')));
     },
   });
 
@@ -1493,7 +1494,7 @@ export const ContractResponseView: React.FC<{ adapter: ContractDocumentAdapter }
     },
     onError: (err: any) => {
       if (handleAccessError(err)) return;
-      setError(err?.response?.data?.error || 'Upload failed');
+      setError(serverErrorMessage(err, err?.response?.data?.error || 'Upload failed', t('publicContract.uploadFailed', 'The upload failed. Please try again.')));
     },
   });
 

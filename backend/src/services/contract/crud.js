@@ -145,6 +145,8 @@ async function getContractById(id) {
           ? ['blk.body_text_nl as block_body_text_nl'] : []),
         ...(await hasColumnCached('contract_blocks', 'body_text_fr')
           ? ['blk.body_text_fr as block_body_text_fr'] : []),
+        ...(await hasColumnCached('contract_blocks', 'body_text_pl')
+          ? ['blk.body_text_pl as block_body_text_pl'] : []),
         'blk.is_system as block_is_system',
       );
     // Free-text sections (#1445), in contract order.

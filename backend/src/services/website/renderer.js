@@ -94,7 +94,43 @@ const STRINGS = {
     navLinks: 'Links',
     videoInPreview: 'Das Video läuft auf der veröffentlichten Seite',
   },
+  pl: {
+    menu: 'Menu',
+    home: 'Strona główna',
+    viewGallery: 'Zobacz galerię',
+    name: 'Imię i nazwisko',
+    email: 'E-mail',
+    phone: 'Telefon',
+    date: 'Data wydarzenia',
+    message: 'Wiadomość',
+    send: 'Wyślij wiadomość',
+    sent: 'Dziękujemy! Twoja wiadomość została wysłana.',
+    failed: 'Nie udało się wysłać wiadomości. Spróbuj ponownie później.',
+    book: 'Zarezerwuj',
+    leaveEmpty: 'Pozostaw to pole puste',
+    from: 'od',
+    support: 'Kontakt',
+    privacy: 'Polityka prywatności',
+    imprint: 'Nota prawna',
+    terms: 'Regulamin',
+    previewForm: 'W podglądzie formularz jest wyłączony.',
+    bookingHidden: 'Ukryte na stronie: rezerwacja dla klientów jest wyłączona lub nie ma jeszcze nic do zarezerwowania.',
+    captchaFailed: 'Weryfikacja antyspamowa nie powiodła się. Uzupełnij ją i wyślij wiadomość ponownie.',
+    secondContactForm: 'Na stronie wyświetlany jest tylko jeden formularz kontaktowy. Usuń ten lub przenieś go na inną stronę.',
+    reloadForm: 'Ten formularz został właśnie zaktualizowany. Odśwież stronę i wyślij wiadomość ponownie.',
+    follow: 'Obserwuj',
+    backHome: 'Wróć na stronę główną',
+    skip: 'Przejdź do treści',
+    navMain: 'Główna',
+    navPages: 'Strony',
+    navLinks: 'Linki',
+    videoInPreview: 'Film odtwarza się na opublikowanej stronie',
+  },
 };
+
+/** Languages the public website renders in; any other default language gets English. */
+const WEBSITE_LOCALES = Object.keys(STRINGS);
+const INTL_LOCALES = { en: 'en-GB', de: 'de-CH', pl: 'pl-PL' };
 
 function strings(locale) {
   return STRINGS[locale] || STRINGS.en;
@@ -323,7 +359,7 @@ function formatDate(value, locale) {
   const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(day) ? `${day}T12:00:00Z` : day);
   if (Number.isNaN(date.getTime())) return '';
   try {
-    return new Intl.DateTimeFormat(locale === 'de' ? 'de-CH' : 'en-GB', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(date);
+    return new Intl.DateTimeFormat(INTL_LOCALES[locale] || INTL_LOCALES.en, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(date);
   } catch {
     return '';
   }
@@ -361,7 +397,7 @@ function renderTestimonials(block, ctx) {
 
 function formatMoney(minor, currency, locale) {
   try {
-    return new Intl.NumberFormat(locale === 'de' ? 'de-CH' : 'en-GB', { style: 'currency', currency: currency || 'CHF', maximumFractionDigits: minor % 100 === 0 ? 0 : 2 }).format(minor / 100);
+    return new Intl.NumberFormat(INTL_LOCALES[locale] || INTL_LOCALES.en, { style: 'currency', currency: currency || 'CHF', maximumFractionDigits: minor % 100 === 0 ? 0 : 2 }).format(minor / 100);
   } catch {
     return `${(minor / 100).toFixed(2)} ${currency || ''}`.trim();
   }
@@ -964,7 +1000,7 @@ function renderHead(ctx, body) {
   const css = [fontFaces(ctx.fonts), brandCssVariables(ctx.branding.colors || {}), themeCss(ctx), BASE_CSS,
     ctx.preview ? PREVIEW_CSS : '', ctx.customCss || ''].join('\n');
   return `<!DOCTYPE html>
-<html lang="${esc(ctx.locale === 'de' ? 'de' : 'en')}">
+<html lang="${esc(STRINGS[ctx.locale] ? ctx.locale : 'en')}">
 <head>
 ${tags.join('\n')}
 <style>${escapeCssForStyleElement(css)}</style>
@@ -1044,5 +1080,6 @@ module.exports = {
   srcsetFor,
   pageHref,
   legalPageName,
+  WEBSITE_LOCALES,
   _internal: { fontFaces },
 };

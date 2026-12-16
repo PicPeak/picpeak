@@ -3,7 +3,7 @@
 /**
  * The legal notice a contract is signed under (#1446): what kind of
  * signature this is, and what it is not. Configurable per language in
- * `crm_contracts_legal_notice` ({ en, de }); a language left empty falls back
+ * `crm_contracts_legal_notice` ({ en, de, pl }); a language left empty falls back
  * to the default below.
  *
  * It is copied into the content snapshot at send, so the notice is part of
@@ -27,15 +27,24 @@ const DEFAULT_LEGAL_NOTICE = Object.freeze({
     + 'unterzeichnet werden.',
 });
 
-/** The notice as configured now, every language filled in. */
-async function currentLegalNotice() {
+// Polish (pl) is frozen only into a Polish contract's snapshot, so every
+// other contract's snapshot, and the hash its signatures are bound to, stays
+// exactly what it was.
+const POLISH_LEGAL_NOTICE = 'Podpisano zwykłym podpisem elektronicznym: każda osoba podpisująca po stronie klienta '
+  + 'została zweryfikowana jednorazowym kodem wysłanym na jej adres e-mail albo przez zalogowanie się do konta klienta, '
+  + 'a każdy krok jest zapisany w dzienniku podpisów połączonym łańcuchem skrótów. Nie jest to zaawansowany ani '
+  + 'kwalifikowany podpis elektroniczny. Umowy, dla których prawo wymaga formy pisemnej, należy podpisać na papierze.';
+
+/** The notice as configured now, every language filled in; Polish too for a Polish contract. */
+async function currentLegalNotice({ language } = {}) {
   const raw = await getAppSetting('crm_contracts_legal_notice', null);
   const configured = raw && typeof raw === 'object' ? raw : {};
+  const configuredText = (locale) => (typeof configured[locale] === 'string' ? configured[locale].trim().slice(0, MAX) : '');
   const out = {};
   for (const locale of Object.keys(DEFAULT_LEGAL_NOTICE)) {
-    const value = typeof configured[locale] === 'string' ? configured[locale].trim().slice(0, MAX) : '';
-    out[locale] = value || DEFAULT_LEGAL_NOTICE[locale];
+    out[locale] = configuredText(locale) || DEFAULT_LEGAL_NOTICE[locale];
   }
+  if (language === 'pl') out.pl = configuredText('pl') || POLISH_LEGAL_NOTICE;
   return out;
 }
 
@@ -45,4 +54,4 @@ function pickNotice(notice, locale) {
   return notice[locale] || notice.en || notice.de || null;
 }
 
-module.exports = { DEFAULT_LEGAL_NOTICE, currentLegalNotice, pickNotice };
+module.exports = { DEFAULT_LEGAL_NOTICE, POLISH_LEGAL_NOTICE, currentLegalNotice, pickNotice };

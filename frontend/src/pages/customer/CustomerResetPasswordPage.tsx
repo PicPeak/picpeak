@@ -20,6 +20,7 @@ import { customerService } from '../../services/customer.service';
 import { usePublicSettings } from '../../hooks/usePublicSettings';
 import { usePublicDarkMode } from '../../hooks/usePublicDarkMode';
 import { pickThemedLogo } from '../../utils/themedLogo';
+import { isPolishUi, serverErrorMessage } from '../../utils/serverErrorMessage';
 
 export const CustomerResetPasswordPage: React.FC = () => {
   const { t } = useTranslation();
@@ -90,9 +91,13 @@ export const CustomerResetPasswordPage: React.FC = () => {
       navigate('/customer/login?reset=1', { replace: true });
     } catch (error: any) {
       if (error.response?.data?.details?.length) {
-        setErrors({ password: error.response.data.details.join(' ') });
+        setErrors({ password: isPolishUi() ? t('customer.resetPassword.hint', 'At least 8 characters with one uppercase letter and one number.') : error.response.data.details.join(' ') });
       } else if (error.response?.status === 400) {
-        setErrors({ form: error.response?.data?.error || t('customer.resetPassword.invalidSubmission', 'Could not update your password.') });
+        setErrors({ form: serverErrorMessage(
+          error,
+          error.response?.data?.error || t('customer.resetPassword.invalidSubmission', 'Could not update your password.'),
+          t('customer.resetPassword.invalidSubmission', 'Could not update your password.'),
+        ) });
       } else {
         toast.error(t('customer.resetPassword.generalError', 'Could not update your password. Please try again.'));
       }

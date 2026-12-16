@@ -87,7 +87,7 @@ function libraryBodies(block: ContractBlock): LocaleText {
   const out: LocaleText = {};
   const pairs: Array<[ContractLocale, string | null]> = [
     ['en', block.bodyText], ['de', block.bodyTextDe], ['ru', block.bodyTextRu],
-    ['pt', block.bodyTextPt], ['nl', block.bodyTextNl], ['fr', block.bodyTextFr],
+    ['pt', block.bodyTextPt], ['nl', block.bodyTextNl], ['fr', block.bodyTextFr], ['pl', block.bodyTextPl ?? null],
   ];
   for (const [locale, text] of pairs) if (text && text.trim()) out[locale] = text;
   return out;

@@ -413,6 +413,7 @@ export const InlineCustomerCreate: React.FC<Props> = ({ onCreated, onCancel, mod
             <option value="nl">Nederlands</option>
             <option value="pt">Português</option>
             <option value="ru">Русский</option>
+            <option value="pl">Polski</option>
           </select>
         </div>
       </div>

@@ -43,6 +43,7 @@ function languageToLocale(language?: string): string {
     case 'en': return 'en-US';
     case 'fr': return 'fr-CH';
     case 'nl': return 'nl-NL';
+    case 'pl': return 'pl-PL';
     case 'pt': return 'pt-BR';
     case 'ru': return 'ru-RU';
     default:   return language;

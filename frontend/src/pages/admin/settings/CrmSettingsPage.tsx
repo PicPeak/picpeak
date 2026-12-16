@@ -603,12 +603,14 @@ export const CrmSettingsPage: React.FC = () => {
           />
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
-          {(['de', 'en'] as const).map((locale) => (
+          {(['de', 'en', 'pl'] as const).map((locale) => (
             <div key={locale}>
               <label htmlFor={`crm-legal-notice-${locale}`} className="block text-sm font-medium text-body mb-1">
                 {locale === 'de'
                   ? t('crmSettings.crm_contracts_legal_notice.labelDe', 'Legal notice on signed contracts (German)')
-                  : t('crmSettings.crm_contracts_legal_notice.labelEn', 'Legal notice on signed contracts (English)')}
+                  : locale === 'pl'
+                    ? t('crmSettings.crm_contracts_legal_notice.labelPl', 'Legal notice on signed contracts (Polish)')
+                    : t('crmSettings.crm_contracts_legal_notice.labelEn', 'Legal notice on signed contracts (English)')}
               </label>
               <textarea
                 id={`crm-legal-notice-${locale}`}

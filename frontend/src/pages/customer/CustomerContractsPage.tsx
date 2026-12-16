@@ -24,6 +24,7 @@ import { contractStatusLabel } from '../../utils/contractStatus';
 import {
   FilterSortBar, PortalLoadError, SORT_OPTIONS, sortPortalRows, type PortalOption, type SortKey,
 } from './PortalListControls';
+import { serverErrorMessage } from '../../utils/serverErrorMessage';
 
 type ContractSort = Extract<SortKey, 'newest' | 'oldest'>;
 const CONTRACT_SORT_OPTIONS = SORT_OPTIONS.slice(0, 2) as PortalOption<ContractSort>[];
@@ -166,7 +167,11 @@ const ContractRow: React.FC<{ c: CustomerContract }> = ({ c }) => {
       w.location.href = await load();
     } catch (err: any) {
       w.close();
-      toast.error(err?.response?.data?.error || 'Download failed');
+      toast.error(serverErrorMessage(
+        err,
+        err?.response?.data?.error || 'Download failed',
+        t('customer.contracts.downloadError', 'The download failed. Please try again.'),
+      ));
     }
   }
 

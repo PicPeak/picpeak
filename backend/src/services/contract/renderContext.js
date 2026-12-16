@@ -333,7 +333,7 @@ async function buildContentSnapshot(contract, inclusions, textSections = []) {
     // The declarations a signer confirms, wording included (#1446).
     consents: await require('./consents').forContract(contract),
     // And the legal notice it is signed under (#1446).
-    legalNotice: await require('./legalNotice').currentLegalNotice(),
+    legalNotice: await require('./legalNotice').currentLegalNotice({ language: contract.language }),
   };
   return { snapshot, sha256: canonicalSha256(snapshot) };
 }

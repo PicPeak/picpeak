@@ -47,6 +47,7 @@ const BODY_FIELD_BY_LOCALE: Record<string, keyof ContractBlock> = {
   pt: 'bodyTextPt',
   nl: 'bodyTextNl',
   fr: 'bodyTextFr',
+  pl: 'bodyTextPl',
 };
 
 /** Payload-key version of the same map — what the create/update API
@@ -58,6 +59,7 @@ const PAYLOAD_KEY_BY_LOCALE: Record<string, string> = {
   pt: 'bodyTextPt',
   nl: 'bodyTextNl',
   fr: 'bodyTextFr',
+  pl: 'bodyTextPl',
 };
 
 /** Selection state — either editing an existing block or composing
@@ -121,12 +123,13 @@ export const BlockLibraryPage: React.FC = () => {
         pt: b.bodyTextPt || '',
         nl: b.bodyTextNl || '',
         fr: b.bodyTextFr || '',
+        pl: b.bodyTextPl || '',
       });
     } else if (selection?.mode === 'new') {
       setSection('basics');
       setName('');
       setDescription('');
-      setBodies({ en: '', de: '', ru: '', pt: '', nl: '', fr: '' });
+      setBodies({ en: '', de: '', ru: '', pt: '', nl: '', fr: '', pl: '' });
     }
     setEditingLang('en');
   }, [selection]);

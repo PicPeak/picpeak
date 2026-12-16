@@ -678,7 +678,7 @@ describe('vocabulary', () => {
     for (const { key } of vocabulary) expect(key).toMatch(/^[a-z][a-z_]{1,63}$/);
   });
 
-  it.each(['de', 'en', 'es', 'fr', 'nl', 'pt', 'ru', 'sl'])('%s names every tag, and nothing else', (locale) => {
+  it.each(['de', 'en', 'es', 'fr', 'nl', 'pl', 'pt', 'ru', 'sl'])('%s names every tag, and nothing else', (locale) => {
     const names = JSON.parse(
       fs.readFileSync(path.join(repo, `frontend/src/i18n/locales/${locale}.json`), 'utf8'),
     ).gallery.tags.names;

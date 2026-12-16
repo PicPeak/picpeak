@@ -7,6 +7,8 @@ export interface CMSPage {
   title_de: string;
   content_en: string;
   content_de: string;
+  title_pl?: string | null;
+  content_pl?: string | null;
   logo_url: string | null;
   use_external_url: boolean;
   external_url: string | null;

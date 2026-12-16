@@ -1,5 +1,6 @@
 import i18n from '../../i18n/config';
 import { api } from '../../config/api';
+import { serverErrorMessage } from '../../utils/serverErrorMessage';
 export interface Option {
   id: string;
   name: string;
@@ -138,8 +139,10 @@ export function errorMessage(error: unknown) {
     response?: { data?: { error?: string } };
     message?: string;
   };
-  return (
-    e.response?.data?.error || e.message || i18n.t('common.retry', 'Retry')
+  return serverErrorMessage(
+    error,
+    e.response?.data?.error || e.message || i18n.t('common.retry', 'Retry'),
+    i18n.t('errors.somethingWentWrong', 'Something went wrong'),
   );
 }
 /** Parcel carriers the backend builds tracking links for (issue 2422). */

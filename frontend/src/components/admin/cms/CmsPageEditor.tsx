@@ -19,6 +19,9 @@ import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
 import { useMutationWithToast } from '../../../hooks';
 import { useUnsavedChanges } from '../../../contexts/UnsavedChangesContext';
 
+type CmsLang = 'en' | 'de' | 'pl';
+const LANG_NAMES: Record<CmsLang, string> = { en: 'English', de: 'German', pl: 'Polish' };
+
 interface CmsPageEditorProps {
   slug: string;
   /** 'bar': the page's save bar (Settings › CMS); 'inline': Save and Discard here (a dialog). */
@@ -33,7 +36,7 @@ export const CmsPageEditor: React.FC<CmsPageEditorProps> = ({ slug, saveMode = '
   const pageTitle = useCmsPageTitle();
   const { formatDateTime: fmtDateTime } = useLocalizedDate();
   const queryClient = useQueryClient();
-  const [editingLang, setEditingLang] = useState<'en' | 'de'>('en');
+  const [editingLang, setEditingLang] = useState<CmsLang>('en');
   const [editForm, setEditForm] = useState<Partial<CMSPage>>({});
   const [hasUnsavedChanges, setHasUnsavedChangesState] = useState(false);
   const setHasUnsavedChanges = (dirty: boolean) => {
@@ -127,7 +130,7 @@ export const CmsPageEditor: React.FC<CmsPageEditorProps> = ({ slug, saveMode = '
     },
   });
 
-  const langTab = (lang: 'en' | 'de', label: string) => (
+  const langTab = (lang: CmsLang, label: string) => (
     <button
       type="button"
       onClick={() => setEditingLang(lang)}
@@ -161,6 +164,7 @@ export const CmsPageEditor: React.FC<CmsPageEditorProps> = ({ slug, saveMode = '
         <div className="flex gap-2">
           {langTab('en', 'English')}
           {langTab('de', 'Deutsch')}
+          {langTab('pl', 'Polski')}
         </div>
       </div>
 
@@ -221,11 +225,11 @@ export const CmsPageEditor: React.FC<CmsPageEditorProps> = ({ slug, saveMode = '
         {/* Title */}
         <div>
           <label className="block text-sm font-medium text-body mb-1">
-            {t('cms.pageTitle')} ({editingLang === 'en' ? 'English' : 'German'})
+            {t('cms.pageTitle')} ({LANG_NAMES[editingLang]})
           </label>
           <Input
-            value={editingLang === 'en' ? editForm.title_en || '' : editForm.title_de || ''}
-            onChange={(e) => change(editingLang === 'de' ? { title_de: e.target.value } : { title_en: e.target.value })}
+            value={editForm[`title_${editingLang}`] || ''}
+            onChange={(e) => change({ [`title_${editingLang}`]: e.target.value })}
             placeholder={t('cms.pageTitlePlaceholder')}
           />
         </div>
@@ -233,11 +237,11 @@ export const CmsPageEditor: React.FC<CmsPageEditorProps> = ({ slug, saveMode = '
         {/* Content */}
         <div>
           <label className="block text-sm font-medium text-body mb-1">
-            {t('cms.pageContent')} ({editingLang === 'en' ? 'English' : 'German'})
+            {t('cms.pageContent')} ({LANG_NAMES[editingLang]})
           </label>
           <CMSEditor
-            content={editingLang === 'en' ? editForm.content_en || '' : editForm.content_de || ''}
-            onChange={(content) => change(editingLang === 'de' ? { content_de: content } : { content_en: content })}
+            content={editForm[`content_${editingLang}`] || ''}
+            onChange={(content) => change({ [`content_${editingLang}`]: content })}
             onSave={inDialog ? undefined : handleSave}
             isSaving={updateMutation.isPending}
           />

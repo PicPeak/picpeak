@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { format as dateFnsFormat, formatDistanceToNow as dateFnsFormatDistanceToNow, isValid } from 'date-fns';
-import { de, enUS, es, fr, nl, ptBR, ru, sl } from 'date-fns/locale';
+import { de, enUS, es, fr, nl, pl, ptBR, ru, sl } from 'date-fns/locale';
 import type { Locale } from 'date-fns';
 import { usePublicSettings } from './usePublicSettings';
 import { expiryDay } from '../utils/expiryDay';
@@ -14,6 +14,7 @@ const DATE_LOCALES: Record<string, Locale> = {
   es,
   fr,
   nl,
+  pl,
   pt: ptBR,
   ru,
   sl,

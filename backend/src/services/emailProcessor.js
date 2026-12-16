@@ -269,6 +269,7 @@ async function getRecipientLanguage(email, eventId = null) {
       { domains: ['.ru', '.su'], language: 'ru' },
       { domains: ['.es'], language: 'es' },
       { domains: ['.si'], language: 'sl' },
+      { domains: ['.pl'], language: 'pl' },
     ];
     for (const { domains, language: lang } of domainLanguageMap) {
       if (domains.some(d => domain.endsWith(d))) {
@@ -300,7 +301,7 @@ function darkenColor(hex, amount = 0.15) {
 // VAT is the one value that needs a label to mean anything. Any other
 // locale falls back to the English label. A US business's signature
 // carries its own label (EIN), which wins over these.
-const SIGNATURE_VAT_LABELS = { en: 'VAT ID', de: 'USt-IdNr.', pt: 'Inscrição fiscal' };
+const SIGNATURE_VAT_LABELS = { en: 'VAT ID', de: 'USt-IdNr.', pt: 'Inscrição fiscal', pl: 'NIP' };
 
 // Footer copyright line, per email language (falls back to English).
 const ALL_RIGHTS_RESERVED = {
@@ -312,6 +313,7 @@ const ALL_RIGHTS_RESERVED = {
   nl: 'Alle rechten voorbehouden.',
   ru: 'Все права защищены.',
   sl: 'Vse pravice pridržane.',
+  pl: 'Wszelkie prawa zastrzeżone.',
 };
 
 // tel: hrefs take digits and a leading +; strip everything else so a pasted
@@ -1124,13 +1126,13 @@ async function processTemplate(template, variables, language = 'en') {
 
     if (!translation) {
       // Any other row, unordered as it always was: the engine decides
-      // (SQLite walks the (template_id, language) index). A pt row only when
-      // there is no other: pt sorts ahead of ru and sl, so the pt text added
-      // in issue 2617 would otherwise take over every recipient without a
-      // row of their own on a template that has neither en nor their language.
+      // (SQLite walks the (template_id, language) index). A pt or pl row only
+      // when there is no other: both sort ahead of ru and sl, so their text
+      // would otherwise take over every recipient without a row of their own
+      // on a template that has neither en nor their language.
       translation = await db('email_template_translations')
         .where({ template_id: template.id })
-        .whereNot({ language: 'pt' })
+        .whereNotIn('language', ['pt', 'pl'])
         .first()
         || await db('email_template_translations')
           .where({ template_id: template.id })
@@ -1167,6 +1169,7 @@ async function processTemplate(template, variables, language = 'en') {
     pt: '(Não exibido por motivos de segurança)',
     ru: '(Не показано в целях безопасности)',
     es: '(No se muestra por razones de seguridad)',
+    pl: '(Nie wyświetlono ze względów bezpieczeństwa)',
   };
   const noPasswordI18n = {
     en: 'No password required',
@@ -1175,6 +1178,7 @@ async function processTemplate(template, variables, language = 'en') {
     pt: 'Nenhuma senha necessária',
     ru: 'Пароль не требуется',
     es: 'No se requiere contraseña',
+    pl: 'Hasło nie jest wymagane',
   };
   // Sent by the publish-from-draft flow (adminEvents.js): by the time the
   // event is published, only the bcrypt hash is stored, so the plaintext
@@ -1187,6 +1191,7 @@ async function processTemplate(template, variables, language = 'en') {
     pt: 'A senha definida ao criar a galeria',
     ru: 'Пароль, заданный при создании галереи',
     es: 'La contraseña que estableciste al crear la galería',
+    pl: 'Hasło ustawione podczas tworzenia galerii',
   };
 
   // Every secret variable, not only gallery_password: a resent copy of an
@@ -1270,6 +1275,13 @@ async function processTemplate(template, variables, language = 'en') {
         desc: 'Revise e gerencie a visibilidade das fotos antes de compartilhar com os convidados:',
         link: 'Abrir Acesso do Cliente',
         warning: 'Não compartilhe este link — ele permite ocultar fotos da galeria de convidados.',
+        pin: 'PIN',
+      },
+      pl: {
+        label: 'Dostęp klienta (prywatny)',
+        desc: 'Przejrzyj zdjęcia i zdecyduj, co będzie widoczne, zanim udostępnisz galerię gościom:',
+        link: 'Otwórz dostęp klienta',
+        warning: 'Nie udostępniaj tego linku — pozwala ukrywać zdjęcia w galerii dla gości.',
         pin: 'PIN',
       },
       en: {
