@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.220.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.219.0-beta.0...v3.220.0-beta.0) (2026-12-16)
+
+
+### Features
+
+* **crm:** persist scheduled invoice send failures and prevent batch … ([#2827](https://github.com/PicPeak/picpeak/issues/2827)) ([3d369a0](https://github.com/PicPeak/picpeak/commit/3d369a0e7480cd51b66aa4e1604f3766a4a796ec))
+
 ## [3.219.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.218.0-beta.0...v3.219.0-beta.0) (2026-12-16)
 
 
