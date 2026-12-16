@@ -167,6 +167,7 @@ const intentOf = (session) => (typeof session.payment_intent === 'string'
 
 async function notifyPaid(requestId, opts = {}) {
   const fresh = await db('booking_requests').where({ id: requestId }).first();
+  await require('./calendarSync').syncBookingCreated(fresh);
   await notifyReceived(fresh, opts).catch((err) => {
     logger.warn('Could not queue the booking request mails', { requestId, error: err.message });
   });

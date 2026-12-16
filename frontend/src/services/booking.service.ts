@@ -44,8 +44,40 @@ export interface BookingRequest {
   depositReceivedMinor: number | null;
   paymentIntentId: string | null;
   galleryUnlock: 'full_payment' | 'deposit' | 'off' | null;
+  externalEventSynced?: boolean;
+  externalSyncError?: string | null;
   galleries: Array<{ id: number; slug: string; name: string; locked: boolean; canUnlock: boolean }>;
   invoices: Array<{ id: number; number: string | null; status: string; currency: string; totalMinor: number; paidMinor: number }>;
+}
+
+export type CalendarProviderId = 'caldav';
+export type WriteBackMode = 'off' | 'accepted' | 'pending';
+
+export interface ExternalCalendar {
+  id: number;
+  connectionId: number;
+  externalId: string;
+  displayName: string;
+  color: string | null;
+  checkConflicts: boolean;
+  writeTarget: boolean;
+  readOnly: boolean;
+}
+
+export interface CalendarConnection {
+  id: number;
+  provider: CalendarProviderId;
+  name: string;
+  serverUrl: string | null;
+  username: string | null;
+  hasCredentials: boolean;
+  allowPrivateNetwork: boolean;
+  enabled: boolean;
+  failClosed: boolean;
+  writeBackMode: WriteBackMode;
+  lastCheckAt: string | null;
+  lastError: string | null;
+  calendars: ExternalCalendar[];
 }
 
 export interface BookingSettings {
@@ -175,6 +207,44 @@ export const bookingService = {
   },
   async deleteBlock(id: number): Promise<void> {
     await api.delete(`/admin/booking/blocks/${id}`);
+  },
+  async listCalendars(): Promise<CalendarConnection[]> {
+    const { data } = await api.get<{ connections: CalendarConnection[] }>('/admin/booking/calendars');
+    return data.connections;
+  },
+  async createCalendarConnection(payload: {
+    provider?: CalendarProviderId;
+    name: string;
+    serverUrl: string;
+    username: string;
+    password: string;
+    allowPrivateNetwork?: boolean;
+    failClosed?: boolean;
+    writeBackMode?: WriteBackMode;
+  }): Promise<CalendarConnection> {
+    const { data } = await api.post<{ connection: CalendarConnection }>('/admin/booking/calendars', payload);
+    return data.connection;
+  },
+  async updateCalendarConnection(id: number, payload: {
+    name?: string;
+    enabled?: boolean;
+    failClosed?: boolean;
+    allowPrivateNetwork?: boolean;
+    writeBackMode?: WriteBackMode;
+    serverUrl?: string;
+    username?: string;
+    password?: string;
+    calendars?: Array<{ id: number; checkConflicts?: boolean; writeTarget?: boolean }>;
+  }): Promise<CalendarConnection> {
+    const { data } = await api.put<{ connection: CalendarConnection }>(`/admin/booking/calendars/${id}`, payload);
+    return data.connection;
+  },
+  async refreshCalendarConnection(id: number): Promise<CalendarConnection> {
+    const { data } = await api.post<{ connection: CalendarConnection }>(`/admin/booking/calendars/${id}/refresh`);
+    return data.connection;
+  },
+  async deleteCalendarConnection(id: number): Promise<void> {
+    await api.delete(`/admin/booking/calendars/${id}`);
   },
   async getSettings(): Promise<{ settings: BookingSettings; timezone: string; hasBusinessHours: boolean; depositMinimumsMinor: Record<string, number> }> {
     const { data } = await api.get<{ settings: BookingSettings; timezone: string; hasBusinessHours: boolean; depositMinimumsMinor: Record<string, number> }>('/admin/booking/settings');
