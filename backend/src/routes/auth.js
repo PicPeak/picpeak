@@ -620,6 +620,7 @@ router.post('/logout', async (req, res) => {
 
 function signGalleryToken(event, ipAddress, extraClaims = {}) {
   return jwt.sign({
+    ...extraClaims,
     eventId: event.id,
     eventSlug: event.slug,
     type: 'gallery',
@@ -628,7 +629,6 @@ function signGalleryToken(event, ipAddress, extraClaims = {}) {
     jti: crypto.randomUUID(),
     ip: ipAddress,
     loginTime: Date.now(),
-    ...extraClaims,
   }, process.env.JWT_SECRET, {
     expiresIn: '24h',
     issuer: 'picpeak-auth',
