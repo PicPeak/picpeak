@@ -17,6 +17,33 @@ const lightboxMaxZoomPercent = (value: unknown): number => {
 };
 export const MAX_FILES_PER_UPLOAD_LIMIT = 2000;
 
+function useSettingsSaveMutation(
+  mutationFn: () => Promise<unknown>,
+  {
+    invalidate = [],
+    onError,
+  }: {
+    invalidate?: string[];
+    onError?: (error: unknown) => void;
+  } = {}
+) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      toast.success(t('toast.settingsSaved'));
+      queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+      for (const key of invalidate) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
+    onError: onError ?? (() => {
+      toast.error(t('toast.saveError'));
+    }),
+  });
+}
+
 export interface GeneralSettings {
   site_url: string;
   // FRONTEND_URL in the environment overrides general_site_url at runtime
@@ -452,29 +479,6 @@ export function useSettingsState() {
   }, [settings, overrideDirty]);
 
   // Mutations
-  const useSettingsSaveMutation = (
-    mutationFn: () => Promise<unknown>,
-    {
-      invalidate = [],
-      onError,
-    }: {
-      invalidate?: string[];
-      onError?: (error: unknown) => void;
-    } = {}
-  ) => useMutation({
-    mutationFn,
-    onSuccess: () => {
-      toast.success(t('toast.settingsSaved'));
-      queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
-      for (const key of invalidate) {
-        queryClient.invalidateQueries({ queryKey: [key] });
-      }
-    },
-    onError: onError ?? (() => {
-      toast.error(t('toast.saveError'));
-    }),
-  });
-
   const saveGeneralMutation = useSettingsSaveMutation(async () => {
     const settingsData: Record<string, unknown> = {};
     Object.entries(generalSettings).forEach(([key, value]) => {
