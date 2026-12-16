@@ -217,7 +217,7 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
     && isBusinessCustomer(customer);
   let latePayment = null;
   if (latePaymentEnabled && ukBusiness) {
-    latePayment = { jurisdiction: 'GB', compensationPounds: latePaymentCompensationPounds(invoice.total_amount_minor, invoice.currency) };
+    latePayment = { compensationPounds: latePaymentCompensationPounds(invoice.total_amount_minor, invoice.currency) };
   } else if (latePaymentEnabled && ieBusiness) {
     // S.I. No. 580/2012 fixed recovery compensation tiers in EUR.
     const cur = String(invoice.currency || '').toUpperCase();
