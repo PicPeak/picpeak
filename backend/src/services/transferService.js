@@ -820,6 +820,45 @@ async function loadTransferPhotos(transferId) {
   return rows;
 }
 
+function openTransferArchive(res, { archiveName, transferId, errorContext }) {
+  // A ZIP we built ourselves, so the type is known rather than echoed — but it
+  // still carries the same nosniff/sandbox guarantees as every other transfer
+  // download, and an RFC 6266 disposition so a title with umlauts survives.
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', buildContentDisposition(archiveName));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', 'default-src \'none\'; sandbox');
+
+  // Reads go through the archive stream guard: two open at a time instead of
+  // one S3 body per file parked behind archiver, and a disconnect releases
+  // what is open instead of leaving it on a pooled socket (issue 2130).
+  const archive = archiver('zip', { zlib: { level: 5 } });
+  let stopped = false;
+  // Every way out releases the open reads; abort() throws if archiver has
+  // already torn itself down.
+  const stop = () => {
+    stopped = true;
+    guard.destroyAll();
+    archive.unpipe(res);
+    try { archive.abort(); } catch (_) { /* already aborted */ }
+    // Keep the aborted archive flowing, or the entry it was compressing
+    // never ends and its file stays open (as the gallery ZIP routes do).
+    archive.resume();
+  };
+  const fail = (err) => {
+    if (stopped) return;
+    logger.error(errorContext, { transferId, error: err.message });
+    stop();
+    try { res.destroy(err); } catch (_) { /* noop */ }
+  };
+  const guard = createArchiveStreamGuard({ onFatalError: fail });
+  archive.on('error', fail);
+  res.on('close', () => { if (!res.writableFinished && !stopped) stop(); });
+  archive.pipe(res);
+
+  return { archive, guard, isStopped: () => stopped };
+}
+
 /**
  * Stream a ZIP of a transfer's ORIGINAL files to `res`. Mirrors the gallery
  * download-selected loop but spans events: each photo carries its own event
@@ -838,37 +877,11 @@ async function streamTransferArchive(transfer, res) {
   if (res.destroyed) return 0;
 
   const archiveName = `${sanitizeForZipEntry(transfer.title || 'transfer') || 'transfer'}.zip`;
-  // A ZIP we built ourselves, so the type is known rather than echoed — but it
-  // still carries the same nosniff/sandbox guarantees as every other transfer
-  // download, and an RFC 6266 disposition so a title with umlauts survives.
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', buildContentDisposition(archiveName));
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', 'default-src \'none\'; sandbox');
-
-  // Reads go through the archive stream guard, as streamUploadsArchive's do:
-  // two open at a time instead of one S3 body per file parked behind
-  // archiver, and a recipient who closes the tab releases what is open
-  // instead of leaving it on a pooled socket (issue 2130).
-  const archive = archiver('zip', { zlib: { level: 5 } });
-  let stopped = false;
-  const stop = () => {
-    stopped = true;
-    guard.destroyAll();
-    archive.unpipe(res);
-    try { archive.abort(); } catch (_) { /* already aborted */ }
-    archive.resume();
-  };
-  const fail = (err) => {
-    if (stopped) return;
-    logger.error('transferService: archive error', { transferId: transfer.id, error: err.message });
-    stop();
-    try { res.destroy(err); } catch (_) { /* noop */ }
-  };
-  const guard = createArchiveStreamGuard({ onFatalError: fail });
-  archive.on('error', fail);
-  res.on('close', () => { if (!res.writableFinished && !stopped) stop(); });
-  archive.pipe(res);
+  const { archive, guard, isStopped } = openTransferArchive(res, {
+    archiveName,
+    transferId: transfer.id,
+    errorContext: 'transferService: archive error',
+  });
 
   const storage = getStorage();
   const useOriginal = await getUseOriginalFilenames();
@@ -879,10 +892,10 @@ async function streamTransferArchive(transfer, res) {
 
   let appended = 0;
   for (let i = 0; i < photos.length; i += 1) {
-    if (stopped) break;
+    if (isStopped()) break;
     // One whose edit cannot be rendered is skipped, never shipped as its original.
     const photo = await photoEdits.deliveredForArchive(photos[i]);
-    if (stopped) break;
+    if (isStopped()) break;
     if (!photo) continue;
     const event = {
       id: photo.event_id,
@@ -912,7 +925,7 @@ async function streamTransferArchive(transfer, res) {
         // Listen first: the download may have ended during the await, and a
         // lazy read destroyed unread can still fail to open.
         stream.on('error', () => {});
-        if (stopped) {
+        if (isStopped()) {
           stream.destroy();
           break;
         }
@@ -933,7 +946,7 @@ async function streamTransferArchive(transfer, res) {
   const extraFiles = await loadTransferExtraFiles(transfer.id);
   const usedNames = new Set();
   for (const extra of extraFiles) {
-    if (stopped) break;
+    if (isStopped()) break;
     let base = sanitizeForZipEntry(extra.original_filename) || `file-${extra.id}`;
     if (usedNames.has(base)) base = `${extra.id}-${base}`; // keep same-named uploads apart
     usedNames.add(base);
@@ -944,7 +957,7 @@ async function streamTransferArchive(transfer, res) {
       if (!await guard.acquire()) break;
       const stream = await storage.get(extra.stored_path);
       stream.on('error', () => {});
-      if (stopped) {
+      if (isStopped()) {
         stream.destroy();
         break;
       }
@@ -957,7 +970,7 @@ async function streamTransferArchive(transfer, res) {
     }
   }
 
-  if (stopped) return appended;
+  if (isStopped()) return appended;
   // finalize() settles on the archive's end or error, and an aborted archive
   // may emit neither; the response closing ends the wait too.
   const finalized = archive.finalize();
@@ -1019,36 +1032,11 @@ async function streamUploadsArchive(transfer, res) {
   if (res.destroyed) return 0;
 
   const archiveName = `${sanitizeForZipEntry(transfer.title || 'uploads') || 'uploads'}.zip`;
-  // Same guarantees as streamTransferArchive: a known type, nosniff, sandbox.
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', buildContentDisposition(archiveName));
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', 'default-src \'none\'; sandbox');
-
-  const archive = archiver('zip', { zlib: { level: 5 } });
-  let stopped = false;
-  // Every way out releases the open reads; abort() throws if archiver has
-  // already torn itself down.
-  const stop = () => {
-    stopped = true;
-    guard.destroyAll();
-    archive.unpipe(res);
-    try { archive.abort(); } catch (_) { /* already aborted */ }
-    // Keep the aborted archive flowing, or the entry it was compressing
-    // never ends and its file stays open (as the gallery ZIP routes do).
-    archive.resume();
-  };
-  const fail = (err) => {
-    if (stopped) return;
-    logger.error('transferService: uploads archive error', { transferId: transfer.id, error: err.message });
-    stop();
-    try { res.destroy(err); } catch (_) { /* noop */ }
-  };
-  const guard = createArchiveStreamGuard({ onFatalError: fail });
-  archive.on('error', fail);
-  // The admin cancelled the download: nothing reads the archive any more.
-  res.on('close', () => { if (!res.writableFinished && !stopped) stop(); });
-  archive.pipe(res);
+  const { archive, guard, isStopped } = openTransferArchive(res, {
+    archiveName,
+    transferId: transfer.id,
+    errorContext: 'transferService: uploads archive error',
+  });
 
   const storage = getStorage();
   const usedNames = new Set();
@@ -1081,7 +1069,7 @@ async function streamUploadsArchive(transfer, res) {
       // read that then fails to open (the file was deleted meanwhile) would
       // be an error nobody handles. So: listen first, then stop here.
       source.on('error', () => {});
-      if (stopped) {
+      if (isStopped()) {
         source.destroy();
         break;
       }
@@ -1094,7 +1082,7 @@ async function streamUploadsArchive(transfer, res) {
     }
   }
 
-  if (stopped) return appended;
+  if (isStopped()) return appended;
   // finalize() settles on the archive's end or error, and an aborted archive
   // may emit neither; the response closing ends the wait too.
   const finalized = archive.finalize();

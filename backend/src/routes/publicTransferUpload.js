@@ -34,6 +34,8 @@ const { requireFeatureFlag } = require('../middleware/requireFeatureFlag');
 const { clientIpForAudit } = require('../utils/clientIp');
 const { getStorage } = require('../services/storage');
 const {
+  TRANSFER_OBJECT_OPTIONS,
+  checkMergedFile,
   getTransferUploadPolicy,
   effectiveMaxFiles,
   validateTransferFileType,
@@ -55,14 +57,6 @@ const router = express.Router();
 // Fail closed when PicTransfer is off — no client upload accepted (or even
 // probed) once an admin disables the feature under Settings → Features.
 router.use(requireFeatureFlag('transfers'));
-
-// S3 parity with the download routes: an object written for a transfer says it
-// is opaque and should be saved, so a presigned URL — or a bucket someone makes
-// public — behaves exactly like fetching it through PicPeak (#1544).
-const TRANSFER_OBJECT_OPTIONS = {
-  contentType: 'application/octet-stream',
-  contentDisposition: 'attachment',
-};
 
 const infoLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: rateLimitKey });
 // The page splits one selection (up to the request's files-per-upload limit) into
@@ -443,15 +437,10 @@ router.post('/:token/chunked-upload/:uploadId/complete', chunkGuard(), handleAsy
     // The rules as they are now, after the merge: settings may have changed
     // since init, and the merge of a large file takes a while.
     const policy = await getTransferUploadPolicy();
-    if (!validateTransferFileType(file.originalname, file.mimetype, policy)) {
+    const rejected = checkMergedFile(merged, policy);
+    if (rejected) {
       await dropMerged();
-      return reply.status(400).json({
-        error: `Not an allowed file type: ${file.originalname}`, code: 'TYPE_REJECTED', rejected_files: [file.originalname],
-      });
-    }
-    if (file.size > policy.maxSizeMb * 1024 * 1024) {
-      await dropMerged();
-      return reply.status(413).json({ error: `Each file must be ${policy.maxSizeMb} MB or smaller`, code: 'FILE_TOO_LARGE' });
+      return reply.status(rejected.status).json(rejected.body);
     }
     // Nothing becomes permanent on the strength of the check at the start of
     // this request: re-read the row, as the multipart route does.
