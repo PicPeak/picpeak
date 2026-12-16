@@ -32,8 +32,42 @@ const { handleAsync, validateRequest, successResponse } = require('../utils/rout
 const booking = require('../services/bookingService');
 const pricingFactors = require('../services/pricingFactorService');
 const calendarSync = require('../services/calendarSync');
+const { getApiBaseUrl, getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
 
 const router = express.Router();
+
+// Browser OAuth 2.0 callback from Google / Microsoft does not carry an admin
+// Bearer token; it is authenticated by consuming the single-use HMAC-signed
+// `state` parameter minted by an authenticated `quotes.manage` admin at
+// POST /calendars/oauth/:provider/start.
+router.get('/calendars/oauth/:provider/callback', async (req, res) => {
+  const frontendBase = await getAbsoluteFrontendUrl(req);
+  const redirectBack = (params) => {
+    const qs = new URLSearchParams({ tab: 'calendars', ...params }).toString();
+    return res.redirect(302, `${frontendBase}/admin/clients/bookings?${qs}`);
+  };
+  try {
+    if (!(await isFeatureEnabled('calendarBooking')) || !(await isFeatureEnabled('quotes'))) {
+      return redirectBack({ oauthError: 'Booking calendar sync is currently disabled.' });
+    }
+    const provider = String(req.params.provider || '').trim().toLowerCase();
+    const apiBase = await getApiBaseUrl(req);
+    const redirectUri = `${apiBase}/admin/booking/calendars/oauth/${provider}/callback`;
+    await calendarSync.completeOAuthCallback(provider, {
+      code: req.query.code ? String(req.query.code) : '',
+      state: req.query.state ? String(req.query.state) : '',
+      error: req.query.error ? String(req.query.error) : '',
+      redirectUri,
+    });
+    return redirectBack({ oauth: 'connected' });
+  } catch (err) {
+    const msg = err && (err.isOperational === true || err.statusCode)
+      ? String(err.message || 'Calendar connection failed.').slice(0, 240)
+      : 'Calendar connection failed.';
+    return redirectBack({ oauthError: msg });
+  }
+});
+
 router.use(adminAuth);
 // Switched off with deposits still to decide: reading and deciding stay open
 // (accept, decline and refund, booking the deposit, opening a gallery) until
@@ -302,6 +336,60 @@ router.get(
   handleAsync(async (req, res) => {
     const connections = await calendarSync.listConnections();
     return successResponse(res, { connections });
+  })
+);
+
+router.get(
+  '/calendars/oauth/config',
+  requirePermission('quotes.view'),
+  handleAsync(async (req, res) => {
+    const apiBaseUrl = await getApiBaseUrl(req);
+    const providers = await calendarSync.getOAuthConfigStatus({ apiBaseUrl });
+    return successResponse(res, { providers });
+  })
+);
+
+router.put(
+  '/calendars/oauth/:provider/config',
+  requirePermission('quotes.manage'),
+  [
+    param('provider').isIn(calendarSync.OAUTH_PROVIDERS),
+    body('clientId').isString().trim().isLength({ min: 1, max: 512 }),
+    body('clientSecret').optional({ values: 'falsy' }).isString().isLength({ min: 1, max: 1024 }),
+    body('tenantId').optional({ values: 'falsy' }).isString().trim().isLength({ min: 1, max: 128 }),
+  ],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const saved = await calendarSync.saveOAuthConfig(req.params.provider, {
+      clientId: req.body.clientId,
+      clientSecret: req.body.clientSecret,
+      tenantId: req.body.tenantId,
+    });
+    const apiBaseUrl = await getApiBaseUrl(req);
+    const providers = await calendarSync.getOAuthConfigStatus({ apiBaseUrl });
+    return successResponse(res, { config: saved, providers });
+  })
+);
+
+router.post(
+  '/calendars/oauth/:provider/start',
+  requirePermission('quotes.manage'),
+  [
+    param('provider').isIn(calendarSync.OAUTH_PROVIDERS),
+    body('name').optional({ values: 'falsy' }).isString().trim().isLength({ max: 120 }),
+    body('failClosed').optional().isBoolean(),
+    body('writeBackMode').optional().isIn(calendarSync.WRITE_BACK_MODES),
+  ],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const provider = String(req.params.provider).trim().toLowerCase();
+    const apiBase = await getApiBaseUrl(req);
+    const redirectUri = `${apiBase}/admin/booking/calendars/oauth/${provider}/callback`;
+    const result = await calendarSync.startOAuthFlow(provider, req.body, {
+      adminId: req.admin.id,
+      redirectUri,
+    });
+    return successResponse(res, result);
   })
 );
 

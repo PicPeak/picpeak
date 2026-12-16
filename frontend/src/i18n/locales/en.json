@@ -10634,7 +10634,7 @@
       "externalSynced": "Synced to external calendar",
       "externalSyncError": "Calendar sync failed: {{error}}",
       "calendars": {
-        "intro": "Connect external CalDAV calendars (Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology and more) for real-time conflict checks and automatic two-way booking write-back.",
+        "intro": "Connect external calendars (Google Calendar, Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology and more) for real-time conflict checks and automatic two-way booking write-back.",
         "paused": "Paused",
         "pause": "Pause",
         "resume": "Resume",
@@ -10664,7 +10664,30 @@
         "connectButton": "Connect & discover calendars",
         "connectedToast": "Calendar connected and verified.",
         "refreshedToast": "Calendars refreshed.",
-        "disconnectedToast": "Calendar disconnected."
+        "disconnectedToast": "Calendar disconnected.",
+        "connectAnyTitle": "Connect a calendar",
+        "providerSelector": "Calendar provider",
+        "fieldNameOptional": "Label (optional)",
+        "oauth": {
+          "redirectUriLabel": "Authorized redirect URI",
+          "redirectCopied": "Redirect URI copied.",
+          "configuredViaEnv": "{{provider}} OAuth credentials are configured via server environment variables.",
+          "configuredBadge": "{{provider}} OAuth app configured",
+          "editCreds": "Edit OAuth credentials",
+          "setupTitle": "{{provider}} OAuth app credentials",
+          "clientId": "Client ID",
+          "clientSecret": "Client secret",
+          "tenantId": "Tenant ID (optional)",
+          "keepSecretPlaceholder": "Leave blank to keep saved secret",
+          "saveCreds": "Save OAuth credentials",
+          "credsSaved": "{{provider}} OAuth credentials saved.",
+          "redirecting": "Redirecting…"
+        },
+        "google": {
+          "hint": "Create a Web application OAuth client in Google Cloud Console with the Google Calendar API enabled, add the redirect URI below, and authorize your Google account.",
+          "namePlaceholder": "Studio Google Calendar",
+          "connectButton": "Connect with Google"
+        }
       },
       "applyReviewHint": "{{amount}} came in. Booking it on an invoice settles the review.",
       "flagOffNotice": "Online booking is switched off. Clients cannot send new requests. Deposits that came in still wait for you here: decline to refund them, or accept and book them on an invoice.",

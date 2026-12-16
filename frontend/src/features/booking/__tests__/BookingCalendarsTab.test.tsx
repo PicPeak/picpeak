@@ -34,6 +34,9 @@ const createCalendarConnection = vi.fn();
 const updateCalendarConnection = vi.fn();
 const refreshCalendarConnection = vi.fn();
 const deleteCalendarConnection = vi.fn();
+const getOAuthConfig = vi.fn();
+const saveOAuthConfig = vi.fn();
+const startOAuthConnect = vi.fn();
 
 vi.mock('../../../services/booking.service', async () => {
   const actual = await vi.importActual<typeof import('../../../services/booking.service')>('../../../services/booking.service');
@@ -46,19 +49,25 @@ vi.mock('../../../services/booking.service', async () => {
       updateCalendarConnection: (...args: unknown[]) => updateCalendarConnection(...args),
       refreshCalendarConnection: (...args: unknown[]) => refreshCalendarConnection(...args),
       deleteCalendarConnection: (...args: unknown[]) => deleteCalendarConnection(...args),
+      getOAuthConfig: (...args: unknown[]) => getOAuthConfig(...args),
+      saveOAuthConfig: (...args: unknown[]) => saveOAuthConfig(...args),
+      startOAuthConnect: (...args: unknown[]) => startOAuthConnect(...args),
     },
   };
 });
 
 import { BookingCalendarsTab } from '../BookingCalendarsTab';
 
-function renderTab() {
+function renderTab(onRedirect = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <BookingCalendarsTab timezone="Europe/Dublin" />
-    </QueryClientProvider>,
-  );
+  return {
+    onRedirect,
+    ...render(
+      <QueryClientProvider client={qc}>
+        <BookingCalendarsTab timezone="Europe/Dublin" onRedirect={onRedirect} />
+      </QueryClientProvider>,
+    ),
+  };
 }
 
 describe('BookingCalendarsTab', () => {
@@ -68,9 +77,20 @@ describe('BookingCalendarsTab', () => {
     updateCalendarConnection.mockReset();
     refreshCalendarConnection.mockReset();
     deleteCalendarConnection.mockReset();
+    getOAuthConfig.mockReset();
+    saveOAuthConfig.mockReset();
+    startOAuthConnect.mockReset();
+    getOAuthConfig.mockResolvedValue({
+      google: {
+        configured: false,
+        viaEnv: false,
+        clientId: null,
+        redirectUri: 'https://studio.example.com/api/admin/booking/calendars/oauth/google/callback',
+      },
+    });
   });
 
-  it('renders connected CalDAV accounts with discovered calendars and lets admins toggle conflict checks', async () => {
+  it('renders connected accounts with discovered calendars and lets admins toggle conflict checks', async () => {
     listCalendars.mockResolvedValue([
       {
         id: 1,
@@ -128,12 +148,59 @@ describe('BookingCalendarsTab', () => {
     });
   });
 
-  it('prefills preset URLs and submits a new CalDAV connection', async () => {
+  it('saves Google OAuth credentials and redirects when Connect with Google is clicked', async () => {
+    listCalendars.mockResolvedValue([]);
+    saveOAuthConfig.mockImplementation(async () => {
+      getOAuthConfig.mockResolvedValue({
+        google: {
+          configured: true,
+          viaEnv: false,
+          clientId: 'my-google-client',
+          redirectUri: 'https://studio.example.com/api/admin/booking/calendars/oauth/google/callback',
+        },
+      });
+      return {
+        config: { configured: true, viaEnv: false, clientId: 'my-google-client' },
+        providers: {},
+      };
+    });
+    startOAuthConnect.mockResolvedValue({ authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=abc' });
+
+    const { onRedirect } = renderTab();
+    expect(await screen.findByText('https://studio.example.com/api/admin/booking/calendars/oauth/google/callback')).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('Client ID'), 'my-google-client');
+    await userEvent.type(screen.getByLabelText('Client secret'), 'google-fixture-val');
+    await userEvent.click(screen.getByRole('button', { name: 'Save OAuth credentials' }));
+
+    await waitFor(() => {
+      expect(saveOAuthConfig).toHaveBeenCalledWith('google', {
+        clientId: 'my-google-client',
+        clientSecret: 'google-fixture-val',
+      });
+    });
+
+    const connectBtn = await screen.findByRole('button', { name: /Connect with Google/i });
+    await waitFor(() => expect(connectBtn).toBeEnabled());
+    await userEvent.click(connectBtn);
+
+    await waitFor(() => {
+      expect(startOAuthConnect).toHaveBeenCalledWith('google', {
+        name: undefined,
+        failClosed: true,
+        writeBackMode: 'accepted',
+      });
+      expect(onRedirect).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/v2/auth?state=abc');
+    });
+  });
+
+  it('switches to CalDAV tab, prefills preset URLs, and submits a new CalDAV connection', async () => {
     listCalendars.mockResolvedValue([]);
     createCalendarConnection.mockResolvedValue({ id: 2 });
 
     renderTab();
-    await screen.findByText('Connect a CalDAV calendar');
+    await screen.findByText('Connect a calendar');
+    await userEvent.click(screen.getByRole('tab', { name: 'CalDAV' }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Fastmail' }));
     expect(screen.getByLabelText('CalDAV server or calendar URL')).toHaveValue('https://caldav.fastmail.com/');
