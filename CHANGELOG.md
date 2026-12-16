@@ -5,6 +5,14 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.218.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.217.2-beta.0...v3.218.0-beta.0) (2026-12-16)
+
+
+### Features
+
+* **crm:** add customer_kind on create, email signature company disclosures, and country VAT presets ([#2822](https://github.com/PicPeak/picpeak/issues/2822)) ([de25c9d](https://github.com/PicPeak/picpeak/commit/de25c9d5a2bb2df63fa939d1617d45673476567a))
+* **deploy:** add optional cloudflared Compose profile and Cloudflare Tunnel guide ([#2824](https://github.com/PicPeak/picpeak/issues/2824)) ([1b98044](https://github.com/PicPeak/picpeak/commit/1b98044e7bbe3c7a3cf94015f43448113625ac50))
+
 ## [3.217.2-beta.0](https://github.com/PicPeak/picpeak/compare/v3.217.1-beta.0...v3.217.2-beta.0) (2026-12-15)
 
 
