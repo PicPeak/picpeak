@@ -7,10 +7,12 @@
  * documents always printed. A stored setting always wins over this.
  */
 
-const { isUnitedKingdom } = require('./postalAddress');
+const { isUnitedKingdom, isIreland } = require('./postalAddress');
 
 function defaultDocumentDateFormat(issuerCountryCode) {
-  return isUnitedKingdom(issuerCountryCode) ? { format: 'DD/MM/YYYY' } : { format: 'DD.MM.YYYY' };
+  return (isUnitedKingdom(issuerCountryCode) || isIreland(issuerCountryCode))
+    ? { format: 'DD/MM/YYYY' }
+    : { format: 'DD.MM.YYYY' };
 }
 
 /**

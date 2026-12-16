@@ -235,6 +235,165 @@ Datum: ______`,
     is_system: true,
     is_active: true,
   },
+  // Ireland (IE) EXAMPLE clauses. Added because our studio is based in Ireland
+  // and mirrors the UK 6-clause structure (contract/regionalClauses); every
+  // text is an example for an Irish solicitor to review before sending.
+  {
+    slug: 'closing_jurisdiction_ie',
+    section: 'closing',
+    name: 'Closing provisions (Irish law)',
+    description: 'EXAMPLE — have an Irish solicitor review before sending. Governing law and courts of Ireland, severability, entire agreement, e-signature, and statutory consumer rights.',
+    body_text: `**Governing law and general terms**
+
+This contract is governed by the laws of {{governing_law}}, and the courts of {{governing_law}} have jurisdiction over any dispute arising out of or in connection with it. Nothing in this contract limits the statutory rights of a client who is a consumer under the Consumer Rights Act 2022.
+
+If any provision of this contract is held invalid or unenforceable, the remaining provisions remain in full force and effect.
+
+This contract is the entire agreement between the parties on its subject. Changes must be made in writing; an electronic signature counts as a signature.`,
+    body_text_de: `**Anwendbares Recht und allgemeine Bestimmungen**
+
+Dieser Vertrag unterliegt dem Recht von {{governing_law}}; für Streitigkeiten aus oder im Zusammenhang mit diesem Vertrag sind die Gerichte von {{governing_law}} zuständig. Die gesetzlichen Rechte eines Auftraggebers, der Verbraucher im Sinne des Consumer Rights Act 2022 ist, bleiben unberührt.
+
+Sollte eine Bestimmung dieses Vertrages unwirksam oder nicht durchsetzbar sein, bleiben die übrigen Bestimmungen in vollem Umfang wirksam.
+
+Dieser Vertrag enthält die gesamte Vereinbarung der Parteien über seinen Gegenstand. Änderungen bedürfen der Schriftform; eine elektronische Signatur gilt als Unterschrift.`,
+    is_system: true,
+    is_active: true,
+  },
+  {
+    slug: 'data_protection_ie',
+    section: 'privacy',
+    name: 'Data protection (Irish GDPR / DPA 2018)',
+    description: 'EXAMPLE — have an Irish solicitor review before sending. EU GDPR and Irish Data Protection Act 2018; complaints to the Data Protection Commission (DPC).',
+    body_text: `**Data protection**
+
+The contractor is the controller of the personal data it processes for this contract: the client's contact and order details and, where applicable, images of the client and their guests. It processes this data to perform the contract, to meet its legal obligations (such as keeping accounting records) and, where the client has agreed to it, for the portfolio use set out in this contract. Processing follows the EU General Data Protection Regulation (GDPR) and the Irish Data Protection Act 2018.
+
+Data is kept only as long as these purposes require. Where service providers process data outside the European Economic Area, the contractor puts in place the safeguards required by Chapter V of the GDPR.
+
+The client has the right to access, rectify and erase their data, to restrict or object to its processing, and to data portability, and may lodge a complaint with the Data Protection Commission (DPC). Further details are in the contractor's privacy notice.`,
+    body_text_de: `**Datenschutz**
+
+Der Auftragnehmer ist Verantwortlicher für die personenbezogenen Daten, die er für diesen Vertrag verarbeitet: Kontakt- und Auftragsdaten des Auftraggebers sowie gegebenenfalls Aufnahmen des Auftraggebers und seiner Gäste. Er verarbeitet diese Daten zur Erfüllung des Vertrages, zur Erfüllung gesetzlicher Pflichten (etwa der Aufbewahrung von Buchhaltungsunterlagen) und, soweit der Auftraggeber zugestimmt hat, für die in diesem Vertrag geregelte Portfolio-Nutzung. Die Verarbeitung erfolgt nach der EU-Datenschutz-Grundverordnung (DSGVO) und dem irischen Data Protection Act 2018.
+
+Daten werden nur so lange aufbewahrt, wie diese Zwecke es erfordern. Verarbeiten Dienstleister Daten ausserhalb des Europäischen Wirtschaftsraums, stellt der Auftragnehmer die nach Kapitel V der DSGVO erforderlichen Garantien sicher.
+
+Der Auftraggeber hat das Recht auf Auskunft, Berichtigung und Löschung, auf Einschränkung der Verarbeitung, auf Widerspruch und auf Datenübertragbarkeit und kann Beschwerde bei der Data Protection Commission (DPC) einlegen. Weitere Angaben enthält die Datenschutzerklärung des Auftragnehmers.`,
+    is_system: true,
+    is_active: true,
+  },
+  {
+    slug: 'moral_rights_ie',
+    section: 'scope',
+    name: 'Copyright and moral rights (Ireland)',
+    description: 'EXAMPLE — have an Irish solicitor review before sending. Photographer owns copyright (CRRA 2000) and asserts the paternity right (s.107).',
+    body_text: `**Copyright and the right to be identified**
+
+The contractor owns the copyright in the photographs and films it makes under this contract under the Copyright and Related Rights Act 2000. The client receives the usage rights set out in this contract; copyright is not assigned unless expressly agreed in writing (section 120).
+
+The contractor asserts the moral right to be identified as the author of the photographs and films under section 107 of the Copyright and Related Rights Act 2000.`,
+    body_text_de: `**Urheberrecht und Namensnennungsrecht**
+
+Das Urheberrecht an den im Rahmen dieses Vertrages erstellten Fotografien und Filmen verbleibt gemäss dem Copyright and Related Rights Act 2000 beim Auftragnehmer. Der Auftraggeber erhält die in diesem Vertrag vereinbarten Nutzungsrechte; eine Übertragung des Urheberrechts erfolgt nur bei ausdrücklicher schriftlicher Vereinbarung (Section 120).
+
+Der Auftragnehmer macht sein Urheberpersönlichkeitsrecht auf Namensnennung gemäss Section 107 des Copyright and Related Rights Act 2000 geltend.`,
+    is_system: true,
+    is_active: true,
+  },
+  {
+    slug: 'portfolio_consent_ie',
+    section: 'scope',
+    name: 'Portfolio and marketing use (Ireland, CRRA s.114)',
+    description: 'EXAMPLE — have an Irish solicitor review before sending. Addresses the commissioner privacy right in private/domestic commissions (CRRA 2000 s.114) and GDPR opt-in/opt-out.',
+    body_text: `**Portfolio and marketing use**
+
+For photographs or films commissioned for private and domestic purposes, the client has a statutory right to privacy under section 114 of the Copyright and Related Rights Act 2000 and the contractor will not make them available to the public without the client's consent.
+
+If the client separately opts in, the contractor may display selected images from the shoot on its website, social media and printed portfolio to showcase its work. The client may withdraw this consent at any time by writing to the contractor, after which the contractor will stop new uses and remove published images where reasonably practicable.`,
+    body_text_de: `**Portfolio- und Marketingnutzung**
+
+Bei für private und häusliche Zwecke in Auftrag gegebenen Fotografien oder Filmen hat der Auftraggeber ein gesetzliches Privatsphärerecht gemäss Section 114 des Copyright and Related Rights Act 2000; der Auftragnehmer macht diese ohne Einwilligung des Auftraggebers nicht öffentlich zugänglich.
+
+Sofern der Auftraggeber gesondert einwilligt, darf der Auftragnehmer ausgewählte Aufnahmen zur Eigenwerbung auf seiner Website, in sozialen Medien und im gedruckten Portfolio zeigen. Der Auftraggeber kann diese Einwilligung jederzeit schriftlich widerrufen.`,
+    is_system: true,
+    is_active: true,
+  },
+  {
+    slug: 'deposit_cancellation_ie',
+    section: 'payment',
+    name: 'Booking deposit and cancellation (Ireland)',
+    description: 'EXAMPLE — have an Irish solicitor review before sending. Reservation deposit and proportionate cancellation fees under the Consumer Rights Act 2022.',
+    body_text: `**Booking deposit and cancellation**
+
+To reserve the date, the client pays the booking deposit stated in the quote or invoice. The deposit secures the contractor's availability for the agreed date and is deducted from the final balance.
+
+If the client cancels after any statutory cooling-off period has ended, the contractor may retain or charge only a proportionate sum reflecting the reasonable costs already incurred and net losses that cannot reasonably be mitigated (for example if the date cannot be re-booked). Any balance paid above that amount is refunded promptly.`,
+    body_text_de: `**Anzahlung und Stornierung**
+
+Zur verbindlichen Reservierung des Termins leistet der Auftraggeber die im Angebot oder in der Rechnung genannte Anzahlung. Sie wird auf die Schlussrechnung angerechnet.
+
+Storniert der Auftraggeber nach Ablauf einer etwaigen gesetzlichen Widerrufsfrist, darf der Auftragnehmer nur einen verhältnismässigen Betrag einbehalten oder berechnen, der die bereits entstandenen angemessenen Kosten und nicht vermeidbaren Verluste abdeckt. Darüber hinaus geleistete Beträge werden unverzüglich erstattet.`,
+    is_system: true,
+    is_active: true,
+  },
+  {
+    slug: 'consumer_cancellation_ie',
+    section: 'payment',
+    name: 'Consumer 14-day cancellation notice (Ireland)',
+    description: 'EXAMPLE — have an Irish solicitor review before sending. Distance contract 14-day cooling-off right and model cancellation form under the Consumer Rights Act 2022.',
+    body_text: `**Your right to cancel**
+
+If you are a consumer and this contract was concluded at a distance (for example online or by email) or off-premises, you have the right to cancel it within 14 days of the day it was concluded, without giving any reason (Consumer Rights Act 2022).
+
+To cancel, inform the contractor of your decision by a clear statement (for example by email or letter to the address in this contract). You may use the model cancellation form below, but it is not obligatory. Sending your notice before the 14-day period expires is sufficient.
+
+If you cancel, the contractor will refund all payments received from you without undue delay and no later than 14 days from the day on which it is informed of your decision, using the same means of payment.
+
+If you requested the services to begin during the 14-day cancellation period, you must pay an amount in proportion to what has been provided until you communicated your cancellation. Once the service has been fully performed with your prior express consent and acknowledgement that you lose your right to cancel upon full performance, the right to cancel no longer applies.
+
+**Model cancellation form**
+
+To {{issuer_company_name}}, {{issuer_address}}:
+
+I/We hereby give notice that I/We cancel my/our contract for the supply of the following service: ______
+
+Ordered on: ______
+
+Name of consumer(s): ______
+
+Address of consumer(s): ______
+
+Signature of consumer(s) (only if this form is notified on paper): ______
+
+Date: ______`,
+    body_text_de: `**Ihr Widerrufsrecht**
+
+Sind Sie Verbraucher und wurde dieser Vertrag im Fernabsatz (etwa online oder per E-Mail) oder ausserhalb von Geschäftsräumen geschlossen, können Sie ihn innerhalb von 14 Tagen ab Vertragsschluss ohne Angabe von Gründen widerrufen (Consumer Rights Act 2022).
+
+Um zu widerrufen, teilen Sie dem Auftragnehmer Ihren Entschluss mit einer eindeutigen Erklärung mit (z. B. per E-Mail oder Brief an die Adresse in diesem Vertrag). Sie können das Muster-Widerrufsformular unten verwenden, müssen es aber nicht.
+
+Wenn Sie widerrufen, erstattet der Auftragnehmer alle erhaltenen Zahlungen unverzüglich, spätestens binnen 14 Tagen ab Eingang Ihres Widerrufs, über dasselbe Zahlungsmittel.
+
+Haben Sie verlangt, dass die Dienstleistungen während der Widerrufsfrist beginnen, zahlen Sie einen anteiligen Betrag für die bis zum Widerruf erbrachten Leistungen. Wurde die Dienstleistung mit Ihrer ausdrücklichen Zustimmung und Kenntnis vom Verlust des Widerrufsrechts vollständig erbracht, erlischt das Widerrufsrecht.
+
+**Muster-Widerrufsformular**
+
+An {{issuer_company_name}}, {{issuer_address}}:
+
+Hiermit widerrufe(n) ich/wir den von mir/uns abgeschlossenen Vertrag über die Erbringung der folgenden Dienstleistung: ______
+
+Bestellt am: ______
+
+Name des/der Verbraucher(s): ______
+
+Anschrift des/der Verbraucher(s): ______
+
+Unterschrift des/der Verbraucher(s) (nur bei Mitteilung auf Papier): ______
+
+Datum: ______`,
+    is_system: true,
+    is_active: true,
+  },
 ];
 
 // Module-scope flag so the seed check runs once per process. The

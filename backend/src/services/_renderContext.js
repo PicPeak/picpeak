@@ -41,7 +41,7 @@
  * verbatim duplicates across all three services.
  */
 
-const { cityLine, isUnitedStates, isUnitedKingdom } = require('../utils/postalAddress');
+const { cityLine, isUnitedStates, isUnitedKingdom, isIreland } = require('../utils/postalAddress');
 
 /**
  * Build the `issuer` field for a render context. The shape mirrors the
@@ -105,6 +105,7 @@ function buildIssuerBlock(profile, logoPath, options = {}) {
     registeredOffice: profile.registered_office || null,
     jurisdiction: profile.jurisdiction || null,
     proprietorName: profile.proprietor_name || null,
+    directorNames: profile.director_names || null,
   };
   if (options.quoteToggles) {
     // Quote payment-block toggles (migration 110). Quote-only — invoices
@@ -154,7 +155,7 @@ function buildRecipientBlock(profile, customer) {
   // quote/invoice behavior under the renderer-aware contract.
   // "Attn:" from a US or UK business, "z. Hd." everywhere else.
   const attentionParts = [customer?.salutation, personFull].filter(Boolean);
-  const attentionPrefix = isUnitedStates(profile?.country_code) || isUnitedKingdom(profile?.country_code)
+  const attentionPrefix = isUnitedStates(profile?.country_code) || isUnitedKingdom(profile?.country_code) || isIreland(profile?.country_code)
     ? 'Attn:' : 'z. Hd.';
   const attentionLine = attentionParts.length > 0
     ? `${attentionPrefix} ${attentionParts.join(' ')}`
@@ -162,7 +163,7 @@ function buildRecipientBlock(profile, customer) {
   // The return address shown in the envelope window, on one line. A US
   // business's ends in "Denver, CO 80202", a UK one's in "Glasgow G1 1AA"
   // (utils/postalAddress).
-  const returnCity = isUnitedStates(profile?.country_code) || isUnitedKingdom(profile?.country_code)
+  const returnCity = isUnitedStates(profile?.country_code) || isUnitedKingdom(profile?.country_code) || isIreland(profile?.country_code)
     ? cityLine({ postalCode: profile.postal_code, city: profile.city, state: profile.state, countryCode: profile.country_code })
     : `${profile?.postal_code || ''} ${profile?.city || ''}`;
   return {

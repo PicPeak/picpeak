@@ -29,7 +29,7 @@ const PDFDocument = require('pdfkit');
 const { SwissQRBill, Table } = require('swissqrbill/pdf');
 const { t, documentLocale } = require('./pdf-i18n');
 const {
-  cityLine, cityLines, printsCountryLine, domesticCountryFor, isUnitedKingdom,
+  cityLine, cityLines, printsCountryLine, domesticCountryFor, isUnitedKingdom, isIreland,
 } = require('../utils/postalAddress');
 const { issuerIntlLocale } = require('../utils/issuerIntlLocale');
 const { parseCalendarDate } = require('../utils/dateNormalize');
@@ -586,7 +586,7 @@ function drawIssuerBlock(doc, issuer, x, y, width, locale, { grid = null } = {})
     // ISO country code via the locale-aware COUNTRY_NAMES map.
     // A US business writes "Denver, CO 80202" with no country; a UK
     // business puts its town and postcode on lines of their own.
-    if (isUnitedKingdom(issuer.countryCode)) return cityLines(issuer);
+    if (isUnitedKingdom(issuer.countryCode) || isIreland(issuer.countryCode)) return cityLines(issuer);
     const country = printsCountryLine(issuer.countryCode, issuer.countryCode)
       ? (issuer.countryName || countryName(issuer.countryCode, locale)) : '';
     return [[cityLine(issuer), country].filter(Boolean).join(' / ')];
@@ -1614,14 +1614,19 @@ function drawPaymentBlock(doc, ctx, x, y, width) {
   // suppressed to avoid duplicate "+CHF 25.00 late fee" text.
   const hasLateFeeRow = false;
   const hasTermsContent = paymentTerm?.description || hasNetDaysRow || hasSkontoRow || hasLateFeeRow;
-  // UK B2B invoices (issue 2439): the statutory late-payment notice, with the
-  // fixed sum for this debt when the invoice is in sterling (s.5A).
+  // UK / IE B2B invoices: statutory late-payment notice.
   const latePaymentNotice = !isQuote && ctx.latePayment
-    ? t(locale, 'late_payment_notice', {
-      compensation: ctx.latePayment.compensationPounds
-        ? `£${ctx.latePayment.compensationPounds}`
-        : t(locale, 'late_payment_compensation_scale'),
-    })
+    ? (ctx.latePayment.jurisdiction === 'IE'
+      ? t(locale, 'late_payment_notice_ie', {
+        compensation: ctx.latePayment.compensationEuros
+          ? `€${ctx.latePayment.compensationEuros}`
+          : t(locale, 'late_payment_compensation_scale_ie'),
+      })
+      : t(locale, 'late_payment_notice', {
+        compensation: ctx.latePayment.compensationPounds
+          ? `£${ctx.latePayment.compensationPounds}`
+          : t(locale, 'late_payment_compensation_scale'),
+      }))
     : null;
   const hasLeftContent = hasTermsContent || latePaymentNotice;
   if (!hasLeftContent && !showIbanHere) return y;
@@ -2830,7 +2835,7 @@ function normaliseContext(type, ctx) {
  * line shows it.
  */
 function showsVatRatePerLine(ctx) {
-  return ctx.type === 'invoice' && isUnitedKingdom(ctx.issuer && ctx.issuer.countryCode) && !vatRowHidden(ctx);
+  return ctx.type === 'invoice' && (isUnitedKingdom(ctx.issuer && ctx.issuer.countryCode) || isIreland(ctx.issuer && ctx.issuer.countryCode)) && !vatRowHidden(ctx);
 }
 
 /**

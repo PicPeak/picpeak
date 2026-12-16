@@ -19,8 +19,9 @@ const { AppError } = require('../utils/errors');
 const { formatBoolean } = require('../utils/dbCompat');
 const { normaliseSchedule } = require('../utils/businessHours');
 const { getInstanceTimeZone } = require('../utils/galleryExpiry');
-const { cityLine, printsCountryLine, isUnitedStates, isUnitedKingdom } = require('../utils/postalAddress');
+const { cityLine, printsCountryLine, isUnitedStates, isUnitedKingdom, isIreland } = require('../utils/postalAddress');
 const { isValidUkVatNumber } = require('../utils/ukVatNumber');
+const { isValidIeVatNumber } = require('../utils/ieVatNumber');
 const { auditedDelete, auditedInsert, auditedUpdate } = require('./accountingHistory');
 
 const ALLOWED_PROFILE_FIELDS = [
@@ -105,9 +106,11 @@ const ALLOWED_PROFILE_FIELDS = [
   'registered_office',
   'jurisdiction',
   'proprietor_name',
+  // Irish company directors disclosure (migration 398, Companies Act 2014 s.151).
+  'director_names',
 ];
 
-const LEGAL_FORMS = new Set(['sole_trader', 'partnership', 'ltd', 'llp']);
+const LEGAL_FORMS = new Set(['sole_trader', 'partnership', 'ltd', 'llp', 'dac', 'clg']);
 const JURISDICTIONS = new Set(['england_wales', 'scotland', 'northern_ireland']);
 
 const ALLOWED_BANK_FIELDS = [
@@ -189,7 +192,7 @@ function sanitiseProfilePayload(payload) {
     'city', 'state', 'country_name', 'phone', 'mobile', 'email', 'website',
     'vat_id', 'tax_id', 'vat_label', 'footer_line', 'logo_path',
     'email_signature_extra', 'registered_name', 'company_number',
-    'registered_office', 'proprietor_name']) {
+    'registered_office', 'proprietor_name', 'director_names']) {
     if (typeof updates[field] === 'string') {
       updates[field] = updates[field].trim();
     }
@@ -342,6 +345,9 @@ async function updateProfile(payload, adminId) {
     const changed = (vatId || '') !== (current.vat_id || '') || (country || '') !== (current.country_code || '');
     if (changed && isUnitedKingdom(country) && vatId && !isValidUkVatNumber(vatId)) {
       throw new AppError('This is not a valid UK VAT registration number (GB or XI and 9 digits).', 400, 'INVALID_UK_VAT_NUMBER');
+    }
+    if (changed && isIreland(country) && vatId && !isValidIeVatNumber(vatId)) {
+      throw new AppError('This is not a valid Irish VAT registration number (IE and 7 digits with 1 or 2 letters).', 400, 'INVALID_IE_VAT_NUMBER');
     }
   }
   // A video without a recorded clock shows its instant in this zone in a

@@ -8,7 +8,7 @@ const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
 const {
   vatGbpMinorFor, normaliseVatGbpRate, latePaymentCompensationPounds,
 } = require('../../utils/vatAmount');
-const { isUnitedKingdom } = require('../../utils/postalAddress');
+const { isUnitedKingdom, isIreland } = require('../../utils/postalAddress');
 const { isBusinessCustomer } = require('../../utils/customerKind');
 const { parsePromotionSnapshot } = require('../../utils/lineItemTotals');
 const { readStoredDocumentPdf } = require('../../utils/storedDocumentPdf');
@@ -205,17 +205,26 @@ async function buildInvoiceRenderContext(invoice, lineItems) {
   const serviceDateModeRaw = await getAppSetting('crm_invoices_service_date_mode');
   const serviceDateMode = ['note', 'repeat', 'omit'].includes(serviceDateModeRaw)
     ? serviceDateModeRaw : 'note';
-  // A UK business's invoice (issue 2439): its VAT total in sterling when it
-  // is in another currency, and — when switched on in Settings → CRM →
-  // Invoices — the statutory late-payment notice to a business customer.
+  // A UK or Irish business's invoice: UK gets VAT in GBP when in another
+  // currency; both UK and Ireland support the optional B2B statutory
+  // late-payment notice when switched on in Settings → CRM → Invoices.
   const ukBusiness = isUnitedKingdom(profile?.country_code);
+  const ieBusiness = isIreland(profile?.country_code);
   const vatGbpMinor = ukBusiness && String(invoice.currency || '').toUpperCase() !== 'GBP'
     ? vatGbpMinorFor(invoice.vat_amount_minor, invoice.vat_gbp_rate) : null;
-  const latePayment = ukBusiness && invoice.kind !== 'storno'
+  const latePaymentEnabled = (ukBusiness || ieBusiness) && invoice.kind !== 'storno'
     && (await getAppSetting('crm_invoices_late_payment_notice')) === true
-    && isBusinessCustomer(customer)
-    ? { compensationPounds: latePaymentCompensationPounds(invoice.total_amount_minor, invoice.currency) }
-    : null;
+    && isBusinessCustomer(customer);
+  let latePayment = null;
+  if (latePaymentEnabled && ukBusiness) {
+    latePayment = { jurisdiction: 'GB', compensationPounds: latePaymentCompensationPounds(invoice.total_amount_minor, invoice.currency) };
+  } else if (latePaymentEnabled && ieBusiness) {
+    // S.I. No. 580/2012 fixed recovery compensation tiers in EUR.
+    const cur = String(invoice.currency || '').toUpperCase();
+    const major = (Number(invoice.total_amount_minor) || 0) / 100;
+    const compensationEuros = cur === 'EUR' ? (major < 1000 ? 40 : (major < 10000 ? 70 : 100)) : null;
+    latePayment = { jurisdiction: 'IE', compensationEuros };
+  }
 
   return {
     locale: invoice.language || profile?.default_locale || 'de',

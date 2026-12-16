@@ -183,6 +183,7 @@ function transformProfile(p) {
     registeredOffice: p.registered_office || '',
     jurisdiction: p.jurisdiction || '',
     proprietorName: p.proprietor_name || '',
+    directorNames: p.director_names || '',
     logoPath: p.logo_path || '',
     pdfFontTtfPath: p.pdf_font_ttf_path || '',
     // Bundled-fonts dropdown (migration 121). NULL = no preference,
@@ -567,6 +568,7 @@ router.put(
     body('registeredOffice').optional({ values: 'falsy' }).isString().isLength({ max: 500 }),
     body('jurisdiction').optional({ values: 'falsy' }).isString().isLength({ max: 32 }),
     body('proprietorName').optional({ values: 'falsy' }).isString().isLength({ max: 255 }),
+    body('directorNames').optional({ values: 'falsy' }).isString().isLength({ max: 500 }),
   ],
   handleAsync(async (req, res) => {
     validateRequest(req);
@@ -619,6 +621,7 @@ router.put(
       registeredOffice: 'registered_office',
       jurisdiction: 'jurisdiction',
       proprietorName: 'proprietor_name',
+      directorNames: 'director_names',
     };
     for (const [api, db] of Object.entries(map)) {
       if (Object.prototype.hasOwnProperty.call(req.body, api)) {

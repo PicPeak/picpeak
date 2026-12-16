@@ -1,6 +1,6 @@
 const { db } = require('../database/db');
 const logger = require('./logger');
-const { isUnitedStates, isUnitedKingdom } = require('./postalAddress');
+const { isUnitedStates, isUnitedKingdom, isIreland } = require('./postalAddress');
 const { parseCalendarDate } = require('./dateNormalize');
 
 // Default date format settings
@@ -115,7 +115,7 @@ function formatShortDate(value, issuerCountryCode = null) {
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   if (isUnitedStates(issuerCountryCode)) return `${mm}/${dd}/${d.getFullYear()}`;
-  if (isUnitedKingdom(issuerCountryCode)) return `${dd}/${mm}/${d.getFullYear()}`;
+  if (isUnitedKingdom(issuerCountryCode) || isIreland(issuerCountryCode)) return `${dd}/${mm}/${d.getFullYear()}`;
   return `${dd}.${mm}.${d.getFullYear()}`;
 }
 
