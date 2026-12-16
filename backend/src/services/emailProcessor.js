@@ -1,7 +1,7 @@
 const { secretValues, redactEmailData, redactRenderedHtml, replaceMaskedSecrets, isSecretKey, redactRecoveryLinks, redactRecoveryLinksInData, hasMaskedRecoveryLink } = require('../utils/emailSecretRedaction');
 const { queueTimestamp, toMillis } = require('../utils/queueTimestamps');
 const nodemailer = require('nodemailer');
-const { smtpConnectionOptions } = require('../utils/mailConnection');
+const { smtpOptionsFromConfig } = require('../utils/mailConnection');
 const { db } = require('../database/db');
 const { getAppSetting, getAppSettings } = require('../utils/appSettings');
 const { EMAIL_MAX_ATTEMPTS } = require('../utils/emailQueueRetry');
@@ -157,19 +157,7 @@ async function initializeTransporter(forceReinit = false) {
       try { transporter.close(); } catch (_) { /* best-effort */ }
     }
 
-    transporter = nodemailer.createTransport(smtpConnectionOptions({
-      host: config.smtp_host,
-      port: config.smtp_port,
-      secure: config.smtp_secure,
-      auth: config.smtp_user ? {
-        user: config.smtp_user,
-        pass: config.smtp_pass
-      } : undefined,
-      tls: {
-        // Allow ignoring SSL certificate errors when tls_reject_unauthorized is false
-        rejectUnauthorized: config.tls_reject_unauthorized !== false
-      }
-    }));
+    transporter = nodemailer.createTransport(smtpOptionsFromConfig(config));
 
     // Verify configuration
     await transporter.verify();
@@ -1487,12 +1475,9 @@ async function sendRawEmail({ to, cc, subject, html, text, attachments, accountK
     const acct = await db('mail_accounts').where({ account_key: accountKey }).first();
     if (acct && acct.smtp_host && (acct.smtp_user || acct.from_email)) {
       const nodemailer = require('nodemailer');
-      tx = nodemailer.createTransport(smtpConnectionOptions({
-        host: acct.smtp_host,
-        port: parseInt(acct.smtp_port, 10) || 587,
-        secure: acct.smtp_secure === true || acct.smtp_secure === 1,
-        auth: acct.smtp_user && acct.smtp_pass ? { user: acct.smtp_user, pass: acct.smtp_pass } : undefined,
-        tls: { rejectUnauthorized: true },
+      tx = nodemailer.createTransport(smtpOptionsFromConfig(acct, {
+        defaultPort: 587,
+        rejectUnauthorized: true,
       }));
       fromEmail = acct.from_email || acct.smtp_user;
       fromName = acct.from_name || '';

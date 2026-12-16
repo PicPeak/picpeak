@@ -13,8 +13,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
-const { initializeTransporter, wrapEmailHtml, resolveFromIdentity, getRecipientLanguage } = require('./emailProcessor');
-const emailWebhookTransport = require('./emailWebhookTransport');
+const { sendRawEmail, wrapEmailHtml, buildSignatureTextFor, getRecipientLanguage } = require('./emailProcessor');
 const { escapeHtml } = require('../utils/formatters');
 const { VERIFICATION_CODE_TEXT } = require('../utils/verificationCodeText');
 
@@ -75,25 +74,6 @@ const RECOVERY_COPY = {
 };
 
 async function sendRecoveryEmail(toEmail, code, eventName = '', { eventId = null } = {}) {
-  // This composes its own message rather than going through a template, so it
-  // has to select the transport itself (#1225). Without this it called
-  // initializeTransporter() unconditionally and dereferenced the null it
-  // returns on a webhook-only install — recovery codes failed outright on
-  // exactly the deploys the webhook transport exists for.
-  const viaWebhook = emailWebhookTransport.isEnabled();
-  let transporter = null;
-  if (!viaWebhook) {
-    transporter = await initializeTransporter();
-    if (!transporter) {
-      throw new Error('Email service not configured');
-    }
-  }
-
-  const identity = await resolveFromIdentity();
-  if (!identity) {
-    throw new Error('Email configuration not found');
-  }
-
   // The gallery's language first, then the guest's customer account, then
   // the app default — the order every other gallery mail uses.
   const recipientLanguage = await getRecipientLanguage(toEmail, eventId);
@@ -114,21 +94,14 @@ async function sendRecoveryEmail(toEmail, code, eventName = '', { eventId = null
   `;
   const styledHtml = await wrapEmailHtml(htmlBody, subject, language);
 
-  const mail = {
-    from: `${identity.fromName} <${identity.fromEmail}>`,
+  await sendRawEmail({
     to: toEmail,
     subject,
     html: styledHtml,
     // wrapEmailHtml gives the HTML part the signature; the text
     // alternative needs it appended explicitly (#1264 review).
-    text: copy.text(code)
-      + await require('./emailProcessor').buildSignatureTextFor(language),
-  };
-  if (viaWebhook) {
-    await emailWebhookTransport.send(mail);
-  } else {
-    await transporter.sendMail(mail);
-  }
+    text: copy.text(code) + await buildSignatureTextFor(language),
+  });
 
   logger.info('Guest recovery code sent', { email: toEmail });
 }

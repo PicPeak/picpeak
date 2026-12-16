@@ -167,4 +167,34 @@ function smtpConnectionOptions(options) {
     tls: { ...options.tls, host, servername: net.isIP(host) ? undefined : host }, getSocket };
 }
 
-module.exports = { mailSocketOptions, smtpConnectionOptions, mailHostRejection };
+/**
+ * Build nodemailer transport options from an `email_configs` or `mail_accounts`
+ * row, wrapped with `smtpConnectionOptions` SSRF/socket enforcement.
+ * `auth` is attached only when both `smtp_user` and `smtp_pass` are set.
+ */
+function smtpOptionsFromConfig(config, { defaultPort, rejectUnauthorized, ...extras } = {}) {
+  const parsedPort = parseInt(config.smtp_port, 10);
+  const port = Number.isNaN(parsedPort) ? defaultPort : parsedPort;
+  const secure = config.smtp_secure === true
+    || config.smtp_secure === 1
+    || config.smtp_secure === '1'
+    || config.smtp_secure === 'true';
+  const auth = config.smtp_user && config.smtp_pass
+    ? { user: config.smtp_user, pass: config.smtp_pass }
+    : undefined;
+  const tls = {
+    rejectUnauthorized: rejectUnauthorized !== undefined
+      ? rejectUnauthorized
+      : config.tls_reject_unauthorized !== false && config.tls_reject_unauthorized !== 0,
+  };
+  return smtpConnectionOptions({
+    ...extras,
+    host: config.smtp_host,
+    port,
+    secure,
+    auth,
+    tls,
+  });
+}
+
+module.exports = { mailSocketOptions, smtpConnectionOptions, smtpOptionsFromConfig, mailHostRejection };

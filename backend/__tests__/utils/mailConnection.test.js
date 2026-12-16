@@ -1,7 +1,7 @@
 const dns = require('dns').promises;
 const net = require('net');
 const { EventEmitter } = require('events');
-const { mailSocketOptions, smtpConnectionOptions, mailHostRejection } = require('../../src/utils/mailConnection');
+const { mailSocketOptions, smtpConnectionOptions, smtpOptionsFromConfig, mailHostRejection } = require('../../src/utils/mailConnection');
 const logger = require('../../src/utils/logger');
 const isMailHostAllowed = async (...args) => !(await mailHostRejection(...args));
 const ENV_KEYS = ['MAIL_PRIVATE_ENDPOINTS', 'SMTP_HOST', 'SMTP_PORT'];
@@ -218,4 +218,57 @@ test('DNS timeout callbacks once even if resolver subsequently returns', async (
   policy.lookup(policy.host, { all: true }, callback); jest.advanceTimersByTime(30001);
   expect(callback).toHaveBeenCalledTimes(1); resolved([record('8.8.8.8')]); await Promise.resolve(); await Promise.resolve();
   expect(callback).toHaveBeenCalledTimes(1); expect(jest.getTimerCount()).toBe(0);
+});
+
+test('smtpOptionsFromConfig attaches auth only when both smtp_user and smtp_pass are set', () => {
+  const userOnly = smtpOptionsFromConfig({
+    smtp_host: 'smtp.example.com',
+    smtp_port: '587',
+    smtp_secure: 0,
+    smtp_user: 'user@example.com',
+    smtp_pass: '',
+    tls_reject_unauthorized: true,
+  });
+  expect(userOnly.host).toBe('smtp.example.com');
+  expect(userOnly.port).toBe(587);
+  expect(userOnly.secure).toBe(false);
+  expect(userOnly.auth).toBeUndefined();
+  expect(userOnly.tls.rejectUnauthorized).toBe(true);
+
+  const full = smtpOptionsFromConfig({
+    smtp_host: 'smtp.example.com',
+    smtp_port: null,
+    smtp_secure: 1,
+    smtp_user: 'user@example.com',
+    smtp_pass: 'secret',
+    tls_reject_unauthorized: false,
+  }, { defaultPort: 465 });
+  expect(full.port).toBe(465);
+  expect(full.secure).toBe(true);
+  expect(full.auth).toEqual({ user: 'user@example.com', pass: 'secret' });
+  expect(full.tls.rejectUnauthorized).toBe(false);
+
+  const strictTls = smtpOptionsFromConfig({
+    smtp_host: 'smtp.example.com',
+    smtp_port: 587,
+    tls_reject_unauthorized: false,
+  }, { rejectUnauthorized: true });
+  expect(strictTls.tls.rejectUnauthorized).toBe(true);
+
+  const sqliteStringsAndZero = smtpOptionsFromConfig({
+    smtp_host: 'smtp.example.com',
+    smtp_port: 465,
+    smtp_secure: '1',
+    tls_reject_unauthorized: 0,
+  });
+  expect(sqliteStringsAndZero.secure).toBe(true);
+  expect(sqliteStringsAndZero.tls.rejectUnauthorized).toBe(false);
+
+  const stringTrue = smtpOptionsFromConfig({
+    smtp_host: 'smtp.example.com',
+    smtp_port: 465,
+    smtp_secure: 'true',
+  });
+  expect(stringTrue.secure).toBe(true);
+  expect(stringTrue.tls.rejectUnauthorized).toBe(true);
 });

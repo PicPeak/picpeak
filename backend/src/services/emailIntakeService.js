@@ -19,7 +19,7 @@ const sanitizeHtml = require('sanitize-html');
 const { NON_TEXT_TAGS } = require('../utils/sanitizeHtmlOptions');
 const { formatBoolean } = require('../utils/dbCompat');
 const { isMaskedOrBlank, sameImapTarget, PasswordRequiredError } = require('../utils/mailCredentialTarget');
-const { mailSocketOptions, smtpConnectionOptions } = require('../utils/mailConnection');
+const { mailSocketOptions, smtpOptionsFromConfig } = require('../utils/mailConnection');
 
 const ALLOWED_MIME = ['application/pdf', 'image/jpeg', 'image/png'];
 
@@ -208,13 +208,7 @@ async function roundTripTest({ timeoutMs = 30000, intervalMs = 3000 } = {}) {
 
   // 1) Send via the saved SMTP config (mirror the /test route's transport).
   try {
-    const transporter = nodemailer.createTransport(smtpConnectionOptions({
-      host: c.smtp_host,
-      port: parseInt(c.smtp_port, 10),
-      secure: c.smtp_secure === true || c.smtp_secure === 1,
-      auth: c.smtp_user && c.smtp_pass ? { user: c.smtp_user, pass: c.smtp_pass } : undefined,
-      tls: { rejectUnauthorized: c.tls_reject_unauthorized !== false },
-    }));
+    const transporter = nodemailer.createTransport(smtpOptionsFromConfig(c));
     await transporter.sendMail({
       from: `${c.from_name || 'picpeak'} <${c.from_email || c.smtp_user}>`,
       to: recipient,
