@@ -4,27 +4,31 @@ Cloudflare Tunnel (`cloudflared`) lets you publish a home or NAS PicPeak install
 
 This setup is **strictly optional** and disabled by default.
 
+## Prerequisites
+
+- A domain name whose DNS is managed by Cloudflare (Cloudflare's Free plan works).
+- A Cloudflare Zero Trust account (free tier available).
+
 ## Privacy & Trust Trade-Off
 
 Cloudflare terminates TLS at its edge and proxies requests through the tunnel to your PicPeak container. **Cloudflare can see all traffic in transit**, including login credentials, session cookies, gallery metadata, and photo/video bytes. If you require end-to-end encryption directly between clients and your server, use a standard reverse proxy (such as Caddy, Traefik, or Nginx with Let's Encrypt) instead.
 
 ---
 
-## 1. Create a Tunnel in Cloudflare Zero Trust
+## Option A: Standard Compose (`docker-compose.production.yml`)
+
+### 1. Create the tunnel in Cloudflare Zero Trust
 
 1. Open the [Cloudflare Zero Trust dashboard](https://one.dash.cloudflare.com/) and go to **Networks → Tunnels**.
-2. Click **Create a tunnel**, choose **Cloudflared**, and give it a name (e.g. `picpeak`).
-3. Copy the tunnel token shown under **Install and run a connector** (you only need the token string, not the full `cloudflared` command).
-4. Under the tunnel's **Public Hostname** tab, add a hostname:
+2. Click **Create a tunnel**, choose **Cloudflared**, and name it (e.g. `picpeak`).
+3. On the **Install and run a connector** screen, copy only the long tunnel token string (not the full `cloudflared` command).
+4. On the **Public Hostname** tab, add a route:
    - **Subdomain / Domain:** e.g. `gallery.example.com`
    - **Service Type:** `HTTP`
-   - **URL:**
-     - Standard `docker-compose.production.yml`: `frontend:80`
-     - All-in-one (`aio`) container on the same Docker network: `picpeak:80` (or `host.docker.internal:3000` if running `cloudflared` separately)
+   - **URL:** `frontend:80`
+   - *Important:* Use `frontend:80`, **not** `localhost:3000`. Inside Docker, `localhost` refers to the `cloudflared` container itself, whereas `frontend:80` reaches PicPeak's Nginx container over `picpeak-network`.
 
----
-
-## 2. Configure `.env` and Start the Profile
+### 2. Configure `.env` and start the profile
 
 Add the following to your `.env` file alongside `docker-compose.production.yml`:
 
@@ -38,13 +42,15 @@ FRONTEND_URL=https://gallery.example.com
 TRUST_PROXY=2
 COOKIE_SECURE=true
 
-# Optional: bind the host port to loopback only since traffic enters via the tunnel
+# Optional: keep port 3000 bound to loopback only since traffic enters via the tunnel
 PICPEAK_BIND_ADDRESS=127.0.0.1
 ```
 
-> **Why `TRUST_PROXY=2`?** Requests pass through two proxies before reaching the PicPeak backend: Cloudflare's edge (`cloudflared`) and the internal `frontend` Nginx container. Setting `TRUST_PROXY=2` ensures rate limiting and audit logs see the visitor's real IP rather than `cloudflared`'s Docker bridge address.
+> **Why `TRUST_PROXY=2`?** Requests pass through two proxies before reaching the PicPeak backend: Cloudflare's edge (`cloudflared`) and PicPeak's internal `frontend` Nginx container (which already preserves `X-Forwarded-Proto` and appends `X-Forwarded-For`). Setting `TRUST_PROXY=2` ensures rate limiting and audit logs record the visitor's real IP rather than `cloudflared`'s internal Docker address.
 >
-> If you also enable another profile (such as `updater` or `clamav`), list them comma-separated: `COMPOSE_PROFILES=cloudflare,updater`.
+> **HSTS:** Leave `ENABLE_HSTS=false` (the default) if you manage HSTS in Cloudflare's SSL/TLS settings, to avoid duplicate `Strict-Transport-Security` headers.
+>
+> **Multiple profiles:** If you also use `updater` or `clamav`, list them comma-separated: `COMPOSE_PROFILES=cloudflare,updater`.
 
 Start or update the stack:
 
@@ -52,20 +58,63 @@ Start or update the stack:
 docker compose -f docker-compose.production.yml up -d
 ```
 
-Verify that `picpeak-cloudflared` is connected:
+---
 
-```bash
-docker logs --tail 20 picpeak-cloudflared
+## Option B: All-in-One (`aio`) Container (NAS Installs)
+
+If you run the single-container `picpeak/aio` image on a NAS (Synology, TrueNAS, Unraid, etc.), run `cloudflared` on the same Docker network and point the Cloudflare Public Hostname to `http://picpeak:80`:
+
+```yaml
+services:
+  picpeak:
+    image: picpeak/aio:stable
+    container_name: picpeak
+    environment:
+      - FRONTEND_URL=https://gallery.example.com
+      - TRUST_PROXY=2
+      - COOKIE_SECURE=true
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: picpeak-cloudflared
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - picpeak
+    restart: unless-stopped
 ```
 
 ---
 
-## 3. Operational Limits & Practical Notes
+## 3. Verify Your Setup
 
-- **100 MB per-request upload limit (Cloudflare Free/Pro):** Cloudflare enforces a 100 MB maximum HTTP request body size on Free and Pro plans. Requests larger than 100 MB fail with HTTP `413` at Cloudflare before reaching PicPeak. Keep PicPeak's **Max upload batch size** at or below `95 MB` (the default) and rely on PicPeak's chunked upload path for large videos and high-resolution sets.
-- **100-second origin idle timeout (`524`):** Cloudflare closes proxied HTTP requests if the origin sends no data for 100 seconds. On slower NAS or Raspberry Pi hardware, very large on-the-fly ZIP downloads can hit this limit; leaving pre-built gallery ZIP caching enabled avoids it.
-- **Home upload bandwidth & thumbnail caching:** Because PicPeak gallery endpoints are authenticated, Cloudflare does not cache `/api/gallery/...` image responses at its edge by default. Every gallery page load still pulls thumbnails and previews over your home ISP's upload connection unless you pair PicPeak with external S3-compatible / Cloudflare R2 storage.
-- **Token handling:** The compose service passes the token via the `TUNNEL_TOKEN` environment variable rather than a `--token` CLI argument so it does not appear in process listings.
+1. **Tunnel connected:**
+   ```bash
+   docker logs --tail 20 picpeak-cloudflared
+   ```
+   Look for `Registered tunnel connection` lines (usually 4 connections across Cloudflare edge locations).
+2. **Health check over HTTPS:** Open `https://gallery.example.com/api/health` in a browser — it should return HTTP `200`.
+3. **Real client IP:** Log in to PicPeak and check **Admin → Activity** (or backend logs) to confirm your public IP is recorded rather than a `172.x.x.x` Docker IP.
+
+---
+
+## 4. Operational Limits & Troubleshooting
+
+- **100 MB per-request upload limit (Cloudflare Free/Pro):** Cloudflare enforces a 100 MB maximum HTTP request body size on Free and Pro plans; larger single requests fail with HTTP `413` at Cloudflare before reaching PicPeak. Keep PicPeak's **Max upload batch size** at or below `95 MB` (the default) and rely on PicPeak's chunked upload path for large videos and high-resolution sets.
+- **100-second origin idle timeout (`524`):** Cloudflare closes proxied HTTP requests if the origin sends no data for 100 seconds. On slower NAS or Raspberry Pi hardware, very large on-the-fly ZIP downloads can hit this limit; keeping pre-built gallery ZIP caching enabled avoids it.
+- **Home upload bandwidth & thumbnail caching:** Because PicPeak gallery endpoints are authenticated, Cloudflare does not cache `/api/gallery/...` image responses at its edge by default. Gallery page loads still pull thumbnails and previews over your home ISP's upload connection unless paired with external S3-compatible / Cloudflare R2 storage.
+- **`502 Bad Gateway` right after setup:** Usually means the Cloudflare Public Hostname points to `localhost:3000` instead of `frontend:80` (or `picpeak:80` for AIO), or the `frontend` container is still starting up.
+- **Login loop / session not sticking:** Confirm `FRONTEND_URL` starts with `https://` and matches the exact Cloudflare hostname, and `COOKIE_SECURE=true` is set.
+- **Token handling:** The compose service passes the token via `TUNNEL_TOKEN` (not a `--token` CLI flag) so it does not appear in process listings, and runs with a read-only root filesystem and all Linux capabilities dropped.
 
 ---
 
