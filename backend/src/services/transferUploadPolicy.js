@@ -288,7 +288,47 @@ function setAttachmentHeaders(res, filename, mimetype) {
   }
 }
 
+/**
+ * S3 parity with the download routes: an object written for a transfer says it
+ * is opaque and should be saved, so a presigned URL — or a bucket someone makes
+ * public — behaves exactly like fetching it through PicPeak (#1544).
+ */
+const TRANSFER_OBJECT_OPTIONS = Object.freeze({
+  contentType: 'application/octet-stream',
+  contentDisposition: 'attachment',
+});
+
+/**
+ * Re-check a merged chunked transfer file against the current upload policy
+ * (settings may have changed since upload init). Returns null when accepted,
+ * or `{ status, body }` ready for the caller to send after cleaning up temp files.
+ */
+function checkMergedFile(merged, policy) {
+  if (!validateTransferFileType(merged.filename, merged.mimeType, policy)) {
+    return {
+      status: 400,
+      body: {
+        error: `Not an allowed file type: ${merged.filename}`,
+        code: 'TYPE_REJECTED',
+        rejected_files: [merged.filename],
+      },
+    };
+  }
+  if (merged.size > policy.maxSizeMb * 1024 * 1024) {
+    return {
+      status: 413,
+      body: {
+        error: `Each file must be ${policy.maxSizeMb} MB or smaller`,
+        code: 'FILE_TOO_LARGE',
+      },
+    };
+  }
+  return null;
+}
+
 module.exports = {
+  TRANSFER_OBJECT_OPTIONS,
+  checkMergedFile,
   normalizeAllowedTypes,
   getTransferUploadPolicy,
   MAX_FILES_CEILING,

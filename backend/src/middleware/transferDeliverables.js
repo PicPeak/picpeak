@@ -23,7 +23,12 @@ const transferService = require('../services/transferService');
 const chunkedUpload = require('../services/chunkedUploadService');
 const { deferredReply } = require('../utils/deferredReply');
 const uploadQuota = require('../services/publicUploadQuota');
-const { getTransferUploadPolicy, validateTransferFileType } = require('../services/transferUploadPolicy');
+const {
+  TRANSFER_OBJECT_OPTIONS,
+  checkMergedFile,
+  getTransferUploadPolicy,
+  validateTransferFileType,
+} = require('../services/transferUploadPolicy');
 const { getStoragePath } = require('../config/storage');
 const logger = require('../utils/logger');
 
@@ -31,12 +36,6 @@ const logger = require('../utils/logger');
 // Bytes are written to a temp dir, handed to the storage backend (so S3 works),
 // then the temp copy is removed — same shape as the public client-upload route.
 const ADMIN_MAX_FILES = 50;
-
-// S3 parity with the download routes — see publicTransferUpload for the why.
-const TRANSFER_OBJECT_OPTIONS = {
-  contentType: 'application/octet-stream',
-  contentDisposition: 'attachment',
-};
 
 const tempStorage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -402,15 +401,10 @@ async function completeChunkedDeliverable(req, res) {
     const dropMerged = () => fs.promises.rm(merged.tempDir, { recursive: true, force: true }).catch(() => {});
     // The policy as it is now: settings may have changed since init.
     const policy = await getTransferUploadPolicy();
-    if (!validateTransferFileType(merged.filename, merged.mimeType, policy)) {
+    const rejected = checkMergedFile(merged, policy);
+    if (rejected) {
       await dropMerged();
-      return reply.status(400).json({
-        error: `Not an allowed file type: ${merged.filename}`, code: 'TYPE_REJECTED', rejected_files: [merged.filename],
-      });
-    }
-    if (merged.size > policy.maxSizeMb * 1024 * 1024) {
-      await dropMerged();
-      return reply.status(413).json({ error: `Each file must be ${policy.maxSizeMb} MB or smaller`, code: 'FILE_TOO_LARGE' });
+      return reply.status(rejected.status).json(rejected.body);
     }
     const { failed } = await storeExtraFiles(existing.id, [{
       originalname: merged.filename, path: merged.path, size: merged.size, mimetype: merged.mimeType,

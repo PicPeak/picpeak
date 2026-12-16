@@ -10,6 +10,8 @@
  */
 
 const {
+  TRANSFER_OBJECT_OPTIONS,
+  checkMergedFile,
   normalizeAllowedTypes,
   validateTransferFileType,
   allowedExtensionList,
@@ -257,5 +259,42 @@ describe('attachmentHeaders', () => {
   it('cannot be used to inject a header', () => {
     const h = attachmentHeaders('evil\r\nX-Injected: 1.png', 'image/png');
     expect(h['Content-Disposition']).not.toMatch(/[\r\n]/);
+  });
+});
+
+describe('checkMergedFile and TRANSFER_OBJECT_OPTIONS', () => {
+  it('marks stored transfer objects as opaque attachments', () => {
+    expect(TRANSFER_OBJECT_OPTIONS).toEqual({
+      contentType: 'application/octet-stream',
+      contentDisposition: 'attachment',
+    });
+  });
+
+  it('returns null for an allowed file within the size cap', () => {
+    const policy = policyOf(['image/jpeg']);
+    expect(checkMergedFile({ filename: 'photo.jpg', mimeType: 'image/jpeg', size: 1024 }, policy)).toBeNull();
+  });
+
+  it('rejects disallowed types with 400 TYPE_REJECTED', () => {
+    const policy = policyOf(['image/jpeg']);
+    expect(checkMergedFile({ filename: 'script.html', mimeType: 'text/html', size: 1024 }, policy)).toEqual({
+      status: 400,
+      body: {
+        error: 'Not an allowed file type: script.html',
+        code: 'TYPE_REJECTED',
+        rejected_files: ['script.html'],
+      },
+    });
+  });
+
+  it('rejects oversized files with 413 FILE_TOO_LARGE', () => {
+    const policy = policyOf(['image/jpeg']);
+    expect(checkMergedFile({ filename: 'huge.jpg', mimeType: 'image/jpeg', size: 51 * 1024 * 1024 }, policy)).toEqual({
+      status: 413,
+      body: {
+        error: 'Each file must be 50 MB or smaller',
+        code: 'FILE_TOO_LARGE',
+      },
+    });
   });
 });

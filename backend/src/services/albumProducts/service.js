@@ -242,30 +242,24 @@ function createService({ db, storage, sharp }) {
       ).first(),
     );
   }
+  function selectionMatchesProduct(product, snapshot) {
+    const next = V.selection(
+      product,
+      product.attributes
+        ? { productVersion: product.version, values: G.valuesOf(snapshot) }
+        : {
+          productVersion: V.hash(product),
+          modelId: snapshot.model.id,
+          colourId: snapshot.colour.id,
+        },
+    );
+    const chosen = (s) => s.attributes || { model: s.model, colour: s.colour };
+    return V.hash(chosen(next)) === V.hash(chosen(snapshot));
+  }
   function selectionCurrent(product, snapshot) {
     if (!snapshot || !product) return false;
     try {
-      const next = V.selection(
-        product,
-        product.attributes
-          ? { productVersion: product.version, values: G.valuesOf(snapshot) }
-          : {
-            productVersion: V.hash(product),
-            modelId: snapshot.model.id,
-            colourId: snapshot.colour.id,
-          },
-      );
-      return (
-        V.hash(
-          next.attributes || { model: next.model, colour: next.colour },
-        ) ===
-        V.hash(
-          snapshot.attributes || {
-            model: snapshot.model,
-            colour: snapshot.colour,
-          },
-        )
-      );
+      return selectionMatchesProduct(product, snapshot);
     } catch (_) {
       return false;
     }
@@ -491,23 +485,7 @@ function createService({ db, storage, sharp }) {
           current.status === 'submitted' &&
           current.selection
         ) {
-          const snapshot = V.parse(current.selection);
-          const checked = V.selection(
-            product,
-            product.attributes
-              ? {
-                productVersion: product.version,
-                values: G.valuesOf(snapshot),
-              }
-              : {
-                productVersion: V.hash(product),
-                modelId: snapshot.model.id,
-                colourId: snapshot.colour.id,
-              },
-          );
-          const chosen = (s) =>
-            s.attributes || { model: s.model, colour: s.colour };
-          if (V.hash(chosen(checked)) !== V.hash(chosen(snapshot)))
+          if (!selectionMatchesProduct(product, V.parse(current.selection)))
             throw new ConflictError(
               'The selected options changed; ask the client to review them',
             );
