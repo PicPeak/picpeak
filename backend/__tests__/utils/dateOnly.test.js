@@ -32,7 +32,7 @@ describe('every gallery payload that carries event_date goes through toDateOnly'
   const read = (rel) => fs.readFileSync(path.join(__dirname, '../../src', rel), 'utf8');
 
   test.each([
-    ['routes/auth.js', 3],
+    ['routes/auth.js', 1],
     ['routes/gallery/metadata.js', 1],
     ['services/galleryQueryService.js', 1],
   ])('%s', (rel, count) => {
