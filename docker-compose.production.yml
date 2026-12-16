@@ -344,7 +344,7 @@ services:
   # forwarding or a public IP (works behind CGNAT). Note that Cloudflare
   # terminates TLS at its edge and can inspect traffic in transit.
   cloudflared:
-    image: cloudflare/cloudflared:${CLOUDFLARED_TAG:-latest}
+    image: cloudflare/cloudflared:${CLOUDFLARED_TAG:-2026.12.0}
     container_name: picpeak-cloudflared
     profiles: [cloudflare]
     command: tunnel --no-autoupdate run
