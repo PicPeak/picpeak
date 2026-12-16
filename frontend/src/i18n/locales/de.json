@@ -11351,7 +11351,11 @@
       "soleTrader": "Einzelunternehmen (Sole trader)",
       "partnership": "Personengesellschaft (Partnership)",
       "ltd": "Kapitalgesellschaft (Ltd)",
-      "llp": "Limited Liability Partnership (LLP)"
+      "llp": "Limited Liability Partnership (LLP)",
+      "dac": "Designated Activity Company (DAC)",
+      "clg": "Company Limited by Guarantee (CLG)",
+      "plc": "Public Limited Company (PLC)",
+      "uc": "Unlimited Company (UC)"
     },
     "uk": {
       "hint": "Erscheint in der Fusszeile Ihrer Angebote, Rechnungen und Verträge, wie es das britische Recht verlangt. Die Rechtsordnung bestimmt das Recht, dem Ihre Verträge unterliegen.",
@@ -11384,6 +11388,8 @@
     },
     "section": {
       "uk": "Britische Pflichtangaben",
+      "ie": "Irische Pflichtangaben",
+      "ieHint": "Erscheint in der Fusszeile Ihrer Angebote, Rechnungen und Verträge gemäss Companies Act 2014 (s.151) und Registration of Business Names Act 1963.",
       "company": "Firma",
       "contact": "Kontakt",
       "defaults": "Standardwerte",
@@ -11395,6 +11401,8 @@
       "jurisdiction": "Rechtsordnung",
       "registeredName": "Eingetragener Name (falls abweichend vom Firmennamen)",
       "companyNumber": "Firmennummer (Company number)",
+      "croNumber": "CRO-Nummer",
+      "directorNames": "Geschäftsführer / Directors (Namen, bei nicht-irischer Staatsangehörigkeit mit Angabe)",
       "registeredOffice": "Eingetragener Sitz (falls abweichend von der Adresse oben)",
       "partnerNames": "Namen der Gesellschafter",
       "proprietorName": "Name des Inhabers",

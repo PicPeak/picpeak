@@ -110,7 +110,9 @@ const ALLOWED_PROFILE_FIELDS = [
   'director_names',
 ];
 
-const LEGAL_FORMS = new Set(['sole_trader', 'partnership', 'ltd', 'llp', 'dac', 'clg']);
+const LEGAL_FORMS = new Set(['sole_trader', 'partnership', 'ltd', 'llp', 'dac', 'clg', 'plc', 'uc']);
+const UK_LEGAL_FORMS = new Set(['sole_trader', 'partnership', 'ltd', 'llp']);
+const IE_LEGAL_FORMS = new Set(['sole_trader', 'partnership', 'ltd', 'dac', 'clg', 'plc', 'uc']);
 const JURISDICTIONS = new Set(['england_wales', 'scotland', 'northern_ireland']);
 
 const ALLOWED_BANK_FIELDS = [
@@ -338,7 +340,7 @@ async function updateProfile(payload, adminId) {
   // The settings page sends the whole profile, so only a number or country
   // that actually changes is checked: a stored number never blocks an
   // unrelated save.
-  if (updates.vat_id !== undefined || updates.country_code !== undefined) {
+  if (updates.vat_id !== undefined || updates.country_code !== undefined || updates.legal_form !== undefined) {
     const current = (await getProfile()).profile || {};
     const country = updates.country_code !== undefined ? updates.country_code : current.country_code;
     const vatId = updates.vat_id !== undefined ? updates.vat_id : current.vat_id;
@@ -348,6 +350,20 @@ async function updateProfile(payload, adminId) {
     }
     if (changed && isIreland(country) && vatId && !isValidIeVatNumber(vatId)) {
       throw new AppError('This is not a valid Irish VAT registration number (IE and 7 digits with 1 or 2 letters).', 400, 'INVALID_IE_VAT_NUMBER');
+    }
+    if (updates.legal_form) {
+      const countryChanged = updates.country_code !== undefined && (updates.country_code || '') !== (current.country_code || '');
+      const validForCountry = isUnitedKingdom(country)
+        ? UK_LEGAL_FORMS.has(updates.legal_form)
+        : (isIreland(country) ? IE_LEGAL_FORMS.has(updates.legal_form) : true);
+      if (!validForCountry) {
+        if (countryChanged && updates.legal_form === current.legal_form) {
+          // Switching countries with an unchanged form from the previous country: clear it cleanly.
+          updates.legal_form = null;
+        } else {
+          throw new AppError(`Invalid legal_form '${updates.legal_form}' for country '${country}'`, 400, 'INVALID_PROFILE_FIELD');
+        }
+      }
     }
   }
   // A video without a recorded clock shows its instant in this zone in a

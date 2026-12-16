@@ -252,7 +252,7 @@ If any provision of this contract is held invalid or unenforceable, the remainin
 This contract is the entire agreement between the parties on its subject. Changes must be made in writing; an electronic signature counts as a signature.`,
     body_text_de: `**Anwendbares Recht und allgemeine Bestimmungen**
 
-Dieser Vertrag unterliegt dem Recht von {{governing_law}}; für Streitigkeiten aus oder im Zusammenhang mit diesem Vertrag sind die Gerichte von {{governing_law}} zuständig. Die gesetzlichen Rechte eines Auftraggebers, der Verbraucher im Sinne des Consumer Rights Act 2022 ist, bleiben unberührt.
+Dieser Vertrag unterliegt irischem Recht; für Streitigkeiten aus oder im Zusammenhang mit diesem Vertrag sind die Gerichte von {{governing_law}} zuständig. Die gesetzlichen Rechte eines Auftraggebers, der Verbraucher im Sinne des Consumer Rights Act 2022 ist, bleiben unberührt.
 
 Sollte eine Bestimmung dieses Vertrages unwirksam oder nicht durchsetzbar sein, bleiben die übrigen Bestimmungen in vollem Umfang wirksam.
 
@@ -286,17 +286,17 @@ Der Auftraggeber hat das Recht auf Auskunft, Berichtigung und Löschung, auf Ein
     slug: 'moral_rights_ie',
     section: 'scope',
     name: 'Copyright and moral rights (Ireland)',
-    description: 'EXAMPLE — have an Irish solicitor review before sending. Photographer owns copyright (CRRA 2000) and asserts the paternity right (s.107).',
+    description: 'EXAMPLE — have an Irish solicitor review before sending. Photographer owns copyright (CRRA 2000) and retains the automatic paternity right (s.107).',
     body_text: `**Copyright and the right to be identified**
 
 The contractor owns the copyright in the photographs and films it makes under this contract under the Copyright and Related Rights Act 2000. The client receives the usage rights set out in this contract; copyright is not assigned unless expressly agreed in writing (section 120).
 
-The contractor asserts the moral right to be identified as the author of the photographs and films under section 107 of the Copyright and Related Rights Act 2000.`,
+The contractor retains the moral right to be identified as the author of the photographs and films under section 107 of the Copyright and Related Rights Act 2000.`,
     body_text_de: `**Urheberrecht und Namensnennungsrecht**
 
 Das Urheberrecht an den im Rahmen dieses Vertrages erstellten Fotografien und Filmen verbleibt gemäss dem Copyright and Related Rights Act 2000 beim Auftragnehmer. Der Auftraggeber erhält die in diesem Vertrag vereinbarten Nutzungsrechte; eine Übertragung des Urheberrechts erfolgt nur bei ausdrücklicher schriftlicher Vereinbarung (Section 120).
 
-Der Auftragnehmer macht sein Urheberpersönlichkeitsrecht auf Namensnennung gemäss Section 107 des Copyright and Related Rights Act 2000 geltend.`,
+Dem Auftragnehmer steht das gesetzliche Urheberpersönlichkeitsrecht auf Namensnennung gemäss Section 107 des Copyright and Related Rights Act 2000 zu.`,
     is_system: true,
     is_active: true,
   },
@@ -340,10 +340,10 @@ Storniert der Auftraggeber nach Ablauf einer etwaigen gesetzlichen Widerrufsfris
     slug: 'consumer_cancellation_ie',
     section: 'payment',
     name: 'Consumer 14-day cancellation notice (Ireland)',
-    description: 'EXAMPLE — have an Irish solicitor review before sending. Distance contract 14-day cooling-off right and model cancellation form under the Consumer Rights Act 2022.',
+    description: 'EXAMPLE — have an Irish solicitor review before sending. Distance contract 14-day cooling-off right and model cancellation form under the Consumer Rights Act 2022 (Part 5, which replaced S.I. 484/2013).',
     body_text: `**Your right to cancel**
 
-If you are a consumer and this contract was concluded at a distance (for example online or by email) or off-premises, you have the right to cancel it within 14 days of the day it was concluded, without giving any reason (Consumer Rights Act 2022).
+If you are a consumer and this contract was concluded at a distance (for example online or by email) or off-premises, you have the right to cancel it within 14 days of the day it was concluded, without giving any reason (Consumer Rights Act 2022, Part 5).
 
 To cancel, inform the contractor of your decision by a clear statement (for example by email or letter to the address in this contract). You may use the model cancellation form below, but it is not obligatory. Sending your notice before the 14-day period expires is sufficient.
 

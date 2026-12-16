@@ -48,7 +48,7 @@ export interface BusinessProfile {
   footerLine: string;
   /** UK / Ireland trading disclosures and governing law (migrations 352, 398).
    *  Printed on the documents of a business in the UK or Ireland. */
-  legalForm: '' | 'sole_trader' | 'partnership' | 'ltd' | 'llp' | 'dac' | 'clg';
+  legalForm: '' | 'sole_trader' | 'partnership' | 'ltd' | 'llp' | 'dac' | 'clg' | 'plc' | 'uc';
   registeredName: string;
   companyNumber: string;
   registeredOffice: string;

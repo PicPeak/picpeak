@@ -85,4 +85,19 @@ describe('Ireland (IE) jurisdiction: VAT validation, contracts, disclosures, and
     const { roundsVatDown } = require('../../src/utils/vatAmount');
     expect(await roundsVatDown(db)).toBe(false);
   });
+
+  test('validates legal_form per country (accepts plc/uc for IE, rejects llp on IE and dac on GB)', async () => {
+    await expect(
+      businessProfileService.updateProfile({ country_code: 'IE', legal_form: 'plc' }, 1)
+    ).resolves.toBeDefined();
+    await expect(
+      businessProfileService.updateProfile({ country_code: 'IE', legal_form: 'uc' }, 1)
+    ).resolves.toBeDefined();
+    await expect(
+      businessProfileService.updateProfile({ country_code: 'IE', legal_form: 'llp' }, 1)
+    ).rejects.toThrow(/Invalid legal_form/);
+    await expect(
+      businessProfileService.updateProfile({ country_code: 'GB', vat_id: '', legal_form: 'dac' }, 1)
+    ).rejects.toThrow(/Invalid legal_form/);
+  });
 });

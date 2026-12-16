@@ -11386,7 +11386,11 @@
       "soleTrader": "Sole trader",
       "partnership": "Partnership",
       "ltd": "Limited company (Ltd)",
-      "llp": "Limited liability partnership (LLP)"
+      "llp": "Limited liability partnership (LLP)",
+      "dac": "Designated Activity Company (DAC)",
+      "clg": "Company Limited by Guarantee (CLG)",
+      "plc": "Public Limited Company (PLC)",
+      "uc": "Unlimited Company (UC)"
     },
     "uk": {
       "hint": "Printed in the footer of your quotes, invoices and contracts, as UK law requires. The jurisdiction is the law your contracts are governed by.",
@@ -11419,6 +11423,8 @@
     },
     "section": {
       "uk": "UK legal details",
+      "ie": "Irish legal details",
+      "ieHint": "Shown in the footer of quotes, invoices and contracts under the Companies Act 2014 (s.151) and Registration of Business Names Act 1963.",
       "company": "Company",
       "contact": "Contact",
       "defaults": "Defaults",
@@ -11430,6 +11436,8 @@
       "jurisdiction": "Jurisdiction",
       "registeredName": "Registered name (if different from the company name)",
       "companyNumber": "Company number",
+      "croNumber": "CRO number",
+      "directorNames": "Directors (names, plus nationality if non-Irish)",
       "registeredOffice": "Registered office (if different from the address above)",
       "partnerNames": "Partners' names",
       "proprietorName": "Owner's name",
