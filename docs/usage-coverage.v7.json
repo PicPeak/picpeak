@@ -1148,6 +1148,7 @@
         "POST /vat-codes",
         "PATCH /vat-codes/:id",
         "DELETE /vat-codes/:id",
+        "POST /vat-codes/presets",
         "GET /mappings",
         "PATCH /mappings/category/:id",
         "PATCH /mappings/settings",
