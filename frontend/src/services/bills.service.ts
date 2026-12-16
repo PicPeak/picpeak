@@ -89,6 +89,10 @@ export interface InvoiceSummary {
   installmentTrigger: string | null;
   status: InvoiceStatus;
   scheduledSendAt: string | null;
+  /** Last scheduled-send failure message (migration 399), cleared on send/edit/cancel. */
+  lastSendError?: string | null;
+  /** Timestamp of the last scheduled-send failure (ISO string). */
+  lastSendFailedAt?: string | null;
   sentAt: string | null;
   totalAmountMinor: number;
   paidAmountMinor: number;

@@ -153,6 +153,8 @@ function transformInvoice(i) {
     installmentTrigger: i.installment_trigger,
     status: i.status,
     scheduledSendAt: toIso(i.scheduled_send_at) || null,
+    lastSendError: i.last_send_error || null,
+    lastSendFailedAt: toIso(i.last_send_failed_at) || null,
     sentAt: i.sent_at,
     netAmountMinor: i.net_amount_minor,
     vatRate: i.vat_rate == null ? null : Number(i.vat_rate),
@@ -880,6 +882,13 @@ router.put(
       updates.scheduled_send_at = toStoredTimestamp(updates.scheduled_send_at);
       // A new send date releases an invoice held after its date passed.
       if (updates.scheduled_send_at && existing.send_held_at) updates.send_held_at = null;
+    }
+    // Editing an unissued invoice clears any prior scheduled-send failure
+    // marker so stale error banners disappear and the invoice re-enters the
+    // front of the scheduler queue.
+    if (existing.last_send_error || existing.last_send_failed_at) {
+      updates.last_send_error = null;
+      updates.last_send_failed_at = null;
     }
     // Payment-term selection: re-snapshot the template when the admin
     // changes it. Mirrors createInvoice — once the column is set the

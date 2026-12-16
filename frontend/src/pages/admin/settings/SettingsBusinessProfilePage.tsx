@@ -22,6 +22,7 @@ import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { toast } from 'react-toastify';
 import { currencyOptions, normalizeCurrency } from '../../../constants/currencies';
 import { cityLine, isIreland, isUnitedKingdom, isUnitedStates } from '../../../utils/postalAddress';
+import { expandSignatureDisclosures, rawLegalDisclosureLines } from '../../../utils/legalDisclosures';
 import { useMutationWithToast } from '../../../hooks';
 
 // Full IANA timezone list for the picker. `Intl.supportedValuesOf` is ES2022
@@ -645,9 +646,13 @@ const EmailSignaturePreview: React.FC<{ profile: BusinessProfile }> = ({ profile
     .map((c) => (c || '').trim())
     .filter(Boolean);
   const vatLabel = usBusiness ? 'EIN' : (i18n.language?.startsWith('de') ? 'USt-IdNr.' : 'VAT ID');
+  const expandedExtra = expandSignatureDisclosures(
+    profile.emailSignatureExtra,
+    rawLegalDisclosureLines(profile, i18n.language || 'en'),
+  );
 
   const isEmpty = !profile.companyName && !addressLines.length && !contacts.length
-    && !profile.vatId && !profile.emailSignatureExtra;
+    && !profile.vatId && !expandedExtra;
   if (isEmpty) {
     return (
       <p className="text-sm text-warning-text">
@@ -663,8 +668,8 @@ const EmailSignaturePreview: React.FC<{ profile: BusinessProfile }> = ({ profile
       {addressLines.length > 0 && <p>{addressLines.join(' \u00b7 ')}</p>}
       {contacts.length > 0 && <p>{contacts.join(' \u00b7 ')}</p>}
       {profile.vatId && <p>{vatLabel}: {profile.vatId}</p>}
-      {profile.emailSignatureExtra && (
-        <p className="text-[11px] whitespace-pre-line">{profile.emailSignatureExtra}</p>
+      {expandedExtra && (
+        <p className="text-[11px] whitespace-pre-line">{expandedExtra}</p>
       )}
     </div>
   );

@@ -245,16 +245,18 @@ async function applyVatCodePreset(countryCode, adminId = null) {
       }
       order += 1;
       try {
-        await auditedInsert(trx, 'vat_codes', {
-          code: item.code,
-          name: item.name,
-          rate: item.rate,
-          direction: item.direction,
-          account_id: null,
-          display_order: order,
-          is_seed: false,
-          active: true,
-        }, { actor: adminId, source: 'vat_code.preset' });
+        await trx.transaction(async (sp) => {
+          await auditedInsert(sp, 'vat_codes', {
+            code: item.code,
+            name: item.name,
+            rate: item.rate,
+            direction: item.direction,
+            account_id: null,
+            display_order: order,
+            is_seed: false,
+            active: true,
+          }, { actor: adminId, source: 'vat_code.preset' });
+        });
         existingCodes.add(item.code);
         added.push(item.code);
       } catch (err) {
