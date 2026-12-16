@@ -65,7 +65,7 @@ function rawLegalDisclosureLines(issuer, locale = 'en') {
 /**
  * Expand `{{company_disclosures}}` in an email signature's free-text `extra`
  * field using `disclosureLines`. Collapses leftover blank lines when the
- * placeholder expands to empty (e.g. a business outside UK/IE).
+ * placeholder expands to empty (e.g. a business outside the UK).
  */
 function expandSignatureDisclosures(extra, disclosureLines) {
   if (!extra) return '';

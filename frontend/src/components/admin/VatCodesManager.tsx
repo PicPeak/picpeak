@@ -93,7 +93,7 @@ export const VatCodesManager: React.FC = () => {
   const confirm = useConfirm();
   const qc = useQueryClient();
   const [vatModal, setVatModal] = useState<{ vat?: VatCode } | null>(null);
-  const [presetCountry, setPresetCountry] = useState<'GB' | 'IE' | 'CH'>('GB');
+  const [presetCountry, setPresetCountry] = useState<'GB' | 'IE'>('GB');
 
   const { data: accounts } = useQuery({ queryKey: ['ledger-accounts'], queryFn: () => ledgerService.listAccounts() });
   const { data: vatCodes, isLoading: lv } = useQuery({ queryKey: ['ledger-vat-codes'], queryFn: () => ledgerService.listVatCodes() });
@@ -137,7 +137,7 @@ export const VatCodesManager: React.FC = () => {
     errorMessage: (e: any) => e?.response?.data?.error || e.message || 'Failed',
   });
   const applyPreset = useMutationWithToast({
-    mutationFn: (country: 'GB' | 'IE' | 'CH') => ledgerService.applyVatCodePreset(country),
+    mutationFn: (country: 'GB' | 'IE') => ledgerService.applyVatCodePreset(country),
     successMessage: t('ledger.vatCodes.presetApplied', 'VAT code preset applied.'),
     onSuccess: () => {
       refetch();
@@ -171,12 +171,11 @@ export const VatCodesManager: React.FC = () => {
             <select
               aria-label={t('ledger.vatCodes.presetCountry', 'VAT preset country') as string}
               value={presetCountry}
-              onChange={(e) => setPresetCountry(e.target.value as 'GB' | 'IE' | 'CH')}
+              onChange={(e) => setPresetCountry(e.target.value as 'GB' | 'IE')}
               className="rounded-md border border-line-strong bg-panel px-2.5 py-1.5 text-xs text-heading"
             >
               <option value="GB">{t('ledger.vatCodes.presetGB', 'UK (20% / 5% / 0%)')}</option>
-              <option value="IE">{t('ledger.vatCodes.presetIE', 'Ireland (23% / 13.5% / 0%)')}</option>
-              <option value="CH">{t('ledger.vatCodes.presetCH', 'Switzerland (8.1% / 2.6% / 3.8%)')}</option>
+              <option value="IE">{t('ledger.vatCodes.presetIE', 'Ireland (23% / 13.5% / 9% / 0%)')}</option>
             </select>
             <Button size="sm" variant="secondary" isLoading={applyPreset.isPending} onClick={() => applyPreset.mutate(presetCountry)}>
               {t('ledger.vatCodes.applyPreset', 'Add preset')}

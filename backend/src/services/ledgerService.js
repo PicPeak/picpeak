@@ -197,24 +197,29 @@ const VAT_CODE_PRESETS = Object.freeze({
     { code: 'GBI00', name: 'Zero / exempt input', rate: 0, direction: 'input' },
   ],
   IE: [
-    { code: 'IE23', name: 'Standard rate — digital & commercial (23%)', rate: 23, direction: 'output' },
-    { code: 'IE135', name: 'Reduced rate — prints, albums & editing (13.5%)', rate: 13.5, direction: 'output' },
+    { code: 'IE23', name: 'Standard rate (23%)', rate: 23, direction: 'output' },
+    { code: 'IE135', name: 'Reduced rate (13.5%)', rate: 13.5, direction: 'output' },
+    { code: 'IE9', name: 'Second reduced rate (9%)', rate: 9, direction: 'output' },
     { code: 'IE00', name: 'Zero-rated (0%)', rate: 0, direction: 'output' },
     { code: 'IEEX', name: 'Exempt', rate: 0, direction: 'output' },
-    { code: 'IERC', name: 'EU reverse charge / outside scope', rate: 0, direction: 'output' },
+    { code: 'IERC', name: 'EU reverse charge (0%)', rate: 0, direction: 'output' },
+    { code: 'IEOS', name: 'Outside the scope of VAT (0%)', rate: 0, direction: 'output' },
     { code: 'IEI23', name: 'Input VAT (23%)', rate: 23, direction: 'input' },
     { code: 'IEI135', name: 'Input VAT (13.5%)', rate: 13.5, direction: 'input' },
+    { code: 'IEI9', name: 'Input VAT (9%)', rate: 9, direction: 'input' },
     { code: 'IEI00', name: 'Zero / exempt input', rate: 0, direction: 'input' },
-  ],
-  CH: [
-    { code: 'U81', name: 'Umsatz Normalsatz (8.1%)', rate: 8.1, direction: 'output' },
-    { code: 'U26', name: 'Umsatz reduzierter Satz (2.6%)', rate: 2.6, direction: 'output' },
-    { code: 'U38', name: 'Umsatz Sondersatz Beherbergung (3.8%)', rate: 3.8, direction: 'output' },
-    { code: 'UN00', name: 'Umsatz ohne MWST / befreit', rate: 0, direction: 'output' },
   ],
 });
 
 const VAT_PRESET_COUNTRIES = Object.freeze(Object.keys(VAT_CODE_PRESETS));
+
+function isUniqueConstraintError(err) {
+  if (!err) return false;
+  if (err.code === '23505' || err.code === 'SQLITE_CONSTRAINT' || err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    return true;
+  }
+  return /UNIQUE constraint failed|duplicate key value/i.test(String(err.message || ''));
+}
 
 /**
  * Non-destructively insert any missing VAT codes from a country preset (#2446).
@@ -226,32 +231,43 @@ async function applyVatCodePreset(countryCode, adminId = null) {
   const preset = VAT_CODE_PRESETS[key];
   if (!preset) throw httpError(400, `Unsupported VAT preset country '${countryCode}'`, 'VALIDATION');
 
-  const existing = await db('vat_codes').select('code', 'display_order');
-  const existingCodes = new Set(existing.map((r) => r.code));
-  let order = existing.reduce((max, r) => Math.max(max, Number(r.display_order) || 0), 0);
+  return db.transaction(async (trx) => {
+    const existing = await trx('vat_codes').select('code', 'display_order');
+    const existingCodes = new Set(existing.map((r) => r.code));
+    let order = existing.reduce((max, r) => Math.max(max, Number(r.display_order) || 0), 0);
 
-  const added = [];
-  const skipped = [];
-  for (const item of preset) {
-    if (existingCodes.has(item.code)) {
-      skipped.push(item.code);
-      continue;
+    const added = [];
+    const skipped = [];
+    for (const item of preset) {
+      if (existingCodes.has(item.code)) {
+        skipped.push(item.code);
+        continue;
+      }
+      order += 1;
+      try {
+        await auditedInsert(trx, 'vat_codes', {
+          code: item.code,
+          name: item.name,
+          rate: item.rate,
+          direction: item.direction,
+          account_id: null,
+          display_order: order,
+          is_seed: false,
+          active: true,
+        }, { actor: adminId, source: 'vat_code.preset' });
+        existingCodes.add(item.code);
+        added.push(item.code);
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          existingCodes.add(item.code);
+          skipped.push(item.code);
+          continue;
+        }
+        throw err;
+      }
     }
-    order += 1;
-    await auditedInsert(db, 'vat_codes', {
-      code: item.code,
-      name: item.name,
-      rate: item.rate,
-      direction: item.direction,
-      account_id: null,
-      display_order: order,
-      is_seed: false,
-      active: true,
-    }, { actor: adminId, source: 'vat_code.preset' });
-    existingCodes.add(item.code);
-    added.push(item.code);
-  }
-  return { country: key, added, skipped };
+    return { country: key, added, skipped };
+  });
 }
 
 // ── mappings (categories + settings) ─────────────────────────────────

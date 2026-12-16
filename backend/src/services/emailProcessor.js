@@ -22,6 +22,7 @@ const emailWebhookTransport = require('./emailWebhookTransport');
 // business profile. No cycle: businessProfileService only pulls db + utils.
 const businessProfileService = require('./businessProfileService');
 const { resolveStoredPathStrict } = require('../utils/safePath');
+const { rawLegalDisclosureLines, expandSignatureDisclosures } = require('../utils/legalDisclosures');
 
 /**
  * The file a queued attachment names, or a refusal.
@@ -395,7 +396,6 @@ function renderEmailSignature(signature, { mutedTextColor, brandingCompanyName, 
   // notice keeps its shape. {{company_disclosures}} expands to the statutory
   // company/trader disclosure lines from the business profile (#2446).
   if (signature.extra) {
-    const { rawLegalDisclosureLines, expandSignatureDisclosures } = require('../utils/legalDisclosures');
     const resolvedExtra = expandSignatureDisclosures(
       signature.extra,
       rawLegalDisclosureLines(signature.disclosureProfile, language || 'en'),
@@ -445,7 +445,6 @@ function renderEmailSignatureText(signature, { brandingCompanyName, language } =
     lines.push(`${label}: ${signature.vatId}`);
   }
   if (signature.extra) {
-    const { rawLegalDisclosureLines, expandSignatureDisclosures } = require('../utils/legalDisclosures');
     const resolvedExtra = expandSignatureDisclosures(
       signature.extra,
       rawLegalDisclosureLines(signature.disclosureProfile, language || 'en'),

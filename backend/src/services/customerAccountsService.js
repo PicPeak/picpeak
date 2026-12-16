@@ -383,6 +383,10 @@ async function acceptInvitationOnce({ token, name, password, profile }) {
   // anything (e.g. an admin's typo in the company name).
   const adminPrefill = decodePrefill(invitation.prefill_data) || {};
   const customerProfile = sanitisePrefill(profile) || {};
+  // Classification is the studio's call, never self-assigned by the customer
+  // on accept-invite (it governs consumer cancellation clauses and B2B
+  // late-payment notices).
+  delete customerProfile.customer_kind;
   const merged = { ...adminPrefill, ...customerProfile };
   // The legacy single-name field still wins over a separately-typed
   // display_name only if the merged record didn't carry one. Keeps backwards

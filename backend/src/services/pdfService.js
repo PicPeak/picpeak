@@ -33,6 +33,7 @@ const {
 } = require('../utils/postalAddress');
 const { issuerIntlLocale } = require('../utils/issuerIntlLocale');
 const { parseCalendarDate } = require('../utils/dateNormalize');
+const { rawLegalDisclosureLines } = require('../utils/legalDisclosures');
 const { defaultDocumentDateFormat } = require('../utils/documentDateFormat');
 const { parsePromotionSnapshot } = require('../utils/lineItemTotals');
 const { parseInlineMarkdown } = require('../utils/placeholders');
@@ -1768,7 +1769,6 @@ function wrapFooterLine(text, maxChars) {
 }
 
 function legalDisclosureLines(issuer, locale = 'en', theme = null) {
-  const { rawLegalDisclosureLines } = require('../utils/legalDisclosures');
   const maxChars = footerLineChars(theme);
   return rawLegalDisclosureLines(issuer, locale).flatMap((line) => wrapFooterLine(line, maxChars));
 }
