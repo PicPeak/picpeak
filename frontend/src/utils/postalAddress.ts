@@ -16,6 +16,11 @@ export function isUnitedKingdom(countryCode?: string | null): boolean {
   return cc === 'GB' || cc === 'UK';
 }
 
+/** A business in Ireland (ISO code IE). */
+export function isIreland(countryCode?: string | null): boolean {
+  return String(countryCode || '').trim().toUpperCase() === 'IE';
+}
+
 interface CityLineParts {
   postalCode?: string | null;
   city?: string | null;
@@ -28,6 +33,10 @@ export function cityLine({ postalCode, city, state, countryCode }: CityLineParts
   const pc = (postalCode || '').trim();
   const town = (city || '').trim();
   if (isUnitedKingdom(countryCode)) return [town, pc.toUpperCase()].filter(Boolean).join(' ');
+  if (isIreland(countryCode)) {
+    const county = (state || '').trim();
+    return [town, county, pc.toUpperCase()].filter(Boolean).join(', ');
+  }
   if (isUnitedStates(countryCode)) {
     const region = (state || '').trim();
     const stateZip = [region, pc].filter(Boolean).join(' ');

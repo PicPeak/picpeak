@@ -1,7 +1,7 @@
 const { db } = require('../../database/db');
 const { getAppSetting } = require('../../utils/appSettings');
 const { formatShortDate } = require('../../utils/dateFormatter');
-const { cityLine, domesticCountryFor, isUnitedKingdom } = require('../../utils/postalAddress');
+const { cityLine, domesticCountryFor, isUnitedKingdom, isIreland } = require('../../utils/postalAddress');
 const businessProfileService = require('../businessProfileService');
 const { buildIssuerBlock, buildRecipientBlock } = require('../_renderContext');
 const { ensureInt, ensureNumber } = require('../../utils/numericHelpers');
@@ -54,8 +54,10 @@ const GOVERNING_LAW = {
 };
 
 function governingLawFor(profile, language) {
+  const de = String(language || '').toLowerCase().startsWith('de');
+  if (isIreland(profile.country_code)) return de ? 'Irland' : 'Ireland';
   if (!isUnitedKingdom(profile.country_code)) return '';
-  const names = String(language || '').toLowerCase().startsWith('de') ? GOVERNING_LAW.de : GOVERNING_LAW.en;
+  const names = de ? GOVERNING_LAW.de : GOVERNING_LAW.en;
   return names[profile.jurisdiction] || names.england_wales;
 }
 

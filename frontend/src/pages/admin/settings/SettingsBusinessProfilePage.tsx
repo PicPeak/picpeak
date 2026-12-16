@@ -21,7 +21,7 @@ import { Button, Card, Loading, Input, CountrySelect, TimeField } from '../../..
 import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { toast } from 'react-toastify';
 import { currencyOptions, normalizeCurrency } from '../../../constants/currencies';
-import { cityLine, isUnitedKingdom, isUnitedStates } from '../../../utils/postalAddress';
+import { cityLine, isIreland, isUnitedKingdom, isUnitedStates } from '../../../utils/postalAddress';
 import { useMutationWithToast } from '../../../hooks';
 
 // Full IANA timezone list for the picker. `Intl.supportedValuesOf` is ES2022
@@ -103,6 +103,86 @@ const UkDetailsCard: React.FC<{
             <p className="text-xs text-soft mt-1">
               {t('businessProfile.uk.proprietorHint', 'Needed when you trade under a name other than your own surname(s).')}
             </p>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+};
+
+/**
+ * What a business in Ireland states on its documents (Companies Act 2014 s.151
+ * and Registration of Business Names Act 1963): CRO number, registered name,
+ * registered office and directors for companies, or proprietor/partners for
+ * sole traders and partnerships. Shown only for an Irish business.
+ */
+const IeDetailsCard: React.FC<{
+  profile: BusinessProfile;
+  setProfile: (p: BusinessProfile) => void;
+}> = ({ profile, setProfile }) => {
+  const { t } = useTranslation();
+  const company = profile.legalForm === 'ltd'
+    || profile.legalForm === 'dac'
+    || profile.legalForm === 'clg'
+    || profile.legalForm === 'plc'
+    || profile.legalForm === 'uc';
+  const owner = profile.legalForm === 'sole_trader' || profile.legalForm === 'partnership';
+  return (
+    <Card>
+      <h3 className="font-semibold text-heading mb-1">{t('businessProfile.section.ie', 'Irish legal details')}</h3>
+      <p className="text-xs text-soft mb-3">
+        {t('businessProfile.section.ieHint',
+          'Shown in the footer of quotes, invoices and contracts under the Companies Act 2014 (s.151) and Registration of Business Names Act 1963.')}
+      </p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div>
+          <label className="block text-sm font-medium text-body mb-1">{t('businessProfile.field.legalForm', 'Legal form')}</label>
+          <select value={profile.legalForm || ''} className={selectClass}
+            onChange={(e) => setProfile({ ...profile, legalForm: e.target.value as BusinessProfile['legalForm'] })}>
+            <option value="">{t('businessProfile.legalForm.unset', 'Not set')}</option>
+            <option value="sole_trader">{t('businessProfile.legalForm.soleTrader', 'Sole trader')}</option>
+            <option value="partnership">{t('businessProfile.legalForm.partnership', 'Partnership')}</option>
+            <option value="ltd">{t('businessProfile.legalForm.ltd', 'Limited company (Ltd)')}</option>
+            <option value="dac">{t('businessProfile.legalForm.dac', 'Designated Activity Company (DAC)')}</option>
+            <option value="clg">{t('businessProfile.legalForm.clg', 'Company Limited by Guarantee (CLG)')}</option>
+            <option value="plc">{t('businessProfile.legalForm.plc', 'Public Limited Company (PLC)')}</option>
+            <option value="uc">{t('businessProfile.legalForm.uc', 'Unlimited Company (UC)')}</option>
+          </select>
+        </div>
+        {company && (
+          <Input label={t('businessProfile.field.croNumber', 'CRO number') as string}
+            value={profile.companyNumber}
+            onChange={(e) => setProfile({ ...profile, companyNumber: e.target.value })}
+            placeholder="123456" />
+        )}
+        {company && (
+          <Input label={t('businessProfile.field.registeredName', 'Registered name (if different from the company name)') as string}
+            value={profile.registeredName}
+            onChange={(e) => setProfile({ ...profile, registeredName: e.target.value })}
+            placeholder={profile.companyName || 'Studio Example Ltd'} />
+        )}
+        {company && (
+          <Input label={t('businessProfile.field.registeredOffice', 'Registered office (if different from the address above)') as string}
+            value={profile.registeredOffice}
+            onChange={(e) => setProfile({ ...profile, registeredOffice: e.target.value })} />
+        )}
+        {company && (
+          <div className="md:col-span-2">
+            <Input label={t('businessProfile.field.directorNames', 'Directors (names, plus nationality if non-Irish)') as string}
+              value={profile.directorNames || ''}
+              onChange={(e) => setProfile({ ...profile, directorNames: e.target.value })}
+              placeholder="Jane Murphy, John Smith (British)" />
+          </div>
+        )}
+        {owner && (
+          <div className="md:col-span-2">
+            <Input
+              label={t(profile.legalForm === 'partnership'
+                ? 'businessProfile.field.partnerNames'
+                : 'businessProfile.field.proprietorName',
+              profile.legalForm === 'partnership' ? 'Partners\' names' : 'Owner\'s name') as string}
+              value={profile.proprietorName}
+              onChange={(e) => setProfile({ ...profile, proprietorName: e.target.value })} />
           </div>
         )}
       </div>
@@ -217,6 +297,7 @@ export const SettingsBusinessProfilePage: React.FC = () => {
       </Card>
 
       {isUnitedKingdom(profile.countryCode) && <UkDetailsCard profile={profile} setProfile={setProfile} />}
+      {isIreland(profile.countryCode) && <IeDetailsCard profile={profile} setProfile={setProfile} />}
 
       <Card>
         <h3 className="font-semibold text-heading mb-3">{t('businessProfile.section.contact', 'Contact')}</h3>
@@ -448,7 +529,7 @@ export const SettingsBusinessProfilePage: React.FC = () => {
           <p className="mt-1 text-xs text-muted">
             {t('businessProfile.emailSignature.extraHelp',
               'Registration number, disclaimer or any line with no field of its own. Plain text, up to 500 characters.')}
-            {isUnitedKingdom(profile.countryCode) && (
+            {(isUnitedKingdom(profile.countryCode) || isIreland(profile.countryCode)) && (
               <>
                 {' '}
                 {t('businessProfile.emailSignature.disclosuresHint',
@@ -553,7 +634,7 @@ const EmailSignaturePreview: React.FC<{ profile: BusinessProfile }> = ({ profile
   // block uses, assembled identically on the backend. A US business
   // writes "Denver, CO 80202" and a UK one "Glasgow G1 1AA", with no country.
   const usBusiness = isUnitedStates(profile.countryCode);
-  const noCountry = usBusiness || isUnitedKingdom(profile.countryCode);
+  const noCountry = usBusiness || isUnitedKingdom(profile.countryCode) || isIreland(profile.countryCode);
   const cityCountry = [cityLine(profile), noCountry ? '' : (profile.countryName || '')]
     .filter(Boolean).join(' / ');
 

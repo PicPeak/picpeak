@@ -24,39 +24,64 @@
  */
 
 const { db } = require('../../database/db');
-const { isUnitedStates, isUnitedKingdom } = require('../../utils/postalAddress');
+const { isUnitedStates, isUnitedKingdom, isIreland } = require('../../utils/postalAddress');
 const { isBusinessCustomer } = require('../../utils/customerKind');
 const content = require('./content');
 
 const US_CLOSING = 'closing_jurisdiction_us';
 const EUROPEAN_ONLY = new Set(['closing_jurisdiction_ch', 'closing_jurisdiction_de', 'dsgvo_data_protection']);
 
-// UK clauses (contractBlocksService seeds them at runtime).
-const GB_CLOSING = 'closing_jurisdiction_gb';
-const GB_DATA_PROTECTION = 'data_protection_uk';
-const GB_DEPOSIT = 'deposit_cancellation_gb';
-const GB_MORAL_RIGHTS = 'moral_rights_gb';
-const GB_PORTFOLIO = 'portfolio_consent_gb';
-const GB_CONSUMER_CANCELLATION = 'consumer_cancellation_gb';
-const GB_ONLY = new Set([GB_CLOSING, GB_DATA_PROTECTION, GB_DEPOSIT, GB_MORAL_RIGHTS, GB_PORTFOLIO, GB_CONSUMER_CANCELLATION]);
-// A seeded clause a UK contract replaces although it isn't European-only:
-// the tiered fees (75 % / 100 %) need the CMA37 test for UK consumers.
-const GB_REPLACES = { cancellation_tiered: GB_DEPOSIT, dsgvo_data_protection: GB_DATA_PROTECTION };
+// Regional 6-clause specs (GB and IE share the exact same slot structure).
+const REGIONAL_SPECS = {
+  GB: {
+    closing: 'closing_jurisdiction_gb',
+    dataProtection: 'data_protection_uk',
+    deposit: 'deposit_cancellation_gb',
+    moralRights: 'moral_rights_gb',
+    portfolio: 'portfolio_consent_gb',
+    consumerCancellation: 'consumer_cancellation_gb',
+  },
+  IE: {
+    closing: 'closing_jurisdiction_ie',
+    dataProtection: 'data_protection_ie',
+    deposit: 'deposit_cancellation_ie',
+    moralRights: 'moral_rights_ie',
+    portfolio: 'portfolio_consent_ie',
+    consumerCancellation: 'consumer_cancellation_ie',
+  },
+};
+
+function specFor(countryCode) {
+  if (isUnitedKingdom(countryCode)) return REGIONAL_SPECS.GB;
+  if (isIreland(countryCode)) return REGIONAL_SPECS.IE;
+  return null;
+}
+
+const slugsOf = (spec) => new Set(Object.values(spec));
+const replacesOf = (spec) => ({
+  cancellation_tiered: spec.deposit,
+  dsgvo_data_protection: spec.dataProtection,
+});
+
+const GB_ONLY = slugsOf(REGIONAL_SPECS.GB);
+const IE_ONLY = slugsOf(REGIONAL_SPECS.IE);
+const CONSUMER_ONLY = new Set([REGIONAL_SPECS.GB.consumerCancellation, REGIONAL_SPECS.IE.consumerCancellation]);
 
 /** Is this the clause only a US business's contracts carry? */
 function isUsOnlyClause(slug) {
   return slug === US_CLOSING;
 }
 
-/** Does this clause belong to one country's legal system only (US or UK)? */
+/** Does this clause belong to one country's legal system only (US, UK, or IE)? */
 function isRegionalOnlyClause(slug) {
-  return isUsOnlyClause(slug) || GB_ONLY.has(slug);
+  return isUsOnlyClause(slug) || GB_ONLY.has(slug) || IE_ONLY.has(slug);
 }
 
 /** Does this clause belong in a new contract from a business in `countryCode`? */
 function appliesTo(slug, countryCode) {
-  if (isUnitedStates(countryCode)) return !EUROPEAN_ONLY.has(slug) && !GB_ONLY.has(slug);
-  if (isUnitedKingdom(countryCode)) return !EUROPEAN_ONLY.has(slug) && !isUsOnlyClause(slug);
+  if (isUnitedStates(countryCode)) return !EUROPEAN_ONLY.has(slug) && !GB_ONLY.has(slug) && !IE_ONLY.has(slug);
+  if (isUnitedKingdom(countryCode)) return !EUROPEAN_ONLY.has(slug) && !isUsOnlyClause(slug) && !IE_ONLY.has(slug);
+  if (isIreland(countryCode)) return !EUROPEAN_ONLY.has(slug) && !isUsOnlyClause(slug) && !GB_ONLY.has(slug);
   return !isRegionalOnlyClause(slug);
 }
 
@@ -65,15 +90,17 @@ function appliesTo(slug, countryCode) {
  * business customer. Without a customer (the library list) it stays in.
  */
 function fitsCustomer(slug, customer) {
-  return slug !== GB_CONSUMER_CANCELLATION || !customer || !isBusinessCustomer(customer);
+  return !CONSUMER_ONLY.has(slug) || !customer || !isBusinessCustomer(customer);
 }
 
 /** The blocks of `blocks` a new contract without a template starts from. */
 function systemBlocksFor(blocks, countryCode, customer = null) {
   const present = new Set(blocks.map((block) => block.slug));
-  // A UK business's replacement takes the clause's place — while it exists.
-  const replaced = (slug) => isUnitedKingdom(countryCode)
-    && Object.prototype.hasOwnProperty.call(GB_REPLACES, slug) && present.has(GB_REPLACES[slug]);
+  const spec = specFor(countryCode);
+  const replaces = spec ? replacesOf(spec) : null;
+  // A UK/IE business's replacement takes the clause's place — while it exists.
+  const replaced = (slug) => Boolean(replaces)
+    && Object.prototype.hasOwnProperty.call(replaces, slug) && present.has(replaces[slug]);
   return blocks.filter((block) => appliesTo(block.slug, countryCode)
     && !replaced(block.slug)
     && fitsCustomer(block.slug, customer));
@@ -96,38 +123,39 @@ function itemFor(item, block, slug, { added = false } = {}) {
 }
 
 /**
- * The standard contract's items for a UK business (see the header). `gbBlocks`
- * maps a GB slug to its contract_blocks row; a clause an admin retired is
- * missing from it and simply left out.
+ * The standard contract's items for a UK or Irish business (6-clause swap).
+ * `regionalBlocks` maps a regional slug to its contract_blocks row; a clause
+ * an admin retired is missing from it and simply left out.
  */
-function ukItemsFor(items, gbBlocks, customer) {
+function regionalItemsFor(items, spec, regionalBlocks, customer) {
+  const replaces = replacesOf(spec);
   const has = (slug) => items.some((item) => item.kind === 'block' && item.block_slug === slug);
   const out = [];
-  let closingPlaced = has(GB_CLOSING);
+  let closingPlaced = has(spec.closing);
   const lastScope = items.reduce((at, item, i) => (item.kind === 'block' && item.section === 'scope' ? i : at), -1);
   items.forEach((item, i) => {
     const slug = item.kind === 'block' ? item.block_slug : null;
-    if (slug && Object.prototype.hasOwnProperty.call(GB_REPLACES, slug)) {
-      const replacement = GB_REPLACES[slug];
-      if (gbBlocks[replacement] && !has(replacement)) out.push(itemFor(item, gbBlocks[replacement], replacement));
+    if (slug && Object.prototype.hasOwnProperty.call(replaces, slug)) {
+      const replacement = replaces[slug];
+      if (regionalBlocks[replacement] && !has(replacement)) out.push(itemFor(item, regionalBlocks[replacement], replacement));
       // Without its replacement a European-only clause still goes; the
       // tiered cancellation clause stays rather than leave a gap.
-      else if (!gbBlocks[replacement] && !EUROPEAN_ONLY.has(slug)) out.push(item);
-      if (replacement === GB_DEPOSIT && gbBlocks[GB_CONSUMER_CANCELLATION] && !has(GB_CONSUMER_CANCELLATION)
-        && fitsCustomer(GB_CONSUMER_CANCELLATION, customer)) {
-        out.push(itemFor(item, gbBlocks[GB_CONSUMER_CANCELLATION], GB_CONSUMER_CANCELLATION, { added: true }));
+      else if (!regionalBlocks[replacement] && !EUROPEAN_ONLY.has(slug)) out.push(item);
+      if (replacement === spec.deposit && regionalBlocks[spec.consumerCancellation] && !has(spec.consumerCancellation)
+        && fitsCustomer(spec.consumerCancellation, customer)) {
+        out.push(itemFor(item, regionalBlocks[spec.consumerCancellation], spec.consumerCancellation, { added: true }));
       }
     } else if (slug && EUROPEAN_ONLY.has(slug)) {
-      if (gbBlocks[GB_CLOSING] && !closingPlaced && item.section === 'closing') {
-        out.push(itemFor(item, gbBlocks[GB_CLOSING], GB_CLOSING));
+      if (regionalBlocks[spec.closing] && !closingPlaced && item.section === 'closing') {
+        out.push(itemFor(item, regionalBlocks[spec.closing], spec.closing));
         closingPlaced = true;
       }
     } else {
       out.push(item);
     }
     if (i === lastScope) {
-      for (const added of [GB_MORAL_RIGHTS, GB_PORTFOLIO]) {
-        if (gbBlocks[added] && !has(added)) out.push(itemFor(item, gbBlocks[added], added, { added: true }));
+      for (const added of [spec.moralRights, spec.portfolio]) {
+        if (regionalBlocks[added] && !has(added)) out.push(itemFor(item, regionalBlocks[added], added, { added: true }));
       }
     }
   });
@@ -138,12 +166,12 @@ function ukItemsFor(items, gbBlocks, customer) {
 /**
  * A standard-contract version's items (in order, with `block_slug`) for a
  * business in `countryCode`. A US business's lose the European clauses and
- * take `usClosingBlock` (a contract_blocks row, none when an admin retired it)
- * in place of the first closing clause; a UK business's are fitted by
- * ukItemsFor; everyone else's come back unchanged.
+ * take `usClosingBlock`; a UK or Irish business's are fitted by
+ * `regionalItemsFor`; everyone else's come back unchanged.
  */
-function standardItemsFor(items, countryCode, usClosingBlock, { gbBlocks = {}, customer = null } = {}) {
-  if (isUnitedKingdom(countryCode)) return ukItemsFor(items, gbBlocks, customer);
+function standardItemsFor(items, countryCode, usClosingBlock, { gbBlocks = {}, regionalBlocks = null, customer = null } = {}) {
+  const spec = specFor(countryCode);
+  if (spec) return regionalItemsFor(items, spec, regionalBlocks || gbBlocks, customer);
   if (!isUnitedStates(countryCode)) return items;
   let placed = items.some((item) => item.kind === 'block' && isUsOnlyClause(item.block_slug));
   const out = [];
@@ -160,7 +188,7 @@ function standardItemsFor(items, countryCode, usClosingBlock, { gbBlocks = {}, c
 
 /**
  * Fit a resolved template version to the business, in place: the standard
- * template's items for its legal system, and for a UK business its customer
+ * template's items for its legal system, and for a UK/IE business its customer
  * (a consumer gets the cancellation notice). A template an admin built stays
  * as built. Every path that makes a contract from a version goes through
  * here, before its transaction (this reads through the global db).
@@ -168,12 +196,13 @@ function standardItemsFor(items, countryCode, usClosingBlock, { gbBlocks = {}, c
 async function fitVersionToBusiness(version, countryCode, customer = null) {
   if (!version || !version.template_is_system) return version;
   const usClosing = await db('contract_blocks').where({ slug: US_CLOSING, is_active: true }).first();
-  let gbBlocks = {};
-  if (isUnitedKingdom(countryCode)) {
-    const rows = await db('contract_blocks').whereIn('slug', [...GB_ONLY]).where({ is_active: true });
-    gbBlocks = Object.fromEntries(rows.map((row) => [row.slug, row]));
+  const spec = specFor(countryCode);
+  let regionalBlocks = {};
+  if (spec) {
+    const rows = await db('contract_blocks').whereIn('slug', [...slugsOf(spec)]).where({ is_active: true });
+    regionalBlocks = Object.fromEntries(rows.map((row) => [row.slug, row]));
   }
-  version.items = standardItemsFor(version.items, countryCode, usClosing, { gbBlocks, customer });
+  version.items = standardItemsFor(version.items, countryCode, usClosing, { regionalBlocks, customer });
   return version;
 }
 

@@ -12,7 +12,7 @@
  * via `t(labels, locale, key)`.
  */
 
-const { isUnitedStates, isUnitedKingdom } = require('../utils/postalAddress');
+const { isUnitedStates, isUnitedKingdom, isIreland } = require('../utils/postalAddress');
 
 const LABELS = {
   en: {
@@ -92,12 +92,15 @@ const LABELS = {
     // UK trading disclosures in the footer (issue 2439).
     disclosure_registered_in: 'Registered in {place}',
     disclosure_company_number: 'Company no. {number}',
+    disclosure_cro_number: 'CRO no. {number}',
     disclosure_registered_office: 'Registered office: {address}',
+    disclosure_directors: 'Directors: {names}',
     disclosure_proprietor: 'Proprietor: {name}',
     disclosure_partners: 'Partners: {name}',
     jurisdiction_england_wales: 'England and Wales',
     jurisdiction_scotland: 'Scotland',
     jurisdiction_northern_ireland: 'Northern Ireland',
+    jurisdiction_ireland: 'Ireland',
     // UK VAT invoices (issue 2439): the per-line rate column, the sterling
     // VAT row of an invoice in another currency, the B2B late-payment notice.
     table_vat_rate: 'VAT',
@@ -106,6 +109,8 @@ const LABELS = {
     late_payment_title: 'Late payment',
     late_payment_notice: 'If this invoice is paid late, we may claim statutory interest at 8% a year above the Bank of England base rate and fixed-sum compensation of {compensation} under the Late Payment of Commercial Debts (Interest) Act 1998.',
     late_payment_compensation_scale: '£40, £70 or £100, depending on the amount',
+    late_payment_notice_ie: 'If this invoice is paid late, we may claim statutory interest at 8% a year above the European Central Bank main refinancing rate and fixed-sum compensation of {compensation} under the European Communities (Late Payment in Commercial Transactions) Regulations 2012 (S.I. No. 580 of 2012).',
+    late_payment_compensation_scale_ie: '€40, €70 or €100, depending on the amount',
     // Contract template previews (#1445): which template and version this is.
     template_preview_label: 'Preview — {name} {version} — sample data, not a contract',
     template_preview_draft: 'draft',
@@ -343,18 +348,23 @@ const LABELS = {
     // Britische Pflichtangaben in der Fusszeile (Issue 2439).
     disclosure_registered_in: 'Eingetragen in {place}',
     disclosure_company_number: 'Firmennummer {number}',
+    disclosure_cro_number: 'CRO-Nr. {number}',
     disclosure_registered_office: 'Eingetragener Sitz: {address}',
+    disclosure_directors: 'Geschäftsführung: {names}',
     disclosure_proprietor: 'Inhaber: {name}',
     disclosure_partners: 'Gesellschafter: {name}',
     jurisdiction_england_wales: 'England und Wales',
     jurisdiction_scotland: 'Schottland',
     jurisdiction_northern_ireland: 'Nordirland',
+    jurisdiction_ireland: 'Irland',
     table_vat_rate: 'MwSt.',
     totals_vat_gbp: 'MwSt. in GBP',
     vat_gbp_rate_note: 'Umgerechnet zu {rate} GBP je {currency}',
     late_payment_title: 'Zahlungsverzug',
     late_payment_notice: 'Bei verspäteter Zahlung können wir nach dem Late Payment of Commercial Debts (Interest) Act 1998 gesetzliche Zinsen von 8 % pro Jahr über dem Leitzins der Bank of England sowie eine Pauschale von {compensation} verlangen.',
     late_payment_compensation_scale: '£40, £70 oder £100 je nach Betrag',
+    late_payment_notice_ie: 'Bei verspäteter Zahlung können wir gemäss den European Communities (Late Payment in Commercial Transactions) Regulations 2012 (S.I. No. 580 of 2012) gesetzliche Zinsen von 8 % pro Jahr über dem EZB-Hauptrefinanzierungssatz sowie eine Pauschale von {compensation} verlangen.',
+    late_payment_compensation_scale_ie: '€40, €70 oder €100 je nach Betrag',
     template_preview_label: 'Vorschau — {name} {version} — Beispieldaten, kein Vertrag',
     template_preview_draft: 'Entwurf',
     epc_qr_title: 'Zum Bezahlen scannen (SEPA)',
@@ -799,18 +809,23 @@ const LABELS = {
     page_of: 'Página {current} de {total}',
     disclosure_registered_in: 'Registrada em {place}',
     disclosure_company_number: 'Nº da empresa {number}',
+    disclosure_cro_number: 'CRO nº {number}',
     disclosure_registered_office: 'Sede: {address}',
+    disclosure_directors: 'Diretores: {names}',
     disclosure_proprietor: 'Proprietário: {name}',
     disclosure_partners: 'Sócios: {name}',
     jurisdiction_england_wales: 'Inglaterra e País de Gales',
     jurisdiction_scotland: 'Escócia',
     jurisdiction_northern_ireland: 'Irlanda do Norte',
+    jurisdiction_ireland: 'Irlanda',
     table_vat_rate: 'IVA',
     totals_vat_gbp: 'IVA em GBP',
     vat_gbp_rate_note: 'Convertido a {rate} GBP por {currency}',
     late_payment_title: 'Pagamento em atraso',
     late_payment_notice: 'Se esta fatura for paga com atraso, poderemos cobrar juros legais de 8% ao ano acima da taxa básica do Bank of England e uma indenização fixa de {compensation}, nos termos do Late Payment of Commercial Debts (Interest) Act 1998.',
     late_payment_compensation_scale: '£40, £70 ou £100, conforme o valor',
+    late_payment_notice_ie: 'Se esta fatura for paga com atraso, poderemos cobrar juros legais de 8% ao ano acima da taxa principal de refinanciamento do BCE e uma indenização fixa de {compensation}, nos termos dos European Communities (Late Payment in Commercial Transactions) Regulations 2012 (S.I. No. 580 of 2012).',
+    late_payment_compensation_scale_ie: '€40, €70 ou €100, conforme o valor',
     template_preview_label: 'Pré-visualização — {name} {version} — dados de exemplo, não é um contrato',
     template_preview_draft: 'rascunho',
     epc_qr_title: 'Escaneie para pagar (SEPA)',
@@ -1126,6 +1141,7 @@ function documentLocale(locale, issuerCountryCode) {
   if (locale !== 'en') return locale;
   if (isUnitedStates(issuerCountryCode)) return 'en-US';
   if (isUnitedKingdom(issuerCountryCode)) return 'en-GB';
+  if (isIreland(issuerCountryCode)) return 'en-IE';
   return locale;
 }
 
