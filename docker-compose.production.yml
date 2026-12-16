@@ -338,6 +338,30 @@ services:
       - ${APP_UPDATE:-./update}:/update
     restart: unless-stopped
 
+  # Optional Cloudflare Tunnel (docs/cloudflare-tunnel.md, issue 1903).
+  # Off by default: enable with COMPOSE_PROFILES=cloudflare and
+  # CLOUDFLARE_TUNNEL_TOKEN in .env. Provides HTTPS without router port
+  # forwarding or a public IP (works behind CGNAT). Note that Cloudflare
+  # terminates TLS at its edge and can inspect traffic in transit.
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_TAG:-2026.12.0}
+    container_name: picpeak-cloudflared
+    profiles: [cloudflare]
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - picpeak-network
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
   # Optional: Nginx reverse proxy for production with SSL
   # Uncomment and configure if you want built-in HTTPS support
   # nginx:
