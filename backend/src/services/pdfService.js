@@ -33,6 +33,7 @@ const {
 } = require('../utils/postalAddress');
 const { issuerIntlLocale } = require('../utils/issuerIntlLocale');
 const { parseCalendarDate } = require('../utils/dateNormalize');
+const { rawLegalDisclosureLines } = require('../utils/legalDisclosures');
 const { defaultDocumentDateFormat } = require('../utils/documentDateFormat');
 const { parsePromotionSnapshot } = require('../utils/lineItemTotals');
 const { parseInlineMarkdown } = require('../utils/placeholders');
@@ -1768,33 +1769,8 @@ function wrapFooterLine(text, maxChars) {
 }
 
 function legalDisclosureLines(issuer, locale = 'en', theme = null) {
-  if (!issuer || !isUnitedKingdom(issuer.countryCode)) return [];
   const maxChars = footerLineChars(theme);
-  const clean = (v) => (typeof v === 'string' ? v.trim() : '');
-  const companyNumber = clean(issuer.companyNumber);
-  const form = issuer.legalForm || (companyNumber ? 'ltd' : null);
-  if (form === 'ltd' || form === 'llp') {
-    const registeredName = clean(issuer.registeredName);
-    const first = [
-      registeredName && registeredName !== clean(issuer.companyName) ? registeredName : null,
-      issuer.jurisdiction ? t(locale, 'disclosure_registered_in', { place: t(locale, `jurisdiction_${issuer.jurisdiction}`) }) : null,
-      companyNumber ? t(locale, 'disclosure_company_number', { number: companyNumber }) : null,
-    ].filter(Boolean);
-    // The registered office is required (SI 2015/17 reg 25). The field says
-    // "if different from the address above", so left blank it is the
-    // letterhead address.
-    const office = clean(issuer.registeredOffice).replace(/\s*\n\s*/g, ', ')
-      || [clean(issuer.addressLine1), clean(issuer.addressLine2), cityLine(issuer)].filter(Boolean).join(', ');
-    const lines = [];
-    if (first.length) lines.push(...wrapFooterLine(first.join(' · '), maxChars));
-    if (office) lines.push(...wrapFooterLine(t(locale, 'disclosure_registered_office', { address: office }), maxChars));
-    return lines;
-  }
-  const proprietor = clean(issuer.proprietorName);
-  if ((form === 'sole_trader' || form === 'partnership') && proprietor) {
-    return wrapFooterLine(t(locale, form === 'partnership' ? 'disclosure_partners' : 'disclosure_proprietor', { name: proprietor }), maxChars);
-  }
-  return [];
+  return rawLegalDisclosureLines(issuer, locale).flatMap((line) => wrapFooterLine(line, maxChars));
 }
 
 /** footerHeightFor for a document that already carries its theme. */

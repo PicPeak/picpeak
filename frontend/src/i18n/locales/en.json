@@ -10420,7 +10420,12 @@
       "title": "Chart of accounts"
     },
     "vatCodes": {
-      "title": "VAT codes"
+      "title": "VAT codes",
+      "presetCountry": "VAT preset country",
+      "presetGB": "UK (20% / 5% / 0%)",
+      "presetIE": "Ireland (23% / 13.5% / 9% / 0%)",
+      "applyPreset": "Add preset",
+      "presetApplied": "VAT code preset applied."
     },
     "account": {
       "addTitle": "Add account",
@@ -11503,6 +11508,7 @@
       "extra": "Legal line (optional)",
       "extraPlaceholder": "Handelsregister Vaduz FL-0002.123.456-7",
       "extraHelp": "Registration number, disclaimer or any line with no field of its own. Plain text, up to 500 characters.",
+      "disclosuresHint": "Use {{company_disclosures}} to insert your statutory company disclosures automatically.",
       "previewTitle": "Footer preview",
       "previewOff": "Signature is off — emails show the logo and company name only.",
       "previewEmpty": "Signature is on but every field above is blank — nothing will be added to the footer."

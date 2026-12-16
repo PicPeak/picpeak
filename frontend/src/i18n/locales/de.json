@@ -10385,7 +10385,12 @@
       "title": "Kontenplan"
     },
     "vatCodes": {
-      "title": "MWST-Codes"
+      "title": "MWST-Codes",
+      "presetCountry": "Land für MWST-Vorlage",
+      "presetGB": "Vereinigtes Königreich (20 % / 5 % / 0 %)",
+      "presetIE": "Irland (23 % / 13,5 % / 9 % / 0 %)",
+      "applyPreset": "Vorlage hinzufügen",
+      "presetApplied": "MWST-Vorlage angewendet."
     },
     "account": {
       "addTitle": "Konto hinzufügen",
@@ -11468,6 +11473,7 @@
       "extra": "Rechtliche Zeile (optional)",
       "extraPlaceholder": "Handelsregister Vaduz FL-0002.123.456-7",
       "extraHelp": "Registernummer, Haftungsausschluss oder jede Zeile ohne eigenes Feld. Reiner Text, maximal 500 Zeichen.",
+      "disclosuresHint": "Verwenden Sie {{company_disclosures}}, um Ihre gesetzlichen Pflichtangaben automatisch einzufügen.",
       "previewTitle": "Vorschau der Fusszeile",
       "previewOff": "Signatur ist aus — E-Mails zeigen nur Logo und Firmenname.",
       "previewEmpty": "Signatur ist an, aber alle Felder oben sind leer — es wird nichts an die Fusszeile angehängt."

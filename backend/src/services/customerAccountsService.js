@@ -71,6 +71,9 @@ const PREFILLABLE_FIELDS = [
   // gets German documents from the very first invoice, without
   // waiting for them to log in and pick their language.
   'preferred_language',
+  // Business vs consumer classification (#2446): drives consumer cancellation
+  // clauses and B2B late-payment notices from creation.
+  'customer_kind',
 ];
 
 /**
@@ -90,6 +93,9 @@ function sanitisePrefill(input) {
     if (!trimmed) continue;
     if (field === 'country_code') {
       out[field] = trimmed.toUpperCase().slice(0, 2);
+    } else if (field === 'customer_kind') {
+      const lowered = trimmed.toLowerCase();
+      if (lowered === 'business' || lowered === 'consumer') out[field] = lowered;
     } else {
       out[field] = trimmed;
     }
@@ -284,6 +290,7 @@ async function createDirect({ email, prefill, createdByAdminId, withinTransactio
       country_code: sanitised.country_code || null,
       country_name: sanitised.country_name || null,
       preferred_language: preferredLanguage,
+      customer_kind: sanitised.customer_kind || null,
       password_hash: null,
       is_active: formatBoolean(true),
       must_change_password: formatBoolean(false),
@@ -376,6 +383,10 @@ async function acceptInvitationOnce({ token, name, password, profile }) {
   // anything (e.g. an admin's typo in the company name).
   const adminPrefill = decodePrefill(invitation.prefill_data) || {};
   const customerProfile = sanitisePrefill(profile) || {};
+  // Classification is the studio's call, never self-assigned by the customer
+  // on accept-invite (it governs consumer cancellation clauses and B2B
+  // late-payment notices).
+  delete customerProfile.customer_kind;
   const merged = { ...adminPrefill, ...customerProfile };
   // The legacy single-name field still wins over a separately-typed
   // display_name only if the merged record didn't carry one. Keeps backwards
@@ -442,6 +453,7 @@ async function acceptInvitationOnce({ token, name, password, profile }) {
       overwriteIfSet('city');
       overwriteIfSet('state');
       overwriteIfSet('country_code');
+      overwriteIfSet('customer_kind');
       if (merged.preferred_language) updates.preferred_language = merged.preferred_language;
       // Still passive: a concurrent acceptance or an admin-set password
       // since the read above must not be overwritten. Still at the invited
@@ -479,6 +491,7 @@ async function acceptInvitationOnce({ token, name, password, profile }) {
         state: merged.state || null,
         country_code: merged.country_code || null,
         preferred_language: preferredLanguage,
+        customer_kind: merged.customer_kind || null,
         password_hash: passwordHash,
         is_active: formatBoolean(true),
         // must_change_password is decorative today — accept-invite always

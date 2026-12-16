@@ -36,6 +36,7 @@ import {
 } from '../../services/customerAdmin.service';
 import { businessProfileService } from '../../services/businessProfile.service';
 import { usePermissions } from '../../contexts/PermissionsContext';
+import { useUkBusiness } from '../../hooks/useUkBusiness';
 import { GroupDot } from './CustomerGroupChips';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -78,13 +79,14 @@ type FormState = {
   state: string;
   countryCode: string;
   preferredLanguage: string;
+  customerKind: '' | 'business' | 'consumer';
 };
 
 const empty: FormState = {
   email: '', salutation: '', firstName: '', lastName: '', displayName: '',
   phone: '', companyName: '', vatId: '',
   addressLine1: '', addressLine2: '', postalCode: '', city: '', state: '',
-  countryCode: '', preferredLanguage: '',
+  countryCode: '', preferredLanguage: '', customerKind: '',
 };
 
 function buildPrefill(f: FormState): CustomerInvitePrefill {
@@ -106,11 +108,13 @@ function buildPrefill(f: FormState): CustomerInvitePrefill {
   if (f.state)           out.state = f.state;
   if (f.countryCode)     out.country_code = f.countryCode.toUpperCase();
   if (f.preferredLanguage) out.preferred_language = f.preferredLanguage;
+  if (f.customerKind)    out.customer_kind = f.customerKind;
   return out;
 }
 
 export const InlineCustomerCreate: React.FC<Props> = ({ onCreated, onCancel, mode = 'both' }) => {
   const { t } = useTranslation();
+  const ukBusiness = useUkBusiness();
   const [form, setForm] = useState<FormState>(empty);
   const [busy, setBusy] = useState<'passive' | 'invite' | null>(null);
   const queryClient = useQueryClient();
@@ -294,6 +298,26 @@ export const InlineCustomerCreate: React.FC<Props> = ({ onCreated, onCancel, mod
           value={form.companyName}
           onChange={setField('companyName')}
         />
+        {ukBusiness && (
+          <div>
+            <label className="block text-sm font-medium text-body mb-1">
+              {t('customers.detail.customerKind', 'Business or consumer')}
+            </label>
+            <select
+              value={form.customerKind}
+              onChange={(e) => setForm((prev) => ({ ...prev, customerKind: e.target.value as FormState['customerKind'] }))}
+              className="w-full rounded-md border border-line-strong bg-panel px-3 py-2 text-sm text-heading"
+            >
+              <option value="">
+                {(form.companyName.trim() || form.vatId.trim())
+                  ? t('customers.detail.customerKindAutoBusiness', 'Automatic (business: has a company name or VAT ID)')
+                  : t('customers.detail.customerKindAutoConsumer', 'Automatic (consumer: no company name or VAT ID)')}
+              </option>
+              <option value="business">{t('customers.detail.customerKindBusiness', 'Business')}</option>
+              <option value="consumer">{t('customers.detail.customerKindConsumer', 'Consumer')}</option>
+            </select>
+          </div>
+        )}
         <div>
           <label className="block text-sm font-medium text-body mb-1">
             {t('customers.detail.salutation', 'Salutation')}

@@ -95,6 +95,13 @@ router.delete('/vat-codes/:id', requirePermission('accounting.manage'),
     return successResponse(res, await ledgerService.deleteVatCode(toInt(req.params.id), req.admin.id));
   }));
 
+router.post('/vat-codes/presets', requirePermission('accounting.manage'),
+  [body('country').isString().customSanitizer((v) => String(v || '').trim().toUpperCase()).isIn(ledgerService.VAT_PRESET_COUNTRIES)],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    return successResponse(res, await ledgerService.applyVatCodePreset(req.body.country, req.admin.id));
+  }));
+
 // ── mappings (category→account + default accounts / VAT maps) ─────────
 router.get('/mappings', requirePermission('accounting.view'), handleAsync(async (_req, res) =>
   successResponse(res, await ledgerService.getMappings())));

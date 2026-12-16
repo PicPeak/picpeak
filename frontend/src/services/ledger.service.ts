@@ -77,6 +77,10 @@ export const ledgerService = {
     const { data } = await api.patch(`/admin/ledger/vat-codes/${id}`, payload); return data.vatCode;
   },
   async deleteVatCode(id: number): Promise<void> { await api.delete(`/admin/ledger/vat-codes/${id}`); },
+  async applyVatCodePreset(country: 'GB' | 'IE'): Promise<{ country: string; added: string[]; skipped: string[] }> {
+    const { data } = await api.post('/admin/ledger/vat-codes/presets', { country });
+    return data;
+  },
 
   // ── mappings ──
   async getMappings(): Promise<LedgerMappings> { const { data } = await api.get('/admin/ledger/mappings'); return data; },

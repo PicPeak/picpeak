@@ -448,6 +448,13 @@ export const SettingsBusinessProfilePage: React.FC = () => {
           <p className="mt-1 text-xs text-muted">
             {t('businessProfile.emailSignature.extraHelp',
               'Registration number, disclaimer or any line with no field of its own. Plain text, up to 500 characters.')}
+            {isUnitedKingdom(profile.countryCode) && (
+              <>
+                {' '}
+                {t('businessProfile.emailSignature.disclosuresHint',
+                  'Use {{company_disclosures}} to insert your statutory company disclosures automatically.')}
+              </>
+            )}
           </p>
         </div>
 

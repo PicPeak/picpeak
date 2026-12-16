@@ -185,6 +185,91 @@ async function deleteVatCode(id, adminId = null) {
   return { deleted: true };
 }
 
+const VAT_CODE_PRESETS = Object.freeze({
+  GB: [
+    { code: 'GB20', name: 'Standard rate (20%)', rate: 20, direction: 'output' },
+    { code: 'GB05', name: 'Reduced rate (5%)', rate: 5, direction: 'output' },
+    { code: 'GB00', name: 'Zero-rated (0%)', rate: 0, direction: 'output' },
+    { code: 'GBEX', name: 'Exempt', rate: 0, direction: 'output' },
+    { code: 'GBOS', name: 'Outside the scope of VAT', rate: 0, direction: 'output' },
+    { code: 'GBI20', name: 'Input VAT (20%)', rate: 20, direction: 'input' },
+    { code: 'GBI05', name: 'Input VAT (5%)', rate: 5, direction: 'input' },
+    { code: 'GBI00', name: 'Zero / exempt input', rate: 0, direction: 'input' },
+  ],
+  IE: [
+    { code: 'IE23', name: 'Standard rate (23%)', rate: 23, direction: 'output' },
+    { code: 'IE135', name: 'Reduced rate (13.5%)', rate: 13.5, direction: 'output' },
+    { code: 'IE9', name: 'Second reduced rate (9%)', rate: 9, direction: 'output' },
+    { code: 'IE00', name: 'Zero-rated (0%)', rate: 0, direction: 'output' },
+    { code: 'IEEX', name: 'Exempt', rate: 0, direction: 'output' },
+    { code: 'IERC', name: 'EU reverse charge (0%)', rate: 0, direction: 'output' },
+    { code: 'IEOS', name: 'Outside the scope of VAT (0%)', rate: 0, direction: 'output' },
+    { code: 'IEI23', name: 'Input VAT (23%)', rate: 23, direction: 'input' },
+    { code: 'IEI135', name: 'Input VAT (13.5%)', rate: 13.5, direction: 'input' },
+    { code: 'IEI9', name: 'Input VAT (9%)', rate: 9, direction: 'input' },
+    { code: 'IEI00', name: 'Zero / exempt input', rate: 0, direction: 'input' },
+  ],
+});
+
+const VAT_PRESET_COUNTRIES = Object.freeze(Object.keys(VAT_CODE_PRESETS));
+
+function isUniqueConstraintError(err) {
+  if (!err) return false;
+  if (err.code === '23505' || err.code === 'SQLITE_CONSTRAINT' || err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    return true;
+  }
+  return /UNIQUE constraint failed|duplicate key value/i.test(String(err.message || ''));
+}
+
+/**
+ * Non-destructively insert any missing VAT codes from a country preset (#2446).
+ * Existing codes (including Swiss seeds referenced by mappings or history) are
+ * left untouched so nothing breaks.
+ */
+async function applyVatCodePreset(countryCode, adminId = null) {
+  const key = String(countryCode || '').trim().toUpperCase();
+  const preset = VAT_CODE_PRESETS[key];
+  if (!preset) throw httpError(400, `Unsupported VAT preset country '${countryCode}'`, 'VALIDATION');
+
+  return db.transaction(async (trx) => {
+    const existing = await trx('vat_codes').select('code', 'display_order');
+    const existingCodes = new Set(existing.map((r) => r.code));
+    let order = existing.reduce((max, r) => Math.max(max, Number(r.display_order) || 0), 0);
+
+    const added = [];
+    const skipped = [];
+    for (const item of preset) {
+      if (existingCodes.has(item.code)) {
+        skipped.push(item.code);
+        continue;
+      }
+      order += 1;
+      try {
+        await auditedInsert(trx, 'vat_codes', {
+          code: item.code,
+          name: item.name,
+          rate: item.rate,
+          direction: item.direction,
+          account_id: null,
+          display_order: order,
+          is_seed: false,
+          active: true,
+        }, { actor: adminId, source: 'vat_code.preset' });
+        existingCodes.add(item.code);
+        added.push(item.code);
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          existingCodes.add(item.code);
+          skipped.push(item.code);
+          continue;
+        }
+        throw err;
+      }
+    }
+    return { country: key, added, skipped };
+  });
+}
+
 // ── mappings (categories + settings) ─────────────────────────────────
 async function getMappings() {
   const categories = await db('expense_categories')
@@ -492,6 +577,7 @@ module.exports = {
   ACCOUNT_TYPES, VAT_DIRECTIONS, EXPORT_FORMATS,
   listAccounts, createAccount, updateAccount, deleteAccount,
   listVatCodes, createVatCode, updateVatCode, deleteVatCode,
+  applyVatCodePreset, VAT_PRESET_COUNTRIES, VAT_CODE_PRESETS,
   getMappings, setCategoryAccount, updateSettings,
   buildPostings, exportPostings,
   _internal: { rateKey, csvEscape, neutralizeSpreadsheetFormula, minorToDecimal },
