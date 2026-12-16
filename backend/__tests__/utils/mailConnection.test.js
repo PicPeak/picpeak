@@ -254,4 +254,21 @@ test('smtpOptionsFromConfig attaches auth only when both smtp_user and smtp_pass
     tls_reject_unauthorized: false,
   }, { rejectUnauthorized: true });
   expect(strictTls.tls.rejectUnauthorized).toBe(true);
+
+  const sqliteStringsAndZero = smtpOptionsFromConfig({
+    smtp_host: 'smtp.example.com',
+    smtp_port: 465,
+    smtp_secure: '1',
+    tls_reject_unauthorized: 0,
+  });
+  expect(sqliteStringsAndZero.secure).toBe(true);
+  expect(sqliteStringsAndZero.tls.rejectUnauthorized).toBe(false);
+
+  const stringTrue = smtpOptionsFromConfig({
+    smtp_host: 'smtp.example.com',
+    smtp_port: 465,
+    smtp_secure: 'true',
+  });
+  expect(stringTrue.secure).toBe(true);
+  expect(stringTrue.tls.rejectUnauthorized).toBe(true);
 });

@@ -175,14 +175,17 @@ function smtpConnectionOptions(options) {
 function smtpOptionsFromConfig(config, { defaultPort, rejectUnauthorized, ...extras } = {}) {
   const parsedPort = parseInt(config.smtp_port, 10);
   const port = Number.isNaN(parsedPort) ? defaultPort : parsedPort;
-  const secure = config.smtp_secure === true || config.smtp_secure === 1;
+  const secure = config.smtp_secure === true
+    || config.smtp_secure === 1
+    || config.smtp_secure === '1'
+    || config.smtp_secure === 'true';
   const auth = config.smtp_user && config.smtp_pass
     ? { user: config.smtp_user, pass: config.smtp_pass }
     : undefined;
   const tls = {
     rejectUnauthorized: rejectUnauthorized !== undefined
       ? rejectUnauthorized
-      : config.tls_reject_unauthorized !== false,
+      : config.tls_reject_unauthorized !== false && config.tls_reject_unauthorized !== 0,
   };
   return smtpConnectionOptions({
     ...extras,
