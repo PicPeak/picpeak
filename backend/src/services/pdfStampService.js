@@ -373,7 +373,7 @@ function renderOverlay({ pageWidth, pageHeight, slot = null, captions = [], type
       doc.on('data', (c) => chunks.push(c));
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
-      const fonts = registerThemeFonts(doc, fontOptions.issuer || {}, fontOptions.theme || null);
+      const fonts = registerThemeFonts(doc, fontOptions.issuer || {}, fontOptions.theme || null, { captions, typedName, band });
       const colors = (fontOptions.theme && fontOptions.theme.colors) || {};
 
       if (slot) {

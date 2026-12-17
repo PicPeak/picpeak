@@ -91,7 +91,7 @@ describe('migration 376', () => {
     expect(JSON.parse(fields[0].label_translations).de).toBe('Name der Braut');
     const template = await db('email_templates').where({ template_key: 'project_brief_updated' }).first();
     const languages = await db('email_template_translations').where({ template_id: template.id }).pluck('language');
-    expect(languages.sort()).toEqual(['de', 'en', 'es', 'fr', 'nl', 'pt', 'ru', 'sl']);
+    expect(languages.sort()).toEqual(['de', 'en', 'es', 'fr', 'nl', 'pl', 'pt', 'ru', 'sl']);
   });
 
   it('uses only the variables the sender passes, in every language', () => {

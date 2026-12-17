@@ -118,7 +118,7 @@ export const CustomerDetailPage: React.FC = () => {
   const ukBusiness = useUkBusiness();
   const LOCALE_LABELS: Record<string, string> = {
     en: 'English', de: 'Deutsch', fr: 'Français',
-    nl: 'Nederlands', pt: 'Português', ru: 'Русский',
+    nl: 'Nederlands', pt: 'Português', ru: 'Русский', pl: 'Polski',
   };
 
   const [form, setForm] = useState<Partial<Pick<CustomerAccountDetail, EditableFields>>>({});

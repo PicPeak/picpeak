@@ -5,7 +5,7 @@
  *
  * Every text a template or contract stores itself (a block override, a
  * free-text section, the intro and outro) is a JSON locale map
- * `{ en, de, ru, pt, nl, fr }`. Library blocks keep their per-locale
+ * `{ en, de, ru, pt, nl, fr, pl }`. Library blocks keep their per-locale
  * columns; these helpers turn both into the same shape and pick the text
  * for a document's language (that locale, then English, then German — the
  * fallback the renderer always used).
@@ -13,9 +13,10 @@
 
 const { AppError } = require('../../utils/errors');
 
-const LOCALES = ['en', 'de', 'ru', 'pt', 'nl', 'fr'];
+const LOCALES = ['en', 'de', 'ru', 'pt', 'nl', 'fr', 'pl'];
 const BLOCK_BODY_COLUMNS = {
   en: 'body_text', de: 'body_text_de', ru: 'body_text_ru', pt: 'body_text_pt', nl: 'body_text_nl', fr: 'body_text_fr',
+  pl: 'body_text_pl',
 };
 const INCLUSION_SNAPSHOT_COLUMNS = {
   en: 'body_text_snapshot',
@@ -24,6 +25,7 @@ const INCLUSION_SNAPSHOT_COLUMNS = {
   pt: 'body_text_pt_snapshot',
   nl: 'body_text_nl_snapshot',
   fr: 'body_text_fr_snapshot',
+  pl: 'body_text_pl_snapshot',
 };
 const MAX_TEXT = 20000;
 

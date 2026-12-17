@@ -40,6 +40,7 @@ const LANGUAGE_MAP = {
   fr:    'fr_FR', 'fr-fr': 'fr_FR', 'fr_fr': 'fr_FR',
   es:    'es_ES', 'es-es': 'es_ES', 'es_es': 'es_ES',
   it:    'it_IT', 'it-it': 'it_IT', 'it_it': 'it_IT',
+  pl:    'pl_PL', 'pl-pl': 'pl_PL', 'pl_pl': 'pl_PL',
   // Meta lists Arabic as a single code `ar` (no region variant). The common
   // BCP-47 region variants land on the same Meta code (#647).
   ar:    'ar', 'ar-sa': 'ar', 'ar_sa': 'ar', 'ar-eg': 'ar', 'ar_eg': 'ar',
@@ -58,13 +59,14 @@ const PASSWORD_LABELS = {
   fr_FR: '🔒 Mot de passe',
   es_ES: '🔒 Contraseña',
   it_IT: '🔒 Password',
+  pl_PL: '🔒 Hasło',
   ar:    '🔒 كلمة المرور',
 };
 
 const INTL_LOCALE_MAP = {
   pt_BR: 'pt-BR', en_US: 'en-US', de_DE: 'de-DE',
   ru_RU: 'ru-RU', nl_NL: 'nl-NL', fr_FR: 'fr-FR',
-  es_ES: 'es-ES', it_IT: 'it-IT',
+  es_ES: 'es-ES', it_IT: 'it-IT', pl_PL: 'pl-PL',
   // Pick a representative region for Arabic date formatting. Meta has no
   // region variant on the template code, but JS Intl needs one.
   ar:    'ar-SA',

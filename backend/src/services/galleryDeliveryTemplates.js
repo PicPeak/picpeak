@@ -25,6 +25,7 @@
 
 const { upgradeUneditedTemplates } = require('./emailTemplateUpgrade');
 const { PT_EMAIL_TEMPLATES } = require('./ptEmailTemplates');
+const { PL_EMAIL_TEMPLATES } = require('./plEmailTemplates');
 
 const TEMPLATES = {
   gallery_completed: {
@@ -184,8 +185,11 @@ async function ensureGalleryDeliveryTemplatesSeeded(db, logger) {
         const inserted = await trx('email_templates').insert(row).returning('id');
         const templateId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
         if (hasTranslations) {
-          const contents = { en: def.en, de: def.de, pt: PT_EMAIL_TEMPLATES[templateKey] };
+          const contents = {
+            en: def.en, de: def.de, pt: PT_EMAIL_TEMPLATES[templateKey], pl: PL_EMAIL_TEMPLATES[templateKey],
+          };
           for (const [language, content] of Object.entries(contents)) {
+            if (!content) continue;
             await trx('email_template_translations').insert({
               template_id: templateId,
               language,

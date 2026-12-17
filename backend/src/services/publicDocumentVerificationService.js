@@ -127,6 +127,15 @@ const COPY = {
     ignore: 'Se você não o solicitou, pode ignorar este e-mail. Ninguém consegue abrir o documento sem o código.',
     text: VERIFICATION_CODE_TEXT.pt,
   },
+  pl: {
+    documentLabel: { contract: 'umowy', quote: 'oferty' },
+    subject: (label, number) => `Kod weryfikacyjny do Twojej ${label} ${number}`.trim(),
+    // label is genitive (umowy / oferty), so the sentence is built around it.
+    intro: (label, number, issuer) => `Oto kod do Twojej ${label} ${number}${issuer ? ` od ${issuer}` : ''}. Wpisz go, aby otworzyć dokument:`,
+    expiry: 'Kod wygasa za 15 minut.',
+    ignore: 'Jeśli o niego nie prosiłeś(-aś), możesz zignorować tę wiadomość. Bez kodu nikt nie otworzy dokumentu.',
+    text: VERIFICATION_CODE_TEXT.pl,
+  },
 };
 
 /**

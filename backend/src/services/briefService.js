@@ -60,6 +60,7 @@ const TEXT = {
   pt: { yes: 'Sim', no: 'Não', added: 'novo', removed: 'removido', shared: 'Combinados partilhados', title: 'Título', order: 'A ordem do resumo mudou' },
   ru: { yes: 'Да', no: 'Нет', added: 'новое', removed: 'удалено', shared: 'Общие договорённости', title: 'Название', order: 'Порядок обзора изменился' },
   sl: { yes: 'Da', no: 'Ne', added: 'novo', removed: 'odstranjeno', shared: 'Skupni dogovori', title: 'Naslov', order: 'Vrstni red pregleda se je spremenil' },
+  pl: { yes: 'Tak', no: 'Nie', added: 'nowe', removed: 'usunięte', shared: 'Wspólne ustalenia', title: 'Tytuł', order: 'Zmieniła się kolejność przeglądu' },
 };
 const LANGUAGES = Object.keys(TEXT);
 

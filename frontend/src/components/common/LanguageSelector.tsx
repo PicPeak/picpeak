@@ -79,6 +79,13 @@ const SLFlag: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => 
   </svg>
 );
 
+const PLFlag: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => (
+  <svg className={className} viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg">
+    <path fill="#fff" d="M0 0h640v240H0z"/>
+    <path fill="#DC143C" d="M0 240h640v240H0z"/>
+  </svg>
+);
+
 export const SUPPORTED_LANGUAGES = [
   { code: 'en', name: 'English', Flag: GBFlag },
   { code: 'de', name: 'Deutsch', Flag: DEFlag },
@@ -88,6 +95,7 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'fr', name: 'Français', Flag: FRFlag },
   { code: 'es', name: 'Español', Flag: ESFlag },
   { code: 'sl', name: 'Slovenščina', Flag: SLFlag },
+  { code: 'pl', name: 'Polski', Flag: PLFlag },
 ];
 
 interface LanguageSelectorProps {

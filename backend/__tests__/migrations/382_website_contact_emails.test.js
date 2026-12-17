@@ -18,7 +18,7 @@ test('both templates exist, in the website category behind its flag, with their 
     const template = await db('email_templates').where({ template_key: key }).first(); // eslint-disable-line no-await-in-loop
     expect(template).toMatchObject({ category: 'website', feature_flag: 'websiteBuilder' });
     const rows = await db('email_template_translations').where({ template_id: template.id }); // eslint-disable-line no-await-in-loop
-    expect(rows.map((r) => r.language).sort()).toEqual(['de', 'en', 'pt']);
+    expect(rows.map((r) => r.language).sort()).toEqual(['de', 'en', 'pl', 'pt']);
   }
 });
 
@@ -35,7 +35,7 @@ test('a second run adds a missing language and keeps an edited one', async () =>
   await db('email_template_translations').where({ template_id: template.id, language: 'de' }).update({ subject: 'Edited by the studio' });
   await migration.up(db);
   const rows = await db('email_template_translations').where({ template_id: template.id });
-  expect(rows.map((r) => r.language).sort()).toEqual(['de', 'en', 'pt']);
+  expect(rows.map((r) => r.language).sort()).toEqual(['de', 'en', 'pl', 'pt']);
   expect(rows.find((r) => r.language === 'de').subject).toBe('Edited by the studio');
 });
 

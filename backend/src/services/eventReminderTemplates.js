@@ -31,6 +31,7 @@
  */
 
 const { PT_EMAIL_TEMPLATES } = require('./ptEmailTemplates');
+const { PL_EMAIL_TEMPLATES } = require('./plEmailTemplates');
 
 const VARIABLES = [
   'customer_name', 'event_name', 'event_date',
@@ -313,6 +314,7 @@ async function ensureEventReminderTemplatesSeeded(db, logger) {
         await upsertTranslation(templateId, 'en', def.en);
         await upsertTranslation(templateId, 'de', def.de);
         await upsertTranslation(templateId, 'pt', PT_EMAIL_TEMPLATES[templateKey]);
+        await upsertTranslation(templateId, 'pl', PL_EMAIL_TEMPLATES[templateKey]);
         touched.push(templateKey);
         if (logger) logger.info(`Self-healed event reminder template: ${templateKey}`);
         continue;

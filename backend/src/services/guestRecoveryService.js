@@ -71,6 +71,13 @@ const RECOVERY_COPY = {
     expiry: 'Este código expira em 15 minutos. Se você não o solicitou, pode ignorar este e-mail com segurança.',
     text: VERIFICATION_CODE_TEXT.pt,
   },
+  pl: {
+    subject: (code) => `Twój kod weryfikacyjny: ${code}`,
+    heading: (name) => (name ? `Witaj ponownie w galerii ${name}` : 'Witaj ponownie w swojej galerii'),
+    intro: 'Wpisz ten kod, aby odzyskać swoje wybory w galerii:',
+    expiry: 'Ten kod wygasa za 15 minut. Jeśli o niego nie prosiłeś(-aś), możesz zignorować tę wiadomość.',
+    text: VERIFICATION_CODE_TEXT.pl,
+  },
 };
 
 async function sendRecoveryEmail(toEmail, code, eventName = '', { eventId = null } = {}) {

@@ -79,6 +79,7 @@ function loadItems(versionId, conn = db) {
       'blk.body_text_pt as block_body_text_pt',
       'blk.body_text_nl as block_body_text_nl',
       'blk.body_text_fr as block_body_text_fr',
+      'blk.body_text_pl as block_body_text_pl',
     );
 }
 

@@ -29,6 +29,7 @@ const PRINT_CAPTIONS = {
   pt: 'Escaneie para ver e compartilhar suas fotos',
   ru: 'Отсканируйте, чтобы посмотреть и поделиться фото',
   sl: 'Skenirajte za ogled in deljenje fotografij',
+  pl: 'Zeskanuj, aby obejrzeć i udostępnić zdjęcia',
 };
 
 // Caption of the event-code variant: the QR opens /code, the guest types
@@ -42,6 +43,7 @@ const PRINT_CODE_CAPTIONS = {
   pt: 'Escaneie e digite este código',
   ru: 'Отсканируйте и введите этот код',
   sl: 'Skenirajte in vnesite to kodo',
+  pl: 'Zeskanuj i wpisz ten kod',
 };
 
 // A6 = 298 x 420 pt, A4 = 595 x 842 pt (pdfkit default unit).

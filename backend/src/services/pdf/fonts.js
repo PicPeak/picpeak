@@ -13,6 +13,10 @@
  *      rather than a synthetic slant;
  *   3. PDFKit's built-in Helvetica / Helvetica-Bold / Helvetica-Oblique.
  *
+ * A document whose text the chosen font cannot print (Helvetica is
+ * WinAnsi-only, the bundled families are Latin subsets) is set in the
+ * complete IBM Plex Sans instead: see registerFontsFor.
+ *
  * The retired free-text path (business_profile.pdf_font_ttf_path) is no
  * longer read: a boot step moves it into an uploaded font.
  *
@@ -71,6 +75,72 @@ function registerFonts(doc, options) {
   }
 }
 
+// The complete IBM Plex Sans (Latin, Cyrillic, Greek), already the font of the
+// QR cards and print sheets. Helvetica only covers WinAnsi, and the other
+// bundled families are Latin subsets, so a document whose text needs more
+// (Polish ą ę ł ś, Cyrillic, …) is set in this one instead.
+const UNICODE_FAMILY = 'IBM-Plex-Sans-Full';
+
+// The characters Helvetica (WinAnsiEncoding) prints beyond ASCII and Latin-1.
+const WIN_ANSI_EXTRA = new Set([...'€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ'].map((c) => c.codePointAt(0)));
+const inWinAnsi = (cp) => cp < 0x80 || (cp >= 0xa0 && cp <= 0xff) || WIN_ANSI_EXTRA.has(cp);
+
+/**
+ * The code points in `value` (a string, or the strings anywhere inside an
+ * object or array) that Helvetica cannot print. Buffers are skipped.
+ */
+function codePointsBeyondWinAnsi(value) {
+  const found = new Set();
+  const seen = new Set();
+  const walk = (v, depth) => {
+    if (v == null || depth > 12) return;
+    if (typeof v === 'string') {
+      for (const ch of v) {
+        const cp = ch.codePointAt(0);
+        if (!inWinAnsi(cp) && !/\s/.test(ch)) found.add(cp);
+      }
+      return;
+    }
+    if (typeof v !== 'object' || Buffer.isBuffer(v) || ArrayBuffer.isView(v) || seen.has(v)) return;
+    seen.add(v);
+    for (const item of Array.isArray(v) ? v : Object.values(v)) walk(item, depth + 1);
+  };
+  walk(value, 0);
+  return [...found];
+}
+
+const coverageCache = new Map();
+/** Whether the font file has a glyph for every code point. */
+function fontCovers(file, codePoints) {
+  try {
+    let font = coverageCache.get(file);
+    if (!font) {
+      font = require('fontkit').openSync(file);
+      coverageCache.set(file, font);
+    }
+    return codePoints.every((cp) => font.hasGlyphForCodePoint(cp));
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Register the faces for `options`, or the complete IBM Plex Sans when
+ * `content` has characters the chosen font (or Helvetica) lacks. Returns the
+ * logical names, or null when the document stays on Helvetica.
+ */
+function registerFontsFor(doc, options, content) {
+  const needed = codePointsBeyondWinAnsi(content);
+  if (needed.length) {
+    const files = resolveFontFiles(options);
+    if (!files || !fontCovers(files.body, needed)) {
+      const full = registerFonts(doc, { fontFamily: UNICODE_FAMILY });
+      if (full) return full;
+    }
+  }
+  return registerFonts(doc, options);
+}
+
 /** Bundled families that have at least a regular TTF. */
 function availableFamilies() {
   try {
@@ -89,5 +159,8 @@ module.exports = {
   FONTS_ROOT,
   resolveFontFiles,
   registerFonts,
+  registerFontsFor,
+  codePointsBeyondWinAnsi,
+  UNICODE_FAMILY,
   availableFamilies,
 };

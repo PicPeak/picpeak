@@ -75,10 +75,12 @@ const LATE_PAYMENT_REASONS = {
   taken: {
     en: 'Your payment arrived after the reservation had run out, and the time has been booked since.',
     de: 'Ihre Zahlung ist nach Ablauf der Reservierung eingegangen, und der Termin ist inzwischen vergeben.',
+    pl: 'Twoja płatność dotarła po wygaśnięciu rezerwacji, a termin został w międzyczasie zajęty.',
   },
   begun: {
     en: 'Your payment arrived after the reservation had run out, and the time has already begun.',
     de: 'Ihre Zahlung ist nach Ablauf der Reservierung eingegangen, und der Termin hat bereits begonnen.',
+    pl: 'Twoja płatność dotarła po wygaśnięciu rezerwacji, a termin już się rozpoczął.',
   },
 };
 

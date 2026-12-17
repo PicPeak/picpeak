@@ -53,7 +53,7 @@ const CLIENT_WINDOW_MS = 24 * 3600000;
 const ACCEPTING_MS = 15 * 60000;
 // Declined and expired requests are purged after this many days.
 const RETENTION_DAYS = 180;
-const LANGUAGES = ['en', 'de', 'fr', 'nl', 'pt', 'ru', 'es', 'sl'];
+const LANGUAGES = ['en', 'de', 'fr', 'nl', 'pt', 'ru', 'es', 'sl', 'pl'];
 // One constant key for pg_advisory_xact_lock: request inserts take turns.
 const ADVISORY_LOCK_KEY = 24400354;
 
