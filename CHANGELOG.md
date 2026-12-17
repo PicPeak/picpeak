@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.222.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.221.0-beta.0...v3.222.0-beta.0) (2026-12-17)
+
+
+### Features
+
+* **booking:** add Google Calendar API v3 real-time two-way OAuth sync ([#2832](https://github.com/PicPeak/picpeak/issues/2832)) ([8368e83](https://github.com/PicPeak/picpeak/commit/8368e83cd9d511fe16baf840e019874401a4357f))
+
 ## [3.221.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.220.0-beta.0...v3.221.0-beta.0) (2026-12-17)
 
 
