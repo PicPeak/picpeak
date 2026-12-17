@@ -5,6 +5,14 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.223.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.222.1-beta.0...v3.223.0-beta.0) (2026-12-17)
+
+
+### Features
+
+* **gallery:** Share button in the gallery header, switchable per gallery ([#2839](https://github.com/PicPeak/picpeak/issues/2839)) ([1ee20f3](https://github.com/PicPeak/picpeak/commit/1ee20f3d189f0b4ec98f1caeb0a9a7a9f0c57be8))
+* **i18n:** add Polish language support ([#2834](https://github.com/PicPeak/picpeak/issues/2834)) ([ec796a2](https://github.com/PicPeak/picpeak/commit/ec796a215d47aa650662ac97d1eb4bfcabf95ac2))
+
 ## [3.222.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.222.0-beta.0...v3.222.1-beta.0) (2026-12-17)
 
 
