@@ -10598,6 +10598,8 @@
       },
       "externalSynced": "Mit externem Kalender synchronisiert",
       "externalSyncError": "Kalender-Synchronisierung fehlgeschlagen: {{error}}",
+      "externalSyncRetry": "Erneut versuchen",
+      "externalSyncRetried": "Kalender ist auf dem aktuellen Stand.",
       "calendars": {
         "intro": "Verbinden Sie externe CalDAV-Kalender (Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology u. v. m.) für Echtzeit-Konfliktprüfungen und automatische Zwei-Wege-Synchronisierung von Buchungen.",
         "paused": "Pausiert",
@@ -10629,7 +10631,9 @@
         "connectButton": "Verbinden & Kalender abrufen",
         "connectedToast": "Kalender verbunden und geprüft.",
         "refreshedToast": "Kalender aktualisiert.",
-        "disconnectedToast": "Kalender getrennt."
+        "disconnectedToast": "Kalender getrennt.",
+        "disconnectedKeptToast_one": "Kalender getrennt. Vorläufige Termine wurden entfernt; {{count}} bestätigte Buchung bleibt in diesem Kalender.",
+        "disconnectedKeptToast_other": "Kalender getrennt. Vorläufige Termine wurden entfernt; {{count}} bestätigte Buchungen bleiben in diesem Kalender."
       },
       "applyReviewHint": "{{amount}} sind eingegangen. Mit dem Verbuchen auf einer Rechnung ist die Prüfung erledigt.",
       "flagOffNotice": "Die Online-Buchung ist ausgeschaltet. Kunden können keine neuen Anfragen senden. Eingegangene Anzahlungen warten hier weiter auf Ihren Entscheid: ablehnen, um sie zurückzuerstatten, oder annehmen und auf einer Rechnung verbuchen.",

@@ -1396,6 +1396,7 @@ async function eraseCustomer(id, erasedByAdminId) {
   const touchedCampaignIds = new Set();
   let clearedEventContacts = [];
   let forgottenWorkflowRuns = [];
+  let erasedBookingRequests = [];
 
   await db.transaction(async (trx) => {
     await customerContactsService.lockForErasure(trx, id);
@@ -1422,7 +1423,7 @@ async function eraseCustomer(id, erasedByAdminId) {
     // Booking requests (issue 2440): the client's details on requests linked
     // to this customer or sent from one of its addresses.
     const bookingEmails = await trx('customer_contacts').where({ customer_account_id: id }).pluck('email');
-    await require('./bookingService').forgetCustomer(trx, id, [customer.email, ...bookingEmails]);
+    erasedBookingRequests = await require('./bookingService').forgetCustomer(trx, id, [customer.email, ...bookingEmails]);
 
     // email_queue (#1593): cancel what hasn't gone out yet, then redact the
     // variables + recipient on every row for this address that isn't
@@ -1665,6 +1666,14 @@ async function eraseCustomer(id, erasedByAdminId) {
   }
 
   await customerDocumentsService.purgeFiles(erasedDocuments);
+
+  // Booking events in the studio's external calendar (issue 2830): removed
+  // for declined requests, rewritten with the redacted name for live
+  // bookings. After the commit: these are outbound calls. A failure is
+  // recorded on the request and retried by booking housekeeping.
+  await require('./bookingService').afterCustomerErased(erasedBookingRequests).catch((err) => {
+    logger.warn('Booking calendar cleanup after erasure failed', { customerId: id, err: err.message });
+  });
 
   await logActivity('customer_erased',
     {

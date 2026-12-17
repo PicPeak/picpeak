@@ -185,6 +185,11 @@ export const bookingService = {
     const { data } = await api.post<{ request: BookingRequest }>(`/admin/booking/requests/${id}/decline`, { reason: reason || undefined });
     return data.request;
   },
+  /** Write, update or remove the request's external calendar event again (issue 2830). */
+  async retryCalendarSync(id: number): Promise<BookingRequest> {
+    const { data } = await api.post<{ request: BookingRequest }>(`/admin/booking/requests/${id}/calendar-sync`);
+    return data.request;
+  },
   async applyDeposit(id: number, invoiceId: number): Promise<BookingRequest> {
     const { data } = await api.post<{ request: BookingRequest }>(`/admin/booking/requests/${id}/apply-deposit`, { invoiceId });
     return data.request;
@@ -243,8 +248,9 @@ export const bookingService = {
     const { data } = await api.post<{ connection: CalendarConnection }>(`/admin/booking/calendars/${id}/refresh`);
     return data.connection;
   },
-  async deleteCalendarConnection(id: number): Promise<void> {
-    await api.delete(`/admin/booking/calendars/${id}`);
+  async deleteCalendarConnection(id: number): Promise<{ removedEvents: number; keptEvents: number }> {
+    const { data } = await api.delete<{ removedEvents?: number; keptEvents?: number }>(`/admin/booking/calendars/${id}`);
+    return { removedEvents: data?.removedEvents ?? 0, keptEvents: data?.keptEvents ?? 0 };
   },
   async getSettings(): Promise<{ settings: BookingSettings; timezone: string; hasBusinessHours: boolean; depositMinimumsMinor: Record<string, number> }> {
     const { data } = await api.get<{ settings: BookingSettings; timezone: string; hasBusinessHours: boolean; depositMinimumsMinor: Record<string, number> }>('/admin/booking/settings');

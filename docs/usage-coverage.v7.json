@@ -2378,6 +2378,7 @@
         "GET /requests/:id",
         "POST /requests/:id/accept",
         "POST /requests/:id/decline",
+        "POST /requests/:id/calendar-sync",
         "POST /requests/:id/apply-deposit",
         "POST /galleries/:eventId/unlock",
         "GET /blocks",

@@ -219,9 +219,13 @@ async function fetchExternalBusyIntervals(from, to, timezone, {
   // Self-event loop prevention: only load UIDs for active bookings overlapping
   // the queried window (±1 day) rather than every historical booking row.
   const ownUids = new Set(excludeUids.filter(Boolean));
+  // Also every event PicPeak wrote that still exists remotely, whatever the
+  // request's status (issue 2830): a declined request whose remote delete
+  // failed must not block its own slot until housekeeping removes it.
   const trackedUids = await conn('booking_requests')
     .whereNotNull('external_event_uid')
-    .whereIn('status', ['pending', 'awaiting_payment', 'accepted'])
+    .where((q) => q.whereIn('status', ['pending', 'awaiting_payment', 'accepted'])
+      .orWhereNotNull('external_event_href'))
     .andWhere('ends_at', '>', ts(fromMs - DAY_MS))
     .andWhere('starts_at', '<', ts(toMs + DAY_MS))
     .pluck('external_event_uid');
@@ -360,10 +364,12 @@ function splitJoinedTarget(joined) {
   return { connRow, cal };
 }
 
+// Sync bookkeeping leaves updated_at alone (issue 2830): retention runs from
+// it, and housekeeping retries a failed sync every hour, which would
+// otherwise keep a declined request's details forever.
 async function recordBookingSyncError(requestId, message) {
   await db('booking_requests').where({ id: requestId }).update({
     external_sync_error: message,
-    updated_at: ts(new Date()),
   }).catch(() => {});
 }
 
@@ -377,8 +383,13 @@ async function upsertBookingEvent(request, status) {
     return null;
   }
   if (!joined) return null;
-  if (status === 'TENTATIVE' && joined.write_back_mode !== 'pending') return null;
-  if (status === 'CONFIRMED' && !['accepted', 'pending'].includes(joined.write_back_mode)) return null;
+  // The write-back mode decides whether PicPeak creates an event. An event it
+  // already wrote is kept current whatever the mode is now (issue 2830): an
+  // accept upgrades its hold, and an erasure rewrites the client's name.
+  if (!request.external_event_href) {
+    if (status === 'TENTATIVE' && joined.write_back_mode !== 'pending') return null;
+    if (status === 'CONFIRMED' && !['accepted', 'pending'].includes(joined.write_back_mode)) return null;
+  }
 
   const { connRow, cal } = splitJoinedTarget(joined);
   try {
@@ -439,7 +450,6 @@ async function syncBookingRemoved(request) {
       external_event_href: null,
       external_event_etag: null,
       external_sync_error: null,
-      updated_at: ts(new Date()),
     });
     invalidateCache(connRow.id);
     return { deleted: true };
