@@ -240,6 +240,63 @@ class TestFaces:
             if message["type"] == "http.response.start"
         ] == [413]
 
+    def test_chunked_oversize_body_through_the_real_app_is_413_only(self, client, monkeypatch):
+        # The test above drives the middleware with a stand-in app. This one
+        # sends a chunked multipart body (no Content-Length) through the real
+        # FastAPI app: past the cap it must end in exactly one 413, with the
+        # parse error FastAPI raises for the cut-off form held back, and the
+        # app must stop pulling the body soon after the cap. Driven at the
+        # ASGI level because TestClient buffers a streamed body up front.
+        from app import main
+
+        monkeypatch.setattr(main.config, "MAX_IMAGE_BYTES", 64 * 1024)
+        monkeypatch.setattr(main, "_MULTIPART_SLACK", 1024)
+        boundary = b"x-boundary"
+        head = (
+            b"--" + boundary + b"\r\n"
+            b'Content-Disposition: form-data; name="image"; filename="photo.jpg"\r\n'
+            b"Content-Type: image/jpeg\r\n\r\n"
+        )
+        chunks = [head] + [b"\xff" * (16 * 1024)] * 256  # 4 MiB on offer
+        pulled = 0
+        sent = []
+
+        async def receive():
+            nonlocal pulled
+            pulled += 1
+            if pulled <= len(chunks):
+                return {"type": "http.request", "body": chunks[pulled - 1], "more_body": True}
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/faces",
+            "raw_path": b"/faces",
+            "root_path": "",
+            "query_string": b"",
+            "client": ("127.0.0.1", 1234),
+            "server": ("testserver", 80),
+            "headers": [
+                (b"host", b"testserver"),
+                (b"x-face-ml-token", TOKEN.encode()),
+                (b"content-type", b"multipart/form-data; boundary=" + boundary),
+                (b"transfer-encoding", b"chunked"),
+            ],
+        }
+        asyncio.run(main.app(scope, receive, send))
+
+        statuses = [m["status"] for m in sent if m["type"] == "http.response.start"]
+        assert statuses == [413]
+        # Far short of the 257 messages on offer: reading stopped near the cap.
+        assert pulled < 16
+
     def test_oversize_upload_is_read_in_bounded_chunks(self, client, monkeypatch):
         # Streaming the part is what keeps peak memory near the cap: the
         # handler may never request more than MAX_IMAGE_BYTES + 1 bytes from

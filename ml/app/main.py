@@ -10,6 +10,7 @@ forgets. Clustering, identity, thresholds and every privacy decision live in
 the backend, where the data already is.
 """
 
+import hmac
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -117,7 +118,11 @@ class _UploadAdmissionMiddleware:
         # the header directly from the ASGI scope so an unauthenticated caller
         # cannot make Starlette consume or spool any multipart bytes first.
         tokens = _header_values(scope, b"x-face-ml-token")
-        if len(tokens) != 1 or tokens[0].decode("latin-1") != config.TOKEN:
+        # Constant-time: the token is the only thing between the network and
+        # the pipeline. Same comparison as before (header decoded as latin-1).
+        if len(tokens) != 1 or not hmac.compare_digest(
+            tokens[0].decode("latin-1").encode("utf-8"), config.TOKEN.encode("utf-8")
+        ):
             response = JSONResponse(
                 status_code=401, content={"detail": "Unauthorized"}
             )
