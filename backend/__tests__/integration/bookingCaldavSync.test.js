@@ -599,4 +599,133 @@ describe('Two-way real-time CalDAV calendar sync (#2405)', () => {
     await expect(db.transaction(async (trx) => bookingService.slotTaken(created, trx)))
       .rejects.toThrow(/inside a transaction/i);
   });
+
+  // Issue 2830: remote events follow the request on every terminal transition.
+  describe('external event cleanup (issue 2830)', () => {
+    const connect = async () => {
+      const res = await request(adminApp)
+        .post('/api/admin/booking/calendars')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          name: 'Studio CalDAV', serverUrl: baseUrl, username: 'studio@example.test', password: 'app-secret-pass',
+          allowPrivateNetwork: true, failClosed: true, writeBackMode: 'pending',
+        });
+      expect(res.status).toBe(201);
+      return res.body.connection;
+    };
+    const book = async (hhmm, name, email) => (await bookingService.createRequest({
+      serviceId, start: `${targetDay}T${hhmm}:00.000Z`, name, email, clientKey: `ip-${hhmm}`,
+    })).request;
+    const remoteHas = (uid) => [...mockCaldav.state.studioEvents.values()].some((e) => e.ics.includes(uid));
+    const remoteIcs = (uid) => [...mockCaldav.state.studioEvents.values()].find((e) => e.ics.includes(uid))?.ics;
+    const row = (id) => db('booking_requests').where({ id }).first();
+
+    afterEach(() => {
+      mockCaldav.state.failPut412 = false;
+      mockCaldav.state.failDelete412 = false;
+    });
+
+    test('an accepted booking whose quote is declined or deleted loses its event in housekeeping', async () => {
+      await connect();
+      const a = await bookingService.acceptRequest((await book('09:00', 'Dana Client', 'dana@example.test')).id, adminId);
+      const b = await bookingService.acceptRequest((await book('10:00', 'Eli Client', 'eli@example.test')).id, adminId);
+      expect(remoteHas(a.external_event_uid)).toBe(true);
+      expect(remoteHas(b.external_event_uid)).toBe(true);
+
+      await db('quotes').where({ id: a.quote_id }).update({ status: 'declined' });
+      await db('booking_requests').where({ id: b.id }).update({ quote_id: 999999 });
+      await bookingService.reconcileCalendarEvents();
+
+      expect(remoteHas(a.external_event_uid)).toBe(false);
+      expect(remoteHas(b.external_event_uid)).toBe(false);
+      expect((await row(a.id)).external_event_href).toBeNull();
+      expect((await row(a.id)).status).toBe('accepted');
+    });
+
+    test('deleting a connection removes holds and keeps confirmed bookings', async () => {
+      const conn = await connect();
+      const hold = await book('11:00', 'Finn Client', 'finn@example.test');
+      const live = await bookingService.acceptRequest((await book('12:00', 'Gia Client', 'gia@example.test')).id, adminId);
+      expect(remoteHas(hold.external_event_uid)).toBe(true);
+
+      const res = await request(adminApp)
+        .delete(`/api/admin/booking/calendars/${conn.id}`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ deleted: true, removedEvents: 1, keptEvents: 1 });
+      expect(remoteHas(hold.external_event_uid)).toBe(false);
+      expect(remoteHas(live.external_event_uid)).toBe(true);
+      expect(await db('booking_external_calendars').where({ connection_id: conn.id })).toHaveLength(0);
+    });
+
+    test('erasing a customer removes declined holds and rewrites a live booking without the name', async () => {
+      await connect();
+      const live = await bookingService.acceptRequest((await book('13:00', 'Hana Secret', 'hana@example.test')).id, adminId);
+      const open = await book('14:00', 'Hana Secret', 'hana@example.test');
+      expect(remoteIcs(live.external_event_uid)).toContain('Hana Secret');
+      expect(remoteHas(open.external_event_uid)).toBe(true);
+
+      await require('../../src/services/customerAccountsService').eraseCustomer(live.customer_account_id, adminId);
+
+      expect(remoteHas(open.external_event_uid)).toBe(false);
+      const ics = remoteIcs(live.external_event_uid);
+      expect(ics).toBeTruthy();
+      expect(ics).not.toContain('Hana Secret');
+      expect(ics).toContain('STATUS:CONFIRMED');
+      expect((await row(open.id)).status).toBe('declined');
+    });
+
+    test('a failed write is retried from the request card and by housekeeping', async () => {
+      await connect();
+      mockCaldav.state.failPut412 = true;
+      const first = await book('15:00', 'Ivy Client', 'ivy@example.test');
+      const second = await book('16:00', 'Jo Client', 'jo@example.test');
+      expect((await row(first.id)).external_sync_error).toBeTruthy();
+      expect((await row(first.id)).external_event_href).toBeNull();
+      mockCaldav.state.failPut412 = false;
+
+      const res = await request(adminApp)
+        .post(`/api/admin/booking/requests/${first.id}/calendar-sync`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(res.status).toBe(200);
+      expect(res.body.request.externalSyncError).toBeNull();
+      expect((await row(first.id)).external_event_href).toBeTruthy();
+
+      await bookingService.reconcileCalendarEvents();
+      expect((await row(second.id)).external_event_href).toBeTruthy();
+      expect((await row(second.id)).external_sync_error).toBeNull();
+    });
+
+    test('a leftover event never blocks its slot, and retention redacts instead of dropping the UID', async () => {
+      await connect();
+      const req = await book('10:00', 'Kai Secret', 'kai@example.test');
+      mockCaldav.state.failDelete412 = true;
+      const declined = await bookingService.declineRequest(req.id, adminId, 'No');
+      expect(declined.external_event_href).toBeTruthy();
+      expect(remoteHas(req.external_event_uid)).toBe(true);
+
+      // The leftover [Hold] is ours: the 10:00 slot is free again.
+      calendarSync.invalidateCache();
+      const preset = await bookingService.bookableService(serviceId);
+      const avail = await bookingService.availableSlots(preset, { from: targetDay, to: targetDay });
+      expect(avail.slots.map((s) => s.start)).toContain(`${targetDay}T10:00:00.000Z`);
+
+      // Past retention with the event still there: redacted, row kept.
+      const old = new Date(Date.now() - 400 * 86400000).toISOString();
+      await db('booking_requests').where({ id: req.id }).update({ updated_at: old });
+      await bookingService.expireStaleHolds();
+      const kept = await row(req.id);
+      expect(kept).toBeTruthy();
+      expect(kept.name).toBe('Erased');
+      expect(kept.email).toBe(bookingService.ERASED_EMAIL);
+
+      // Housekeeping can remove it now; the next retention pass drops the row.
+      mockCaldav.state.failDelete412 = false;
+      await bookingService.reconcileCalendarEvents();
+      expect(remoteHas(req.external_event_uid)).toBe(false);
+      await bookingService.expireStaleHolds();
+      expect(await row(req.id)).toBeUndefined();
+    });
+  });
 });
+

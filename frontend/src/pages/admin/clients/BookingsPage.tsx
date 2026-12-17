@@ -117,6 +117,20 @@ const RequestsTab: React.FC<{ timezone: string }> = ({ timezone }) => {
     }
   };
 
+  const retrySync = async (r: BookingRequest) => {
+    setBusy(r.id);
+    try {
+      const updated = await bookingService.retryCalendarSync(r.id);
+      if (updated.externalSyncError) toast.error(t('booking.admin.externalSyncError', 'Calendar sync failed: {{error}}', { error: updated.externalSyncError }));
+      else toast.success(t('booking.admin.externalSyncRetried', 'Calendar is up to date.'));
+      refresh();
+    } catch (err) {
+      toast.error(apiErrorText(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const decline = async () => {
     if (!declining) return;
     setBusy(declining.id);
@@ -206,8 +220,13 @@ const RequestsTab: React.FC<{ timezone: string }> = ({ timezone }) => {
                 </div>
               )}
               {r.externalSyncError && (
-                <div className="text-xs text-danger-text">
-                  {t('booking.admin.externalSyncError', 'Calendar sync failed: {{error}}', { error: r.externalSyncError })}
+                <div className="text-xs text-danger-text flex flex-wrap items-center gap-x-2">
+                  <span>{t('booking.admin.externalSyncError', 'Calendar sync failed: {{error}}', { error: r.externalSyncError })}</span>
+                  <PermissionGate permission="quotes.manage">
+                    <button type="button" className="text-accent hover:underline disabled:opacity-50" disabled={busy === r.id} onClick={() => retrySync(r)}>
+                      {t('booking.admin.externalSyncRetry', 'Retry')}
+                    </button>
+                  </PermissionGate>
                 </div>
               )}
               {r.message && <p className="mt-2 text-sm text-body whitespace-pre-line">{r.message}</p>}

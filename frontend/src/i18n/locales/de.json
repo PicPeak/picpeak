@@ -10598,6 +10598,8 @@
       },
       "externalSynced": "Mit externem Kalender synchronisiert",
       "externalSyncError": "Kalender-Synchronisierung fehlgeschlagen: {{error}}",
+      "externalSyncRetry": "Erneut versuchen",
+      "externalSyncRetried": "Kalender ist auf dem aktuellen Stand.",
       "calendars": {
         "intro": "Verbinden Sie externe Kalender (Google Kalender, Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology u. v. m.) für Echtzeit-Konfliktprüfungen und automatische Zwei-Wege-Synchronisierung von Buchungen.",
         "paused": "Pausiert",
@@ -10630,6 +10632,8 @@
         "connectedToast": "Kalender verbunden und geprüft.",
         "refreshedToast": "Kalender aktualisiert.",
         "disconnectedToast": "Kalender getrennt.",
+        "disconnectedKeptToast_one": "Kalender getrennt. Vorläufige Termine wurden entfernt; {{count}} bestätigte Buchung bleibt in diesem Kalender.",
+        "disconnectedKeptToast_other": "Kalender getrennt. Vorläufige Termine wurden entfernt; {{count}} bestätigte Buchungen bleiben in diesem Kalender.",
         "connectAnyTitle": "Kalender verbinden",
         "providerSelector": "Kalenderanbieter",
         "fieldNameOptional": "Bezeichnung (optional)",

@@ -10633,6 +10633,8 @@
       },
       "externalSynced": "Synced to external calendar",
       "externalSyncError": "Calendar sync failed: {{error}}",
+      "externalSyncRetry": "Retry",
+      "externalSyncRetried": "Calendar is up to date.",
       "calendars": {
         "intro": "Connect external calendars (Google Calendar, Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology and more) for real-time conflict checks and automatic two-way booking write-back.",
         "paused": "Paused",
@@ -10665,6 +10667,8 @@
         "connectedToast": "Calendar connected and verified.",
         "refreshedToast": "Calendars refreshed.",
         "disconnectedToast": "Calendar disconnected.",
+        "disconnectedKeptToast_one": "Calendar disconnected. Holds were removed; {{count}} confirmed booking stays in that calendar.",
+        "disconnectedKeptToast_other": "Calendar disconnected. Holds were removed; {{count}} confirmed bookings stay in that calendar.",
         "connectAnyTitle": "Connect a calendar",
         "providerSelector": "Calendar provider",
         "fieldNameOptional": "Label (optional)",

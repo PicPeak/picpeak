@@ -438,8 +438,12 @@ export const BookingCalendarsTab: React.FC<BookingCalendarsTabProps> = ({
   const disconnect = async (id: number) => {
     setBusyId(id);
     try {
-      await bookingService.deleteCalendarConnection(id);
-      toast.success(t('booking.admin.calendars.disconnectedToast', 'Calendar disconnected.'));
+      const { keptEvents } = await bookingService.deleteCalendarConnection(id);
+      // Holds and events of requests that no longer hold a slot are removed
+      // with the connection; confirmed bookings stay in that calendar.
+      toast.success(keptEvents > 0
+        ? t('booking.admin.calendars.disconnectedKeptToast', 'Calendar disconnected. Holds were removed; {{count}} confirmed bookings stay in that calendar.', { count: keptEvents })
+        : t('booking.admin.calendars.disconnectedToast', 'Calendar disconnected.'));
       refreshList();
     } catch (err) {
       toast.error(apiErrorText(err));

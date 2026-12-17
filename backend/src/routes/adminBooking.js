@@ -246,6 +246,21 @@ router.post(
   })
 );
 
+// Retry a request's external calendar event (issue 2830): write, update or
+// remove it to match the request. Failures land on the request again.
+router.post(
+  '/requests/:id/calendar-sync',
+  requirePermission('quotes.manage'),
+  [idParam],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const row = await booking.syncCalendarEvent(Number(req.params.id));
+    if (!row) return res.status(404).json({ error: 'Booking request not found' });
+    const [out] = await transformRequests([row], req.admin);
+    return successResponse(res, { request: out });
+  })
+);
+
 router.post(
   '/requests/:id/apply-deposit',
   requirePermission(['quotes.manage', 'bills.manage'], { requireAll: true }),
@@ -484,8 +499,12 @@ router.delete(
   [idParam],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    await calendarSync.deleteConnection(Number(req.params.id));
-    return successResponse(res, { deleted: true });
+    const id = Number(req.params.id);
+    // Holds and events of requests that no longer hold a slot go with the
+    // connection; live bookings stay in the studio's calendar (issue 2830).
+    const cleanup = await booking.prepareConnectionDelete(id);
+    await calendarSync.deleteConnection(id);
+    return successResponse(res, { deleted: true, removedEvents: cleanup.removed, keptEvents: cleanup.kept });
   })
 );
 
