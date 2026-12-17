@@ -10599,7 +10599,7 @@
       "externalSynced": "Mit externem Kalender synchronisiert",
       "externalSyncError": "Kalender-Synchronisierung fehlgeschlagen: {{error}}",
       "calendars": {
-        "intro": "Verbinden Sie externe CalDAV-Kalender (Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology u. v. m.) für Echtzeit-Konfliktprüfungen und automatische Zwei-Wege-Synchronisierung von Buchungen.",
+        "intro": "Verbinden Sie externe Kalender (Google Kalender, Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology u. v. m.) für Echtzeit-Konfliktprüfungen und automatische Zwei-Wege-Synchronisierung von Buchungen.",
         "paused": "Pausiert",
         "pause": "Pausieren",
         "resume": "Fortsetzen",
@@ -10629,7 +10629,42 @@
         "connectButton": "Verbinden & Kalender abrufen",
         "connectedToast": "Kalender verbunden und geprüft.",
         "refreshedToast": "Kalender aktualisiert.",
-        "disconnectedToast": "Kalender getrennt."
+        "disconnectedToast": "Kalender getrennt.",
+        "connectAnyTitle": "Kalender verbinden",
+        "providerSelector": "Kalenderanbieter",
+        "fieldNameOptional": "Bezeichnung (optional)",
+        "oauth": {
+          "redirectUriLabel": "Autorisierte Weiterleitungs-URI",
+          "redirectCopied": "Weiterleitungs-URI kopiert.",
+          "configuredViaEnv": "Die {{provider}}-OAuth-Zugangsdaten sind über Server-Umgebungsvariablen konfiguriert.",
+          "configuredBadge": "{{provider}}-OAuth-App konfiguriert",
+          "editCreds": "OAuth-Zugangsdaten bearbeiten",
+          "setupTitle": "{{provider}}-OAuth-App-Zugangsdaten",
+          "clientId": "Client-ID",
+          "clientSecret": "Client-Secret",
+          "tenantId": "Mandanten-ID (optional)",
+          "keepSecretPlaceholder": "Leer lassen, um gespeichertes Secret beizubehalten",
+          "saveCreds": "OAuth-Zugangsdaten speichern",
+          "credsSaved": "{{provider}}-OAuth-Zugangsdaten gespeichert.",
+          "redirecting": "Weiterleitung…",
+          "errors": {
+            "denied": "Die Kalender-Autorisierung wurde abgebrochen.",
+            "state_invalid": "Die OAuth-Sitzung konnte nicht verifiziert werden. Bitte versuchen Sie es erneut.",
+            "state_expired": "Die OAuth-Autorisierungssitzung ist abgelaufen. Bitte versuchen Sie es erneut.",
+            "state_reused": "Die OAuth-Sitzung wurde bereits verwendet. Bitte versuchen Sie es erneut.",
+            "browser_mismatch": "Der OAuth-Rückruf stimmt nicht mit der Browser-Sitzung überein, die die Verbindung gestartet hat.",
+            "not_configured": "Die OAuth-App-Zugangsdaten für diesen Kalender sind nicht konfiguriert.",
+            "code_missing": "Der Autorisierungscode fehlte im Rückruf des Kalenderanbieters.",
+            "auth_failed": "Der Kalenderanbieter hat die Autorisierung abgelehnt. Prüfen Sie Client-ID, Secret und Weiterleitungs-URI.",
+            "disabled": "Die Buchungs-Kalendersynchronisierung ist derzeit deaktiviert.",
+            "failed": "Die Kalenderverbindung ist fehlgeschlagen. Bitte versuchen Sie es erneut."
+          }
+        },
+        "google": {
+          "hint": "Erstellen Sie in der Google Cloud Console einen OAuth-Client vom Typ Webanwendung mit aktivierter Google Calendar API, fügen Sie die folgende Weiterleitungs-URI hinzu und autorisieren Sie Ihr Google-Konto.",
+          "namePlaceholder": "Studio Google-Kalender",
+          "connectButton": "Mit Google verbinden"
+        }
       },
       "applyReviewHint": "{{amount}} sind eingegangen. Mit dem Verbuchen auf einer Rechnung ist die Prüfung erledigt.",
       "flagOffNotice": "Die Online-Buchung ist ausgeschaltet. Kunden können keine neuen Anfragen senden. Eingegangene Anzahlungen warten hier weiter auf Ihren Entscheid: ablehnen, um sie zurückzuerstatten, oder annehmen und auf einer Rechnung verbuchen.",

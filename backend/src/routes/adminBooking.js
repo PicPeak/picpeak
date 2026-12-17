@@ -24,7 +24,7 @@
 const express = require('express');
 const { body, param, query } = require('express-validator');
 const { adminAuth } = require('../middleware/auth');
-const { requirePermission, isSuperAdminUser } = require('../middleware/permissions');
+const { requirePermission, requireSuperAdmin, isSuperAdminUser } = require('../middleware/permissions');
 const { isFeatureEnabled } = require('../middleware/requireFeatureFlag');
 const { requireEventOwner } = require('../middleware/ownership');
 const deposits = require('../services/bookingDeposits');
@@ -32,8 +32,62 @@ const { handleAsync, validateRequest, successResponse } = require('../utils/rout
 const booking = require('../services/bookingService');
 const pricingFactors = require('../services/pricingFactorService');
 const calendarSync = require('../services/calendarSync');
+const { getApiBaseUrl, getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
+
+const OAUTH_BIND_COOKIE = 'picpeak_cal_oauth_bind';
+const OAUTH_ERROR_CODE_MAP = Object.freeze({
+  OAUTH_DENIED: 'denied',
+  OAUTH_STATE_INVALID: 'state_invalid',
+  OAUTH_STATE_EXPIRED: 'state_expired',
+  OAUTH_STATE_REUSED: 'state_reused',
+  OAUTH_BROWSER_MISMATCH: 'browser_mismatch',
+  OAUTH_NOT_CONFIGURED: 'not_configured',
+  OAUTH_CODE_MISSING: 'code_missing',
+  GOOGLE_AUTH_FAILED: 'auth_failed',
+  MICROSOFT_AUTH_FAILED: 'auth_failed',
+});
 
 const router = express.Router();
+
+// Browser OAuth 2.0 callback from Google / Microsoft does not carry an admin
+// Bearer token; it is authenticated by consuming the single-use HMAC-signed
+// `state` parameter AND verifying the httpOnly browser-binding cookie set by
+// POST /calendars/oauth/:provider/start.
+router.get('/calendars/oauth/:provider/callback', async (req, res) => {
+  const frontendBase = await getAbsoluteFrontendUrl(req);
+  const clearBindCookie = () => res.clearCookie(OAUTH_BIND_COOKIE, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: Boolean(req.secure || req.protocol === 'https'),
+    path: '/api/admin/booking/calendars/oauth',
+  });
+  const redirectBack = (params) => {
+    clearBindCookie();
+    const qs = new URLSearchParams({ tab: 'calendars', ...params }).toString();
+    return res.redirect(302, `${frontendBase}/admin/clients/bookings?${qs}`);
+  };
+  try {
+    if (!(await isFeatureEnabled('calendarBooking')) || !(await isFeatureEnabled('quotes'))) {
+      return redirectBack({ oauthError: 'disabled' });
+    }
+    const provider = String(req.params.provider || '').trim().toLowerCase();
+    const apiBase = await getApiBaseUrl(req);
+    const redirectUri = `${apiBase}/admin/booking/calendars/oauth/${provider}/callback`;
+    const browserBind = req.cookies?.[OAUTH_BIND_COOKIE] ? String(req.cookies[OAUTH_BIND_COOKIE]) : null;
+    await calendarSync.completeOAuthCallback(provider, {
+      code: req.query.code ? String(req.query.code) : '',
+      state: req.query.state ? String(req.query.state) : '',
+      error: req.query.error ? String(req.query.error) : '',
+      redirectUri,
+      browserBind,
+    });
+    return redirectBack({ oauth: 'connected' });
+  } catch (err) {
+    const mapped = (err && err.code && OAUTH_ERROR_CODE_MAP[err.code]) || 'failed';
+    return redirectBack({ oauthError: mapped });
+  }
+});
+
 router.use(adminAuth);
 // Switched off with deposits still to decide: reading and deciding stay open
 // (accept, decline and refund, booking the deposit, opening a gallery) until
@@ -302,6 +356,67 @@ router.get(
   handleAsync(async (req, res) => {
     const connections = await calendarSync.listConnections();
     return successResponse(res, { connections });
+  })
+);
+
+router.get(
+  '/calendars/oauth/config',
+  requirePermission('quotes.view'),
+  handleAsync(async (req, res) => {
+    const apiBaseUrl = await getApiBaseUrl(req);
+    const providers = await calendarSync.getOAuthConfigStatus({ apiBaseUrl });
+    return successResponse(res, { providers });
+  })
+);
+
+router.put(
+  '/calendars/oauth/:provider/config',
+  requireSuperAdmin(),
+  [
+    param('provider').isIn(calendarSync.OAUTH_PROVIDERS),
+    body('clientId').isString().trim().isLength({ min: 1, max: 512 }),
+    body('clientSecret').optional({ values: 'falsy' }).isString().isLength({ min: 1, max: 1024 }),
+    body('tenantId').optional({ values: 'falsy' }).isString().trim().isLength({ min: 1, max: 128 }),
+  ],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const saved = await calendarSync.saveOAuthConfig(req.params.provider, {
+      clientId: req.body.clientId,
+      clientSecret: req.body.clientSecret,
+      tenantId: req.body.tenantId,
+    });
+    const apiBaseUrl = await getApiBaseUrl(req);
+    const providers = await calendarSync.getOAuthConfigStatus({ apiBaseUrl });
+    return successResponse(res, { config: saved, providers });
+  })
+);
+
+router.post(
+  '/calendars/oauth/:provider/start',
+  requirePermission('quotes.manage'),
+  [
+    param('provider').isIn(calendarSync.OAUTH_PROVIDERS),
+    body('name').optional({ values: 'falsy' }).isString().trim().isLength({ max: 120 }),
+    body('failClosed').optional().isBoolean(),
+    body('writeBackMode').optional().isIn(calendarSync.WRITE_BACK_MODES),
+  ],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const provider = String(req.params.provider).trim().toLowerCase();
+    const apiBase = await getApiBaseUrl(req);
+    const redirectUri = `${apiBase}/admin/booking/calendars/oauth/${provider}/callback`;
+    const { authUrl, browserBind } = await calendarSync.startOAuthFlow(provider, req.body, {
+      adminId: req.admin.id,
+      redirectUri,
+    });
+    res.cookie(OAUTH_BIND_COOKIE, browserBind, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: Boolean(req.secure || req.protocol === 'https'),
+      maxAge: 10 * 60 * 1000,
+      path: '/api/admin/booking/calendars/oauth',
+    });
+    return successResponse(res, { authUrl });
   })
 );
 

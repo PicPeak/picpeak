@@ -50,8 +50,17 @@ export interface BookingRequest {
   invoices: Array<{ id: number; number: string | null; status: string; currency: string; totalMinor: number; paidMinor: number }>;
 }
 
-export type CalendarProviderId = 'caldav';
+export type CalendarProviderId = 'caldav' | 'google';
+export type OAuthCalendarProviderId = 'google';
 export type WriteBackMode = 'off' | 'accepted' | 'pending';
+
+export interface OAuthProviderConfig {
+  configured: boolean;
+  viaEnv: boolean;
+  clientId: string | null;
+  tenantId?: string;
+  redirectUri: string;
+}
 
 export interface ExternalCalendar {
   id: number;
@@ -245,6 +254,27 @@ export const bookingService = {
   },
   async deleteCalendarConnection(id: number): Promise<void> {
     await api.delete(`/admin/booking/calendars/${id}`);
+  },
+  async getOAuthConfig(): Promise<Record<string, OAuthProviderConfig>> {
+    const { data } = await api.get<{ providers: Record<string, OAuthProviderConfig> }>('/admin/booking/calendars/oauth/config');
+    return data.providers || {};
+  },
+  async saveOAuthConfig(
+    provider: OAuthCalendarProviderId,
+    payload: { clientId: string; clientSecret?: string; tenantId?: string },
+  ): Promise<{ config: OAuthProviderConfig; providers: Record<string, OAuthProviderConfig> }> {
+    const { data } = await api.put<{ config: OAuthProviderConfig; providers: Record<string, OAuthProviderConfig> }>(
+      `/admin/booking/calendars/oauth/${provider}/config`,
+      payload,
+    );
+    return data;
+  },
+  async startOAuthConnect(
+    provider: OAuthCalendarProviderId,
+    payload: { name?: string; failClosed?: boolean; writeBackMode?: WriteBackMode },
+  ): Promise<{ authUrl: string }> {
+    const { data } = await api.post<{ authUrl: string }>(`/admin/booking/calendars/oauth/${provider}/start`, payload);
+    return data;
   },
   async getSettings(): Promise<{ settings: BookingSettings; timezone: string; hasBusinessHours: boolean; depositMinimumsMinor: Record<string, number> }> {
     const { data } = await api.get<{ settings: BookingSettings; timezone: string; hasBusinessHours: boolean; depositMinimumsMinor: Record<string, number> }>('/admin/booking/settings');
