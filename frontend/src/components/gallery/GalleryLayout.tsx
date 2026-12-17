@@ -395,7 +395,10 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 {menuButton}
               </div>
             )}
-            <div className="flex items-center justify-between gap-2 sm:gap-4">
+            {/* flex-wrap: a crowded phone header (language, upload, share,
+                download, logout) moves its buttons to a second row instead of
+                squeezing the title to nothing and pushing Logout off screen. */}
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
               {/* Left side - Logo (menu lives in the absolute wrapper above) */}
               <div className={`flex items-center gap-2 sm:gap-4 flex-shrink-0 ${menuButton ? 'pl-12 sm:pl-14' : ''}`}>
                 {backToAccount}
@@ -428,7 +431,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
               </div>
               
               {/* Center - Event info */}
-              <div className="flex-1 min-w-0 text-center sm:text-left">
+              <div className="flex-1 min-w-[6rem] text-center sm:text-left">
                 <h1 
                   className="text-base sm:text-lg lg:text-xl font-bold text-theme leading-tight truncate"
                   style={{ fontFamily: headingFontFamily }}
@@ -456,7 +459,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
               </div>
               
               {/* Right side - Action buttons */}
-              <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 flex-shrink-0 ml-auto max-w-full">
                 {/* Extra header items (upload button, etc.) */}
                 {headerExtra}
                 
@@ -530,8 +533,8 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
         {/* Minimal header - compact bar with event name (all layouts) */}
         {isMinimalHeader && (
           <div className="container py-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-1 items-center gap-2 min-w-[6rem]">
                 {menuButton}
                 {backToAccount}
                 <h1
@@ -542,7 +545,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                   <GallerySecondaryText kind="title" inline />
                 </h1>
               </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0 ml-auto max-w-full">
                 {headerExtra}
                 {showDownloadAll && onDownloadAll && (
                   <Button
@@ -588,13 +591,13 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
         {/* No-header style - just functional buttons, no event info (all layouts) */}
         {isNoHeader && (
           <div className="container py-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {menuButton}
                 {backToAccount}
                 {headerExtra}
               </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0 ml-auto max-w-full">
                 {showDownloadAll && onDownloadAll && (
                   <Button
                     variant="primary"
@@ -640,16 +643,16 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
         {/* For hero header style - minimal header with just menu and logout */}
         {isHeroHeader && (
           <div className="container py-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               {/* Left side - Menu button */}
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 {menuButton}
                 {backToAccount}
                 {headerExtra}
               </div>
 
               {/* Right side - Action buttons */}
-              <div className="flex items-center gap-3 flex-shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-3 flex-shrink-0 ml-auto max-w-full">
                 {/* Download all button */}
                 {showDownloadAll && onDownloadAll && (
                   <Button
