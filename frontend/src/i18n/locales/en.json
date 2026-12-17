@@ -10636,7 +10636,7 @@
       "externalSyncRetry": "Retry",
       "externalSyncRetried": "Calendar is up to date.",
       "calendars": {
-        "intro": "Connect external CalDAV calendars (Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology and more) for real-time conflict checks and automatic two-way booking write-back.",
+        "intro": "Connect external calendars (Google Calendar, Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology and more) for real-time conflict checks and automatic two-way booking write-back.",
         "paused": "Paused",
         "pause": "Pause",
         "resume": "Resume",
@@ -10668,7 +10668,42 @@
         "refreshedToast": "Calendars refreshed.",
         "disconnectedToast": "Calendar disconnected.",
         "disconnectedKeptToast_one": "Calendar disconnected. Holds were removed; {{count}} confirmed booking stays in that calendar.",
-        "disconnectedKeptToast_other": "Calendar disconnected. Holds were removed; {{count}} confirmed bookings stay in that calendar."
+        "disconnectedKeptToast_other": "Calendar disconnected. Holds were removed; {{count}} confirmed bookings stay in that calendar.",
+        "connectAnyTitle": "Connect a calendar",
+        "providerSelector": "Calendar provider",
+        "fieldNameOptional": "Label (optional)",
+        "oauth": {
+          "redirectUriLabel": "Authorized redirect URI",
+          "redirectCopied": "Redirect URI copied.",
+          "configuredViaEnv": "{{provider}} OAuth credentials are configured via server environment variables.",
+          "configuredBadge": "{{provider}} OAuth app configured",
+          "editCreds": "Edit OAuth credentials",
+          "setupTitle": "{{provider}} OAuth app credentials",
+          "clientId": "Client ID",
+          "clientSecret": "Client secret",
+          "tenantId": "Tenant ID (optional)",
+          "keepSecretPlaceholder": "Leave blank to keep saved secret",
+          "saveCreds": "Save OAuth credentials",
+          "credsSaved": "{{provider}} OAuth credentials saved.",
+          "redirecting": "Redirecting…",
+          "errors": {
+            "denied": "Calendar authorization was cancelled.",
+            "state_invalid": "OAuth session could not be verified. Please try connecting again.",
+            "state_expired": "OAuth authorization session expired. Please try connecting again.",
+            "state_reused": "OAuth session was already used. Please try connecting again.",
+            "browser_mismatch": "OAuth callback did not match the browser session that started the connection.",
+            "not_configured": "Calendar OAuth app credentials are not configured.",
+            "code_missing": "Authorization code was missing from the calendar provider callback.",
+            "auth_failed": "Calendar provider rejected authorization. Check Client ID, Secret, and Redirect URI.",
+            "disabled": "Booking calendar sync is currently disabled.",
+            "failed": "Calendar connection failed. Please try again."
+          }
+        },
+        "google": {
+          "hint": "Create a Web application OAuth client in Google Cloud Console with the Google Calendar API enabled, add the redirect URI below, and authorize your Google account.",
+          "namePlaceholder": "Studio Google Calendar",
+          "connectButton": "Connect with Google"
+        }
       },
       "applyReviewHint": "{{amount}} came in. Booking it on an invoice settles the review.",
       "flagOffNotice": "Online booking is switched off. Clients cannot send new requests. Deposits that came in still wait for you here: decline to refund them, or accept and book them on an invoice.",

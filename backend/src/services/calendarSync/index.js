@@ -25,18 +25,24 @@ const { createSecretBox } = require('../../utils/secretBox');
 const { toStoredTimestamp, toIso } = require('../../utils/dateNormalize');
 const { isTruthyFlag } = require('../../utils/lineItemTotals');
 const caldavProvider = require('./caldavProvider');
+const googleProvider = require('./googleProvider');
+const oauthState = require('./oauthState');
 
 const PROVIDERS = Object.freeze({
   caldav: caldavProvider,
+  google: googleProvider,
 });
+const OAUTH_PROVIDERS = Object.freeze(['google']);
 const WRITE_BACK_MODES = Object.freeze(['off', 'accepted', 'pending']);
 
 const DAY_MS = 86400000;
 const HOT_CACHE_TTL_MS = 30 * 1000;
 const ERROR_CACHE_TTL_MS = 10 * 1000;
 const MAX_CACHE_ENTRIES = 200;
+const TOKEN_REFRESH_SKEW_MS = 60 * 1000;
 const hotCache = new Map(); // cacheKey -> { expiresAt, intervals?, error? }
 const inFlight = new Map(); // cacheKey -> Promise<intervals>
+const tokenRefreshes = new Map(); // connectionId -> Promise<runtime>
 
 const secretBox = createSecretBox({
   envKey: 'CALENDAR_SYNC_SECRET_KEY',
@@ -61,7 +67,7 @@ function decryptCredentials(row) {
     return JSON.parse(secretBox.decryptSecret(row.credentials_encrypted));
   } catch (err) {
     logger.error('Failed to decrypt calendar connection credentials', { connectionId: row.id, err: err.message });
-    throw new AppError('Stored calendar credentials could not be decrypted. Re-enter the password in Bookings → Calendars.', 500, 'CALENDAR_CREDENTIALS_UNREADABLE');
+    throw new AppError('Stored calendar credentials could not be decrypted. Re-enter credentials in Bookings → Calendars.', 500, 'CALENDAR_CREDENTIALS_UNREADABLE');
   }
 }
 
@@ -74,10 +80,60 @@ function runtimeConnection(row, overrideCredentials = null) {
     serverUrl: row.server_url,
     username: row.username,
     password: creds.password ?? null,
+    accessToken: creds.accessToken ?? null,
+    refreshToken: creds.refreshToken ?? null,
+    expiresAt: creds.expiresAt ? Number(creds.expiresAt) : null,
     allowPrivateNetwork: isTruthyFlag(row.allow_private_network),
     failClosed: isTruthyFlag(row.fail_closed),
     writeBackMode: row.write_back_mode || 'accepted',
   };
+}
+
+/**
+ * Return a runtime connection with a fresh OAuth access token if the provider
+ * uses OAuth 2.0 and the stored token is expired or within 60s of expiry.
+ * Deduplicates concurrent refreshes per connection and persists rotated tokens.
+ */
+async function ensureFreshRuntime(connRow, { persist = true } = {}) {
+  const provider = getProvider(connRow.provider);
+  const runtime = runtimeConnection(connRow);
+  if (!provider.oauth) return runtime;
+  if (runtime.accessToken && runtime.expiresAt && runtime.expiresAt > Date.now() + TOKEN_REFRESH_SKEW_MS) {
+    return runtime;
+  }
+  if (tokenRefreshes.has(connRow.id)) return tokenRefreshes.get(connRow.id);
+
+  const work = (async () => {
+    try {
+      const appConfig = await oauthState.getOAuthAppConfig(connRow.provider);
+      if (!appConfig.configured) {
+        throw new AppError(`OAuth app credentials for ${connRow.provider} are not configured.`, 400, 'OAUTH_NOT_CONFIGURED');
+      }
+      const refreshed = await provider.refreshAccessToken({
+        clientId: appConfig.clientId,
+        clientSecret: appConfig.clientSecret,
+        tenantId: appConfig.tenantId,
+        refreshToken: runtime.refreshToken,
+      });
+      const nextCreds = {
+        accessToken: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken || runtime.refreshToken,
+        expiresAt: refreshed.expiresAt,
+      };
+      if (persist && connRow.id) {
+        await db('booking_calendar_connections').where({ id: connRow.id }).update({
+          credentials_encrypted: secretBox.encryptSecret(JSON.stringify(nextCreds)),
+          updated_at: ts(new Date()),
+        });
+      }
+      return { ...runtime, ...nextCreds };
+    } finally {
+      if (tokenRefreshes.get(connRow.id) === work) tokenRefreshes.delete(connRow.id);
+    }
+  })();
+
+  tokenRefreshes.set(connRow.id, work);
+  return work;
 }
 
 function sanitizeSyncError(err) {
@@ -136,7 +192,7 @@ async function recordConnectionCheck(connectionId, errorMessage) {
   }
 }
 
-async function queryCalendarIntervals(connRow, calRow, from, to, timezone, { live = false } = {}) {
+async function queryCalendarIntervals(connRow, calRow, from, to, timezone, { live = false, persistToken = true } = {}) {
   const fromMs = (from instanceof Date ? from : new Date(from)).getTime();
   const toMs = (to instanceof Date ? to : new Date(to)).getTime();
   // Day-bucket non-live queries so arbitrary public window offsets share cache
@@ -157,7 +213,6 @@ async function queryCalendarIntervals(connRow, calRow, from, to, timezone, { liv
   }
 
   const provider = getProvider(connRow.provider);
-  const runtime = runtimeConnection(connRow);
   const calendar = {
     id: calRow.id,
     externalId: calRow.external_id,
@@ -167,6 +222,7 @@ async function queryCalendarIntervals(connRow, calRow, from, to, timezone, { liv
 
   const work = (async () => {
     try {
+      const runtime = await ensureFreshRuntime(connRow, { persist: persistToken });
       const intervals = await provider.fetchBusyIntervals(runtime, calendar, new Date(queryFromMs), new Date(queryToMs), {
         fallbackTimezone: timezone,
       });
@@ -244,7 +300,10 @@ async function fetchExternalBusyIntervals(from, to, timezone, {
     if (!connCals.length) return;
     try {
       const results = await Promise.all(
-        connCals.map((calRow) => queryCalendarIntervals(connRow, calRow, from, to, timezone, { live })),
+        connCals.map((calRow) => queryCalendarIntervals(connRow, calRow, from, to, timezone, {
+          live,
+          persistToken: conn === db,
+        })),
       );
       for (const list of results) {
         for (const item of list) {
@@ -394,7 +453,8 @@ async function upsertBookingEvent(request, status) {
   const { connRow, cal } = splitJoinedTarget(joined);
   try {
     const provider = getProvider(connRow.provider);
-    const result = await provider.upsertEvent(runtimeConnection(connRow), cal, buildEventPayload(request, status));
+    const runtime = await ensureFreshRuntime(connRow);
+    const result = await provider.upsertEvent(runtime, cal, buildEventPayload(request, status));
     await db('booking_requests').where({ id: request.id }).update({
       external_calendar_id: cal.id,
       external_event_uid: result.uid,
@@ -441,7 +501,8 @@ async function syncBookingRemoved(request) {
   const { connRow, cal } = splitJoinedTarget(joined);
   try {
     const provider = getProvider(connRow.provider);
-    await provider.deleteEvent(runtimeConnection(connRow), cal, {
+    const runtime = await ensureFreshRuntime(connRow);
+    await provider.deleteEvent(runtime, cal, {
       uid: request.external_event_uid,
       href: request.external_event_href,
       etag: request.external_event_etag,
@@ -574,6 +635,9 @@ async function syncDiscoveredCalendars(trx, connectionId, discovered, { autoAssi
 async function createConnection(input, adminId = null, { isSuperAdmin = false } = {}) {
   const providerId = String(input.provider || 'caldav').trim().toLowerCase();
   const provider = getProvider(providerId);
+  if (provider.oauth) {
+    throw new AppError(`Use the OAuth connect flow for provider '${providerId}'.`, 400, 'OAUTH_FLOW_REQUIRED');
+  }
   const name = String(input.name || '').trim().slice(0, 120);
   if (!name) throw new AppError('Calendar connection name is required', 400, 'VALIDATION');
 
@@ -634,6 +698,7 @@ async function createConnection(input, adminId = null, { isSuperAdmin = false } 
 async function updateConnection(id, patch, { isSuperAdmin = false } = {}) {
   const existing = await db('booking_calendar_connections').where({ id }).first();
   if (!existing) throw new AppError('Calendar connection not found', 404);
+  const existingProvider = getProvider(existing.provider);
 
   const nowTs = ts(new Date());
   const updates = { updated_at: nowTs };
@@ -661,32 +726,35 @@ async function updateConnection(id, patch, { isSuperAdmin = false } = {}) {
     }
     updates.write_back_mode = patch.writeBackMode;
   }
+  if (!existingProvider.oauth) {
+    const nextUrl = patch.serverUrl !== undefined ? String(patch.serverUrl).trim() : '';
+    const nextUser = patch.username !== undefined ? String(patch.username).trim() : '';
+    const nextPass = patch.password !== undefined ? String(patch.password) : '';
 
-  const nextUrl = patch.serverUrl !== undefined ? String(patch.serverUrl).trim() : '';
-  const nextUser = patch.username !== undefined ? String(patch.username).trim() : '';
-  const nextPass = patch.password !== undefined ? String(patch.password) : '';
+    const urlChanged = Boolean(nextUrl && nextUrl !== existing.server_url);
+    const userChanged = Boolean(nextUser && nextUser !== existing.username);
 
-  const urlChanged = Boolean(nextUrl && nextUrl !== existing.server_url);
-  const userChanged = Boolean(nextUser && nextUser !== existing.username);
+    // Security: prevent redirecting a stored password to a different host/account.
+    if ((urlChanged || userChanged) && !nextPass) {
+      throw new AppError(
+        'Re-enter the password when changing the server URL or username.',
+        400,
+        'CALENDAR_PASSWORD_REQUIRED',
+      );
+    }
 
-  // Security: prevent redirecting a stored password to a different host/account.
-  if ((urlChanged || userChanged) && !nextPass) {
-    throw new AppError(
-      'Re-enter the password when changing the server URL or username.',
-      400,
-      'CALENDAR_PASSWORD_REQUIRED',
-    );
-  }
-
-  if (urlChanged) updates.server_url = nextUrl;
-  if (userChanged) updates.username = nextUser;
-  if (nextPass.length > 0) {
-    updates.credentials_encrypted = secretBox.encryptSecret(JSON.stringify({ password: nextPass }));
+    if (urlChanged) updates.server_url = nextUrl;
+    if (userChanged) updates.username = nextUser;
+    if (nextPass.length > 0) {
+      updates.credentials_encrypted = secretBox.encryptSecret(JSON.stringify({ password: nextPass }));
+    }
   }
 
   // If connection URL / auth changed, verify live connectivity before saving.
-  const connectionChanged = updates.server_url !== undefined || updates.username !== undefined
-    || updates.credentials_encrypted !== undefined || updates.allow_private_network !== undefined;
+  const connectionChanged = !existingProvider.oauth && (
+    updates.server_url !== undefined || updates.username !== undefined
+    || updates.credentials_encrypted !== undefined || updates.allow_private_network !== undefined
+  );
   let discovered = null;
   if (connectionChanged) {
     const merged = { ...existing, ...updates };
@@ -734,7 +802,8 @@ async function refreshConnection(id) {
   const provider = getProvider(existing.provider);
   const nowTs = ts(new Date());
   try {
-    const discovered = await provider.discoverCalendars(runtimeConnection(existing));
+    const runtime = await ensureFreshRuntime(existing);
+    const discovered = await provider.discoverCalendars(runtime);
     await db.transaction(async (trx) => {
       await syncDiscoveredCalendars(trx, id, discovered, { autoAssignWriteTarget: false });
       await trx('booking_calendar_connections').where({ id }).update({
@@ -753,6 +822,18 @@ async function refreshConnection(id) {
 }
 
 async function deleteConnection(id) {
+  const existingRow = await db('booking_calendar_connections').where({ id }).first();
+  if (!existingRow) throw new AppError('Calendar connection not found', 404);
+
+  // Best-effort token revocation on disconnect (runs outside DB transaction).
+  const provider = PROVIDERS[existingRow.provider];
+  if (provider?.oauth && typeof provider.revokeToken === 'function') {
+    try {
+      const runtime = runtimeConnection(existingRow);
+      await provider.revokeToken(runtime);
+    } catch (_) { /* best effort */ }
+  }
+
   const deleted = await db.transaction(async (trx) => {
     const existing = await trx('booking_calendar_connections').where({ id }).first('id');
     if (!existing) return 0;
@@ -768,8 +849,179 @@ async function deleteConnection(id) {
   invalidateCache();
 }
 
+// ---------------------------------------------------------------------
+// OAuth 2.0 setup & connect flow (Google Calendar, Microsoft 365)
+// ---------------------------------------------------------------------
+
+const PROVIDER_DISPLAY_NAMES = Object.freeze({
+  google: 'Google Calendar',
+  microsoft: 'Microsoft 365',
+});
+
+function assertOAuthProvider(providerId) {
+  const clean = String(providerId || '').trim().toLowerCase();
+  if (!OAUTH_PROVIDERS.includes(clean)) {
+    throw new AppError(`OAuth is not supported for provider '${clean}'.`, 400, 'OAUTH_UNSUPPORTED');
+  }
+  return clean;
+}
+
+async function getOAuthConfigStatus({ apiBaseUrl = '' } = {}) {
+  const base = String(apiBaseUrl || '').replace(/\/+$/, '');
+  const out = {};
+  for (const providerId of OAUTH_PROVIDERS) {
+    const cfg = await oauthState.getOAuthAppConfig(providerId);
+    out[providerId] = {
+      configured: cfg.configured,
+      viaEnv: cfg.viaEnv,
+      clientId: cfg.clientId,
+      ...(cfg.tenantId !== undefined ? { tenantId: cfg.tenantId } : {}),
+      redirectUri: `${base}/admin/booking/calendars/oauth/${providerId}/callback`,
+    };
+  }
+  return out;
+}
+
+async function saveOAuthConfig(providerId, payload) {
+  const clean = assertOAuthProvider(providerId);
+  return oauthState.saveOAuthAppConfig(clean, payload || {});
+}
+
+async function startOAuthFlow(providerId, input = {}, { adminId = null, redirectUri } = {}) {
+  const clean = assertOAuthProvider(providerId);
+  const provider = getProvider(clean);
+  const appConfig = await oauthState.getOAuthAppConfig(clean);
+  if (!appConfig.configured) {
+    throw new AppError(`Configure ${PROVIDER_DISPLAY_NAMES[clean] || clean} OAuth credentials first.`, 400, 'OAUTH_NOT_CONFIGURED');
+  }
+  const name = String(input.name || '').trim().slice(0, 120);
+  const writeBackMode = WRITE_BACK_MODES.includes(input.writeBackMode) ? input.writeBackMode : 'accepted';
+  const failClosed = input.failClosed !== undefined ? Boolean(input.failClosed) : true;
+
+  const { state, codeChallenge, browserBind } = await oauthState.createOAuthState({
+    provider: clean,
+    adminId: adminId || null,
+    name,
+    failClosed,
+    writeBackMode,
+  });
+  const authUrl = provider.buildAuthUrl({
+    clientId: appConfig.clientId,
+    tenantId: appConfig.tenantId,
+    redirectUri,
+    state,
+    codeChallenge,
+  });
+  return { authUrl, browserBind };
+}
+
+async function completeOAuthCallback(providerId, { code, state, error, redirectUri, browserBind = null }) {
+  const clean = assertOAuthProvider(providerId);
+  const provider = getProvider(clean);
+
+  if (error) {
+    // Still consume state if valid so an aborted session cannot be replayed.
+    if (state) {
+      try { await oauthState.consumeOAuthState(state, clean, { browserBind, requireBrowserBind: false }); } catch (_) { /* ignore */ }
+    }
+    const denied = String(error) === 'access_denied';
+    throw new AppError(
+      denied ? 'Calendar authorization was cancelled.' : `Calendar authorization failed (${String(error).slice(0, 60)}).`,
+      400,
+      'OAUTH_DENIED',
+    );
+  }
+
+  const session = await oauthState.consumeOAuthState(state, clean, { browserBind, requireBrowserBind: true });
+  if (!code || !String(code).trim()) {
+    throw new AppError('Missing OAuth authorization code.', 400, 'OAUTH_CODE_MISSING');
+  }
+
+  const appConfig = await oauthState.getOAuthAppConfig(clean);
+  if (!appConfig.configured) {
+    throw new AppError(`OAuth credentials for ${PROVIDER_DISPLAY_NAMES[clean] || clean} are not configured.`, 400, 'OAUTH_NOT_CONFIGURED');
+  }
+
+  const tokens = await provider.exchangeCode({
+    clientId: appConfig.clientId,
+    clientSecret: appConfig.clientSecret,
+    tenantId: appConfig.tenantId,
+    code: String(code).trim(),
+    redirectUri,
+    codeVerifier: session.codeVerifier,
+  });
+
+  const discovered = await provider.discoverCalendars({
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    expiresAt: tokens.expiresAt,
+  });
+
+  const label = PROVIDER_DISPLAY_NAMES[clean] || clean;
+  const connName = session.name || (tokens.email ? `${label} (${tokens.email})` : label);
+  const nowTs = ts(new Date());
+
+  const id = await db.transaction(async (trx) => {
+    // Reconnecting the same account refreshes its tokens in place instead of duplicating.
+    const existing = tokens.email
+      ? await trx('booking_calendar_connections').where({ provider: clean, username: tokens.email }).first()
+      : null;
+
+    if (existing) {
+      let prevRefreshToken = null;
+      try { prevRefreshToken = decryptCredentials(existing).refreshToken || null; } catch (_) { /* ignore */ }
+      const encrypted = secretBox.encryptSecret(JSON.stringify({
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken || prevRefreshToken,
+        expiresAt: tokens.expiresAt,
+      }));
+      await trx('booking_calendar_connections').where({ id: existing.id }).update({
+        ...(session.name ? { name: session.name } : {}),
+        credentials_encrypted: encrypted,
+        enabled: true,
+        fail_closed: session.failClosed !== undefined ? Boolean(session.failClosed) : isTruthyFlag(existing.fail_closed),
+        write_back_mode: WRITE_BACK_MODES.includes(session.writeBackMode) ? session.writeBackMode : existing.write_back_mode,
+        last_check_at: nowTs,
+        last_error: null,
+        updated_at: nowTs,
+      });
+      await syncDiscoveredCalendars(trx, existing.id, discovered, { autoAssignWriteTarget: false });
+      return existing.id;
+    }
+
+    const encrypted = secretBox.encryptSecret(JSON.stringify({
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken || null,
+      expiresAt: tokens.expiresAt,
+    }));
+    const inserted = await trx('booking_calendar_connections').insert({
+      provider: clean,
+      name: connName.slice(0, 120),
+      server_url: null,
+      username: tokens.email || null,
+      credentials_encrypted: encrypted,
+      allow_private_network: false,
+      enabled: true,
+      fail_closed: session.failClosed !== undefined ? Boolean(session.failClosed) : true,
+      write_back_mode: WRITE_BACK_MODES.includes(session.writeBackMode) ? session.writeBackMode : 'accepted',
+      last_check_at: nowTs,
+      last_error: null,
+      created_by: session.adminId || null,
+      created_at: nowTs,
+      updated_at: nowTs,
+    }).returning('id');
+    const connId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+    await syncDiscoveredCalendars(trx, connId, discovered, { autoAssignWriteTarget: true });
+    return connId;
+  });
+
+  invalidateCache();
+  return getConnectionOut(id);
+}
+
 module.exports = {
   PROVIDERS,
+  OAUTH_PROVIDERS,
   WRITE_BACK_MODES,
   fetchExternalBusyIntervals,
   syncBookingCreated,
@@ -780,5 +1032,9 @@ module.exports = {
   updateConnection,
   refreshConnection,
   deleteConnection,
+  getOAuthConfigStatus,
+  saveOAuthConfig,
+  startOAuthFlow,
+  completeOAuthCallback,
   invalidateCache,
 };

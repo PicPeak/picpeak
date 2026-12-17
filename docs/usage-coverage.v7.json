@@ -2373,6 +2373,7 @@
       ],
       "reason": "usage.v7: crm_booking is the calendarBooking switch plus a successful admin accept, decline or apply-deposit on a booking request. No requester, dates, amounts, blocked times, settings, external calendar connections or counts; listing, blocks, settings, external calendar sync management and gallery unlock are not observed.",
       "route_signatures": [
+        "GET /calendars/oauth/:provider/callback",
         "GET /decisions-open",
         "GET /requests",
         "GET /requests/:id",
@@ -2387,6 +2388,9 @@
         "GET /settings",
         "PUT /settings",
         "GET /calendars",
+        "GET /calendars/oauth/config",
+        "PUT /calendars/oauth/:provider/config",
+        "POST /calendars/oauth/:provider/start",
         "POST /calendars",
         "PUT /calendars/:id",
         "POST /calendars/:id/refresh",

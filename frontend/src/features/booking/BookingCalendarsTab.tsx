@@ -1,20 +1,24 @@
 /**
  * CRM → Bookings → Calendars tab (#2405).
  *
- * Connects open-standard CalDAV accounts (Apple iCloud, Fastmail, Nextcloud,
- * Radicale, Baïkal, Stalwart, Mailbox.org, Synology, etc.) for real-time
- * availability conflict checks and two-way booking write-back.
+ * Connects external calendars for real-time availability conflict checks and
+ * automatic two-way booking write-back:
+ *   - Google Calendar (OAuth 2.0, Calendar API v3)
+ *   - CalDAV (Apple iCloud, Fastmail, Nextcloud, Radicale, Baïkal, Mailbox.org, Synology, etc.)
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { Calendar, RefreshCw, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Calendar, RefreshCw, Trash2, AlertCircle, CheckCircle2, Copy, ExternalLink, Settings2 } from 'lucide-react';
 import { Button, Card, Loading, Notice } from '../../components/common';
 import { PermissionGate } from '../../components/admin/PermissionGate';
 import {
   bookingService,
   type CalendarConnection,
+  type CalendarProviderId,
+  type OAuthCalendarProviderId,
+  type OAuthProviderConfig,
   type WriteBackMode,
 } from '../../services/booking.service';
 import { useStudioTime } from './useStudioTime';
@@ -30,15 +34,302 @@ const PRESET_HINTS = [
   { label: 'Radicale / Baïkal', url: 'https://dav.example.com/' },
 ];
 
-export const BookingCalendarsTab: React.FC<{ timezone: string }> = ({ timezone }) => {
+const PROVIDER_LABELS: Record<CalendarProviderId, string> = {
+  google: 'Google Calendar',
+  caldav: 'CalDAV',
+};
+
+interface OAuthPanelProps {
+  provider: OAuthCalendarProviderId;
+  providerName: string;
+  consoleHint: string;
+  namePlaceholder: string;
+  connectButtonLabel: string;
+  config?: OAuthProviderConfig;
+  showTenantId?: boolean;
+  onConfigSaved: () => void;
+  onRedirect: (url: string) => void;
+}
+
+const OAuthProviderPanel: React.FC<OAuthPanelProps> = ({
+  provider,
+  providerName,
+  consoleHint,
+  namePlaceholder,
+  connectButtonLabel,
+  config,
+  showTenantId = false,
+  onConfigSaved,
+  onRedirect,
+}) => {
+  const { t } = useTranslation();
+  const configured = Boolean(config?.configured);
+  const viaEnv = Boolean(config?.viaEnv);
+
+  const [editingCreds, setEditingCreds] = useState(!configured);
+  const [clientId, setClientId] = useState(config?.clientId || '');
+  const [clientSecret, setClientSecret] = useState('');
+  const [tenantId, setTenantId] = useState(config?.tenantId || 'common');
+  const [savingCreds, setSavingCreds] = useState(false);
+
+  const [connForm, setConnForm] = useState({
+    name: '',
+    writeBackMode: 'accepted' as WriteBackMode,
+    failClosed: true,
+  });
+  const [startingOAuth, setStartingOAuth] = useState(false);
+
+  useEffect(() => {
+    setClientId(config?.clientId || '');
+    if (config?.tenantId) setTenantId(config.tenantId);
+    if (config?.configured) setEditingCreds(false);
+    else setEditingCreds(true);
+  }, [config?.clientId, config?.configured, config?.tenantId]);
+
+  const copyRedirectUri = async () => {
+    if (!config?.redirectUri) return;
+    try {
+      await navigator.clipboard?.writeText(config.redirectUri);
+      toast.success(t('booking.admin.calendars.oauth.redirectCopied', 'Redirect URI copied.'));
+    } catch {
+      toast.info(config.redirectUri);
+    }
+  };
+
+  const saveCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCreds(true);
+    try {
+      await bookingService.saveOAuthConfig(provider, {
+        clientId: clientId.trim(),
+        ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
+        ...(showTenantId ? { tenantId: tenantId.trim() || 'common' } : {}),
+      });
+      setClientSecret('');
+      setEditingCreds(false);
+      toast.success(t('booking.admin.calendars.oauth.credsSaved', '{{provider}} OAuth credentials saved.', { provider: providerName }));
+      onConfigSaved();
+    } catch (err) {
+      toast.error(apiErrorText(err));
+    } finally {
+      setSavingCreds(false);
+    }
+  };
+
+  const startConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStartingOAuth(true);
+    try {
+      const { authUrl } = await bookingService.startOAuthConnect(provider, {
+        name: connForm.name.trim() || undefined,
+        failClosed: connForm.failClosed,
+        writeBackMode: connForm.writeBackMode,
+      });
+      onRedirect(authUrl);
+    } catch (err) {
+      toast.error(apiErrorText(err));
+      setStartingOAuth(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-muted">{consoleHint}</p>
+
+      {config?.redirectUri && (
+        <div className="rounded-md border border-line bg-shell p-3">
+          <div className="text-xs font-medium text-body mb-1">
+            {t('booking.admin.calendars.oauth.redirectUriLabel', 'Authorized redirect URI')}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="flex-1 min-w-0 truncate rounded bg-panel px-2 py-1 text-xs text-heading border border-line-faint">
+              {config.redirectUri}
+            </code>
+            <Button type="button" variant="outline" size="sm" onClick={copyRedirectUri}>
+              <Copy className="w-3.5 h-3.5 mr-1" />
+              {t('common.copy', 'Copy')}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {viaEnv ? (
+        <div className="rounded-md border border-line-faint bg-shell px-3 py-2 text-xs text-body flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-success-text shrink-0" />
+          <span>
+            {t(
+              'booking.admin.calendars.oauth.configuredViaEnv',
+              '{{provider}} OAuth credentials are configured via server environment variables.',
+              { provider: providerName },
+            )}
+          </span>
+        </div>
+      ) : configured && !editingCreds ? (
+        <div className="rounded-md border border-line-faint bg-shell px-3 py-2 text-xs text-body flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-success-text shrink-0" />
+            <span>
+              {t('booking.admin.calendars.oauth.configuredBadge', '{{provider}} OAuth app configured', { provider: providerName })}
+              {config?.clientId ? ` (${config.clientId.slice(0, 24)}${config.clientId.length > 24 ? '…' : ''})` : ''}
+            </span>
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={() => setEditingCreds(true)}>
+            <Settings2 className="w-3.5 h-3.5 mr-1" />
+            {t('booking.admin.calendars.oauth.editCreds', 'Edit OAuth credentials')}
+          </Button>
+        </div>
+      ) : (
+        <form onSubmit={saveCredentials} className="space-y-3 rounded-md border border-line p-3">
+          <div className="text-sm font-medium text-heading">
+            {t('booking.admin.calendars.oauth.setupTitle', '{{provider}} OAuth app credentials', { provider: providerName })}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor={`oauth-${provider}-client-id`} className={labelCls}>
+                {t('booking.admin.calendars.oauth.clientId', 'Client ID')}
+              </label>
+              <input
+                id={`oauth-${provider}-client-id`}
+                required
+                className={inputCls}
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                placeholder={provider === 'google' ? '1234567890-xxxx.apps.googleusercontent.com' : '00000000-0000-0000-0000-000000000000'}
+              />
+            </div>
+            <div>
+              <label htmlFor={`oauth-${provider}-client-secret`} className={labelCls}>
+                {t('booking.admin.calendars.oauth.clientSecret', 'Client secret')}
+              </label>
+              <input
+                id={`oauth-${provider}-client-secret`}
+                type="password"
+                required={!configured}
+                className={inputCls}
+                value={clientSecret}
+                onChange={(e) => setClientSecret(e.target.value)}
+                placeholder={
+                  configured
+                    ? (t('booking.admin.calendars.oauth.keepSecretPlaceholder', 'Leave blank to keep saved secret') as string)
+                    : ''
+                }
+              />
+            </div>
+            {showTenantId && (
+              <div>
+                <label htmlFor={`oauth-${provider}-tenant-id`} className={labelCls}>
+                  {t('booking.admin.calendars.oauth.tenantId', 'Tenant ID (optional)')}
+                </label>
+                <input
+                  id={`oauth-${provider}-tenant-id`}
+                  className={inputCls}
+                  value={tenantId}
+                  onChange={(e) => setTenantId(e.target.value)}
+                  placeholder="common"
+                />
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end gap-2">
+            {configured && (
+              <Button type="button" variant="outline" size="sm" onClick={() => setEditingCreds(false)}>
+                {t('common.cancel', 'Cancel')}
+              </Button>
+            )}
+            <Button
+              type="submit"
+              size="sm"
+              disabled={savingCreds || !clientId.trim() || (!configured && !clientSecret.trim())}
+            >
+              {savingCreds
+                ? t('common.saving', 'Saving…')
+                : t('booking.admin.calendars.oauth.saveCreds', 'Save OAuth credentials')}
+            </Button>
+          </div>
+        </form>
+      )}
+
+      <form onSubmit={startConnect} className="space-y-3 border-t border-line-faint pt-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor={`oauth-${provider}-label`} className={labelCls}>
+              {t('booking.admin.calendars.fieldNameOptional', 'Label (optional)')}
+            </label>
+            <input
+              id={`oauth-${provider}-label`}
+              maxLength={120}
+              className={inputCls}
+              placeholder={namePlaceholder}
+              value={connForm.name}
+              onChange={(e) => setConnForm({ ...connForm, name: e.target.value })}
+            />
+          </div>
+          <div>
+            <label htmlFor={`oauth-${provider}-write-mode`} className={labelCls}>
+              {t('booking.admin.calendars.writeBackMode', 'Write PicPeak bookings back')}
+            </label>
+            <select
+              id={`oauth-${provider}-write-mode`}
+              className={inputCls}
+              value={connForm.writeBackMode}
+              onChange={(e) => setConnForm({ ...connForm, writeBackMode: e.target.value as WriteBackMode })}
+            >
+              <option value="accepted">
+                {t('booking.admin.calendars.modeAccepted', 'When a booking is accepted')}
+              </option>
+              <option value="pending">
+                {t('booking.admin.calendars.modePending', 'On tentative holds and accepted bookings')}
+              </option>
+              <option value="off">
+                {t('booking.admin.calendars.modeOff', 'Off (check conflicts only)')}
+              </option>
+            </select>
+          </div>
+        </div>
+        <label className="inline-flex items-center gap-2 text-sm text-body cursor-pointer">
+          <input
+            type="checkbox"
+            checked={connForm.failClosed}
+            onChange={(e) => setConnForm({ ...connForm, failClosed: e.target.checked })}
+          />
+          {t('booking.admin.calendars.failClosed', 'Block slots if this calendar is unreachable')}
+        </label>
+        <div className="flex justify-end pt-1">
+          <Button type="submit" disabled={!configured || startingOAuth}>
+            <ExternalLink className="w-4 h-4 mr-1.5" />
+            {startingOAuth
+              ? t('booking.admin.calendars.oauth.redirecting', 'Redirecting…')
+              : connectButtonLabel}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+export interface BookingCalendarsTabProps {
+  timezone: string;
+  onRedirect?: (url: string) => void;
+}
+
+export const BookingCalendarsTab: React.FC<BookingCalendarsTabProps> = ({
+  timezone,
+  onRedirect = (url) => window.location.assign(url),
+}) => {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { at } = useStudioTime(timezone);
+
   const { data: connections = [], isLoading } = useQuery({
     queryKey: ['booking-calendars'],
     queryFn: () => bookingService.listCalendars(),
   });
+  const { data: oauthConfigs = {} } = useQuery({
+    queryKey: ['booking-calendars-oauth-config'],
+    queryFn: () => bookingService.getOAuthConfig(),
+  });
 
+  const [providerTab, setProviderTab] = useState<CalendarProviderId>('google');
   const [form, setForm] = useState({
     name: '',
     serverUrl: '',
@@ -52,8 +343,41 @@ export const BookingCalendarsTab: React.FC<{ timezone: string }> = ({ timezone }
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const refreshList = () => qc.invalidateQueries({ queryKey: ['booking-calendars'] });
+  const refreshOAuthConfig = () => qc.invalidateQueries({ queryKey: ['booking-calendars-oauth-config'] });
 
-  const connect = async (e: React.FormEvent) => {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('oauth');
+    const error = params.get('oauthError');
+    if (!status && !error) return;
+    if (status === 'connected') {
+      toast.success(t('booking.admin.calendars.connectedToast', 'Calendar connected and verified.'));
+      qc.invalidateQueries({ queryKey: ['booking-calendars'] });
+    } else if (error) {
+      const errorFallbacks: Record<string, string> = {
+        denied: 'Calendar authorization was cancelled.',
+        state_invalid: 'OAuth session could not be verified. Please try connecting again.',
+        state_expired: 'OAuth authorization session expired. Please try connecting again.',
+        state_reused: 'OAuth session was already used. Please try connecting again.',
+        browser_mismatch: 'OAuth callback did not match the browser session that started the connection.',
+        not_configured: 'Calendar OAuth app credentials are not configured.',
+        code_missing: 'Authorization code was missing from the calendar provider callback.',
+        auth_failed: 'Calendar provider rejected authorization. Check Client ID, Secret, and Redirect URI.',
+        disabled: 'Booking calendar sync is currently disabled.',
+        failed: 'Calendar connection failed. Please try again.',
+      };
+      const code = Object.prototype.hasOwnProperty.call(errorFallbacks, error) ? error : 'failed';
+      toast.error(t(`booking.admin.calendars.oauth.errors.${code}`, errorFallbacks[code]));
+    }
+    params.delete('oauth');
+    params.delete('oauthError');
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', nextUrl);
+  }, [qc, t]);
+
+  const connectCaldav = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     try {
@@ -135,7 +459,7 @@ export const BookingCalendarsTab: React.FC<{ timezone: string }> = ({ timezone }
       <p className="text-sm text-soft">
         {t(
           'booking.admin.calendars.intro',
-          'Connect external CalDAV calendars (Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology and more) for real-time conflict checks and automatic two-way booking write-back.',
+          'Connect external calendars (Google Calendar, Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology and more) for real-time conflict checks and automatic two-way booking write-back.',
         )}
       </p>
 
@@ -149,7 +473,7 @@ export const BookingCalendarsTab: React.FC<{ timezone: string }> = ({ timezone }
                     <Calendar className="w-4 h-4 text-accent" />
                     <span className="font-semibold text-heading">{conn.name}</span>
                     <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] uppercase tracking-wide text-body">
-                      {conn.provider}
+                      {PROVIDER_LABELS[conn.provider] || conn.provider}
                     </span>
                     {!conn.enabled && (
                       <span className="rounded bg-warning-soft px-1.5 py-0.5 text-[11px] text-warning-text">
@@ -157,9 +481,11 @@ export const BookingCalendarsTab: React.FC<{ timezone: string }> = ({ timezone }
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-muted">
-                    {conn.serverUrl} {conn.username ? `· ${conn.username}` : ''}
-                  </div>
+                  {(conn.serverUrl || conn.username) && (
+                    <div className="text-xs text-muted">
+                      {[conn.serverUrl, conn.username].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
                   <div className="flex items-center gap-1.5 text-xs">
                     {conn.lastError ? (
                       <span className="inline-flex items-center gap-1 text-danger-text">
@@ -319,136 +645,177 @@ export const BookingCalendarsTab: React.FC<{ timezone: string }> = ({ timezone }
 
       <PermissionGate permission="quotes.manage">
         <Card padding="lg">
-          <h3 className="text-base font-semibold text-heading mb-1">
-            {t('booking.admin.calendars.connectTitle', 'Connect a CalDAV calendar')}
-          </h3>
-          <p className="text-xs text-muted mb-3">
-            {t(
-              'booking.admin.calendars.connectHint',
-              'Use an app-specific password where your provider requires one (such as Apple iCloud or Fastmail). Credentials are stored encrypted.',
-            )}
-          </p>
-          <div className="flex flex-wrap gap-1.5 mb-4">
-            {PRESET_HINTS.map((p) => (
-              <button
-                key={p.label}
-                type="button"
-                onClick={() => setForm((prev) => ({
-                  ...prev,
-                  name: prev.name || p.label,
-                  serverUrl: p.url,
-                }))}
-                className="rounded-full border border-line px-2.5 py-0.5 text-xs text-body hover:border-accent hover:text-heading transition-colors"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-          <form onSubmit={connect} className="space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="caldav-name" className={labelCls}>
-                  {t('booking.admin.calendars.fieldName', 'Label')}
-                </label>
-                <input
-                  id="caldav-name"
-                  required
-                  maxLength={120}
-                  className={inputCls}
-                  placeholder={t('booking.admin.calendars.namePlaceholder', 'Studio iCloud Calendar') as string}
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                />
-              </div>
-              <div>
-                <label htmlFor="caldav-url" className={labelCls}>
-                  {t('booking.admin.calendars.fieldUrl', 'CalDAV server or calendar URL')}
-                </label>
-                <input
-                  id="caldav-url"
-                  type="url"
-                  required
-                  className={inputCls}
-                  placeholder="https://caldav.icloud.com/"
-                  value={form.serverUrl}
-                  onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
-                />
-              </div>
-              <div>
-                <label htmlFor="caldav-user" className={labelCls}>
-                  {t('booking.admin.calendars.fieldUsername', 'Username')}
-                </label>
-                <input
-                  id="caldav-user"
-                  required
-                  maxLength={255}
-                  className={inputCls}
-                  placeholder="studio@example.com"
-                  value={form.username}
-                  onChange={(e) => setForm({ ...form, username: e.target.value })}
-                />
-              </div>
-              <div>
-                <label htmlFor="caldav-pass" className={labelCls}>
-                  {t('booking.admin.calendars.fieldPassword', 'Password / app-specific password')}
-                </label>
-                <input
-                  id="caldav-pass"
-                  type="password"
-                  required
-                  className={inputCls}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                />
-              </div>
-              <div>
-                <label htmlFor="caldav-write-mode" className={labelCls}>
-                  {t('booking.admin.calendars.writeBackMode', 'Write PicPeak bookings back')}
-                </label>
-                <select
-                  id="caldav-write-mode"
-                  className={inputCls}
-                  value={form.writeBackMode}
-                  onChange={(e) => setForm({ ...form, writeBackMode: e.target.value as WriteBackMode })}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <h3 className="text-base font-semibold text-heading">
+              {t('booking.admin.calendars.connectAnyTitle', 'Connect a calendar')}
+            </h3>
+            <div role="tablist" aria-label={t('booking.admin.calendars.providerSelector', 'Calendar provider') as string} className="inline-flex rounded-md border border-line bg-shell p-0.5">
+              {(['google', 'caldav'] as CalendarProviderId[]).map((pid) => (
+                <button
+                  key={pid}
+                  type="button"
+                  role="tab"
+                  aria-selected={providerTab === pid}
+                  onClick={() => setProviderTab(pid)}
+                  className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
+                    providerTab === pid
+                      ? 'bg-panel text-heading shadow-xs'
+                      : 'text-soft hover:text-heading'
+                  }`}
                 >
-                  <option value="accepted">
-                    {t('booking.admin.calendars.modeAccepted', 'When a booking is accepted')}
-                  </option>
-                  <option value="pending">
-                    {t('booking.admin.calendars.modePending', 'On tentative holds and accepted bookings')}
-                  </option>
-                  <option value="off">
-                    {t('booking.admin.calendars.modeOff', 'Off (check conflicts only)')}
-                  </option>
-                </select>
-              </div>
-              <div className="flex flex-col justify-end gap-2">
-                <label className="inline-flex items-center gap-2 text-sm text-body cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.failClosed}
-                    onChange={(e) => setForm({ ...form, failClosed: e.target.checked })}
-                  />
-                  {t('booking.admin.calendars.failClosed', 'Block slots if this calendar is unreachable')}
-                </label>
-                <label className="inline-flex items-center gap-2 text-sm text-body cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.allowPrivateNetwork}
-                    onChange={(e) => setForm({ ...form, allowPrivateNetwork: e.target.checked })}
-                  />
-                  {t('booking.admin.calendars.allowPrivate', 'Allow self-hosted LAN / private network server')}
-                </label>
-              </div>
+                  {PROVIDER_LABELS[pid]}
+                </button>
+              ))}
             </div>
-            <div className="flex justify-end pt-1">
-              <Button type="submit" disabled={submitting || !form.name || !form.serverUrl || !form.username || !form.password}>
-                {submitting
-                  ? t('booking.admin.calendars.connecting', 'Testing & connecting…')
-                  : t('booking.admin.calendars.connectButton', 'Connect & discover calendars')}
-              </Button>
+          </div>
+
+          {providerTab === 'google' && (
+            <OAuthProviderPanel
+              provider="google"
+              providerName="Google Calendar"
+              consoleHint={t(
+                'booking.admin.calendars.google.hint',
+                'Create a Web application OAuth client in Google Cloud Console with the Google Calendar API enabled, add the redirect URI below, and authorize your Google account.',
+              )}
+              namePlaceholder={t('booking.admin.calendars.google.namePlaceholder', 'Studio Google Calendar') as string}
+              connectButtonLabel={t('booking.admin.calendars.google.connectButton', 'Connect with Google') as string}
+              config={oauthConfigs.google}
+              onConfigSaved={refreshOAuthConfig}
+              onRedirect={onRedirect}
+            />
+          )}
+
+          {providerTab === 'caldav' && (
+            <div>
+              <p className="text-xs text-muted mb-3">
+                {t(
+                  'booking.admin.calendars.connectHint',
+                  'Use an app-specific password where your provider requires one (such as Apple iCloud or Fastmail). Credentials are stored encrypted.',
+                )}
+              </p>
+              <div className="flex flex-wrap gap-1.5 mb-4">
+                {PRESET_HINTS.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => setForm((prev) => ({
+                      ...prev,
+                      name: prev.name || p.label,
+                      serverUrl: p.url,
+                    }))}
+                    className="rounded-full border border-line px-2.5 py-0.5 text-xs text-body hover:border-accent hover:text-heading transition-colors"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              <form onSubmit={connectCaldav} className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="caldav-name" className={labelCls}>
+                      {t('booking.admin.calendars.fieldName', 'Label')}
+                    </label>
+                    <input
+                      id="caldav-name"
+                      required
+                      maxLength={120}
+                      className={inputCls}
+                      placeholder={t('booking.admin.calendars.namePlaceholder', 'Studio iCloud Calendar') as string}
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="caldav-url" className={labelCls}>
+                      {t('booking.admin.calendars.fieldUrl', 'CalDAV server or calendar URL')}
+                    </label>
+                    <input
+                      id="caldav-url"
+                      type="url"
+                      required
+                      className={inputCls}
+                      placeholder="https://caldav.icloud.com/"
+                      value={form.serverUrl}
+                      onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="caldav-user" className={labelCls}>
+                      {t('booking.admin.calendars.fieldUsername', 'Username')}
+                    </label>
+                    <input
+                      id="caldav-user"
+                      required
+                      maxLength={255}
+                      className={inputCls}
+                      placeholder="studio@example.com"
+                      value={form.username}
+                      onChange={(e) => setForm({ ...form, username: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="caldav-pass" className={labelCls}>
+                      {t('booking.admin.calendars.fieldPassword', 'Password / app-specific password')}
+                    </label>
+                    <input
+                      id="caldav-pass"
+                      type="password"
+                      required
+                      className={inputCls}
+                      value={form.password}
+                      onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="caldav-write-mode" className={labelCls}>
+                      {t('booking.admin.calendars.writeBackMode', 'Write PicPeak bookings back')}
+                    </label>
+                    <select
+                      id="caldav-write-mode"
+                      className={inputCls}
+                      value={form.writeBackMode}
+                      onChange={(e) => setForm({ ...form, writeBackMode: e.target.value as WriteBackMode })}
+                    >
+                      <option value="accepted">
+                        {t('booking.admin.calendars.modeAccepted', 'When a booking is accepted')}
+                      </option>
+                      <option value="pending">
+                        {t('booking.admin.calendars.modePending', 'On tentative holds and accepted bookings')}
+                      </option>
+                      <option value="off">
+                        {t('booking.admin.calendars.modeOff', 'Off (check conflicts only)')}
+                      </option>
+                    </select>
+                  </div>
+                  <div className="flex flex-col justify-end gap-2">
+                    <label className="inline-flex items-center gap-2 text-sm text-body cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.failClosed}
+                        onChange={(e) => setForm({ ...form, failClosed: e.target.checked })}
+                      />
+                      {t('booking.admin.calendars.failClosed', 'Block slots if this calendar is unreachable')}
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-sm text-body cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.allowPrivateNetwork}
+                        onChange={(e) => setForm({ ...form, allowPrivateNetwork: e.target.checked })}
+                      />
+                      {t('booking.admin.calendars.allowPrivate', 'Allow self-hosted LAN / private network server')}
+                    </label>
+                  </div>
+                </div>
+                <div className="flex justify-end pt-1">
+                  <Button type="submit" disabled={submitting || !form.name || !form.serverUrl || !form.username || !form.password}>
+                    {submitting
+                      ? t('booking.admin.calendars.connecting', 'Testing & connecting…')
+                      : t('booking.admin.calendars.connectButton', 'Connect & discover calendars')}
+                  </Button>
+                </div>
+              </form>
             </div>
-          </form>
+          )}
         </Card>
       </PermissionGate>
     </div>

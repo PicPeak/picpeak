@@ -90,6 +90,7 @@ const landingPageInBuilder = () => isFlagAvailable('websiteBuilder');
 const isReservedSettingKey = (key) => RESERVED_SETTING_KEYS.includes(key)
   || key.startsWith('payments_')
   || key.startsWith('oidc_')
+  || key.startsWith('booking_calendar_')
   || key.startsWith('download_')
   || key.startsWith('transfer_upload_')
   // PUT /admin/system-health/status/settings is the only writer: it needs
