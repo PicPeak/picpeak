@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.222.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.222.0-beta.0...v3.222.1-beta.0) (2026-12-17)
+
+
+### Bug Fixes
+
+* **booking:** external calendar events follow every terminal transition ([#2836](https://github.com/PicPeak/picpeak/issues/2836)) ([b6b7de4](https://github.com/PicPeak/picpeak/commit/b6b7de44957f9fa65bc97f273ff4c6c4a5a94380)), closes [#2830](https://github.com/PicPeak/picpeak/issues/2830)
+
 ## [3.222.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.221.0-beta.0...v3.222.0-beta.0) (2026-12-17)
 
 
