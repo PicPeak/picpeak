@@ -24,13 +24,14 @@
 const express = require('express');
 const { body, param, query } = require('express-validator');
 const { adminAuth } = require('../middleware/auth');
-const { requirePermission } = require('../middleware/permissions');
+const { requirePermission, isSuperAdminUser } = require('../middleware/permissions');
 const { isFeatureEnabled } = require('../middleware/requireFeatureFlag');
 const { requireEventOwner } = require('../middleware/ownership');
 const deposits = require('../services/bookingDeposits');
 const { handleAsync, validateRequest, successResponse } = require('../utils/routeHelpers');
 const booking = require('../services/bookingService');
 const pricingFactors = require('../services/pricingFactorService');
+const calendarSync = require('../services/calendarSync');
 
 const router = express.Router();
 router.use(adminAuth);
@@ -104,6 +105,8 @@ function transformRequest(r, extras = {}) {
     depositReceivedMinor: r.deposit_received_minor == null ? null : Number(r.deposit_received_minor),
     paymentIntentId: r.payment_intent_id || null,
     galleryUnlock: r.gallery_unlock || null,
+    externalEventSynced: Boolean(r.external_event_href),
+    externalSyncError: r.external_sync_error || null,
     galleries: (extras.galleries || []).map((g) => ({
       id: g.id, slug: g.slug, name: g.event_name, locked: Boolean(g.payment_lock) && !g.payment_unlocked_at,
       canUnlock: Boolean(g.can_unlock),
@@ -286,6 +289,88 @@ router.put(
       intro_text: req.body.introText,
     });
     return successResponse(res, { settings: transformSettings(saved) });
+  })
+);
+
+// ---------------------------------------------------------------------
+// External two-way calendar sync (CalDAV + provider-agnostic interface)
+// ---------------------------------------------------------------------
+
+router.get(
+  '/calendars',
+  requirePermission('quotes.view'),
+  handleAsync(async (req, res) => {
+    const connections = await calendarSync.listConnections();
+    return successResponse(res, { connections });
+  })
+);
+
+router.post(
+  '/calendars',
+  requirePermission('quotes.manage'),
+  [
+    body('provider').optional().isIn(Object.keys(calendarSync.PROVIDERS)),
+    body('name').isString().trim().isLength({ min: 1, max: 120 }),
+    body('serverUrl').isString().trim().isLength({ min: 1, max: 2048 }),
+    body('username').isString().trim().isLength({ min: 1, max: 255 }),
+    body('password').isString().isLength({ min: 1, max: 1024 }),
+    body('allowPrivateNetwork').optional().isBoolean(),
+    body('failClosed').optional().isBoolean(),
+    body('writeBackMode').optional().isIn(calendarSync.WRITE_BACK_MODES),
+  ],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const isSuperAdmin = await isSuperAdminUser(req.admin.id);
+    const connection = await calendarSync.createConnection(req.body, req.admin.id, { isSuperAdmin });
+    return successResponse(res, { connection }, 201);
+  })
+);
+
+router.put(
+  '/calendars/:id',
+  requirePermission('quotes.manage'),
+  [
+    idParam,
+    body('name').optional().isString().trim().isLength({ min: 1, max: 120 }),
+    body('enabled').optional().isBoolean(),
+    body('failClosed').optional().isBoolean(),
+    body('allowPrivateNetwork').optional().isBoolean(),
+    body('writeBackMode').optional().isIn(calendarSync.WRITE_BACK_MODES),
+    body('serverUrl').optional().isString().trim().isLength({ min: 1, max: 2048 }),
+    body('username').optional().isString().trim().isLength({ min: 1, max: 255 }),
+    body('password').optional().isString().isLength({ min: 1, max: 1024 }),
+    body('calendars').optional().isArray({ max: 100 }),
+    body('calendars.*.id').optional().isInt({ min: 1 }),
+    body('calendars.*.checkConflicts').optional().isBoolean(),
+    body('calendars.*.writeTarget').optional().isBoolean(),
+  ],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const isSuperAdmin = await isSuperAdminUser(req.admin.id);
+    const connection = await calendarSync.updateConnection(Number(req.params.id), req.body, { isSuperAdmin });
+    return successResponse(res, { connection });
+  })
+);
+
+router.post(
+  '/calendars/:id/refresh',
+  requirePermission('quotes.manage'),
+  [idParam],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const connection = await calendarSync.refreshConnection(Number(req.params.id));
+    return successResponse(res, { connection });
+  })
+);
+
+router.delete(
+  '/calendars/:id',
+  requirePermission('quotes.manage'),
+  [idParam],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    await calendarSync.deleteConnection(Number(req.params.id));
+    return successResponse(res, { deleted: true });
   })
 );
 

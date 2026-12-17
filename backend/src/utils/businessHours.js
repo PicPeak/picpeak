@@ -24,21 +24,36 @@
  *                                               open day, at its open
  */
 
+const DTF_CACHE = new Map();
+const MAX_DTF_CACHE = 100;
+
+function getZoneFormatter(tz) {
+  let dtf = DTF_CACHE.get(tz);
+  if (!dtf) {
+    dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    if (DTF_CACHE.size >= MAX_DTF_CACHE) {
+      DTF_CACHE.delete(DTF_CACHE.keys().next().value);
+    }
+    DTF_CACHE.set(tz, dtf);
+  }
+  return dtf;
+}
+
 /**
  * Wall-clock components of `date` as observed in IANA zone `tz`.
  * Returns { y, mo, d, hh, mi, ss } with mo 1-12, hh 0-23.
  */
 function getZonedParts(date, tz) {
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    hour12: false,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  const dtf = getZoneFormatter(tz);
   const map = {};
   for (const part of dtf.formatToParts(date)) {
     if (part.type !== 'literal') map[part.type] = part.value;

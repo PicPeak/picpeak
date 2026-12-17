@@ -23,10 +23,11 @@ import { formatMoneyMinor } from '../../../utils/money';
 import { zonedWallClock } from '../../../utils/zonedWallClock';
 import { useFeatureEnabled } from '../../../contexts/FeatureFlagsContext';
 import { useStudioTime } from '../../../features/booking/useStudioTime';
+import { BookingCalendarsTab } from '../../../features/booking/BookingCalendarsTab';
 import { apiErrorText } from '../../../utils/apiErrorText';
 
-type Tab = 'requests' | 'blocks' | 'settings';
-const TABS: Tab[] = ['requests', 'blocks', 'settings'];
+type Tab = 'requests' | 'blocks' | 'calendars' | 'settings';
+const TABS: Tab[] = ['requests', 'blocks', 'calendars', 'settings'];
 
 const inputCls = 'w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-heading text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel';
 const labelCls = 'block text-sm font-medium text-body mb-1';
@@ -199,6 +200,16 @@ const RequestsTab: React.FC<{ timezone: string }> = ({ timezone }) => {
                   )}
                 </div>
               ))}
+              {r.externalEventSynced && !r.externalSyncError && (
+                <div className="text-xs text-muted">
+                  {t('booking.admin.externalSynced', 'Synced to external calendar')}
+                </div>
+              )}
+              {r.externalSyncError && (
+                <div className="text-xs text-danger-text">
+                  {t('booking.admin.externalSyncError', 'Calendar sync failed: {{error}}', { error: r.externalSyncError })}
+                </div>
+              )}
               {r.message && <p className="mt-2 text-sm text-body whitespace-pre-line">{r.message}</p>}
               {r.declineReason && <p className="mt-2 text-xs text-muted">{r.declineReason}</p>}
             </div>
@@ -461,6 +472,7 @@ export const BookingsPage: React.FC = () => {
   const tabLabel = (key: Tab) => ({
     requests: t('booking.admin.tab.requests', 'Requests'),
     blocks: t('booking.admin.tab.blocks', 'Blocked times'),
+    calendars: t('booking.admin.tab.calendars', 'Calendars'),
     settings: t('booking.admin.tab.settings', 'Settings'),
   })[key];
 
@@ -487,6 +499,7 @@ export const BookingsPage: React.FC = () => {
       </div>
       {tab === 'requests' && <RequestsTab timezone={timezone} />}
       {tab === 'blocks' && <BlocksTab timezone={timezone} />}
+      {tab === 'calendars' && <BookingCalendarsTab timezone={timezone} />}
       {tab === 'settings' && (
         <SettingsTab settings={settingsData.settings} timezone={timezone} hasBusinessHours={settingsData.hasBusinessHours} />
       )}
