@@ -10646,7 +10646,19 @@
           "keepSecretPlaceholder": "Leer lassen, um gespeichertes Secret beizubehalten",
           "saveCreds": "OAuth-Zugangsdaten speichern",
           "credsSaved": "{{provider}}-OAuth-Zugangsdaten gespeichert.",
-          "redirecting": "Weiterleitung…"
+          "redirecting": "Weiterleitung…",
+          "errors": {
+            "denied": "Die Kalender-Autorisierung wurde abgebrochen.",
+            "state_invalid": "Die OAuth-Sitzung konnte nicht verifiziert werden. Bitte versuchen Sie es erneut.",
+            "state_expired": "Die OAuth-Autorisierungssitzung ist abgelaufen. Bitte versuchen Sie es erneut.",
+            "state_reused": "Die OAuth-Sitzung wurde bereits verwendet. Bitte versuchen Sie es erneut.",
+            "browser_mismatch": "Der OAuth-Rückruf stimmt nicht mit der Browser-Sitzung überein, die die Verbindung gestartet hat.",
+            "not_configured": "Die OAuth-App-Zugangsdaten für diesen Kalender sind nicht konfiguriert.",
+            "code_missing": "Der Autorisierungscode fehlte im Rückruf des Kalenderanbieters.",
+            "auth_failed": "Der Kalenderanbieter hat die Autorisierung abgelehnt. Prüfen Sie Client-ID, Secret und Weiterleitungs-URI.",
+            "disabled": "Die Buchungs-Kalendersynchronisierung ist derzeit deaktiviert.",
+            "failed": "Die Kalenderverbindung ist fehlgeschlagen. Bitte versuchen Sie es erneut."
+          }
         },
         "google": {
           "hint": "Erstellen Sie in der Google Cloud Console einen OAuth-Client vom Typ Webanwendung mit aktivierter Google Calendar API, fügen Sie die folgende Weiterleitungs-URI hinzu und autorisieren Sie Ihr Google-Konto.",

@@ -355,7 +355,20 @@ export const BookingCalendarsTab: React.FC<BookingCalendarsTabProps> = ({
       toast.success(t('booking.admin.calendars.connectedToast', 'Calendar connected and verified.'));
       qc.invalidateQueries({ queryKey: ['booking-calendars'] });
     } else if (error) {
-      toast.error(error);
+      const errorFallbacks: Record<string, string> = {
+        denied: 'Calendar authorization was cancelled.',
+        state_invalid: 'OAuth session could not be verified. Please try connecting again.',
+        state_expired: 'OAuth authorization session expired. Please try connecting again.',
+        state_reused: 'OAuth session was already used. Please try connecting again.',
+        browser_mismatch: 'OAuth callback did not match the browser session that started the connection.',
+        not_configured: 'Calendar OAuth app credentials are not configured.',
+        code_missing: 'Authorization code was missing from the calendar provider callback.',
+        auth_failed: 'Calendar provider rejected authorization. Check Client ID, Secret, and Redirect URI.',
+        disabled: 'Booking calendar sync is currently disabled.',
+        failed: 'Calendar connection failed. Please try again.',
+      };
+      const code = Object.prototype.hasOwnProperty.call(errorFallbacks, error) ? error : 'failed';
+      toast.error(t(`booking.admin.calendars.oauth.errors.${code}`, errorFallbacks[code]));
     }
     params.delete('oauth');
     params.delete('oauthError');

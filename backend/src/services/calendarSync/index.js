@@ -812,6 +812,18 @@ async function refreshConnection(id) {
 }
 
 async function deleteConnection(id) {
+  const existingRow = await db('booking_calendar_connections').where({ id }).first();
+  if (!existingRow) throw new AppError('Calendar connection not found', 404);
+
+  // Best-effort token revocation on disconnect (runs outside DB transaction).
+  const provider = PROVIDERS[existingRow.provider];
+  if (provider?.oauth && typeof provider.revokeToken === 'function') {
+    try {
+      const runtime = runtimeConnection(existingRow);
+      await provider.revokeToken(runtime);
+    } catch (_) { /* best effort */ }
+  }
+
   const deleted = await db.transaction(async (trx) => {
     const existing = await trx('booking_calendar_connections').where({ id }).first('id');
     if (!existing) return 0;
@@ -876,7 +888,7 @@ async function startOAuthFlow(providerId, input = {}, { adminId = null, redirect
   const writeBackMode = WRITE_BACK_MODES.includes(input.writeBackMode) ? input.writeBackMode : 'accepted';
   const failClosed = input.failClosed !== undefined ? Boolean(input.failClosed) : true;
 
-  const state = oauthState.createOAuthState({
+  const { state, codeChallenge, browserBind } = await oauthState.createOAuthState({
     provider: clean,
     adminId: adminId || null,
     name,
@@ -888,18 +900,19 @@ async function startOAuthFlow(providerId, input = {}, { adminId = null, redirect
     tenantId: appConfig.tenantId,
     redirectUri,
     state,
+    codeChallenge,
   });
-  return { authUrl };
+  return { authUrl, browserBind };
 }
 
-async function completeOAuthCallback(providerId, { code, state, error, redirectUri }) {
+async function completeOAuthCallback(providerId, { code, state, error, redirectUri, browserBind = null }) {
   const clean = assertOAuthProvider(providerId);
   const provider = getProvider(clean);
 
   if (error) {
     // Still consume state if valid so an aborted session cannot be replayed.
     if (state) {
-      try { oauthState.consumeOAuthState(state, clean); } catch (_) { /* ignore */ }
+      try { await oauthState.consumeOAuthState(state, clean, { browserBind, requireBrowserBind: false }); } catch (_) { /* ignore */ }
     }
     const denied = String(error) === 'access_denied';
     throw new AppError(
@@ -909,7 +922,7 @@ async function completeOAuthCallback(providerId, { code, state, error, redirectU
     );
   }
 
-  const session = oauthState.consumeOAuthState(state, clean);
+  const session = await oauthState.consumeOAuthState(state, clean, { browserBind, requireBrowserBind: true });
   if (!code || !String(code).trim()) {
     throw new AppError('Missing OAuth authorization code.', 400, 'OAUTH_CODE_MISSING');
   }
@@ -925,6 +938,7 @@ async function completeOAuthCallback(providerId, { code, state, error, redirectU
     tenantId: appConfig.tenantId,
     code: String(code).trim(),
     redirectUri,
+    codeVerifier: session.codeVerifier,
   });
 
   const discovered = await provider.discoverCalendars({
