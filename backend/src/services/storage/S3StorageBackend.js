@@ -195,20 +195,39 @@ class S3StorageBackend {
     }
   }
 
+  // A read stream over the cached copy of relPath, or null to go to the
+  // bucket. The file is opened before the stream is handed out: eviction or a
+  // write can delete it between the lookup and the read, and an fs stream
+  // opens lazily, so that would otherwise surface as an error mid-response.
+  // Once open, a deletion no longer matters (the inode lives until closed).
+  async _cachedStream(relPath, range) {
+    const cached = await this._cached(relPath);
+    if (!cached?.file) return null;
+    if (range && range.end >= cached.stat.size) return null;
+    let handle;
+    try {
+      handle = await fsp.open(cached.file, 'r');
+    } catch (error) {
+      this.cache._fail('open', error);
+      return null;
+    }
+    return handle.createReadStream(range ? { start: range.start, end: range.end } : {});
+  }
+
   async get(relPath, options = {}) {
     // A conditional or versioned read asks the bucket about one exact
     // version: answer it from the bucket.
     if (!options.ifMatch && !options.versionId) {
-      const cached = await this._cached(relPath);
-      if (cached?.file) return fs.createReadStream(cached.file);
+      const stream = await this._cachedStream(relPath);
+      if (stream) return stream;
     }
     return this.adapter.downloadStream(this._key(relPath), { ifMatch: options.ifMatch, versionId: options.versionId,
       ...(options.signal ? { signal: options.signal } : {}) });
   }
 
   async getRange(relPath, start, end) {
-    const cached = await this._cached(relPath);
-    if (cached?.file && end < cached.stat.size) return fs.createReadStream(cached.file, { start, end });
+    const stream = await this._cachedStream(relPath, { start, end });
+    if (stream) return stream;
     return this.adapter.downloadStream(this._key(relPath), { range: `bytes=${start}-${end}` });
   }
 
@@ -216,8 +235,13 @@ class S3StorageBackend {
     await fsp.mkdir(path.dirname(localPath), { recursive: true });
     const cached = await this._cached(relPath);
     if (cached?.file) {
-      await fsp.copyFile(cached.file, localPath);
-      return;
+      try {
+        await fsp.copyFile(cached.file, localPath);
+        return;
+      } catch (error) {
+        // Evicted or replaced since the lookup: fetch it from the bucket.
+        this.cache._fail('copy', error);
+      }
     }
     await this.adapter.download(this._key(relPath), localPath);
   }
@@ -373,6 +397,9 @@ class S3StorageBackend {
     let pending = 0;
     let publishing = false;
     const staged = Object.create(this);
+    // Staged writes go to fresh physical keys nobody reads yet; keep them out
+    // of the cache so an aborted restore leaves nothing behind in it.
+    staged.cache = null;
     staged.mapping = new Map(baseMapping);
     staged._key = key => {
       if (expected.has(key) && !completed.has(key)) throw new Error('S3 restore object is not staged');

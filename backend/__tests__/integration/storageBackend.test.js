@@ -65,7 +65,7 @@ function backendCases() {
         sslEnabled: false,
         indexDatabase,
         cache: cacheDir ? new RenditionDiskCache({ dir: cacheDir,
-          prefixes: ['events/', 'uploads/', 'thumbnails/', 'previews/', 'still', 'does'] }) : undefined,
+          prefixes: ['events/', 'uploads/', 'thumbnails/', 'previews/', 'still/', 'does/'] }) : undefined,
       });
       await storage.init();
       return {

@@ -27,9 +27,12 @@ const logger = require('../../utils/logger');
  * - Other processes on the same host that share the directory (maintenance
  *   scripts run with `docker exec`) drop the same files, since the entry is
  *   just a file there.
- * - Another HOST writing the same bucket cannot reach this disk: entries
- *   expire after `ttlMs` (default 7 days) to bound that case. Renditions are
- *   rewritten in place only when regenerated, which is rare.
+ * - Anything that writes the bucket WITHOUT going through a process that
+ *   shares this directory (another backend host or replica, a script run in
+ *   a separate container) cannot reach this disk. Regeneration rewrites
+ *   rendition keys in place, so such a process sees the old bytes until the
+ *   entry expires after `ttlMs` (default 24 hours). Intended for a single
+ *   backend host; with several, keep the TTL short or leave the cache off.
  *
  * Failure: the cache is an optimisation. Any error reading or filling it is
  * logged once and the request goes to the bucket as before.
@@ -39,10 +42,10 @@ class RenditionDiskCache {
     if (!dir) throw new Error('RenditionDiskCache requires a directory');
     this.dir = path.resolve(dir);
     this.maxBytes = maxBytes > 0 ? maxBytes : 2 * 1024 ** 3;
-    this.ttlMs = ttlMs > 0 ? ttlMs : 7 * 24 * 3600 * 1000;
+    this.ttlMs = ttlMs > 0 ? ttlMs : 24 * 3600 * 1000;
     this.prefixes = (prefixes && prefixes.length ? prefixes : RenditionDiskCache.DEFAULT_PREFIXES)
-      .map(p => p.replace(/^\/+/, ''))
-      .filter(Boolean);
+      .map(p => p.replace(/^\/+/, '').replace(/\/*$/, '/'))
+      .filter(p => p !== '/');
     this.maxObjectBytes = maxObjectBytes > 0 ? maxObjectBytes : 25 * 1024 ** 2;
     this.entries = new Map(); // hash -> { size, lastUsed }
     this.totalBytes = 0;
@@ -55,7 +58,8 @@ class RenditionDiskCache {
     this.recentHeadMs = 10000;
     this.stats = { hits: 0, misses: 0, fills: 0, evictions: 0, errors: 0 };
     this.ready = false;
-    this._warned = false;
+    this.lastWarnAt = 0;
+    this.warnEveryMs = 3600 * 1000;
   }
 
   static get DEFAULT_PREFIXES() {
@@ -95,9 +99,13 @@ class RenditionDiskCache {
 
   _fail(where, error) {
     this.stats.errors += 1;
-    if (!this._warned) {
-      this._warned = true;
-      logger.warn(`[storage-cache] ${where} failed, falling back to the bucket: ${error.message}`);
+    // At most one warning an hour, so a disk that fills up days later is
+    // still reported without flooding the log on every request.
+    const now = Date.now();
+    if (now - this.lastWarnAt >= this.warnEveryMs) {
+      this.lastWarnAt = now;
+      logger.warn(`[storage-cache] ${where} failed, falling back to the bucket: ${error.message} `
+        + `(${this.stats.errors} cache errors since start)`);
     }
   }
 
@@ -267,9 +275,21 @@ class RenditionDiskCache {
   async invalidate(physicalKey) {
     const hash = this._hash(physicalKey);
     this.recentHeads.delete(hash);
-    this.writeGeneration.set(hash, (this.writeGeneration.get(hash) || 0) + 1);
-    if (this.writeGeneration.size > 100000) this.writeGeneration.clear();
+    const next = (this.writeGeneration.get(hash) || 0) + 1;
+    this.writeGeneration.delete(hash); // re-insert: the Map stays oldest-first
+    this.writeGeneration.set(hash, next);
+    this._trimWriteGenerations();
     try { await this._drop(hash); } catch (error) { this._fail('invalidate', error); }
+  }
+
+  // Bound the generation map without resetting a counter a fill is still
+  // comparing against: drop the oldest entries, skipping in-flight keys.
+  _trimWriteGenerations(limit = 100000) {
+    if (this.writeGeneration.size <= limit) return;
+    for (const hash of this.writeGeneration.keys()) {
+      if (this.writeGeneration.size <= limit / 2) break;
+      if (!this.inflight.has(hash)) this.writeGeneration.delete(hash);
+    }
   }
 
   _forget(hash) {

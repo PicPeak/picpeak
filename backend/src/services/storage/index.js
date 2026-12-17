@@ -36,7 +36,8 @@ let instance = null;
  *   STORAGE_S3_CACHE_DIR          — directory for the cache (its own volume,
  *                                   NOT inside STORAGE_PATH, so backups skip it)
  *   STORAGE_S3_CACHE_MAX_MB       — size cap, least recently used out first (default 2048)
- *   STORAGE_S3_CACHE_TTL_HOURS    — entries older than this are fetched again (default 168)
+ *   STORAGE_S3_CACHE_TTL_HOURS    — entries older than this are fetched again (default 24); keep it
+ *                                   short with more than one backend host
  *   STORAGE_S3_CACHE_PREFIXES     — comma-separated key prefixes (default thumbnails/,previews/,heroes/)
  */
 function buildStorage() {

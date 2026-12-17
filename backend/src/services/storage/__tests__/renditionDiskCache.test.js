@@ -114,6 +114,14 @@ describe('RenditionDiskCache with S3StorageBackend', () => {
     expect(cache.prefixes).toEqual(['thumbnails/', 'previews/']);
   });
 
+  it('defaults to a 24 hour TTL and treats every prefix as a directory', () => {
+    const cache = RenditionDiskCache.fromEnv({ STORAGE_S3_CACHE_DIR: dir, STORAGE_S3_CACHE_PREFIXES: 'thumbnails,/previews/' });
+    expect(cache.ttlMs).toBe(24 * 3600 * 1000);
+    expect(cache.prefixes).toEqual(['thumbnails/', 'previews/']);
+    expect(cache.covers('thumbnails/thumb_a.jpg')).toBe(true);
+    expect(cache.covers('thumbnailsX/thumb_a.jpg')).toBe(false);
+  });
+
   it('serves a thumbnail\'s second and later requests from disk: no round trips', async () => {
     const backend = await makeBackend();
     // First request, as the thumbnail route makes it: stat (isThumbnailValid), stat, get.
@@ -311,6 +319,59 @@ describe('RenditionDiskCache with S3StorageBackend', () => {
     expect((await readAll(await backend.get(THUMB))).toString()).toBe('thumbnail-bytes-v1');
     expect(backend.cache.stats.errors).toBe(1);
     fsp.writeFile.mockRestore();
+  });
+
+  it('falls back to the bucket when the cached file vanishes between lookup and read', async () => {
+    const backend = await makeBackend();
+    await readAll(await backend.get(THUMB)); // fill
+    const original = backend._cached.bind(backend);
+    // Eviction or a write deleting the file right after the lookup found it.
+    jest.spyOn(backend, '_cached').mockImplementation(async (relPath) => {
+      const hit = await original(relPath);
+      if (hit?.file) await fsp.rm(hit.file, { force: true });
+      return hit;
+    });
+    const before = bucket.calls.get;
+    expect((await readAll(await backend.get(THUMB))).toString()).toBe('thumbnail-bytes-v1');
+    expect((await readAll(await backend.getRange(THUMB, 0, 8))).toString()).toBe('thumbnail');
+    const local = path.join(dir, 'out', 'copy.jpg');
+    await backend.getToFile(THUMB, local);
+    expect((await fsp.readFile(local)).toString()).toBe('thumbnail-bytes-v1');
+    expect(bucket.calls.get).toBeGreaterThan(before);
+    expect(backend.cache.stats.errors).toBeGreaterThan(0);
+  });
+
+  it('a stream handed out keeps reading after the file is deleted', async () => {
+    const backend = await makeBackend();
+    await readAll(await backend.get(THUMB));
+    const stream = await backend.get(THUMB);
+    const hit = await backend.cache.lookup(backend._key(THUMB));
+    await fsp.rm(hit.file);
+    expect((await readAll(stream)).toString()).toBe('thumbnail-bytes-v1');
+  });
+
+  it('warns about cache errors at most once an hour, not only once', async () => {
+    const logger = require('../../../utils/logger');
+    const cache = new RenditionDiskCache({ dir });
+    logger.warn.mockClear();
+    cache._fail('fill', new Error('ENOSPC'));
+    cache._fail('fill', new Error('ENOSPC'));
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    cache.lastWarnAt -= cache.warnEveryMs; // an hour later
+    cache._fail('fill', new Error('ENOSPC'));
+    expect(logger.warn).toHaveBeenCalledTimes(2);
+    expect(cache.stats.errors).toBe(3);
+  });
+
+  it('trims old write generations without touching keys still being filled', async () => {
+    const cache = new RenditionDiskCache({ dir });
+    await cache.init();
+    for (let i = 0; i < 6; i += 1) await cache.invalidate(`thumbnails/${i}.jpg`);
+    const busy = cache._hash('thumbnails/0.jpg');
+    cache.inflight.set(busy, Promise.resolve());
+    cache._trimWriteGenerations(4);
+    expect(cache.writeGeneration.size).toBeLessThanOrEqual(3);
+    expect(cache.writeGeneration.get(busy)).toBe(1);
   });
 
   it('keys entries by the physical key, so a restore that remaps a key is a miss', async () => {

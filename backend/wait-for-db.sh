@@ -222,11 +222,23 @@ if [ "$(id -u)" = "0" ]; then
   # directory itself, shallowly: the app writes everything below it as nodejs,
   # and a recursive chown would walk every cached file on each boot. Never fail
   # boot over it: the app switches the cache off when it cannot write there.
+  # Only paths under /app/cache (or the all-in-one DATA_ROOT) are touched as
+  # root; anywhere else the operator owns the permissions.
   _cache_dir="${STORAGE_S3_CACHE_DIR:-}"
-  if [ -n "$_cache_dir" ] && [ ! -L "$_cache_dir" ]; then
-    if ! { mkdir -p "$_cache_dir" && chown nodejs:nodejs "$_cache_dir"; } 2>/dev/null; then
-      echo "WARNING: could not prepare $_cache_dir for nodejs (UID 1001); the rendition cache stays off." >&2
+  if [ -n "$_cache_dir" ]; then
+    case "$_cache_dir" in
+      *..*) _cache_ok="" ;;
+      /app/cache|/app/cache/*) _cache_ok=1 ;;
+      *) if [ -n "$DATA_ROOT_DIR" ] && case "$_cache_dir" in "$DATA_ROOT_DIR"/*) true ;; *) false ;; esac; then _cache_ok=1; else _cache_ok=""; fi ;;
+    esac
+    if [ -z "$_cache_ok" ]; then
+      echo "NOTE: STORAGE_S3_CACHE_DIR=$_cache_dir is outside /app/cache; not creating or chowning it. Make it writable by UID 1001 yourself." >&2
+    elif [ ! -L "$_cache_dir" ]; then
+      if ! { mkdir -p "$_cache_dir" && chown nodejs:nodejs "$_cache_dir"; } 2>/dev/null; then
+        echo "WARNING: could not prepare $_cache_dir for nodejs (UID 1001); the rendition cache stays off." >&2
+      fi
     fi
+    unset _cache_ok
   fi
   unset _cache_dir
   exec su-exec nodejs:nodejs "$0" "$@"
