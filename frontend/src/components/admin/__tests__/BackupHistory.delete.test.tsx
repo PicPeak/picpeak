@@ -13,10 +13,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const api = vi.hoisted(() => ({ get: vi.fn(), delete: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 const confirmDialog = vi.hoisted(() => vi.fn());
+const perms = vi.hoisted(() => ({ isSuperAdmin: false }));
 
 vi.mock('../../../config/api', () => ({ api }));
 vi.mock('react-toastify', () => ({ toast }));
-vi.mock('../../../contexts/PermissionsContext', () => ({ usePermissions: () => ({ hasPermission: () => true }) }));
+vi.mock('../../../contexts/PermissionsContext', () => ({
+  usePermissions: () => ({ hasPermission: () => true, isSuperAdmin: perms.isSuperAdmin }),
+}));
 vi.mock('../../common', async () => {
   const actual = await vi.importActual<typeof import('../../common')>('../../common');
   return { ...actual, useConfirm: () => confirmDialog };
@@ -137,5 +140,25 @@ describe('BackupHistory delete (issue 1711)', () => {
     renderHistory();
     await clickDelete();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('backup.history.deleteError'));
+  });
+});
+
+// A restore point holds every gallery and business file: the download route is
+// Super Admin only, so the button is too (a backup.view admin got a 403 tab).
+describe('restore-point download button', () => {
+  it('is hidden for an admin who is not a Super Admin', async () => {
+    perms.isSuperAdmin = false;
+    api.get.mockResolvedValue({ data: history });
+    renderHistory();
+    await screen.findByRole('button', { name: 'backup.actions.delete' });
+    expect(screen.queryByRole('button', { name: 'backup.actions.download' })).toBeNull();
+  });
+
+  it('is shown for a Super Admin', async () => {
+    perms.isSuperAdmin = true;
+    api.get.mockResolvedValue({ data: history });
+    renderHistory();
+    expect(await screen.findByRole('button', { name: 'backup.actions.download' })).toBeTruthy();
+    perms.isSuperAdmin = false;
   });
 });
