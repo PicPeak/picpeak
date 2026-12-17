@@ -15,6 +15,7 @@ import { GalleryConfirmDialog } from './GalleryConfirmDialog';
 import { buildResourceUrl } from '../../utils/url';
 import { cmsService, type PublicCMSPage } from '../../services/cms.service';
 import type { HeaderStyleType } from '../../types/theme.types';
+import { ShareButton } from './ShareButton';
 
 interface GalleryLayoutProps {
   event: {
@@ -89,6 +90,11 @@ interface GalleryLayoutProps {
   onHeaderDownload?: () => void;
   /** Number of selected photos when selection mode is active (> 0 routes CTA to selected download). */
   headerDownloadCount?: number;
+  /**
+   * The gallery's share link for the header Share button, just left of
+   * Download in every header style; absent or null hides the button.
+   */
+  shareUrl?: string | null;
   headerExtra?: React.ReactNode;
   menuButton?: React.ReactNode;
   /** A gallery opened from the customer portal: the way back, leftmost in the bar. */
@@ -149,6 +155,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   showHeaderDownload = false,
   onHeaderDownload,
   headerDownloadCount = 0,
+  shareUrl,
   headerExtra,
   menuButton,
   showBackToAccount = false,
@@ -171,6 +178,8 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
     ? (brandingSettings?.logo_url_dark || brandingSettings?.logo_url)
     : (brandingSettings?.logo_url || brandingSettings?.logo_url_dark));
   const guestIdentity = useGuestIdentityOptional();
+  // The server sends a path when no public site URL is configured.
+  const resolvedShareUrl = shareUrl ? new URL(shareUrl, window.location.origin).href : null;
   const [forgetOpen, setForgetOpen] = React.useState(false);
 
   // Footer legal-link config. Cached aggressively because the toggle state
@@ -386,7 +395,10 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 {menuButton}
               </div>
             )}
-            <div className="flex items-center justify-between gap-2 sm:gap-4">
+            {/* flex-wrap: a crowded phone header (language, upload, share,
+                download, logout) moves its buttons to a second row instead of
+                squeezing the title to nothing and pushing Logout off screen. */}
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
               {/* Left side - Logo (menu lives in the absolute wrapper above) */}
               <div className={`flex items-center gap-2 sm:gap-4 flex-shrink-0 ${menuButton ? 'pl-12 sm:pl-14' : ''}`}>
                 {backToAccount}
@@ -419,7 +431,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
               </div>
               
               {/* Center - Event info */}
-              <div className="flex-1 min-w-0 text-center sm:text-left">
+              <div className="flex-1 min-w-[6rem] text-center sm:text-left">
                 <h1 
                   className="text-base sm:text-lg lg:text-xl font-bold text-theme leading-tight truncate"
                   style={{ fontFamily: headingFontFamily }}
@@ -447,7 +459,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
               </div>
               
               {/* Right side - Action buttons */}
-              <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 flex-shrink-0 ml-auto max-w-full">
                 {/* Extra header items (upload button, etc.) */}
                 {headerExtra}
                 
@@ -473,6 +485,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                  * Markup lives in HeaderDownloadButton above; reused in the
                  * minimal and hero headers below.
                  */}
+                {resolvedShareUrl && <ShareButton url={resolvedShareUrl} title={event.event_name} />}
                 {showHeaderDownload && onHeaderDownload && (
                   <HeaderDownloadButton
                     onClick={onHeaderDownload}
@@ -520,8 +533,8 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
         {/* Minimal header - compact bar with event name (all layouts) */}
         {isMinimalHeader && (
           <div className="container py-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-1 items-center gap-2 min-w-[6rem]">
                 {menuButton}
                 {backToAccount}
                 <h1
@@ -532,7 +545,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                   <GallerySecondaryText kind="title" inline />
                 </h1>
               </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0 ml-auto max-w-full">
                 {headerExtra}
                 {showDownloadAll && onDownloadAll && (
                   <Button
@@ -550,6 +563,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 {/* Accent Download CTA — also rendered in the minimal header
                     so the action stays one click away regardless of header
                     style. */}
+                {resolvedShareUrl && <ShareButton url={resolvedShareUrl} title={event.event_name} />}
                 {showHeaderDownload && onHeaderDownload && (
                   <HeaderDownloadButton
                     onClick={onHeaderDownload}
@@ -577,13 +591,13 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
         {/* No-header style - just functional buttons, no event info (all layouts) */}
         {isNoHeader && (
           <div className="container py-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {menuButton}
                 {backToAccount}
                 {headerExtra}
               </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0 ml-auto max-w-full">
                 {showDownloadAll && onDownloadAll && (
                   <Button
                     variant="primary"
@@ -601,6 +615,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                     not the download affordance: this bar still renders the
                     menu, headerExtra and logout, so leaving the CTA out just
                     stranded guests with per-tile downloads only (QA P4-B.05). */}
+                {resolvedShareUrl && <ShareButton url={resolvedShareUrl} title={event.event_name} />}
                 {showHeaderDownload && onHeaderDownload && (
                   <HeaderDownloadButton
                     onClick={onHeaderDownload}
@@ -628,16 +643,16 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
         {/* For hero header style - minimal header with just menu and logout */}
         {isHeroHeader && (
           <div className="container py-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               {/* Left side - Menu button */}
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 {menuButton}
                 {backToAccount}
                 {headerExtra}
               </div>
 
               {/* Right side - Action buttons */}
-              <div className="flex items-center gap-3 flex-shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-3 flex-shrink-0 ml-auto max-w-full">
                 {/* Download all button */}
                 {showDownloadAll && onDownloadAll && (
                   <Button
@@ -656,6 +671,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
 
                 {/* Accent Download CTA — also rendered above the hero so the
                     primary download action is reachable without scrolling. */}
+                {resolvedShareUrl && <ShareButton url={resolvedShareUrl} title={event.event_name} />}
                 {showHeaderDownload && onHeaderDownload && (
                   <HeaderDownloadButton
                     onClick={onHeaderDownload}

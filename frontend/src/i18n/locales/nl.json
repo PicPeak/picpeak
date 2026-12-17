@@ -741,6 +741,12 @@
       "fileInstead": "Download bestand in plaats daarvan",
       "body": "Uw download staat klaar. Tik op Bewaar in Foto's en kies dan Bewaar afbeelding in het deelmenu.",
       "tooLarge": "Deze foto's zijn te groot om in één keer in Foto's te bewaren (meer dan 30 MB), dus ze komen als zip. Selecteer er minder om ze in Foto's te bewaren."
+    },
+    "share": {
+      "button": "Delen",
+      "copyLink": "Link kopiëren",
+      "copied": "Link gekopieerd",
+      "email": "E-mail"
     }
   },
   "categories": {
@@ -1330,6 +1336,8 @@
     "neutralPhotoLabelsHelp": "Gasten zien “Foto 12 van 84” in plaats van de bestandsnaam van de camera in de volledige weergave, in bijschriften en in tekst voor schermlezers. Downloads houden hun bestandsnamen, en de lijst ‘Bestandsnamen kopiëren’ wordt gasten niet aangeboden. In het beheer staan altijd de bestandsnamen.",
     "walkthroughEnabled": "Rondleiding bij het eerste bezoek tonen",
     "walkthroughEnabledHelp": "Klanten en gasten zien bij hun eerste bezoek een korte rondleiding langs wat deze galerij biedt. Ze kunnen hem overslaan en opnieuw openen met het help-pictogram.",
+    "allowSharing": "Deelknop in de galerij tonen",
+    "allowSharingHelp": "Bezoekers kunnen de gastlink van deze galerij doorgeven: kopiëren, mailen of versturen via het deelmenu van hun telefoon. Wie hem krijgt, opent de galerij als gast, nooit met de toegang van een klant (een galerij met wachtwoord vraagt daar nog steeds om).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Regeleinden blijven behouden in e-mails",
       "preview": "Voorbeeld:"
@@ -1619,7 +1627,9 @@
       "deliveryDaysHelp": "Als een eerste selectie start zonder toegezegde datum, is de volledige galerie zoveel dagen na de evenementdatum verschuldigd.",
       "defaultAllowDecisions": "Goedkeuren / afwijzen per foto",
       "defaultWalkthroughEnabled": "Rondleiding bij het eerste bezoek standaard tonen",
-      "defaultWalkthroughEnabledHelp": "Nieuwe galerijen starten met de rondleiding ingeschakeld. Bestaande galerijen houden hun eigen instelling."
+      "defaultWalkthroughEnabledHelp": "Nieuwe galerijen starten met de rondleiding ingeschakeld. Bestaande galerijen houden hun eigen instelling.",
+      "defaultAllowSharing": "Deelknop tonen in nieuwe galerijen",
+      "defaultAllowSharingHelp": "Nieuwe galerijen starten met de deelknop ingeschakeld. Bestaande galerijen houden hun eigen instelling."
     },
     "imageSecurity": {
       "title": "Afbeeldingsbeveiliging",

@@ -2631,6 +2631,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         showHeaderDownload={allowDownloads && !(data && (data.photos?.length ?? 0) === 0)}
         onHeaderDownload={headerDownloadsSelection ? handleDownloadSelected : handleDownloadAll}
         headerDownloadCount={headerDownloadsSelection ? selectedPhotos.size : 0}
+        shareUrl={data?.event?.share_url}
         headerExtra={(() => {
           const items = [];
           if (!showSidebar && clientAccessControl) items.push(<React.Fragment key="client-access">{clientAccessControl}</React.Fragment>);

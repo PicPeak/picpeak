@@ -2197,6 +2197,12 @@
       "fileInstead": "Download file instead",
       "body": "Your download is ready. Tap Save to Photos, then choose Save Image in the share sheet.",
       "tooLarge": "These photos are too large to save to Photos at once (over 30 MB), so they come as a zip. Select fewer to save them to Photos."
+    },
+    "share": {
+      "button": "Share",
+      "copyLink": "Copy link",
+      "copied": "Link copied",
+      "email": "Email"
     }
   },
   "categories": {
@@ -3090,6 +3096,8 @@
     "neutralPhotoLabelsHelp": "Guests see “Photo 12 of 84” instead of the camera filename in the full-screen view, on tile captions and in screen-reader text. Downloads keep their filenames, and the Copy filenames list is not offered to guests. The admin view always shows filenames.",
     "walkthroughEnabled": "Show a first-visit walkthrough",
     "walkthroughEnabledHelp": "Clients and guests see a short guided tour of what this gallery offers on their first visit. They can skip it and open it again with the help icon.",
+    "allowSharing": "Show a Share button in the gallery",
+    "allowSharingHelp": "Visitors can pass this gallery's guest link on: copy it, email it or send it with their phone's share sheet. Whoever receives it opens the gallery as a guest, never with a client's access (a password gallery still asks for the password).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Line breaks will be preserved in emails",
       "preview": "Preview:",
@@ -3569,7 +3577,9 @@
       "deliveryDaysHelp": "When a first look starts without a promised date, the full gallery is due this many days after the event date.",
       "defaultAllowDecisions": "Approve / reject per photo",
       "defaultWalkthroughEnabled": "Show a first-visit walkthrough by default",
-      "defaultWalkthroughEnabledHelp": "New galleries start with the short guided tour switched on. Existing galleries keep their own setting."
+      "defaultWalkthroughEnabledHelp": "New galleries start with the short guided tour switched on. Existing galleries keep their own setting.",
+      "defaultAllowSharing": "Show a Share button in new galleries",
+      "defaultAllowSharingHelp": "New galleries start with the Share button switched on. Existing galleries keep their own setting."
     },
     "imageSecurity": {
       "title": "Image Protection",

@@ -2930,6 +2930,12 @@
       "fileInstead": "Stattdessen als Datei laden",
       "body": "Ihr Download ist bereit. Tippen Sie auf „In Fotos sichern“ und wählen Sie dann im Teilen-Menü „Bild sichern“.",
       "tooLarge": "Diese Fotos sind zu groß, um sie auf einmal in Fotos zu sichern (über 30 MB), deshalb kommen sie als ZIP. Wählen Sie weniger aus, um sie in Fotos zu sichern."
+    },
+    "share": {
+      "button": "Teilen",
+      "copyLink": "Link kopieren",
+      "copied": "Link kopiert",
+      "email": "E-Mail"
     }
   },
   "categories": {
@@ -3823,6 +3829,8 @@
     "neutralPhotoLabelsHelp": "Gäste sehen „Foto 12 von 84“ statt des Kamera-Dateinamens in der Vollbildansicht, in Bildunterschriften und in Screenreader-Texten. Downloads behalten ihre Dateinamen, und die Liste „Dateinamen kopieren“ wird Gästen nicht angeboten. Im Adminbereich stehen immer die Dateinamen.",
     "walkthroughEnabled": "Rundgang beim ersten Besuch anzeigen",
     "walkthroughEnabledHelp": "Kunden und Gäste sehen beim ersten Besuch eine kurze Einführung in das, was diese Galerie bietet. Sie können sie überspringen und über das Hilfe-Symbol erneut öffnen.",
+    "allowSharing": "Teilen-Schaltfläche in der Galerie anzeigen",
+    "allowSharingHelp": "Besucher können den Gästelink dieser Galerie weitergeben: kopieren, per E-Mail senden oder über das Teilen-Menü ihres Telefons verschicken. Wer ihn erhält, öffnet die Galerie als Gast, nie mit den Rechten eines Kunden (eine Galerie mit Passwort fragt weiterhin danach).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Zeilenumbrüche bleiben in E-Mails erhalten",
       "preview": "Vorschau:",
@@ -4236,7 +4244,9 @@
       "deliveryDaysHelp": "Startet eine erste Auswahl ohne zugesagtes Datum, ist die vollständige Galerie so viele Tage nach dem Eventdatum fällig.",
       "defaultAllowDecisions": "Freigabe / Ablehnung pro Foto",
       "defaultWalkthroughEnabled": "Rundgang beim ersten Besuch standardmäßig anzeigen",
-      "defaultWalkthroughEnabledHelp": "Neue Galerien starten mit eingeschaltetem Rundgang. Bestehende Galerien behalten ihre eigene Einstellung."
+      "defaultWalkthroughEnabledHelp": "Neue Galerien starten mit eingeschaltetem Rundgang. Bestehende Galerien behalten ihre eigene Einstellung.",
+      "defaultAllowSharing": "Teilen-Schaltfläche in neuen Galerien anzeigen",
+      "defaultAllowSharingHelp": "Neue Galerien starten mit eingeschalteter Teilen-Schaltfläche. Bestehende Galerien behalten ihre eigene Einstellung."
     },
     "imageSecurity": {
       "title": "Bildschutz",

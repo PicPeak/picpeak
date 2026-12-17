@@ -308,6 +308,8 @@ module.exports = (router) => {
     body('show_credits_to_guests').optional().isBoolean().toBoolean(),
     // First-visit walkthrough (issue 2551).
     body('walkthrough_enabled').optional().isBoolean().toBoolean(),
+    // Share button in the gallery header.
+    body('allow_sharing').optional().isBoolean().toBoolean(),
     ...sharedValidators('allow_downloads', 'disable_right_click', 'enable_devtools_protection', 'is_priced'),
     body('free_photo_count').optional().isInt({ min: 0, max: 2147483647 }).toInt(),
     ...sharedValidators('photo_price'),
@@ -1046,6 +1048,8 @@ module.exports = (router) => {
         live_refresh: formatBoolean(parseBooleanInput(source.live_refresh, false)),
         // The first-visit walkthrough is guest-facing behaviour too (issue 2551).
         walkthrough_enabled: formatBoolean(parseBooleanInput(source.walkthrough_enabled, false)),
+        // So is the Share button.
+        allow_sharing: formatBoolean(parseBooleanInput(source.allow_sharing, false)),
         allow_downloads: source.allow_downloads,
         disable_right_click: source.disable_right_click,
         enable_devtools_protection: source.enable_devtools_protection,
@@ -1284,6 +1288,8 @@ module.exports = (router) => {
     body('neutral_photo_labels').optional().isBoolean(),
     // First-visit walkthrough for clients and guests (issue 2551).
     body('walkthrough_enabled').optional().isBoolean(),
+    // Share button in the gallery header.
+    body('allow_sharing').optional().isBoolean(),
     // Reveal mode (#838): hide the gallery from guests until reveal.
     body('reveal_mode').optional().isBoolean(),
     body('reveal_at').optional({ nullable: true, checkFalsy: true }).isISO8601(),
@@ -2088,7 +2094,7 @@ module.exports = (router) => {
       // imports mirror subfolders.
       for (const flag of ['custom_theme_enabled', 'moderate_guest_uploads', 'show_credits_to_guests',
         'live_refresh', 'show_exif_to_guests', 'neutral_photo_labels', 'walkthrough_enabled', 'videos_first',
-        'folder_structure']) {
+        'folder_structure', 'allow_sharing']) {
         if (Object.prototype.hasOwnProperty.call(updates, flag)) {
           updates[flag] = formatBoolean(parseBooleanInput(updates[flag], false));
         }

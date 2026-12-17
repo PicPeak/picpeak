@@ -1946,6 +1946,12 @@
       "fileInstead": "Namesto tega prenesi datoteko",
       "body": "Prenos je pripravljen. Tapnite Shrani v Fotografije, nato v meniju za deljenje izberite Shrani sliko.",
       "tooLarge": "Te fotografije so prevelike, da bi jih naenkrat shranili v Fotografije (več kot 30 MB), zato pridejo kot ZIP. Izberite manj, da jih shranite v Fotografije."
+    },
+    "share": {
+      "button": "Deli",
+      "copyLink": "Kopiraj povezavo",
+      "copied": "Povezava kopirana",
+      "email": "E-pošta"
     }
   },
   "categories": {
@@ -2694,6 +2700,8 @@
     "neutralPhotoLabelsHelp": "Gostje namesto imena datoteke iz fotoaparata vidijo „Fotografija 12 od 84“ v celozaslonskem pogledu, v napisih na sličicah in v besedilu za bralnike zaslona. Prenosi ohranijo svoja imena datotek, seznam „Kopiraj imena datotek“ pa gostom ni na voljo. V skrbniškem pogledu so imena datotek vedno prikazana.",
     "walkthroughEnabled": "Ob prvem obisku prikaži predstavitev",
     "walkthroughEnabledHelp": "Stranke in gostje ob prvem obisku vidijo kratko predstavitev tega, kar galerija ponuja. Lahko jo preskočijo in znova odprejo z ikono za pomoč.",
+    "allowSharing": "V galeriji prikaži gumb Deli",
+    "allowSharingHelp": "Obiskovalci lahko povezavo za goste do te galerije posredujejo naprej: jo kopirajo, pošljejo po e-pošti ali prek menija za deljenje v telefonu. Kdor jo prejme, odpre galerijo kot gost, nikoli z dostopom stranke (galerija z geslom ga še vedno zahteva).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Prelomi vrstic se ohranijo v e-poštnih sporočilih",
       "preview": "Predogled:"
@@ -3022,7 +3030,9 @@
       "deliveryDaysHelp": "Če se prvi izbor začne brez obljubljenega datuma, je celotna galerija zapadla toliko dni po datumu dogodka.",
       "defaultAllowDecisions": "Odobri / zavrni posamezno fotografijo",
       "defaultWalkthroughEnabled": "Ob prvem obisku privzeto prikaži predstavitev",
-      "defaultWalkthroughEnabledHelp": "Nove galerije se začnejo z vklopljeno predstavitvijo. Obstoječe galerije obdržijo svojo nastavitev."
+      "defaultWalkthroughEnabledHelp": "Nove galerije se začnejo z vklopljeno predstavitvijo. Obstoječe galerije obdržijo svojo nastavitev.",
+      "defaultAllowSharing": "V novih galerijah prikaži gumb Deli",
+      "defaultAllowSharingHelp": "Nove galerije se začnejo z vklopljenim gumbom Deli. Obstoječe galerije obdržijo svojo nastavitev."
     },
     "imageSecurity": {
       "title": "Zaščita slik",
