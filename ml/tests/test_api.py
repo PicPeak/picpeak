@@ -6,6 +6,8 @@ guards, which is where a mistake is a security problem rather than an
 accuracy problem. Model behaviour is the spike's job, not a unit test's.
 """
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -64,6 +66,39 @@ class TestAuth:
     def test_faces_without_token_is_401(self, client):
         r = client.post("/faces", files=_image_file())
         assert r.status_code == 401
+
+    def test_missing_token_is_rejected_without_reading_the_body(self, monkeypatch):
+        from app import main
+
+        monkeypatch.setattr(main.config, "TOKEN", TOKEN)
+        state = {"body_read": False, "downstream_called": False}
+        sent = []
+
+        async def downstream(scope, receive, send):
+            state["downstream_called"] = True
+
+        async def receive():
+            state["body_read"] = True
+            return {"type": "http.request", "body": b"untrusted", "more_body": True}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/faces",
+            "headers": [(b"content-type", b"multipart/form-data; boundary=x")],
+        }
+        asyncio.run(main._UploadAdmissionMiddleware(downstream)(scope, receive, send))
+
+        assert not state["body_read"]
+        assert not state["downstream_called"]
+        assert next(
+            message["status"]
+            for message in sent
+            if message["type"] == "http.response.start"
+        ) == 401
 
     def test_401_body_leaks_nothing(self, client):
         # A prober should not learn whether the header name was even right.
@@ -152,6 +187,58 @@ class TestFaces:
             },
         )
         assert r.status_code == 413
+
+    def test_chunked_oversize_body_is_413_at_the_receive_boundary(self, monkeypatch):
+        from app import main
+
+        monkeypatch.setattr(main.config, "TOKEN", TOKEN)
+        monkeypatch.setattr(main.config, "MAX_IMAGE_BYTES", 4)
+        monkeypatch.setattr(main, "_MULTIPART_SLACK", 2)
+        chunks = iter(
+            [
+                {"type": "http.request", "body": b"1234", "more_body": True},
+                {"type": "http.request", "body": b"567", "more_body": True},
+            ]
+        )
+        forwarded = []
+        sent = []
+
+        async def downstream(scope, receive, send):
+            forwarded.append(await receive())
+            try:
+                forwarded.append(await receive())
+            except Exception:
+                # Model FastAPI translating a form parsing failure to 400;
+                # admission middleware must retain ownership of the 413.
+                await send(
+                    {"type": "http.response.start", "status": 400, "headers": []}
+                )
+                await send({"type": "http.response.body", "body": b"parse failed"})
+
+        async def receive():
+            return next(chunks)
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/faces",
+            "headers": [
+                (b"x-face-ml-token", TOKEN.encode()),
+                (b"content-type", b"multipart/form-data; boundary=x"),
+                (b"transfer-encoding", b"chunked"),
+            ],
+        }
+        asyncio.run(main._UploadAdmissionMiddleware(downstream)(scope, receive, send))
+
+        assert len(forwarded) == 1
+        assert [
+            message["status"]
+            for message in sent
+            if message["type"] == "http.response.start"
+        ] == [413]
 
     def test_oversize_upload_is_read_in_bounded_chunks(self, client, monkeypatch):
         # Streaming the part is what keeps peak memory near the cap: the
