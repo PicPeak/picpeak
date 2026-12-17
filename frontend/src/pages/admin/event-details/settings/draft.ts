@@ -70,7 +70,7 @@ export interface EventFields {
   neutral_photo_labels: boolean;
   // First-visit walkthrough for clients and guests (issue 2551)
   walkthrough_enabled: boolean;
-  // Share button in the gallery header (default on)
+  // Share button in the gallery header (default off)
   allow_sharing: boolean;
   hero_photo_id: number | null;
   customer_name: string;
@@ -354,7 +354,7 @@ export function eventFieldsFromEvent(event: Event, branding: ThemeConfig | null 
     show_exif_to_guests: truthy(event.show_exif_to_guests),
     neutral_photo_labels: truthy(event.neutral_photo_labels),
     walkthrough_enabled: truthy(event.walkthrough_enabled),
-    allow_sharing: event.allow_sharing == null ? true : truthy(event.allow_sharing),
+    allow_sharing: truthy(event.allow_sharing),
     hero_photo_id: event.hero_photo_id || null,
     customer_name: event.customer_name || '',
     customer_email: event.customer_email || '',

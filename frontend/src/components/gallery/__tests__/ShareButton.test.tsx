@@ -1,9 +1,9 @@
 /**
  * Gallery Share button: in every header style while the gallery has a share
- * link, never without one. On a computer it opens a menu (copy link, email,
- * apps) that always carries the gallery's own link; on a touch device it hands
- * the link to the system share sheet, and falls back to the menu when that
- * fails.
+ * link, never without one. On a computer it opens a disclosure panel (copy
+ * link, email, apps) that always carries the gallery's own link; on a touch
+ * device it hands the link to the system share sheet, and falls back to the
+ * panel when that fails. Escape closes the panel and returns focus.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -86,7 +86,7 @@ describe('GalleryLayout Share button', () => {
     setTouch(false);
     renderLayout('standard', '/gallery/zztest-wedding/abc123');
     fireEvent.click(screen.getByRole('button', { name: 'Share' }));
-    expect(screen.getByRole('menu').textContent).toContain(`${window.location.origin}/gallery/zztest-wedding/abc123`);
+    expect(screen.getByText(`${window.location.origin}/gallery/zztest-wedding/abc123`)).toBeTruthy();
   });
 });
 
@@ -97,30 +97,38 @@ describe('ShareButton', () => {
     for (const target of targets) expect(target.href).toContain(encodeURIComponent(GALLERY_URL));
   });
 
-  it('on a computer opens a menu, and Copy link copies the gallery link', async () => {
+  it('on a computer opens the panel, and Copy link copies the gallery link', async () => {
     setTouch(false);
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
     render(<ShareButton url={GALLERY_URL} title="ZZTEST Wedding" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
-    expect(screen.getByRole('menuitem', { name: /WhatsApp/ }).getAttribute('href')).toContain('wa.me');
+    const trigger = screen.getByRole('button', { name: 'Share' });
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.getElementById(trigger.getAttribute('aria-controls') as string)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /WhatsApp/ }).getAttribute('href')).toContain('wa.me');
     await act(async () => {
-      fireEvent.click(screen.getByRole('menuitem', { name: /Copy link/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Copy link/ }));
     });
     expect(writeText).toHaveBeenCalledWith(GALLERY_URL);
     expect(screen.getByText('Link copied')).toBeTruthy();
   });
 
-  it('closes the menu on Escape', () => {
+  it('closes the panel on Escape and puts focus back on the button', () => {
     setTouch(false);
     render(<ShareButton url={GALLERY_URL} title="ZZTEST Wedding" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    const trigger = screen.getByRole('button', { name: 'Share' });
+    fireEvent.click(trigger);
+    screen.getByRole('link', { name: /Email/ }).focus();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Email/ })).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
   });
 
-  it('on a touch device uses the share sheet and shows no menu', async () => {
+  it('on a touch device uses the share sheet and shows no panel', async () => {
     setTouch(true);
     const share = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'share', { configurable: true, value: share });
@@ -129,10 +137,10 @@ describe('ShareButton', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     });
     expect(share).toHaveBeenCalledWith({ title: 'ZZTEST Wedding', url: GALLERY_URL });
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Copy link/ })).toBeNull();
   });
 
-  it('falls back to the menu when the share sheet fails', async () => {
+  it('falls back to the panel when the share sheet fails', async () => {
     setTouch(true);
     const share = vi.fn().mockRejectedValue(Object.assign(new Error('blocked'), { name: 'NotAllowedError' }));
     Object.defineProperty(navigator, 'share', { configurable: true, value: share });
@@ -140,6 +148,6 @@ describe('ShareButton', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     });
-    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Copy link/ })).toBeTruthy();
   });
 });

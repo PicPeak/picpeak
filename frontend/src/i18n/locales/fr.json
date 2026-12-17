@@ -1354,7 +1354,7 @@
     "walkthroughEnabled": "Afficher une visite guidée à la première visite",
     "walkthroughEnabledHelp": "Clients et invités voient lors de leur première visite une courte présentation de ce que propose cette galerie. Ils peuvent la passer et la rouvrir avec l'icône d'aide.",
     "allowSharing": "Afficher un bouton Partager dans la galerie",
-    "allowSharingHelp": "Les visiteurs peuvent transmettre le lien de cette galerie : le copier, l'envoyer par e-mail ou via le menu de partage de leur téléphone. C'est le même lien que celui envoyé au client, donc qui le reçoit peut ouvrir la galerie (une galerie protégée demande toujours le mot de passe).",
+    "allowSharingHelp": "Les visiteurs peuvent transmettre le lien invité de cette galerie : le copier, l'envoyer par e-mail ou via le menu de partage de leur téléphone. Qui le reçoit ouvre la galerie en tant qu'invité, jamais avec l'accès d'un client (une galerie protégée demande toujours le mot de passe).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Les sauts de ligne sont conservés dans les e-mails",
       "preview": "Aperçu :"
@@ -1648,7 +1648,9 @@
       "deliveryDaysHelp": "Si une première sélection démarre sans date promise, la galerie complète est due ce nombre de jours après la date de l'événement.",
       "defaultAllowDecisions": "Approuver / refuser chaque photo",
       "defaultWalkthroughEnabled": "Afficher une visite guidée à la première visite par défaut",
-      "defaultWalkthroughEnabledHelp": "Les nouvelles galeries démarrent avec la visite guidée activée. Les galeries existantes gardent leur propre réglage."
+      "defaultWalkthroughEnabledHelp": "Les nouvelles galeries démarrent avec la visite guidée activée. Les galeries existantes gardent leur propre réglage.",
+      "defaultAllowSharing": "Afficher un bouton Partager dans les nouvelles galeries",
+      "defaultAllowSharingHelp": "Les nouvelles galeries démarrent avec le bouton Partager activé. Les galeries existantes gardent leur propre réglage."
     },
     "imageSecurity": {
       "title": "Protection des images",

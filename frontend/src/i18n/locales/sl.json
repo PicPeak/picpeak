@@ -2701,7 +2701,7 @@
     "walkthroughEnabled": "Ob prvem obisku prikaži predstavitev",
     "walkthroughEnabledHelp": "Stranke in gostje ob prvem obisku vidijo kratko predstavitev tega, kar galerija ponuja. Lahko jo preskočijo in znova odprejo z ikono za pomoč.",
     "allowSharing": "V galeriji prikaži gumb Deli",
-    "allowSharingHelp": "Obiskovalci lahko povezavo do te galerije posredujejo naprej: jo kopirajo, pošljejo po e-pošti ali prek menija za deljenje v telefonu. To je ista povezava, ki jo pošljete stranki, zato jo lahko odpre vsak, ki jo prejme (galerija z geslom ga še vedno zahteva).",
+    "allowSharingHelp": "Obiskovalci lahko povezavo za goste do te galerije posredujejo naprej: jo kopirajo, pošljejo po e-pošti ali prek menija za deljenje v telefonu. Kdor jo prejme, odpre galerijo kot gost, nikoli z dostopom stranke (galerija z geslom ga še vedno zahteva).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Prelomi vrstic se ohranijo v e-poštnih sporočilih",
       "preview": "Predogled:"
@@ -3030,7 +3030,9 @@
       "deliveryDaysHelp": "Če se prvi izbor začne brez obljubljenega datuma, je celotna galerija zapadla toliko dni po datumu dogodka.",
       "defaultAllowDecisions": "Odobri / zavrni posamezno fotografijo",
       "defaultWalkthroughEnabled": "Ob prvem obisku privzeto prikaži predstavitev",
-      "defaultWalkthroughEnabledHelp": "Nove galerije se začnejo z vklopljeno predstavitvijo. Obstoječe galerije obdržijo svojo nastavitev."
+      "defaultWalkthroughEnabledHelp": "Nove galerije se začnejo z vklopljeno predstavitvijo. Obstoječe galerije obdržijo svojo nastavitev.",
+      "defaultAllowSharing": "V novih galerijah prikaži gumb Deli",
+      "defaultAllowSharingHelp": "Nove galerije se začnejo z vklopljenim gumbom Deli. Obstoječe galerije obdržijo svojo nastavitev."
     },
     "imageSecurity": {
       "title": "Zaščita slik",

@@ -1337,7 +1337,7 @@
     "walkthroughEnabled": "Rondleiding bij het eerste bezoek tonen",
     "walkthroughEnabledHelp": "Klanten en gasten zien bij hun eerste bezoek een korte rondleiding langs wat deze galerij biedt. Ze kunnen hem overslaan en opnieuw openen met het help-pictogram.",
     "allowSharing": "Deelknop in de galerij tonen",
-    "allowSharingHelp": "Bezoekers kunnen de link van deze galerij doorgeven: kopiëren, mailen of versturen via het deelmenu van hun telefoon. Het is dezelfde link die u de klant stuurt, dus wie hem krijgt kan de galerij openen (een galerij met wachtwoord vraagt daar nog steeds om).",
+    "allowSharingHelp": "Bezoekers kunnen de gastlink van deze galerij doorgeven: kopiëren, mailen of versturen via het deelmenu van hun telefoon. Wie hem krijgt, opent de galerij als gast, nooit met de toegang van een klant (een galerij met wachtwoord vraagt daar nog steeds om).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Regeleinden blijven behouden in e-mails",
       "preview": "Voorbeeld:"
@@ -1627,7 +1627,9 @@
       "deliveryDaysHelp": "Als een eerste selectie start zonder toegezegde datum, is de volledige galerie zoveel dagen na de evenementdatum verschuldigd.",
       "defaultAllowDecisions": "Goedkeuren / afwijzen per foto",
       "defaultWalkthroughEnabled": "Rondleiding bij het eerste bezoek standaard tonen",
-      "defaultWalkthroughEnabledHelp": "Nieuwe galerijen starten met de rondleiding ingeschakeld. Bestaande galerijen houden hun eigen instelling."
+      "defaultWalkthroughEnabledHelp": "Nieuwe galerijen starten met de rondleiding ingeschakeld. Bestaande galerijen houden hun eigen instelling.",
+      "defaultAllowSharing": "Deelknop tonen in nieuwe galerijen",
+      "defaultAllowSharingHelp": "Nieuwe galerijen starten met de deelknop ingeschakeld. Bestaande galerijen houden hun eigen instelling."
     },
     "imageSecurity": {
       "title": "Afbeeldingsbeveiliging",

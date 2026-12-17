@@ -1048,8 +1048,8 @@ module.exports = (router) => {
         live_refresh: formatBoolean(parseBooleanInput(source.live_refresh, false)),
         // The first-visit walkthrough is guest-facing behaviour too (issue 2551).
         walkthrough_enabled: formatBoolean(parseBooleanInput(source.walkthrough_enabled, false)),
-        // So is the Share button, on unless the source turned it off.
-        allow_sharing: formatBoolean(parseBooleanInput(source.allow_sharing, true)),
+        // So is the Share button.
+        allow_sharing: formatBoolean(parseBooleanInput(source.allow_sharing, false)),
         allow_downloads: source.allow_downloads,
         disable_right_click: source.disable_right_click,
         enable_devtools_protection: source.enable_devtools_protection,

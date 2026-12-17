@@ -240,7 +240,7 @@ describe('generic settings writers and reads (behaviour pins)', () => {
 
     it('general: the boolean keys accept true/"true"/1/"1" only', async () => {
       const keys = [
-        'event_default_show_credits_to_guests', 'event_default_walkthrough_enabled',
+        'event_default_show_credits_to_guests', 'event_default_walkthrough_enabled', 'event_default_allow_sharing',
         'event_default_folder_structure', 'first_look_keyword_detection',
       ];
       for (const truthy of [true, 'true', 1, '1']) {

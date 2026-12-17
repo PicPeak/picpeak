@@ -120,8 +120,8 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
     show_credits_to_guests: showCreditsInput,
     // First-visit walkthrough (issue 2551). undefined = take the Event Defaults value.
     walkthrough_enabled: walkthroughInput,
-    // Share button in the gallery header, on unless sent as false.
-    allow_sharing = true,
+    // Share button in the gallery header. undefined = take the Event Defaults value.
+    allow_sharing: allowSharingInput,
     allow_downloads = true,
     disable_right_click = false,
     enable_devtools_protection: enableDevtoolsProtectionInput,
@@ -298,6 +298,10 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
   // First-visit walkthrough (issue 2551): Settings > Events default when the
   // body omits it, off when that is unset too.
   const walkthrough_enabled = await bodyOrSettingBoolean(walkthroughInput, 'event_default_walkthrough_enabled', false);
+
+  // Share button in the gallery header: Settings > Events default when the
+  // body omits it, off when that is unset too.
+  const allow_sharing = await bodyOrSettingBoolean(allowSharingInput, 'event_default_allow_sharing', false);
 
   // Sub-toggle defaults from the global Settings > Events values (#1044).
   // One batched read; an explicitly-sent body value still wins.
@@ -505,7 +509,7 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
     guest_name_mode,
     show_credits_to_guests: formatBoolean(show_credits_to_guests),
     walkthrough_enabled: formatBoolean(walkthrough_enabled),
-    allow_sharing: formatBoolean(parseBooleanInput(allow_sharing, true)),
+    allow_sharing: formatBoolean(allow_sharing),
     allow_downloads: formatBoolean(allow_downloads !== undefined ? allow_downloads : true),
     disable_right_click: formatBoolean(disable_right_click !== undefined ? disable_right_click : false),
     enable_devtools_protection: formatBoolean(effectiveEnableDevtoolsProtection),

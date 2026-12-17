@@ -62,7 +62,7 @@ export interface Event {
   neutral_photo_labels?: boolean | number;
   // First-visit walkthrough for clients and guests (issue 2551).
   walkthrough_enabled?: boolean | number;
-  // Share button in the gallery header (default on).
+  // Share button in the gallery header (default off).
   allow_sharing?: boolean | number;
   // Reveal mode (#838)
   reveal_mode?: boolean;

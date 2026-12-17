@@ -3097,7 +3097,7 @@
     "walkthroughEnabled": "Show a first-visit walkthrough",
     "walkthroughEnabledHelp": "Clients and guests see a short guided tour of what this gallery offers on their first visit. They can skip it and open it again with the help icon.",
     "allowSharing": "Show a Share button in the gallery",
-    "allowSharingHelp": "Visitors can pass this gallery's link on: copy it, email it or send it with their phone's share sheet. It is the same link you send the client, so whoever receives it can open the gallery (a password gallery still asks for the password).",
+    "allowSharingHelp": "Visitors can pass this gallery's guest link on: copy it, email it or send it with their phone's share sheet. Whoever receives it opens the gallery as a guest, never with a client's access (a password gallery still asks for the password).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Line breaks will be preserved in emails",
       "preview": "Preview:",
@@ -3577,7 +3577,9 @@
       "deliveryDaysHelp": "When a first look starts without a promised date, the full gallery is due this many days after the event date.",
       "defaultAllowDecisions": "Approve / reject per photo",
       "defaultWalkthroughEnabled": "Show a first-visit walkthrough by default",
-      "defaultWalkthroughEnabledHelp": "New galleries start with the short guided tour switched on. Existing galleries keep their own setting."
+      "defaultWalkthroughEnabledHelp": "New galleries start with the short guided tour switched on. Existing galleries keep their own setting.",
+      "defaultAllowSharing": "Show a Share button in new galleries",
+      "defaultAllowSharingHelp": "New galleries start with the Share button switched on. Existing galleries keep their own setting."
     },
     "imageSecurity": {
       "title": "Image Protection",

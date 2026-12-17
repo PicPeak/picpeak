@@ -57,6 +57,7 @@ const {
   galleryFullResolutionDenial, isRemuxWebKey, MAXIMUM_PROTECTION_CAP, capsFullSizeView,
 } = require('./galleryAssetPolicy');
 const { buildShareLinkVariants, getEventShareToken } = require('./shareLinkService');
+const { isLoopbackBase } = require('../utils/frontendUrl');
 /**
  * The photos a viewer's list is made of, before sorting and paging: this
  * event's processed photos, the viewer's visibility rule, the slideshow pin
@@ -129,13 +130,18 @@ async function hasMediaProcessing({ event, accessLevel, hiddenForGuest, fullView
  * The link the gallery Share button hands out: the event's own share link,
  * built the way the admin's copy is. null when the admin switched sharing
  * off, and for a Live Slideshow token, which is display-only and must not
- * turn into a gallery link.
+ * turn into a gallery link. When the only base on hand is loopback (e.g. an
+ * explicit FRONTEND_URL=http://localhost:3000 with no public site URL set),
+ * the path alone, as the slideshow QR does: the gallery page resolves it
+ * against the address the visitor is actually on, instead of handing guests
+ * a link to their own localhost.
  */
 async function galleryShareUrl(event, accessLevel) {
-  if (accessLevel === 'slideshow' || !parseBooleanInput(event.allow_sharing, true)) return null;
+  if (accessLevel === 'slideshow' || !parseBooleanInput(event.allow_sharing, false)) return null;
   const shareToken = getEventShareToken(event);
   if (!shareToken) return null;
-  return (await buildShareLinkVariants({ slug: event.slug, shareToken })).shareUrl;
+  const { shareUrl, sharePath } = await buildShareLinkVariants({ slug: event.slug, shareToken });
+  return isLoopbackBase(shareUrl) ? sharePath : shareUrl;
 }
 
 /**
@@ -827,7 +833,12 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
       // Share button: the gallery's own share link, as the admin hands it out
       // (public site URL, short form when that setting is on). It opens the
       // gallery no further than it already is: a password gallery still asks.
-      share_url: await galleryShareUrl(event, accessLevel),
+      // Only page 1 carries it (the client reads the event from page 1), the
+      // embed (stillsOnly) drops it, and a gallery hidden until its reveal
+      // gets none, so nobody shares a link to the "not yet" screen.
+      share_url: (page === 1 && !stillsOnly && !hiddenForGuest)
+        ? await galleryShareUrl(event, accessLevel)
+        : null,
       // "People in this gallery" (#1074). False whenever the global flag
       // is off, detection is off for this event, or the photographer chose
       // to keep the strip to themselves — the frontend renders no face UI

@@ -185,6 +185,8 @@ export interface EventSettings {
   event_default_show_credits_to_guests: boolean;
   // First-visit walkthrough for new galleries (issue 2551).
   event_default_walkthrough_enabled: boolean;
+  // Share button in the gallery header, for new galleries.
+  event_default_allow_sharing: boolean;
   // Folders + two-stage delivery (issues 1786, 1562).
   event_default_folder_structure: boolean;
   event_default_delivery_days: number;
@@ -325,6 +327,7 @@ const eventFromSettings = (settings: Record<string, any>): EventSettings => ({
     : 'off',
   event_default_show_credits_to_guests: toBoolean(settings.event_default_show_credits_to_guests, false),
   event_default_walkthrough_enabled: toBoolean(settings.event_default_walkthrough_enabled, false),
+  event_default_allow_sharing: toBoolean(settings.event_default_allow_sharing, false),
   // Fallbacks mirror the backend (eventCreationService, deliveryService,
   // folderTreeService.getFirstLookKeywords).
   event_default_folder_structure: toBoolean(settings.event_default_folder_structure, true),

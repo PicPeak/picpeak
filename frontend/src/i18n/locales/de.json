@@ -3830,7 +3830,7 @@
     "walkthroughEnabled": "Rundgang beim ersten Besuch anzeigen",
     "walkthroughEnabledHelp": "Kunden und Gäste sehen beim ersten Besuch eine kurze Einführung in das, was diese Galerie bietet. Sie können sie überspringen und über das Hilfe-Symbol erneut öffnen.",
     "allowSharing": "Teilen-Schaltfläche in der Galerie anzeigen",
-    "allowSharingHelp": "Besucher können den Link dieser Galerie weitergeben: kopieren, per E-Mail senden oder über das Teilen-Menü ihres Telefons verschicken. Es ist derselbe Link, den Sie dem Kunden senden, wer ihn erhält, kann die Galerie öffnen (eine Galerie mit Passwort fragt weiterhin danach).",
+    "allowSharingHelp": "Besucher können den Gästelink dieser Galerie weitergeben: kopieren, per E-Mail senden oder über das Teilen-Menü ihres Telefons verschicken. Wer ihn erhält, öffnet die Galerie als Gast, nie mit den Rechten eines Kunden (eine Galerie mit Passwort fragt weiterhin danach).",
     "welcomeEditor": {
       "lineBreaksPreserved": "Zeilenumbrüche bleiben in E-Mails erhalten",
       "preview": "Vorschau:",
@@ -4244,7 +4244,9 @@
       "deliveryDaysHelp": "Startet eine erste Auswahl ohne zugesagtes Datum, ist die vollständige Galerie so viele Tage nach dem Eventdatum fällig.",
       "defaultAllowDecisions": "Freigabe / Ablehnung pro Foto",
       "defaultWalkthroughEnabled": "Rundgang beim ersten Besuch standardmäßig anzeigen",
-      "defaultWalkthroughEnabledHelp": "Neue Galerien starten mit eingeschaltetem Rundgang. Bestehende Galerien behalten ihre eigene Einstellung."
+      "defaultWalkthroughEnabledHelp": "Neue Galerien starten mit eingeschaltetem Rundgang. Bestehende Galerien behalten ihre eigene Einstellung.",
+      "defaultAllowSharing": "Teilen-Schaltfläche in neuen Galerien anzeigen",
+      "defaultAllowSharingHelp": "Neue Galerien starten mit eingeschalteter Teilen-Schaltfläche. Bestehende Galerien behalten ihre eigene Einstellung."
     },
     "imageSecurity": {
       "title": "Bildschutz",

@@ -1997,6 +1997,10 @@ async function prepareGeneralSettings(settings, ctx) {
   if (Object.prototype.hasOwnProperty.call(settings, 'event_default_walkthrough_enabled')) {
     settings.event_default_walkthrough_enabled = isTrueInput(settings.event_default_walkthrough_enabled);
   }
+  // Share button default for new galleries.
+  if (Object.prototype.hasOwnProperty.call(settings, 'event_default_allow_sharing')) {
+    settings.event_default_allow_sharing = isTrueInput(settings.event_default_allow_sharing);
+  }
 
   // Folders (issue 1786) and two-stage delivery (issue 1562).
   for (const key of ['event_default_folder_structure', 'first_look_keyword_detection']) {

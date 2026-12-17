@@ -1892,7 +1892,7 @@
     "walkthroughEnabled": "Mostrar um tour na primeira visita",
     "walkthroughEnabledHelp": "Clientes e convidados veem na primeira visita um breve tour pelo que esta galeria oferece. Eles podem pular e abrir de novo pelo ícone de ajuda.",
     "allowSharing": "Mostrar um botão Compartilhar na galeria",
-    "allowSharingHelp": "Os visitantes podem repassar o link desta galeria: copiar, enviar por e-mail ou pelo menu de compartilhamento do celular. É o mesmo link que você envia ao cliente, então quem o receber pode abrir a galeria (uma galeria com senha continua pedindo a senha).",
+    "allowSharingHelp": "Os visitantes podem repassar o link de convidado desta galeria: copiar, enviar por e-mail ou pelo menu de compartilhamento do celular. Quem o receber abre a galeria como convidado, nunca com o acesso de um cliente (uma galeria com senha continua pedindo a senha).",
     "welcomeEditor": {
       "lineBreaksPreserved": "As quebras de linha são mantidas nos e-mails",
       "preview": "Pré-visualização:",
@@ -2369,6 +2369,8 @@
       "defaultAllowDecisions": "Aprovar / rejeitar cada foto",
       "defaultWalkthroughEnabled": "Mostrar um tour na primeira visita por padrão",
       "defaultWalkthroughEnabledHelp": "Novas galerias começam com o tour ativado. Galerias existentes mantêm a própria configuração.",
+      "defaultAllowSharing": "Mostrar um botão Compartilhar nas novas galerias",
+      "defaultAllowSharingHelp": "Novas galerias começam com o botão Compartilhar ativado. Galerias existentes mantêm a própria configuração.",
       "lightboxMaxZoom": "Zoom máximo do visualizador",
       "lightboxMaxZoomHelp": "Permite que os visitantes ampliem as imagens além do tamanho original em pixels. Um zoom maior amplia os pixels existentes; não acrescenta detalhes à imagem. Intervalo permitido: 100–1000. Padrão: 100. Vale para todas as galerias, inclusive as existentes.",
       "defaultFeedbackEnabled": "Ativar o feedback dos convidados por padrão",

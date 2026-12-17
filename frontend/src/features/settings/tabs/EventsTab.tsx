@@ -323,6 +323,26 @@ export const EventsTab: React.FC<EventsTabProps> = ({
             </label>
           </div>
 
+          {/* Share button default: new galleries only. */}
+          <div>
+            <label className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                checked={eventSettings.event_default_allow_sharing}
+                onChange={(e) => setEventSettings(prev => ({ ...prev, event_default_allow_sharing: e.target.checked }))}
+                className="mt-1 w-4 h-4 text-accent rounded focus:ring-accent"
+              />
+              <div>
+                <span className="text-sm font-medium text-body">
+                  {t('settings.events.defaultAllowSharing', 'Show a Share button in new galleries')}
+                </span>
+                <p className="text-xs text-muted mt-1">
+                  {t('settings.events.defaultAllowSharingHelp', 'New galleries start with the Share button switched on. Existing galleries keep their own setting.')}
+                </p>
+              </div>
+            </label>
+          </div>
+
           {/* Download limit default (issue 1560) */}
           <div>
             <label
