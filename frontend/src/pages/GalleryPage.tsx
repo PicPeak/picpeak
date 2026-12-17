@@ -5,7 +5,6 @@ import { useParams, Link } from 'react-router-dom';
 import { AlertCircle, Check, Clock, Copy } from 'lucide-react';
 import { differenceInDays } from 'date-fns';
 import { useTranslation } from 'react-i18next';
-import i18next from 'i18next';
 import { useLocalizedDate } from '../hooks/useLocalizedDate';
 import { usePublicSettings } from '../hooks/usePublicSettings';
 
@@ -27,7 +26,6 @@ import { detectInAppBrowser } from '../utils/inAppBrowser';
 import { isAdminSessionExpired, isPasswordChangeRequired } from '../utils/passwordChangeRequired';
 import { isShareToken } from '../utils/shareToken';
 import { parseDateValue } from '../utils/parseDateValue';
-import { serverErrorMessage } from '../utils/serverErrorMessage';
 
 export const GalleryPage: React.FC = () => {
   const { slug: rawSlug, token: rawToken } = useParams<{ slug: string; token?: string }>();
@@ -205,7 +203,7 @@ export const GalleryPage: React.FC = () => {
           }
           const message = error?.response?.data?.error;
           if (message) {
-            setLoginError(serverErrorMessage(error, message, i18next.t('gallery.failedToLoad', 'Failed to load gallery')));
+            setLoginError(message);
           }
         })
         .finally(() => {

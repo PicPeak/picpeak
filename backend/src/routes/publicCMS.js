@@ -2,7 +2,6 @@ const express = require('express');
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 const { parseBoolean } = require('../utils/dbCompat');
-const { cmsVersion } = require('../utils/cmsLanguage');
 const router = express.Router();
 
 // Get public CMS page
@@ -18,7 +17,8 @@ router.get('/pages/:slug', async (req, res) => {
     }
     
     // Return the appropriate language version
-    const { title, content } = cmsVersion(page, lang);
+    const title = lang === 'de' ? page.title_de : page.title_en;
+    const content = lang === 'de' ? page.content_de : page.content_en;
     
     res.json({
       title,

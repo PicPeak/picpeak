@@ -20,7 +20,8 @@ function issuerIntlLocale(countryCode) {
  * The number format a document or email language implies when the business's
  * country does not fix one: German documents write 1'000.00 like the DACH
  * businesses they mostly come from, Portuguese ones 1.000,00 (pt is
- * Brazilian Portuguese), Polish ones 1 000,00 (pl-PL), everything else en-GB.
+ * Brazilian Portuguese), Polish ones 12 345,00 (pl-PL groups only from
+ * 10 000 up: 1000,00), everything else en-GB.
  */
 function languageIntlLocale(language) {
   if (language === 'de') return 'de-CH';

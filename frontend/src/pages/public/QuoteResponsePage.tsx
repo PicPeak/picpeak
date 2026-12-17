@@ -60,7 +60,6 @@ import {
  * "YYYY-MM-DD" forms; returns the original if parsing fails.
  */
 import { formatShortDate } from '../../utils/dateShort';
-import { serverErrorMessage } from '../../utils/serverErrorMessage';
 
 /** The longest message the server accepts with an acceptance. */
 const MESSAGE_MAX_LENGTH = 2000;
@@ -289,11 +288,7 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
           await totalsQuery.refetch();
         } else {
           setError(
-            serverErrorMessage(
-              err,
-              err?.response?.data?.error || err.message || 'Something went wrong',
-              t('quoteResponse.genericError', 'Something went wrong. Please try again.'),
-            ),
+            err?.response?.data?.error || err.message || 'Something went wrong',
           );
         }
       } finally {

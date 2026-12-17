@@ -145,26 +145,6 @@ describe('admin API', () => {
     for (const anchor of anchors) expect(html).toContain(`id="${anchor}"`);
   });
 
-  test('renders in Polish when that is the default language, and in English for a language it has no text for', async () => {
-    await setFeatureFlags(db, { websiteBuilder: true });
-    const { document: raw } = await service._internal.initialDocument();
-    const { document } = require('../../src/services/website/document').normalizeDocument(raw);
-    const preview = async () => (await request(app).post('/api/admin/website/preview').set(auth(adminId))
-      .send({ document, pageId: document.pages[0].id })).body.html;
-    try {
-      await setSetting('general_default_language', 'pl');
-      const polish = await preview();
-      expect(polish).toContain('<html lang="pl">');
-      expect(polish).toContain('Przejdź do treści');
-      await setSetting('general_default_language', 'fr');
-      const fallback = await preview();
-      expect(fallback).toContain('<html lang="en">');
-      expect(fallback).toContain('Skip to content');
-    } finally {
-      await db('app_settings').where({ setting_key: 'general_default_language' }).del();
-    }
-  });
-
   test('the seeded template is imported only when visitors see it', async () => {
     await setSetting('general_public_site_enabled', true);
     expect((await service._internal.initialDocument()).imported).toBe(true);

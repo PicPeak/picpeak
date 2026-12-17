@@ -50,7 +50,7 @@ function renderSigningCertificate({
       });
       doc.on('error', reject);
 
-      const fonts = registerThemeFonts(doc, issuer, theme);
+      const fonts = registerThemeFonts(doc, issuer, theme, { locale, contract, signers, events, attachments, legalNotice });
       const left = PAGE.marginLeft;
       const width = PAGE.contentWidth;
       const labelW = 170;

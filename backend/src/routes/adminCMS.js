@@ -76,8 +76,6 @@ router.put('/pages/:slug', adminAuth, requirePermission('cms.edit'), [
   body('title_de').optional().isString(),
   body('content_en').optional().isString(),
   body('content_de').optional().isString(),
-  body('title_pl').optional({ nullable: true }).isString(),
-  body('content_pl').optional({ nullable: true }).isString(),
   body('logo_url').optional({ nullable: true }).isString(),
   body('use_external_url').optional().isBoolean(),
   body('external_url').optional({ nullable: true }).isString(),
@@ -90,7 +88,7 @@ router.put('/pages/:slug', adminAuth, requirePermission('cms.edit'), [
     }
 
     const { slug } = req.params;
-    const { title_en, title_de, content_en, content_de, title_pl, content_pl, logo_url, use_external_url, external_url } = req.body;
+    const { title_en, title_de, content_en, content_de, logo_url, use_external_url, external_url } = req.body;
 
     // When the external-URL toggle is on, the URL must parse and use https://.
     // express-validator's isURL() is too permissive (allows http:, ftp:, etc.) —
@@ -123,9 +121,6 @@ router.put('/pages/:slug', adminAuth, requirePermission('cms.edit'), [
       content_de,
       updated_at: new Date()
     };
-    // Only when sent, so a client saving just the en/de tabs never clears Polish.
-    if (title_pl !== undefined) updateFields.title_pl = title_pl;
-    if (content_pl !== undefined) updateFields.content_pl = content_pl;
     // Only touch logo_url when explicitly present so partial updates
     // (e.g. text-only edits) don't accidentally clear the upload.
     if (Object.prototype.hasOwnProperty.call(req.body, 'logo_url')) {
@@ -156,7 +151,7 @@ router.put('/pages/:slug', adminAuth, requirePermission('cms.edit'), [
     );
 
     if (!updated.use_external_url) changedEvidence(res, 'cms_content_editing', page, updated,
-      ['title_en', 'title_de', 'content_en', 'content_de', 'title_pl', 'content_pl']);
+      ['title_en', 'title_de', 'content_en', 'content_de']);
     res.json(updated);
   } catch (error) {
     logger.error('Error updating CMS page:', error);

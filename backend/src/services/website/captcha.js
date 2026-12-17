@@ -58,19 +58,16 @@ function websiteCsp(provider = null) {
   return Object.entries(policy).map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');
 }
 
-/** Website languages both captcha providers can show their widget in. */
-const CAPTCHA_LANGS = new Set(['en', 'de', 'pl']);
-
 /** The widget inside the form, and the provider's script. Keys are checked shapes (contactSettings). */
 function widgetHtml(captcha, { locale, esc }) {
   if (captcha.provider === 'friendly') {
     const endpoint = captcha.endpoint === 'eu' ? ' data-api-endpoint="eu"' : '';
-    return `<div class="frc-captcha" data-sitekey="${esc(captcha.siteKey)}"${endpoint} data-start="focus" lang="${CAPTCHA_LANGS.has(locale) ? locale : 'en'}"></div>`
+    return `<div class="frc-captcha" data-sitekey="${esc(captcha.siteKey)}"${endpoint} data-start="focus" lang="${locale === 'de' ? 'de' : 'en'}"></div>`
       + `<script type="module" src="${FRIENDLY_SDK.base}${FRIENDLY_SDK.module.file}" integrity="${FRIENDLY_SDK.module.integrity}" crossorigin="anonymous" async defer></script>`
       + `<script nomodule src="${FRIENDLY_SDK.base}${FRIENDLY_SDK.compat.file}" integrity="${FRIENDLY_SDK.compat.integrity}" crossorigin="anonymous" async defer></script>`;
   }
   return `<div class="g-recaptcha" data-sitekey="${esc(captcha.siteKey)}"></div>`
-    + `<script src="https://www.google.com/recaptcha/api.js?hl=${CAPTCHA_LANGS.has(locale) ? locale : 'en'}" async defer></script>`;
+    + `<script src="https://www.google.com/recaptcha/api.js?hl=${locale === 'de' ? 'de' : 'en'}" async defer></script>`;
 }
 
 /**

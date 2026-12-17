@@ -6820,8 +6820,7 @@
     "enterTestEmail": "Podaj testowy adres e-mail",
     "eventCreationFailed": "Nie udało się utworzyć galerii",
     "noShareLink": "Brak dostępnego linku do udostępnienia",
-    "copyFailed": "Nie udało się skopiować linku",
-    "tooManyRequests": "Zbyt wiele prób. Odczekaj chwilę i spróbuj ponownie."
+    "copyFailed": "Nie udało się skopiować linku"
   },
   "validation": {
     "eventNameRequired": "Nazwa galerii jest wymagana",
@@ -9185,8 +9184,7 @@
       "openToRespond": "Otwórz, aby odpowiedzieć",
       "viewPdf": "Zobacz PDF",
       "popupBlocked": "Zezwól na wyskakujące okna dla tej strony, aby wyświetlić PDF oferty.",
-      "backToList": "Wróć do ofert",
-      "pdfError": "Nie udało się wczytać PDF oferty. Spróbuj ponownie."
+      "backToList": "Wróć do ofert"
     },
     "bills": {
       "title": "Faktury",
@@ -9210,8 +9208,7 @@
         "storno": "Faktura korygująca"
       },
       "cancelsLabel": "Koryguje fakturę",
-      "cancelledByLabel": "Anulowana fakturą korygującą",
-      "pdfError": "Nie udało się wczytać PDF faktury. Spróbuj ponownie."
+      "cancelledByLabel": "Anulowana fakturą korygującą"
     },
     "sort": {
       "label": "Sortowanie",
@@ -9322,8 +9319,7 @@
       "expiredHint": "Czas na podpisanie minął, zanim złożono wszystkie podpisy, więc nie można jej już podpisać.",
       "completeDetails": "Uzupełnij moje dane",
       "signedWaiting": "Podpisałeś(-aś) — czekamy na pozostałe osoby.",
-      "turnAfter": "Twoja kolej po: {{name}}.",
-      "downloadError": "Pobieranie nie powiodło się. Spróbuj ponownie."
+      "turnAfter": "Twoja kolej po: {{name}}."
     },
     "documents": {
       "title": "Dokumenty",
@@ -12157,8 +12153,7 @@
       "labelDe": "Informacja prawna w podpisanych umowach (niemiecki)",
       "labelEn": "Informacja prawna w podpisanych umowach (angielski)",
       "placeholder": "Puste: standardowa informacja (zwykły podpis elektroniczny, nie dla umów wymagających formy pisemnej).",
-      "help": "Zamrażana w każdej umowie przy wysłaniu, wyświetlana na stronie podpisu i drukowana w certyfikacie podpisu. Zmiana dotyczy tylko umów wysłanych później.",
-      "labelPl": "Informacja prawna na podpisanych umowach (polski)"
+      "help": "Zamrażana w każdej umowie przy wysłaniu, wyświetlana na stronie podpisu i drukowana w certyfikacie podpisu. Zmiana dotyczy tylko umów wysłanych później."
     },
     "crm_contracts_alert_unknown_tokens_per_hour": {
       "label": "Alert po nieznanych linkach do podpisu na godzinę, łącznie dla wszystkich odwiedzających"
@@ -12243,8 +12238,7 @@
       "label": "Twoja wiadomość do nas (opcjonalnie)",
       "placeholder": "Czy jest coś, o czym powinniśmy wiedzieć? Wiadomość zostanie wysłana razem z akceptacją.",
       "yours": "Twoja wiadomość"
-    },
-    "genericError": "Coś poszło nie tak. Spróbuj ponownie."
+    }
   },
   "reminderTemplates": {
     "title": "E-maile z przypomnieniem przed wydarzeniem",
@@ -12734,8 +12728,7 @@
         "remove": "Usuń oświadczenie {{number}}",
         "textDe": "Brzmienie (niemiecki)",
         "textEn": "Brzmienie (angielski)",
-        "add": "Dodaj oświadczenie",
-        "textPl": "Treść (polski)"
+        "add": "Dodaj oświadczenie"
       },
       "check": {
         "run": "Sprawdź",
@@ -13333,9 +13326,7 @@
         "km": "km",
         "flat": "ryczałt"
       }
-    },
-    "signFailed": "Nie udało się podpisać umowy. Spróbuj ponownie.",
-    "uploadFailed": "Przesyłanie nie powiodło się. Spróbuj ponownie."
+    }
   },
   "crmOverview": {
     "title": "Przegląd CRM",

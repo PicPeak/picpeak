@@ -10,7 +10,6 @@
 const crypto = require('crypto');
 const { db } = require('../../database/db');
 const { getAppSettings } = require('../../utils/appSettings');
-const { cmsVersion } = require('../../utils/cmsLanguage');
 const { isFeatureEnabled } = require('../../middleware/requireFeatureFlag');
 const { getFrontendBaseUrl } = require('../../utils/frontendUrl');
 const { AppError } = require('../../utils/errors');
@@ -148,10 +147,10 @@ const SYSTEM_PAGE_SLUGS = [...LEGAL_SLUGS, 'not-found'];
 async function renderCmsPage(document, row, { notFound = false, ...options } = {}) {
   const { slug } = row;
   const ctx = await buildContext(document, { id: `system-${slug}`, slug, title: '', navLabel: '', blocks: [], seo: { title: '', description: '', image: null } }, options);
-  const version = cmsVersion(row, ctx.locale);
-  ctx.page.title = version.title || row.title_en || row.title_de || slug;
+  const de = ctx.locale === 'de';
+  ctx.page.title = (de ? row.title_de : row.title_en) || row.title_en || row.title_de || slug;
   if (notFound) ctx.robots = 'noindex';
-  const content = sanitizeCmsHtml(version.content || row.content_en || '');
+  const content = sanitizeCmsHtml((de ? row.content_de : row.content_en) || row.content_en || '');
   return renderSystemPage(ctx, { content, notFound });
 }
 

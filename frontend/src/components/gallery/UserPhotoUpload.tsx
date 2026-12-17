@@ -16,7 +16,6 @@ import { prepareGuestUpload } from '../../utils/guestUploadDownscale';
 import { getGalleryToken } from '../../utils/galleryAuthStorage';
 import { uploadMultipartBudget } from '../../utils/uploadMultipartBudget';
 import { uploadGuestFileInChunks } from '../../services/guestChunkedUpload';
-import { serverErrorMessage } from '../../utils/serverErrorMessage';
 
 interface UserPhotoUploadProps {
   eventId: number;
@@ -474,11 +473,7 @@ export const UserPhotoUpload: React.FC<UserPhotoUploadProps> = ({
         failedCount++;
         
         // Show specific error message
-        const errorMessage = serverErrorMessage(
-          error,
-          error.response?.data?.error || error.message || 'Upload failed',
-          t('toast.uploadError', 'Upload failed'),
-        );
+        const errorMessage = error.response?.data?.error || error.message || 'Upload failed';
         toast.error(`${file.name}: ${errorMessage}`);
       }
     }

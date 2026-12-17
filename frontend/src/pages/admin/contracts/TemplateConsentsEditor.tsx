@@ -108,14 +108,12 @@ export const TemplateConsentsEditor: React.FC<{
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {(['de', 'en', 'pl'] as const).map((locale) => (
+                {(['de', 'en'] as const).map((locale) => (
                   <div key={locale}>
                     <label htmlFor={`${id}-${locale}`} className={labelClass}>
                       {locale === 'de'
                         ? t('contracts.templates.consents.textDe', 'Wording (German)')
-                        : locale === 'pl'
-                          ? t('contracts.templates.consents.textPl', 'Wording (Polish)')
-                          : t('contracts.templates.consents.textEn', 'Wording (English)')}
+                        : t('contracts.templates.consents.textEn', 'Wording (English)')}
                     </label>
                     <textarea
                       id={`${id}-${locale}`}

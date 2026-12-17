@@ -27,7 +27,7 @@
 
 const PDFDocument = require('pdfkit');
 const { SwissQRBill, Table } = require('swissqrbill/pdf');
-const { t, documentLocale } = require('./pdf-i18n');
+const { t, documentLocale, LABELS } = require('./pdf-i18n');
 const {
   cityLine, cityLines, printsCountryLine, domesticCountryFor, isUnitedKingdom, isIreland,
 } = require('../utils/postalAddress');
@@ -1821,7 +1821,7 @@ function measureClosingBlocks(ctx, PAGE, { isStorno }) {
   });
   scrap._theme = ctx.theme;
   scrap._page = PAGE;
-  scrap._fonts = registerThemeFonts(scrap, ctx.issuer, ctx.theme);
+  scrap._fonts = registerThemeFonts(scrap, ctx.issuer, ctx.theme, ctx);
   const body = bodyText(scrap);
   const top = PAGE.marginTop;
   // Each block is measured on its own as well as together: pinned, only the
@@ -2163,15 +2163,27 @@ async function appendEpcQr(doc, ctx) {
   }
 }
 
-/** Register the theme's faces; falls back to the issuer's family, then Helvetica. */
-function registerThemeFonts(doc, issuer = {}, theme = null) {
+/**
+ * Register the theme's faces; falls back to the issuer's family, then
+ * Helvetica. `content` is the data the document prints, and its `locale`
+ * brings in the labels it prints (Russian headings are Cyrillic): when any of
+ * it has characters that font cannot show (ą, ł, Cyrillic, …), the complete
+ * IBM Plex Sans is used instead (services/pdf/fonts.js).
+ */
+function registerThemeFonts(doc, issuer = {}, theme = null, content = null) {
   const fontFamily = (theme && theme.fontFamily) || issuer.pdfFontFamily || null;
   // An uploaded family arrives as `theme.fontFiles`, resolved by the theme
   // service before the render (services/pdf/uploadedFonts).
-  const fonts = pdfFonts.registerFonts(doc, { fontFamily, fontFiles: theme && theme.fontFiles });
-  // A configured font that can't be loaded falls back to Helvetica without a
-  // word; a render that collects findings (the template check) hears of it.
-  if (!fonts && fontFamily) {
+  // The language's script, read from its document titles (Russian ones are
+  // Cyrillic), so labels count even when every name is Latin.
+  const locale = content && typeof content === 'object' ? content.locale : null;
+  const dict = (locale && LABELS[locale]) || {};
+  const labels = [dict.quote_title, dict.invoice_title, dict.contract_title, dict.cert_title];
+  const options = { fontFamily, fontFiles: theme && theme.fontFiles };
+  const fonts = pdfFonts.registerFontsFor(doc, options, [issuer, content, labels]);
+  // A configured font that can't be loaded falls back without a word; a
+  // render that collects findings (the template check) hears of it.
+  if (fontFamily && !pdfFonts.resolveFontFiles(options)) {
     reportFinding(doc, { code: 'FONT_MISSING', severity: 'warning', key: fontFamily || 'custom' });
   }
   return fonts || { body: FONT_BODY, bold: FONT_BOLD, italic: FONT_ITALIC };
@@ -2305,7 +2317,7 @@ function createBaseDocument(options = {}) {
   // `options.theme` (#1445) picks the font family and colours; without it
   // the issuer's family (or Helvetica) and the built-in colours apply.
   doc._theme = options.theme || null;
-  doc._fonts = registerThemeFonts(doc, options.issuer || {}, options.theme || null);
+  doc._fonts = registerThemeFonts(doc, options.issuer || {}, options.theme || null, options);
 
   return { doc, page, fonts: doc._fonts };
 }
@@ -2376,7 +2388,7 @@ function renderDocument(type, context) {
         // page-number settings, and an italic face for line comments.
         doc._theme = ctx.theme;
         doc._page = PAGE;
-        doc._fonts = registerThemeFonts(doc, ctx.issuer, ctx.theme);
+        doc._fonts = registerThemeFonts(doc, ctx.issuer, ctx.theme, ctx);
         ctx.fonts = doc._fonts;
         const body = bodyText(doc);
 
@@ -2935,7 +2947,7 @@ function renderContractInProcess(context) {
         doc._theme = theme;
         doc._page = PAGE;
         doc._findings = findings;
-        doc._fonts = registerThemeFonts(doc, ctx.issuer || {}, theme);
+        doc._fonts = registerThemeFonts(doc, ctx.issuer || {}, theme, ctx);
         const currentPage = () => doc.bufferedPageRange().count;
         const body = bodyText(doc);
 

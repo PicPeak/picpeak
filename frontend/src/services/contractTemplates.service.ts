@@ -85,7 +85,7 @@ export interface ContractConsentDefinition {
   key: string;
   required: boolean;
   version?: number;
-  text: { en?: string; de?: string; pl?: string };
+  text: { en?: string; de?: string };
 }
 
 /** Where a copy came from, and whether the source has a newer version (never applied by itself). */

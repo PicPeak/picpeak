@@ -30,7 +30,7 @@ function renderIntegrityReport({ report, locale = 'de', theme = null, issuer = {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      const fonts = registerThemeFonts(doc, issuer, theme);
+      const fonts = registerThemeFonts(doc, issuer, theme, { locale, report });
       const left = PAGE.marginLeft;
       const width = PAGE.contentWidth;
 

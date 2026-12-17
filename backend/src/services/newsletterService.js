@@ -286,7 +286,7 @@ function verifyUnsubscribeToken(token) {
   return timingSafeEqualStr(sigPart, unsubSignature(id)) ? id : null;
 }
 
-async function unsubscribeUrl(customerId, language) {
+async function unsubscribeUrl(customerId) {
   // The API base, not the frontend origin: `/public/newsletter/...` is served
   // by the backend, and on a split-origin deployment that path does not exist
   // on the frontend host.
@@ -297,10 +297,7 @@ async function unsubscribeUrl(customerId, language) {
   // `/api/...` here produced `<origin>/api/api/public/...`, so every
   // unsubscribe link 404'd on both same-origin and split-origin installs.
   const base = (await getApiBaseUrl()) || `${(await getFrontendBaseUrl()) || ''}/api`;
-  // `lang` only picks the page's language (publicNewsletter.pageLanguage);
-  // the token alone is the credential. Only Polish has a page of its own.
-  const lang = language === 'pl' ? '?lang=pl' : '';
-  return `${base}/public/newsletter/unsubscribe/${unsubscribeToken(customerId)}${lang}`;
+  return `${base}/public/newsletter/unsubscribe/${unsubscribeToken(customerId)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -339,11 +336,6 @@ function recipientVariables(customer, unsubUrl, supportEmail) {
  *
  * @returns {{ subject: string, html: string, language: string }}
  */
-const UNSUBSCRIBE_LABELS = {
-  en: 'Unsubscribe from these emails',
-  pl: 'Wypisz się z tych wiadomości',
-};
-
 async function renderForRecipient(campaign, customer, options = {}) {
   // Required lazily: emailProcessor requires businessProfileService, and
   // pulling it at module scope from here would make the require graph depend
@@ -352,7 +344,7 @@ async function renderForRecipient(campaign, customer, options = {}) {
 
   const language = customer.preferred_language || campaign.language || 'en';
   const unsubUrl = options.unsubscribeUrl
-    ?? (customer.id ? await unsubscribeUrl(customer.id, language) : '');
+    ?? (customer.id ? await unsubscribeUrl(customer.id) : '');
   const supportEmail = options.supportEmail ?? await getSupportEmail();
   const variables = recipientVariables(customer, unsubUrl, supportEmail);
 
@@ -388,7 +380,7 @@ async function renderForRecipient(campaign, customer, options = {}) {
     ? body
     : `${body}\n<p style="font-size:11px;color:#888888;margin-top:16px;">`
       + `<a href="${escapeAttribute(unsubUrl)}" style="color:#888888;">`
-      + `${UNSUBSCRIBE_LABELS[language] || UNSUBSCRIBE_LABELS.en}</a><br />${escapeAttribute(unsubUrl)}</p>`;
+      + `Unsubscribe from these emails</a><br />${escapeAttribute(unsubUrl)}</p>`;
 
   const styled = css ? `<style type="text/css">${css}</style>\n${withUnsubscribe}` : withUnsubscribe;
 

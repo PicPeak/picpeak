@@ -43,7 +43,6 @@ import {
 } from '../../services/customer.service';
 import { useCustomerAuth } from '../../contexts/CustomerAuthContext';
 import { SALUTATION_OPTIONS } from './salutation';
-import { serverErrorMessage } from '../../utils/serverErrorMessage';
 
 /** Normalise a server profile into the local form-state shape (string | ''). */
 function profileToForm(p: CustomerProfileFull): CustomerProfileUpdate {
@@ -121,11 +120,7 @@ export const CustomerProfilePage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['customer-profile'] });
       toast.success(t('customer.profile.savedToast', 'Profile saved'));
     } catch (err: any) {
-      setProfileErr(serverErrorMessage(
-        err,
-        err?.response?.data?.error || t('customer.profile.saveError', 'Could not save profile.'),
-        t('customer.profile.saveError', 'Could not save profile.'),
-      ));
+      setProfileErr(err?.response?.data?.error || t('customer.profile.saveError', 'Could not save profile.'));
     } finally {
       setSavingProfile(false);
     }
