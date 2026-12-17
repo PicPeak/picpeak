@@ -418,7 +418,8 @@ export function readSetParam(): string[] {
  * gives a link to that pick and Back returns to the previous one. Preserves
  * every other param, and adds no history entry when the pick is unchanged;
  * none picked drops the param. `replace` is for tidying the URL (keys that
- * resolved to nothing) without leaving an entry behind.
+ * resolved to nothing) without leaving an entry behind. Keeps what else lives
+ * in `history.state` (the photo link's pushed flag, React Router's keys).
  */
 export function writeSetParam(keys: string[], { replace = false } = {}): void {
   if (typeof window === 'undefined') return;
@@ -426,7 +427,7 @@ export function writeSetParam(keys: string[], { replace = false } = {}): void {
   if (url.searchParams.getAll(SET_QUERY_PARAM).join('\n') === keys.join('\n')) return;
   url.searchParams.delete(SET_QUERY_PARAM);
   keys.forEach((key) => url.searchParams.append(SET_QUERY_PARAM, key));
-  writeHistory({ [SET_QUERY_PARAM]: keys }, url, replace);
+  writeHistory({ ...(window.history.state || {}), [SET_QUERY_PARAM]: keys }, url, replace);
 }
 
 /** Read the open folder slug from the address bar. */

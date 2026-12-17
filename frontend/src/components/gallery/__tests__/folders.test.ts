@@ -530,6 +530,16 @@ describe('set param round-trip', () => {
     expect(readSetParam()).toEqual(['ceremony-1', 'family-4']);
   });
 
+  // Other code keeps its own keys in history.state: photoLink's pushed flag
+  // (read when the lightbox closes) and React Router's usr/key/idx.
+  it('keeps the rest of history.state when it rewrites or pushes', () => {
+    window.history.replaceState({ usr: null, key: 'k1', idx: 3, photoPushed: true }, '', window.location.href);
+    writeSetParam(['reception-2'], { replace: true });
+    expect(window.history.state).toEqual({ usr: null, key: 'k1', idx: 3, photoPushed: true, set: ['reception-2'] });
+    writeSetParam(['ceremony-1']);
+    expect(window.history.state).toMatchObject({ key: 'k1', set: ['ceremony-1'] });
+  });
+
   it('pushes one entry per change and none when the pick is unchanged', () => {
     const before = window.history.length;
     writeSetParam(['ceremony-1']);
