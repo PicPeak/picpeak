@@ -217,6 +217,18 @@ if [ "$(id -u)" = "0" ]; then
     fi
   fi
   unset _req_dir
+  # The optional S3 rendition cache (STORAGE_S3_CACHE_DIR) usually sits on a
+  # volume of its own, which Docker creates root-owned. Create and adopt the
+  # directory itself, shallowly: the app writes everything below it as nodejs,
+  # and a recursive chown would walk every cached file on each boot. Never fail
+  # boot over it: the app switches the cache off when it cannot write there.
+  _cache_dir="${STORAGE_S3_CACHE_DIR:-}"
+  if [ -n "$_cache_dir" ] && [ ! -L "$_cache_dir" ]; then
+    if ! { mkdir -p "$_cache_dir" && chown nodejs:nodejs "$_cache_dir"; } 2>/dev/null; then
+      echo "WARNING: could not prepare $_cache_dir for nodejs (UID 1001); the rendition cache stays off." >&2
+    fi
+  fi
+  unset _cache_dir
   exec su-exec nodejs:nodejs "$0" "$@"
 fi
 
