@@ -172,35 +172,37 @@ describe('selected backup-point download', () => {
       ]);
     } finally { await zip.close(); }
   });
-  describe('a restore point that carries the database dump', () => {
+  describe('complete restore-point authorization', () => {
     const withDump = (destinationType) => {
       selectedManifest.metadata.destination_type = destinationType;
       selectedManifest.database = { backup_file: 'database/picpeak.db', checksum: 'a'.repeat(64), size: 1 };
     };
     const downloadAs = (id, bearer) => request(app).get('/backup/download/' + id).set('Authorization', 'Bearer ' + bearer);
 
-    it.each(['local', 's3'])('is refused to a backup.view holder that is not a Super Admin (%s)', async (destinationType) => {
-      withDump(destinationType);
+    it.each([
+      ['local', false],
+      ['s3', false],
+      ['local', true],
+      ['s3', true],
+    ])('refuses a non-Super Admin with backup.view (%s, database: %s)', async (destinationType, includeDatabase) => {
+      selectedManifest.metadata.destination_type = destinationType;
+      selectedManifest.database = includeDatabase
+        ? { backup_file: 'database/picpeak.db', checksum: 'a'.repeat(64), size: 1 }
+        : { backup_file: null };
       mockList.mockResolvedValue({ Contents: [{ Key: 'points/selected/database/picpeak.db', Size: 1 }] });
       const response = await downloadAs(await run('s3://bucket/points/selected/manifests/m.json'), adminRoleToken);
       expect(response.status).toBe(403);
-      expect(response.body.code).toBe('SUPER_ADMIN_REQUIRED');
+      expect(response.body.code).toBe('FORBIDDEN');
+      expect(mockList).not.toHaveBeenCalled();
       expect(mockSigned).not.toHaveBeenCalled();
     });
 
-    it('still reaches a Super Admin', async () => {
+    it('still lets a Super Admin download the complete restore point', async () => {
       withDump('s3');
       mockList.mockResolvedValue({ Contents: [{ Key: 'points/selected/database/picpeak.db', Size: 1 }] });
       const response = await downloadAs(await run('s3://bucket/points/selected/manifests/m.json'), token);
       expect(response.status).toBe(200);
       expect(response.body.files.map((file) => file.key)).toEqual(['points/selected/database/picpeak.db']);
-    });
-
-    it('leaves restore points without a dump to backup.view holders', async () => {
-      selectedManifest.database = { backup_file: null };
-      mockList.mockResolvedValue({ Contents: [{ Key: 'points/selected/a.jpg', Size: 1 }] });
-      const response = await downloadAs(await run('s3://bucket/points/selected/manifests/m.json'), adminRoleToken);
-      expect(response.status).toBe(200);
     });
   });
 
