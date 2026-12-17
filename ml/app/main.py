@@ -14,9 +14,10 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import config
 from .pipeline import FacePipeline
@@ -93,20 +94,83 @@ _MULTIPART_SLACK = 64 * 1024
 _READ_CHUNK = 1024 * 1024
 
 
-@app.middleware("http")
-async def reject_oversized_body(request: Request, call_next):
-    """Refuse an upload by its declared size before the multipart parser runs.
+class _RequestBodyTooLarge(Exception):
+    pass
 
-    Starlette parses the form before the endpoint and its dependencies run,
-    so a Content-Length far beyond the image cap would otherwise be parsed in
-    full first. Answer 413 straight away; the bounded read in /faces covers
-    bodies that arrive without a usable Content-Length.
-    """
-    if request.method == "POST":
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > config.MAX_IMAGE_BYTES + _MULTIPART_SLACK:
-            return JSONResponse(status_code=413, content={"detail": "Image too large"})
-    return await call_next(request)
+
+def _header_values(scope: Scope, name: bytes) -> list[bytes]:
+    return [value for key, value in scope.get("headers", []) if key.lower() == name]
+
+
+class _UploadAdmissionMiddleware:
+    """Authenticate and bound uploads before multipart parsing can start."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope.get("method") != "POST":
+            await self.app(scope, receive, send)
+            return
+
+        # Dependencies run only after FastAPI has parsed File parameters. Read
+        # the header directly from the ASGI scope so an unauthenticated caller
+        # cannot make Starlette consume or spool any multipart bytes first.
+        tokens = _header_values(scope, b"x-face-ml-token")
+        if len(tokens) != 1 or tokens[0].decode("latin-1") != config.TOKEN:
+            response = JSONResponse(
+                status_code=401, content={"detail": "Unauthorized"}
+            )
+            await response(scope, receive, send)
+            return
+
+        limit = config.MAX_IMAGE_BYTES + _MULTIPART_SLACK
+        declared_values = _header_values(scope, b"content-length")
+        if (
+            len(declared_values) == 1
+            and declared_values[0].isdigit()
+            and int(declared_values[0]) > limit
+        ):
+            response = JSONResponse(
+                status_code=413, content={"detail": "Image too large"}
+            )
+            await response(scope, receive, send)
+            return
+
+        received = 0
+        body_too_large = False
+
+        async def receive_with_limit():
+            nonlocal body_too_large, received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    body_too_large = True
+                    raise _RequestBodyTooLarge
+            return message
+
+        async def send_if_within_limit(message):
+            # FastAPI may translate an exception raised while parsing a form
+            # into its own 400 response. Once the byte limit has fired, hold
+            # that response back so this boundary remains responsible for 413.
+            if not body_too_large:
+                await send(message)
+
+        try:
+            await self.app(scope, receive_with_limit, send_if_within_limit)
+        except Exception:
+            if not body_too_large:
+                raise
+
+        if body_too_large:
+            response = JSONResponse(
+                status_code=413, content={"detail": "Image too large"}
+            )
+            await response(scope, receive, send)
+
+
+app.add_middleware(_UploadAdmissionMiddleware)
 
 
 def require_token(x_face_ml_token: str = Header(default="")) -> None:
