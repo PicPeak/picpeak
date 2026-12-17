@@ -24,7 +24,7 @@
 const express = require('express');
 const { body, param, query } = require('express-validator');
 const { adminAuth } = require('../middleware/auth');
-const { requirePermission } = require('../middleware/permissions');
+const { requirePermission, isSuperAdminUser } = require('../middleware/permissions');
 const { isFeatureEnabled } = require('../middleware/requireFeatureFlag');
 const { requireEventOwner } = require('../middleware/ownership');
 const deposits = require('../services/bookingDeposits');
@@ -320,7 +320,8 @@ router.post(
   ],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    const connection = await calendarSync.createConnection(req.body, req.admin.id);
+    const isSuperAdmin = await isSuperAdminUser(req.admin.id);
+    const connection = await calendarSync.createConnection(req.body, req.admin.id, { isSuperAdmin });
     return successResponse(res, { connection }, 201);
   })
 );
@@ -345,7 +346,8 @@ router.put(
   ],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    const connection = await calendarSync.updateConnection(Number(req.params.id), req.body);
+    const isSuperAdmin = await isSuperAdminUser(req.admin.id);
+    const connection = await calendarSync.updateConnection(Number(req.params.id), req.body, { isSuperAdmin });
     return successResponse(res, { connection });
   })
 );

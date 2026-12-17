@@ -6,12 +6,12 @@
  * drivers slot into the same interface without touching `bookingService.js`).
  *
  * Availability design:
- *   - Public slot browsing (`live: false`) uses a short hot cache (30s) with
- *     single-flight deduplication so browsing feels snappy and external servers
- *     aren't hammered by concurrent visitors.
- *   - Booking submit & admin accept (`live: true`) bypass the cache and run a
- *     real-time external check BEFORE entering the DB transaction lock so
- *     double-bookings are prevented without holding SQLite/PG locks across I/O.
+ *   - Public slot browsing (`live: false`) uses a bounded, day-bucketed hot
+ *     cache (30s) with single-flight deduplication and brief negative failure
+ *     caching (10s) so browsing feels snappy and outages don't stall visitors.
+ *   - Booking submit, late-deposit restore, & admin accept (`live: true`)
+ *     bypass the cache and run a real-time external check BEFORE entering the
+ *     DB transaction lock so SQLite/PG locks are never held across HTTP I/O.
  *   - Fail-closed connections block the queried window when unreachable so an
  *     outage never exposes unverified slots.
  *   - Self-event loop prevention strips PicPeak's own written-back booking UIDs
@@ -31,8 +31,11 @@ const PROVIDERS = Object.freeze({
 });
 const WRITE_BACK_MODES = Object.freeze(['off', 'accepted', 'pending']);
 
+const DAY_MS = 86400000;
 const HOT_CACHE_TTL_MS = 30 * 1000;
-const hotCache = new Map(); // cacheKey -> { expiresAt, intervals }
+const ERROR_CACHE_TTL_MS = 10 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+const hotCache = new Map(); // cacheKey -> { expiresAt, intervals?, error? }
 const inFlight = new Map(); // cacheKey -> Promise<intervals>
 
 const secretBox = createSecretBox({
@@ -96,6 +99,31 @@ function invalidateCache(connectionId = null) {
   }
 }
 
+function pruneHotCache(now = Date.now()) {
+  for (const [k, entry] of hotCache.entries()) {
+    if (entry.expiresAt <= now) hotCache.delete(k);
+  }
+  while (hotCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = hotCache.keys().next().value;
+    hotCache.delete(oldest);
+  }
+}
+
+function readHotCache(key, now = Date.now()) {
+  const entry = hotCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= now) {
+    hotCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function writeHotCache(key, value) {
+  pruneHotCache();
+  hotCache.set(key, value);
+}
+
 async function recordConnectionCheck(connectionId, errorMessage) {
   try {
     await db('booking_calendar_connections').where({ id: connectionId }).update({
@@ -111,12 +139,20 @@ async function recordConnectionCheck(connectionId, errorMessage) {
 async function queryCalendarIntervals(connRow, calRow, from, to, timezone, { live = false } = {}) {
   const fromMs = (from instanceof Date ? from : new Date(from)).getTime();
   const toMs = (to instanceof Date ? to : new Date(to)).getTime();
-  // Bucket key to minute precision so identical slot-page fetches share cache.
-  const key = `${connRow.id}:${calRow.id}:${Math.floor(fromMs / 60000)}:${Math.floor(toMs / 60000)}`;
+  // Day-bucket non-live queries so arbitrary public window offsets share cache
+  // entries and cannot force repeated outbound REPORTs.
+  const startBucket = Math.floor(fromMs / DAY_MS);
+  const endBucket = Math.max(startBucket + 1, Math.ceil(toMs / DAY_MS));
+  const key = `${connRow.id}:${calRow.id}:${startBucket}:${endBucket}`;
+  const queryFromMs = live ? fromMs : startBucket * DAY_MS;
+  const queryToMs = live ? toMs : endBucket * DAY_MS;
 
   if (!live) {
-    const cached = hotCache.get(key);
-    if (cached && cached.expiresAt > Date.now()) return cached.intervals;
+    const cached = readHotCache(key);
+    if (cached) {
+      if (cached.error) throw cached.error;
+      return cached.intervals;
+    }
     if (inFlight.has(key)) return inFlight.get(key);
   }
 
@@ -131,11 +167,18 @@ async function queryCalendarIntervals(connRow, calRow, from, to, timezone, { liv
 
   const work = (async () => {
     try {
-      const intervals = await provider.fetchBusyIntervals(runtime, calendar, new Date(fromMs), new Date(toMs), {
+      const intervals = await provider.fetchBusyIntervals(runtime, calendar, new Date(queryFromMs), new Date(queryToMs), {
         fallbackTimezone: timezone,
       });
-      hotCache.set(key, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, intervals });
+      if (!live) {
+        writeHotCache(key, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, intervals });
+      }
       return intervals;
+    } catch (err) {
+      if (!live) {
+        writeHotCache(key, { expiresAt: Date.now() + ERROR_CACHE_TTL_MS, error: err });
+      }
+      throw err;
     } finally {
       if (!live && inFlight.get(key) === work) inFlight.delete(key);
     }
@@ -150,12 +193,16 @@ async function queryCalendarIntervals(connRow, calRow, from, to, timezone, { liv
  *
  * Returns `Array<{ start: number, end: number }>` (ms timestamps) ready to
  * merge into `bookingService.busyIntervals()`.
+ * Must NEVER be called with a transactional `conn` holding a DB write lock.
  */
 async function fetchExternalBusyIntervals(from, to, timezone, {
   live = false,
   excludeUids = [],
   conn = db,
 } = {}) {
+  if (conn !== db) {
+    throw new Error('fetchExternalBusyIntervals must not run inside a DB transaction; pre-fetch before locking.');
+  }
   if (!(await conn.schema.hasTable('booking_calendar_connections'))) return [];
   const connections = await conn('booking_calendar_connections').where({ enabled: true });
   if (!connections.length) return [];
@@ -166,13 +213,17 @@ async function fetchExternalBusyIntervals(from, to, timezone, {
     .where({ check_conflicts: true });
   if (!calendars.length) return [];
 
-  // Self-event loop prevention: any event PicPeak itself wrote back for a
-  // booking request is already tracked in `booking_requests` (so PicPeak's own
-  // booking table decides whether that hold/accepted request blocks the slot,
-  // and editing/accepting/declining never collides with its own remote copy).
+  const fromMs = (from instanceof Date ? from : new Date(from)).getTime();
+  const toMs = (to instanceof Date ? to : new Date(to)).getTime();
+
+  // Self-event loop prevention: only load UIDs for active bookings overlapping
+  // the queried window (±1 day) rather than every historical booking row.
   const ownUids = new Set(excludeUids.filter(Boolean));
   const trackedUids = await conn('booking_requests')
     .whereNotNull('external_event_uid')
+    .whereIn('status', ['pending', 'awaiting_payment', 'accepted'])
+    .andWhere('ends_at', '>', ts(fromMs - DAY_MS))
+    .andWhere('starts_at', '<', ts(toMs + DAY_MS))
     .pluck('external_event_uid');
   for (const uid of trackedUids) ownUids.add(uid);
 
@@ -182,8 +233,6 @@ async function fetchExternalBusyIntervals(from, to, timezone, {
     calsByConn.get(cal.connection_id).push(cal);
   }
 
-  const fromMs = (from instanceof Date ? from : new Date(from)).getTime();
-  const toMs = (to instanceof Date ? to : new Date(to)).getTime();
   const busy = [];
 
   await Promise.all(connections.map(async (connRow) => {
@@ -196,17 +245,17 @@ async function fetchExternalBusyIntervals(from, to, timezone, {
       for (const list of results) {
         for (const item of list) {
           if (item.uid && ownUids.has(item.uid)) continue;
+          if (item.end <= fromMs || item.start >= toMs) continue;
           busy.push({ start: item.start, end: item.end });
         }
       }
-      // Update connection health asynchronously only on global handle (never inside caller trx).
-      if (conn === db) void recordConnectionCheck(connRow.id, null);
+      void recordConnectionCheck(connRow.id, null);
     } catch (err) {
       const safeMsg = sanitizeSyncError(err);
       logger.warn('External calendar availability check failed', {
         connectionId: connRow.id, provider: connRow.provider, err: err.message,
       });
-      if (conn === db) void recordConnectionCheck(connRow.id, safeMsg);
+      void recordConnectionCheck(connRow.id, safeMsg);
       if (isTruthyFlag(connRow.fail_closed)) {
         // Fail closed: block the entire queried window so unverified slots cannot be booked.
         busy.push({ start: fromMs, end: toMs });
@@ -225,16 +274,18 @@ function bookingUid(request) {
   return request.external_event_uid || `picpeak-booking-${request.id}-${request.reference}@picpeak`;
 }
 
+/**
+ * Minimize third-party PII: write only the service name, booking reference,
+ * and client display name — omit email, phone, and free-text notes from the
+ * external calendar description.
+ */
 function buildEventPayload(request, status) {
   const prefix = status === 'TENTATIVE' ? '[Hold] ' : '';
   const client = request.company ? `${request.name} (${request.company})` : request.name;
   const descParts = [
     `Booking reference: ${request.reference}`,
     `Client: ${client}`,
-    `Email: ${request.email}`,
-    request.phone ? `Phone: ${request.phone}` : null,
-    request.message ? `\nNotes:\n${request.message}` : null,
-  ].filter(Boolean);
+  ];
 
   return {
     uid: bookingUid(request),
@@ -250,11 +301,21 @@ function buildEventPayload(request, status) {
   };
 }
 
+/**
+ * Resolve the external calendar target for a booking write or delete.
+ *
+ * Security invariant: if a booking already has an `external_calendar_id` or
+ * `external_event_href`, NEVER fall back to a different connection's write
+ * target — doing so would send Connection B's credentials to Connection A's URL.
+ */
 async function resolveWriteTarget(request = null) {
-  if (!(await db.schema.hasTable('booking_external_calendars'))) return null;
+  if (!(await db.schema.hasTable('booking_external_calendars'))) return { target: null, missingOriginal: false };
 
-  // If this request was already written to a specific calendar, keep updating it.
-  if (request?.external_calendar_id) {
+  const hadExistingRemote = Boolean(request?.external_calendar_id || request?.external_event_href);
+  if (hadExistingRemote) {
+    if (!request?.external_calendar_id) {
+      return { target: null, missingOriginal: true };
+    }
     const row = await db('booking_external_calendars as cal')
       .join('booking_calendar_connections as conn', 'conn.id', 'cal.connection_id')
       .where('cal.id', request.external_calendar_id)
@@ -262,10 +323,11 @@ async function resolveWriteTarget(request = null) {
       .select('cal.*', 'conn.provider', 'conn.name as conn_name', 'conn.server_url', 'conn.username',
         'conn.credentials_encrypted', 'conn.allow_private_network', 'conn.fail_closed', 'conn.write_back_mode')
       .first();
-    if (row) return row;
+    if (!row) return { target: null, missingOriginal: true };
+    return { target: row, missingOriginal: false };
   }
 
-  return db('booking_external_calendars as cal')
+  const row = await db('booking_external_calendars as cal')
     .join('booking_calendar_connections as conn', 'conn.id', 'cal.connection_id')
     .where('cal.write_target', true)
     .where('cal.read_only', false)
@@ -274,6 +336,7 @@ async function resolveWriteTarget(request = null) {
     .select('cal.*', 'conn.provider', 'conn.name as conn_name', 'conn.server_url', 'conn.username',
       'conn.credentials_encrypted', 'conn.allow_private_network', 'conn.fail_closed', 'conn.write_back_mode')
     .first();
+  return { target: row || null, missingOriginal: false };
 }
 
 function splitJoinedTarget(joined) {
@@ -297,8 +360,22 @@ function splitJoinedTarget(joined) {
   return { connRow, cal };
 }
 
+async function recordBookingSyncError(requestId, message) {
+  await db('booking_requests').where({ id: requestId }).update({
+    external_sync_error: message,
+    updated_at: ts(new Date()),
+  }).catch(() => {});
+}
+
 async function upsertBookingEvent(request, status) {
-  const joined = await resolveWriteTarget(request);
+  const { target: joined, missingOriginal } = await resolveWriteTarget(request);
+  if (missingOriginal) {
+    await recordBookingSyncError(
+      request.id,
+      'Original external calendar connection is no longer available; update the event manually.',
+    );
+    return null;
+  }
   if (!joined) return null;
   if (status === 'TENTATIVE' && joined.write_back_mode !== 'pending') return null;
   if (status === 'CONFIRMED' && !['accepted', 'pending'].includes(joined.write_back_mode)) return null;
@@ -323,10 +400,7 @@ async function upsertBookingEvent(request, status) {
     logger.warn('Could not write booking event to external calendar', {
       requestId: request.id, connectionId: connRow.id, err: err.message,
     });
-    await db('booking_requests').where({ id: request.id }).update({
-      external_sync_error: safeMsg,
-      updated_at: ts(new Date()),
-    }).catch(() => {});
+    await recordBookingSyncError(request.id, safeMsg);
     await recordConnectionCheck(connRow.id, safeMsg);
     return null;
   }
@@ -344,7 +418,14 @@ async function syncBookingAccepted(request) {
 
 async function syncBookingRemoved(request) {
   if (!request || (!request.external_event_href && !request.external_event_uid)) return null;
-  const joined = await resolveWriteTarget(request);
+  const { target: joined, missingOriginal } = await resolveWriteTarget(request);
+  if (missingOriginal) {
+    await recordBookingSyncError(
+      request.id,
+      'Original external calendar connection is no longer available; remove the external event manually if needed.',
+    );
+    return null;
+  }
   if (!joined) return null;
   const { connRow, cal } = splitJoinedTarget(joined);
   try {
@@ -367,10 +448,7 @@ async function syncBookingRemoved(request) {
     logger.warn('Could not remove booking event from external calendar', {
       requestId: request.id, connectionId: connRow.id, err: err.message,
     });
-    await db('booking_requests').where({ id: request.id }).update({
-      external_sync_error: safeMsg,
-      updated_at: ts(new Date()),
-    }).catch(() => {});
+    await recordBookingSyncError(request.id, safeMsg);
     return null;
   }
 }
@@ -438,7 +516,10 @@ async function syncDiscoveredCalendars(trx, connectionId, discovered, { autoAssi
   const nowTs = ts(new Date());
 
   let hasAnyWriteTarget = Boolean(
-    await trx('booking_external_calendars').where({ write_target: true }).first('id'),
+    await trx('booking_external_calendars as cal')
+      .join('booking_calendar_connections as conn', 'conn.id', 'cal.connection_id')
+      .where('cal.write_target', true)
+      .first('cal.id'),
   );
 
   for (const item of discovered) {
@@ -474,12 +555,13 @@ async function syncDiscoveredCalendars(trx, connectionId, discovered, { autoAssi
   // Remove calendars that no longer exist remotely.
   for (const prev of existing) {
     if (!seen.has(prev.external_id)) {
+      await trx('booking_requests').where({ external_calendar_id: prev.id }).update({ external_calendar_id: null });
       await trx('booking_external_calendars').where({ id: prev.id }).del();
     }
   }
 }
 
-async function createConnection(input, adminId = null) {
+async function createConnection(input, adminId = null, { isSuperAdmin = false } = {}) {
   const providerId = String(input.provider || 'caldav').trim().toLowerCase();
   const provider = getProvider(providerId);
   const name = String(input.name || '').trim().slice(0, 120);
@@ -493,6 +575,13 @@ async function createConnection(input, adminId = null) {
   }
   const writeBackMode = WRITE_BACK_MODES.includes(input.writeBackMode) ? input.writeBackMode : 'accepted';
   const allowPrivateNetwork = Boolean(input.allowPrivateNetwork);
+  if (allowPrivateNetwork && !isSuperAdmin) {
+    throw new AppError(
+      'Allowing private-network calendar servers requires a Super Admin (or configure INTEGRATION_PRIVATE_ORIGINS).',
+      403,
+      'CALENDAR_PRIVATE_FORBIDDEN',
+    );
+  }
   const failClosed = input.failClosed !== undefined ? Boolean(input.failClosed) : true;
 
   // Test credentials & discover calendars live BEFORE storing anything.
@@ -532,7 +621,7 @@ async function createConnection(input, adminId = null) {
   return getConnectionOut(id);
 }
 
-async function updateConnection(id, patch) {
+async function updateConnection(id, patch, { isSuperAdmin = false } = {}) {
   const existing = await db('booking_calendar_connections').where({ id }).first();
   if (!existing) throw new AppError('Calendar connection not found', 404);
 
@@ -545,21 +634,44 @@ async function updateConnection(id, patch) {
   }
   if (patch.enabled !== undefined) updates.enabled = Boolean(patch.enabled);
   if (patch.failClosed !== undefined) updates.fail_closed = Boolean(patch.failClosed);
-  if (patch.allowPrivateNetwork !== undefined) updates.allow_private_network = Boolean(patch.allowPrivateNetwork);
+  if (patch.allowPrivateNetwork !== undefined) {
+    const nextPrivate = Boolean(patch.allowPrivateNetwork);
+    if (nextPrivate && !isTruthyFlag(existing.allow_private_network) && !isSuperAdmin) {
+      throw new AppError(
+        'Allowing private-network calendar servers requires a Super Admin (or configure INTEGRATION_PRIVATE_ORIGINS).',
+        403,
+        'CALENDAR_PRIVATE_FORBIDDEN',
+      );
+    }
+    updates.allow_private_network = nextPrivate;
+  }
   if (patch.writeBackMode !== undefined) {
     if (!WRITE_BACK_MODES.includes(patch.writeBackMode)) {
       throw new AppError('Invalid writeBackMode', 400, 'VALIDATION');
     }
     updates.write_back_mode = patch.writeBackMode;
   }
-  if (patch.serverUrl !== undefined && String(patch.serverUrl).trim()) {
-    updates.server_url = String(patch.serverUrl).trim();
+
+  const nextUrl = patch.serverUrl !== undefined ? String(patch.serverUrl).trim() : '';
+  const nextUser = patch.username !== undefined ? String(patch.username).trim() : '';
+  const nextPass = patch.password !== undefined ? String(patch.password) : '';
+
+  const urlChanged = Boolean(nextUrl && nextUrl !== existing.server_url);
+  const userChanged = Boolean(nextUser && nextUser !== existing.username);
+
+  // Security: prevent redirecting a stored password to a different host/account.
+  if ((urlChanged || userChanged) && !nextPass) {
+    throw new AppError(
+      'Re-enter the password when changing the server URL or username.',
+      400,
+      'CALENDAR_PASSWORD_REQUIRED',
+    );
   }
-  if (patch.username !== undefined && String(patch.username).trim()) {
-    updates.username = String(patch.username).trim();
-  }
-  if (patch.password !== undefined && String(patch.password).length > 0) {
-    updates.credentials_encrypted = secretBox.encryptSecret(JSON.stringify({ password: String(patch.password) }));
+
+  if (urlChanged) updates.server_url = nextUrl;
+  if (userChanged) updates.username = nextUser;
+  if (nextPass.length > 0) {
+    updates.credentials_encrypted = secretBox.encryptSecret(JSON.stringify({ password: nextPass }));
   }
 
   // If connection URL / auth changed, verify live connectivity before saving.
@@ -631,7 +743,17 @@ async function refreshConnection(id) {
 }
 
 async function deleteConnection(id) {
-  const deleted = await db('booking_calendar_connections').where({ id }).del();
+  const deleted = await db.transaction(async (trx) => {
+    const existing = await trx('booking_calendar_connections').where({ id }).first('id');
+    if (!existing) return 0;
+    const calIds = await trx('booking_external_calendars').where({ connection_id: id }).pluck('id');
+    if (calIds.length) {
+      // Explicit cleanup because SQLite does not enforce ON DELETE CASCADE here.
+      await trx('booking_requests').whereIn('external_calendar_id', calIds).update({ external_calendar_id: null });
+      await trx('booking_external_calendars').where({ connection_id: id }).del();
+    }
+    return trx('booking_calendar_connections').where({ id }).del();
+  });
   if (!deleted) throw new AppError('Calendar connection not found', 404);
   invalidateCache();
 }

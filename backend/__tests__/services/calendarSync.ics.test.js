@@ -134,4 +134,115 @@ describe('calendarSync/ics RFC 5545 parser & serializer', () => {
       },
     ]);
   });
+
+  it('fast-forwards COUNT-bounded RRULEs in O(1) and scans pathological unclosed XML in linear time', () => {
+    const { matchBlocks, unescapeXml } = require('../../src/services/calendarSync/caldavProvider')._internal;
+
+    // Maintainer DoS repro 1: 20 events from year 2000 with TZID + COUNT=99999
+    const events = [];
+    for (let i = 0; i < 20; i += 1) {
+      events.push(
+        'BEGIN:VEVENT',
+        `UID:old-daily-${i}`,
+        'DTSTART;TZID=Europe/Berlin:20000101T100000',
+        'DURATION:PT1H',
+        'RRULE:FREQ=DAILY;COUNT=99999',
+        'END:VEVENT',
+      );
+    }
+    const bigIcs = ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events, 'END:VCALENDAR'].join('\r\n');
+    const t0 = Date.now();
+    const busy = parseBusyEvents(bigIcs, { rangeStart, rangeEnd, fallbackTimezone: 'UTC' });
+    const elapsedIcsMs = Date.now() - t0;
+    expect(busy.length).toBe(20 * 7);
+    expect(elapsedIcsMs).toBeLessThan(200);
+
+    // Maintainer DoS repro 2: 960 KB of unclosed <d:response> tags
+    const evilXml = '<d:response>'.repeat(80000);
+    const t1 = Date.now();
+    expect(matchBlocks(evilXml, 'response')).toEqual([]);
+    expect(Date.now() - t1).toBeLessThan(200);
+
+    // Numeric entity decoding nit
+    expect(unescapeXml('Studio &#38; Co &#x2014; A&#65;')).toBe('Studio & Co — AA');
+  });
+
+  it('handles DAILY;BYDAY, date-only EXDATE, nested components, and rejects unsupported RRULEs / non-IANA TZIDs', () => {
+    // DAILY;BYDAY=MO,TU,WE,TH,FR skips Saturday Dec 26 & Sunday Dec 20
+    const weekdayIcs = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:weekdays-only',
+      'DTSTART:20261218T090000Z',
+      'DURATION:PT1H',
+      'RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR',
+      'EXDATE;VALUE=DATE:20261223',
+      'BEGIN:PARTICIPANT',
+      'DTSTART:20261220T120000Z',
+      'END:PARTICIPANT',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const weekdayBusy = parseBusyEvents(weekdayIcs, { rangeStart, rangeEnd, fallbackTimezone: 'UTC' });
+    const days = weekdayBusy.map((b) => new Date(b.start).toISOString().slice(0, 10));
+    expect(days).toEqual(['2026-12-21', '2026-12-22', '2026-12-24', '2026-12-25']);
+
+    // Unsupported recurrence rules fail closed instead of guessing wrong slots
+    const unsupportedCases = [
+      'RRULE:FREQ=MONTHLY;BYDAY=2TU',
+      'RRULE:FREQ=MONTHLY;BYMONTHDAY=-1',
+      'RRULE:FREQ=HOURLY;INTERVAL=2',
+      'RDATE:20261222T100000Z',
+    ];
+    for (const line of unsupportedCases) {
+      const doc = [
+        'BEGIN:VCALENDAR',
+        'BEGIN:VEVENT',
+        'UID:bad-rule',
+        'DTSTART:20260113T100000Z',
+        'DURATION:PT1H',
+        line,
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n');
+      expect(() => parseBusyEvents(doc, { rangeStart, rangeEnd })).toThrow(/unsupported recurrence|RDATE/i);
+    }
+
+    // RANGE=THISANDFUTURE override rejected when unexpanded
+    const thisAndFuture = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:taf',
+      'RECURRENCE-ID;RANGE=THISANDFUTURE:20261222T100000Z',
+      'DTSTART:20261222T110000Z',
+      'DURATION:PT1H',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    expect(() => parseBusyEvents(thisAndFuture, { rangeStart, rangeEnd })).toThrow(/THISANDFUTURE/i);
+
+    // Non-IANA Windows TZID rejected when unexpanded
+    const winTz = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:win-tz',
+      'DTSTART;TZID=Pacific Standard Time:20261222T100000',
+      'DURATION:PT1H',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    expect(() => parseBusyEvents(winTz, { rangeStart, rangeEnd })).toThrow(/unsupported timezone/i);
+
+    // Non-numeric bookingId never emits X-PICPEAK-BOOKING-ID:NaN
+    const serialized = buildBookingIcs({
+      uid: 'u1',
+      summary: 'Shoot',
+      startsAt: new Date('2026-12-21T13:00:00Z'),
+      endsAt: new Date('2026-12-21T14:00:00Z'),
+      bookingId: 'not-a-number',
+    });
+    expect(serialized).not.toContain('X-PICPEAK-BOOKING-ID');
+    expect(serialized).not.toContain('NaN');
+  });
 });

@@ -127,6 +127,7 @@ function createMockCaldavServer() {
 
       if (req.method === 'REPORT' && (p === '/calendars/studio/main/' || p === '/calendars/studio/holidays/')) {
         state.reportCalls += 1;
+        state.lastReportBody = body;
         if (state.failReports) {
           res.writeHead(503, { 'content-type': 'text/plain' });
           res.end('CalDAV temporarily down');
@@ -151,6 +152,11 @@ function createMockCaldavServer() {
 
       if (req.method === 'PUT' && p.startsWith('/calendars/studio/main/')) {
         state.putCalls += 1;
+        if (state.failPut412) {
+          res.writeHead(412, { 'content-type': 'text/plain' });
+          res.end('Precondition Failed');
+          return;
+        }
         const etag = `"etag-${state.putCalls}"`;
         state.studioEvents.set(p, { ics: body, etag });
         res.writeHead(201, { etag });
@@ -160,6 +166,11 @@ function createMockCaldavServer() {
 
       if (req.method === 'DELETE' && p.startsWith('/calendars/studio/main/')) {
         state.deleteCalls += 1;
+        if (state.failDelete412) {
+          res.writeHead(412, { 'content-type': 'text/plain' });
+          res.end('Precondition Failed');
+          return;
+        }
         state.studioEvents.delete(p);
         res.writeHead(204);
         res.end();
@@ -278,22 +289,36 @@ describe('Two-way real-time CalDAV calendar sync (#2405)', () => {
     mockCaldav.state.holidayEvents.clear();
     calendarSync.invalidateCache();
     await db('booking_requests').del();
+    await db('booking_external_calendars').del();
     await db('booking_calendar_connections').del();
   });
 
-  test('blocks private/loopback URLs unless allowPrivateNetwork is explicitly enabled', async () => {
-    const res = await request(adminApp)
+  test('blocks plain http and private/loopback URLs unless allowPrivateNetwork is explicitly enabled', async () => {
+    const httpRes = await request(adminApp)
       .post('/api/admin/booking/calendars')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        name: 'Local Nextcloud',
+        name: 'Local Nextcloud HTTP',
         serverUrl: baseUrl,
         username: 'studio@example.test',
         password: 'app-secret-pass',
         allowPrivateNetwork: false,
       });
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe('CALDAV_URL_BLOCKED');
+    expect(httpRes.status).toBe(400);
+    expect(httpRes.body.code).toBe('CALDAV_HTTPS_REQUIRED');
+
+    const httpsPrivateRes = await request(adminApp)
+      .post('/api/admin/booking/calendars')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Local Nextcloud HTTPS',
+        serverUrl: baseUrl.replace('http://', 'https://'),
+        username: 'studio@example.test',
+        password: 'app-secret-pass',
+        allowPrivateNetwork: false,
+      });
+    expect(httpsPrivateRes.status).toBe(400);
+    expect(httpsPrivateRes.body.code).toBe('CALDAV_URL_BLOCKED');
   });
 
   test('connects CalDAV via discovery, blocks external busy slots, enforces live re-check on submit, and performs two-way write-back', async () => {
@@ -451,10 +476,127 @@ describe('Two-way real-time CalDAV calendar sync (#2405)', () => {
     const openAvail = await bookingService.availableSlots(preset, { from: targetDay, to: targetDay });
     expect(openAvail.slots.length).toBeGreaterThan(0);
 
-    // Disconnect cleanly.
+    // Disconnect cleanly and verify SQLite child rows are explicitly deleted (Concern 8).
     const delRes = await request(adminApp)
       .delete(`/api/admin/booking/calendars/${connId}`)
       .set('Authorization', `Bearer ${adminToken}`);
     expect(delRes.status).toBe(200);
+    const remainingChildren = await db('booking_external_calendars').where({ connection_id: connId });
+    expect(remainingChildren).toEqual([]);
+  });
+
+  test('enforces security invariants: password on URL/user edit, origin pinning, HTTPS, super-admin private gate, no 412 retry, no cross-connection credential leak, minimized PII, and no TX external fetch', async () => {
+    const caldavProvider = require('../../src/services/calendarSync/caldavProvider');
+
+    // Blocker 2 & Concern 2: origin pinning and plain http:// rejection for public hosts.
+    expect(() => caldavProvider._internal.assertPinnedOriginAndScheme(
+      { serverUrl: 'https://caldav.example.com/', allowPrivateNetwork: false },
+      'https://evil.example.net/calendars/main/',
+    )).toThrow(/outside the configured server origin/i);
+    expect(() => caldavProvider._internal.assertPinnedOriginAndScheme(
+      { serverUrl: 'http://caldav.example.com/', allowPrivateNetwork: false },
+      'http://caldav.example.com/',
+    )).toThrow(/plain http:\/\//i);
+
+    // Concern 1: non-super-admin cannot enable allowPrivateNetwork.
+    const [otherAdminRow] = await db('admin_users').insert({
+      username: 'quotes_mgr',
+      email: 'quotes_mgr@example.test',
+      password_hash: 'unused',
+      is_active: true,
+      created_at: new Date(),
+    }).returning('id');
+    const otherAdminId = typeof otherAdminRow === 'object' ? otherAdminRow.id : otherAdminRow;
+    const editorRole = await db('roles').where({ name: 'admin' }).first();
+    if (editorRole) {
+      await db('admin_users').where({ id: otherAdminId }).update({ role_id: editorRole.id });
+    }
+    require('../../src/middleware/permissions').clearPermissionCache();
+    const otherToken = mintAdminToken(otherAdminId);
+    const forbiddenPrivate = await request(adminApp)
+      .post('/api/admin/booking/calendars')
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({
+        name: 'LAN Cal',
+        serverUrl: baseUrl,
+        username: 'studio@example.test',
+        password: 'app-secret-pass',
+        allowPrivateNetwork: true,
+      });
+    expect(forbiddenPrivate.status).toBe(403);
+
+    // Connect as super_admin and verify <c:expand> in REPORT (Blocker 5).
+    const createRes = await request(adminApp)
+      .post('/api/admin/booking/calendars')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Studio CalDAV',
+        serverUrl: baseUrl,
+        username: 'studio@example.test',
+        password: 'app-secret-pass',
+        allowPrivateNetwork: true,
+        failClosed: true,
+        writeBackMode: 'pending',
+      });
+    expect(createRes.status).toBe(201);
+    const connId = createRes.body.connection.id;
+
+    const preset = await bookingService.bookableService(serviceId);
+    calendarSync.invalidateCache();
+    await bookingService.availableSlots(preset, { from: targetDay, to: targetDay });
+    expect(mockCaldav.state.lastReportBody).toContain('<c:expand ');
+
+    // Blocker 1: changing serverUrl or username without re-entering password is rejected.
+    const hijackUrl = await request(adminApp)
+      .put(`/api/admin/booking/calendars/${connId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ serverUrl: 'http://127.0.0.1:9999/' });
+    expect(hijackUrl.status).toBe(400);
+    expect(hijackUrl.body.code).toBe('CALENDAR_PASSWORD_REQUIRED');
+
+    const hijackUser = await request(adminApp)
+      .put(`/api/admin/booking/calendars/${connId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'attacker@example.test' });
+    expect(hijackUser.status).toBe(400);
+    expect(hijackUser.body.code).toBe('CALENDAR_PASSWORD_REQUIRED');
+
+    // Concern 7: written-back event minimizes PII (no email/phone/notes).
+    const { request: created } = await bookingService.createRequest({
+      serviceId,
+      start: `${targetDay}T14:00:00.000Z`,
+      name: 'Privacy Client',
+      email: 'private-email@example.test',
+      phone: '+353-555-0199',
+      message: 'Confidential note',
+      clientKey: 'ip-privacy',
+    });
+    const written = [...mockCaldav.state.studioEvents.values()].find((e) => e.ics.includes(created.external_event_uid));
+    expect(written.ics).toContain('Privacy Client');
+    expect(written.ics).not.toContain('private-email@example.test');
+    expect(written.ics).not.toContain('+353-555-0199');
+    expect(written.ics).not.toContain('Confidential note');
+
+    // Concern 3: 412 Precondition Failed does NOT retry unconditionally.
+    mockCaldav.state.failDelete412 = true;
+    const prevDeleteCalls = mockCaldav.state.deleteCalls;
+    await bookingService.declineRequest(created.id, adminId, 'Test 412');
+    expect(mockCaldav.state.deleteCalls).toBe(prevDeleteCalls + 1); // exactly 1 attempt, no retry
+    const after412 = await db('booking_requests').where({ id: created.id }).first();
+    expect(after412.external_sync_error).toMatch(/412/);
+    mockCaldav.state.failDelete412 = false;
+
+    // Blocker 2: after deleting original connection, syncBookingRemoved records error instead of falling back to another connection.
+    await request(adminApp)
+      .delete(`/api/admin/booking/calendars/${connId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    await calendarSync.syncBookingRemoved(after412);
+    const afterMissing = await db('booking_requests').where({ id: created.id }).first();
+    expect(afterMissing.external_sync_error).toMatch(/no longer available/i);
+
+    // Blocker 3: busyIntervals refuses external fetch inside a DB transaction without pre-fetched externalBusy.
+    await expect(db.transaction(async (trx) => bookingService.slotTaken(created, trx)))
+      .rejects.toThrow(/inside a transaction/i);
   });
 });

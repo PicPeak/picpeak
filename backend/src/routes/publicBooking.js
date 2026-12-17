@@ -261,7 +261,7 @@ router.get(
     request = req.query.cancelled === '1'
       ? await deposits.cancelCheckout(request)
       : await deposits.refreshFromStripe(request);
-    await booking.expireStaleHolds();
+    await booking.expireStaleHolds(new Date(), { awaitExternalCleanup: false });
     request = await db('booking_requests').where({ id: request.id }).first();
     const { timezone } = await booking.workingHours();
     return successResponse(res, {

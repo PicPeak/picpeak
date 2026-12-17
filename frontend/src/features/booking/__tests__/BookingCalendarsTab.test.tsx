@@ -139,7 +139,7 @@ describe('BookingCalendarsTab', () => {
     expect(screen.getByLabelText('CalDAV server or calendar URL')).toHaveValue('https://caldav.fastmail.com/');
 
     await userEvent.type(screen.getByLabelText('Username'), 'studio@fastmail.com');
-    await userEvent.type(screen.getByLabelText('Password / app-specific password'), 'secret-app-pw');
+    await userEvent.type(screen.getByLabelText('Password / app-specific password'), 'caldav-fixture-input');
     await userEvent.click(screen.getByRole('button', { name: 'Connect & discover calendars' }));
 
     await waitFor(() => {
@@ -148,7 +148,7 @@ describe('BookingCalendarsTab', () => {
         name: 'Fastmail',
         serverUrl: 'https://caldav.fastmail.com/',
         username: 'studio@fastmail.com',
-        password: 'secret-app-pw',
+        password: 'caldav-fixture-input',
         allowPrivateNetwork: false,
         failClosed: true,
         writeBackMode: 'accepted',

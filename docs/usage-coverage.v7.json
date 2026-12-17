@@ -2371,7 +2371,7 @@
       "signals": [
         "crm_booking"
       ],
-      "reason": "usage.v7: crm_booking is the calendarBooking switch plus a successful admin accept, decline or apply-deposit on a booking request. No requester, dates, amounts, blocked times, settings or counts; listing, blocks, settings and gallery unlock are not observed.",
+      "reason": "usage.v7: crm_booking is the calendarBooking switch plus a successful admin accept, decline or apply-deposit on a booking request. No requester, dates, amounts, blocked times, settings, external calendar connections or counts; listing, blocks, settings, external calendar sync management and gallery unlock are not observed.",
       "route_signatures": [
         "GET /decisions-open",
         "GET /requests",
@@ -2384,7 +2384,12 @@
         "POST /blocks",
         "DELETE /blocks/:id",
         "GET /settings",
-        "PUT /settings"
+        "PUT /settings",
+        "GET /calendars",
+        "POST /calendars",
+        "PUT /calendars/:id",
+        "POST /calendars/:id/refresh",
+        "DELETE /calendars/:id"
       ]
     },
     "publicBooking.js": {

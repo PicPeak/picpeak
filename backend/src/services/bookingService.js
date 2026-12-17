@@ -327,16 +327,22 @@ async function busyIntervals(from, to, zone, {
   }
 
   // Connected external calendars (CalDAV / future OAuth drivers).
-  // Callers holding a DB write lock (createRequest / acceptRequest) pre-fetch
-  // `externalBusy` with `live: true` before starting the transaction so we
-  // never hold SQLite/PG locks across external HTTP I/O.
-  const ext = Array.isArray(externalBusy)
-    ? externalBusy
-    : await calendarSync.fetchExternalBusyIntervals(from, to, zone, {
+  // Callers holding a DB write lock (createRequest / acceptRequest / late
+  // deposit restore) MUST pre-fetch `externalBusy` with `live: true` before
+  // starting the transaction so SQLite/PG locks are never held across HTTP I/O.
+  let ext;
+  if (Array.isArray(externalBusy)) {
+    ext = externalBusy;
+  } else {
+    if (conn !== db) {
+      throw new Error('busyIntervals cannot fetch external calendars inside a transaction; pass pre-fetched externalBusy');
+    }
+    ext = await calendarSync.fetchExternalBusyIntervals(from, to, zone, {
       live: liveExternal,
       excludeUids: excludeExternalUids,
       conn,
     });
+  }
   for (const b of ext) busy.push({ start: b.start, end: b.end });
 
   return busy;
@@ -366,8 +372,25 @@ async function availableSlots(preset, {
   const after = tz.addDays(toDay.y, toDay.mo, toDay.d, 1);
   const rangeEnd = tz.zonedWallClockToUtc(after.y, after.mo, after.d, 0, 0, timezone);
   const bufferMs = settings.buffer_minutes * 60000;
+
+  // Clamp external calendar fetches to the bookable [earliest, latest] horizon
+  // so arbitrary out-of-horizon /slots queries cannot trigger outbound REPORTs.
+  let resolvedExternalBusy = externalBusy;
+  if (!Array.isArray(resolvedExternalBusy) && conn === db) {
+    const clampedStart = Math.max(rangeStart.getTime(), earliest - bufferMs);
+    const clampedEnd = Math.min(rangeEnd.getTime(), latest + duration * 60000 + bufferMs);
+    resolvedExternalBusy = clampedStart < clampedEnd
+      ? await calendarSync.fetchExternalBusyIntervals(
+        new Date(clampedStart),
+        new Date(clampedEnd),
+        timezone,
+        { live: liveExternal },
+      )
+      : [];
+  }
+
   const busy = (await busyIntervals(rangeStart, rangeEnd, timezone, {
-    now, conn, externalBusy, liveExternal,
+    now, conn, externalBusy: resolvedExternalBusy, liveExternal,
   })).map((b) => ({ start: b.start - bufferMs, end: b.end + bufferMs }));
 
   const slots = [];
@@ -418,14 +441,26 @@ const stopBookingHousekeeping = () => housekeeping.stop();
  * Pending requests whose hold ran out become `expired`; so do requests whose
  * deposit checkout was never paid (part 3).
  */
-async function expireStaleHolds(now = new Date()) {
-  const expiringHolds = await db('booking_requests')
+async function expireStaleHolds(now = new Date(), { awaitExternalCleanup = true } = {}) {
+  const candidates = await db('booking_requests')
     .where({ status: 'pending' })
     .andWhere('hold_expires_at', '<=', ts(now))
     .whereNotIn('deposit_status', PAID_DEPOSIT)
     .where(function() {
       this.whereNotNull('external_event_href').orWhereNotNull('external_event_uid');
     });
+
+  // Transition each synced hold atomically before queuing a remote DELETE so a
+  // concurrent admin accept cannot have its newly CONFIRMED event removed.
+  const expiredExternally = [];
+  for (const row of candidates) {
+    const transitioned = await db('booking_requests')
+      .where({ id: row.id, status: 'pending' })
+      .andWhere('hold_expires_at', '<=', ts(now))
+      .whereNotIn('deposit_status', PAID_DEPOSIT)
+      .update({ status: 'expired', updated_at: ts(now) });
+    if (transitioned) expiredExternally.push(row);
+  }
 
   const pending = db('booking_requests').where({ status: 'pending' }).andWhere('hold_expires_at', '<=', ts(now));
   // A request whose deposit came in (or is under review) holds its slot
@@ -436,8 +471,19 @@ async function expireStaleHolds(now = new Date()) {
   await db('booking_requests').where({ status: 'awaiting_payment' }).andWhere('hold_expires_at', '<=', ts(now))
     .update({ status: 'expired', deposit_status: 'expired', updated_at: ts(now) });
 
-  for (const row of expiringHolds) {
-    await calendarSync.syncBookingRemoved(row);
+  if (expiredExternally.length) {
+    const runCleanup = async () => {
+      for (const row of expiredExternally) {
+        await calendarSync.syncBookingRemoved(row).catch((err) => {
+          logger.warn('Background external hold cleanup failed', { requestId: row.id, err: err.message });
+        });
+      }
+    };
+    if (awaitExternalCleanup) {
+      await runCleanup();
+    } else {
+      void runCleanup();
+    }
   }
   // Retention: declined and expired requests hold a client's details and
   // never became a customer; they go after RETENTION_DAYS. A deposit that
@@ -558,10 +604,21 @@ async function createRequest(input) {
   if (Number.isNaN(start.getTime())) throw new AppError('Pick a time', 400, 'BOOKING_SLOT_INVALID');
   const email = String(input.email).trim().toLowerCase().slice(0, 255);
   const ipHash = clientHash(input.clientKey);
-  await expireStaleHolds(now);
+  await expireStaleHolds(now, { awaitExternalCleanup: false });
   // The slot length follows the values the estimate was priced with: a
   // factor the client cannot see keeps its default, whatever was posted.
   const pricedValues = estimate.snapshot.values;
+
+  // Run cheap local checks BEFORE any outbound external calendar HTTP call so
+  // over-cap or already-locally-taken requests cannot drive outbound traffic.
+  await assertMayRequest(db, { email, ipHash, settings, now });
+  const localPrecheck = await isSlotFree(preset, start.toISOString(), pricedValues, {
+    now, conn: db, externalBusy: [],
+  });
+  if (!localPrecheck.free) {
+    throw new ConflictError('This time is no longer available. Please pick another one.', 'start');
+  }
+
   // Forced real-time external calendar check before entering the DB write
   // transaction so we never hold SQLite/PG locks across external HTTP I/O.
   const { timezone: studioTz } = await workingHours();

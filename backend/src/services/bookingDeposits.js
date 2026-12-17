@@ -32,6 +32,7 @@ const { stripeClient } = require('../modules/photoSales/stripeClient');
 const { notifyReceived, notifyDeclined } = require('./bookingNotifications');
 // bookingService requires this module lazily (the two call each other).
 const booking = require('./bookingService');
+const calendarSync = require('./calendarSync');
 
 const { ts, REFUNDABLE_DEPOSIT, depositReceivedMinor: receivedMinor } = booking;
 
@@ -229,8 +230,25 @@ async function reconcileSession(request, session) {
       await notifyPaid(request.id);
       return 'paid';
     }
-    // The hold ran out before the payment arrived (a late webhook). The
-    // check and the write share the lock new requests take, so a request
+    // The hold ran out before the payment arrived (a late webhook). Pre-fetch
+    // external calendar availability live BEFORE entering the DB write lock so
+    // SQLite/PG locks are never held across external HTTP I/O.
+    const { timezone: studioTz } = await booking.workingHours();
+    const bufferMs = Number(settings.buffer_minutes || 0) * 60000;
+    const slotStartMs = new Date(ts(request.starts_at)).getTime();
+    const slotEndMs = new Date(ts(request.ends_at)).getTime();
+    const externalBusy = slotStartMs > now.getTime()
+      ? await calendarSync.fetchExternalBusyIntervals(
+        new Date(slotStartMs - bufferMs),
+        new Date(slotEndMs + bufferMs),
+        studioTz,
+        {
+          live: true,
+          excludeUids: request.external_event_uid ? [request.external_event_uid] : [],
+        },
+      )
+      : [];
+    // The check and the write share the lock new requests take, so a request
     // made meanwhile and this restore cannot both win the slot.
     const outcome = await booking.withRequestLock(async (trx) => {
       // Expired, or still waiting with its hold run out (not swept yet).
@@ -241,7 +259,7 @@ async function reconcileSession(request, session) {
       // nothing means the request was decided meanwhile, handled below.
       // A time that has already begun is not given back either.
       const begun = new Date(ts(late.starts_at)).getTime() <= now.getTime();
-      if (!begun && !(await booking.slotTaken(late, trx))) {
+      if (!begun && !(await booking.slotTaken(late, trx, { externalBusy }))) {
         const restored = await trx('booking_requests').where({ id: late.id }).whereIn('status', LATE_STATUSES)
           .whereIn('deposit_status', UNPAID_DEPOSIT)
           .update({ status: 'pending', ...paidFields });
