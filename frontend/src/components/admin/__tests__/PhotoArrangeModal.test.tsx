@@ -8,10 +8,10 @@
  * category also show in another one, since they move there too. The
  * gallery's default sort changes only through the "show guests this order"
  * box (events.edit). A photo deleted meanwhile reloads the list and keeps
- * the order.
+ * the order. Thumbnails load only when their tile comes into view.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const getEventPhotos = vi.fn();
@@ -219,5 +219,30 @@ describe('PhotoArrangeModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'admin.photos.arrange.later:IMG_1.jpg' }));
     fireEvent.click(screen.getByRole('button', { name: 'admin.photos.arrange.save' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('admin.photos.arrange.saveFailed: photo ids repeat'));
+  });
+
+  it('fetches a thumbnail only once its tile comes into view', async () => {
+    const observed: Array<{ el: Element; fire: () => void }> = [];
+    class FakeObserver {
+      cb: IntersectionObserverCallback;
+      constructor(cb: IntersectionObserverCallback) { this.cb = cb; }
+      observe(el: Element) {
+        observed.push({ el, fire: () => this.cb([{ isIntersecting: true, target: el } as IntersectionObserverEntry], this as unknown as IntersectionObserver) });
+      }
+      disconnect() {}
+      unobserve() {}
+      takeRecords() { return []; }
+    }
+    vi.stubGlobal('IntersectionObserver', FakeObserver);
+    try {
+      renderModal();
+      await waitFor(() => expect(screen.getAllByTestId('arrange-thumb-pending')).toHaveLength(3));
+      expect(within(screen.getByTestId('arrange-grid')).queryAllByRole('img')).toHaveLength(0);
+      act(() => observed[1].fire());
+      expect(order()).toEqual(['IMG_2.jpg']);
+      expect(screen.getAllByTestId('arrange-thumb-pending')).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
