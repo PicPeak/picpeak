@@ -748,7 +748,18 @@ async function updateConnection(id, patch, { isSuperAdmin = false } = {}) {
   }
   if (existing.provider === 'ics') {
     if (patch.serverUrl !== undefined && String(patch.serverUrl).trim()) {
-      const feedUrl = icsFeedProvider.normalizeFeedUrl(String(patch.serverUrl).trim());
+      const submitted = String(patch.serverUrl).trim();
+      // The admin API only ever shows a masked URL; echoing it back must not
+      // replace the stored real feed URL with a broken one.
+      if (icsFeedProvider.isMaskedFeedUrl(submitted) || submitted === existing.server_url) {
+        throw new AppError('Paste the full feed URL to replace it; the masked address cannot be used.', 400, 'ICS_MASKED_URL');
+      }
+      const feedUrl = icsFeedProvider.normalizeFeedUrl(submitted);
+      // A private-network approval belongs to the old address: changing the URL
+      // resets it unless a Super Admin re-approves in the same request.
+      if (isTruthyFlag(existing.allow_private_network) && !(patch.allowPrivateNetwork === true && isSuperAdmin)) {
+        updates.allow_private_network = false;
+      }
       updates.server_url = icsFeedProvider.maskFeedUrl(feedUrl);
       updates.credentials_encrypted = secretBox.encryptSecret(JSON.stringify({ feedUrl }));
     }

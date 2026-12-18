@@ -312,10 +312,15 @@ describe('Microsoft 365 OAuth two-way sync and read-only iCal URL feeds (#2405, 
       .expect(200);
     const authUrl = new URL(startRes.body.authUrl);
     expect(authUrl.pathname).toBe('/contoso.onmicrosoft.com/oauth2/v2.0/authorize');
+    expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(authUrl.searchParams.get('code_challenge')).toBeTruthy();
     const stateParam = authUrl.searchParams.get('state');
+    const bindCookie = (startRes.headers['set-cookie'] || []).find((c) => c.startsWith('picpeak_cal_oauth_bind='));
+    expect(bindCookie).toBeTruthy();
 
     const cbRes = await request(app)
       .get('/api/admin/booking/calendars/oauth/microsoft/callback')
+      .set('Cookie', bindCookie.split(';')[0])
       .query({ code: 'ms-code-ok', state: stateParam })
       .expect(302);
     expect(cbRes.headers.location).toContain('oauth=connected');
@@ -361,7 +366,7 @@ describe('Microsoft 365 OAuth two-way sync and read-only iCal URL feeds (#2405, 
     expect(starts).not.toContain(`${day}T10:00:00.000Z`);
     expect(starts).toContain(`${day}T11:00:00.000Z`);
     expect(mock.state.lastPreferHeader).toBe('outlook.timezone="UTC"');
-    expect(mock.state.lastSelectParam).toBe('id,iCalUId,isCancelled,showAs,start,end');
+    expect(mock.state.lastSelectParam).toBe('id,iCalUId,isCancelled,isAllDay,showAs,start,end');
 
     // Submit booking at 12:00 -> creates tentative Outlook event
     const bookRes = await request(app)

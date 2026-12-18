@@ -489,7 +489,6 @@ function parseBusyEvents(icsText, { rangeStart, rangeEnd, fallbackTimezone = 'UT
 
   const intervals = [];
   for (const ev of rawEvents) {
-    chargeBudget(parseBudget, 1);
     if (ev.status === 'CANCELLED') continue;
     if (ev.transp === 'TRANSPARENT') continue;
     if (ev.hasRdate) {
@@ -512,6 +511,12 @@ function parseBusyEvents(icsText, { rangeStart, rangeEnd, fallbackTimezone = 'UT
     if (!durationMs || durationMs <= 0) {
       durationMs = startParsed.isDateOnly ? DAY_MS : 3600000;
     }
+
+    // Events wholly outside the queried window never cost parse budget and can
+    // never fail the whole feed (one odd far-away event must not block booking).
+    if (!ev.rrule && (startParsed.ms + durationMs <= rangeStartMs || startParsed.ms >= rangeEndMs)) continue;
+    if (ev.rrule && startParsed.ms >= rangeEndMs) continue;
+    chargeBudget(parseBudget, 1);
 
     const excludedMs = new Set(ev.exdates);
     const excludedDays = new Set(ev.exdateDays);

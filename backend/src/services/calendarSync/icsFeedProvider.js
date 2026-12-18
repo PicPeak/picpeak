@@ -50,18 +50,30 @@ function normalizeFeedUrl(rawUrl) {
   return parsed.toString();
 }
 
-/** Return a non-secret display form of a feed URL (strips query & masks long path tokens). */
+const MASK = '…';
+
+/**
+ * Return a non-secret display form of a feed URL: the query is dropped and any
+ * path segment that could be a token (>= 16 chars) is fully masked.
+ */
 function maskFeedUrl(rawUrl) {
   try {
     const parsed = new URL(normalizeFeedUrl(rawUrl));
-    const segments = parsed.pathname.split('/').filter(Boolean);
-    const maskedPath = segments.length > 1
-      ? `/${segments[0]}/…/${segments[segments.length - 1].slice(-12)}`
-      : parsed.pathname;
+    const segments = parsed.pathname.split('/').filter(Boolean).map((seg, i, arr) => {
+      if (seg.length >= 16) return MASK;
+      // A single short segment on a feed path is still collapsed when it is the only one.
+      return arr.length === 1 && seg.length > 8 ? MASK : seg;
+    });
+    const maskedPath = segments.length ? `/${segments.join('/')}` : '';
     return `${parsed.origin}${maskedPath}`;
   } catch (_) {
     return null;
   }
+}
+
+/** True when a submitted value is a masked display URL rather than a real feed URL. */
+function isMaskedFeedUrl(raw) {
+  return String(raw || '').includes(MASK);
 }
 
 function extractFeedName(text) {
@@ -77,6 +89,30 @@ function extractFeedName(text) {
   }
   return null;
 }
+
+const FEED_CACHE_TTL_MS = 3 * 60 * 1000;
+const FEED_CACHE_MAX = 200;
+const feedCache = new Map();
+
+function feedCacheKey(conn) {
+  return `${conn.id || ''}|${normalizeFeedUrl(conn.feedUrl || conn.serverUrl)}`;
+}
+
+/** Feed text is cached per connection regardless of the query window. */
+async function fetchIcsFeedCached(conn) {
+  const key = feedCacheKey(conn);
+  const hit = feedCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.value;
+  const value = await fetchIcsFeed(conn);
+  feedCache.delete(key);
+  feedCache.set(key, { expiresAt: Date.now() + FEED_CACHE_TTL_MS, value });
+  while (feedCache.size > FEED_CACHE_MAX) {
+    feedCache.delete(feedCache.keys().next().value);
+  }
+  return value;
+}
+
+function clearFeedCache() { feedCache.clear(); }
 
 async function fetchIcsFeed(conn) {
   const feedUrl = normalizeFeedUrl(conn.feedUrl || conn.serverUrl);
@@ -102,6 +138,13 @@ async function fetchIcsFeed(conn) {
       allowPrivate: Boolean(conn.allowPrivateNetwork),
     });
   } catch (err) {
+    if (/redirect/i.test(String(err.message))) {
+      throw new AppError(
+        'The iCal feed URL redirects to another address. Paste the final feed URL instead.',
+        400,
+        'ICS_REDIRECT',
+      );
+    }
     if (err.code === 'SSRF_BLOCKED' || /private|loopback|blocked|ssrf|not permitted|metadata/i.test(String(err.message))) {
       throw new AppError(
         'iCal feed URL points to a private network address. Enable "Allow self-hosted LAN / private network server" (Super Admin) or configure INTEGRATION_PRIVATE_ORIGINS.',
@@ -127,6 +170,15 @@ async function fetchIcsFeed(conn) {
 
 async function discoverCalendars(conn) {
   const { text, etag } = await fetchIcsFeed(conn);
+  // Parse for real at setup so a feed the availability engine can't read is
+  // rejected now rather than failing every booking later.
+  const now = Date.now();
+  ics.parseBusyEvents(text, {
+    rangeStart: now,
+    rangeEnd: now + 90 * 86400000,
+    fallbackTimezone: 'UTC',
+    budget: ics.createParseBudget(),
+  });
   const feedName = extractFeedName(text) || conn.name || 'iCal Feed';
   return [{
     externalId: 'feed',
@@ -138,7 +190,7 @@ async function discoverCalendars(conn) {
 }
 
 async function fetchBusyIntervals(conn, _calendar, from, to, { fallbackTimezone = 'UTC' } = {}) {
-  const { text } = await fetchIcsFeed(conn);
+  const { text } = await fetchIcsFeedCached(conn);
   return ics.parseBusyEvents(text, {
     rangeStart: from,
     rangeEnd: to,
@@ -161,6 +213,8 @@ module.exports = {
   readOnly: true,
   normalizeFeedUrl,
   maskFeedUrl,
+  isMaskedFeedUrl,
+  clearFeedCache,
   discoverCalendars,
   fetchBusyIntervals,
   upsertEvent,
