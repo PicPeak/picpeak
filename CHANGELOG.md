@@ -5,6 +5,14 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.223.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.223.0-beta.0...v3.223.1-beta.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* **backup:** restrict restore-point downloads to Super Admins ([#2842](https://github.com/PicPeak/picpeak/issues/2842)) ([b27fb56](https://github.com/PicPeak/picpeak/commit/b27fb56685c770edc70f3c903e815c8f855970ac))
+* **ml:** authenticate and cap chunked uploads before parsing ([#2843](https://github.com/PicPeak/picpeak/issues/2843)) ([f71e529](https://github.com/PicPeak/picpeak/commit/f71e529aaf2b9432c107833c0cb60fc7638fc6d6))
+
 ## [3.223.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.222.1-beta.0...v3.223.0-beta.0) (2026-12-17)
 
 
