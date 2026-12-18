@@ -10646,7 +10646,7 @@
       "externalSyncRetry": "Retry",
       "externalSyncRetried": "Calendar is up to date.",
       "calendars": {
-        "intro": "Connect external calendars (Google Calendar, Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology and more) for real-time conflict checks and automatic two-way booking write-back.",
+        "intro": "Connect external calendars (Google Calendar, Microsoft 365 / Outlook, Apple iCloud, Fastmail, Nextcloud, Radicale, iCal URLs and more) for real-time conflict checks and automatic two-way booking write-back.",
         "paused": "Paused",
         "pause": "Pause",
         "resume": "Resume",
@@ -10713,6 +10713,18 @@
           "hint": "Create a Web application OAuth client in Google Cloud Console with the Google Calendar API enabled, add the redirect URI below, and authorize your Google account.",
           "namePlaceholder": "Studio Google Calendar",
           "connectButton": "Connect with Google"
+        },
+        "microsoft": {
+          "hint": "Register a Web application in Microsoft Entra ID (Azure) with Calendars.ReadWrite and User.Read delegated permissions, add the redirect URI below, and authorize your Microsoft 365 or Outlook.com account.",
+          "namePlaceholder": "Studio Outlook Calendar",
+          "connectButton": "Connect with Microsoft"
+        },
+        "ics": {
+          "hint": "Subscribe to any read-only .ics or webcal:// feed (Proton Calendar, shared team calendars, Airbnb/Booking.com, etc.) to block conflicting slots. Feed URLs are stored encrypted.",
+          "namePlaceholder": "Proton Calendar (read-only)",
+          "fieldUrl": "iCal / webcal feed URL",
+          "connectButton": "Connect iCal feed",
+          "cardReadOnlyNote": "Read-only iCal feed — used for real-time availability conflict checks only."
         }
       },
       "applyReviewHint": "{{amount}} came in. Booking it on an invoice settles the review.",
