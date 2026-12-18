@@ -53,7 +53,7 @@ const DELETE_ERROR_CODES = ['BACKUP_NOT_FOUND', 'BACKUP_RUNNING', 'ARTIFACT_OUT_
 export const BackupHistory = ({ restoreTestEnabled = false } = {}) => {
   const { t } = useTranslation();
   const confirm = useConfirm();
-  const { hasPermission } = usePermissions();
+  const { hasPermission, isSuperAdmin } = usePermissions();
   const [expandedRows, setExpandedRows] = useState(new Set());
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
@@ -291,7 +291,10 @@ export const BackupHistory = ({ restoreTestEnabled = false } = {}) => {
                             >
                               {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
                             </button>
-                            {backup.manifest_path && (
+                            {/* A restore point holds every gallery and business
+                                file: only a Super Admin may download it (the
+                                route answers 403 to anyone else). */}
+                            {backup.manifest_path && isSuperAdmin && (
                               <button
                                 onClick={() => window.open(`/api/admin/backup/download/${backup.id}`, '_blank')}
                                 className="text-faint hover:text-body"
