@@ -441,7 +441,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 {/* Bilingual title (issue 2550): its own line, so both truncate. */}
                 <GallerySecondaryText kind="title" className="!text-xs sm:!text-sm !mt-0 text-theme truncate" />
                 {(event.event_date || event.expires_at) && (
-                  <div className="hidden sm:flex flex-wrap gap-x-3 gap-y-1 mt-1 text-xs sm:text-sm text-muted-theme">
+                  <div className="flex flex-wrap justify-center sm:justify-start gap-x-3 gap-y-0.5 mt-1 text-xs sm:text-sm text-muted-theme">
                     {event.event_date && (
                       <span className="flex items-center">
                         <Calendar className="w-3 h-3 sm:w-4 sm:h-4 mr-1 flex-shrink-0" />
@@ -510,23 +510,6 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
               </div>
             </div>
             
-            {/* Mobile dates row */}
-            {(event.event_date || event.expires_at) && (
-              <div className="flex sm:hidden justify-center gap-x-3 mt-2 text-xs text-muted-theme">
-                {event.event_date && (
-                  <span className="flex items-center">
-                    <Calendar className="w-3 h-3 mr-1 flex-shrink-0" />
-                    <span>{format(parseISO(event.event_date))}</span>
-                  </span>
-                )}
-                {event.expires_at && (
-                  <span className="flex items-center">
-                    <Clock className="w-3 h-3 mr-1 flex-shrink-0" />
-                    <span>{t('gallery.expires')} {formatExpiry(event.expires_at)}</span>
-                  </span>
-                )}
-              </div>
-            )}
           </div>
         )}
 
