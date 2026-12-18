@@ -5,6 +5,20 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.224.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.223.1-beta.0...v3.224.0-beta.0) (2026-12-18)
+
+
+### Features
+
+* **gallery:** link straight to one category tab with ?set= ([#2840](https://github.com/PicPeak/picpeak/issues/2840)) ([d55b316](https://github.com/PicPeak/picpeak/commit/d55b316dbe08a0256e2a70cc93418e7afe94a1d6))
+* **gallery:** studio logo and name link to the studio website ([#2841](https://github.com/PicPeak/picpeak/issues/2841)) ([cfe2a24](https://github.com/PicPeak/picpeak/commit/cfe2a2476b56284022e661c0bb1483c4fc1c0cb5))
+* **storage:** local-disk cache for thumbnails and previews on S3 ([#2844](https://github.com/PicPeak/picpeak/issues/2844)) ([98cb2ef](https://github.com/PicPeak/picpeak/commit/98cb2efac137277501a4921d3bc97bc23f729cb0))
+
+
+### Bug Fixes
+
+* **gallery:** keep the phone dates line right under the title ([#2847](https://github.com/PicPeak/picpeak/issues/2847)) ([480a88b](https://github.com/PicPeak/picpeak/commit/480a88b97536859ad610a96a74009fe45b3ff2ed))
+
 ## [3.223.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.223.0-beta.0...v3.223.1-beta.0) (2026-12-18)
 
 
