@@ -6,4 +6,6 @@ export const DEFAULT_PHOTO_SORT_OPTIONS = [
   { value: 'capture_date_asc', labelKey: 'photoSort.captureDateOldest', fallback: 'Date Taken (Oldest First)' },
   { value: 'filename_asc', labelKey: 'photoSort.filenameAZ', fallback: 'Filename (A-Z)' },
   { value: 'filename_desc', labelKey: 'photoSort.filenameZA', fallback: 'Filename (Z-A)' },
+  // The photographer's own order (Admin > Photos > Arrange photos).
+  { value: 'custom_asc', labelKey: 'photoSort.photographersOrder', fallback: "Photographer's order" },
 ] as const;

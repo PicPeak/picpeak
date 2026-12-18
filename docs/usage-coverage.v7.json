@@ -1294,6 +1294,7 @@
         "PATCH /:eventId/photos/:photoId",
         "POST /:eventId/photos/bulk-delete",
         "POST /:eventId/photos/bulk-update",
+        "PUT /:eventId/photos/order",
         "GET /:eventId/photos/trash",
         "GET /:eventId/photos/trash/:photoId/thumbnail",
         "POST /:eventId/photos/trash/restore",

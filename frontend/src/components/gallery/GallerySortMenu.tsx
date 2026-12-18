@@ -3,7 +3,7 @@ import { SortAsc, SortDesc } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../common';
 
-export type GallerySortBy = 'date' | 'name' | 'size' | 'rating' | 'capture_date';
+export type GallerySortBy = 'date' | 'name' | 'size' | 'rating' | 'capture_date' | 'custom';
 
 interface GallerySortMenuProps {
   sortBy: GallerySortBy;
@@ -12,6 +12,8 @@ interface GallerySortMenuProps {
   // is provided (PreviewPage doesn't pass it).
   sortDesc?: boolean;
   onSortDescChange?: (desc: boolean) => void;
+  /** Offer "Photographer's order": only where the gallery has one. */
+  showCustomOrder?: boolean;
   /** Called as the menu opens, so the toolbar can close its filter panel. */
   onOpen?: () => void;
   className?: string;
@@ -26,6 +28,7 @@ export const GallerySortMenu: React.FC<GallerySortMenuProps> = ({
   onSortChange,
   sortDesc = true,
   onSortDescChange,
+  showCustomOrder = false,
   onOpen,
   className = '',
 }) => {
@@ -75,9 +78,11 @@ export const GallerySortMenu: React.FC<GallerySortMenuProps> = ({
     sortBy === 'name' ? t('gallery.sortByName') :
     sortBy === 'size' ? t('gallery.sortBySize') :
     sortBy === 'capture_date' ? t('gallery.sortByCaptureDate', 'Sort by Capture Date') :
+    sortBy === 'custom' ? t('photoSort.photographersOrder', "Photographer's order") :
     t('gallery.sortByRating', 'Sort by Rating');
 
   const options: Array<{ value: GallerySortBy; label: string }> = [
+    ...(showCustomOrder ? [{ value: 'custom' as const, label: t('photoSort.photographersOrder', "Photographer's order") }] : []),
     { value: 'date', label: t('gallery.sortByDate') },
     { value: 'capture_date', label: t('photoSort.dateTaken', 'Date Taken') },
     { value: 'name', label: t('gallery.sortByName') },
@@ -128,8 +133,8 @@ export const GallerySortMenu: React.FC<GallerySortMenuProps> = ({
             </button>
           ))}
 
-          {/* Sort direction (#889) */}
-          {onSortDescChange && (
+          {/* Sort direction (#889). A hand-made order has one direction. */}
+          {onSortDescChange && sortBy !== 'custom' && (
             <div className="border-t border-border-token mt-1 pt-1">
               <button
                 onClick={() => {

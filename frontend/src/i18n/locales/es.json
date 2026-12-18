@@ -3467,7 +3467,8 @@
     "captureDateOldest": "Fecha de captura (más antigua)",
     "filenameAZ": "Nombre de archivo (A-Z)",
     "filenameZA": "Nombre de archivo (Z-A)",
-    "dateTaken": "Fecha de captura"
+    "dateTaken": "Fecha de captura",
+    "photographersOrder": "Orden del fotógrafo"
   },
   "highlights": {
     "mode": "Destacadas",

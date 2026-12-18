@@ -40,9 +40,9 @@ describe('PhotoFilters engagement sorting', () => {
     expect(p.onSortChange).toHaveBeenLastCalledWith(sortBy, 'desc');
   });
 
-  it('retains every existing sort option', () => {
+  it('retains every existing sort option, then the photographer\'s order', () => {
     render(<PhotoFilters {...props()} />);
     expect(Array.from((screen.getByRole('combobox', { name: 'Sort photos' }) as HTMLSelectElement).options)
-      .map((o) => o.value)).toEqual(['date', 'capture_date', 'name', 'size', 'rating', 'likes', 'favorites', 'downloads']);
+      .map((o) => o.value)).toEqual(['date', 'capture_date', 'name', 'size', 'rating', 'likes', 'favorites', 'downloads', 'custom']);
   });
 });

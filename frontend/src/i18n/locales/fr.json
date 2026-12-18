@@ -4040,7 +4040,8 @@
     "captureDateOldest": "Date de capture (du plus ancien au plus récent)",
     "filenameAZ": "Nom de fichier (A-Z)",
     "filenameZA": "Nom de fichier (Z-A)",
-    "dateTaken": "Date de prise de vue"
+    "dateTaken": "Date de prise de vue",
+    "photographersOrder": "Ordre du photographe"
   },
   "highlights": {
     "mode": "Mises en avant",

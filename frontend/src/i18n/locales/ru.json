@@ -4124,7 +4124,8 @@
     "captureDateOldest": "Дата съёмки (Сначала старые)",
     "filenameAZ": "Имя файла (А-Я)",
     "filenameZA": "Имя файла (Я-А)",
-    "dateTaken": "Дата съёмки"
+    "dateTaken": "Дата съёмки",
+    "photographersOrder": "Порядок фотографа"
   },
   "highlights": {
     "mode": "Избранные кадры",
