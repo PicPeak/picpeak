@@ -1718,6 +1718,7 @@
     }
   },
   "gallery": {
+    "studioWebsite": "Strona studia",
     "selfie": {
       "open": "Znajdź swoje zdjęcia za pomocą selfie",
       "title": "Znajdź moje zdjęcia",
@@ -5038,6 +5039,10 @@
     "companyTaglineHelp": "Krótki opis Twojej działalności",
     "supportEmail": "E-mail wsparcia",
     "supportEmailHelp": "Adres kontaktowy do obsługi gości",
+    "websiteUrl": "Strona internetowa",
+    "websiteUrlHelp": "Logo i nazwa studia w galeriach prowadzą tutaj (otwiera się w nowej karcie). Zostaw puste, aby nie dodawać linku.",
+    "websiteUrlInvalid": "Wpisz pełny adres zaczynający się od https:// lub http://.",
+    "websiteUrlFromProfile": "Pobrano z profilu firmy. Zapisz, aby galerie linkowały do tego adresu.",
     "footerText": "Tekst stopki",
     "logo": "Logo",
     "uploadLogo": "Prześlij logo",

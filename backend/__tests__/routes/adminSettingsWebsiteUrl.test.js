@@ -50,7 +50,27 @@ describe('branding website URL', () => {
       const res = await putBranding({ website_url });
       expect(res.status).toBe(400);
     }
+    const tooLong = `https://studio.example/${'a'.repeat(2048)}`;
+    expect((await putBranding({ website_url: tooLong })).status).toBe(400);
     expect(await stored('branding_website_url')).toBeUndefined();
+  });
+
+  it('leaves the website to PUT /branding: the generic writer drops the key', async () => {
+    const res = await auth(request(app).put('/api/admin/settings/general'))
+      .send({ branding_website_url: 'javascript:alert(1)' });
+    expect(res.status).toBe(200);
+    expect(await stored('branding_website_url')).toBeUndefined();
+  });
+
+  it('never sends a stored value that is not an http(s) address to the gallery', async () => {
+    // As an older build, a restore or a hand edit could have left it.
+    await db('app_settings')
+      .insert({ setting_key: 'branding_website_url', setting_value: JSON.stringify('javascript:alert(1)'), setting_type: 'branding', updated_at: new Date() })
+      .onConflict('setting_key').merge();
+    const pub = await request(app).get('/api/public/settings');
+    expect(pub.status).toBe(200);
+    expect(pub.body.branding_website_url).toBe('');
+    await db('app_settings').where({ setting_key: 'branding_website_url' }).del();
   });
 
   it('stores an http(s) address trimmed and hands it to the gallery', async () => {

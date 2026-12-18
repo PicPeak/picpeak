@@ -145,6 +145,22 @@ export const BrandingPage: React.FC = () => {
     }
   }, [settings]);
 
+  // Studio website: when none is saved, start from the business profile's
+  // website (the one on quotes and invoices). It goes into the draft only, so
+  // the page reads as unsaved and no gallery links anywhere until the admin
+  // saves.
+  const profileWebsite = businessProfileSnapshot?.profile?.website?.trim() || '';
+  const [websiteFromProfile, setWebsiteFromProfile] = useState(false);
+  useEffect(() => {
+    if (!settings || websiteFromProfile || !isAbsoluteHttpUrl(profileWebsite)) return;
+    if (settingsService.formatBrandingSettings(settings).website_url?.trim()) return;
+    setWebsiteFromProfile(true);
+    setBrandingSettings(prev => (prev.website_url?.trim() ? prev : { ...prev, website_url: profileWebsite }));
+  }, [settings, profileWebsite, websiteFromProfile]);
+  const websiteShowsProfileValue = websiteFromProfile
+    && !loadedBranding.website_url?.trim()
+    && brandingSettings.website_url === profileWebsite;
+
   // Hydrate the PDF font selection once the business profile arrives.
   useEffect(() => {
     if (businessProfileSnapshot?.profile) {
@@ -541,7 +557,10 @@ export const BrandingPage: React.FC = () => {
               value={brandingSettings.website_url || ''}
               onChange={(e) => handleBrandingChange('website_url', e.target.value)}
               placeholder="https://yourstudio.com"
-              helperText={t('branding.websiteUrlHelp')}
+              maxLength={2048}
+              helperText={websiteShowsProfileValue
+                ? t('branding.websiteUrlFromProfile')
+                : t('branding.websiteUrlHelp')}
               error={websiteUrlInvalid ? t('branding.websiteUrlInvalid') : undefined}
             />
             <div>

@@ -34,7 +34,12 @@ vi.mock('../../../services/cms.service', () => ({
 
 const WEBSITE = 'https://studio.example/';
 
-const renderLayout = (headerStyle: HeaderStyleType, website_url?: string) => {
+const renderLayout = (
+  headerStyle: HeaderStyleType,
+  website_url?: string,
+  { logo_url = '/uploads/logos/logo.png', company_name = 'Studio Nord', eventLogoUrl }:
+    { logo_url?: string; company_name?: string; eventLogoUrl?: string } = {},
+) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -42,9 +47,10 @@ const renderLayout = (headerStyle: HeaderStyleType, website_url?: string) => {
         <GalleryLayout
           event={{ event_name: 'ZZTEST Wedding' }}
           headerStyle={headerStyle}
+          eventLogoUrl={eventLogoUrl}
           brandingSettings={{
-            company_name: 'Studio Nord',
-            logo_url: '/uploads/logos/logo.png',
+            company_name,
+            logo_url,
             website_url,
           }}
         >
@@ -84,4 +90,39 @@ describe('GalleryLayout studio website link', () => {
       unmount();
     }
   );
+
+  it('underlines the footer link so it reads as a link without hovering', () => {
+    const { container } = renderLayout('standard', 'https://studio.example');
+    expect(container.querySelector('footer a.gallery-brand-link')).toHaveClass('underline');
+  });
+
+  it.each<HeaderStyleType>(['standard', 'banner'])(
+    'links only the studio name over the default PicPeak logo (headerStyle "%s")',
+    (headerStyle) => {
+      const { container, unmount } = renderLayout(headerStyle, 'https://studio.example', { logo_url: '' });
+      expect(container.querySelector('img[src="/picpeak-logo-transparent.png"]')?.closest('a')).toBeNull();
+      expect(websiteLinks().some((a) => a.textContent?.includes('Studio Nord') && !a.querySelector('img'))).toBe(true);
+      unmount();
+    }
+  );
+
+  it.each<HeaderStyleType>(['standard', 'banner'])(
+    "does not link a gallery's own logo to the studio site (headerStyle \"%s\")",
+    (headerStyle) => {
+      const { unmount } = renderLayout(headerStyle, 'https://studio.example', { eventLogoUrl: '/uploads/events/monogram.png' });
+      expect(websiteLinks().some((a) => a.querySelector('img'))).toBe(false);
+      unmount();
+    }
+  );
+
+  it('names the hero top-bar link when the studio has a logo but no name', () => {
+    renderLayout('hero', 'https://studio.example', { company_name: '' });
+    expect(screen.getByRole('link', { name: 'Studio website' })).toHaveAttribute('href', WEBSITE);
+  });
+
+  it('reads the studio name once in the standard header link', () => {
+    renderLayout('standard', 'https://studio.example');
+    const headerLink = websiteLinks().find((a) => a.querySelector('img[alt="Studio Nord"]'));
+    expect(headerLink?.querySelector('span')).toHaveAttribute('aria-hidden', 'true');
+  });
 });

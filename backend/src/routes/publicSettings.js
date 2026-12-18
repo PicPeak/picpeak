@@ -5,6 +5,7 @@ const { normaliseDownloadLimit } = require('../services/downloadQuota');
 const { normalizeStatusColors } = require('../utils/statusColors');
 const { configuration } = require('../modules/photoSales/providers');
 const { parseLightboxMaxZoomPercent, DEFAULT_LIGHTBOX_ZOOM_PERCENT } = require('../utils/lightboxZoom');
+const { publicWebsiteUrl } = require('../utils/websiteUrl');
 const router = express.Router();
 
 // nginx uses an internal subrequest so gallery HTML gets exactly one policy.
@@ -149,7 +150,8 @@ router.get('/', async (req, res) => {
       // icon individually; promo_markdown empty hides the slot for
       // events in 'inherit' mode.
       // Studio website the gallery's logo and name link to; empty = no link.
-      branding_website_url: settingsObject.branding_website_url || '',
+      // Only an http(s) address goes out: it becomes a link on every gallery.
+      branding_website_url: publicWebsiteUrl(settingsObject.branding_website_url),
       branding_facebook_url: settingsObject.branding_facebook_url || '',
       branding_instagram_url: settingsObject.branding_instagram_url || '',
       branding_whatsapp_url: settingsObject.branding_whatsapp_url || '',

@@ -29,7 +29,9 @@ interface HeroHeaderProps {
   // Hero image anchor position (#162) – keyword or "X% Y%" focal point
   heroImageAnchor?: string;
   // Studio name shown under the logo, and the website both link to
-  // (branding_company_name / branding_website_url). Name only shows with a website.
+  // (branding_company_name / branding_website_url). Name only shows with a
+  // website. Pass websiteUrl only when eventLogo is the studio's own logo, not
+  // the gallery's (hero_logo_url, e.g. a couple's monogram).
   companyName?: string;
   websiteUrl?: string;
 }
@@ -137,16 +139,18 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
   if (!heroPhoto) return null;
 
   // One logo for all three positions; with a studio website it also carries
-  // the studio name and links there (new tab).
+  // the studio name and links there (new tab). The default PicPeak logo (no
+  // logo uploaded) is not the studio's, so then only the name links.
   const websiteHref = safeWebsiteUrl(websiteUrl);
+  const logoHref = eventLogo ? websiteHref : undefined;
   const logoContent = (
-    <BrandLink href={websiteHref} className="inline-block">
+    <BrandLink href={logoHref} className="inline-block">
       <img
         src={eventLogo ?
           buildResourceUrl(eventLogo) :
           '/picpeak-logo-transparent.png'
         }
-        alt={companyName || t('gallery.eventLogo', 'Event logo')}
+        alt={(logoHref && companyName) || t('gallery.eventLogo', 'Event logo')}
         className={`${getLogoSizeClasses(heroLogoSize)} mx-auto`}
         style={{
           filter: eventLogo
@@ -155,9 +159,15 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
         }}
       />
       {websiteHref && companyName && (
-        <span className="gallery-brand-name mt-2 block text-sm sm:text-base font-semibold uppercase tracking-widest text-white drop-shadow-lg">
-          {companyName}
-        </span>
+        // In the logo's link the logo's alt already names the studio.
+        <BrandLink href={logoHref ? undefined : websiteHref} className="inline-block">
+          <span
+            className="gallery-brand-name mt-2 block text-sm sm:text-base font-semibold uppercase tracking-widest text-white drop-shadow-lg"
+            aria-hidden={logoHref ? true : undefined}
+          >
+            {companyName}
+          </span>
+        </BrandLink>
       )}
     </BrandLink>
   );

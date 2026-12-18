@@ -59,7 +59,20 @@ describe('HeroHeader studio website link', () => {
     const { container } = renderHero({ companyName: 'Studio Nord' });
     expect(screen.queryByRole('link')).toBeNull();
     expect(container.querySelector('.gallery-brand-name')).toBeNull();
-    expect(screen.getByAltText('Studio Nord')).toBeInTheDocument();
+    expect(screen.getByAltText('gallery.eventLogo')).toBeInTheDocument();
+  });
+
+  it('reads the studio name once: the logo alt names the link, the visible name is hidden from screen readers', () => {
+    const { container } = renderHero({ companyName: 'Studio Nord', websiteUrl: 'https://studio.example' });
+    expect(container.querySelector('.gallery-brand-name')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('links only the name over the default PicPeak logo (no logo uploaded)', () => {
+    const { container } = renderHero({ eventLogo: undefined, companyName: 'Studio Nord', websiteUrl: 'https://studio.example' });
+    const link = screen.getByRole('link', { name: 'Studio Nord' });
+    expect(link.querySelector('img')).toBeNull();
+    expect(container.querySelector('img[src="/picpeak-logo-transparent.png"]')?.closest('a')).toBeNull();
+    expect(screen.getByAltText('gallery.eventLogo')).toBeInTheDocument();
   });
 
   it('never links a non-http website value', () => {

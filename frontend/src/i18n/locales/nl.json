@@ -325,6 +325,7 @@
     "passwordHint": "Het wachtwoord is verstrekt door de organisator van het evenement. Neem contact op als u het niet heeft."
   },
   "gallery": {
+    "studioWebsite": "Website van de studio",
     "selfie": {
       "open": "Mijn foto's vinden met een selfie",
       "title": "Mijn foto's vinden",
@@ -2080,6 +2081,7 @@
     "websiteUrl": "Website",
     "websiteUrlHelp": "Je logo en studionaam in galerijen linken hierheen (opent in een nieuw tabblad). Laat leeg voor geen link.",
     "websiteUrlInvalid": "Vul een volledig adres in dat begint met https:// of http://.",
+    "websiteUrlFromProfile": "Overgenomen uit je bedrijfsprofiel. Sla op om je galerijen hiernaar te laten linken.",
     "footerText": "Voettekst",
     "logo": "Logo",
     "uploadLogo": "Logo uploaden",

@@ -2419,8 +2419,6 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           headerStyle={data?.event?.header_style || theme.headerStyle}
           heroDividerStyle={data?.event?.hero_divider_style || theme.heroDividerStyle || 'wave'}
           heroImageAnchor={data?.event?.hero_image_anchor || 'center'}
-          companyName={brandingSettings?.company_name}
-          websiteUrl={brandingSettings?.website_url}
           // Chapter markers (issue 2548): Story's scenes are its categories.
           categories={data?.categories}
           chapterMarkerStyle={data?.event?.chapter_marker_style || 'off'}
@@ -2868,7 +2866,8 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
             heroDividerStyle={data?.event?.hero_divider_style || theme.heroDividerStyle || 'wave'}
             heroImageAnchor={data?.event?.hero_image_anchor || 'center'}
             companyName={brandingSettings?.company_name}
-            websiteUrl={brandingSettings?.website_url}
+            // The cover links to the studio site only with the studio logo on it.
+            websiteUrl={data?.event?.hero_logo_url ? undefined : brandingSettings?.website_url}
             welcomeMessage={welcomeText.primary ?? undefined}
             isClient={isClient}
             onToggleVisibility={isClient ? handleToggleVisibility : undefined}

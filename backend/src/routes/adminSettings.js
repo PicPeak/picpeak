@@ -51,6 +51,7 @@ const watermarkGeneratorService = require('../services/watermarkGeneratorService
 
 const { getStoragePath } = require('../config/storage');
 const { normalizeStatusColors, STATUS_KEYS } = require('../utils/statusColors');
+const { WEBSITE_URL_MAX_LENGTH, isHttpWebsiteUrl } = require('../utils/websiteUrl');
 
 // Reserved first-run bootstrap keys — never writable through the generic
 // settings upserts in this file: setup_wizard_completed is a one-way marker
@@ -140,8 +141,13 @@ const stripReservedSettingKeys = (settings) => {
 // the generic writers drop them. Writers only — the generic reads still
 // return these rows.
 const UPLOADED_LOGO_URL_KEYS = ['branding_logo_url', 'branding_logo_url_dark', 'branding_watermark_logo_url'];
+// branding_website_url is a link on every gallery: only PUT /branding writes
+// it, after checking it is an http(s) address (utils/websiteUrl). The generic
+// writers drop it like the logo URLs.
+const BRANDING_ROUTE_ONLY_KEYS = ['branding_website_url'];
 const stripUploadedLogoUrlKeys = (settings) => {
   for (const key of UPLOADED_LOGO_URL_KEYS) delete settings[key];
+  for (const key of BRANDING_ROUTE_ONLY_KEYS) delete settings[key];
   return settings;
 };
 // Keys owned by a dedicated, separately permission-checked writer. Those
@@ -1527,13 +1533,10 @@ router.put('/branding', adminAuth, requirePermission('settings.edit'), async (re
     // Same rule as the Branding page (isAbsoluteHttpUrl): `https://` + a host.
     if (website_url !== undefined && website_url !== null && String(website_url).trim() !== '') {
       const website = String(website_url).trim();
-      let websiteOk = false;
-      try {
-        websiteOk = /^https?:\/\//i.test(website) && !!new URL(website).hostname;
-      } catch {
-        websiteOk = false;
+      if (website.length > WEBSITE_URL_MAX_LENGTH) {
+        return res.status(400).json({ error: `website_url must be at most ${WEBSITE_URL_MAX_LENGTH} characters` });
       }
-      if (!websiteOk) {
+      if (!isHttpWebsiteUrl(website)) {
         return res.status(400).json({ error: 'website_url must be an http:// or https:// address' });
       }
     }

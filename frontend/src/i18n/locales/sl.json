@@ -1471,6 +1471,7 @@
     }
   },
   "gallery": {
+    "studioWebsite": "Spletna stran studia",
     "selfie": {
       "open": "Poišči moje fotografije s selfijem",
       "title": "Poišči moje fotografije",
@@ -3878,6 +3879,7 @@
     "websiteUrl": "Spletna stran",
     "websiteUrlHelp": "Vaš logotip in ime studia v galerijah vodita sem (odpre se v novem zavihku). Pustite prazno, če povezave ne želite.",
     "websiteUrlInvalid": "Vnesite celoten naslov, ki se začne s https:// ali http://.",
+    "websiteUrlFromProfile": "Prevzeto iz vašega poslovnega profila. Shranite, da bodo galerije povezovale sem.",
     "footerText": "Besedilo noge",
     "logo": "Logotip",
     "uploadLogo": "Naloži logotip",
