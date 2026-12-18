@@ -31,6 +31,9 @@ import {
   photosInScope,
   readFolderParam,
   writeFolderParam,
+  findSetByKey,
+  readSetParam,
+  writeSetParam,
 } from '../folders';
 import type { Photo, PhotoCategory } from '../../../types';
 
@@ -473,5 +476,104 @@ describe('view param round-trip', () => {
     writeViewParam('all');
     writeViewParam('folders');
     expect(new URLSearchParams(window.location.search).get('view')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Category links: `?set=<key>` opens the gallery on one category tab
+// ---------------------------------------------------------------------------
+
+describe('findSetByKey', () => {
+  it('finds a category by its key', () => {
+    expect(findSetByKey(CATEGORIES, 'ceremony-1')?.id).toBe(1);
+  });
+
+  // Same rule as folders: a rename must not break a link already sent out.
+  it('still resolves a link shared before the category was renamed', () => {
+    expect(findSetByKey(CATEGORIES, 'old-name-1')?.id).toBe(1);
+  });
+
+  it('keys a category by id when its name slugs to nothing', () => {
+    const cyrillic = cat({ id: 7, slug: '', name: 'Церемония' });
+    expect(findSetByKey([cyrillic], folderKey(cyrillic))?.id).toBe(7);
+  });
+
+  it('never resolves a folder, an unknown key or an empty param', () => {
+    expect(findSetByKey(CATEGORIES, 'selects-2')).toBeNull();
+    expect(findSetByKey(CATEGORIES, 'nope-99')).toBeNull();
+    expect(findSetByKey(CATEGORIES, 'nope')).toBeNull();
+    expect(findSetByKey(CATEGORIES, null)).toBeNull();
+    expect(findSetByKey(undefined, 'ceremony-1')).toBeNull();
+  });
+});
+
+describe('set param round-trip', () => {
+  const original = window.location.href;
+
+  beforeEach(() => window.history.replaceState({}, '', '/gallery/wed?token=abc&admin_preview=1'));
+  afterEach(() => window.history.replaceState({}, '', original));
+
+  it('writes the key without dropping token or admin_preview, and reads it back', () => {
+    writeSetParam(['ceremony-1']);
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get('set')).toBe('ceremony-1');
+    expect(params.get('token')).toBe('abc');
+    expect(params.get('admin_preview')).toBe('1');
+    expect(readSetParam()).toEqual(['ceremony-1']);
+  });
+
+  // Several categories per photo (issue 2742): one readable param per pick,
+  // in pick order, rather than an escaped list.
+  it('writes one param per picked category, in order', () => {
+    writeSetParam(['ceremony-1', 'family-4']);
+    expect(window.location.search).toContain('set=ceremony-1&set=family-4');
+    expect(readSetParam()).toEqual(['ceremony-1', 'family-4']);
+  });
+
+  // Other code keeps its own keys in history.state: photoLink's pushed flag
+  // (read when the lightbox closes) and React Router's usr/key/idx.
+  it('keeps the rest of history.state when it rewrites or pushes', () => {
+    window.history.replaceState({ usr: null, key: 'k1', idx: 3, photoPushed: true }, '', window.location.href);
+    writeSetParam(['reception-2'], { replace: true });
+    expect(window.history.state).toEqual({ usr: null, key: 'k1', idx: 3, photoPushed: true, set: ['reception-2'] });
+    writeSetParam(['ceremony-1']);
+    expect(window.history.state).toMatchObject({ key: 'k1', set: ['ceremony-1'] });
+  });
+
+  it('pushes one entry per change and none when the pick is unchanged', () => {
+    const before = window.history.length;
+    writeSetParam(['ceremony-1']);
+    expect(window.history.length).toBe(before + 1);
+    writeSetParam(['ceremony-1']);
+    expect(window.history.length).toBe(before + 1);
+    writeSetParam(['ceremony-1', 'family-4']);
+    expect(window.history.length).toBe(before + 2);
+    writeSetParam([]);
+    expect(window.history.length).toBe(before + 3);
+    expect(readSetParam()).toEqual([]);
+  });
+
+  it('can rewrite the param without a history entry', () => {
+    window.history.replaceState({}, '', '/gallery/wed?token=abc&set=nope-99&set=old-name-1');
+    const before = window.history.length;
+    writeSetParam(['ceremony-1'], { replace: true });
+    expect(readSetParam()).toEqual(['ceremony-1']);
+    expect(window.history.length).toBe(before);
+  });
+
+  it('reads an empty param as no pick', () => {
+    window.history.replaceState({}, '', '/gallery/wed?set=');
+    expect(readSetParam()).toEqual([]);
+  });
+
+  it('is cleared by opening a folder and by switching views', () => {
+    writeSetParam(['ceremony-1', 'family-4']);
+    writeFolderParam('selects-2');
+    expect(readSetParam()).toEqual([]);
+    expect(readFolderParam()).toBe('selects-2');
+
+    writeSetParam(['ceremony-1']);
+    writeViewParam('all');
+    expect(readSetParam()).toEqual([]);
   });
 });
