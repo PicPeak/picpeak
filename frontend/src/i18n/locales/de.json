@@ -6679,7 +6679,10 @@
       },
       "arrange": {
         "title": "Fotos anordnen",
-        "help": "Ziehen Sie die Fotos an ihren Platz oder nutzen Sie die Pfeile. Beim Speichern wird die Reihenfolge des Fotografen zur Standardsortierung dieser Galerie.",
+        "help": "Ziehen Sie die Fotos an ihren Platz oder nutzen Sie die Pfeile.",
+        "makeDefault": "Gästen standardmäßig diese Reihenfolge zeigen",
+        "makeDefaultHelp": "Macht die eigene Reihenfolge zur Standardsortierung dieser Galerie.",
+        "changed": "Einige Fotos wurden gelöscht, während Sie sortiert haben. Die Liste ist wieder aktuell und Ihre Reihenfolge bleibt erhalten: Bitte prüfen und erneut speichern.",
         "which": "Anzuordnende Fotos",
         "allPhotos": "Alle Fotos",
         "categories": "Kategorien",
@@ -8384,7 +8387,7 @@
     "filenameAZ": "Dateiname (A-Z)",
     "filenameZA": "Dateiname (Z-A)",
     "dateTaken": "Aufnahmedatum",
-    "photographersOrder": "Reihenfolge des Fotografen",
+    "photographersOrder": "Eigene Reihenfolge",
     "videosFirst": "Videos zuerst anzeigen",
     "videosFirstHelp": "Listet alle Videos vor den Fotos. Die Sortierung oben gilt weiterhin innerhalb der Videos und innerhalb der Fotos."
   },

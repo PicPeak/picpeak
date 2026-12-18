@@ -478,8 +478,14 @@ class PhotosService {
    * the gallery or one category). They keep the slots they hold, refilled in
    * this order; the gallery then defaults to "Photographer's order".
    */
-  async savePhotoOrder(eventId: number, photoIds: number[]): Promise<{ updated: number; total: number }> {
-    const response = await api.put(`/admin/photos/${eventId}/photos/order`, { photoIds });
+  /**
+   * Save the photographer's order. `makeDefault` (needs events.edit) also
+   * makes it the gallery's default sort; otherwise the default is left alone.
+   */
+  async savePhotoOrder(eventId: number, photoIds: number[], makeDefault = false): Promise<{
+    updated: number; total: number; default_photo_sort?: string | null; defaultChanged?: boolean;
+  }> {
+    const response = await api.put(`/admin/photos/${eventId}/photos/order`, { photoIds, makeDefault });
     return response.data;
   }
 

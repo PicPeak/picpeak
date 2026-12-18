@@ -5,7 +5,8 @@
  * so arranging one category moves nothing outside it (a photo also in
  * another category moves there too); never-arranged photos get the
  * positions after the arranged ones (oldest upload first), where the gallery
- * already showed them; the gallery then defaults to "Photographer's order";
+ * already showed them; the gallery defaults to "Photographer's order" only
+ * when asked (makeDefault, which takes events.edit), and that is logged;
  * the admin list sorts the same way with ?sort=custom. Photos in the trash
  * are neither numbered nor accepted.
  */
@@ -60,10 +61,12 @@ describe('PUT /:eventId/photos/order', () => {
     category_id: category, sort_order: sortOrder, uploaded_at: uploadedAt, ...extra,
   }).returning('id'));
 
-  const save = (photoIds, event = eventId) => request(app)
+  const save = (photoIds, event = eventId, extra = {}) => request(app)
     .put(`/api/admin/photos/${event}/photos/order`)
     .set('Authorization', `Bearer ${token}`)
-    .send({ photoIds });
+    .send({ photoIds, ...extra });
+  const logsOf = (type) => db('activity_logs').where({ activity_type: type, event_id: eventId });
+  const metaOf = (log) => (typeof log.metadata === 'string' ? JSON.parse(log.metadata) : log.metadata);
 
   // The app's rule: arranged first, then the rest oldest upload first.
   const order = async () => (await db('photos').where({ event_id: eventId }).whereNull('deleted_at')
@@ -73,9 +76,10 @@ describe('PUT /:eventId/photos/order', () => {
   const unarranged = async () => Number((await db('photos').where({ event_id: eventId })
     .whereNull('deleted_at').whereNull('sort_order').count('* as n').first()).n);
 
+  let adminId;
   beforeAll(async () => {
     ({ db, cleanup } = await bootCrmDb());
-    const { adminId } = await seedMinimal(db);
+    ({ adminId } = await seedMinimal(db));
     await assignAdminRole(db, adminId, 'super_admin');
     token = mintAdminToken(adminId);
     const event = (slug) => ({
@@ -101,6 +105,7 @@ describe('PUT /:eventId/photos/order', () => {
     await db('photo_extra_categories').del();
     await db('photos').whereIn('event_id', [eventId, otherEventId]).del();
     await db('events').where({ id: eventId }).update({ default_photo_sort: 'upload_date_desc' });
+    await db('activity_logs').where({ event_id: eventId }).del();
     // Ceremony a1 a2, Reception b1 b2 arranged 1-4; n1 n2 never arranged;
     // t1 in the trash with an old number.
     ids = {
@@ -136,11 +141,53 @@ describe('PUT /:eventId/photos/order', () => {
     expect((await db('photos').where({ id: ids.t1 }).first()).sort_order).toBe(2);
   });
 
-  it("makes Photographer's order the gallery default and logs it", async () => {
-    await save([ids.a1, ids.a2]);
+  it('logs the save and leaves the gallery default alone unless asked', async () => {
+    const res = await save([ids.a1, ids.a2]);
+    expect(res.body).toMatchObject({ default_photo_sort: 'upload_date_desc', defaultChanged: false });
+    expect((await db('events').where({ id: eventId }).first()).default_photo_sort).toBe('upload_date_desc');
+    expect(await logsOf('photos_reordered').first()).toBeTruthy();
+    expect(await logsOf('event_updated').first()).toBeFalsy();
+  });
+
+  it("with makeDefault, makes Photographer's order the gallery default and logs the setting change", async () => {
+    await db('events').where({ id: eventId }).update({ default_photo_sort: 'capture_date_asc' });
+    const res = await save([ids.a1, ids.a2], eventId, { makeDefault: true });
+    expect(res.body).toMatchObject({ default_photo_sort: 'custom_asc', defaultChanged: true });
     expect((await db('events').where({ id: eventId }).first()).default_photo_sort).toBe('custom_asc');
-    const log = await db('activity_logs').where({ activity_type: 'photos_reordered', event_id: eventId }).first();
-    expect(log).toBeTruthy();
+    const log = await logsOf('event_updated').first();
+    expect(metaOf(log)).toMatchObject({ changes: ['default_photo_sort'], from: 'capture_date_asc', to: 'custom_asc' });
+    // Already the default: nothing more to change or log.
+    const again = await save([ids.a2, ids.a1], eventId, { makeDefault: true });
+    expect(again.body.defaultChanged).toBe(false);
+    expect(Number((await logsOf('event_updated').count('* as n').first()).n)).toBe(1);
+  });
+
+  it('makeDefault takes events.edit; the order alone takes photos.edit', async () => {
+    const { clearPermissionCache } = require('../../src/middleware/permissions');
+    const roleId = unwrap(await db('roles').insert({ name: 'order-photos-only', display_name: 'Photos only' }).returning('id'));
+    const perms = await db('permissions').whereIn('name', ['photos.edit', 'photos.view', 'events.view']).select('id');
+    await db('role_permissions').insert(perms.map((p) => ({ role_id: roleId, permission_id: p.id })));
+    await assignAdminRole(db, adminId, 'order-photos-only');
+    clearPermissionCache();
+    try {
+      const refused = await save([ids.a2, ids.a1], eventId, { makeDefault: true });
+      expect(refused.status).toBe(403);
+      expect(await order()).toEqual(['a1.jpg', 'a2.jpg', 'b1.jpg', 'b2.jpg', 'n1.jpg', 'n2.jpg']);
+      expect((await db('events').where({ id: eventId }).first()).default_photo_sort).toBe('upload_date_desc');
+      const ok = await save([ids.a2, ids.a1]);
+      expect(ok.status).toBe(200);
+      expect((await order()).slice(0, 2)).toEqual(['a2.jpg', 'a1.jpg']);
+    } finally {
+      await assignAdminRole(db, adminId, 'super_admin');
+      clearPermissionCache();
+    }
+  });
+
+  it('names the photos that are gone, so the dialog can reload', async () => {
+    const res = await save([ids.a2, ids.t1, ids.a1]);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'PHOTOS_NOT_IN_GALLERY', photoIds: [ids.t1] });
+    expect(await order()).toEqual(['a1.jpg', 'a2.jpg', 'b1.jpg', 'b2.jpg', 'n1.jpg', 'n2.jpg']);
   });
 
   it('the admin list sorts by it with ?sort=custom, in one direction', async () => {
@@ -185,6 +232,7 @@ describe('PUT /:eventId/photos/order', () => {
       const res = await save(body);
       expect(res.status).toBe(400);
     }
+    expect((await save([ids.a2, ids.a1], eventId, { makeDefault: 'yes' })).status).toBe(400);
     expect(await order()).toEqual(['a1.jpg', 'a2.jpg', 'b1.jpg', 'b2.jpg', 'n1.jpg', 'n2.jpg']);
     expect(await unarranged()).toBe(2);
     expect((await db('events').where({ id: eventId }).first()).default_photo_sort).toBe('upload_date_desc');

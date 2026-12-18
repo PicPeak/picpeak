@@ -442,11 +442,13 @@ export const PhotosTab: React.FC<PhotosTabProps> = ({
         eventId={eventId}
         categories={filterCategories}
         folders={folders}
+        defaultSort={event.default_photo_sort}
+        canChangeDefault={isSuperAdmin || hasPermission('events.edit')}
         onClose={() => setShowArrange(false)}
-        onSaved={() => {
+        onSaved={(result) => {
           refetchPhotos();
-          // The gallery's default sort is now "Photographer's order".
-          queryClient.invalidateQueries({ queryKey: ['admin-event', id] });
+          // The gallery's default sort may now be "Photographer's order".
+          if (result?.defaultChanged) queryClient.invalidateQueries({ queryKey: ['admin-event', id] });
         }}
       />
 

@@ -31,6 +31,8 @@ const MAX_ORDER_IDS = 50000;
 // Rows per UPDATE … CASE statement: well under SQLite's 999 bound parameters
 // (two per row plus the IN list).
 const UPDATE_CHUNK = 250;
+/** The event default that shows guests the photographer's order. */
+const CUSTOM_DEFAULT = 'custom_asc';
 
 /**
  * The photographer's order on a photos query: arranged photos by sort_order,
@@ -46,7 +48,13 @@ function orderByPhotographer(query, table = 'photos') {
     .orderBy(`${table}.id`, 'asc');
 }
 
-class PhotoOrderError extends Error {}
+class PhotoOrderError extends Error {
+  constructor(message, { code, photoIds } = {}) {
+    super(message);
+    this.code = code;
+    this.photoIds = photoIds;
+  }
+}
 
 /**
  * Pure: the new position for every photo of the event.
@@ -62,7 +70,10 @@ function reslot(currentOrder, subsetNewOrder) {
   }
   const unknown = subsetNewOrder.filter((id) => !index.has(id));
   if (unknown.length) {
-    throw new PhotoOrderError(`photos not in this gallery: ${unknown.slice(0, 5).join(', ')}`);
+    // Usually a photo deleted while the dialog was open: the code and the ids
+    // let the dialog reload and keep the rest of the arrangement.
+    throw new PhotoOrderError(`photos not in this gallery: ${unknown.slice(0, 5).join(', ')}`,
+      { code: 'PHOTOS_NOT_IN_GALLERY', photoIds: unknown });
   }
 
   const slots = subsetNewOrder.map((id) => index.get(id)).sort((a, b) => a - b);
@@ -78,13 +89,24 @@ async function currentOrder(eventId, conn = db) {
 }
 
 /**
- * Save a new order for `photoIds` (all or part of the event) and make
- * "Photographer's order" the gallery default, in one transaction. Only rows
- * whose position changes are written. Download archives are not touched:
- * their entries do not depend on the order.
+ * Save a new order for `photoIds` (all or part of the event), in one
+ * transaction. Only rows whose position changes are written. Download
+ * archives are not touched: their entries do not depend on the order.
+ *
+ * The event row is locked first (PostgreSQL; SQLite has one writer anyway),
+ * so two saves of the same gallery run one after the other: the second one
+ * reads the order the first one wrote instead of mixing the two.
+ *
+ * `makeDefault` also makes "Photographer's order" the gallery's default sort.
+ * It is the photographer's choice (a checkbox in the dialog), never implied:
+ * a gallery that defaults to, say, capture date keeps it. `defaultChangedFrom`
+ * is the previous default when this save changed it, for the activity log.
  */
-async function saveOrder(eventId, photoIds) {
+async function saveOrder(eventId, photoIds, { makeDefault = false } = {}) {
   return db.transaction(async (trx) => {
+    const eventQuery = trx('events').where({ id: eventId }).first('id', 'default_photo_sort');
+    if (trx.client.config.client === 'pg') eventQuery.forUpdate();
+    const event = await eventQuery;
     const rows = await currentOrder(eventId, trx);
     const positions = reslot(rows.map((r) => r.id), photoIds);
     const changed = rows
@@ -100,11 +122,21 @@ async function saveOrder(eventId, photoIds) {
           sort_order: trx.raw(`CASE id ${chunk.map(() => 'WHEN ? THEN CAST(? AS INTEGER)').join(' ')} END`, chunk.flat()),
         });
     }
-    await trx('events').where({ id: eventId }).update({ default_photo_sort: 'custom_asc' });
-    return { updated: changed.length, total: rows.length };
+    const before = event?.default_photo_sort || null;
+    let defaultChangedFrom = null;
+    if (makeDefault && before !== CUSTOM_DEFAULT) {
+      await trx('events').where({ id: eventId }).update({ default_photo_sort: CUSTOM_DEFAULT });
+      defaultChangedFrom = before || 'upload_date_desc';
+    }
+    return {
+      updated: changed.length,
+      total: rows.length,
+      default_photo_sort: defaultChangedFrom ? CUSTOM_DEFAULT : before,
+      defaultChangedFrom,
+    };
   });
 }
 
 module.exports = {
-  MAX_ORDER_IDS, PhotoOrderError, orderByPhotographer, reslot, currentOrder, saveOrder,
+  MAX_ORDER_IDS, CUSTOM_DEFAULT, PhotoOrderError, orderByPhotographer, reslot, currentOrder, saveOrder,
 };

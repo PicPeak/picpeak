@@ -6028,7 +6028,10 @@
       },
       "arrange": {
         "title": "Arrange photos",
-        "help": "Drag photos into place, or use the arrows. Saving makes Photographer's order this gallery's default sort.",
+        "help": "Drag photos into place, or use the arrows.",
+        "makeDefault": "Show guests this order by default",
+        "makeDefaultHelp": "Makes Photographer's order this gallery's default sort.",
+        "changed": "Some photos were deleted while you were arranging. The list is up to date again and your order is kept: check it and save again.",
         "which": "Photos to arrange",
         "allPhotos": "All photos",
         "categories": "Categories",

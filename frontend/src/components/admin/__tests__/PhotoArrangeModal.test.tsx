@@ -5,7 +5,10 @@
  * photos here, since the category list also carries unused global ones. A
  * photo can be in several categories (issue 2742): a category held only as an
  * extra is offered, and the dialog says how many photos of the picked
- * category also show in another one, since they move there too.
+ * category also show in another one, since they move there too. The
+ * gallery's default sort changes only through the "show guests this order"
+ * box (events.edit). A photo deleted meanwhile reloads the list and keeps
+ * the order.
  */
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -22,7 +25,8 @@ vi.mock('../../../services/photos.service', () => ({
 vi.mock('../AdminAuthenticatedImage', () => ({
   AdminAuthenticatedImage: ({ alt }: { alt?: string }) => <img alt={alt} />,
 }));
-vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const { toast } = vi.hoisted(() => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock('react-toastify', () => ({ toast }));
 // One stable t, like the real hook: a new one per render would re-run the
 // load effect forever.
 const { t } = vi.hoisted(() => ({
@@ -77,7 +81,7 @@ describe('PhotoArrangeModal', () => {
     expect(save).toBeEnabled();
 
     fireEvent.click(save);
-    await waitFor(() => expect(savePhotoOrder).toHaveBeenCalledWith(7, [2, 1, 3]));
+    await waitFor(() => expect(savePhotoOrder).toHaveBeenCalledWith(7, [2, 1, 3], false));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(save).toBeDisabled();
   });
@@ -148,5 +152,72 @@ describe('PhotoArrangeModal', () => {
     await waitFor(() => expect(getEventPhotos).toHaveBeenLastCalledWith(7, { sort: 'custom', folder_id: 21 }));
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'froot' } });
     await waitFor(() => expect(getEventPhotos).toHaveBeenLastCalledWith(7, { sort: 'custom', folder_id: 'root' }));
+  });
+
+  describe('the "show guests this order by default" box', () => {
+    const box = () => screen.queryByRole('checkbox', { name: 'admin.photos.arrange.makeDefault' }) as HTMLInputElement | null;
+    const moveAndSave = async () => {
+      await waitFor(() => expect(order()).toHaveLength(3));
+      fireEvent.click(screen.getByRole('button', { name: 'admin.photos.arrange.later:IMG_1.jpg' }));
+      fireEvent.click(screen.getByRole('button', { name: 'admin.photos.arrange.save' }));
+    };
+
+    it('starts ticked while the default is untouched, and saves with it', async () => {
+      const onSaved = vi.fn();
+      savePhotoOrder.mockResolvedValue({ updated: 2, total: 3, default_photo_sort: 'custom_asc', defaultChanged: true });
+      renderModal({ canChangeDefault: true, defaultSort: 'upload_date_desc', onSaved });
+      await moveAndSave();
+      expect(box()?.checked).toBe(true);
+      await waitFor(() => expect(savePhotoOrder).toHaveBeenCalledWith(7, [2, 1, 3], true));
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ defaultChanged: true })));
+    });
+
+    it('starts unticked when the photographer chose another default', async () => {
+      renderModal({ canChangeDefault: true, defaultSort: 'capture_date_asc' });
+      await waitFor(() => expect(box()).not.toBeNull());
+      expect(box()?.checked).toBe(false);
+      await moveAndSave();
+      await waitFor(() => expect(savePhotoOrder).toHaveBeenCalledWith(7, [2, 1, 3], false));
+    });
+
+    it('can be unticked', async () => {
+      renderModal({ canChangeDefault: true });
+      await waitFor(() => expect(box()?.checked).toBe(true));
+      fireEvent.click(box() as HTMLInputElement);
+      await moveAndSave();
+      await waitFor(() => expect(savePhotoOrder).toHaveBeenCalledWith(7, [2, 1, 3], false));
+    });
+
+    it("is hidden without events.edit, and once it is the default", async () => {
+      const { unmount } = renderModal({ defaultSort: 'upload_date_desc' });
+      await waitFor(() => expect(order()).toHaveLength(3));
+      expect(box()).toBeNull();
+      unmount();
+      renderModal({ canChangeDefault: true, defaultSort: 'custom_asc' });
+      await waitFor(() => expect(order()).toHaveLength(3));
+      expect(box()).toBeNull();
+    });
+  });
+
+  it('a photo deleted meanwhile: reloads, keeps the order of the rest, and stays unsaved', async () => {
+    savePhotoOrder.mockRejectedValue({ response: { status: 400, data: { code: 'PHOTOS_NOT_IN_GALLERY', photoIds: [1] } } });
+    renderModal();
+    await waitFor(() => expect(order()).toHaveLength(3));
+    fireEvent.click(screen.getByRole('button', { name: 'admin.photos.arrange.earlier:IMG_3.jpg' }));
+    expect(order()).toEqual(['IMG_1.jpg', 'IMG_3.jpg', 'IMG_2.jpg']);
+    getEventPhotos.mockResolvedValue([photo(2), photo(3), photo(4)]);
+    fireEvent.click(screen.getByRole('button', { name: 'admin.photos.arrange.save' }));
+    await waitFor(() => expect(order()).toEqual(['IMG_3.jpg', 'IMG_2.jpg', 'IMG_4.jpg']));
+    expect(toast.warning).toHaveBeenCalledWith('admin.photos.arrange.changed');
+    expect(screen.getByRole('button', { name: 'admin.photos.arrange.save' })).toBeEnabled();
+  });
+
+  it("shows the server's reason when a save fails otherwise", async () => {
+    savePhotoOrder.mockRejectedValue({ response: { status: 400, data: { error: 'photo ids repeat' } } });
+    renderModal();
+    await waitFor(() => expect(order()).toHaveLength(3));
+    fireEvent.click(screen.getByRole('button', { name: 'admin.photos.arrange.later:IMG_1.jpg' }));
+    fireEvent.click(screen.getByRole('button', { name: 'admin.photos.arrange.save' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('admin.photos.arrange.saveFailed: photo ids repeat'));
   });
 });

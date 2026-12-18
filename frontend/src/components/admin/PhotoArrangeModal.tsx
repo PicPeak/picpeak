@@ -21,9 +21,19 @@ interface PhotoArrangeModalProps {
   categories: Array<{ id: number; name: string }>;
   /** The gallery's folders (issue 1786), any depth. */
   folders?: Array<{ id: number; name: string; parent_id: number | null }>;
+  /** The gallery's default sort now, for the "show guests this order" box. */
+  defaultSort?: string;
+  /** events.edit: the box changes an event setting, so it only shows with it. */
+  canChangeDefault?: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (result: { default_photo_sort?: string | null; defaultChanged?: boolean }) => void;
 }
+
+const CUSTOM_DEFAULT = 'custom_asc';
+/** A default nobody picked yet: there, the box starts ticked. */
+const untouchedDefault = (sort?: string) => !sort || sort === 'upload_date_desc';
+
+type SaveError = { response?: { data?: { code?: string; error?: string } } };
 
 const nameOf = (photo: AdminPhoto) => photo.original_filename || photo.filename;
 
@@ -120,14 +130,18 @@ const Tile: React.FC<TileProps> = ({ photo, index, count, onMove }) => {
  * all of them or one category or folder at a time. Drag a thumbnail (pointer,
  * or Space and the arrow keys) or use its arrows. Saving keeps the photos in
  * the slots they already hold, so no other photo moves (a photo in two
- * categories moves in both, and the dialog says so), and makes
- * "Photographer's order" the gallery's default sort.
+ * categories moves in both, and the dialog says so). The gallery's default
+ * sort changes only if the photographer ticks "Show guests this order by
+ * default" (ticked to start with while the default is still the untouched
+ * newest-upload-first; hidden once it is Photographer's order).
  */
 export const PhotoArrangeModal: React.FC<PhotoArrangeModalProps> = ({
   open,
   eventId,
   categories,
   folders = [],
+  defaultSort,
+  canChangeDefault = false,
   onClose,
   onSaved,
 }) => {
@@ -138,6 +152,11 @@ export const PhotoArrangeModal: React.FC<PhotoArrangeModalProps> = ({
   const [savedIds, setSavedIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const showDefaultBox = canChangeDefault && defaultSort !== CUSTOM_DEFAULT;
+  const [makeDefault, setMakeDefault] = useState(untouchedDefault(defaultSort));
+  useEffect(() => {
+    if (open) setMakeDefault(untouchedDefault(defaultSort));
+  }, [open, defaultSort]);
   // Categories and folders that hold photos in this gallery (from the "All
   // photos" load): the category list also carries global categories a gallery
   // never uses. A category held only as an extra counts too.
@@ -211,15 +230,39 @@ export const PhotoArrangeModal: React.FC<PhotoArrangeModalProps> = ({
     onClose();
   };
 
+  // A photo was deleted while the dialog was open: load the list again and
+  // keep the photographer's order for every photo that is still there; new
+  // photos go last. The list stays unsaved, so they can check it and save.
+  const reloadKeepingOrder = async () => {
+    const list = await photosService.getEventPhotos(eventId, { sort: 'custom', ...filtersOf(scope) });
+    const fresh = new Map(list.map((p) => [p.id, p]));
+    const kept = photos.filter((p) => fresh.has(p.id)).map((p) => fresh.get(p.id) as AdminPhoto);
+    const keptIds = new Set(kept.map((p) => p.id));
+    setPhotos([...kept, ...list.filter((p) => !keptIds.has(p.id))]);
+    setSavedIds(list.map((p) => p.id));
+  };
+
   const save = async () => {
     setSaving(true);
     try {
-      await photosService.savePhotoOrder(eventId, ids);
+      const result = await photosService.savePhotoOrder(eventId, ids, showDefaultBox && makeDefault);
       setSavedIds(ids);
       toast.success(t('admin.photos.arrange.saved'));
-      onSaved();
-    } catch {
-      toast.error(t('admin.photos.arrange.saveFailed'));
+      onSaved(result);
+    } catch (error) {
+      const data = (error as SaveError)?.response?.data;
+      if (data?.code === 'PHOTOS_NOT_IN_GALLERY') {
+        try {
+          await reloadKeepingOrder();
+          toast.warning(t('admin.photos.arrange.changed'));
+        } catch {
+          toast.error(t('admin.photos.arrange.loadFailed'));
+        }
+      } else {
+        toast.error(data?.error
+          ? `${t('admin.photos.arrange.saveFailed')}: ${data.error}`
+          : t('admin.photos.arrange.saveFailed'));
+      }
     } finally {
       setSaving(false);
     }
@@ -247,6 +290,18 @@ export const PhotoArrangeModal: React.FC<PhotoArrangeModalProps> = ({
       closeOnBackdrop={!dirty}
       footer={(
         <>
+          {showDefaultBox && (
+            <label className="mr-auto flex items-center gap-2 text-sm text-body" title={t('admin.photos.arrange.makeDefaultHelp')}>
+              <input
+                type="checkbox"
+                className="w-4 h-4 text-accent rounded focus:ring-accent"
+                checked={makeDefault}
+                onChange={(e) => setMakeDefault(e.target.checked)}
+                disabled={saving}
+              />
+              {t('admin.photos.arrange.makeDefault')}
+            </label>
+          )}
           <Button variant="outline" onClick={close} disabled={saving}>
             {t('common.cancel', 'Cancel')}
           </Button>
