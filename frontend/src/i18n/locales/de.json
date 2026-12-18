@@ -2405,6 +2405,7 @@
     }
   },
   "gallery": {
+    "studioWebsite": "Studio-Website",
     "selfie": {
       "open": "Meine Fotos per Selfie finden",
       "title": "Meine Fotos finden",
@@ -5537,6 +5538,10 @@
     "companyTaglineHelp": "Eine kurze Beschreibung Ihres Unternehmens",
     "supportEmail": "Support-E-Mail",
     "supportEmailHelp": "Kontakt-E-Mail für Gäste-Support",
+    "websiteUrl": "Website",
+    "websiteUrlHelp": "Logo und Studioname in den Galerien verlinken hierher (öffnet in einem neuen Tab). Leer lassen für keinen Link.",
+    "websiteUrlInvalid": "Geben Sie eine vollständige Adresse ein, die mit https:// oder http:// beginnt.",
+    "websiteUrlFromProfile": "Aus Ihrem Unternehmensprofil übernommen. Speichern Sie, damit Ihre Galerien darauf verlinken.",
     "footerText": "Fußzeilentext",
     "logo": "Logo",
     "uploadLogo": "Logo hochladen",

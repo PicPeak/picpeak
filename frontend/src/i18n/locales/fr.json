@@ -332,6 +332,7 @@
     "passwordHint": "Le mot de passe a été fourni par l'organisateur de l'événement. Contactez-le si vous ne l'avez pas."
   },
   "gallery": {
+    "studioWebsite": "Site web du studio",
     "selfie": {
       "open": "Trouver mes photos avec un selfie",
       "title": "Trouver mes photos",
@@ -2124,6 +2125,10 @@
     "companyTaglineHelp": "Une courte description de votre entreprise",
     "supportEmail": "E-mail de support",
     "supportEmailHelp": "E-mail de contact pour le support aux invités",
+    "websiteUrl": "Site web",
+    "websiteUrlHelp": "Votre logo et le nom du studio dans les galeries renvoient ici (ouverture dans un nouvel onglet). Laissez vide pour aucun lien.",
+    "websiteUrlInvalid": "Saisissez une adresse complète commençant par https:// ou http://.",
+    "websiteUrlFromProfile": "Repris de votre profil d'entreprise. Enregistrez pour que vos galeries y renvoient.",
     "footerText": "Texte du pied de page",
     "logo": "Logo",
     "uploadLogo": "Téléverser le logo",

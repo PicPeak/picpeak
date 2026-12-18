@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { settingsService, type BrandingSettings } from '../../services/settings.service';
 import { businessProfileService } from '../../services/businessProfile.service';
 import { useTranslation } from 'react-i18next';
-import { buildResourceUrl } from '../../utils/url';
+import { buildResourceUrl, isAbsoluteHttpUrl } from '../../utils/url';
 import { useFeatureEnabled, useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import { CustomerDashboardBrandingCard } from '../../components/admin/CustomerDashboardBrandingCard';
 import { PdfTypographyCard } from '../../components/admin/PdfTypographyCard';
@@ -46,6 +46,7 @@ const INITIAL_BRANDING: BrandingSettings = {
   status_colors: {},
   login_logo_frame_enabled: true,
   login_logo_size: 'medium',
+  website_url: '',
   facebook_url: '',
   instagram_url: '',
   whatsapp_url: '',
@@ -143,6 +144,22 @@ export const BrandingPage: React.FC = () => {
       setLoadedBranding(prev => ({ ...prev, ...formatted }));
     }
   }, [settings]);
+
+  // Studio website: when none is saved, start from the business profile's
+  // website (the one on quotes and invoices). It goes into the draft only, so
+  // the page reads as unsaved and no gallery links anywhere until the admin
+  // saves.
+  const profileWebsite = businessProfileSnapshot?.profile?.website?.trim() || '';
+  const [websiteFromProfile, setWebsiteFromProfile] = useState(false);
+  useEffect(() => {
+    if (!settings || websiteFromProfile || !isAbsoluteHttpUrl(profileWebsite)) return;
+    if (settingsService.formatBrandingSettings(settings).website_url?.trim()) return;
+    setWebsiteFromProfile(true);
+    setBrandingSettings(prev => (prev.website_url?.trim() ? prev : { ...prev, website_url: profileWebsite }));
+  }, [settings, profileWebsite, websiteFromProfile]);
+  const websiteShowsProfileValue = websiteFromProfile
+    && !loadedBranding.website_url?.trim()
+    && brandingSettings.website_url === profileWebsite;
 
   // Hydrate the PDF font selection once the business profile arrives.
   useEffect(() => {
@@ -376,7 +393,16 @@ export const BrandingPage: React.FC = () => {
 
   // Covers the whole save: branding, theme, PDF font and every PDF scope.
   const [isSaving, setIsSaving] = useState(false);
+  // The studio website becomes a link on every gallery, so the backend takes
+  // only an absolute http(s) address; say so here instead of a failed save.
+  const websiteUrlInvalid = !!brandingSettings.website_url?.trim()
+    && !isAbsoluteHttpUrl(brandingSettings.website_url);
+
   const handleSave = async () => {
+    if (websiteUrlInvalid) {
+      toast.error(t('branding.websiteUrlInvalid'));
+      return;
+    }
     if (pdfTheme.invalidScopes.length > 0) {
       toast.error(t('branding.pdfTheme.invalid', 'The PDF theme for {{scopes}} has a margin or colour that is not valid. Fix it before saving.', {
         scopes: pdfTheme.invalidScopes.map((scope) => t(`branding.pdfTheme.scope.${scope}`, scope)).join(', '),
@@ -523,6 +549,19 @@ export const BrandingPage: React.FC = () => {
               onChange={(e) => handleBrandingChange('support_email', e.target.value)}
               placeholder="support@yourcompany.com"
               helperText={t('branding.supportEmailHelp')}
+            />
+            {/* Studio website: the gallery's logo and studio name link to it. */}
+            <Input
+              label={t('branding.websiteUrl')}
+              type="url"
+              value={brandingSettings.website_url || ''}
+              onChange={(e) => handleBrandingChange('website_url', e.target.value)}
+              placeholder="https://yourstudio.com"
+              maxLength={2048}
+              helperText={websiteShowsProfileValue
+                ? t('branding.websiteUrlFromProfile')
+                : t('branding.websiteUrlHelp')}
+              error={websiteUrlInvalid ? t('branding.websiteUrlInvalid') : undefined}
             />
             <div>
               <label className="block text-sm font-medium text-body mb-2">

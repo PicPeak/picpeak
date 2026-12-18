@@ -613,6 +613,7 @@
     }
   },
   "gallery": {
+    "studioWebsite": "Site do estúdio",
     "selfie": {
       "open": "Encontrar minhas fotos com uma selfie",
       "title": "Encontrar minhas fotos",
@@ -3670,6 +3671,10 @@
     "companyTaglineHelp": "Uma descrição curta do seu negócio",
     "supportEmail": "E-mail de Suporte",
     "supportEmailHelp": "E-mail de contato para convidados",
+    "websiteUrl": "Site",
+    "websiteUrlHelp": "Seu logotipo e o nome do estúdio nas galerias apontam para cá (abre em uma nova aba). Deixe em branco para não ter link.",
+    "websiteUrlInvalid": "Digite um endereço completo começando com https:// ou http://.",
+    "websiteUrlFromProfile": "Copiado do seu perfil da empresa. Salve para que suas galerias apontem para ele.",
     "footerText": "Texto do Rodapé",
     "logo": "Logotipo",
     "uploadLogo": "Enviar Logo",

@@ -1672,6 +1672,7 @@
     }
   },
   "gallery": {
+    "studioWebsite": "Studio website",
     "selfie": {
       "open": "Find my photos with a selfie",
       "title": "Find my photos",
@@ -4886,6 +4887,10 @@
     "companyTaglineHelp": "A short description of your business",
     "supportEmail": "Support Email",
     "supportEmailHelp": "Contact email for guest support",
+    "websiteUrl": "Website",
+    "websiteUrlHelp": "Your logo and studio name in galleries link here (opens in a new tab). Leave empty for no link.",
+    "websiteUrlInvalid": "Enter a full address starting with https:// or http://.",
+    "websiteUrlFromProfile": "Taken from your business profile. Save to link your galleries to it.",
     "footerText": "Footer Text",
     "logo": "Logo",
     "uploadLogo": "Upload Logo",

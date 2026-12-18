@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { getApiBaseUrl, buildResourceUrl, buildAdminPreviewUrl, buildShareLinkUrl, buildPublicUrl, resolvePublicBaseUrl } from '../url';
+import { getApiBaseUrl, buildResourceUrl, buildAdminPreviewUrl, buildShareLinkUrl, buildPublicUrl, resolvePublicBaseUrl, safeWebsiteUrl } from '../url';
 const originalLocation = window.location;
 
 const setLocation = (origin: string) => {
@@ -123,5 +123,18 @@ describe('url utilities', () => {
       expect(buildAdminPreviewUrl(null)).toBe('#');
       expect(buildAdminPreviewUrl('')).toBe('#');
     });
+  });
+});
+
+describe('safeWebsiteUrl', () => {
+  it('passes absolute http(s) addresses, trimmed', () => {
+    expect(safeWebsiteUrl('https://studio.example')).toBe('https://studio.example/');
+    expect(safeWebsiteUrl('  http://studio.example/about  ')).toBe('http://studio.example/about');
+  });
+
+  it('means "no link" for empty, relative or non-http values', () => {
+    for (const value of [undefined, null, '', '   ', 'studio.example', '/about', 'javascript:alert(1)', 'mailto:hi@studio.example', 'https://']) {
+      expect(safeWebsiteUrl(value)).toBeUndefined();
+    }
   });
 });

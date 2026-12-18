@@ -12,10 +12,11 @@ import { DynamicFavicon } from '../common/DynamicFavicon';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
 import { GalleryConfirmDialog } from './GalleryConfirmDialog';
-import { buildResourceUrl } from '../../utils/url';
+import { buildResourceUrl, safeWebsiteUrl } from '../../utils/url';
 import { cmsService, type PublicCMSPage } from '../../services/cms.service';
 import type { HeaderStyleType } from '../../types/theme.types';
 import { ShareButton } from './ShareButton';
+import { BrandLink } from './BrandLink';
 
 interface GalleryLayoutProps {
   event: {
@@ -60,6 +61,8 @@ interface GalleryLayoutProps {
     logo_display_hero?: boolean;
     logo_display_mode?: 'logo_only' | 'text_only' | 'logo_and_text';
     // Footer overhaul (#441 + #440). Empty strings hide each socials icon.
+    // Studio website: logo + name link to it in a new tab (empty = no link).
+    website_url?: string;
     facebook_url?: string;
     instagram_url?: string;
     whatsapp_url?: string;
@@ -174,9 +177,15 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   // Dark-mode logo variant. Symmetric fallback: a single uploaded logo
   // serves both modes (dark → dark||light, light → light||dark).
   // The gallery's own logo, when it has one, wins over both.
-  const brandLogoUrl = eventLogoUrl || (theme.colorMode === 'dark'
+  const studioLogoUrl = theme.colorMode === 'dark'
     ? (brandingSettings?.logo_url_dark || brandingSettings?.logo_url)
-    : (brandingSettings?.logo_url || brandingSettings?.logo_url_dark));
+    : (brandingSettings?.logo_url || brandingSettings?.logo_url_dark);
+  const brandLogoUrl = eventLogoUrl || studioLogoUrl;
+  const websiteHref = safeWebsiteUrl(brandingSettings?.website_url);
+  // The logo links to the studio website only when it is the studio's own
+  // logo: not a gallery's own logo (#2713), not the default PicPeak logo.
+  // The studio name links either way.
+  const logoHref = !eventLogoUrl && studioLogoUrl ? websiteHref : undefined;
   const guestIdentity = useGuestIdentityOptional();
   // The server sends a path when no public site URL is configured.
   const resolvedShareUrl = shareUrl ? new URL(shareUrl, window.location.origin).href : null;
@@ -405,27 +414,35 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 {/* Logo - Show custom logo or fallback to PicPeak logo */}
                 {shouldShowLogo('header') && (
                   <div className={`gallery-logo-wrapper flex-shrink-0 flex items-center gap-2 ${brandingSettings?.logo_position === 'center' ? 'flex-1' : ''} ${getLogoPositionClass()}`}>
-                    <img
-                      src={brandLogoUrl ?
-                        buildResourceUrl(brandLogoUrl) :
-                        '/picpeak-logo-transparent.png'
-                      }
-                      alt={brandingSettings?.company_name || 'PicPeak'}
-                      className={`gallery-logo ${headerLogoSize.className} w-auto object-contain`}
-                      style={headerLogoSize.style}
-                    />
-                    {shouldShowCompanyName() && brandingSettings?.company_name && (
-                      <span className="hidden sm:inline text-lg font-semibold text-theme">
-                        {brandingSettings.company_name}
-                      </span>
-                    )}
+                    <BrandLink href={logoHref} className="flex items-center gap-2">
+                      <img
+                        src={brandLogoUrl ?
+                          buildResourceUrl(brandLogoUrl) :
+                          '/picpeak-logo-transparent.png'
+                        }
+                        alt={brandingSettings?.company_name || 'PicPeak'}
+                        className={`gallery-logo ${headerLogoSize.className} w-auto object-contain`}
+                        style={headerLogoSize.style}
+                      />
+                      {shouldShowCompanyName() && brandingSettings?.company_name && (
+                        // In the logo's link the logo's alt already names the
+                        // studio, so the visible name is not read twice.
+                        <BrandLink href={logoHref ? undefined : websiteHref}>
+                          <span className="hidden sm:inline text-lg font-semibold text-theme" aria-hidden={logoHref ? true : undefined}>
+                            {brandingSettings.company_name}
+                          </span>
+                        </BrandLink>
+                      )}
+                    </BrandLink>
                   </div>
                 )}
                 {!shouldShowLogo('header') && shouldShowCompanyName() && brandingSettings?.company_name && (
                   <div className={`flex-shrink-0 ${brandingSettings?.logo_position === 'center' ? 'flex-1' : ''} ${getLogoPositionClass()}`}>
-                    <span className="text-lg font-semibold text-theme">
-                      {brandingSettings.company_name || 'PicPeak'}
-                    </span>
+                    <BrandLink href={websiteHref}>
+                      <span className="text-lg font-semibold text-theme">
+                        {brandingSettings.company_name || 'PicPeak'}
+                      </span>
+                    </BrandLink>
                   </div>
                 )}
               </div>
@@ -628,10 +645,36 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
           <div className="container py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               {/* Left side - Menu button */}
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
                 {menuButton}
                 {backToAccount}
                 {headerExtra}
+                {/* The cover shows the studio logo; with a studio website this
+                    keeps a way back to it once the cover has scrolled away. */}
+                {websiteHref && (studioLogoUrl || brandingSettings?.company_name) && (
+                  <BrandLink
+                    href={websiteHref}
+                    className="flex items-center gap-2 min-w-0"
+                    // A logo without a studio name still needs a name to read out.
+                    label={brandingSettings?.company_name ? undefined : t('gallery.studioWebsite', 'Studio website')}
+                  >
+                    {studioLogoUrl && (
+                      <img
+                        src={buildResourceUrl(studioLogoUrl)}
+                        alt={brandingSettings?.company_name || ''}
+                        className="gallery-logo h-8 w-auto object-contain flex-shrink-0"
+                      />
+                    )}
+                    {brandingSettings?.company_name && (
+                      <span
+                        className="hidden sm:inline text-sm font-semibold uppercase tracking-wider text-theme truncate"
+                        aria-hidden={studioLogoUrl ? true : undefined}
+                      >
+                        {brandingSettings.company_name}
+                      </span>
+                    )}
+                  </BrandLink>
+                )}
               </div>
 
               {/* Right side - Action buttons */}
@@ -701,31 +744,35 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
               {/* Logo - Show custom logo or fallback to PicPeak logo */}
               {shouldShowLogo('hero') && (
                 <div className="mb-6">
-                  <img
-                    src={brandLogoUrl ?
-                      buildResourceUrl(brandLogoUrl) :
-                      '/picpeak-logo-transparent.png'
-                    }
-                    alt={brandingSettings?.company_name || 'PicPeak'}
-                    className={`${heroLogoDimensions.className} w-auto object-contain mx-auto`}
-                    style={{
-                      ...(heroLogoDimensions.style || {}),
-                      // Only apply brightness/invert filter to default logo; custom logos display as-is
-                      filter: brandLogoUrl
-                        ? 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3))'
-                        : 'brightness(0) invert(1) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3))'
-                    }}
-                  />
-                  {shouldShowCompanyName() && brandingSettings?.company_name && (
-                    <div className="mt-3 text-xl sm:text-2xl font-semibold opacity-90" style={{ textShadow: '0 2px 4px rgba(0, 0, 0, 0.3)' }}>
-                      {brandingSettings.company_name}
-                    </div>
-                  )}
+                  <BrandLink href={logoHref} className="inline-block">
+                    <img
+                      src={brandLogoUrl ?
+                        buildResourceUrl(brandLogoUrl) :
+                        '/picpeak-logo-transparent.png'
+                      }
+                      alt={brandingSettings?.company_name || 'PicPeak'}
+                      className={`${heroLogoDimensions.className} w-auto object-contain mx-auto`}
+                      style={{
+                        ...(heroLogoDimensions.style || {}),
+                        // Only apply brightness/invert filter to default logo; custom logos display as-is
+                        filter: brandLogoUrl
+                          ? 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3))'
+                          : 'brightness(0) invert(1) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3))'
+                      }}
+                    />
+                    {shouldShowCompanyName() && brandingSettings?.company_name && (
+                      <div className="mt-3 text-xl sm:text-2xl font-semibold opacity-90" style={{ textShadow: '0 2px 4px rgba(0, 0, 0, 0.3)' }}>
+                        <BrandLink href={logoHref ? undefined : websiteHref}>
+                          <span aria-hidden={logoHref ? true : undefined}>{brandingSettings.company_name}</span>
+                        </BrandLink>
+                      </div>
+                    )}
+                  </BrandLink>
                 </div>
               )}
               {!shouldShowLogo('hero') && shouldShowCompanyName() && brandingSettings?.company_name && (
                 <div className="mb-6 text-2xl sm:text-3xl font-bold" style={{ textShadow: '0 2px 4px rgba(0, 0, 0, 0.3)' }}>
-                  {brandingSettings.company_name || 'PicPeak'}
+                  <BrandLink href={websiteHref}>{brandingSettings.company_name || 'PicPeak'}</BrandLink>
                 </div>
               )}
               
@@ -796,7 +843,20 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
             </p>
           )}
           <p className="text-xs sm:text-sm text-muted-theme">
-            {brandingSettings?.footer_text || `© ${new Date().getFullYear()}${brandingSettings?.company_name ? ` ${brandingSettings.company_name}` : ''}. All rights reserved.`}
+            {brandingSettings?.footer_text || (
+              <>
+                © {new Date().getFullYear()}
+                {brandingSettings?.company_name && (
+                  <>
+                    {' '}
+                    <BrandLink href={websiteHref} className="underline underline-offset-2 hover:text-accent transition-colors">
+                      {brandingSettings.company_name}
+                    </BrandLink>
+                  </>
+                )}
+                . All rights reserved.
+              </>
+            )}
             <PoweredBy inline />
           </p>
           {brandingSettings?.company_name && brandingSettings?.company_tagline && (
