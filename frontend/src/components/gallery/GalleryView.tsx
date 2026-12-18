@@ -1082,6 +1082,18 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     writeSetParam(kept.map(folderKey), { replace: true });
   }, [pendingSetKeys, data?.categories, hiddenUntilReveal, scopedPhotos, multiCategory]);
 
+  // Premium and Story draw their own navigation from the photos they are
+  // given and show no category chips, so a pick there (from a `?set=` link
+  // copied under another layout) would narrow the gallery with nothing left
+  // to clear it. Those layouts ignore the pick and drop it from the address.
+  // Keyed on the layout too: the event's theme is applied after the photos load.
+  const layoutIgnoresCategoryPick = theme.galleryLayout === 'gallery-premium' || theme.galleryLayout === 'gallery-story';
+  useEffect(() => {
+    if (!layoutIgnoresCategoryPick || selectedCategoryIds.length === 0) return;
+    setSelectedCategoryIds([]);
+    writeSetParam([], { replace: true });
+  }, [layoutIgnoresCategoryPick, selectedCategoryIds]);
+
   // Premium and Story have no `favorite` control: their hearts write `like`
   // feedback and seed from `is_liked`, so there a like is the favourite.
   // Folio's lightbox writes `favorite` feedback, so its favourites stay

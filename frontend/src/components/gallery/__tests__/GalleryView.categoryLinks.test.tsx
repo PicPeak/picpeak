@@ -275,3 +275,23 @@ describe('several categories per photo (issue 2742)', () => {
     expect(grid()).toHaveAttribute('data-category', 'all');
   });
 });
+
+// Premium and Story show no category chips, so a pick there could not be
+// cleared: those layouts ignore `?set=` and drop it from the address.
+describe('layouts with no category chips', () => {
+  afterEach(() => { stable.theme.theme.galleryLayout = 'grid'; });
+
+  it.each(['gallery-premium', 'gallery-story'])('%s ignores a ?set= link and drops it', async (layout) => {
+    stable.theme.theme.galleryLayout = layout;
+    show('?token=abc&set=reception-13');
+    await waitFor(() => expect(params().get('set')).toBeNull());
+    expect(params().get('token')).toBe('abc');
+  });
+
+  it('gallery-folio, which has chips, still follows the link', async () => {
+    stable.theme.theme.galleryLayout = 'gallery-folio';
+    // An outdated key is rewritten once it resolves, so the pick was applied.
+    show('?set=old-name-13');
+    await waitFor(() => expect(params().get('set')).toBe('reception-13'));
+  });
+});
