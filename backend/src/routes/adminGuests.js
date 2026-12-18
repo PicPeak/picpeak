@@ -56,27 +56,35 @@ const { sanitizeName } = require('../utils/personName');
 const escapeCsvCell = csvCell;
 
 /**
- * A guest's likes and favourites for the per-guest exports, each favourite
- * with the name of its list (issue 2303; the default list is
- * favoriteLists.DEFAULT_LIST_EXPORT_NAME, a like has none).
+ * A guest's likes, favourites, and color labels for the per-guest exports; each
+ * favourite carries the name of its list (issue 2303; the default list is
+ * favoriteLists.DEFAULT_LIST_EXPORT_NAME), and each color label carries its
+ * color_label value (issue 2855).
  */
 async function guestSelectionsForExport(eventId, guestId, listNames) {
   const rows = await db('photo_feedback')
     .modify(joinLivePhotos, 'photo_feedback.photo_id', 'photos.id')
     .where('photo_feedback.guest_id', guestId)
-    .whereIn('photo_feedback.feedback_type', ['like', 'favorite'])
-    .select('photos.filename', 'photos.original_filename', 'photo_feedback.feedback_type', 'photo_feedback.favorite_list_id');
-  return rows.map(({ favorite_list_id: listId, ...row }) => ({
+    .whereIn('photo_feedback.feedback_type', ['like', 'favorite', 'color_label'])
+    .select(
+      'photos.filename',
+      'photos.original_filename',
+      'photo_feedback.feedback_type',
+      'photo_feedback.favorite_list_id',
+      'photo_feedback.color_label'
+    );
+  return rows.map(({ favorite_list_id: listId, color_label: colorLabel, ...row }) => ({
     ...row,
     list: row.feedback_type === 'favorite' ? favoriteLists.exportName(listNames, listId) : '',
+    color_label: row.feedback_type === 'color_label' ? (colorLabel || '') : '',
   }));
 }
 
 function selectionsCsv(selections) {
-  const header = 'filename,original_filename,feedback_type,list';
+  const header = 'filename,original_filename,feedback_type,list,color_label';
   const rows = selections.map(
     (s) =>
-      `${escapeCsvCell(s.filename)},${escapeCsvCell(s.original_filename)},${escapeCsvCell(s.feedback_type)},${escapeCsvCell(s.list)}`
+      `${escapeCsvCell(s.filename)},${escapeCsvCell(s.original_filename)},${escapeCsvCell(s.feedback_type)},${escapeCsvCell(s.list)},${escapeCsvCell(s.color_label || '')}`
   );
   return [header, ...rows].join('\n');
 }
@@ -294,6 +302,7 @@ router.get(
             comments: parseInt(r.comments, 10) || 0,
             ratings: parseInt(r.ratings, 10) || 0,
             reactions: parseInt(r.reactions, 10) || 0,
+            color_labels: parseInt(r.color_labels, 10) || 0,
             distinct_photos: parseInt(r.distinct_photos, 10) || 0,
             // Views and downloads (issue 2503); zero for a gallery that does
             // not ask guests who they are before downloading.
