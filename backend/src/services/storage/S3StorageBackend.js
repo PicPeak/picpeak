@@ -1,11 +1,13 @@
 const path = require('path');
-const fsp = require('fs').promises;
+const fs = require('fs');
+const fsp = fs.promises;
 const crypto = require('crypto');
 const { HeadObjectCommand } = require('@aws-sdk/client-s3');
 
 const S3StorageAdapter = require('./s3Storage');
 const logger = require('../../utils/logger');
 const generationIndex = require('./generationIndex');
+const RenditionDiskCache = require('./renditionDiskCache');
 
 /**
  * StorageBackend wrapper around the existing S3StorageAdapter.
@@ -33,6 +35,9 @@ class S3StorageBackend {
     this.mapping = new Map();
     this.revision = null;
     this.indexLoaded = false;
+    // Optional local-disk cache of derived renditions (thumbnails, previews,
+    // heroes): STORAGE_S3_CACHE_DIR. Off unless configured.
+    this.cache = config.cache instanceof RenditionDiskCache ? config.cache : null;
   }
 
   kind() {
@@ -110,10 +115,50 @@ class S3StorageBackend {
     this.revision = loaded.revision;
     this.indexLoaded = true;
     logger.info(`[storage] S3StorageBackend initialized bucket=${this.adapter.bucket} prefix=${this.prefix || '(none)'}`);
+    if (this.cache) {
+      try {
+        await this.cache.init();
+      } catch (error) {
+        logger.warn(`[storage-cache] disabled, could not prepare ${this.cache.dir}: ${error.message}`);
+        this.cache = null;
+      }
+    }
+  }
+
+  // The physical key when relPath is a cached rendition, else null.
+  _cacheKey(relPath) {
+    if (!this.cache) return null;
+    return this.cache.covers(this._logical(relPath)) ? this._key(relPath) : null;
+  }
+
+  async _cacheInvalidate(relPath) {
+    const key = this._cacheKey(relPath);
+    if (key) await this.cache.invalidate(key);
+  }
+
+  // A cached entry for relPath, filling it from the bucket on a miss. Null
+  // when relPath is not cached, absent, too large, or the cache failed.
+  async _cached(relPath) {
+    const key = this._cacheKey(relPath);
+    if (!key) return null;
+    const hit = await this.cache.lookup(key);
+    if (hit) { this.cache.stats.hits += 1; return hit; }
+    this.cache.stats.misses += 1;
+    return this.cache.fill(key, async () => this.cache.recentHead(key) || this._statRemote(relPath),
+      etag => this.adapter.downloadStream(key, etag ? { ifMatch: etag } : {}));
   }
 
   async put(relPath, body, options = {}) {
     this._assertWritable();
+    await this._cacheInvalidate(relPath);
+    try {
+      await this._put(relPath, body, options);
+    } finally {
+      await this._cacheInvalidate(relPath);
+    }
+  }
+
+  async _put(relPath, body, options) {
     const key = this._key(relPath);
     let stream = null;
     if (Buffer.isBuffer(body)) {
@@ -137,33 +182,93 @@ class S3StorageBackend {
 
   async putFromFile(relPath, localPath, options = {}) {
     this._assertWritable();
-    await this.adapter.upload(localPath, this._key(relPath), {
-      contentType: options.contentType,
-      contentDisposition: options.contentDisposition,
-      cacheControl: options.cacheControl,
-      metadata: options.metadata,
-    });
+    await this._cacheInvalidate(relPath);
+    try {
+      await this.adapter.upload(localPath, this._key(relPath), {
+        contentType: options.contentType,
+        contentDisposition: options.contentDisposition,
+        cacheControl: options.cacheControl,
+        metadata: options.metadata,
+      });
+    } finally {
+      await this._cacheInvalidate(relPath);
+    }
+  }
+
+  // A read stream over the cached copy of relPath, or null to go to the
+  // bucket. The file is opened before the stream is handed out: eviction or a
+  // write can delete it between the lookup and the read, and an fs stream
+  // opens lazily, so that would otherwise surface as an error mid-response.
+  // Once open, a deletion no longer matters (the inode lives until closed).
+  async _cachedStream(relPath, range) {
+    const cached = await this._cached(relPath);
+    if (!cached?.file) return null;
+    if (range && range.end >= cached.stat.size) return null;
+    let handle;
+    try {
+      handle = await fsp.open(cached.file, 'r');
+    } catch (error) {
+      this.cache._fail('open', error);
+      return null;
+    }
+    return handle.createReadStream(range ? { start: range.start, end: range.end } : {});
   }
 
   async get(relPath, options = {}) {
+    // A conditional or versioned read asks the bucket about one exact
+    // version: answer it from the bucket.
+    if (!options.ifMatch && !options.versionId) {
+      const stream = await this._cachedStream(relPath);
+      if (stream) return stream;
+    }
     return this.adapter.downloadStream(this._key(relPath), { ifMatch: options.ifMatch, versionId: options.versionId,
       ...(options.signal ? { signal: options.signal } : {}) });
   }
 
   async getRange(relPath, start, end) {
+    const stream = await this._cachedStream(relPath, { start, end });
+    if (stream) return stream;
     return this.adapter.downloadStream(this._key(relPath), { range: `bytes=${start}-${end}` });
   }
 
   async getToFile(relPath, localPath) {
     await fsp.mkdir(path.dirname(localPath), { recursive: true });
+    const cached = await this._cached(relPath);
+    if (cached?.file) {
+      try {
+        await fsp.copyFile(cached.file, localPath);
+        return;
+      } catch (error) {
+        // Evicted or replaced since the lookup: fetch it from the bucket.
+        this.cache._fail('copy', error);
+      }
+    }
     await this.adapter.download(this._key(relPath), localPath);
   }
 
   async exists(relPath) {
+    const key = this._cacheKey(relPath);
+    if (key && await this.cache.lookup(key)) return true;
     return this.adapter.exists(this._key(relPath));
   }
 
   async stat(relPath) {
+    // A stat never downloads: bulk jobs stat every rendition and must not
+    // pull them all into the cache. A miss asks the bucket once and keeps the
+    // answer for a few seconds, so the route's second stat and the read's
+    // fill that follow in the same request cost no further HEAD.
+    const key = this._cacheKey(relPath);
+    if (!key) return this._statRemote(relPath);
+    const hit = await this.cache.lookup(key);
+    if (hit) { this.cache.stats.hits += 1; return { ...hit.stat }; }
+    const recent = this.cache.recentHead(key);
+    if (recent) return recent;
+    const head = await this._statRemote(relPath);
+    this.cache.rememberHead(key, head);
+    return head;
+  }
+
+  async _statRemote(relPath) {
     try {
       const head = await this.adapter.s3Client.send(
         new HeadObjectCommand({ Bucket: this.adapter.bucket, Key: this._key(relPath) })
@@ -186,11 +291,14 @@ class S3StorageBackend {
 
   async delete(relPath) {
     this._assertWritable();
+    await this._cacheInvalidate(relPath);
     try {
       await this.adapter.delete(this._key(relPath));
     } catch (err) {
       if (err.name === 'NoSuchKey' || err.$metadata?.httpStatusCode === 404) return;
       throw err;
+    } finally {
+      await this._cacheInvalidate(relPath);
     }
   }
 
@@ -289,6 +397,9 @@ class S3StorageBackend {
     let pending = 0;
     let publishing = false;
     const staged = Object.create(this);
+    // Staged writes go to fresh physical keys nobody reads yet; keep them out
+    // of the cache so an aborted restore leaves nothing behind in it.
+    staged.cache = null;
     staged.mapping = new Map(baseMapping);
     staged._key = key => {
       if (expected.has(key) && !completed.has(key)) throw new Error('S3 restore object is not staged');
@@ -379,7 +490,12 @@ class S3StorageBackend {
 
   async copy(srcRelPath, dstRelPath) {
     this._assertWritable();
-    await this.adapter.copy(this._key(srcRelPath), this._key(dstRelPath));
+    await this._cacheInvalidate(dstRelPath);
+    try {
+      await this.adapter.copy(this._key(srcRelPath), this._key(dstRelPath));
+    } finally {
+      await this._cacheInvalidate(dstRelPath);
+    }
   }
 
   async rename(srcRelPath, dstRelPath) {

@@ -196,6 +196,9 @@ services:
       # the entrypoint; keep it outside APP_STORAGE, or the backup would
       # include itself.
       - ${APP_BACKUP:-./backup}:/backup
+      # Optional S3 rendition cache (STORAGE_S3_CACHE_DIR=/app/cache/renditions
+      # in .env). Its own volume so storage backups skip it; safe to delete.
+      # - picpeak-cache:/app/cache
       - picpeak-secrets:/run/secrets:ro
       # In-app updates (docs/self-update.md): the backend writes its request
       # here and only reads the updater's status, hence the separate read-only
@@ -382,6 +385,9 @@ services:
   #   restart: unless-stopped
 
 volumes:
+  # Uncomment with the picpeak-cache mount on the backend above.
+  # picpeak-cache:
+  #   driver: local
   postgres-data:
     driver: local
   redis-data:

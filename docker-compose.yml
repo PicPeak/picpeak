@@ -212,6 +212,9 @@ services:
       - ./logs:/app/logs
       - ./backup:/backup
       - ./storage:/app/storage
+      # Optional S3 rendition cache (STORAGE_S3_CACHE_DIR=/app/cache/renditions
+      # in .env). Its own volume so storage backups skip it; safe to delete.
+      # - picpeak-cache:/app/cache
       - picpeak-secrets:/run/secrets:ro
     ports:
       - "${PICPEAK_BACKEND_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-3001}:3000"
@@ -391,6 +394,9 @@ services:
       - picpeak-network
 
 volumes:
+  # Uncomment with the picpeak-cache mount on the backend above.
+  # picpeak-cache:
+  #   driver: local
   postgres-data:
     driver: local
   redis-data:

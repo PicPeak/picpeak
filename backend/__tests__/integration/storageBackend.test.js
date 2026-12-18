@@ -8,6 +8,7 @@ const { S3Client, CreateBucketCommand, DeleteBucketCommand, ListObjectsV2Command
 
 const LocalFsStorage = require('../../src/services/storage/LocalFsStorage');
 const S3StorageBackend = require('../../src/services/storage/S3StorageBackend');
+const RenditionDiskCache = require('../../src/services/storage/renditionDiskCache');
 const knex = require('knex');
 const indexMigration = require('../../migrations/core/283_storage_s3_generation_index');
 
@@ -37,49 +38,59 @@ function backendCases() {
     },
   ];
 
+  // The same contract with the rendition disk cache on, its prefixes
+  // widened to every key this suite uses, so each write/read/delete below also
+  // runs through the cache against a real bucket.
+  const s3Case = (name, withCache) => ({
+    name,
+    async setup() {
+      const cacheDir = withCache ? await fsp.mkdtemp(path.join(os.tmpdir(), 'picpeak-s3-cache-')) : null;
+      const bucket = `picpeak-test-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+      const s3Client = new S3Client({
+        endpoint: TEST_S3.endpoint,
+        region: TEST_S3.region,
+        credentials: { accessKeyId: TEST_S3.accessKeyId, secretAccessKey: TEST_S3.secretAccessKey },
+        forcePathStyle: true,
+      });
+      await s3Client.send(new CreateBucketCommand({ Bucket: bucket }));
+      const indexDatabase = knex({ client: 'sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+      await indexMigration.up(indexDatabase);
+      const storage = new S3StorageBackend({
+        bucket,
+        region: TEST_S3.region,
+        endpoint: TEST_S3.endpoint,
+        accessKeyId: TEST_S3.accessKeyId,
+        secretAccessKey: TEST_S3.secretAccessKey,
+        forcePathStyle: true,
+        sslEnabled: false,
+        indexDatabase,
+        cache: cacheDir ? new RenditionDiskCache({ dir: cacheDir,
+          prefixes: ['events/', 'uploads/', 'thumbnails/', 'previews/', 'still/', 'does/'] }) : undefined,
+      });
+      await storage.init();
+      return {
+        storage,
+        async cleanup() {
+          // Empty bucket then delete it.
+          const list = await s3Client.send(new ListObjectsV2Command({ Bucket: bucket }));
+          if (list.Contents?.length) {
+            await s3Client.send(new DeleteObjectsCommand({
+              Bucket: bucket,
+              Delete: { Objects: list.Contents.map((o) => ({ Key: o.Key })) },
+            }));
+          }
+          await s3Client.send(new DeleteBucketCommand({ Bucket: bucket }));
+          await indexDatabase.destroy();
+          s3Client.destroy();
+          if (cacheDir) await fsp.rm(cacheDir, { recursive: true, force: true });
+        },
+      };
+    },
+  });
+
   if (!skipS3) {
-    cases.push({
-      name: 'S3StorageBackend (MinIO)',
-      async setup() {
-        const bucket = `picpeak-test-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
-        const s3Client = new S3Client({
-          endpoint: TEST_S3.endpoint,
-          region: TEST_S3.region,
-          credentials: { accessKeyId: TEST_S3.accessKeyId, secretAccessKey: TEST_S3.secretAccessKey },
-          forcePathStyle: true,
-        });
-        await s3Client.send(new CreateBucketCommand({ Bucket: bucket }));
-        const indexDatabase = knex({ client: 'sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
-        await indexMigration.up(indexDatabase);
-        const storage = new S3StorageBackend({
-          bucket,
-          region: TEST_S3.region,
-          endpoint: TEST_S3.endpoint,
-          accessKeyId: TEST_S3.accessKeyId,
-          secretAccessKey: TEST_S3.secretAccessKey,
-          forcePathStyle: true,
-          sslEnabled: false,
-          indexDatabase,
-        });
-        await storage.init();
-        return {
-          storage,
-          async cleanup() {
-            // Empty bucket then delete it.
-            const list = await s3Client.send(new ListObjectsV2Command({ Bucket: bucket }));
-            if (list.Contents?.length) {
-              await s3Client.send(new DeleteObjectsCommand({
-                Bucket: bucket,
-                Delete: { Objects: list.Contents.map((o) => ({ Key: o.Key })) },
-              }));
-            }
-            await s3Client.send(new DeleteBucketCommand({ Bucket: bucket }));
-            await indexDatabase.destroy();
-            s3Client.destroy();
-          },
-        };
-      },
-    });
+    cases.push(s3Case('S3StorageBackend (MinIO)', false));
+    cases.push(s3Case('S3StorageBackend (MinIO) + rendition disk cache', true));
   }
 
   return cases;

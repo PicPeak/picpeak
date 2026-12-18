@@ -1,5 +1,6 @@
 const LocalFsStorage = require('./LocalFsStorage');
 const S3StorageBackend = require('./S3StorageBackend');
+const RenditionDiskCache = require('./renditionDiskCache');
 const { getStoragePath } = require('../../config/storage');
 const logger = require('../../utils/logger');
 
@@ -30,6 +31,14 @@ let instance = null;
  *   STORAGE_S3_CONNECTION_TIMEOUT — ms to acquire+establish a socket (default 120000)
  *   STORAGE_S3_SOCKET_TIMEOUT     — ms of socket inactivity before a request
  *                                   fails and is retried (default 60000)
+ * Optional local-disk cache of thumbnails, previews and hero crops (off unless
+ * STORAGE_S3_CACHE_DIR is set; see renditionDiskCache.js):
+ *   STORAGE_S3_CACHE_DIR          — directory for the cache (its own volume,
+ *                                   NOT inside STORAGE_PATH, so backups skip it)
+ *   STORAGE_S3_CACHE_MAX_MB       — size cap, least recently used out first (default 2048)
+ *   STORAGE_S3_CACHE_TTL_HOURS    — entries older than this are fetched again (default 24); keep it
+ *                                   short with more than one backend host
+ *   STORAGE_S3_CACHE_PREFIXES     — comma-separated key prefixes (default thumbnails/,previews/,heroes/)
  */
 function buildStorage() {
   const backend = (process.env.STORAGE_BACKEND || 'local').toLowerCase();
@@ -53,6 +62,7 @@ function buildStorage() {
       sslEnabled: process.env.STORAGE_S3_SSL !== 'false',
       connectionTimeout: parseInt(process.env.STORAGE_S3_CONNECTION_TIMEOUT || '120000', 10),
       socketTimeout: parseInt(process.env.STORAGE_S3_SOCKET_TIMEOUT || '60000', 10),
+      cache: RenditionDiskCache.fromEnv(process.env),
     });
   }
 
