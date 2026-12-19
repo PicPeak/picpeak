@@ -88,7 +88,7 @@
     "tar": ">=8.0.2",
     "node-gyp": "^12.4.0",
     "brace-expansion": ">=5.0.9",
-    "minimatch": ">=11.0.1",
+    "minimatch": ">=11.0.10",
     "path-to-regexp": "0.1.13",
     "lodash": ">=4.18.1",
     "follow-redirects": ">=1.16.2",
@@ -98,6 +98,8 @@
     "nodemailer": "^10.1.4",
     "deepmerge-ts": ">=8.0.1",
     "form-data": "4.0.6",
-    "postcss": ">=8.5.23"
+    "postcss": ">=8.5.23",
+    "semver@^7.0.0": "^7.8.6",
+    "semver@^6.0.0": "^6.3.2"
   }
 }
