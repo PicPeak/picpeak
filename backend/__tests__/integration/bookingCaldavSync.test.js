@@ -727,5 +727,45 @@ describe('Two-way real-time CalDAV calendar sync (#2405)', () => {
       expect(await row(req.id)).toBeUndefined();
     });
   });
+
+  // A private-network approval belongs to the host it was given for: moving
+  // the connection's URL drops it unless a Super Admin sets it again.
+  test('a URL change drops the private-network approval unless a Super Admin renews it', async () => {
+    const created = await request(adminApp)
+      .post('/api/admin/booking/calendars')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'LAN Cal', serverUrl: baseUrl, username: 'studio@example.test', password: 'app-secret-pass', allowPrivateNetwork: true });
+    expect(created.status).toBe(201);
+    const connId = created.body.connection.id;
+    const otherHost = baseUrl.replace('127.0.0.1', 'localhost');
+
+    const [row] = await db('admin_users').insert({
+      username: 'quotes_mgr_url', email: 'quotes_mgr_url@example.test', password_hash: 'unused', is_active: true,
+      created_at: new Date().toISOString(),
+    }).returning('id');
+    const managerId = typeof row === 'object' ? row.id : row;
+    const adminRole = await db('roles').where({ name: 'admin' }).first();
+    if (adminRole) await db('admin_users').where({ id: managerId }).update({ role_id: adminRole.id });
+    require('../../src/middleware/permissions').clearPermissionCache();
+
+    // A quotes manager moving it to another LAN host loses the approval, so
+    // discovery there is refused and nothing is saved.
+    const moved = await request(adminApp)
+      .put(`/api/admin/booking/calendars/${connId}`)
+      .set('Authorization', `Bearer ${mintAdminToken(managerId)}`)
+      .send({ serverUrl: otherHost, password: 'app-secret-pass' });
+    expect(moved.status).toBeGreaterThanOrEqual(400);
+    const unchanged = await db('booking_calendar_connections').where({ id: connId }).first();
+    expect(unchanged.server_url).toBe(baseUrl);
+
+    // A Super Admin renewing the approval in the same request may move it.
+    const renewed = await request(adminApp)
+      .put(`/api/admin/booking/calendars/${connId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ serverUrl: otherHost, password: 'app-secret-pass', allowPrivateNetwork: true });
+    expect(renewed.status).toBe(200);
+    const moved2 = await db('booking_calendar_connections').where({ id: connId }).first();
+    expect(moved2.server_url).toBe(otherHost);
+  });
 });
 

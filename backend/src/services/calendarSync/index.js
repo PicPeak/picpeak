@@ -743,7 +743,14 @@ async function updateConnection(id, patch, { isSuperAdmin = false } = {}) {
       );
     }
 
-    if (urlChanged) updates.server_url = nextUrl;
+    if (urlChanged) {
+      updates.server_url = nextUrl;
+      // A private-network approval was given for the old host. Moving the
+      // connection must not carry it to another LAN address: only a Super
+      // Admin who sets it again in the same request keeps it (as for iCal
+      // feeds). Discovery below then runs with the reset flag.
+      if (!(isSuperAdmin && patch.allowPrivateNetwork === true)) updates.allow_private_network = false;
+    }
     if (userChanged) updates.username = nextUser;
     if (nextPass.length > 0) {
       updates.credentials_encrypted = secretBox.encryptSecret(JSON.stringify({ password: nextPass }));
