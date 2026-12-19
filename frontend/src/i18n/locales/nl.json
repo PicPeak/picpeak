@@ -3978,7 +3978,8 @@
     "captureDateOldest": "Opnamedatum (Oudste eerst)",
     "filenameAZ": "Bestandsnaam (A-Z)",
     "filenameZA": "Bestandsnaam (Z-A)",
-    "dateTaken": "Opnamedatum"
+    "dateTaken": "Opnamedatum",
+    "photographersOrder": "Volgorde van de fotograaf"
   },
   "highlights": {
     "mode": "Uitgelichte foto's",

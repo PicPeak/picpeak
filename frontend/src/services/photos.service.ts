@@ -31,6 +31,8 @@ export interface AdminPhoto {
   category_slug: string | null;
   size: number;
   uploaded_at: string;
+  // The photographer's order (Arrange photos); null: not arranged.
+  sort_order?: number | null;
   // The camera clock, 'YYYY-MM-DDTHH:MM:SS' with no zone (issue 1739); null
   // when the photo carries no capture date. Format with formatWallClock.
   captured_at_local?: string | null;
@@ -232,8 +234,11 @@ export interface PhotoCreditSummary {
   none: number;
 }
 
-/** Sort keys of the admin photo list. `date` is the upload date. */
-export type PhotoSortKey = 'date' | 'name' | 'size' | 'rating' | 'capture_date' | 'likes' | 'favorites' | 'downloads';
+/**
+ * Sort keys of the admin photo list. `date` is the upload date; `custom` the
+ * photographer's order (one direction, like the gallery).
+ */
+export type PhotoSortKey = 'date' | 'name' | 'size' | 'rating' | 'capture_date' | 'likes' | 'favorites' | 'downloads' | 'custom';
 
 /**
  * Folder filter of the admin photo list (issue 1786): `root` = photos in no
@@ -465,6 +470,22 @@ class PhotosService {
 
   async deletePhotos(eventId: number, photoIds: number[]): Promise<PhotoDeleteResult> {
     const response = await api.post(`/admin/events/${eventId}/photos/bulk-delete`, { photoIds });
+    return response.data;
+  }
+
+  /**
+   * Arrange photos: save the photographer's order for these photos (all of
+   * the gallery or one category). They keep the slots they hold, refilled in
+   * this order; the gallery then defaults to "Photographer's order".
+   */
+  /**
+   * Save the photographer's order. `makeDefault` (needs events.edit) also
+   * makes it the gallery's default sort; otherwise the default is left alone.
+   */
+  async savePhotoOrder(eventId: number, photoIds: number[], makeDefault = false): Promise<{
+    updated: number; total: number; default_photo_sort?: string | null; defaultChanged?: boolean;
+  }> {
+    const response = await api.put(`/admin/photos/${eventId}/photos/order`, { photoIds, makeDefault });
     return response.data;
   }
 

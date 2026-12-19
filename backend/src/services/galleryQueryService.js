@@ -1,6 +1,7 @@
 const { toIso } = require('../utils/dateNormalize');
 const { toDateOnly } = require('../utils/dateOnly');
 const { captureDateOrderSql, captureNameTieBreakSql } = require('../utils/captureDateSql');
+const { orderByPhotographer } = require('./photoOrderService');
 const { parseStoredExif } = require('./photoExif');
 const { publicThemeFields } = require('./galleryTheme');
 const { db } = require('../database/db');
@@ -221,6 +222,11 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
     photosQuery = photosQuery.orderBy('photos.id', sortOrder);
   } else if (sort === 'filename') {
     photosQuery = photosQuery.orderBy('photos.filename', sortOrder).orderBy('photos.id', sortOrder);
+  } else if (sort === 'custom') {
+    // The photographer's order (migration 406): arranged photos first, then
+    // the rest oldest upload first. `order` is ignored on purpose, a
+    // hand-made order has one direction.
+    photosQuery = orderByPhotographer(photosQuery);
   } else {
     // Default: sort by upload date
     photosQuery = photosQuery.orderBy('photos.uploaded_at', sortOrder).orderBy('photos.id', sortOrder);
@@ -1010,6 +1016,8 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
         // the pre-fix archive-restore path) hold epoch numbers — the
         // Timeline layout's parseISO() crashes on those (#485 class).
         uploaded_at: toIso(photo.uploaded_at),
+        // The photographer's order (migration 406); null: not arranged.
+        sort_order: photo.sort_order ?? null,
         // Image dimensions for layout calculations
         // The edited size for an edited photo.
         ...photoEdits.deliveredDimensions(photo),

@@ -140,7 +140,9 @@ const BANNER_MODES = ['inherit', 'custom', 'off'];
 const PHOTO_SORT_ORDERS = [
   'upload_date_desc', 'upload_date_asc',
   'capture_date_desc', 'capture_date_asc',
-  'filename_asc', 'filename_desc'
+  'filename_asc', 'filename_desc',
+  // The photographer's own order (migration 406); one direction only.
+  'custom_asc'
 ];
 
 // parseInt would rescue malformed settings instead of rejecting them:

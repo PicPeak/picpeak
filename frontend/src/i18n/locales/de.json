@@ -6444,7 +6444,8 @@
       "websiteGalleryOnPassword": "{{eventName}} wurde auf die Website gestellt: Die daraus gewählten Fotos sind öffentlich, obwohl die Galerie ein Passwort hat",
       "websiteGalleryOff": "{{eventName}} wurde von der Website genommen",
       "fontUploaded": "Schrift hochgeladen: {{family}}",
-      "fontDeleted": "Schrift entfernt: {{family}}"
+      "fontDeleted": "Schrift entfernt: {{family}}",
+      "photosReordered": "Fotoreihenfolge in {{eventName}} geändert"
     },
     "notificationToasts": {
       "markedAllRead": "Alle Benachrichtigungen als gelesen markiert",
@@ -6680,6 +6681,40 @@
         "comments": "Kommentare",
         "colours": "Farbmarkierungen ({{count}})",
         "decisions": "Entscheidungen ({{count}})"
+      },
+      "arrange": {
+        "title": "Fotos anordnen",
+        "help": "Ziehen Sie die Fotos an ihren Platz oder nutzen Sie die Pfeile.",
+        "makeDefault": "Gästen standardmäßig diese Reihenfolge zeigen",
+        "makeDefaultHelp": "Macht die eigene Reihenfolge zur Standardsortierung dieser Galerie.",
+        "changed": "Einige Fotos wurden gelöscht, während Sie sortiert haben. Die Liste ist wieder aktuell und Ihre Reihenfolge bleibt erhalten: Bitte prüfen und erneut speichern.",
+        "which": "Anzuordnende Fotos",
+        "allPhotos": "Alle Fotos",
+        "categories": "Kategorien",
+        "folders": "Ordner",
+        "noFolder": "Oberste Ebene (kein Ordner)",
+        "shared_one": "{{count}} dieser Fotos ist auch in einer anderen Kategorie. Es hat nur einen Platz in der Galerie und wird deshalb auch dort verschoben.",
+        "shared_other": "{{count}} dieser Fotos sind auch in einer anderen Kategorie. Jedes hat nur einen Platz in der Galerie und wird deshalb auch dort verschoben.",
+        "count_one": "{{count}} Foto",
+        "count_other": "{{count}} Fotos",
+        "empty": "Hier sind keine Fotos.",
+        "dragHandle": "{{name}} verschieben (ziehen oder Leertaste, dann Pfeiltasten)",
+        "earlier": "{{name}} nach vorne verschieben",
+        "later": "{{name}} nach hinten verschieben",
+        "save": "Reihenfolge speichern",
+        "saved": "Reihenfolge gespeichert",
+        "saveFailed": "Die Reihenfolge konnte nicht gespeichert werden",
+        "loadFailed": "Die Fotos konnten nicht geladen werden",
+        "saveFirst": "Erst speichern oder abbrechen",
+        "discard": "Änderungen an der Reihenfolge verwerfen?",
+        "discardAction": "Verwerfen",
+        "dnd": {
+          "start": "{{name}} aufgenommen, Position {{position}} von {{count}}.",
+          "over": "{{name}} ist jetzt an Position {{position}} von {{count}}.",
+          "end": "{{name}} an Position {{position}} von {{count}} abgelegt.",
+          "cancel": "Verschieben von {{name}} abgebrochen.",
+          "instructions": "Um ein Foto zu verschieben, drücken Sie die Leertaste oder Eingabe, bewegen es mit den Pfeiltasten und drücken zum Ablegen erneut Leertaste oder Eingabe. Escape bricht ab."
+        }
       }
     },
     "events": {
@@ -7023,6 +7058,7 @@
       "selection_reopened": "Einreichung von {{guestName}} in {{eventName}} wieder geöffnet",
       "photos_restored": "{{count}} Fotos aus dem Papierkorb von {{eventName}} wiederhergestellt",
       "photos_trash_purged": "{{count}} Fotos endgültig aus dem Papierkorb von {{eventName}} gelöscht",
+      "photos_reordered": "Fotoreihenfolge in {{eventName}} geändert",
       "album_product_reopened": "{{productName}} in {{eventName}} für den Kunden wieder geöffnet",
       "album_product_unlocked": "{{productName}} in {{eventName}} entsperrt",
       "album_product_released": "{{productName}} in {{eventName}} für den Kunden freigegeben",
@@ -8356,6 +8392,7 @@
     "filenameAZ": "Dateiname (A-Z)",
     "filenameZA": "Dateiname (Z-A)",
     "dateTaken": "Aufnahmedatum",
+    "photographersOrder": "Eigene Reihenfolge",
     "videosFirst": "Videos zuerst anzeigen",
     "videosFirstHelp": "Listet alle Videos vor den Fotos. Die Sortierung oben gilt weiterhin innerhalb der Videos und innerhalb der Fotos."
   },

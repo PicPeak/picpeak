@@ -28,6 +28,7 @@ export { HeroPhotoSelector } from './HeroPhotoSelector';
 export { FocalPointPicker } from './FocalPointPicker';
 export { PhotoUploadModal } from './PhotoUploadModal';
 export { PhotoTrashModal, photoTrashQueryKey } from './PhotoTrashModal';
+export { PhotoArrangeModal } from './PhotoArrangeModal';
 export { PhotoDuplicatesModal, photoDuplicatesQueryKey } from './PhotoDuplicatesModal';
 export { UploadProgressBar } from './UploadProgressBar';
 export { SettingsSaveBar } from './SettingsSaveBar';

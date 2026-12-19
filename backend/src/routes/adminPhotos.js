@@ -5,7 +5,7 @@ const fs = require('fs').promises;
 const { db, logActivity } = require('../database/db');
 const { livePhotos } = require('../utils/photoVisibility');
 const { adminAuth } = require('../middleware/auth');
-const { requirePermission } = require('../middleware/permissions');
+const { requirePermission, userHasAnyPermission } = require('../middleware/permissions');
 const { ensureThumbnail } = require('../services/imageProcessor');
 const { isVideoMimeType } = require('../services/videoProcessor');
 const { acceptedUpload, capabilityEvidence } = require('../usage/capabilityEvidence');
@@ -38,6 +38,8 @@ const { adminThumbnailUrl, adminThumbnailVersion } = require('../utils/adminThum
 const { focalPointOf, normalizeFocalPoint } = require('../utils/focalPoint');
 const { IS_VIDEO_SQL, IS_PHOTO_SQL } = require('../utils/mediaTypeSql');
 const { captureDateOrderSql, captureNameTieBreakSql } = require('../utils/captureDateSql');
+const photoOrder = require('../services/photoOrderService');
+const { orderByPhotographer } = photoOrder;
 const { toIso, photoWallClock } = require('../utils/dateNormalize');
 const { parseStoredExif } = require('../services/photoExif');
 const { originalNeedsPreview } = require('../utils/rawFormats');
@@ -1403,6 +1405,58 @@ router.post('/:eventId/photos/bulk-update', adminAuth, requirePermission('photos
   }
 });
 
+// Arrange photos: the photographer's own order for some or all of a
+// gallery's photos (migration 406). The ids keep the slots they already hold,
+// refilled in the given order, so arranging one category or folder moves no
+// photo outside it (services/photoOrderService.js; a photo in two categories
+// moves in both). With makeDefault (events.edit) the gallery also defaults to
+// "Photographer's order"; otherwise its default sort is left alone. Download archives are not invalidated: their
+// entries do not depend on the order.
+router.put('/:eventId/photos/order', adminAuth, requirePermission('photos.edit'), requireEventOwnership, async (req, res) => {
+  const eventId = parseInt(req.params.eventId, 10);
+  const { photoIds, makeDefault = false } = req.body || {};
+  if (!Array.isArray(photoIds) || photoIds.length === 0 || photoIds.length > photoOrder.MAX_ORDER_IDS
+      || !photoIds.every((id) => Number.isInteger(id) && id > 0)) {
+    return res.status(400).json({ error: `photoIds must be a list of 1 to ${photoOrder.MAX_ORDER_IDS} photo ids` });
+  }
+  if (typeof makeDefault !== 'boolean') {
+    return res.status(400).json({ error: 'makeDefault must be true or false' });
+  }
+  try {
+    // The default sort is an event setting: changing it takes events.edit,
+    // like the event form, on top of photos.edit for the order itself.
+    if (makeDefault && !(await userHasAnyPermission(req.admin.id, ['events.edit']))) {
+      return res.status(403).json({ error: 'Changing the default sort needs events.edit', code: 'FORBIDDEN' });
+    }
+    const result = await photoOrder.saveOrder(eventId, photoIds, { makeDefault });
+    const event = await db('events').where({ id: eventId }).first('event_name');
+    const actor = adminActor(req);
+    await logActivity('photos_reordered',
+      { count: photoIds.length, updated: result.updated, eventName: event?.event_name },
+      eventId, actor);
+    if (result.defaultChangedFrom) {
+      await logActivity('event_updated',
+        {
+          changes: ['default_photo_sort'],
+          from: result.defaultChangedFrom,
+          to: photoOrder.CUSTOM_DEFAULT,
+          eventName: event?.event_name,
+        },
+        eventId, actor);
+    }
+    const { defaultChangedFrom, ...body } = result;
+    res.json({ message: 'Photo order saved', ...body, defaultChanged: Boolean(defaultChangedFrom) });
+  } catch (error) {
+    if (error instanceof photoOrder.PhotoOrderError) {
+      return res.status(400).json({
+        error: error.message,
+        ...(error.code ? { code: error.code, photoIds: error.photoIds } : {}),
+      });
+    }
+    errorResponse(res, error, 500, 'Failed to save photo order');
+  }
+});
+
 // The gallery's trash (issue 1733): photos an admin deleted, restorable until
 // their retention runs out. Same permission and gallery scope as deleting.
 const MAX_TRASH_IDS = 500;
@@ -2209,10 +2263,14 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
       query = query.orderByRaw(`COALESCE(photos.favorite_count, 0) ${order}`);
     } else if (sort === 'downloads') {
       query = query.orderByRaw(`COALESCE(photos.download_count, 0) ${order}`);
+    } else if (sort === 'custom') {
+      // The photographer's order (migration 406), the gallery's rule: one
+      // direction, its own photos.id tiebreak.
+      query = orderByPhotographer(query);
     } else if (sort !== 'name') {
       query = query.orderBy('photos.uploaded_at', order);
     }
-    const photos = await query.orderBy('photos.id', order);
+    const photos = sort === 'custom' ? await query : await query.orderBy('photos.id', order);
 
     // By name means natural order (issue 1739): IMG_2 before IMG_10, the way
     // a file manager lists them. ORDER BY filename compares character by
@@ -2361,6 +2419,8 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
         duration: photo.duration || null,
         size: photo.size_bytes == null ? null : Number(photo.size_bytes),
         uploaded_at: photo.uploaded_at,
+        // The photographer's order (migration 406); null: not arranged.
+        sort_order: photo.sort_order ?? null,
         // The camera clock, zone-less, for the list's Captured column
         // (issue 1739). Formatted here, in the zone exifr read the EXIF time
         // in, so the browser shows it without shifting it to its own zone.

@@ -6882,7 +6882,8 @@
     "captureDateOldest": "Datum zajema (najprej najstarejše)",
     "filenameAZ": "Ime datoteke (A-Z)",
     "filenameZA": "Ime datoteke (Z-A)",
-    "dateTaken": "Datum zajema"
+    "dateTaken": "Datum zajema",
+    "photographersOrder": "Fotografov vrstni red"
   },
   "highlights": {
     "mode": "Izpostavljene fotografije",

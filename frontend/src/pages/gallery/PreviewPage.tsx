@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { GalleryLayout, GalleryToolbar, GalleryCategoryChips } from '../../components/gallery';
+import type { GallerySortBy } from '../../components/gallery/GallerySortMenu';
 import { Camera } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { photoMatchesFilenameSearch, photoNameCompare } from '../../utils/photoFilename';
@@ -36,7 +37,7 @@ export const PreviewPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   // Mirrors GallerySortMenu's sort union. 'capture_date' falls through to the
   // upload-date branch below — the mock photos carry no EXIF capture date.
-  const [sortBy, setSortBy] = useState<'date' | 'name' | 'size' | 'rating' | 'capture_date'>('date');
+  const [sortBy, setSortBy] = useState<GallerySortBy>('date');
 
   const mockPhotos = useMemo(() => generateMockPhotos(12), []);
   const mockEvent = {
