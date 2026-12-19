@@ -5,6 +5,20 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.225.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.224.0-beta.0...v3.225.0-beta.0) (2026-12-19)
+
+
+### Features
+
+* **gallery:** photographer's own photo order, arranged in the admin ([#2848](https://github.com/PicPeak/picpeak/issues/2848)) ([061fa1f](https://github.com/PicPeak/picpeak/commit/061fa1f6b9397b28ee0b50306a49a3b0a3f0d115))
+
+
+### Bug Fixes
+
+* **booking:** a CalDAV URL change drops the private-network approval ([#2851](https://github.com/PicPeak/picpeak/issues/2851)) ([cfc1fe2](https://github.com/PicPeak/picpeak/commit/cfc1fe2793fc5953ce94ad9df7580a565010c65b))
+* **deps:** semver 7.8.6 / 6.3.2 and minimatch 11.0.10 for the image scan ([#2853](https://github.com/PicPeak/picpeak/issues/2853)) ([0695be8](https://github.com/PicPeak/picpeak/commit/0695be826975834260b2b5a9b1e0195480a275d1))
+* **guests:** include color labels in per-guest exports and guest list stats ([21c4c99](https://github.com/PicPeak/picpeak/commit/21c4c998cc135521ffb9b5d98f820b931cb81f4a))
+
 ## [3.224.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.223.1-beta.0...v3.224.0-beta.0) (2026-12-18)
 
 
