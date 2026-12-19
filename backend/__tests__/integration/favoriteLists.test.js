@@ -365,11 +365,11 @@ describe('named favourite lists (issue 2303)', () => {
     it('names the list in the per-guest and the feedback exports', async () => {
       const csv = await admin('get', `/events/${eventId}/guests/${guests[0].id}/export?format=csv`);
       const lines = csv.text.split('\n');
-      expect(lines[0]).toBe('filename,original_filename,feedback_type,list');
+      expect(lines[0]).toBe('filename,original_filename,feedback_type,list,color_label');
       expect(lines.slice(1).sort()).toEqual([
-        'p1.jpg,IMG_1.jpg,favorite,Default',
-        'p1.jpg,IMG_1.jpg,favorite,Print',
-        'p2.jpg,IMG_2.jpg,favorite,Print',
+        'p1.jpg,IMG_1.jpg,favorite,Default,',
+        'p1.jpg,IMG_1.jpg,favorite,Print,',
+        'p2.jpg,IMG_2.jpg,favorite,Print,',
       ]);
       // The plain list names each file once.
       const txt = await admin('get', `/events/${eventId}/guests/${guests[0].id}/export?format=txt`);
@@ -385,7 +385,7 @@ describe('named favourite lists (issue 2303)', () => {
     it('quotes a list name holding a semicolon in the per-guest CSV', async () => {
       await db('favorite_lists').where({ id: listId }).update({ name: 'Print;=1+2;' });
       const csv = await admin('get', `/events/${eventId}/guests/${guests[0].id}/export?format=csv`);
-      expect(csv.text.split('\n')).toContain('p2.jpg,IMG_2.jpg,favorite,"Print;=1+2;"');
+      expect(csv.text.split('\n')).toContain('p2.jpg,IMG_2.jpg,favorite,"Print;=1+2;",');
     });
 
     it('shows each list in the guest detail', async () => {
@@ -425,6 +425,41 @@ describe('named favourite lists (issue 2303)', () => {
         .send({ filter: { favorite_list: String(listId) }, format: 'json' });
       expect(exported.status).toBe(200);
       expect(JSON.parse(exported.text).photos.map((p) => p.id).sort()).toEqual([photoIds[0], photoIds[1]].sort());
+    });
+
+    it('includes color labels in per-guest exports and guest list stats', async () => {
+      await db('photo_feedback').insert({
+        photo_id: photoIds[2],
+        event_id: eventId,
+        guest_id: guests[1].id,
+        feedback_type: 'color_label',
+        color_label: 'red',
+      });
+
+      const listRes = await admin('get', `/events/${eventId}/guests`);
+      expect(listRes.status).toBe(200);
+      const guest2 = listRes.body.guests.find((g) => g.id === guests[1].id);
+      expect(guest2.stats.color_labels).toBe(1);
+
+      const txt = await admin('get', `/events/${eventId}/guests/${guests[1].id}/export?format=txt`);
+      expect(txt.text).toBe('IMG_3.jpg');
+
+      const csv = await admin('get', `/events/${eventId}/guests/${guests[1].id}/export?format=csv`);
+      expect(csv.text.split('\n')).toEqual([
+        'filename,original_filename,feedback_type,list,color_label',
+        'p3.jpg,IMG_3.jpg,color_label,,red',
+      ]);
+
+      const json = await admin('get', `/events/${eventId}/guests/${guests[1].id}/export?format=json`);
+      expect(json.body.selections).toEqual([
+        {
+          filename: 'p3.jpg',
+          original_filename: 'IMG_3.jpg',
+          feedback_type: 'color_label',
+          list: '',
+          color_label: 'red',
+        },
+      ]);
     });
   });
 });
