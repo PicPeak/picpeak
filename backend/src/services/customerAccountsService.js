@@ -690,6 +690,13 @@ async function getCustomerById(id) {
  * typo before the customer accepts. Uniqueness is enforced.
  */
 async function updateCustomer(id, updates, updatedByAdminId) {
+  // Account status has its own actions: deactivate / reactivate take
+  // customers.delete and deactivation also bumps password_changed_at and
+  // ends contact sessions. Reject the field before applying any part of a
+  // mixed profile update, as the admin-user update does.
+  if (Object.prototype.hasOwnProperty.call(updates, 'is_active')) {
+    throw new ValidationError('Use the deactivate or reactivate action to change account status');
+  }
   // Set when marketing_opt_out actually flips, so the dedicated consent
   // event can be logged after the write lands.
   let marketingConsentTransition = null;
@@ -861,10 +868,6 @@ async function updateCustomer(id, updates, updatedByAdminId) {
     if (conflict || (!sameAddress && await customerContactsService.isContactEmail(allowed.email))) {
       throw new ConflictError('Email already in use', 'email');
     }
-  }
-
-  if (updates.is_active !== undefined) {
-    allowed.is_active = formatBoolean(updates.is_active);
   }
 
   allowed.updated_at = new Date();

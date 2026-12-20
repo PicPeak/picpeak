@@ -616,7 +616,6 @@ router.put('/:id', [
   body('country_name').optional({ nullable: true }).isString().isLength({ max: 120 }),
   body('preferred_language').optional({ nullable: true }).isString().isLength({ max: 8 }),
   body('notes').optional({ nullable: true }).isString(),
-  body('is_active').optional().isBoolean(),
   // Newsletter consent (migration 199, #1264).
   body('marketing_opt_out').optional().isBoolean(),
   // WhatsApp consent (migration 394).
