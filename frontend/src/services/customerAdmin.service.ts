@@ -384,7 +384,6 @@ export const customerAdminService = {
       countryName: 'country_name',
       preferredLanguage: 'preferred_language',
       notes: 'notes',
-      isActive: 'is_active',
       // Per-customer feature flags (#354 follow-up).
       featureCalendar: 'feature_calendar',
       featureQuotes:   'feature_quotes',
