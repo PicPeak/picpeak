@@ -5,6 +5,15 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.7](https://github.com/PicPeak/picpeak/compare/v3.212.6...v3.212.7) (2026-12-20)
+
+
+### Bug Fixes
+
+* **customers:** status changes only through deactivate and reactivate (stable) ([#2861](https://github.com/PicPeak/picpeak/issues/2861)) ([2fa8749](https://github.com/PicPeak/picpeak/commit/2fa8749f346326d280649c2b7867e8d165c9c8e5))
+* **deps:** semver 7.8.6 / 6.3.2 and minimatch 11.0.10 for the image scan (stable) ([#2854](https://github.com/PicPeak/picpeak/issues/2854)) ([99fbf00](https://github.com/PicPeak/picpeak/commit/99fbf001212aa77ce67995fe7f3233dd9778a696))
+* **guests:** include color labels in per-guest exports and guest list stats (stable) ([#2858](https://github.com/PicPeak/picpeak/issues/2858)) ([fb30bff](https://github.com/PicPeak/picpeak/commit/fb30bff668bb9c9c1528c2e7860cfacfe656f5a1))
+
 ## [3.212.6](https://github.com/PicPeak/picpeak/compare/v3.212.5...v3.212.6) (2026-12-18)
 
 
