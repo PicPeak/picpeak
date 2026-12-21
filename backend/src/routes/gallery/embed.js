@@ -16,6 +16,7 @@ const { handleAsync } = require('../../utils/routeHelpers');
 const { NotFoundError } = require('../../utils/errors');
 const { publicThemeFields } = require('../../services/galleryTheme');
 const { resolveEmbed } = require('../../services/galleryEmbed');
+const { photoListSortOf } = require('../../services/eventSettings');
 
 const router = express.Router();
 const PAGE_SIZE = 60;
@@ -49,7 +50,9 @@ router.get('/:slug/embed/:token/photos', noStoreCache, handleAsync(async (req, r
   const payload = await require('../../services/galleryQueryService').getGalleryPhotos({
     event,
     slug: event.slug,
-    query: { page, limit: PAGE_SIZE },
+    // The gallery's own default order (Settings → photo order), as a guest
+    // opening the gallery sees it; the embed has no sort control.
+    query: { page, limit: PAGE_SIZE, ...photoListSortOf(event.default_photo_sort) },
     // No viewer: a fixed identifier matches no guest's likes or ratings.
     identity: { guestIdentifier: 'embed' },
     accessLevel: 'guest',
