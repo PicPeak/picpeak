@@ -158,6 +158,36 @@ async function getGalleryPhotoState({ event, query = {}, identity, accessLevel, 
   return { count: Number(row.count), max_id: row.max_id == null ? null : Number(row.max_id), processing };
 }
 
+const isVideoRow = (photo) => photo.media_type === 'video' || String(photo.mime_type || '').startsWith('video/');
+
+/**
+ * One page of a filename-sorted gallery. The filtered list's names are
+ * sorted in JS with the rule the browser uses (utils/filenameOrder), videos
+ * first when the gallery asks for it, the id breaking ties; then only that
+ * page's rows are loaded. Without a page size the whole list is loaded and
+ * sorted (a bounded IN list would not fit every gallery).
+ */
+async function pageByDisplayName(photosQuery, { limit, page, sortOrder, videosFirst }) {
+  const { compareFilenames } = require('../utils/filenameOrder');
+  const direction = sortOrder === 'asc' ? 1 : -1;
+  const rank = (photo) => (videosFirst && isVideoRow(photo) ? 0 : 1);
+  // Equal names keep the order the browser receives them in, in either
+  // direction: the rows come in the default list order (newest upload
+  // first, then the higher id, as the database orders them) and the sort is
+  // stable, as the browser's name sort leaves ties as they arrive.
+  const order = (a, b) => (rank(a) - rank(b))
+    || direction * compareFilenames(a.original_filename || a.filename, b.original_filename || b.filename);
+  const defaultOrder = (query) => query.clearOrder().orderBy('photos.uploaded_at', 'desc').orderBy('photos.id', 'desc');
+  if (!limit) return (await defaultOrder(photosQuery.clone())).sort(order);
+  const keys = await defaultOrder(photosQuery.clone().clearSelect())
+    .select('photos.id', 'photos.filename', 'photos.original_filename', 'photos.media_type', 'photos.mime_type');
+  const ids = keys.sort(order).slice((page - 1) * limit, page * limit).map((row) => row.id);
+  if (!ids.length) return [];
+  const rows = await photosQuery.clone().clearOrder().whereIn('photos.id', ids);
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  return ids.map((id) => byId.get(Number(id))).filter(Boolean);
+}
+
 async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaCustomer = false, adminPreview, hiddenForGuest, slug, fullView = false, stillsOnly = false }) {
   // Get filter and sort parameters from query
   // `guest_id` is deliberately NOT read from the query string: the viewer's
@@ -208,7 +238,10 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
   // of every photo, the chosen sort inside each group, so the pages arrive
   // in the order the gallery shows them. Same test as the frontend's
   // resolveMediaType. Not for the slideshow, which has its own play order.
-  if (parseBooleanInput(event.videos_first, false) && accessLevel !== 'slideshow') {
+  const videosFirst = parseBooleanInput(event.videos_first, false) && accessLevel !== 'slideshow';
+  // Filename order is applied in JS below, not in SQL (see byDisplayName).
+  let byDisplayName = false;
+  if (videosFirst) {
     photosQuery = photosQuery
       .orderByRaw('CASE WHEN photos.media_type = \'video\' OR photos.mime_type LIKE \'video/%\' THEN 0 ELSE 1 END');
   }
@@ -221,7 +254,13 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
       .orderByRaw(`${captureNameTieBreakSql(db.client.config.client)} ${sortOrder}`);
     photosQuery = photosQuery.orderBy('photos.id', sortOrder);
   } else if (sort === 'filename') {
-    photosQuery = photosQuery.orderBy('photos.filename', sortOrder).orderBy('photos.id', sortOrder);
+    // By the name the gallery shows (the camera original, else the stored
+    // name), name before extension, digit runs as numbers: the order the
+    // browser sorts the loaded photos in (compareFilenames in
+    // utils/photoFilename.ts). SQL could only order the stored name, with
+    // the database's collation, so a paged gallery would page in another
+    // order than it shows. Ordered below, once the filters are applied.
+    byDisplayName = true;
   } else if (sort === 'custom') {
     // The photographer's order (migration 406): arranged photos first, then
     // the rest oldest upload first. `order` is ignored on purpose, a
@@ -240,8 +279,15 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
   const mediaProcessing = await hasMediaProcessing({ event, accessLevel, hiddenForGuest, fullView });
   const countRow = hiddenForGuest ? { total: 0 } : await photosQuery.clone().clearSelect().clearOrder().count('photos.id as total').first();
   const total = Number(countRow.total);
-  if (limit) photosQuery.limit(limit).offset((page - 1) * limit);
-  const photos = hiddenForGuest ? [] : await photosQuery;
+  let photos;
+  if (hiddenForGuest) {
+    photos = [];
+  } else if (byDisplayName) {
+    photos = await pageByDisplayName(photosQuery, { limit, page, sortOrder, videosFirst });
+  } else {
+    if (limit) photosQuery.limit(limit).offset((page - 1) * limit);
+    photos = await photosQuery;
+  }
   // Photos withheld while a crop or turn fails to render: their
   // blurred placeholder is of the picture the crop was meant to change.
   const withheldIds = new Set();
