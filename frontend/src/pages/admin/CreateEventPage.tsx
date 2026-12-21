@@ -693,7 +693,9 @@ export const CreateEventPage: React.FC = () => {
       client_access_enabled: formData.client_access_enabled,
       client_password: formData.client_access_enabled ? formData.client_password : undefined,
       // Default photo sort
-      default_photo_sort: formData.default_photo_sort,
+      // Only an order the admin picked or the loaded default: without either
+      // (settings not loaded) the server applies Settings > Events itself.
+      default_photo_sort: photoSortChosen.current || defaultPhotoSort ? formData.default_photo_sort : undefined,
       // Customer accounts assigned to this event (#354). Sent as a flat
       // array of ids; the backend service diffs against the existing
       // assignments and applies adds/removes inside one transaction.

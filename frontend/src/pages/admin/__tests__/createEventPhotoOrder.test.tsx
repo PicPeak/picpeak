@@ -82,14 +82,16 @@ import { CreateEventPage } from '../CreateEventPage';
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const ui = (
+  // A fresh element each time, so a rerender really renders the page again.
+  const ui = () => (
     <QueryClientProvider client={qc}>
       <MemoryRouter>
         <CreateEventPage />
       </MemoryRouter>
     </QueryClientProvider>
   );
-  return { ...render(ui), ui };
+  const view = render(ui());
+  return { ...view, refresh: () => view.rerender(ui()) };
 }
 
 beforeEach(() => {
@@ -121,11 +123,21 @@ describe('CreateEventPage — photo order', () => {
     await waitFor(() => expect(select()).toHaveValue('capture_date_asc'));
     // A cached payload came first; the refetch after a save brings the new default.
     mockSettings.event_default_photo_sort = 'filename_asc';
-    view.rerender(view.ui);
+    view.refresh();
     await waitFor(() => expect(select()).toHaveValue('filename_asc'));
     fireEvent.change(select(), { target: { value: 'upload_date_asc' } });
     mockSettings.event_default_photo_sort = 'capture_date_desc';
-    view.rerender(view.ui);
+    view.refresh();
     await waitFor(() => expect(select()).toHaveValue('upload_date_asc'));
+  });
+
+  it('leaves the order to the server when the settings never arrived and the admin chose none', async () => {
+    // @ts-expect-error -- the setting is missing from this payload
+    delete mockSettings.event_default_photo_sort;
+    renderPage();
+    fireEvent.change(screen.getByPlaceholderText('events.eventNamePlaceholder'), { target: { value: 'ZZTEST no settings' } });
+    fireEvent.click(screen.getByRole('button', { name: 'events.createEvent' }));
+    await waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
+    expect(createEvent.mock.calls[0][0].default_photo_sort).toBeUndefined();
   });
 });
