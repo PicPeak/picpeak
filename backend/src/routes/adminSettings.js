@@ -15,7 +15,7 @@ const { adminAuth } = require('../middleware/auth');
 const { getAuthCookieDomain } = require('../utils/tokenUtils');
 const { requirePermission, userHasAnyPermission, isSuperAdminUser } = require('../middleware/permissions');
 const { ForbiddenError } = require('../utils/errors');
-const { normalizeSlideshowFit } = require('../services/eventSettings');
+const { normalizeSlideshowFit, NEW_GALLERY_PHOTO_SORTS } = require('../services/eventSettings');
 const { clearMaintenanceCache } = require('../middleware/maintenance');
 const { clearSettingsCache, initializeRateLimiters, RATE_LIMIT_DEFAULTS } = require('../services/rateLimitService');
 const { SETTING_KEY: GALLERY_PASSWORD_SETTING, purgeRecoverablePasswords, purgePlanForSettingWrite } = require('../utils/galleryPasswordVault');
@@ -2011,6 +2011,13 @@ async function prepareGeneralSettings(settings, ctx) {
     && !GUEST_NAME_MODES.includes(settings.event_default_guest_name_mode)) {
     return {
       error: `event_default_guest_name_mode must be one of: ${GUEST_NAME_MODES.join(', ')}`
+    };
+  }
+  // Photo order for new galleries (not the photographer's own order).
+  if (Object.prototype.hasOwnProperty.call(settings, 'event_default_photo_sort')
+    && !NEW_GALLERY_PHOTO_SORTS.includes(settings.event_default_photo_sort)) {
+    return {
+      error: `event_default_photo_sort must be one of: ${NEW_GALLERY_PHOTO_SORTS.join(', ')}`
     };
   }
   if (Object.prototype.hasOwnProperty.call(settings, 'event_default_show_credits_to_guests')) {

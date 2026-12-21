@@ -76,7 +76,7 @@ describe('event settings draft', () => {
     expect(eventUpdatePayload({ ...base, moderate_guest_uploads: true }, base, t)).toEqual({ moderate_guest_uploads: true });
   });
 
-  it('reads and sends the videos-first switch, off by default, in the downloads section (issue 2263)', () => {
+  it('reads and sends the videos-first switch, off by default, in the appearance section with the photo order (issue 2263)', () => {
     const base = eventFieldsFromEvent(EVENT, branding);
     expect(base.videos_first).toBe(false);
     expect(eventFieldsFromEvent({ ...EVENT, videos_first: 1 } as unknown as Event, branding).videos_first).toBe(true);
@@ -84,7 +84,10 @@ describe('event settings draft', () => {
     expect(eventUpdatePayload(next, base, t)).toEqual({ videos_first: true });
     expect(eventUpdatePayload(base, next, t)).toEqual({ videos_first: false });
     const draft: EventSettingsDraft = { event: next, feedback: null, downloads: null, slideshow: null };
-    expect([...dirtySections(draft, { ...draft, event: base })]).toEqual(['downloads']);
+    expect([...dirtySections(draft, { ...draft, event: base })]).toEqual(['appearance']);
+    // The photo order moved with it, out of the downloads section.
+    const sorted = { ...base, default_photo_sort: 'capture_date_asc' };
+    expect([...dirtySections({ ...draft, event: sorted }, { ...draft, event: base })]).toEqual(['appearance']);
   });
 
   it('reads and sends the neutral photo label switch, in the guests section (issue 1733, E6)', () => {

@@ -3580,7 +3580,9 @@
       "defaultWalkthroughEnabled": "Show a first-visit walkthrough by default",
       "defaultWalkthroughEnabledHelp": "New galleries start with the short guided tour switched on. Existing galleries keep their own setting.",
       "defaultAllowSharing": "Show a Share button in new galleries",
-      "defaultAllowSharingHelp": "New galleries start with the Share button switched on. Existing galleries keep their own setting."
+      "defaultAllowSharingHelp": "New galleries start with the Share button switched on. Existing galleries keep their own setting.",
+      "defaultPhotoSort": "Default photo order",
+      "defaultPhotoSortHelp": "Pre-filled on new galleries. Existing galleries keep their own order; change it in a gallery under Settings → Appearance."
     },
     "imageSecurity": {
       "title": "Image Protection",
@@ -8429,7 +8431,8 @@
     "dateTaken": "Date Taken",
     "photographersOrder": "Photographer's order",
     "videosFirst": "Show videos first",
-    "videosFirstHelp": "Lists every video ahead of the photos. The sort above still applies within the videos and within the photos."
+    "videosFirstHelp": "Lists every video ahead of the photos. The sort above still applies within the videos and within the photos.",
+    "sectionTitle": "Photo order"
   },
   "highlights": {
     "mode": "Highlights",

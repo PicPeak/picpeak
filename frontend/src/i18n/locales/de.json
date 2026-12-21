@@ -4247,7 +4247,9 @@
       "defaultWalkthroughEnabled": "Rundgang beim ersten Besuch standardmäßig anzeigen",
       "defaultWalkthroughEnabledHelp": "Neue Galerien starten mit eingeschaltetem Rundgang. Bestehende Galerien behalten ihre eigene Einstellung.",
       "defaultAllowSharing": "Teilen-Schaltfläche in neuen Galerien anzeigen",
-      "defaultAllowSharingHelp": "Neue Galerien starten mit eingeschalteter Teilen-Schaltfläche. Bestehende Galerien behalten ihre eigene Einstellung."
+      "defaultAllowSharingHelp": "Neue Galerien starten mit eingeschalteter Teilen-Schaltfläche. Bestehende Galerien behalten ihre eigene Einstellung.",
+      "defaultPhotoSort": "Standard-Fotoreihenfolge",
+      "defaultPhotoSortHelp": "Wird bei neuen Galerien vorausgewählt. Bestehende Galerien behalten ihre eigene Reihenfolge; Sie ändern sie in der Galerie unter Einstellungen → Erscheinungsbild."
     },
     "imageSecurity": {
       "title": "Bildschutz",
@@ -8394,7 +8396,8 @@
     "dateTaken": "Aufnahmedatum",
     "photographersOrder": "Eigene Reihenfolge",
     "videosFirst": "Videos zuerst anzeigen",
-    "videosFirstHelp": "Listet alle Videos vor den Fotos. Die Sortierung oben gilt weiterhin innerhalb der Videos und innerhalb der Fotos."
+    "videosFirstHelp": "Listet alle Videos vor den Fotos. Die Sortierung oben gilt weiterhin innerhalb der Videos und innerhalb der Fotos.",
+    "sectionTitle": "Fotoreihenfolge"
   },
   "highlights": {
     "mode": "Highlights",

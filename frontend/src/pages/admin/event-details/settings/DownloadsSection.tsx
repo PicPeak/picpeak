@@ -5,7 +5,6 @@ import { Loading } from '../../../../components/common';
 import { INHERIT, type DownloadsDraft } from './draft';
 import type { DownloadResolutionsPayload } from './useEventSettingsDraft';
 import { SectionCard, checkboxClass, inputClass, labelClass, type FieldsProps } from './sections';
-import { DEFAULT_PHOTO_SORT_OPTIONS } from '../../../../constants/photoSort';
 
 const ORIGINAL = 'original';
 
@@ -56,7 +55,7 @@ export const DownloadsSection: React.FC<FieldsProps & {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-line">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-line">
           <div>
             <label className={labelClass} htmlFor="event-download-limit">{t('events.downloadLimit', 'Download Limit')}</label>
             <input
@@ -84,30 +83,6 @@ export const DownloadsSection: React.FC<FieldsProps & {
               className={inputClass}
             />
             <p className="text-xs text-muted mt-1">{t('events.photoCapHelp', 'Maximum number of photos allowed. 0 = unlimited')}</p>
-          </div>
-          <div>
-            <label className={labelClass} htmlFor="event-default-sort">{t('photoSort.defaultSort', 'Default Photo Sort')}</label>
-            <select
-              id="event-default-sort"
-              value={f.default_photo_sort}
-              onChange={(e) => set({ default_photo_sort: e.target.value })}
-              className={inputClass}
-            >
-              {DEFAULT_PHOTO_SORT_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>{t(o.labelKey, o.fallback)}</option>
-              ))}
-            </select>
-            {/* Videos ahead of photos, the sort above within each (issue 2263). */}
-            <label className="flex items-center mt-2">
-              <input
-                type="checkbox"
-                checked={f.videos_first}
-                onChange={(e) => set({ videos_first: e.target.checked })}
-                className={checkboxClass}
-              />
-              <span className="ml-2 text-sm text-body">{t('photoSort.videosFirst', 'Show videos first')}</span>
-            </label>
-            <p className="text-xs text-muted mt-1 ml-6">{t('photoSort.videosFirstHelp', 'Lists every video ahead of the photos. The sort above still applies within the videos and within the photos.')}</p>
           </div>
         </div>
 
