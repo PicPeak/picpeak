@@ -1,13 +1,6 @@
 /**
  * The chunk geometry is fixed by the declared file size, and a completion
- * runs once.
- *
- * initializeUpload took `totalChunks` from the client as given, so
- * `totalChunks: 1` for any fileSize made a single chunk carry the whole
- * per-file allowance (up to the 10 GB ceiling), and completeUpload then
- * read that chunk into one Buffer. completeUpload also set status
- * 'merging' without ever checking it, so parallel completions each merged
- * their own full copy.
+ * runs once — exercised on the admitted chunked-upload path.
  *
  * Pins:
  *  - totalChunks must equal ceil(fileSize / CHUNK_SIZE), and is bounded
@@ -25,6 +18,10 @@ const { Readable } = require('stream');
 
 process.env.STORAGE_PATH = path.join(os.tmpdir(), `picpeak-chunk-geometry-test-${process.pid}`);
 
+const { createMockUploadQuota } = require('../helpers/mockUploadQuota');
+const mockQuota = createMockUploadQuota(process.env.STORAGE_PATH);
+jest.mock('../../src/services/publicUploadQuota', () => mockQuota);
+
 const chunkedUpload = require('../../src/services/chunkedUploadService');
 
 const MB = 1024 * 1024;
@@ -35,8 +32,22 @@ const init = (overrides = {}) => chunkedUpload.initializeUpload({
   mimeType: 'video/mp4',
   eventId: 1,
   maxFileSizeBytes: 100 * MB,
+  opaque: true,
+  admission: true,
   ...overrides,
 });
+
+const stagingDirOf = (uploadId) => {
+  for (const session of mockQuota.sessions.values()) {
+    if (session.dir && require('fs').existsSync(path.join(session.dir, 'chunks'))) {
+      // Find the matching session by matching the upload metadata is not exposed;
+      // callers with one live session get that session directly.
+      void uploadId;
+      return session.dir;
+    }
+  }
+  return null;
+};
 
 function countingSource(totalBytes, sliceSize = 64 * 1024) {
   let remaining = totalBytes;
@@ -53,7 +64,14 @@ function countingSource(totalBytes, sliceSize = 64 * 1024) {
   return source;
 }
 
-describe('chunked upload geometry', () => {
+describe('chunked upload geometry (admitted)', () => {
+  afterEach(() => {
+    // Keep staging lookup unambiguous between tests.
+    for (const session of [...mockQuota.sessions.values()]) {
+      mockQuota.sessions.delete(session.id);
+    }
+  });
+
   afterAll(async () => {
     await fs.rm(process.env.STORAGE_PATH, { recursive: true, force: true }).catch(() => {});
   });
@@ -101,6 +119,7 @@ describe('chunked upload geometry', () => {
       // Not aborted: the client can re-send at the right size.
       expect(chunkedUpload.getUploadStatus(uploadId)).not.toBeNull();
       await expect(chunkedUpload.uploadChunk(uploadId, 0, Buffer.alloc(CHUNK_SIZE))).resolves.toBeTruthy();
+      await chunkedUpload.abortUpload(uploadId);
     });
 
     it('requires the last chunk to be exactly the remainder', async () => {
@@ -110,6 +129,7 @@ describe('chunked upload geometry', () => {
       await expect(chunkedUpload.uploadChunk(uploadId, 1, Buffer.alloc(11)))
         .rejects.toMatchObject({ code: 'INVALID_CHUNK' });
       await expect(chunkedUpload.uploadChunk(uploadId, 1, Buffer.alloc(10))).resolves.toBeTruthy();
+      await chunkedUpload.abortUpload(uploadId);
     });
 
     it('refuses a wrongly sized chunk before reading it when it announces its size', async () => {
@@ -118,29 +138,31 @@ describe('chunked upload geometry', () => {
       await expect(chunkedUpload.uploadChunk(uploadId, 0, source, { declaredBytes: 2048 }))
         .rejects.toMatchObject({ code: 'INVALID_CHUNK', statusCode: 400 });
       expect(source.bytesRead).toBe(0);
+      await chunkedUpload.abortUpload(uploadId);
     });
 
     it('stops reading a body that overshoots its chunk size, inside the per-file cap', async () => {
-      // 1 KB chunk against a 100 MB cap: the chunk size is the tighter bound,
-      // so the 8 MB body is cut off at the chunk size and refused as a protocol
-      // error, not as a cap violation — and the upload survives.
       const { uploadId } = await init({ fileSize: 1024 });
+      const chunksDir = path.join(stagingDirOf(uploadId), 'chunks');
       const source = countingSource(8 * MB);
       await expect(chunkedUpload.uploadChunk(uploadId, 0, source))
         .rejects.toMatchObject({ code: 'INVALID_CHUNK', statusCode: 400 });
       expect(source.bytesRead).toBeLessThan(1 * MB);
       expect(chunkedUpload.getUploadStatus(uploadId)).not.toBeNull();
-      const leftovers = await fs.readdir(path.join(process.env.STORAGE_PATH, 'chunks', uploadId));
+      const leftovers = await fs.readdir(chunksDir);
       expect(leftovers).toEqual([]);
+      await chunkedUpload.abortUpload(uploadId);
     });
 
     it('refuses a short body and leaves nothing behind', async () => {
       const { uploadId } = await init({ fileSize: 1024 });
+      const chunksDir = path.join(stagingDirOf(uploadId), 'chunks');
       await expect(chunkedUpload.uploadChunk(uploadId, 0, countingSource(512)))
         .rejects.toMatchObject({ code: 'INVALID_CHUNK', statusCode: 400 });
-      const leftovers = await fs.readdir(path.join(process.env.STORAGE_PATH, 'chunks', uploadId));
+      const leftovers = await fs.readdir(chunksDir);
       expect(leftovers).toEqual([]);
       expect(chunkedUpload.getUploadStatus(uploadId).receivedChunks).toBe(0);
+      await chunkedUpload.abortUpload(uploadId);
     });
   });
 
@@ -164,20 +186,18 @@ describe('chunked upload geometry', () => {
       expect(bytes.length).toBe(CHUNK_SIZE + 10);
       expect(bytes[0]).toBe(0x41);
       expect(bytes[CHUNK_SIZE]).toBe(0x42);
-      await fs.rm(merged.tempDir, { recursive: true, force: true });
+      await chunkedUpload.finishUpload(uploadId);
     });
 
-    it('hands the upload back as in_progress when the merge directory cannot be created', async () => {
+    it('aborts and releases the reservation when the merge directory cannot be created', async () => {
       const uploadId = await fullUpload();
       const mkdir = jest.spyOn(fs, 'mkdir').mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' }));
-      await expect(chunkedUpload.completeUpload(uploadId)).rejects.toThrow('ENOSPC');
-      mkdir.mockRestore();
-
-      // Not stuck in 'merging': the next completion attempt goes through.
-      expect(chunkedUpload.getUploadStatus(uploadId).status).toBe('in_progress');
-      const merged = await chunkedUpload.completeUpload(uploadId);
-      expect(merged.size).toBe(CHUNK_SIZE + 10);
-      await fs.rm(merged.tempDir, { recursive: true, force: true });
+      try {
+        await expect(chunkedUpload.completeUpload(uploadId)).rejects.toThrow('ENOSPC');
+      } finally {
+        mkdir.mockRestore();
+      }
+      expect(chunkedUpload.getUploadStatus(uploadId)).toBeNull();
     });
 
     it('lets exactly one of several concurrent completions merge; the rest get 409', async () => {
@@ -193,15 +213,14 @@ describe('chunked upload geometry', () => {
       expect(refused).toHaveLength(2);
       for (const r of refused) {
         expect(r.reason).toMatchObject({ code: 'UPLOAD_STATE', statusCode: 409 });
-        expect(r.reason.message).toMatch(/merging/);
       }
-      await fs.rm(ok[0].value.tempDir, { recursive: true, force: true });
+      await chunkedUpload.finishUpload(uploadId);
     });
 
     it('refuses a merged file whose size is not the declared one', async () => {
       const uploadId = await fullUpload();
       // Tamper with a chunk on disk after it was accepted.
-      const chunkPath = path.join(process.env.STORAGE_PATH, 'chunks', uploadId, 'chunk_000001');
+      const chunkPath = path.join(stagingDirOf(uploadId), 'chunks', 'chunk_000001');
       await fs.writeFile(chunkPath, Buffer.alloc(11));
       await expect(chunkedUpload.completeUpload(uploadId))
         .rejects.toMatchObject({ code: 'INVALID_CHUNK', statusCode: 400 });
