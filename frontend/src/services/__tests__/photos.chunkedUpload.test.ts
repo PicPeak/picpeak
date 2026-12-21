@@ -8,6 +8,7 @@ vi.mock('../../config/api', () => ({
 }));
 
 import { api } from '../../config/api';
+import { isUploadInterrupted, subscribeUploadInterruptions } from '../guestChunkedUpload';
 import { photosService } from '../photos.service';
 
 const MB = 1024 * 1024;
@@ -119,5 +120,37 @@ describe('photosService.uploadLargeFile (via uploadFileInChunks)', () => {
 
     await expect(photosService.uploadLargeFile(9, file, null, undefined, {}, true)).rejects.toBe(refusal);
     expect(api.delete).toHaveBeenCalledWith('/admin/photos/9/chunked-upload/up-3', { headers: {} });
+  });
+
+  it('forwards AbortSignal, stops retries on abort, and does not drive the global interrupted flag', async () => {
+    const file = mockFile('cancel.mp4', 15 * MB);
+    const controller = new AbortController();
+    const seenInterrupted: boolean[] = [];
+    const unsubscribe = subscribeUploadInterruptions(() => seenInterrupted.push(isUploadInterrupted()));
+    vi.mocked(api.post).mockImplementation((url) => {
+      if (url.endsWith('/chunked-upload/init')) {
+        return Promise.resolve({ data: { uploadId: 'up-4', chunkSize: 10 * MB, expectedChunks: 2 } }) as never;
+      }
+      if (url.includes('/chunk/1')) {
+        return Promise.reject({ response: { status: 502, data: { error: 'Bad Gateway' } } });
+      }
+      return Promise.resolve({ data: { progress: 67, complete: false } }) as never;
+    });
+
+    const promise = photosService.uploadLargeFile(9, file, null, undefined, {}, false, controller.signal);
+    const settled = promise.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seenInterrupted).toEqual([]);
+    expect(isUploadInterrupted()).toBe(false);
+
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    unsubscribe();
+
+    await expect(settled).resolves.toMatchObject({ name: 'AbortError' });
+    for (const [, , config] of vi.mocked(api.post).mock.calls) {
+      expect((config as { signal?: AbortSignal })?.signal).toBe(controller.signal);
+    }
+    expect(api.delete).toHaveBeenCalledWith('/admin/photos/9/chunked-upload/up-4', { headers: {} });
   });
 });

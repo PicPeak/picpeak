@@ -683,7 +683,8 @@ class PhotosService {
     categoryId?: number | null,
     onProgress?: (progress: number) => void,
     folder: FolderPlacement = {},
-    detectDuplicates = false
+    detectDuplicates = false,
+    signal?: AbortSignal
   ): Promise<AdminPhoto[]> {
     const completeFields = {
       ...uploadPlacementBody({ ...folder, categoryId }),
@@ -695,6 +696,10 @@ class PhotosService {
       {
         initFields: { mimeType: file.type },
         completeFields,
+        signal,
+        // Admin photo uploads run in UploadSessionContext across routes; keep
+        // them out of the transfer pages' global "connection interrupted" note.
+        trackInterruption: false,
         // Floored: 100 means every byte is out, not 99.5 % of a large file.
         onBytes: (sent) => onProgress?.(file.size ? Math.floor((sent / file.size) * 100) : 100),
       }

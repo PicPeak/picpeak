@@ -180,4 +180,80 @@ describe('uploadFileInChunks: resuming after a failed chunk', () => {
     unsubscribe();
     expect(seen).toEqual([true, false]);
   });
+
+  it('rejects before init when signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(uploadFileInChunks('/x', file, { signal: controller.signal })).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
+  it('stops retrying during backoff when aborted and releases the upload without the signal', async () => {
+    const controller = new AbortController();
+    serve((index, call) => (index === 1 && call === 1 ? networkError() : null));
+    const upload = uploadFileInChunks('/x', file, { signal: controller.signal });
+    const settled = upload.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isUploadInterrupted()).toBe(true);
+
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+
+    await expect(settled).resolves.toMatchObject({ name: 'AbortError' });
+    expect(chunkCalls()).toEqual([0, 1]);
+    expect(post.mock.calls.some(([url]) => (url as string).endsWith('/complete'))).toBe(false);
+    expect(api.delete).toHaveBeenCalledWith('/x/chunked-upload/u1', { headers: {} });
+    expect(isUploadInterrupted()).toBe(false);
+  });
+
+  it('stops waiting while hidden when aborted', async () => {
+    const controller = new AbortController();
+    serve((index) => (index === 1 && visibility === 'hidden' ? networkError() : null));
+    setVisibility('hidden');
+    const upload = uploadFileInChunks('/x', file, { signal: controller.signal });
+    const settled = upload.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isUploadInterrupted()).toBe(true);
+
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+
+    await expect(settled).resolves.toMatchObject({ name: 'AbortError' });
+    expect(chunkCalls()).toEqual([0, 1]);
+    expect(api.delete).toHaveBeenCalledWith('/x/chunked-upload/u1', { headers: {} });
+    expect(isUploadInterrupted()).toBe(false);
+  });
+
+  it('passes signal to init, chunk, and complete and does not retry an aborted chunk error', async () => {
+    const controller = new AbortController();
+    const canceled = Object.assign(new Error('canceled'), { name: 'CanceledError' });
+    serve((index) => {
+      if (index === 1) {
+        controller.abort();
+        return canceled;
+      }
+      return null;
+    });
+    await expect(uploadFileInChunks('/x', file, { signal: controller.signal })).rejects.toBe(canceled);
+    for (const [, , config] of post.mock.calls) {
+      expect((config as { signal?: AbortSignal })?.signal).toBe(controller.signal);
+    }
+    expect(chunkCalls()).toEqual([0, 1]);
+    expect(api.delete).toHaveBeenCalledWith('/x/chunked-upload/u1', { headers: {} });
+    expect(isUploadInterrupted()).toBe(false);
+  });
+
+  it('does not flag isUploadInterrupted when trackInterruption is false', async () => {
+    const seen: boolean[] = [];
+    const unsubscribe = subscribeUploadInterruptions(() => seen.push(isUploadInterrupted()));
+    serve((index, call) => (index === 1 && call === 1 ? networkError() : null));
+    const upload = uploadFileInChunks('/x', file, { trackInterruption: false });
+    await vi.advanceTimersByTimeAsync(CHUNK_RETRY_DELAYS_MS[0]);
+    await upload;
+    unsubscribe();
+    expect(seen).toEqual([]);
+    expect(isUploadInterrupted()).toBe(false);
+    expect(chunkCalls()).toEqual([0, 1, 1, 2, 3]);
+  });
 });

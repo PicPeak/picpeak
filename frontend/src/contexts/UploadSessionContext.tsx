@@ -287,7 +287,7 @@ export const UploadSessionProvider: React.FC<{ children: React.ReactNode }> = ({
                 progress: Math.round(overall),
                 phase: { kind: 'transferring', chunkIndex: index, totalChunks: totalUnits, bytePct: Math.round(Math.min(pct, 100)) },
               });
-            }, folder, !allowDuplicates), whileBusy);
+            }, folder, !allowDuplicates, controller.signal), whileBusy);
             largeSucceeded += 1;
             // complete() already ran ffmpeg + insert — refresh grid
             refreshEvent(eventId);

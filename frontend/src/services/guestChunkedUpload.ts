@@ -47,31 +47,50 @@ function chunkRetryFloorMs(error: unknown): number | null {
 
 const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
-/** Resolves once the page is visible (at once when it already is). */
-function whenVisible(): Promise<void> {
-  if (!pageHidden()) return Promise.resolve();
+const abortError = (signal: AbortSignal): unknown =>
+  signal.reason ?? Object.assign(new Error('Upload aborted'), { name: 'AbortError' });
+
+/** Resolves once the page is visible or `signal` aborts (at once when either already holds). */
+function whenVisible(signal?: AbortSignal): Promise<void> {
+  if (!pageHidden() || signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
-    const onChange = () => {
-      if (pageHidden()) return;
+    const done = () => {
       document.removeEventListener('visibilitychange', onChange);
+      signal?.removeEventListener('abort', done);
       resolve();
     };
+    const onChange = () => {
+      if (pageHidden()) return;
+      done();
+    };
     document.addEventListener('visibilitychange', onChange);
+    signal?.addEventListener('abort', done, { once: true });
   });
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal?.aborted) { resolve(); return; }
+  const timer = setTimeout(done, ms);
+  function done() {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', done);
+    resolve();
+  }
+  signal?.addEventListener('abort', done, { once: true });
+});
 
 /**
  * Resolves once the page is visible and `deadline` (ms since epoch) has
  * passed, whichever comes last: coming back to the page does not cut a
- * backoff or a Retry-After short.
+ * backoff or a Retry-After short. Returns early if `signal` aborts.
  */
-async function resumeAt(deadline: number): Promise<void> {
+async function resumeAt(deadline: number, signal?: AbortSignal): Promise<void> {
   for (;;) {
-    await whenVisible();
+    if (signal?.aborted) return;
+    await whenVisible(signal);
+    if (signal?.aborted) return;
     const left = deadline - Date.now();
-    if (left > 0) await sleep(left);
+    if (left > 0) await sleep(left, signal);
     else if (!pageHidden()) return;
   }
 }
@@ -117,6 +136,8 @@ function interruptionFlag() {
  * `initFields` ride on the init body next to filename and fileSize and
  * `completeFields` are the complete body.
  * `onBytes` reports the bytes of this file sent so far, across chunks.
+ * `signal` cancels in-flight requests and retry waits, then aborts the upload.
+ * `trackInterruption` controls whether retry waits contribute to `useUploadInterrupted()`.
  */
 export async function uploadFileInChunks<T>(
   basePath: string,
@@ -126,22 +147,29 @@ export async function uploadFileInChunks<T>(
     initFields = {},
     completeFields = {},
     onBytes,
+    signal,
+    trackInterruption = true,
   }: {
     headers?: Record<string, string>;
     initFields?: Record<string, unknown>;
     completeFields?: Record<string, unknown>;
     onBytes?: (sentBytes: number) => void;
+    signal?: AbortSignal;
+    trackInterruption?: boolean;
   } = {}
 ): Promise<AxiosResponse<T>> {
+  if (signal?.aborted) throw abortError(signal);
+  const signalOpt = signal ? { signal } : {};
   const init = await api.post<{ uploadId: string; chunkSize: number; expectedChunks: number }>(
     `${basePath}/chunked-upload/init`,
     { filename: file.name, fileSize: file.size, ...initFields },
-    { headers }
+    { headers, ...signalOpt }
   );
   const { uploadId, chunkSize, expectedChunks } = init.data;
-  const setInterrupted = interruptionFlag();
+  const setInterrupted = trackInterruption ? interruptionFlag() : () => {};
   try {
     for (let index = 0; index < expectedChunks; index++) {
+      if (signal?.aborted) throw abortError(signal);
       const start = index * chunkSize;
       const send = () => api.post(
         `${basePath}/chunked-upload/${uploadId}/chunk/${index}`,
@@ -150,16 +178,19 @@ export async function uploadFileInChunks<T>(
           headers: { ...headers, 'Content-Type': 'application/octet-stream' },
           // A slow mobile link may take a while per chunk; the server bounds it.
           timeout: 0,
+          ...signalOpt,
           onUploadProgress: (event) => {
             onBytes?.(Math.min(file.size, start + (event.loaded || 0)));
           },
         }
       );
       for (let attempt = 0; ; ) {
+        if (signal?.aborted) throw abortError(signal);
         try {
           await send();
           break;
         } catch (error) {
+          if (signal?.aborted) throw error;
           const floor = chunkRetryFloorMs(error);
           if (floor === null) throw error;
           setInterrupted(true);
@@ -171,14 +202,17 @@ export async function uploadFileInChunks<T>(
             wait = Math.max(floor, CHUNK_RETRY_DELAYS_MS[attempt]);
             attempt += 1;
           }
-          await resumeAt(Date.now() + wait);
+          await resumeAt(Date.now() + wait, signal);
+          if (signal?.aborted) throw abortError(signal);
         }
       }
       setInterrupted(false);
     }
+    if (signal?.aborted) throw abortError(signal);
     // Merging and the content check can take a while on a large file.
-    return await api.post<T>(`${basePath}/chunked-upload/${uploadId}/complete`, completeFields, { headers, timeout: 0 });
+    return await api.post<T>(`${basePath}/chunked-upload/${uploadId}/complete`, completeFields, { headers, timeout: 0, ...signalOpt });
   } catch (error) {
+    // Never pass the caller's aborted signal: the server reservation still needs releasing.
     await api.delete(`${basePath}/chunked-upload/${uploadId}`, { headers }).catch(() => {});
     throw error;
   } finally {
