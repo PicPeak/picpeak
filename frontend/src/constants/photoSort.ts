@@ -9,3 +9,7 @@ export const DEFAULT_PHOTO_SORT_OPTIONS = [
   // The photographer's own order (Admin > Photos > Arrange photos).
   { value: 'custom_asc', labelKey: 'photoSort.photographersOrder', fallback: "Photographer's order" },
 ] as const;
+
+/** What Settings > Events may preset for new galleries: not the photographer's own order, which a new gallery has not arranged yet. */
+export const NEW_GALLERY_PHOTO_SORT_OPTIONS = DEFAULT_PHOTO_SORT_OPTIONS.filter((o) => o.value !== 'custom_asc');
+export const NEW_GALLERY_PHOTO_SORTS: readonly string[] = NEW_GALLERY_PHOTO_SORT_OPTIONS.map((o) => o.value);

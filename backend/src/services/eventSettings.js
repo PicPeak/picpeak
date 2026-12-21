@@ -144,6 +144,13 @@ const PHOTO_SORT_ORDERS = [
   // The photographer's own order (migration 406); one direction only.
   'custom_asc'
 ];
+// What Settings > Events may preset for new galleries: every order except
+// the photographer's own, which a new gallery has not arranged yet.
+const NEW_GALLERY_PHOTO_SORTS = PHOTO_SORT_ORDERS.filter((sort) => sort !== 'custom_asc');
+/** The stored global default, or the built-in one when unset or invalid. */
+function newGalleryPhotoSort(value) {
+  return NEW_GALLERY_PHOTO_SORTS.includes(value) ? value : 'upload_date_desc';
+}
 
 // parseInt would rescue malformed settings instead of rejecting them:
 // parseInt('72oops') is 72, parseInt(72.5) is 72, parseInt([72]) is 72.
@@ -338,6 +345,8 @@ module.exports = {
   HERO_DIVIDER_STYLES,
   BANNER_MODES,
   PHOTO_SORT_ORDERS,
+  NEW_GALLERY_PHOTO_SORTS,
+  newGalleryPhotoSort,
   validateHeroImageAnchor,
   getStoragePath,
   getEventFieldRequirements,

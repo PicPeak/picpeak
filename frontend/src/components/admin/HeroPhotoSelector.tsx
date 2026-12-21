@@ -3,12 +3,12 @@ import { X, Image as ImageIcon, Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button, AuthenticatedImage, Modal } from '../common';
 import { AdminPhoto } from '../../services/photos.service';
-import { photoDisplayFilename } from '../../utils/photoFilename';
+import { compareFilenames, photoDisplayFilename } from '../../utils/photoFilename';
 
-// Match the admin photo list: digit runs compare as numbers, not text. The
-// same collator as the server's name sort (NATURAL_NAME_ORDER in
-// adminPhotos.js), so the picker and the Photos tab never disagree;
-// photoNameCompare() takes the UI locale instead.
+// Match the admin photo list: name before extension, digit runs as numbers.
+// The same collation as the server's name sort (utils/filenameOrder.js), so
+// the picker and the Photos tab never disagree; photoNameCompare() takes the
+// UI locale instead.
 const naturalFilenameOrder = new Intl.Collator('en', { numeric: true });
 
 interface HeroPhotoSelectorProps {
@@ -31,7 +31,7 @@ export const HeroPhotoSelector: React.FC<HeroPhotoSelectorProps> = ({
   // The Photos tab supplies its current sort order. Give the picker its own
   // order without mutating that shared array (or its cached query result).
   const sortedPhotos = useMemo(() => [...photos].sort((a, b) =>
-    naturalFilenameOrder.compare(photoDisplayFilename(a), photoDisplayFilename(b)) || a.id - b.id
+    compareFilenames(photoDisplayFilename(a), photoDisplayFilename(b), naturalFilenameOrder.compare) || a.id - b.id
   ), [photos]);
 
   const currentHeroPhoto = photos.find(p => p.id === currentHeroPhotoId);

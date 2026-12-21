@@ -6,6 +6,7 @@ import {
   Lock,
   Clock,
   Palette,
+  ArrowUpDown,
   Eye,
   EyeOff,
   Image,
@@ -358,6 +359,7 @@ export const CreateEventPage: React.FC = () => {
   // fallbacks only cover callers that omit them (the v1 API).
   // - require_password: "Require password by default" (#317)
   // - download_limit: Settings > Events (issue 1560)
+  // - default_photo_sort: Settings > Events
   // - uploader names (#1561)
   // - guest feedback: the master toggle (#520) and the per-type ones (#1044),
   //   see feedbackDefaults.js
@@ -374,9 +376,10 @@ export const CreateEventPage: React.FC = () => {
     };
     const requirePassword = take('event_default_require_password');
     const downloadLimit = take('event_default_download_limit');
+    const photoSort = take('event_default_photo_sort');
     const guestNameMode = take('event_default_guest_name_mode');
     const feedbackEnabled = take('event_default_feedback_enabled');
-    if (!requirePassword && !downloadLimit && !guestNameMode && !feedbackEnabled) return;
+    if (!requirePassword && !downloadLimit && !photoSort && !guestNameMode && !feedbackEnabled) return;
     setFormData(prev => {
       const next = { ...prev };
       if (requirePassword) {
@@ -384,6 +387,9 @@ export const CreateEventPage: React.FC = () => {
       }
       if (downloadLimit) {
         next.download_limit = publicSettings.event_default_download_limit || 0;
+      }
+      if (photoSort) {
+        next.default_photo_sort = publicSettings.event_default_photo_sort || 'upload_date_desc';
       }
       if (guestNameMode) {
         next.guest_name_mode = publicSettings.event_default_guest_name_mode || 'off';
@@ -1352,22 +1358,6 @@ export const CreateEventPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Default Photo Sort */}
-            <div className="pt-4 border-t border-line">
-              <label className="block text-sm font-medium text-body mb-2">
-                {t('photoSort.defaultSort', 'Default Photo Sort')}
-              </label>
-              <select
-                value={formData.default_photo_sort}
-                onChange={(e) => setFormData({ ...formData, default_photo_sort: e.target.value })}
-                className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent focus:border-accent-dark"
-              >
-                {DEFAULT_PHOTO_SORT_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>{t(o.labelKey, o.fallback)}</option>
-                ))}
-              </select>
-            </div>
-
             {/* User Upload Settings */}
             <div className="pt-4 border-t border-line">
               <label className="flex items-center gap-3">
@@ -1421,6 +1411,32 @@ export const CreateEventPage: React.FC = () => {
                 showToGuests={formData.show_credits_to_guests}
                 onShowToGuestsChange={(show_credits_to_guests) => setFormData(prev => ({ ...prev, show_credits_to_guests }))}
               />
+            </div>
+          </div>
+        </Card>
+
+        {/* Photo order: a presentation setting, kept apart from the
+            download limits. Pre-filled from Settings > Events. */}
+        <Card>
+          <div className="p-6 space-y-3">
+            <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
+              <ArrowUpDown className="w-5 h-5" />
+              {t('photoSort.sectionTitle', 'Photo order')}
+            </h2>
+            <div className="max-w-md">
+              <label className="block text-sm font-medium text-body mb-2" htmlFor="create-default-photo-sort">
+                {t('photoSort.defaultSort', 'Default Photo Sort')}
+              </label>
+              <select
+                id="create-default-photo-sort"
+                value={formData.default_photo_sort}
+                onChange={(e) => setFormData({ ...formData, default_photo_sort: e.target.value })}
+                className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent focus:border-accent-dark"
+              >
+                {DEFAULT_PHOTO_SORT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{t(o.labelKey, o.fallback)}</option>
+                ))}
+              </select>
             </div>
           </div>
         </Card>

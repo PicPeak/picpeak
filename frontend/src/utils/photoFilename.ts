@@ -5,15 +5,35 @@ export function photoDisplayFilename(photo: Pick<Photo, 'filename' | 'original_f
   return photo.original_filename || photo.filename;
 }
 
+/** "image-0014_1.jpg" → ["image-0014_1", "jpg"]; a leading dot belongs to the name. */
+function stemAndExtension(name: string): [string, string] {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? [name.slice(0, dot), name.slice(dot + 1)] : [name, ''];
+}
+
 /**
- * Ascending name order by display filename. Numeric collation so camera names
- * without zero padding follow the shot sequence (IMG_9 < IMG_10 < IMG_100).
+ * Filename order as Explorer and Lightroom show it: the name without its
+ * extension first, then the extension. Compared whole, collation ranks "_"
+ * and "-" before ".", which put "image-0014_1.jpg" ahead of "image-0014.jpg".
+ * `compare` is the collation for each part (numeric by default, so
+ * IMG_9 < IMG_10 < IMG_100). Mirrors backend/src/utils/filenameOrder.js.
  */
+export function compareFilenames(
+  a: string,
+  b: string,
+  compare: (x: string, y: string) => number = (x, y) => x.localeCompare(y, undefined, { numeric: true })
+): number {
+  const [stemA, extA] = stemAndExtension(a);
+  const [stemB, extB] = stemAndExtension(b);
+  return compare(stemA, stemB) || compare(extA, extB);
+}
+
+/** Ascending name order by display filename, in the UI locale. */
 export function photoNameCompare(
   a: Pick<Photo, 'filename' | 'original_filename'>,
   b: Pick<Photo, 'filename' | 'original_filename'>
 ): number {
-  return photoDisplayFilename(a).localeCompare(photoDisplayFilename(b), undefined, { numeric: true });
+  return compareFilenames(photoDisplayFilename(a), photoDisplayFilename(b));
 }
 
 export type FilenameListSeparator = 'space' | 'comma';

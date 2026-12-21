@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { NEW_GALLERY_PHOTO_SORTS } from '../../../constants/photoSort';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
@@ -180,6 +181,8 @@ export interface EventSettings {
   event_default_keybind_mode: 'colors' | 'lightroom';
   // Download limit for new events (issue 1560). 0 = unlimited.
   event_default_download_limit: number;
+  // Photo order for new galleries.
+  event_default_photo_sort: string;
   // Uploader names for new galleries (#1561).
   event_default_guest_name_mode: GuestNameMode;
   event_default_show_credits_to_guests: boolean;
@@ -322,6 +325,9 @@ const eventFromSettings = (settings: Record<string, any>): EventSettings => ({
   event_default_download_limit: Number(settings.event_default_download_limit) > 0
     ? Number(settings.event_default_download_limit)
     : 0,
+  event_default_photo_sort: NEW_GALLERY_PHOTO_SORTS.includes(settings.event_default_photo_sort)
+    ? settings.event_default_photo_sort
+    : 'upload_date_desc',
   event_default_guest_name_mode: ['optional', 'required'].includes(settings.event_default_guest_name_mode)
     ? settings.event_default_guest_name_mode
     : 'off',

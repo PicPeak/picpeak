@@ -14,6 +14,7 @@ import { cssTemplatesService } from '../../../../services/cssTemplates.service';
 import { photosService, type AdminPhoto } from '../../../../services/photos.service';
 import { GALLERY_THEME_PRESETS, type ThemeConfig } from '../../../../types/theme.types';
 import { SectionCard, checkboxClass, inputClass, labelClass, type FieldsProps } from './sections';
+import { DEFAULT_PHOTO_SORT_OPTIONS } from '../../../../constants/photoSort';
 
 const selectClass = 'w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-md shadow-sm focus:ring-accent focus:border-accent-dark text-sm disabled:bg-inset';
 
@@ -359,6 +360,35 @@ export const AppearanceSection: React.FC<FieldsProps & {
 
         <BannerOverride f={f} set={set} kind="info" />
         <BannerOverride f={f} set={set} kind="promo" />
+      </SectionCard>
+
+      {/* How the gallery orders its photos: a presentation setting, so it
+          lives here rather than next to the download limits. */}
+      <SectionCard title={t('photoSort.sectionTitle', 'Photo order')}>
+        <div className="max-w-md">
+          <label className={labelClass} htmlFor="event-default-sort">{t('photoSort.defaultSort', 'Default Photo Sort')}</label>
+          <select
+            id="event-default-sort"
+            value={f.default_photo_sort}
+            onChange={(e) => set({ default_photo_sort: e.target.value })}
+            className={inputClass}
+          >
+            {DEFAULT_PHOTO_SORT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{t(o.labelKey, o.fallback)}</option>
+            ))}
+          </select>
+          {/* Videos ahead of photos, the sort above within each (issue 2263). */}
+          <label className="flex items-center mt-2">
+            <input
+              type="checkbox"
+              checked={f.videos_first}
+              onChange={(e) => set({ videos_first: e.target.checked })}
+              className={checkboxClass}
+            />
+            <span className="ml-2 text-sm text-body">{t('photoSort.videosFirst', 'Show videos first')}</span>
+          </label>
+          <p className="text-xs text-muted mt-1 ml-6">{t('photoSort.videosFirstHelp', 'Lists every video ahead of the photos. The sort above still applies within the videos and within the photos.')}</p>
+        </div>
       </SectionCard>
 
       <SectionCard title={t('events.settingsTab.cropFocus', 'Crop focus')}>
