@@ -8582,7 +8582,8 @@
     "providerBankTransfer": "Überweisung",
     "invoiceNumber": "Rechnung {{number}}",
     "createInvoice": "Rechnung erstellen",
-    "releasePhotos": "Fotos freigeben"
+    "releasePhotos": "Fotos freigeben",
+    "invoiceDuplicate": "Einige dieser Fotos sind bereits in einer Bestellung, die auf Ihre Fotografin oder Ihren Fotografen wartet. Entfernen Sie sie und versuchen Sie es erneut."
   },
   "photos": {
     "moveToCategory_one": "{{count}} Foto in Kategorie verschieben",

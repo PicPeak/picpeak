@@ -8617,7 +8617,8 @@
     "providerBankTransfer": "Bank transfer",
     "invoiceNumber": "Invoice {{number}}",
     "createInvoice": "Create invoice",
-    "releasePhotos": "Release photos"
+    "releasePhotos": "Release photos",
+    "invoiceDuplicate": "Some of these photos are already in an order waiting for your photographer. Remove them and try again."
   },
   "photos": {
     "moveToCategory_one": "Move {{count}} photos to category",

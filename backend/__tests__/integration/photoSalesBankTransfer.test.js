@@ -17,6 +17,7 @@ process.env.TEST_DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(),
 
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
+const express = require('express');
 const { bootCrmDb, seedMinimal, assignAdminRole, mintAdminToken, buildRouteApp } = require('./helpers/crmDb');
 
 jest.mock('../../src/services/emailProcessor', () => ({
@@ -76,8 +77,19 @@ beforeAll(async () => {
   await assignAdminRole(db, adminId, 'super_admin');
   adminToken = mintAdminToken(adminId);
   await db('customer_accounts').where({ id: customerId }).update({ email: 'client@example.test', is_active: true });
-  galleryApp = buildRouteApp('/api/gallery', require('../../src/routes/gallery/stripeCheckout'));
-  statusApp = buildRouteApp('/api/photo-checkout', require('../../src/routes/photoCheckout'));
+  // Public routes run without a CRM context in production (server.js starts
+  // the listener under withoutCrmContext); so do they here, rather than
+  // under Jest's trusted fixture context, which would hide CRM reads.
+  const denied = (mount, router) => {
+    const app = express();
+    app.set('trust proxy', true);
+    app.use(express.json());
+    app.use((req, res, next) => require('../../src/database/crmAccess').withoutCrmContext(async () => next()));
+    app.use(mount, router);
+    return app;
+  };
+  galleryApp = denied('/api/gallery', require('../../src/routes/gallery/stripeCheckout'));
+  statusApp = denied('/api/photo-checkout', require('../../src/routes/photoCheckout'));
   adminApp = buildRouteApp('/api/admin/events', require('../../src/routes/adminEvents'));
 });
 afterAll(async () => { if (cleanup) await cleanup(); });
@@ -296,9 +308,16 @@ describe('the order flow', () => {
     const first = await checkout({ checkoutKey });
     const again = await checkout({ checkoutKey });
     expect(again.body.return_url).toBe(first.body.return_url);
-    // One open order so far; the cap is ten per customer and gallery.
-    for (let i = 0; i < 9; i++) expect((await checkout()).status).toBe(200);
-    const capped = await checkout();
+    // One open order so far; the cap is ten per customer and gallery. Each
+    // further order takes a photo of its own (a photo is ordered only once).
+    const more = [];
+    for (let i = 0; i < 10; i++) {
+      const [photo] = await db('photos').insert({ event_id: event.id, filename: `extra-${i}.jpg`, original_filename: `EXTRA_${i}.jpg`,
+        path: `private/extra-${i}.jpg`, type: 'individual', media_type: 'image', mime_type: 'image/jpeg', processing_status: 'complete' }).returning('id');
+      more.push(idOf(photo));
+    }
+    for (let i = 0; i < 9; i++) expect((await checkout({ photoIds: [more[i]] })).status).toBe(200);
+    const capped = await checkout({ photoIds: [more[9]] });
     expect(capped.status).toBe(409);
     expect(capped.body.code).toBe('CHECKOUT_INVOICE_LIMIT');
   });
@@ -337,12 +356,82 @@ describe('gallery promo', () => {
   });
 });
 
+describe('review follow-ups', () => {
+  const confirmOrder = async (order) => {
+    await admin('post', `/photo-orders/${encodeURIComponent(order.order_id)}/confirm`).expect(200);
+    return db('photo_purchase_orders').where({ id: order.id }).first();
+  };
+
+  test('the public status page reads the invoice without a CRM context', async () => {
+    const order = await confirmOrder(await orderOf(await checkout()));
+    const status = await request(statusApp).get(`/api/photo-checkout/${order.checkout_token}`).set('X-Photo-Checkout-Key', browserKey);
+    expect(status.status).toBe(200);
+    expect(status.body.invoice).toMatchObject({ total_cents: 1000 });
+  });
+
+  test('an admin who cannot see the invoice still cannot decline past it', async () => {
+    const order = await confirmOrder(await orderOf(await checkout()));
+    const service = require('../../src/services/userManagementService');
+    const role = await service.createRole({ name: `events_only_${crypto.randomBytes(4).toString('hex')}`, permissions: ['events.view', 'events.edit'] }, adminId);
+    const [row] = await db('admin_users').insert({ username: `owner-${crypto.randomUUID().slice(0, 8)}`, email: `${crypto.randomUUID()}@example.test`,
+      password_hash: 'x', role_id: role.id, is_active: true, must_change_password: false }).returning('id');
+    const crm = require('../../src/database/crmAccess');
+    const actor = await crm.loadCrmActor({ id: idOf(row) });
+    await expect(crm.withCrmActor(actor, () => invoiceCheckout.declineOrder(event.id, order.order_id, { id: idOf(row), username: 'owner' })))
+      .rejects.toThrow('Storno');
+    expect((await db('photo_purchase_orders').where({ id: order.id }).first()).status).toBe('awaiting_payment');
+  });
+
+  test('paying the reissue of a cancelled invoice releases the photos', async () => {
+    const order = await confirmOrder(await orderOf(await checkout()));
+    const original = await db('invoices').where({ id: order.invoice_id }).first();
+    await db('invoices').where({ id: original.id }).update({ status: 'cancelled' });
+    const { id: _id, ...copy } = original;
+    const [reissue] = await db('invoices').insert({ ...copy, invoice_number: `${original.invoice_number}-R`, status: 'sent', replaces_invoice_id: original.id }).returning('id');
+    await pay(idOf(reissue), 1000);
+    expect((await db('photo_purchase_orders').where({ id: order.id }).first()).status).toBe('completed');
+  });
+
+  test('a Skonto payment that settles the invoice releases the photos', async () => {
+    const order = await confirmOrder(await orderOf(await checkout()));
+    await require('../../src/services/invoiceService').markPaid(order.invoice_id, { amountMinor: 980, paymentMethod: 'bank_transfer', skontoApplied: true }, adminId);
+    expect((await db('photo_purchase_orders').where({ id: order.id }).first()).status).toBe('completed');
+  });
+
+  test('a photo already in an open order cannot be ordered again; a declined order starts over', async () => {
+    const checkoutKey = crypto.randomUUID();
+    const first = await orderOf(await checkout({ checkoutKey }));
+    const dup = await checkout({ photoIds: [photoIds[1], photoIds[2]] });
+    expect(dup.status).toBe(409);
+    expect(dup.body.code).toBe('CHECKOUT_INVOICE_DUPLICATE');
+    await admin('post', `/photo-orders/${encodeURIComponent(first.order_id)}/decline`).expect(200);
+    const again = await checkout({ checkoutKey });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('CHECKOUT_ENDED');
+    expect((await checkout()).status).toBe(200);
+  });
+
+  test('a contact who may only view the customer\'s galleries cannot order on invoice', async () => {
+    const contact = async (right) => {
+      const email = `${right}-${crypto.randomUUID()}@example.test`;
+      await db('customer_logins').insert({ email, password_hash: 'x' });
+      const [row] = await db('customer_contacts').insert({ customer_account_id: customerId, email, right_galleries: right,
+        is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }).returning('id');
+      return idOf(row);
+    };
+    const viewer = await checkout({}, customerToken({ contactId: await contact('view') }));
+    expect(viewer.status).toBe(403);
+    expect(await db('photo_purchase_orders').where({ gallery_id: event.id }).first()).toBeUndefined();
+    expect((await checkout({}, customerToken({ contactId: await contact('act') }))).status).toBe(200);
+  });
+});
+
 describe('customer erasure', () => {
   test('an invoiced, unpaid order blocks it; a waiting order is cancelled and scrubbed', async () => {
     // Only this gallery's orders count here; close the earlier cases' ones.
     await db('photo_purchase_orders').where({ customer_account_id: customerId }).update({ status: 'cancelled' });
-    const waiting = await orderOf(await checkout());
-    const invoiced = await orderOf(await checkout());
+    const waiting = await orderOf(await checkout({ photoIds: [photoIds[0]] }));
+    const invoiced = await orderOf(await checkout({ photoIds: [photoIds[1], photoIds[2]] }));
     await admin('post', `/photo-orders/${encodeURIComponent(invoiced.order_id)}/confirm`).expect(200);
     await expect(db.transaction((trx) => invoiceCheckout.eraseCustomer(trx, customerId))).rejects.toThrow('Resolve');
 

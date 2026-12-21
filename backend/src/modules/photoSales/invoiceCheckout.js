@@ -121,13 +121,20 @@ async function invoiceAvailableFor(gallery, customerId) {
   catch { return false; }
 }
 
-/** Refuse a customer who already has too many orders waiting in this gallery. */
-async function assertOpenOrderCap(trx, galleryId, customerId) {
+/**
+ * Refuse a customer who already has too many orders waiting in this gallery,
+ * or a photo that is already in one of them (it would be invoiced twice).
+ */
+async function assertOpenOrderCap(trx, galleryId, customerId, photoIds = []) {
   const open = await trx('photo_purchase_orders')
     .where({ gallery_id: galleryId, customer_account_id: customerId, payment_provider: PROVIDER })
-    .whereIn('status', INVOICE_OPEN).count({ n: 'id' }).first();
-  if (Number(open?.n || 0) >= MAX_OPEN_PER_CUSTOMER) {
+    .whereIn('status', INVOICE_OPEN).select('checkout_quote');
+  if (open.length >= MAX_OPEN_PER_CUSTOMER) {
     throw checkoutError('You have several orders waiting for your photographer. Please wait until they are invoiced or paid.', 409, 'CHECKOUT_INVOICE_LIMIT');
+  }
+  const ordered = new Set(open.flatMap((row) => quoteOf(row).lines.map((line) => Number(line.photoId))));
+  if (photoIds.some((id) => ordered.has(Number(id)))) {
+    throw checkoutError('Some of these photos are already in an order waiting for your photographer.', 409, 'CHECKOUT_INVOICE_DUPLICATE');
   }
 }
 
@@ -181,6 +188,58 @@ function invoiceLines(quote, vatRate, { roundDown = false } = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// The order's invoice
+// ---------------------------------------------------------------------------
+
+/**
+ * Invoices are CRM records: a public request has no CRM context and an admin
+ * sees only the invoices their role allows. Reading the order's own invoice
+ * to decide on the order is not that admin's billing view, so it is trusted.
+ */
+function trustedInvoices(reason, work) {
+  return require('../../database/crmAccess').withTrustedCrmAccess(reason, work);
+}
+
+/**
+ * The invoice that currently bills an order: a Storno and reissue moves it to
+ * the replacement (as print orders follow it). A cancelled invoice without a
+ * live replacement is returned as it is.
+ */
+async function liveInvoice(conn, invoiceId) {
+  return trustedInvoices('photo order invoice', async () => {
+    let invoice = await conn('invoices').where({ id: invoiceId }).first();
+    const seen = new Set();
+    while (invoice?.status === 'cancelled' && !seen.has(invoice.id) && seen.size < 50) {
+      seen.add(invoice.id);
+      const replacements = await conn('invoices').where({ replaces_invoice_id: invoice.id });
+      if (!replacements.length) break;
+      invoice = replacements.find((i) => i.status !== 'cancelled') || replacements[0];
+    }
+    return invoice || null;
+  });
+}
+
+/** The bank-transfer order an invoice (or a reissue of its invoice) bills. */
+async function orderForInvoice(invoiceId) {
+  return trustedInvoices('photo order invoice', async () => {
+    let id = invoiceId;
+    const seen = new Set();
+    while (id && !seen.has(id) && seen.size < 50) {
+      seen.add(id);
+      const order = await db('photo_purchase_orders').where({ invoice_id: id, payment_provider: PROVIDER }).first();
+      if (order) return order;
+      id = (await db('invoices').where({ id }).first('replaces_invoice_id'))?.replaces_invoice_id || null;
+    }
+    return null;
+  });
+}
+
+/** Whether the photographer recorded the invoice as settled (Skonto included). */
+function settled(invoice) {
+  return invoice?.status === 'paid';
+}
+
+// ---------------------------------------------------------------------------
 // Photographer actions
 // ---------------------------------------------------------------------------
 
@@ -219,6 +278,9 @@ async function confirmOrder(eventId, orderId, admin) {
   if (order.status !== 'awaiting_confirmation') throw new ConflictError('This order can no longer be confirmed.');
   const quote = quoteOf(order);
   if (quote.totalCents === 0) {
+    const event = await db('events').where({ id: eventId }).first();
+    try { await invoiceBuyer(db, event, order.customer_account_id); }
+    catch { throw new ConflictError('The customer is no longer assigned to this gallery, or cannot be billed.'); }
     await releaseOrder(order, { confirmedBy: admin });
     return db('photo_purchase_orders').where({ id: order.id }).first();
   }
@@ -230,6 +292,8 @@ async function confirmOrder(eventId, orderId, admin) {
   await policy.withCrmActor(actor, () => db.transaction(async (trx) => {
     const event = await lockedEvent(trx, eventId);
     const current = await lockedOrder(trx, { id: order.id });
+    // A second confirmation that waited on the lock: already invoiced.
+    if (current && ['awaiting_payment', 'completed'].includes(current.status)) return;
     if (!current || current.status !== 'awaiting_confirmation') throw new ConflictError('This order changed. Reload and try again.');
     if (!isGalleryOnSale(event)) throw new ConflictError('This gallery is not on sale any more. Reopen it before invoicing the order.');
     try { await invoiceBuyer(trx, event, current.customer_account_id); }
@@ -276,8 +340,8 @@ async function declineOrder(eventId, orderId, admin) {
     const current = await lockedOrder(trx, { id: order.id });
     if (!current || !INVOICE_OPEN.includes(current.status)) throw new ConflictError('This order changed. Reload and try again.');
     if (current.invoice_id) {
-      const invoice = await trx('invoices').where({ id: current.invoice_id }).first('status');
-      if (invoice && invoice.status !== 'cancelled') {
+      const invoice = await liveInvoice(trx, current.invoice_id);
+      if (!invoice || invoice.status !== 'cancelled') {
         throw new ConflictError('Cancel the invoice in billing (Storno) before declining the order.');
       }
     }
@@ -307,10 +371,7 @@ async function releaseOrder(order, { confirmedBy = null } = {}) {
     if (current.status === 'completed') return { granted: true };
     if (!INVOICE_OPEN.includes(current.status)) return { granted: false };
     if (current.invoice_id) {
-      const invoice = await trx('invoices').where({ id: current.invoice_id }).first('status', 'paid_amount_minor', 'total_amount_minor');
-      if (!invoice || invoice.status !== 'paid' || Number(invoice.paid_amount_minor) < Number(invoice.total_amount_minor)) {
-        return { granted: false, unpaid: true };
-      }
+      if (!settled(await liveInvoice(trx, current.invoice_id))) return { granted: false, unpaid: true };
     } else if (quote.totalCents !== 0 || current.status !== 'awaiting_confirmation') {
       return { granted: false, unpaid: true };
     }
@@ -365,7 +426,7 @@ async function retryRelease(eventId, orderId, admin) {
 
 /** invoice/payments.js: an invoice was paid in full. */
 async function onInvoicePaid(invoiceId) {
-  const order = await db('photo_purchase_orders').where({ invoice_id: invoiceId, payment_provider: PROVIDER }).first();
+  const order = await orderForInvoice(invoiceId);
   if (!order || order.status !== 'awaiting_payment') return false;
   return releaseOrder(order);
 }
@@ -384,7 +445,8 @@ async function eraseCustomer(trx, customerId) {
   const now = new Date().toISOString();
   for (const row of rows) {
     await trx('photo_purchase_orders').where({ id: row.id }).update({
-      customer_account_id: null, buyer_email: '', updated_at: now,
+      // No address is left to mail: a pending purchase email is dropped.
+      customer_account_id: null, buyer_email: '', email_sent: true, updated_at: now,
       ...(row.status === 'awaiting_confirmation' ? { status: 'cancelled', ...(row.promo_used ? {} : { promo_gallery_id: null }) } : {}),
     });
     await trx('photo_purchases').where({ order_id: row.order_id }).update({ buyer_email: '' });
@@ -408,7 +470,7 @@ async function onInvoicePaidSafely(invoiceId) {
 module.exports = {
   PROVIDER, INVOICE_OPEN, SETTINGS_KEY,
   invoiceSettings, saveInvoiceSettings, outputVatCodes,
-  invoiceBuyer, invoiceAvailableFor, assertOpenOrderCap,
+  invoiceBuyer, invoiceAvailableFor, assertOpenOrderCap, liveInvoice,
   netForGross, invoiceLines,
   confirmOrder, declineOrder, releaseOrder, retryRelease, onInvoicePaid, onInvoicePaidSafely,
   eraseCustomer, invoicesFor,

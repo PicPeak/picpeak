@@ -168,7 +168,11 @@ async function reserveCheckout(gallery, body, { customerId = null } = {}) {
       // fulfilled redemptions and confirmed terminal attempts free this cap.
       if (identityHash) {
         const held = await trx('photo_purchase_orders').where({ promo_identity_hash: identityHash, promo_used: false })
-          .whereIn('status', [...OPEN, ...REFUSING, ...invoiceCheckout.INVOICE_OPEN]).whereNotNull('promo_gallery_id').first('gallery_id');
+          // An invoice order waiting for its photographer holds its own
+          // gallery's promo (promo_gallery_id) but no other gallery's.
+          .where((q) => q.whereIn('status', [...OPEN, ...REFUSING])
+            .orWhere((q2) => q2.whereIn('status', invoiceCheckout.INVOICE_OPEN).where({ gallery_id: gallery.id })))
+          .whereNotNull('promo_gallery_id').first('gallery_id');
         if (held) {
           if (Number(held.gallery_id) === Number(gallery.id)) throw checkoutError('This promo code is already reserved by another checkout.', 409, 'PROMO_UNAVAILABLE');
           throw checkoutError('Finish your existing promo checkout or wait for it to end before starting another.', 409, 'CHECKOUT_PROMO_BUSY');
@@ -176,7 +180,7 @@ async function reserveCheckout(gallery, body, { customerId = null } = {}) {
       }
       if (onInvoice) {
         if (!(await invoiceCheckout.invoiceSettings(trx)).ready) throw checkoutError('This payment provider is no longer available.', 409);
-        await invoiceCheckout.assertOpenOrderCap(trx, gallery.id, invoiceCustomer.id);
+        await invoiceCheckout.assertOpenOrderCap(trx, gallery.id, invoiceCustomer.id, photoIds);
       } else {
         if (!(await providerConfiguration(trx)).available.includes(provider)) throw checkoutError('This payment provider is no longer available.', 409);
         const current = provider === 'stripe' ? configurationOf(await credentials(trx)) : snipcartSettings.configurationOf(await snipcartSettings.credentials(trx));
@@ -191,7 +195,7 @@ async function reserveCheckout(gallery, body, { customerId = null } = {}) {
   } catch (error) {
     const raced = await db('photo_purchase_orders').where({ checkout_key: checkoutKey }).first();
     if (raced && requestMatches(raced, gallery, photoIds, promoCode, browserKey, provider, identityHash, customerId)) return raced;
-    if (['CHECKOUT_PROMO_BUSY', 'CHECKOUT_INVOICE_LIMIT'].includes(error.code)) throw error;
+    if (['CHECKOUT_PROMO_BUSY', 'CHECKOUT_INVOICE_LIMIT', 'CHECKOUT_INVOICE_DUPLICATE'].includes(error.code)) throw error;
     if (promoApplied && await db('photo_purchase_orders').where({ promo_gallery_id: gallery.id }).first('id')) {
       throw checkoutError('This promo code is already used or reserved by another checkout.', 409, 'PROMO_UNAVAILABLE');
     }

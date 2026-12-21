@@ -110,6 +110,7 @@ export const PhotoSalesCart: React.FC<{
         CHECKOUT_PROMO_BUSY: t('photoSales.promoCheckoutBusy', 'Finish your existing promo checkout or wait for it to end before starting another. You can remove the promo to continue without it.'),
         CHECKOUT_INVOICE_CUSTOMER_REQUIRED: t('photoSales.invoiceCustomerRequired', 'Payment by bank transfer is only available when you open this gallery through your customer account.'),
         CHECKOUT_INVOICE_LIMIT: t('photoSales.invoiceLimit', 'You have several orders waiting for your photographer. Please wait until they are invoiced or paid.'),
+        CHECKOUT_INVOICE_DUPLICATE: t('photoSales.invoiceDuplicate', 'Some of these photos are already in an order waiting for your photographer. Remove them and try again.'),
       };
       setError(messages[code || ''] || t('photoSales.checkoutRetry', 'Checkout is temporarily unavailable. Your cart is saved; please try again.'));
       setBusy(false);

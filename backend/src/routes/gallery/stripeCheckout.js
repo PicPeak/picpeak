@@ -65,10 +65,20 @@ router.post('/:slug/checkout', noStoreCache, checkoutLimiter, ...checkoutGuards,
   try {
     // A preview session is an editing tool, never a buyer's payment flow.
     if (req.isAdminPreview) return res.status(403).json({ error: 'Purchases are unavailable in preview mode' });
+    // Ordering on invoice commits the customer: a contact who may only view
+    // the customer's galleries cannot (as print orders, requireContactAct).
+    if (req.body?.provider === invoiceCheckout.PROVIDER && req.viaCustomer
+        && !(await require('../../services/customerContactsService').sessionMayAct(req.galleryAccess?.session, 'galleries'))) {
+      return res.status(403).json({ error: 'Your login may not order on invoice', code: 'CHECKOUT_INVOICE_CUSTOMER_REQUIRED' });
+    }
     const order = await reserveCheckout(req.event, req.body, { customerId: sessionCustomerId(req) });
     if (order.payment_provider === 'snipcart') return res.json({ snipcart: snipcart.handoff(order) });
     // Bank transfer: nothing to pay yet. The status page says what happens next.
     if (order.payment_provider === invoiceCheckout.PROVIDER) {
+      // A declined order is over: the cart starts a new one (new checkout key).
+      if (order.status === 'cancelled') {
+        return res.status(409).json({ error: 'This order has ended. Please start again.', code: 'CHECKOUT_ENDED' });
+      }
       if (order.status === 'awaiting_confirmation' && order.created_now) {
         await logActivity('photo_order_requested', { orderId: order.order_id, photoCount: JSON.parse(order.checkout_quote).lines.length },
           req.event.id, { type: 'customer', id: order.customer_account_id });

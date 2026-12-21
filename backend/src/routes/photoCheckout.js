@@ -29,7 +29,7 @@ router.get('/:token', async (req, res) => {
     const quote = quoteOf(order);
     // Bank transfer: the buyer pays the invoice the photographer sends.
     const invoice = order.invoice_id
-      ? await db('invoices').where({ id: order.invoice_id }).first('invoice_number', 'total_amount_minor', 'currency', 'due_date')
+      ? await require('../modules/photoSales/invoiceCheckout').liveInvoice(db, order.invoice_id)
       : null;
     return res.json({
       status: order.status,
