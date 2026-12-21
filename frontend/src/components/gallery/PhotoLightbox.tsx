@@ -751,7 +751,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
    * handling as submitLike above; `null` means "clear", which the backend
    * expresses as submitting the current colour again.
    */
-  const submitColorLabel = async (color: ColorLabel | null) => {
+  const submitColorLabel = (color: ColorLabel | null) => {
     if (!feedbackSettings?.allow_color_labels) return;
     // Clearing means re-submitting the current colour — the backend toggles
     // a repeat submission off. With nothing set there is nothing to clear.

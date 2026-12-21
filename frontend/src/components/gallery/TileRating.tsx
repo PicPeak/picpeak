@@ -120,7 +120,7 @@ export const TileRating: React.FC<TileRatingProps> = ({
     },
   });
 
-  const rate = async (star: number) => {
+  const rate = (star: number) => {
     if (mutation.isPending) return;
     // Pressing the current rating again clears it (#884).
     const next = star === current ? 0 : star;

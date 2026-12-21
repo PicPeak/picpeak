@@ -131,4 +131,18 @@ describe('runWithFeedbackIdentity', () => {
       payload: {},
     });
   });
+
+  it('propagates synchronous throws in simple mode and rejections in guest mode', async () => {
+    expect(() => runWithFeedbackIdentity({
+      guestIdentity: { identityMode: 'simple', ensureIdentity: vi.fn() },
+    }, () => {
+      throw new Error('sync boom');
+    })).toThrow('sync boom');
+
+    await expect(runWithFeedbackIdentity({
+      guestIdentity: { identityMode: 'guest', identity: { id: 1 }, ensureIdentity: vi.fn().mockResolvedValue({ id: 1 }) },
+    }, async () => {
+      throw new Error('async boom');
+    })).rejects.toThrow('async boom');
+  });
 });

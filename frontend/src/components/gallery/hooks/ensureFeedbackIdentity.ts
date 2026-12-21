@@ -32,7 +32,11 @@ export interface FeedbackIdentityGateOptions {
   guestIdentity: FeedbackIdentityGuestContext | null | undefined;
   requireNameEmail?: boolean;
   savedIdentity?: FeedbackIdentity | null;
-  /** Called in simple mode when requireNameEmail is set and savedIdentity is missing. */
+  /**
+   * Called in simple mode when `requireNameEmail` is set and `savedIdentity`
+   * is missing. Omitted = proceed without prompting (matching PhotoCard's
+   * `identityMode === 'self' || onRequireIdentity` behaviour).
+   */
   onPrompt?: () => void;
   /** Called in guest mode only when ensureIdentity() must open the registration prompt. */
   onGuestPromptStart?: () => void;

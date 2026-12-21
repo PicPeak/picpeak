@@ -74,7 +74,7 @@ export const PhotoReactions: React.FC<PhotoReactionsProps> = ({
     }
   });
 
-  const handleReactionClick = async (emoji: string) => {
+  const handleReactionClick = (emoji: string) => {
     if (!isEnabled || isSubmitting) return;
 
     void runWithFeedbackIdentity({

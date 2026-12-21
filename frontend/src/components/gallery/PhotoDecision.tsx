@@ -109,7 +109,7 @@ export const PhotoDecision: React.FC<PhotoDecisionProps> = ({
     onSettled: () => setIsSubmitting(false),
   });
 
-  const submit = async (data: Submission) => {
+  const submit = (data: Submission) => {
     if (isSubmitting) return;
     void runWithFeedbackIdentity({
       guestIdentity,

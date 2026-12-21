@@ -186,7 +186,7 @@ export const SelectionSubmitBar: React.FC<SelectionSubmitBarProps> = ({
     queryClient.invalidateQueries({ queryKey: ['my-feedback', slug] });
   };
 
-  const openDialog = async (kind: SubmissionKind) => {
+  const openDialog = (kind: SubmissionKind) => {
     // Guest identity mode / simple mode: the name is asked for before this
     // dialog opens (the prompt sits below the dialog's z-index).
     void runWithFeedbackIdentity({

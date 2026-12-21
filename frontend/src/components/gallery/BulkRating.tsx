@@ -186,7 +186,7 @@ export const BulkRating: React.FC<BulkRatingProps> = ({
   const submit = (data: Rating) =>
     mutation.mutate({ ...data, photoIds, guestId: getGuestIdentity(slug)?.id ?? null });
 
-  const rate = async (rating: number) => {
+  const rate = (rating: number) => {
     if (busy || photoIds.length === 0) return;
     void runWithFeedbackIdentity({
       guestIdentity,

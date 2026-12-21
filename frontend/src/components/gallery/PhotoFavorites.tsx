@@ -127,7 +127,7 @@ export const PhotoFavorites: React.FC<PhotoFavoritesProps> = ({
 
   const listChoice = favoriteLists ? { favoriteListId: favoriteLists.activeListId } : {};
 
-  const handleFavoriteClick = async () => {
+  const handleFavoriteClick = () => {
     if (!isEnabled || isSubmitting) return;
 
     void runWithFeedbackIdentity({

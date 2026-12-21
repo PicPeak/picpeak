@@ -100,7 +100,7 @@ export const PhotoColorLabels: React.FC<PhotoColorLabelsProps> = ({
     }
   });
 
-  const handleColorClick = async (color: ColorLabel) => {
+  const handleColorClick = (color: ColorLabel) => {
     if (!isEnabled || isSubmitting) return;
 
     void runWithFeedbackIdentity({
