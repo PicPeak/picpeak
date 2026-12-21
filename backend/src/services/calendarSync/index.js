@@ -152,8 +152,11 @@ function sanitizeSyncError(err) {
 function invalidateCache(connectionId = null) {
   if (connectionId == null) {
     hotCache.clear();
+    icsFeedProvider.clearFeedCache();
     return;
   }
+  // Drop the provider's per-connection feed cache (values and failures) too.
+  icsFeedProvider.clearFeedCacheForConnection(connectionId);
   const prefix = `${connectionId}:`;
   for (const key of hotCache.keys()) {
     if (key.startsWith(prefix)) hotCache.delete(key);
@@ -711,7 +714,7 @@ async function createConnection(input, adminId = null, { isSuperAdmin = false } 
     return connId;
   });
 
-  invalidateCache();
+  invalidateCache(id);
   return getConnectionOut(id);
 }
 
@@ -760,6 +763,8 @@ async function updateConnection(id, patch, { isSuperAdmin = false } = {}) {
       if (isTruthyFlag(existing.allow_private_network) && !(patch.allowPrivateNetwork === true && isSuperAdmin)) {
         updates.allow_private_network = false;
       }
+      // Old feed's cached text/failures belong to the old address.
+      icsFeedProvider.clearFeedCacheForConnection(id);
       updates.server_url = icsFeedProvider.maskFeedUrl(feedUrl);
       updates.credentials_encrypted = secretBox.encryptSecret(JSON.stringify({ feedUrl }));
     }
@@ -883,7 +888,7 @@ async function deleteConnection(id) {
     return trx('booking_calendar_connections').where({ id }).del();
   });
   if (!deleted) throw new AppError('Calendar connection not found', 404);
-  invalidateCache();
+  invalidateCache(id);
 }
 
 // ---------------------------------------------------------------------

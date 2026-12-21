@@ -6,6 +6,10 @@
  * public or private .ics subscription URL (Proton Calendar, Google secret iCal
  * address, Outlook published ICS, Airbnb/Booking.com, shared team calendars).
  *
+ * Freshness: external calendar feeds are cached for up to 3 minutes (failed
+ * downloads for 30s). Booking availability checks, including `live: true`
+ * booking-time checks, may therefore use calendar information up to 3 minutes old.
+ *
  * Security:
  *   - Every outbound fetch passes through `integrationRelay` (SSRF protection,
  *     DNS pinning, redirect validation, response size & timeout caps).
@@ -91,28 +95,120 @@ function extractFeedName(text) {
 }
 
 const FEED_CACHE_TTL_MS = 3 * 60 * 1000;
+const FEED_FAILURE_TTL_MS = 30 * 1000;
 const FEED_CACHE_MAX = 200;
+// Bookkeeping cap for per-connection invalidation generations.
+const FEED_CONNECTION_GENERATIONS_MAX = 500;
+// Only operational fetch failures are negatively cached (explicit allowlist,
+// so other AppErrors and programming errors are never cached).
+const NEGATIVELY_CACHED_FEED_ERROR_CODES = new Set([
+  'ICS_HTTPS_REQUIRED',
+  'ICS_REDIRECT',
+  'ICS_PRIVATE_BLOCKED',
+  'ICS_TIMEOUT',
+  'ICS_UNREACHABLE',
+  'ICS_HTTP_ERROR',
+  'ICS_INVALID_FEED',
+]);
 const feedCache = new Map();
+// Single-flight: concurrent checks for one feed share a download. Entries
+// record the generation they started under so a request arriving after an
+// invalidation never joins a stale fetch.
+const feedFetchesInFlight = new Map();
+// Invalidation generations: a per-connection counter plus a global epoch. A
+// download writes to the cache only if both are unchanged on completion, so
+// invalidation cannot be undone by a stale download finishing later.
+let feedCacheEpoch = 0;
+const feedConnectionGenerations = new Map();
+
+function currentFeedGeneration(connId) {
+  return `${feedCacheEpoch}:${feedConnectionGenerations.get(String(connId ?? '')) || 0}`;
+}
 
 function feedCacheKey(conn) {
   return `${conn.id || ''}|${normalizeFeedUrl(conn.feedUrl || conn.serverUrl)}`;
 }
 
-/** Feed text is cached per connection regardless of the query window. */
-async function fetchIcsFeedCached(conn) {
-  const key = feedCacheKey(conn);
-  const hit = feedCache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return hit.value;
-  const value = await fetchIcsFeed(conn);
-  feedCache.delete(key);
-  feedCache.set(key, { expiresAt: Date.now() + FEED_CACHE_TTL_MS, value });
+/** Drop expired entries first, then enforce the size cap. */
+function pruneFeedCache(now = Date.now()) {
+  for (const [key, entry] of feedCache) {
+    if (entry.expiresAt <= now) feedCache.delete(key);
+  }
   while (feedCache.size > FEED_CACHE_MAX) {
     feedCache.delete(feedCache.keys().next().value);
   }
-  return value;
 }
 
-function clearFeedCache() { feedCache.clear(); }
+/**
+ * Feed text is cached per connection regardless of the query window (3 min;
+ * failures 30 s). Deleting, refreshing, re-pointing or re-permissioning a
+ * connection calls `clearFeedCacheForConnection`, which drops its value and
+ * failure entries and invalidates in-flight downloads.
+ */
+async function fetchIcsFeedCached(conn) {
+  const key = feedCacheKey(conn);
+  const hit = feedCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) {
+    if (hit.error) throw hit.error;
+    return hit.value;
+  }
+  const generation = currentFeedGeneration(conn.id);
+  const inFlight = feedFetchesInFlight.get(key);
+  if (inFlight && inFlight.generation === generation) return inFlight.promise;
+
+  const entry = { generation, promise: null };
+  const work = (async () => {
+    try {
+      const value = await fetchIcsFeed(conn);
+      if (currentFeedGeneration(conn.id) === generation) {
+        feedCache.delete(key);
+        feedCache.set(key, { expiresAt: Date.now() + FEED_CACHE_TTL_MS, value });
+      }
+      return value;
+    } catch (err) {
+      if (
+        err instanceof AppError
+        && NEGATIVELY_CACHED_FEED_ERROR_CODES.has(err.code)
+        && currentFeedGeneration(conn.id) === generation
+      ) {
+        feedCache.delete(key);
+        feedCache.set(key, { expiresAt: Date.now() + FEED_FAILURE_TTL_MS, error: err });
+      }
+      throw err;
+    } finally {
+      pruneFeedCache();
+      if (feedFetchesInFlight.get(key) === entry) feedFetchesInFlight.delete(key);
+    }
+  })();
+  entry.promise = work;
+  feedFetchesInFlight.set(key, entry);
+  return work;
+}
+
+function clearFeedCache() {
+  feedCache.clear();
+  feedFetchesInFlight.clear();
+  feedCacheEpoch += 1;
+}
+
+/** Drop every cached entry (values and failures) of one connection. */
+function clearFeedCacheForConnection(connId) {
+  const prefix = `${connId || ''}|`;
+  for (const key of feedCache.keys()) {
+    if (key.startsWith(prefix)) feedCache.delete(key);
+  }
+  const genKey = String(connId ?? '');
+  feedConnectionGenerations.set(genKey, (feedConnectionGenerations.get(genKey) || 0) + 1);
+  // Bound the bookkeeping. Eviction alone could let a pre-eviction generation
+  // match again, so it is accompanied by an epoch bump (worst case: one extra
+  // download, never stale data).
+  let evicted = false;
+  while (feedConnectionGenerations.size > FEED_CONNECTION_GENERATIONS_MAX) {
+    feedConnectionGenerations.delete(feedConnectionGenerations.keys().next().value);
+    evicted = true;
+  }
+  if (evicted) feedCacheEpoch += 1;
+}
 
 async function fetchIcsFeed(conn) {
   const feedUrl = normalizeFeedUrl(conn.feedUrl || conn.serverUrl);
@@ -215,6 +311,7 @@ module.exports = {
   maskFeedUrl,
   isMaskedFeedUrl,
   clearFeedCache,
+  clearFeedCacheForConnection,
   discoverCalendars,
   fetchBusyIntervals,
   upsertEvent,

@@ -10720,7 +10720,7 @@
           "connectButton": "Connect with Microsoft"
         },
         "ics": {
-          "hint": "Subscribe to any read-only .ics or webcal:// feed (Proton Calendar, shared team calendars, Airbnb/Booking.com, etc.) to block conflicting slots. Feed URLs are stored encrypted.",
+          "hint": "Subscribe to any read-only .ics or webcal:// feed (Proton Calendar, shared team calendars, Airbnb/Booking.com, etc.) to block conflicting slots. Feed URLs are stored encrypted. External calendar feeds are cached for up to 3 minutes. Consequently, booking availability checks may use calendar information that is up to 3 minutes old.",
           "namePlaceholder": "Proton Calendar (read-only)",
           "fieldUrl": "iCal / webcal feed URL",
           "connectButton": "Connect iCal feed",

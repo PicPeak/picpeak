@@ -10685,7 +10685,7 @@
           "connectButton": "Mit Microsoft verbinden"
         },
         "ics": {
-          "hint": "Abonnieren Sie beliebige schreibgeschützte .ics- oder webcal://-Feeds (Proton Calendar, geteilte Teamkalender, Airbnb/Booking.com usw.), um belegte Zeitfenster zu sperren. Feed-URLs werden verschlüsselt gespeichert.",
+          "hint": "Abonnieren Sie beliebige schreibgeschützte .ics- oder webcal://-Feeds (Proton Calendar, geteilte Teamkalender, Airbnb/Booking.com usw.), um belegte Zeitfenster zu sperren. Feed-URLs werden verschlüsselt gespeichert. Externe Kalender-Feeds werden bis zu 3 Minuten zwischengespeichert. Verfügbarkeitsprüfungen bei der Buchung können daher Kalenderinformationen verwenden, die bis zu 3 Minuten alt sind.",
           "namePlaceholder": "Proton Calendar (schreibgeschützt)",
           "fieldUrl": "iCal- / webcal-Feed-URL",
           "connectButton": "iCal-Feed verbinden",

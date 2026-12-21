@@ -36,8 +36,9 @@ function createMockMicrosoftAndIcsServer() {
       const url = new URL(req.url, 'http://127.0.0.1');
       const p = url.pathname;
 
-      // Read-only .ics feed endpoint (no auth header)
-      if (req.method === 'GET' && p === '/feeds/secret-token-abcdef123456/studio.ics') {
+      // Read-only .ics feed endpoint (no auth header); any tokenized feed path
+      // is served so URL-change tests can point at a second address.
+      if (req.method === 'GET' && /^\/feeds\/[^/]+\/studio\.ics$/.test(p)) {
         res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', etag: '"ics-etag-1"' });
         res.end(state.icsBody);
         return;
@@ -504,5 +505,108 @@ describe('Microsoft 365 OAuth two-way sync and read-only iCal URL feeds (#2405, 
     const starts = slotsRes.body.slots.map((s) => s.start);
     expect(starts).not.toContain(`${day}T15:00:00.000Z`);
     expect(starts).toContain(`${day}T16:00:00.000Z`);
+  });
+
+  it('rejects masked feed URLs and resets private-network approval on URL change', async () => {
+    const day = targetDateStr();
+    const ymd = day.replace(/-/g, '');
+    mock.state.icsBody = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'X-WR-CALNAME:Proton Personal',
+      'BEGIN:VEVENT', 'UID:x@t', `DTSTART:${ymd}T100000Z`, `DTEND:${ymd}T110000Z`, 'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    const createRes = await request(app)
+      .post('/api/admin/booking/calendars')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        provider: 'ics',
+        name: 'LAN Feed',
+        serverUrl: `${mockBaseUrl}/feeds/secret-token-abcdef123456/studio.ics`,
+        allowPrivateNetwork: true,
+      })
+      .expect(201);
+    const icsConn = createRes.body.connection;
+    expect(icsConn.allowPrivateNetwork).toBe(true);
+    const maskedUrl = icsConn.serverUrl;
+    expect(maskedUrl).not.toContain('secret-token-abcdef123456');
+
+    const maskedRes = await request(app)
+      .put(`/api/admin/booking/calendars/${icsConn.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ serverUrl: maskedUrl })
+      .expect(400);
+    expect(maskedRes.body.code).toBe('ICS_MASKED_URL');
+
+    const prevPrivateOrigins = process.env.INTEGRATION_PRIVATE_ORIGINS;
+    process.env.INTEGRATION_PRIVATE_ORIGINS = mockBaseUrl;
+    let updateRes;
+    try {
+      updateRes = await request(app)
+        .put(`/api/admin/booking/calendars/${icsConn.id}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ serverUrl: `${mockBaseUrl}/feeds/second-feed-token-987654/studio.ics` })
+        .expect(200);
+    } finally {
+      if (prevPrivateOrigins === undefined) delete process.env.INTEGRATION_PRIVATE_ORIGINS;
+      else process.env.INTEGRATION_PRIVATE_ORIGINS = prevPrivateOrigins;
+    }
+    expect(updateRes.body.connection.allowPrivateNetwork).toBe(false);
+    await request(app)
+      .delete(`/api/admin/booking/calendars/${icsConn.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+  });
+
+  it('invalidates negatively cached ICS errors when allowPrivateNetwork is re-enabled', async () => {
+    const day = targetDateStr();
+    const ymd = day.replace(/-/g, '');
+    mock.state.icsBody = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'X-WR-CALNAME:Toggle LAN',
+      'BEGIN:VEVENT', 'UID:t@t', `DTSTART:${ymd}T140000Z`, `DTEND:${ymd}T150000Z`, 'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    const createRes = await request(app)
+      .post('/api/admin/booking/calendars')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        provider: 'ics',
+        name: 'Toggle LAN',
+        serverUrl: `${mockBaseUrl}/feeds/toggle-token-abcdef123456/studio.ics`,
+        allowPrivateNetwork: true,
+        failClosed: true,
+      })
+      .expect(201);
+    const icsConn = createRes.body.connection;
+
+    // Simulate private-network approval being off -> next slot check caches ICS_HTTPS_REQUIRED
+    await db('booking_calendar_connections').where({ id: icsConn.id }).update({ allow_private_network: false });
+    calendarSync.invalidateCache();
+
+    const blockedRes = await request(app)
+      .get('/api/public/booking/slots')
+      .query({ serviceId: presetId, from: day, to: day })
+      .expect(200);
+    expect(blockedRes.body.slots).toEqual([]);
+
+    // Re-enabling allowPrivateNetwork must invalidate the negative cache immediately
+    await request(app)
+      .put(`/api/admin/booking/calendars/${icsConn.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ allowPrivateNetwork: true })
+      .expect(200);
+
+    const openRes = await request(app)
+      .get('/api/public/booking/slots')
+      .query({ serviceId: presetId, from: day, to: day })
+      .expect(200);
+    const starts = openRes.body.slots.map((slot) => slot.start);
+    expect(starts).not.toContain(`${day}T14:00:00.000Z`);
+    expect(starts).toContain(`${day}T15:00:00.000Z`);
   });
 });
