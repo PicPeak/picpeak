@@ -27,8 +27,17 @@ router.get('/:token', async (req, res) => {
     const order = await findCheckout(req);
     if (!order) return res.status(404).json({ error: 'Checkout not found' });
     const quote = quoteOf(order);
+    // Bank transfer: the buyer pays the invoice the photographer sends.
+    const invoice = order.invoice_id
+      ? await db('invoices').where({ id: order.invoice_id }).first('invoice_number', 'total_amount_minor', 'currency', 'due_date')
+      : null;
     return res.json({
       status: order.status,
+      payment_provider: order.payment_provider,
+      ...(invoice ? { invoice: {
+        number: invoice.invoice_number, total_cents: Number(invoice.total_amount_minor),
+        currency: invoice.currency, due_date: invoice.due_date || null,
+      } } : {}),
       gallery_url: `/gallery/${encodeURIComponent(quote.gallerySlug)}`,
       gallery_slug: quote.gallerySlug,
       purchased_photo_ids: order.status === 'completed' ? quote.lines.map((line) => line.photoId) : [],

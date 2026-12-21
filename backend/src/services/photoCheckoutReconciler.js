@@ -47,6 +47,12 @@ async function reconcilePhotoCheckouts() {
       if (Date.now() - Date.parse(order.purchased_at) < 120000) continue;
       try {
         const quote = quoteOf(order); // isolate corrupt rows, too
+        // Bank transfer has no provider to ask: only a released order's
+        // purchase email can still be owed.
+        if (order.payment_provider === 'invoice') {
+          if (order.status === 'completed') await sendPurchaseEmail(order, quote.galleryName, quote.lines.length);
+          continue;
+        }
         if (order.payment_provider === 'snipcart') {
           if (order.provider_order_id) {
             const snipcart = require('../modules/photoSales/snipcartOrders');

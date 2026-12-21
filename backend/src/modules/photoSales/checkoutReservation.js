@@ -15,6 +15,7 @@ const promoIdentity = require('./promoIdentity');
 const { browserHash } = promoIdentity;
 
 const { OPEN, REFUSING } = require('./orderStatus');
+const invoiceCheckout = require('./invoiceCheckout');
 
 function checkoutError(message, status = 400, code = 'CHECKOUT_INVALID') {
   return Object.assign(new Error(message), { statusCode: status, code });
@@ -34,9 +35,10 @@ async function frontendOrigin() {
   return base.replace(/\/+$/, '');
 }
 
-function requestMatches(order, gallery, photoIds, promoCode, browserKey, provider, identityHash) {
+function requestMatches(order, gallery, photoIds, promoCode, browserKey, provider, identityHash, customerId = null) {
   const quote = quoteOf(order);
   return order.payment_provider === provider && Number(order.gallery_id) === Number(gallery.id)
+    && (provider !== 'invoice' || Number(order.customer_account_id) === Number(customerId))
     && JSON.stringify(quote.lines.map((line) => line.photoId)) === JSON.stringify(photoIds)
     && quote.promoCode === promoCode && verifyCheckoutBrowser(order, browserKey)
     && (!promoCode || order.promo_identity_hash === identityHash);
@@ -47,12 +49,26 @@ function verifyCheckoutBrowser(order, key) {
   return crypto.timingSafeEqual(Buffer.from(order.checkout_browser_hash), Buffer.from(browserHash(key)));
 }
 
-async function reserveCheckout(gallery, body) {
+/**
+ * Reserve a checkout. `customerId` is the gallery session's customer, which
+ * only the bank-transfer provider uses: it orders on invoice
+ * (invoiceCheckout.js) and waits for the photographer instead of a payment
+ * provider session.
+ */
+async function reserveCheckout(gallery, body, { customerId = null } = {}) {
   const available = await providerConfiguration();
   const provider = body?.provider || available.preferred || 'stripe';
-  const configuration = provider === 'stripe' ? await stripeConfiguration() : snipcartSettings.configurationOf(await snipcartSettings.credentials());
-  if (!available.available.includes(provider)) {
-    throw checkoutError('Photo purchases are not configured on this server.', 503, 'CHECKOUT_UNAVAILABLE');
+  const onInvoice = provider === invoiceCheckout.PROVIDER;
+  let invoiceCustomer = null;
+  let configuration;
+  if (onInvoice) {
+    ({ customer: invoiceCustomer } = await invoiceCheckout.invoiceBuyer(db, gallery, customerId));
+    configuration = { test_mode: false };
+  } else {
+    configuration = provider === 'stripe' ? await stripeConfiguration() : snipcartSettings.configurationOf(await snipcartSettings.credentials());
+    if (!available.available.includes(provider)) {
+      throw checkoutError('Photo purchases are not configured on this server.', 503, 'CHECKOUT_UNAVAILABLE');
+    }
   }
   if (!isGalleryOnSale(gallery)) throw checkoutError('This gallery is not available for purchases.', 409);
   const { photoIds, checkoutKey, browserKey } = body || {};
@@ -75,7 +91,7 @@ async function reserveCheckout(gallery, body) {
   }
   const existing = await db('photo_purchase_orders').where({ checkout_key: checkoutKey }).first();
   if (existing) {
-    if (!requestMatches(existing, gallery, photoIds, promoCode, browserKey, provider, identityHash)) throw checkoutError('This checkout has changed. Please start again.', 409);
+    if (!requestMatches(existing, gallery, photoIds, promoCode, browserKey, provider, identityHash, customerId)) throw checkoutError('This checkout has changed. Please start again.', 409);
     return existing;
   }
   const rows = await sellablePhotos(db, gallery.id).whereIn('photos.id', photoIds)
@@ -132,8 +148,11 @@ async function reserveCheckout(gallery, body) {
     payment_provider: provider, checkout_key: checkoutKey,
     checkout_token: createPurchaseAccessToken(), checkout_quote: JSON.stringify(quote),
     checkout_browser_hash: browserHash(browserKey),
-    buyer_email: '', total_cents: quote.totalCents,
-    currency: SALES_CURRENCY, status: 'pending', purchased_at: new Date().toISOString(), expires_at: expiresAt,
+    // An invoice order knows its buyer now; a provider reports it on payment.
+    buyer_email: invoiceCustomer ? invoiceCustomer.email : '', total_cents: quote.totalCents,
+    ...(invoiceCustomer ? { customer_account_id: invoiceCustomer.id } : {}),
+    currency: SALES_CURRENCY, status: onInvoice ? 'awaiting_confirmation' : 'pending',
+    purchased_at: new Date().toISOString(), expires_at: expiresAt,
     access_token: createPurchaseAccessToken(), email_sent: false, promo_used: false,
     promo_gallery_id: promoApplied ? gallery.id : null,
     promo_identity_hash: identityHash,
@@ -149,24 +168,30 @@ async function reserveCheckout(gallery, body) {
       // fulfilled redemptions and confirmed terminal attempts free this cap.
       if (identityHash) {
         const held = await trx('photo_purchase_orders').where({ promo_identity_hash: identityHash, promo_used: false })
-          .whereIn('status', [...OPEN, ...REFUSING]).whereNotNull('promo_gallery_id').first('gallery_id');
+          .whereIn('status', [...OPEN, ...REFUSING, ...invoiceCheckout.INVOICE_OPEN]).whereNotNull('promo_gallery_id').first('gallery_id');
         if (held) {
           if (Number(held.gallery_id) === Number(gallery.id)) throw checkoutError('This promo code is already reserved by another checkout.', 409, 'PROMO_UNAVAILABLE');
           throw checkoutError('Finish your existing promo checkout or wait for it to end before starting another.', 409, 'CHECKOUT_PROMO_BUSY');
         }
       }
-      if (!(await providerConfiguration(trx)).available.includes(provider)) throw checkoutError('This payment provider is no longer available.', 409);
-      const current = provider === 'stripe' ? configurationOf(await credentials(trx)) : snipcartSettings.configurationOf(await snipcartSettings.credentials(trx));
-      if (!current.checkout_configured || !current.webhook_configured || current.test_mode !== configuration.test_mode) {
-        throw checkoutError('The payment configuration has changed. Please start again.', 409);
+      if (onInvoice) {
+        if (!(await invoiceCheckout.invoiceSettings(trx)).ready) throw checkoutError('This payment provider is no longer available.', 409);
+        await invoiceCheckout.assertOpenOrderCap(trx, gallery.id, invoiceCustomer.id);
+      } else {
+        if (!(await providerConfiguration(trx)).available.includes(provider)) throw checkoutError('This payment provider is no longer available.', 409);
+        const current = provider === 'stripe' ? configurationOf(await credentials(trx)) : snipcartSettings.configurationOf(await snipcartSettings.credentials(trx));
+        if (!current.checkout_configured || !current.webhook_configured || current.test_mode !== configuration.test_mode) {
+          throw checkoutError('The payment configuration has changed. Please start again.', 409);
+        }
       }
       return trx('photo_purchase_orders').insert(order).returning('id');
     });
-    return { ...order, id: inserted[0]?.id ?? inserted[0] };
+    // created_now: the caller's own new order, not a retried reservation.
+    return { ...order, id: inserted[0]?.id ?? inserted[0], created_now: true };
   } catch (error) {
     const raced = await db('photo_purchase_orders').where({ checkout_key: checkoutKey }).first();
-    if (raced && requestMatches(raced, gallery, photoIds, promoCode, browserKey, provider, identityHash)) return raced;
-    if (error.code === 'CHECKOUT_PROMO_BUSY') throw error;
+    if (raced && requestMatches(raced, gallery, photoIds, promoCode, browserKey, provider, identityHash, customerId)) return raced;
+    if (['CHECKOUT_PROMO_BUSY', 'CHECKOUT_INVOICE_LIMIT'].includes(error.code)) throw error;
     if (promoApplied && await db('photo_purchase_orders').where({ promo_gallery_id: gallery.id }).first('id')) {
       throw checkoutError('This promo code is already used or reserved by another checkout.', 409, 'PROMO_UNAVAILABLE');
     }

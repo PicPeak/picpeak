@@ -13,7 +13,14 @@ const promoIdentity = require('../../modules/photoSales/promoIdentity');
 const { isGalleryOnSale } = require('../../modules/photoSales/sellable');
 const { configuration: providerConfiguration } = require('../../modules/photoSales/providers');
 const logger = require('../../utils/logger');
-const { db } = require('../../database/db');
+const { db, logActivity } = require('../../database/db');
+const invoiceCheckout = require('../../modules/photoSales/invoiceCheckout');
+
+/** The customer of a portal session, for ordering on invoice. */
+function sessionCustomerId(req) {
+  const id = req.viaCustomer ? req.galleryAccess?.session?.customerId : null;
+  return Number.isSafeInteger(id) ? id : null;
+}
 
 const router = express.Router();
 const checkoutLimiter = rateLimit({ windowMs: 60000, max: 20, keyGenerator: rateLimitKey, standardHeaders: true, legacyHeaders: false });
@@ -32,7 +39,8 @@ function verificationHandler(action) {
       if (await db('photo_purchase_orders').where({ gallery_id: req.event.id, promo_used: true }).first('id')) {
         return res.status(409).json({ error: 'This promo is not available.', code: 'PROMO_UNAVAILABLE' });
       }
-      if (!(await providerConfiguration()).available.length) {
+      if (!(await providerConfiguration()).available.length
+          && !(await invoiceCheckout.invoiceAvailableFor(req.event, sessionCustomerId(req)))) {
         return res.status(503).json({ error: 'Photo purchases are unavailable.', code: 'CHECKOUT_UNAVAILABLE' });
       }
       const result = await promoIdentity[action](req.event.id, body);
@@ -57,8 +65,16 @@ router.post('/:slug/checkout', noStoreCache, checkoutLimiter, ...checkoutGuards,
   try {
     // A preview session is an editing tool, never a buyer's payment flow.
     if (req.isAdminPreview) return res.status(403).json({ error: 'Purchases are unavailable in preview mode' });
-    const order = await reserveCheckout(req.event, req.body);
+    const order = await reserveCheckout(req.event, req.body, { customerId: sessionCustomerId(req) });
     if (order.payment_provider === 'snipcart') return res.json({ snipcart: snipcart.handoff(order) });
+    // Bank transfer: nothing to pay yet. The status page says what happens next.
+    if (order.payment_provider === invoiceCheckout.PROVIDER) {
+      if (order.status === 'awaiting_confirmation' && order.created_now) {
+        await logActivity('photo_order_requested', { orderId: order.order_id, photoCount: JSON.parse(order.checkout_quote).lines.length },
+          req.event.id, { type: 'customer', id: order.customer_account_id });
+      }
+      return res.json({ return_url: `/photo-checkout/${order.checkout_token}` });
+    }
     const session = await checkoutSession(order);
     if (session.status !== 'open') {
       await reconcileSession(order, session);

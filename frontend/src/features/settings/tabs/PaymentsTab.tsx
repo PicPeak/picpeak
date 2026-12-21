@@ -17,6 +17,7 @@ export const PaymentsTab: React.FC = () => {
   const { formatDateTime } = useLocalizedDate();
   const queryClient = useQueryClient();
   const [availabilityDraft, setAvailabilityDraft] = useState<{ stripe: boolean; snipcart: boolean; revision: string } | null>(null);
+  const [invoiceDraft, setInvoiceDraft] = useState<{ enabled: boolean; vat_code: string | null; revision: string } | null>(null);
   const [snipcartPublicKey, setSnipcartPublicKey] = useState('');
   const [snipcartSecretKey, setSnipcartSecretKey] = useState('');
   const [snipcartRevision, setSnipcartRevision] = useState<string | null>(null);
@@ -30,33 +31,35 @@ export const PaymentsTab: React.FC = () => {
   useEffect(() => { stepHeading.current?.focus(); }, [step]);
   const stripeDirty = secretKey !== '' || webhookSecret !== '';
   const snipcartDirty = snipcartPublicKey !== '' || snipcartSecretKey !== '';
-  const isDirty = stripeDirty || snipcartDirty || !!availabilityDraft;
+  const isDirty = stripeDirty || snipcartDirty || !!availabilityDraft || !!invoiceDraft;
   const query = useQuery({ queryKey: ['admin-payments'], queryFn: paymentsService.get });
   const orders = useQuery({ queryKey: ['admin-payment-attention', ordersPage], queryFn: () => paymentsService.orders(ordersPage) });
-  const discard = () => { setAvailabilityDraft(null); setSnipcartPublicKey(''); setSnipcartSecretKey(''); setSnipcartRevision(null); discardStripe(); };
+  const discard = () => { setAvailabilityDraft(null); setInvoiceDraft(null); setSnipcartPublicKey(''); setSnipcartSecretKey(''); setSnipcartRevision(null); discardStripe(); };
   const discardStripe = () => { setSecretKey(''); setWebhookSecret(''); setDraftRevision(null); setCheckedRevision(null); };
   const message = (error: AxiosError<{ error?: string }>) => toast.error(error.response?.data?.error || t('settings.payments.failed'));
   const save = useMutation({
     mutationFn: async () => {
       if (!query.data) return;
       let failed = false;
-      const changes: Array<{ provider: 'stripe' | 'snipcart' | 'availability'; input: PaymentSettingsUpdate }> = [];
+      const changes: Array<{ provider: 'stripe' | 'snipcart' | 'availability' | 'invoice'; input: PaymentSettingsUpdate }> = [];
       if (stripeDirty) changes.push({ provider: 'stripe', input: { revision: draftRevision || query.data.revision,
         ...(secretKey.trim() ? { secret_key: secretKey.trim() } : {}), ...(webhookSecret.trim() ? { webhook_secret: webhookSecret.trim() } : {}) } });
       if (snipcartDirty) changes.push({ provider: 'snipcart', input: { provider: 'snipcart', revision: snipcartRevision || query.data.snipcart.revision,
         ...(snipcartPublicKey.trim() ? { public_key: snipcartPublicKey.trim() } : {}), ...(snipcartSecretKey.trim() ? { secret_key: snipcartSecretKey.trim() } : {}) } });
       if (availabilityDraft) changes.push({ provider: 'availability', input: { provider: 'availability', ...availabilityDraft } });
+      if (invoiceDraft) changes.push({ provider: 'invoice', input: { provider: 'invoice', ...invoiceDraft } });
       for (const change of changes) {
         try {
           const next = await paymentsService.save(change.input);
           queryClient.setQueryData(['admin-payments'], next);
           if (change.provider === 'stripe') { discardStripe(); test.reset(); setStep(4); }
           else if (change.provider === 'availability') setAvailabilityDraft(null);
+          else if (change.provider === 'invoice') setInvoiceDraft(null);
           else { setSnipcartPublicKey(''); setSnipcartSecretKey(''); setSnipcartRevision(null); }
         } catch (error) {
           failed = true;
           const detail = (error as AxiosError<{ error?: string }>).response?.data?.error || t('settings.payments.failed', 'Could not save payment settings.');
-          toast.error(`${change.provider === 'stripe' ? 'Stripe' : change.provider === 'snipcart' ? 'Snipcart' : t('settings.payments.providers', 'Payment providers')}: ${detail}`);
+          toast.error(`${change.provider === 'stripe' ? 'Stripe' : change.provider === 'snipcart' ? 'Snipcart' : change.provider === 'invoice' ? t('settings.payments.invoice.title', 'Bank transfer') : t('settings.payments.providers', 'Payment providers')}: ${detail}`);
         }
       }
       queryClient.invalidateQueries({ queryKey: ['public-settings'] });
@@ -253,14 +256,40 @@ export const PaymentsTab: React.FC = () => {
       <p className="text-sm text-soft">{t('settings.payments.snipcart.webhookHelp', 'Add this URL in Snipcart Dashboard → Store configurations → Webhooks, and allow your public PicPeak domain. Enable EUR under Store configurations → Regional settings → Supported currencies, in the same test/live environment as your keys. Keep prices tax-inclusive. Saving checks secret-key read access only; complete a test purchase, download and refund to verify the store, public key and webhook together.')}</p>
     </div></Card>
     <Card><div className="p-6 space-y-4">
+      <h2 className="text-lg font-semibold text-heading">{t('settings.payments.invoice.title', 'Bank transfer')}</h2>
+      <p className="text-sm text-soft">{t('settings.payments.invoice.intro', 'Customers assigned to a gallery can order photos on invoice and pay by bank transfer. Each order waits for the gallery’s owner: confirming it creates and sends a PicPeak invoice, and the photos are released as soon as that invoice is marked paid. Anonymous gallery guests keep paying by card.')}</p>
+      <label className="flex items-center gap-2 text-sm text-body">
+        <input type="checkbox" checked={(invoiceDraft || data.invoice).enabled} disabled={save.isPending}
+          onChange={(event) => { const next = { enabled: event.target.checked, vat_code: (invoiceDraft || data.invoice).vat_code, revision: data.invoice.revision };
+            setInvoiceDraft(next.enabled === data.invoice.enabled && next.vat_code === data.invoice.vat_code ? null : next); }} />
+        {t('settings.payments.invoice.offer', 'Offer payment by bank transfer to assigned customers')}
+      </label>
+      <div>
+        <label htmlFor="invoice-vat-code" className="block text-sm font-medium text-heading">{t('settings.payments.invoice.vat', 'VAT on photo invoices')}</label>
+        <select id="invoice-vat-code" className="input mt-1 w-full sm:w-auto" disabled={save.isPending}
+          value={(invoiceDraft || data.invoice).vat_code ?? ''}
+          onChange={(event) => { const next = { enabled: (invoiceDraft || data.invoice).enabled, vat_code: event.target.value || null, revision: data.invoice.revision };
+            setInvoiceDraft(next.enabled === data.invoice.enabled && next.vat_code === data.invoice.vat_code ? null : next); }}>
+          <option value="">{t('settings.payments.invoice.noVat', 'No VAT (0 %)')}</option>
+          {data.invoice.vat_codes.map((code) => <option key={code.code} value={code.code}>{code.name} ({code.rate} %)</option>)}
+        </select>
+        <p className="mt-1 text-xs text-soft">{t('settings.payments.invoice.vatHelp', 'Photo prices are gross prices. The invoice shows them as net amounts plus this VAT rate; where rounding cannot hit the price exactly, the invoice is one cent lower, never higher.')}</p>
+      </div>
+      {data.invoice.enabled && !data.invoice.ready && <Notice tone="warning" title={t('settings.payments.invoice.vatGone', 'The chosen VAT code is no longer active')}>
+        {t('settings.payments.invoice.vatGoneHelp', 'Bank transfer is unavailable until you choose an active VAT code or “No VAT”.')}
+      </Notice>}
+    </div></Card>
+    <Card><div className="p-6 space-y-4">
       <h2 className="text-lg font-semibold text-heading">{t('settings.payments.attention.title', 'Orders needing attention and deleted galleries')}</h2>
       <p className="text-sm text-soft">{t('settings.payments.attention.help', 'Financial records remain available when a gallery is deleted. Unknown payments and unconfirmed refunds need checking in the provider’s dashboard before taking further action. A retry time does not confirm payment or a refund.')}</p>
       {orders.isLoading ? <Loading /> : orders.isError ? <Button variant="outline" onClick={() => void orders.refetch()}>{t('common.retry', 'Retry')}</Button>
         : !orders.data?.orders.length ? <p className="text-sm text-soft">{t('settings.payments.attention.empty', 'No orders to show.')}</p>
         : <ul className="divide-y divide-line">{orders.data.orders.map((order) => <li key={order.id} className="py-3 text-sm space-y-1">
-          <p className="font-medium text-heading break-all">{order.payment_provider === 'stripe' ? 'Stripe' : 'Snipcart'} · {order.provider_order_id || order.order_id}</p>
+          <p className="font-medium text-heading break-all">{order.payment_provider === 'stripe' ? 'Stripe' : order.payment_provider === 'invoice' ? t('settings.payments.invoice.title', 'Bank transfer') : 'Snipcart'} · {order.provider_order_id || order.order_id}</p>
           <p className="text-body break-all">{order.buyer_email || '—'} · {orderStatus(order).label} · {formatPhotoPrice(order.total_cents / 100, order.currency)}</p>
-          <p className="text-soft">{order.orphaned ? t('settings.payments.attention.deleted', 'Gallery deleted') : t('settings.payments.attention.review', 'Check payment status in the provider dashboard')}</p>
+          <p className="text-soft">{order.orphaned ? t('settings.payments.attention.deleted', 'Gallery deleted')
+            : order.payment_provider === 'invoice' ? t('settings.payments.attention.invoiceRelease', 'Paid by bank transfer, but the photos could not be released. Reopen or extend the gallery, then release them in its Orders tab.')
+              : t('settings.payments.attention.review', 'Check payment status in the provider dashboard')}</p>
           {order.recovery_next_at && <p className="text-soft">{t('settings.payments.attention.retryAt', 'Next recovery check: {{time}}', { time: formatDateTime(order.recovery_next_at) })}</p>}
         </li>)}</ul>}
       <div className="flex flex-wrap gap-2">

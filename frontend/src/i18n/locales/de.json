@@ -3987,7 +3987,18 @@
         "empty": "Keine Bestellungen vorhanden.",
         "deleted": "Galerie gelöscht",
         "review": "Zahlungsstatus im Anbieter-Dashboard prüfen",
-        "retryAt": "Nächste Wiederherstellungsprüfung: {{time}}"
+        "retryAt": "Nächste Wiederherstellungsprüfung: {{time}}",
+        "invoiceRelease": "Per Überweisung bezahlt, aber die Fotos konnten nicht freigegeben werden. Öffnen oder verlängern Sie die Galerie und geben Sie die Fotos dann im Tab „Bestellungen“ frei."
+      },
+      "invoice": {
+        "title": "Überweisung",
+        "intro": "Kunden, die einer Galerie zugeordnet sind, können Fotos auf Rechnung bestellen und per Überweisung bezahlen. Jede Bestellung wartet auf die Inhaberin oder den Inhaber der Galerie: Mit der Bestätigung wird eine PicPeak-Rechnung erstellt und versendet, und die Fotos werden freigegeben, sobald diese Rechnung als bezahlt markiert ist. Anonyme Galeriegäste zahlen weiterhin per Karte.",
+        "offer": "Zugeordneten Kunden die Zahlung per Überweisung anbieten",
+        "vat": "Umsatzsteuer auf Foto-Rechnungen",
+        "noVat": "Keine Umsatzsteuer (0 %)",
+        "vatHelp": "Fotopreise sind Bruttopreise. Die Rechnung weist sie netto plus diesen Steuersatz aus; wo die Rundung den Preis nicht genau trifft, ist die Rechnung einen Cent niedriger, nie höher.",
+        "vatGone": "Der gewählte Steuerschlüssel ist nicht mehr aktiv",
+        "vatGoneHelp": "Die Zahlung per Überweisung ist nicht verfügbar, bis Sie einen aktiven Steuerschlüssel oder „Keine Umsatzsteuer“ wählen."
       }
     },
     "loadingSettings": "Einstellungen werden geladen...",
@@ -8547,7 +8558,31 @@
     "storeChooseProvider": "Gäste sehen Vorschauen mit Wasserzeichen. Ein Super-Admin kann Stripe, Snipcart oder beide unter Einstellungen → Zahlungen einrichten.",
     "showAbandoned": "Abgelaufene, fehlgeschlagene und abgebrochene Checkouts anzeigen",
     "noVisibleOrders": "Keine Bestellungen vorhanden. Abgelaufene, fehlgeschlagene und abgebrochene Checkouts werden ausgeblendet, sofern oben nicht ausgewählt.",
-    "statusAttention": "Prüfung erforderlich"
+    "statusAttention": "Prüfung erforderlich",
+    "invoiceCustomerRequired": "Die Zahlung per Überweisung ist nur möglich, wenn Sie diese Galerie über Ihr Kundenkonto öffnen.",
+    "invoiceLimit": "Sie haben bereits mehrere Bestellungen, die auf Ihre Fotografin oder Ihren Fotografen warten. Bitte warten Sie, bis sie in Rechnung gestellt oder bezahlt sind.",
+    "invoiceHint": "Ihre Fotografin oder Ihr Fotograf bestätigt die Bestellung und schickt Ihnen eine Rechnung per E-Mail. Bezahlen Sie sie per Überweisung; Ihre Fotos werden freigeschaltet, sobald die Zahlung erfasst ist.",
+    "requestInvoice": "Auf Rechnung bestellen",
+    "providerInvoice": "Überweisung (Rechnung)",
+    "invoiceRequestedTitle": "Ihre Bestellung ist eingegangen",
+    "invoiceSentTitle": "Ihre Rechnung ist unterwegs",
+    "invoiceRequestedHelp": "Ihre Fotografin oder Ihr Fotograf bestätigt die Bestellung und schickt Ihnen eine Rechnung per E-Mail. Bitte überweisen Sie erst, wenn Sie die Rechnung erhalten haben.",
+    "invoiceSentHelp": "Bitte bezahlen Sie die Rechnung per Überweisung. Ihre Fotos werden freigeschaltet, sobald die Zahlung erfasst ist, und Sie erhalten den Download-Link per E-Mail.",
+    "invoiceSummary": "Rechnung {{number}} · {{amount}}",
+    "statusAwaitingConfirmation": "Wartet auf Sie",
+    "statusAwaitingTransfer": "Wartet auf Überweisung",
+    "invoiceCreated": "Rechnung erstellt; sie geht in Kürze an den Kunden",
+    "orderDeclined": "Bestellung abgelehnt",
+    "orderReleased": "Fotos freigegeben",
+    "orderActionError": "Die Bestellung konnte nicht geändert werden",
+    "declineTitle": "Bestellung ablehnen?",
+    "declineInvoicedMessage": "Stornieren Sie zuerst Rechnung {{number}} in der Buchhaltung. Dem Kunden wird nichts berechnet, und es werden keine Fotos freigegeben.",
+    "declineMessage": "Es wird keine Rechnung erstellt, und es werden keine Fotos freigegeben. Der Kunde kann erneut bestellen.",
+    "decline": "Ablehnen",
+    "providerBankTransfer": "Überweisung",
+    "invoiceNumber": "Rechnung {{number}}",
+    "createInvoice": "Rechnung erstellen",
+    "releasePhotos": "Fotos freigeben"
   },
   "photos": {
     "moveToCategory_one": "{{count}} Foto in Kategorie verschieben",

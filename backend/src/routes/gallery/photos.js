@@ -47,6 +47,7 @@ router.get('/:slug/photos', verifyGalleryAccess, resolveGuest, scopeGuestToFeedb
       event: req.event, slug: req.params.slug, query: req.query,
       identity: { guestId: req.guest?.id, guestIdentifier },
       accessLevel: req.accessLevel, viaCustomer: req.viaCustomer, adminPreview: req.isAdminPreview,
+      customerId: req.viaCustomer ? req.galleryAccess?.session?.customerId ?? null : null,
       fullView: req.galleryFullView === true,
       hiddenForGuest: guestBlockedByReveal(req),
     });

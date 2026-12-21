@@ -23,6 +23,8 @@ const stored: PaymentSettings = {
   webhook_verified_at: null, webhook_url: 'https://photos.example.test/api/photo-sales/stripe/webhook',
   site_url: 'https://photos.example.test', site_url_ready: true,
   api_version: 'test-version', webhook_events: ['checkout.session.completed'],
+  invoice: { enabled: false, ready: false, vat_code: null, vat_rate: 0, revision: 'invoice-one',
+    vat_codes: [{ code: 'DE19', name: 'Umsatzsteuer 19 %', rate: 19 }] },
 };
 async function open(data = stored) {
   vi.mocked(api.get).mockImplementation(async (url) => ({ data: String(url).endsWith('/orders') ? { orders: [], has_more: false } : data }));
@@ -185,6 +187,16 @@ describe('installation Payments settings', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledTimes(3));
     expect(vi.mocked(api.put).mock.calls[2][1]).toMatchObject({ provider: 'snipcart', revision: 'snipcart-one' });
+  });
+
+  it('turns on bank transfer with its VAT code through the save bar', async () => {
+    vi.mocked(api.put).mockResolvedValue({ data: { ...stored, invoice: { ...stored.invoice, enabled: true, ready: true, vat_code: 'DE19', vat_rate: 19, revision: 'invoice-two' } } });
+    const { user } = await open();
+    await user.click(screen.getByLabelText('Offer payment by bank transfer to assigned customers'));
+    await user.selectOptions(screen.getByLabelText('VAT on photo invoices'), 'DE19');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.put).mock.calls[0][1]).toEqual({ provider: 'invoice', enabled: true, vat_code: 'DE19', revision: 'invoice-one' });
   });
 
   it('names the API_URL override when the site address is valid but the webhook address is not', async () => {

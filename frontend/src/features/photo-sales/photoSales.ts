@@ -35,9 +35,12 @@ export interface PhotoSalesEventInfo {
    *  a buyer who forgets the code does not burn the quota. */
   free_quota_available?: boolean;
   promo_code?: string | null;
+  /** This viewer is the gallery's assigned customer and may order on invoice. */
+  invoice_checkout?: boolean;
 }
 
-export type PaymentProvider = 'stripe' | 'snipcart';
+/** `invoice`: bank transfer against an invoice the photographer sends. */
+export type PaymentProvider = 'stripe' | 'snipcart' | 'invoice';
 
 export interface PhotoSalesConfig {
   providers: PaymentProvider[];
@@ -86,12 +89,16 @@ export function buildPhotoSalesConfig(args: {
   const freeCount = event?.free_quota_available !== false
     ? Math.max(0, Math.floor(Number(event?.free_photo_count ?? 0)))
     : 0;
+  // Bank transfer is per viewer (the gallery payload says so), the card
+  // providers are the installation's.
+  const onInvoice = event?.invoice_checkout === true;
+  const providers: PaymentProvider[] = [...(args.providers || (checkoutConfigured ? ['stripe'] : [])), ...(onInvoice ? ['invoice' as const] : [])];
   return {
-    providers: args.providers || (checkoutConfigured ? ['stripe'] : []),
+    providers,
     snipcartPublicKey: args.snipcartPublicKey || null,
     enabled: isPriced && Number.isFinite(price) && price > 0,
     slug,
-    checkoutReady: isPriced && !!checkoutConfigured && Number.isFinite(price) && price > 0,
+    checkoutReady: isPriced && (!!checkoutConfigured || onInvoice) && Number.isFinite(price) && price > 0,
     promoCode: freeCount > 0 ? event?.promo_code || null : null,
     freeCount,
     price: Number.isFinite(price) ? price : 0,

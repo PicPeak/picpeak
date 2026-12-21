@@ -47,4 +47,18 @@ describe('photo checkout confirmation', () => {
     expect(screen.queryByRole('heading', { name: 'Checkout has ended' })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled());
   });
+  it('tells a bank-transfer buyer to wait for the invoice, then to pay it, without polling', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...status('awaiting_confirmation'), payment_provider: 'invoice' } });
+    const { unmount } = show();
+    expect(await screen.findByRole('heading', { name: 'Your order has been sent' })).toBeInTheDocument();
+    expect(screen.getByText(/do not transfer any money/)).toBeInTheDocument();
+    unmount();
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...status('awaiting_payment'), payment_provider: 'invoice',
+      invoice: { number: 'RE-2026-001', total_cents: 1000, currency: 'EUR', due_date: null } } });
+    show();
+    expect(await screen.findByRole('heading', { name: 'Your invoice is on its way' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open downloads' })).not.toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
 });
+

@@ -3254,7 +3254,18 @@
         "empty": "No orders to show.",
         "deleted": "Gallery deleted",
         "review": "Check payment status in the provider dashboard",
-        "retryAt": "Next recovery check: {{time}}"
+        "retryAt": "Next recovery check: {{time}}",
+        "invoiceRelease": "Paid by bank transfer, but the photos could not be released. Reopen or extend the gallery, then release them in its Orders tab."
+      },
+      "invoice": {
+        "title": "Bank transfer",
+        "intro": "Customers assigned to a gallery can order photos on invoice and pay by bank transfer. Each order waits for the gallery’s owner: confirming it creates and sends a PicPeak invoice, and the photos are released as soon as that invoice is marked paid. Anonymous gallery guests keep paying by card.",
+        "offer": "Offer payment by bank transfer to assigned customers",
+        "vat": "VAT on photo invoices",
+        "noVat": "No VAT (0 %)",
+        "vatHelp": "Photo prices are gross prices. The invoice shows them as net amounts plus this VAT rate; where rounding cannot hit the price exactly, the invoice is one cent lower, never higher.",
+        "vatGone": "The chosen VAT code is no longer active",
+        "vatGoneHelp": "Bank transfer is unavailable until you choose an active VAT code or “No VAT”."
       }
     },
     "loadingSettings": "Loading settings...",
@@ -8582,7 +8593,31 @@
     "storeChooseProvider": "Guests see watermarked previews. A super admin can configure Stripe, Snipcart, or both in Settings → Payments.",
     "showAbandoned": "Show expired, failed and cancelled checkouts",
     "noVisibleOrders": "No orders to show. Expired, failed and cancelled checkouts are hidden unless selected above.",
-    "statusAttention": "Needs attention"
+    "statusAttention": "Needs attention",
+    "invoiceCustomerRequired": "Payment by bank transfer is only available when you open this gallery through your customer account.",
+    "invoiceLimit": "You have several orders waiting for your photographer. Please wait until they are invoiced or paid.",
+    "invoiceHint": "Your photographer confirms the order and sends you an invoice by email. Pay it by bank transfer; your photos are unlocked as soon as the payment is recorded.",
+    "requestInvoice": "Order on invoice",
+    "providerInvoice": "Bank transfer (invoice)",
+    "invoiceRequestedTitle": "Your order has been sent",
+    "invoiceSentTitle": "Your invoice is on its way",
+    "invoiceRequestedHelp": "Your photographer will confirm the order and send you an invoice by email. Please do not transfer any money before you have the invoice.",
+    "invoiceSentHelp": "Please pay the invoice by bank transfer. Your photos are unlocked as soon as your photographer has recorded the payment, and the download link is emailed to you.",
+    "invoiceSummary": "Invoice {{number}} · {{amount}}",
+    "statusAwaitingConfirmation": "Waiting for you",
+    "statusAwaitingTransfer": "Awaiting bank transfer",
+    "invoiceCreated": "Invoice created; it is sent to the customer shortly",
+    "orderDeclined": "Order declined",
+    "orderReleased": "Photos released",
+    "orderActionError": "The order could not be updated",
+    "declineTitle": "Decline this order?",
+    "declineInvoicedMessage": "Cancel invoice {{number}} in billing first (Storno). The customer is not charged and no photos are released.",
+    "declineMessage": "No invoice is created and no photos are released. The customer can order again.",
+    "decline": "Decline",
+    "providerBankTransfer": "Bank transfer",
+    "invoiceNumber": "Invoice {{number}}",
+    "createInvoice": "Create invoice",
+    "releasePhotos": "Release photos"
   },
   "photos": {
     "moveToCategory_one": "Move {{count}} photos to category",
