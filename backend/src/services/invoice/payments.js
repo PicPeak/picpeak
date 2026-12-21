@@ -261,6 +261,8 @@ async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference
     } catch (err) {
       logger.warn('Could not re-check booking gallery locks', { invoiceId: id, error: err.message });
     }
+    // A photo order paid by bank transfer releases its photos now.
+    await require('../../modules/photoSales/invoiceCheckout').onInvoicePaidSafely(id);
   }
   return markResult;
 }

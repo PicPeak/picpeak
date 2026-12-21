@@ -47,4 +47,38 @@ describe('photo checkout confirmation', () => {
     expect(screen.queryByRole('heading', { name: 'Checkout has ended' })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled());
   });
+  it('tells a bank-transfer buyer to wait for the invoice, then to pay it, without polling', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...status('awaiting_confirmation'), payment_provider: 'invoice' } });
+    const { unmount } = show();
+    expect(await screen.findByRole('heading', { name: 'Your order has been sent' })).toBeInTheDocument();
+    expect(screen.getByText(/do not transfer any money/)).toBeInTheDocument();
+    unmount();
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...status('awaiting_payment'), payment_provider: 'invoice',
+      invoice: { number: 'RE-2026-001', total_cents: 1000, currency: 'EUR', due_date: null } } });
+    show();
+    expect(await screen.findByRole('heading', { name: 'Your invoice is on its way' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open downloads' })).not.toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+  it('tells the buyer not to pay a cancelled invoice', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...status('awaiting_payment'), payment_provider: 'invoice',
+      invoice: { number: 'RE-2026-001', total_cents: 1000, outstanding_cents: 1000, status: 'cancelled', currency: 'EUR', due_date: null } } });
+    show();
+    expect(await screen.findByRole('heading', { name: 'This invoice was cancelled' })).toBeInTheDocument();
+    expect(screen.getByText(/do not pay this invoice/)).toBeInTheDocument();
+  });
+  it('asks the buyer to wait while the invoice is not sent yet', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...status('awaiting_payment'), payment_provider: 'invoice',
+      invoice: { number: 'RE-2026-001', total_cents: 1000, outstanding_cents: 1000, status: 'scheduled', currency: 'EUR', due_date: null } } });
+    show();
+    expect(await screen.findByRole('heading', { name: 'Your invoice is being prepared' })).toBeInTheDocument();
+    expect(screen.queryByText(/Invoice RE-2026-001/)).not.toBeInTheDocument();
+  });
+  it('takes a placed bank-transfer order\'s photos out of the cart at once', async () => {
+    sessionStorage.setItem('picpeak_photo_cart_example', JSON.stringify([{ id: 1 }, { id: 2 }, { id: 3 }]));
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...status('awaiting_confirmation'), payment_provider: 'invoice', ordered_photo_ids: [1, 3] } });
+    show();
+    await screen.findByRole('heading', { name: 'Your order has been sent' });
+    expect(sessionStorage.getItem('picpeak_photo_cart_example')).toBe(JSON.stringify([{ id: 2 }]));
+  });
 });

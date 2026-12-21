@@ -57,6 +57,8 @@ export const PhotoSalesCart: React.FC<{
   const promoApplied = !!config.promoCode && promoCode.trim().toUpperCase() === config.promoCode;
   const discount = promoApplied ? Math.min(gross, Math.round(config.freeCount * config.price * 100)) : 0;
   const format = (minor: number) => formatPhotoPrice(minor / 100, config.currency);
+  const providerName = (choice: PaymentProvider) => (choice === 'stripe' ? 'Stripe' : choice === 'snipcart' ? 'Snipcart'
+    : t('photoSales.providerInvoice', 'Bank transfer (invoice)'));
   useEffect(() => {
     if (!promoAccess) return;
     const timer = window.setTimeout(() => { clearPromoAccess(config.slug); setPromoAccess(null); }, Math.max(0, promoAccess.expiresAt - Date.now()));
@@ -80,6 +82,9 @@ export const PhotoSalesCart: React.FC<{
     try {
       const response = await api.post<{ checkout_url?: string; return_url?: string; snipcart?: SnipcartHandoff }>(`/gallery/${encodeURIComponent(config.slug)}/checkout`, {
         provider, photoIds, promoCode: code, checkoutKey: current.key, browserKey: checkoutBrowserKey(), language: i18n?.language || 'en',
+        // An invoice order is binding at once: the server refuses it if the
+        // price differs from what this cart shows.
+        ...(provider === 'invoice' ? { expectedTotalCents: gross - discount } : {}),
         ...(promoApplied && promoAccess ? { promoGrant: promoAccess.grant } : {}),
       });
       if (provider === 'snipcart' && response.data.snipcart) {
@@ -106,6 +111,10 @@ export const PhotoSalesCart: React.FC<{
         CHECKOUT_ENDED: t('photoSales.checkoutEnded', 'That checkout has ended. Select Continue to start a new one.'),
         CHECKOUT_PROMO_IDENTITY_REQUIRED: t('photoSales.promoVerifyAgain', 'Please verify your email again to use this promo.'),
         CHECKOUT_PROMO_BUSY: t('photoSales.promoCheckoutBusy', 'Finish your existing promo checkout or wait for it to end before starting another. You can remove the promo to continue without it.'),
+        CHECKOUT_INVOICE_CUSTOMER_REQUIRED: t('photoSales.invoiceCustomerRequired', 'Payment by bank transfer is only available when you open this gallery through your customer account.'),
+        CHECKOUT_INVOICE_LIMIT: t('photoSales.invoiceLimit', 'You have several orders waiting for your photographer. Please wait until they are invoiced or paid.'),
+        CHECKOUT_PRICE_CHANGED: t('photoSales.priceChanged', 'The price of your selection has changed. Please check your cart and order again.'),
+        CHECKOUT_INVOICE_DUPLICATE: t('photoSales.invoiceDuplicate', 'Some of these photos are already in an order waiting for your photographer. Remove them and try again.'),
       };
       setError(messages[code || ''] || t('photoSales.checkoutRetry', 'Checkout is temporarily unavailable. Your cart is saved; please try again.'));
       setBusy(false);
@@ -118,7 +127,8 @@ export const PhotoSalesCart: React.FC<{
     footer={<>
       <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>{t('photoSales.keepBrowsing', 'Keep browsing')}</Button>
       <Button type="button" isLoading={busy} focusableWhileLoading disabled={!reloadRequired && (!items.length || (promoApplied && !promoAccess))} onClick={checkout}>
-        {busy ? t('photoSales.openingCheckout', 'Opening checkout…') : reloadRequired ? t('photoSales.reloadCheckout', 'Reload checkout') : t('photoSales.continueCheckout', 'Continue to payment')}
+        {busy ? t('photoSales.openingCheckout', 'Opening checkout…') : reloadRequired ? t('photoSales.reloadCheckout', 'Reload checkout')
+          : provider === 'invoice' ? t('photoSales.requestInvoice', 'Order on invoice') : t('photoSales.continueCheckout', 'Continue to payment')}
       </Button>
     </>}
   >
@@ -138,7 +148,7 @@ export const PhotoSalesCart: React.FC<{
         <legend className="text-sm font-medium text-heading">{t('photoSales.paymentProvider', 'Payment provider')}</legend>
         {config.providers.map((choice) => <label key={choice} className="flex items-center gap-2 rounded-lg border border-line p-3 text-sm text-body">
           <input type="radio" name={`${promoHintId}-provider`} value={choice} checked={provider === choice} disabled={busy} onChange={() => { setSelectedProvider(choice); setError(''); }} />
-          {choice === 'stripe' ? 'Stripe' : 'Snipcart'}
+          {providerName(choice)}
         </label>)}
       </fieldset>}
       {config.freeCount > 0 && <div className="mt-4 text-sm text-body">
@@ -156,12 +166,14 @@ export const PhotoSalesCart: React.FC<{
       </p> : <PromoVerification slug={config.slug} promoCode={promoCode.trim().toUpperCase()} onVerified={(access) => {
         savePromoAccess(config.slug, access); setPromoAccess(access); setError('');
       }} />)}
-      {promoApplied && <p className="mt-3 text-xs text-muted">{t('photoSales.promoReservationWindow', 'A promo checkout reserves the gallery code for about 30 minutes. Complete payment in one window; return to PicPeak to start again if it expires.')}</p>}
+      {promoApplied && provider !== 'invoice' && <p className="mt-3 text-xs text-muted">{t('photoSales.promoReservationWindow', 'A promo checkout reserves the gallery code for about 30 minutes. Complete payment in one window; return to PicPeak to start again if it expires.')}</p>}
       <dl className="mt-5 space-y-2 text-sm">
         {discount > 0 && <div className="flex justify-between text-body"><dt>{t('photoSales.promoDiscount', 'Gallery promo')}</dt><dd>−{format(discount)}</dd></div>}
         <div className="flex justify-between text-heading font-semibold"><dt>{t('photoSales.total', 'Total')}</dt><dd>{format(gross - discount)}</dd></div>
       </dl>
-      <p className="mt-3 text-xs text-muted">{t('photoSales.checkoutProviderHint', 'Prices and availability are confirmed when you continue. Payment is handled securely by {{provider}}.', { provider: provider === 'stripe' ? 'Stripe' : 'Snipcart' })}</p>
+      {provider === 'invoice'
+        ? <p className="mt-3 text-xs text-muted">{t('photoSales.invoiceHint', 'Your photographer confirms the order and sends you an invoice by email. Pay it by bank transfer; your photos are unlocked as soon as the payment is recorded.')}</p>
+        : <p className="mt-3 text-xs text-muted">{t('photoSales.checkoutProviderHint', 'Prices and availability are confirmed when you continue. Payment is handled securely by {{provider}}.', { provider: providerName(provider) })}</p>}
       {provider === 'snipcart' && <p className="mt-2 text-xs text-muted">{t('photoSales.snipcartFixedCart', 'Your photos and promo are fixed in Snipcart. Close Snipcart to edit them in PicPeak. A reserved promo may need to expire before you can start a different checkout.')}</p>}
       {items.length >= 100 && <p className="mt-2 text-sm text-body">{t('photoSales.cartLimit', 'You can purchase up to 100 photos per order.')}</p>}
     </>}

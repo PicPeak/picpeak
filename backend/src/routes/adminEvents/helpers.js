@@ -45,6 +45,9 @@ async function deleteEventCascade(eventId, adminContext) {
   try {
     const event = await db('events').where('id', found.id).first();
     if (!event) throw eventNotFound();
+    // A bank-transfer order still waiting for the photographer or its
+    // payment needs this gallery to be declined or released.
+    await require('../../modules/photoSales/invoiceCheckout').assertNoOpenOrders(event.id);
     // Zips earlier restores brought back go with the gallery, the one a
     // restore before per-run keys left at the shared key too.
     const superseded = [...await archiveService.supersededArchives(event.id),

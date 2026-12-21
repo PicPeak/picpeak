@@ -10,7 +10,8 @@ export const PhotoSalesStoreNotice: React.FC<{ store: PhotoOrdersPayload['store'
   if (store.available.includes('stripe') && store.stripe.test_mode) return <Notice tone="warning" title={t('photoSales.storeTestMode', 'Photo sales are in Stripe test mode')}>
     {t('photoSales.storeTestModeHelp', 'Test payments do not collect money. Configure live credentials before accepting real purchases.')}
   </Notice>;
-  if (store.available.length) return null;
+  // Bank transfer alone sells to assigned customers; card guests see previews.
+  if (store.available.length || store.invoice?.enabled) return null;
   return <Notice tone="warning" title={t('photoSales.storeNotConfigured', 'Photo sales are not set up on this server')}>
     {t('photoSales.storeChooseProvider', 'Guests see watermarked previews. A super admin can configure Stripe, Snipcart, or both in Settings → Payments.')}
   </Notice>;

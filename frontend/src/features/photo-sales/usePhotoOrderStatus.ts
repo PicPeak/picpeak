@@ -12,6 +12,10 @@ export function useOrderStatus() {
         return { tone: 'warning', label: t('photoSales.statusPending', 'Awaiting payment') };
       case 'processing':
         return { tone: 'warning', label: t('photoSales.statusProcessing', 'Payment processing') };
+      case 'awaiting_confirmation':
+        return { tone: 'info', label: t('photoSales.statusAwaitingConfirmation', 'Waiting for you') };
+      case 'awaiting_payment':
+        return { tone: 'warning', label: t('photoSales.statusAwaitingTransfer', 'Awaiting bank transfer') };
       case 'refund_pending':
         return { tone: 'warning', label: t('photoSales.statusRefundPending', 'Refund pending') };
       case 'expired':

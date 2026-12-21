@@ -2,12 +2,16 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../config/api';
 
 /** What became of an order: granted, or refused/revoked (see the webhook). */
-export type PhotoOrderStatus = 'pending' | 'creation_unknown' | 'processing' | 'completed' | 'refund_pending' | 'refunded' | 'refund_failed' | 'charged_back' | 'cancelled' | 'expired' | 'failed';
+export type PhotoOrderStatus = 'pending' | 'creation_unknown' | 'processing' | 'awaiting_confirmation' | 'awaiting_payment' | 'completed' | 'refund_pending' | 'refunded' | 'refund_failed' | 'charged_back' | 'cancelled' | 'expired' | 'failed';
 
 export interface PhotoOrderSummary {
   order_id: string;
-  payment_provider: 'snipcart' | 'stripe';
+  payment_provider: 'snipcart' | 'stripe' | 'invoice';
   needs_attention?: boolean;
+  recovery_error?: string | null;
+  /** Bank transfer: the ordering customer and, once confirmed, the invoice. */
+  customer?: { id: number; name: string | null } | null;
+  invoice?: { id: number; number: string; status: string } | null;
   buyer_email: string;
   total_cents: number;
   currency: string;
@@ -21,7 +25,7 @@ export interface PhotoOrderSummary {
 export interface PhotoOrdersPayload {
   orders: PhotoOrderSummary[];
   /** Configuration presence, not a provider connectivity check. */
-  store?: { available: Array<'stripe' | 'snipcart'>; preferred: 'stripe' | 'snipcart' | null; stripe: { checkout_configured: boolean; webhook_configured: boolean; test_mode: boolean } };
+  store?: { available: Array<'stripe' | 'snipcart'>; preferred: 'stripe' | 'snipcart' | null; stripe: { checkout_configured: boolean; webhook_configured: boolean; test_mode: boolean }; invoice?: { enabled: boolean } };
 }
 
 export const photoOrdersQueryKey = (eventId: number) => ['admin-event-photo-orders', eventId];

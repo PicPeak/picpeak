@@ -15,6 +15,7 @@ const { logActivity } = require('../database/db');
 const payments = require('../modules/photoSales/paymentSettings');
 const snipcart = require('../modules/photoSales/snipcartSettings');
 const providers = require('../modules/photoSales/providers');
+const invoiceCheckout = require('../modules/photoSales/invoiceCheckout');
 const router = express.Router();
 const probeLimiter = rateLimit({ windowMs: 60000, max: 10, keyGenerator: rateLimitKey, standardHeaders: true, legacyHeaders: false });
 
@@ -34,6 +35,8 @@ async function payload() {
     snipcart: { ...await snipcart.settings(), webhook_url: publicHttpsUrl(apiBase) ? `${apiBase.replace(/\/+$/, '')}/gallery/snipcart-webhook` : '' },
     providers: await providers.configuration(),
     checkout_enabled: await providers.preferences(),
+    // Bank transfer against a native invoice (assigned customers only).
+    invoice: { ...await invoiceCheckout.invoiceSettings(), vat_codes: await invoiceCheckout.outputVatCodes() },
   };
 }
 
@@ -58,6 +61,18 @@ router.put('/', probeLimiter, async (req, res) => {
     try {
       await providers.savePreferences(input);
       await logActivity('payment_checkout_availability_updated', { stripe: input.stripe, snipcart: input.snipcart }, null, { type: 'admin', id: req.admin.id, name: req.admin.username });
+      return res.json(await payload());
+    } catch (error) { return failure(res, error); }
+  }
+  if (input?.provider === 'invoice') {
+    if (typeof input.revision !== 'string' || typeof input.enabled !== 'boolean'
+        || (input.vat_code !== null && typeof input.vat_code !== 'string')
+        || Object.keys(input).some((key) => !['provider', 'revision', 'enabled', 'vat_code'].includes(key))) {
+      return res.status(400).json({ error: 'Invalid bank-transfer settings.' });
+    }
+    try {
+      await invoiceCheckout.saveInvoiceSettings({ revision: input.revision, enabled: input.enabled, vatCode: input.vat_code });
+      await logActivity('payment_invoice_checkout_updated', { enabled: input.enabled, vat_code: input.vat_code }, null, { type: 'admin', id: req.admin.id, name: req.admin.username });
       return res.json(await payload());
     } catch (error) { return failure(res, error); }
   }

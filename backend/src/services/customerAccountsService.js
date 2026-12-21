@@ -1416,6 +1416,7 @@ async function eraseCustomer(id, erasedByAdminId) {
     }
 
     await require('./printSales/fulfilment').eraseCustomer(trx, id);
+    await require('../modules/photoSales/invoiceCheckout').eraseCustomer(trx, id);
     erasedDocuments = await customerDocumentsService.markErasedForCustomer(id, trx);
     erasedContracts = await contractErasure.apply(trx, contractPlan, eraseActor);
 

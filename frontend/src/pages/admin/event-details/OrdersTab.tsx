@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { ShoppingBag, Send, Link2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ShoppingBag, Send, Link2, FileText, X, Unlock } from 'lucide-react';
 import { api } from '../../../config/api';
-import { Badge, Card, Loading } from '../../../components/common';
+import { Badge, Card, Loading, useConfirm } from '../../../components/common';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
 import { formatPhotoPrice } from '../../../features/photo-sales/photoSales';
 import { useOrderStatus } from '../../../features/photo-sales/usePhotoOrderStatus';
@@ -29,6 +30,42 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ eventId }) => {
   const orderStatus = useOrderStatus();
   const [includeAbandoned, setIncludeAbandoned] = useState(false);
   const { data, isLoading, isError, refetch } = usePhotoOrders(eventId, true, includeAbandoned);
+  const confirm = useConfirm();
+
+  // Bank transfer: create and send the invoice, decline, or release a paid
+  // order whose photos could not be released when it was paid.
+  const invoiceAction = useMutation({
+    mutationFn: ({ order, action }: { order: PhotoOrderSummary; action: 'confirm' | 'decline' | 'release' }) =>
+      api.post(`/admin/events/${eventId}/photo-orders/${encodeURIComponent(order.order_id)}/${action}`),
+    onSuccess: (response, { action }) => {
+      const result = (response as { data?: { status?: string; gbp_rate_pending?: boolean } })?.data;
+      if (action === 'confirm' && result?.gbp_rate_pending) {
+        toast.warning(t('photoSales.invoiceNeedsGbpRate', 'Invoice created. Enter its GBP exchange rate in billing; it is sent once the rate is set.'));
+      } else {
+        toast.success(action === 'confirm'
+          ? (result?.status === 'completed'
+            ? t('photoSales.freeOrderReleased', 'Nothing to pay: photos released')
+            : t('photoSales.invoiceCreated', 'Invoice created; it is sent to the customer shortly'))
+          : action === 'decline' ? t('photoSales.orderDeclined', 'Order declined')
+            : t('photoSales.orderReleased', 'Photos released'));
+      }
+      queryClient.invalidateQueries({ queryKey: photoOrdersQueryKey(eventId) });
+    },
+    onError: (error: any) => {
+      toast.error(error?.response?.data?.error || t('photoSales.orderActionError', 'The order could not be updated'));
+    },
+  });
+  const decline = async (order: PhotoOrderSummary) => {
+    const ok = await confirm({
+      title: t('photoSales.declineTitle', 'Decline this order?'),
+      message: order.invoice
+        ? t('photoSales.declineInvoicedMessage', 'Cancel invoice {{number}} in billing first (Storno). The customer is not charged and no photos are released.', { number: order.invoice.number })
+        : t('photoSales.declineMessage', 'No invoice is created and no photos are released. The customer can order again.'),
+      confirmLabel: t('photoSales.decline', 'Decline'),
+      variant: 'danger',
+    });
+    if (ok) invoiceAction.mutate({ order, action: 'decline' });
+  };
 
   const resendMutation = useMutation({
     mutationFn: (orderId: string) =>
@@ -121,9 +158,16 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ eventId }) => {
                   const active = order.status === 'completed' && order.remaining_days > 0;
                   return (
                     <tr key={order.order_id} className="border-b border-line-faint last:border-0">
-                      <td className="py-3 pr-4 text-heading break-all">{order.buyer_email || '—'}<span className="block text-xs text-muted">{order.payment_provider === 'stripe' ? 'Stripe' : 'Snipcart'}</span></td>
+                      <td className="py-3 pr-4 text-heading break-all">
+                        {order.customer?.name || order.buyer_email || '—'}
+                        {order.customer?.name && order.buyer_email && <span className="block text-xs text-soft">{order.buyer_email}</span>}
+                        <span className="block text-xs text-muted">
+                          {order.payment_provider === 'stripe' ? 'Stripe' : order.payment_provider === 'invoice' ? t('photoSales.providerBankTransfer', 'Bank transfer') : 'Snipcart'}
+                          {order.invoice && <> · <Link className="underline" to={`/admin/clients/bills/${order.invoice.id}`}>{t('photoSales.invoiceNumber', 'Invoice {{number}}', { number: order.invoice.number })}</Link></>}
+                        </span>
+                      </td>
                       <td className="py-3 pr-4 whitespace-nowrap"><Badge tone={status.tone}>{status.label}</Badge></td>
-                      <td className="py-3 pr-4 text-body text-right tabular-nums">{order.status === 'completed' ? order.photo_count : '—'}</td>
+                      <td className="py-3 pr-4 text-body text-right tabular-nums">{order.status === 'completed' || order.payment_provider === 'invoice' ? order.photo_count : '—'}</td>
                       <td className="py-3 pr-4 text-body text-right tabular-nums whitespace-nowrap">
                         {money(Number(order.total_cents) || 0, order.currency)}
                       </td>
@@ -134,6 +178,39 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ eventId }) => {
                         {active ? t('photoSales.daysLeft', '{{days}} days', { days: order.remaining_days }) : '—'}
                       </td>
                       <td className="py-3">
+                        {order.payment_provider === 'invoice' && ['awaiting_confirmation', 'awaiting_payment'].includes(order.status) && (
+                          <div className="flex items-center justify-end gap-2">
+                            {order.status === 'awaiting_confirmation' && (
+                              <button
+                                onClick={() => invoiceAction.mutate({ order, action: 'confirm' })}
+                                disabled={invoiceAction.isPending}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-accent border border-accent rounded-lg hover:bg-hover disabled:opacity-50 whitespace-nowrap"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                                {t('photoSales.createInvoice', 'Create invoice')}
+                              </button>
+                            )}
+                            {order.status === 'awaiting_payment' && (order.needs_attention || order.invoice?.status === 'paid') && (
+                              <button
+                                onClick={() => invoiceAction.mutate({ order, action: 'release' })}
+                                disabled={invoiceAction.isPending}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-accent border border-accent rounded-lg hover:bg-hover disabled:opacity-50 whitespace-nowrap"
+                              >
+                                <Unlock className="w-3.5 h-3.5" />
+                                {t('photoSales.releasePhotos', 'Release photos')}
+                              </button>
+                            )}
+                            <button
+                              onClick={() => void decline(order)}
+                              disabled={invoiceAction.isPending}
+                              className="p-1.5 rounded-lg border border-line-strong text-body hover:bg-hover disabled:opacity-50"
+                              title={t('photoSales.decline', 'Decline')}
+                              aria-label={t('photoSales.decline', 'Decline')}
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
                         {active && (
                           <div className="flex items-center justify-end gap-2">
                             <button

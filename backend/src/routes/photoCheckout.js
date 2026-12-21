@@ -27,8 +27,26 @@ router.get('/:token', async (req, res) => {
     const order = await findCheckout(req);
     if (!order) return res.status(404).json({ error: 'Checkout not found' });
     const quote = quoteOf(order);
+    // Bank transfer: the buyer pays the invoice the photographer sends.
+    const invoice = order.invoice_id
+      ? await require('../modules/photoSales/invoiceCheckout').liveInvoice(db, order.invoice_id)
+      : null;
+    // An invoice not sent yet may still change: only its state is shown.
+    const issued = invoice && !['scheduled', 'pending_delivery', 'draft'].includes(invoice.status);
     return res.json({
       status: order.status,
+      payment_provider: order.payment_provider,
+      // The photos of a bank-transfer order: the cart drops them once ordered.
+      ...(order.payment_provider === 'invoice' ? { ordered_photo_ids: quote.lines.map((line) => line.photoId) } : {}),
+      ...(invoice && !issued ? { invoice: { status: invoice.status } } : {}),
+      ...(issued ? { invoice: {
+        number: invoice.invoice_number, total_cents: Number(invoice.total_amount_minor),
+        // What is still to pay after partial transfers, and whether the
+        // invoice was cancelled (the buyer must not pay that one).
+        outstanding_cents: Math.max(0, Number(invoice.total_amount_minor) - Number(invoice.paid_amount_minor || 0)),
+        status: invoice.status,
+        currency: invoice.currency, due_date: invoice.due_date || null,
+      } } : {}),
       gallery_url: `/gallery/${encodeURIComponent(quote.gallerySlug)}`,
       gallery_slug: quote.gallerySlug,
       purchased_photo_ids: order.status === 'completed' ? quote.lines.map((line) => line.photoId) : [],

@@ -331,4 +331,30 @@ describe('PicPeak photo cart', () => {
     expect(api.post).toHaveBeenCalledTimes(1);
   });
 
+  it('offers bank transfer only to the assigned customer, and orders on invoice through the status page', async () => {
+    expect(buildPhotoSalesConfig({ slug: 'one', event: { is_priced: true, photo_price: 5 }, checkoutConfigured: true }).providers).toEqual(['stripe']);
+    const onInvoice = buildPhotoSalesConfig({ slug: 'one', event: { is_priced: true, photo_price: 5, invoice_checkout: true }, checkoutConfigured: false });
+    expect(onInvoice).toMatchObject({ providers: ['invoice'], checkoutReady: true });
+
+    const destination = `/photo-checkout/${'b'.repeat(48)}`;
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { return_url: destination } });
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as Location);
+    render(<PhotoSalesProvider value={onInvoice}><PhotoPurchaseBadge photo={photo} /><PhotoSalesCartButton /></PhotoSalesProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Add photo to cart for €5.00' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cart, 1 photos' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('sends you an invoice by email');
+    fireEvent.click(screen.getByRole('button', { name: 'Order on invoice' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(destination));
+    // The shown total goes along, so a price change is refused, not ordered.
+    expect(vi.mocked(api.post).mock.calls[0][1]).toMatchObject({ provider: 'invoice', photoIds: [1], expectedTotalCents: 500 });
+  });
+
+  it('names bank transfer next to the card providers', () => {
+    render(<Gallery providers={['stripe', 'invoice']} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add photo to cart for €5.00' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cart, 1 photos' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Bank transfer (invoice)' }));
+    expect(screen.getByRole('button', { name: 'Order on invoice' })).toBeInTheDocument();
+  });
 });

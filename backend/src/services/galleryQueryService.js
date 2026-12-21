@@ -158,7 +158,7 @@ async function getGalleryPhotoState({ event, query = {}, identity, accessLevel, 
   return { count: Number(row.count), max_id: row.max_id == null ? null : Number(row.max_id), processing };
 }
 
-async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaCustomer = false, adminPreview, hiddenForGuest, slug, fullView = false, stillsOnly = false }) {
+async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaCustomer = false, customerId = null, adminPreview, hiddenForGuest, slug, fullView = false, stillsOnly = false }) {
   // Get filter and sort parameters from query
   // `guest_id` is deliberately NOT read from the query string: the viewer's
   // own feedback is resolved from the request identity instead (see the
@@ -721,6 +721,10 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
 
   const theme = await publicThemeFields(event);
   const checkout = event.promo_code ? await paymentProviders() : null;
+  // Bank transfer is offered to the gallery's assigned customer only, never
+  // in an admin preview.
+  const invoiceCheckout = !adminPreview && viaCustomer && parseBooleanInput(event.is_priced, false)
+    && await require('../modules/photoSales/invoiceCheckout').invoiceAvailableFor(event, customerId);
   return {
     pagination: { page, limit: limit || total, total, has_more: !!limit && page * limit < total },
     event: {
@@ -808,7 +812,8 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
       // in the store, so the UI never advertises a dead code.
       free_quota_available: await freeQuotaAvailable(event),
       promo_code: event.promo_code || null,
-      promo_discount_ready: !!(event.promo_code && (checkout?.available.includes('stripe') || (checkout?.available.includes('snipcart') && isDiscountId(event.snipcart_discount_id)))
+      invoice_checkout: invoiceCheckout,
+      promo_discount_ready: !!(event.promo_code && (checkout?.available.includes('stripe') || invoiceCheckout || (checkout?.available.includes('snipcart') && isDiscountId(event.snipcart_discount_id)))
         && await require('../modules/photoSales/promoIdentity').emailReady()),
       // Promo banner override (#440). GalleryView has always read
       // promo_mode from THIS payload, but it was never sent — so every

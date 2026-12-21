@@ -47,6 +47,10 @@ router.get('/:slug/photos', verifyGalleryAccess, resolveGuest, scopeGuestToFeedb
       event: req.event, slug: req.params.slug, query: req.query,
       identity: { guestId: req.guest?.id, guestIdentifier },
       accessLevel: req.accessLevel, viaCustomer: req.viaCustomer, adminPreview: req.isAdminPreview,
+      // Bank transfer is offered to a customer login that may act (not a
+      // view-only contact).
+      customerId: req.viaCustomer && await require('../../services/customerContactsService').sessionMayAct(req.galleryAccess?.session, 'galleries')
+        ? req.galleryAccess?.session?.customerId ?? null : null,
       fullView: req.galleryFullView === true,
       hiddenForGuest: guestBlockedByReveal(req),
     });
