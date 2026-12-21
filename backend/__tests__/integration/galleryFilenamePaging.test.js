@@ -76,3 +76,23 @@ test('a page past the end is empty', async () => {
   expect(payload.photos).toEqual([]);
   expect(payload.pagination.total).toBe(6);
 });
+
+test('equal names keep the newest upload first in both directions, as the browser receives them', async () => {
+  const twins = [];
+  for (const [index, uploaded] of ['2026-08-01T10:00:00Z', '2026-08-03T10:00:00Z', '2026-08-02T10:00:00Z'].entries()) {
+    const [row] = await db('photos').insert({ event_id: event.id, filename: `twin-${index}-${crypto.randomUUID()}.jpg`,
+      original_filename: 'AAA_0001.jpg', path: `private/twin-${index}.jpg`, type: 'individual', media_type: 'image',
+      mime_type: 'image/jpeg', processing_status: 'complete', uploaded_at: uploaded }).returning('id');
+    twins.push(typeof row === 'object' ? row.id : row);
+  }
+  try {
+    const newestFirst = [twins[1], twins[2], twins[0]];
+    const ids = (payload) => payload.photos.map((p) => p.id).filter((id) => twins.includes(id));
+    // Split over a page boundary on purpose.
+    const asc = [...ids(await page({ order: 'asc', limit: 2, page: 1 })), ...ids(await page({ order: 'asc', limit: 2, page: 2 }))];
+    expect(asc).toEqual(newestFirst);
+    expect(ids(await page({ order: 'desc' }))).toEqual(newestFirst);
+  } finally {
+    await db('photos').whereIn('id', twins).del();
+  }
+});
