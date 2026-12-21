@@ -137,16 +137,23 @@ function startFileWatcher() {
 }
 
 const SHARED_THUMBNAILS_REPAIRED_KEY = 'shared_thumbnails_repaired';
+const DERIVED_REPAIR_COLUMNS = ['thumbnail_path', 'preview_path', 'hero_path'];
 
 /**
  * Run repairSharedThumbnails() once per install. Writes the completion marker
- * only after a clean pass finishes, so a crash or DB error retries on the next
- * startup without losing work.
+ * only after a clean pass leaves no shared derived keys behind (e.g. rows
+ * retained by archived galleries, which could be restored later), so a crash,
+ * DB error, or archived shared key retries on the next startup.
  */
 async function repairSharedThumbnailsOnce() {
   const done = await getAppSetting(SHARED_THUMBNAILS_REPAIRED_KEY);
-  if (done === true || done === 'true' || done === 1) return false;
+  if (done === true) return false;
   await repairSharedThumbnails();
+  for (const column of DERIVED_REPAIR_COLUMNS) {
+    const remaining = await db('photos').whereNotNull(column)
+      .groupBy(column).havingRaw('count(*) > 1').first(column);
+    if (remaining) return false;
+  }
   await upsertAppSetting(SHARED_THUMBNAILS_REPAIRED_KEY, JSON.stringify(true), 'system');
   return true;
 }
@@ -549,5 +556,6 @@ module.exports = {
   removePhoto,
   repairSharedThumbnails,
   repairSharedThumbnailsOnce,
+  // Exported for tests.
   SHARED_THUMBNAILS_REPAIRED_KEY,
 };

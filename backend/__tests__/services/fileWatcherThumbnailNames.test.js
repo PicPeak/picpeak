@@ -25,6 +25,7 @@ process.env.STORAGE_BACKEND = 'local';
 
 const sharp = require('sharp');
 const { bootCrmDb, seedMinimal } = require('../integration/helpers/crmDb');
+const { decodeSettingValue } = require('../helpers/settingValue');
 const {
   processNewPhoto,
   repairSharedThumbnails,
@@ -287,7 +288,7 @@ describe('watch-folder thumbnail names', () => {
     const marker = await db('app_settings').where({ setting_key: SHARED_THUMBNAILS_REPAIRED_KEY }).first();
     expect(marker).toBeDefined();
     expect(marker.setting_type).toBe('system');
-    expect(JSON.parse(marker.setting_value)).toBe(true);
+    expect(decodeSettingValue(db, marker.setting_value)).toBe(true);
 
     // Second run is a no-op even if a shared key is inserted afterwards.
     const c = await makeEvent('thumbs-once-c');
@@ -312,6 +313,24 @@ describe('watch-folder thumbnail names', () => {
     } finally {
       getStorageSpy.mockRestore();
     }
+    const marker = await db('app_settings').where({ setting_key: SHARED_THUMBNAILS_REPAIRED_KEY }).first();
+    expect(marker).toBeUndefined();
+  });
+
+  it('does not write the completion marker when archived rows still share a derived key', async () => {
+    await db('app_settings').where({ setting_key: SHARED_THUMBNAILS_REPAIRED_KEY }).del();
+    const archA = await makeEvent('thumbs-arch-a', { archived: true });
+    const archB = await makeEvent('thumbs-arch-b', { archived: true });
+    const shared = 'thumbnails/thumb_IMG_ARCH_SHARED.JPG';
+    const row = (event) => ({
+      event_id: event.id, filename: 'IMG_ARCH_SHARED.JPG', source_filename: 'IMG_ARCH_SHARED.JPG',
+      path: `${event.slug}/individual/IMG_ARCH_SHARED.JPG`, thumbnail_path: shared,
+      type: 'individual', media_type: 'image', source_origin: 'managed',
+      processing_status: 'complete', size_bytes: 1, mime_type: 'image/jpeg',
+    });
+    await db('photos').insert([row(archA), row(archB)]);
+
+    expect(await repairSharedThumbnailsOnce()).toBe(false);
     const marker = await db('app_settings').where({ setting_key: SHARED_THUMBNAILS_REPAIRED_KEY }).first();
     expect(marker).toBeUndefined();
   });
