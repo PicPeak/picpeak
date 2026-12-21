@@ -63,10 +63,15 @@ async function invoiceSettings(conn = db) {
   // about where to pay: an account (any; the invoice picks the EUR one first)
   // is required.
   const bankAccount = await conn('business_bank_accounts').where({ business_profile_id: 1 }).first('id');
+  // Billing switched off leaves the photographer no way to send, manage or
+  // record payment for the invoice.
+  const flag = await conn('feature_flags').where({ key: 'bills' }).first('value');
+  // As adminInvoices' requireBillsFlag reads it: no row is off.
+  const billsEnabled = !!flag && isTrue(flag.value);
   return {
     enabled, vat_code: vatCode, vat_rate: vatRate,
-    vat_ready: vatReady, bank_account_ready: !!bankAccount,
-    ready: enabled && vatReady && !!bankAccount,
+    vat_ready: vatReady, bank_account_ready: !!bankAccount, bills_enabled: billsEnabled,
+    ready: enabled && vatReady && !!bankAccount && billsEnabled,
     revision: revision(stored),
   };
 }
@@ -315,8 +320,7 @@ async function confirmOrder(eventId, orderId, admin) {
     }
     return db('photo_purchase_orders').where({ id: order.id }).first();
   }
-  const settings = await invoiceSettings();
-  if (!settings.ready) throw new ConflictError('Turn on payment by bank transfer and choose its VAT code in Settings → Payments first.');
+  if (!(await invoiceSettings()).ready) throw new ConflictError('Turn on payment by bank transfer and choose its VAT code in Settings → Payments first.');
 
   const policy = require('../../database/crmAccess');
   const actor = await policy.loadCrmActor({ id: admin.id });
@@ -328,7 +332,9 @@ async function confirmOrder(eventId, orderId, admin) {
     if (current && ['awaiting_payment', 'completed'].includes(current.status)) return;
     if (!current || current.status !== 'awaiting_confirmation') throw new ConflictError('This order changed. Reload and try again.');
     if (!isGalleryOnSale(event)) throw new ConflictError('This gallery is not on sale any more. Reopen it before invoicing the order.');
-    try { await invoiceBuyer(trx, event, current.customer_account_id); }
+    // The settings as validated now, inside the transaction, bill the order.
+    let settings;
+    try { ({ settings } = await invoiceBuyer(trx, event, current.customer_account_id)); }
     catch { throw new ConflictError('The customer is no longer assigned to this gallery, or cannot be billed.'); }
     const photoIds = quote.lines.map((line) => line.photoId);
     const live = await sellablePhotos(trx, event.id).whereIn('photos.id', photoIds).select('photos.id');

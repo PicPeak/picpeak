@@ -77,7 +77,9 @@ beforeAll(async () => {
   await assignAdminRole(db, adminId, 'super_admin');
   adminToken = mintAdminToken(adminId);
   await db('customer_accounts').where({ id: customerId }).update({ email: 'client@example.test', is_active: true });
-  // Bank transfer needs an account the invoice can name.
+  // Bank transfer needs Bills switched on and an account the invoice can name.
+  await db('feature_flags').where({ key: 'bills' }).del();
+  await db('feature_flags').insert({ key: 'bills', value: true });
   await db('business_bank_accounts').insert({ business_profile_id: 1, label: 'Main', iban: 'DE89370400440532013000', currency: 'EUR', is_default: true });
   // Public routes run without a CRM context in production (server.js starts
   // the listener under withoutCrmContext); so do they here, rather than
@@ -233,9 +235,13 @@ describe('the order flow', () => {
     expect((await admin('post', `/photo-orders/${encodeURIComponent(order.order_id)}/confirm`)).status).toBe(200);
     expect(Number((await db('invoices').count({ n: 'id' }).first()).n)).toBe(invoicesBefore + 1);
 
-    // The buyer's status page shows the invoice.
-    const status = await request(statusApp).get(`/api/photo-checkout/${order.checkout_token}`).set('X-Photo-Checkout-Key', browserKey);
-    expect(status.body).toMatchObject({ status: 'awaiting_payment', payment_provider: 'invoice', invoice: { number: invoice.invoice_number, total_cents: 1000 } });
+    // The buyer's status page names the invoice once it was sent, not before.
+    const statusOf = () => request(statusApp).get(`/api/photo-checkout/${order.checkout_token}`).set('X-Photo-Checkout-Key', browserKey);
+    const scheduled = await statusOf();
+    expect(scheduled.body).toMatchObject({ status: 'awaiting_payment', invoice: { status: 'scheduled' }, ordered_photo_ids: photoIds.slice(0, 2) });
+    expect(scheduled.body.invoice.number).toBeUndefined();
+    await db('invoices').where({ id: invoice.id }).update({ status: 'sent' });
+    expect((await statusOf()).body).toMatchObject({ status: 'awaiting_payment', payment_provider: 'invoice', invoice: { number: invoice.invoice_number, total_cents: 1000 } });
   });
 
   test('a partial payment releases nothing; the full payment releases the photos and mails the link', async () => {
@@ -366,6 +372,7 @@ describe('review follow-ups', () => {
 
   test('the public status page reads the invoice without a CRM context', async () => {
     const order = await confirmOrder(await orderOf(await checkout()));
+    await db('invoices').where({ id: order.invoice_id }).update({ status: 'sent' });
     const status = await request(statusApp).get(`/api/photo-checkout/${order.checkout_token}`).set('X-Photo-Checkout-Key', browserKey);
     expect(status.status).toBe(200);
     expect(status.body.invoice).toMatchObject({ total_cents: 1000 });
@@ -475,6 +482,7 @@ describe('codex review follow-ups', () => {
 
   test('the status page shows what is still to pay, and a cancelled invoice as such', async () => {
     const { order } = await confirmOrder(await orderOf(await checkout()));
+    await db('invoices').where({ id: order.invoice_id }).update({ status: 'sent' });
     await pay(order.invoice_id, 400);
     const status = () => request(statusApp).get(`/api/photo-checkout/${order.checkout_token}`).set('X-Photo-Checkout-Key', browserKey);
     expect((await status()).body.invoice).toMatchObject({ total_cents: 1000, outstanding_cents: 600 });
@@ -524,6 +532,16 @@ describe('codex review round 2', () => {
     const [row] = await db('invoices').insert({ ...copy, invoice_number: `${copy.invoice_number}-${crypto.randomBytes(2).toString('hex')}`, status, replaces_invoice_id: of }).returning('id');
     return idOf(row);
   };
+
+  test('with Bills switched off, bank transfer is not offered', async () => {
+    await db('feature_flags').where({ key: 'bills' }).del();
+    await db('feature_flags').insert({ key: 'bills', value: false });
+    try {
+      expect(await invoiceCheckout.invoiceSettings()).toMatchObject({ ready: false, bills_enabled: false });
+    } finally {
+      await db('feature_flags').where({ key: 'bills' }).update({ value: true });
+    }
+  });
 
   test('without a bank account, bank transfer is not offered', async () => {
     const accounts = await db('business_bank_accounts').select('*');

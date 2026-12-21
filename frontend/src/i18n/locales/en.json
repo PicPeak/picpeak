@@ -3268,7 +3268,9 @@
         "vatGoneHelp": "Bank transfer is unavailable until you choose an active VAT code or “No VAT”.",
         "vatUnavailable": "{{code}} (no longer active)",
         "noBankAccount": "No bank account for invoices",
-        "noBankAccountHelp": "Invoices name the account customers pay into. Add one under Business profile → Bank accounts; bank transfer stays unavailable until then."
+        "noBankAccountHelp": "Invoices name the account customers pay into. Add one under Business profile → Bank accounts; bank transfer stays unavailable until then.",
+        "billsOff": "Bills are switched off",
+        "billsOffHelp": "Bank transfer creates PicPeak invoices. Turn on Bills under Settings → Features to offer it."
       }
     },
     "loadingSettings": "Loading settings...",

@@ -12,10 +12,12 @@ interface CheckoutStatus {
   gallery_url: string;
   gallery_slug: string;
   purchased_photo_ids: number[];
+  /** Bank transfer: the photos ordered, out of the cart from now on. */
+  ordered_photo_ids?: number[];
   download_url: string | null;
   payment_provider?: string;
   /** Bank transfer: the invoice the photographer sent. */
-  invoice?: { number: string; total_cents: number; outstanding_cents?: number; status?: string; currency: string; due_date: string | null };
+  invoice?: { number?: string; total_cents?: number; outstanding_cents?: number; status?: string; currency?: string; due_date?: string | null };
 }
 
 export const PhotoCheckoutPage: React.FC = () => {
@@ -40,11 +42,14 @@ export const PhotoCheckoutPage: React.FC = () => {
         if (stopped) return;
         setData(response.data);
         setError(false);
-        if (response.data.status === 'completed') {
+        // Paid photos, and a bank-transfer order's photos from the moment it
+        // is placed (it is binding), leave the cart.
+        const done = response.data.status === 'completed' ? response.data.purchased_photo_ids : response.data.ordered_photo_ids || [];
+        if (done.length) {
           try {
             const key = `picpeak_photo_cart_${response.data.gallery_slug}`;
             const cart: unknown = JSON.parse(sessionStorage.getItem(key) || '[]');
-            if (Array.isArray(cart)) sessionStorage.setItem(key, JSON.stringify(cart.filter((item) => !response.data.purchased_photo_ids.includes(item?.id))));
+            if (Array.isArray(cart)) sessionStorage.setItem(key, JSON.stringify(cart.filter((item) => !done.includes(item?.id))));
           } catch { /* Storage is optional; purchase access does not depend on it. */ }
         }
         if (['pending', 'creation_unknown', 'processing', 'refund_pending'].includes(response.data.status) && ++attempts < 30) {
@@ -105,9 +110,9 @@ export const PhotoCheckoutPage: React.FC = () => {
       <div role="status" aria-live="polite">
         <h1 className="text-2xl font-semibold text-theme">{title}</h1>
         <p className="mt-3 text-muted-theme">{help}</p>
-        {awaitingTransfer && data?.invoice && <p className="mt-3 text-theme">
+        {awaitingTransfer && data?.invoice?.number && <p className="mt-3 text-theme">
           {t('photoSales.invoiceSummary', 'Invoice {{number}} · {{amount}}', { number: data.invoice.number,
-            amount: formatPhotoPrice((data.invoice.outstanding_cents ?? data.invoice.total_cents) / 100, data.invoice.currency) })}
+            amount: formatPhotoPrice((data.invoice.outstanding_cents ?? data.invoice.total_cents ?? 0) / 100, data.invoice.currency) })}
         </p>}
       </div>
       <div className="mt-6 flex flex-wrap justify-center gap-3">

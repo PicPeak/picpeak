@@ -281,6 +281,9 @@ export const PaymentsTab: React.FC = () => {
       {data.invoice.enabled && data.invoice.vat_ready === false && <Notice tone="warning" title={t('settings.payments.invoice.vatGone', 'The chosen VAT code is no longer active')}>
         {t('settings.payments.invoice.vatGoneHelp', 'Bank transfer is unavailable until you choose an active VAT code or “No VAT”.')}
       </Notice>}
+      {data.invoice.bills_enabled === false && <Notice tone="warning" title={t('settings.payments.invoice.billsOff', 'Bills are switched off')}>
+        {t('settings.payments.invoice.billsOffHelp', 'Bank transfer creates PicPeak invoices. Turn on Bills under Settings → Features to offer it.')}
+      </Notice>}
       {data.invoice.bank_account_ready === false && <Notice tone="warning" title={t('settings.payments.invoice.noBankAccount', 'No bank account for invoices')}>
         {t('settings.payments.invoice.noBankAccountHelp', 'Invoices name the account customers pay into. Add one under Business profile → Bank accounts; bank transfer stays unavailable until then.')}
       </Notice>}

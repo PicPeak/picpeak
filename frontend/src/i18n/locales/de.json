@@ -4001,7 +4001,9 @@
         "vatGoneHelp": "Die Zahlung per Überweisung ist nicht verfügbar, bis Sie einen aktiven Steuerschlüssel oder „Keine Umsatzsteuer“ wählen.",
         "vatUnavailable": "{{code}} (nicht mehr aktiv)",
         "noBankAccount": "Kein Bankkonto für Rechnungen",
-        "noBankAccountHelp": "Rechnungen nennen das Konto, auf das Kunden zahlen. Legen Sie eines unter Geschäftsprofil → Bankverbindungen an; bis dahin ist die Zahlung per Überweisung nicht verfügbar."
+        "noBankAccountHelp": "Rechnungen nennen das Konto, auf das Kunden zahlen. Legen Sie eines unter Geschäftsprofil → Bankverbindungen an; bis dahin ist die Zahlung per Überweisung nicht verfügbar.",
+        "billsOff": "Rechnungen sind ausgeschaltet",
+        "billsOffHelp": "Die Zahlung per Überweisung erstellt PicPeak-Rechnungen. Schalten Sie Rechnungen unter Einstellungen → Funktionen ein, um sie anzubieten."
       }
     },
     "loadingSettings": "Einstellungen werden geladen...",

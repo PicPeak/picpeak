@@ -31,10 +31,15 @@ router.get('/:token', async (req, res) => {
     const invoice = order.invoice_id
       ? await require('../modules/photoSales/invoiceCheckout').liveInvoice(db, order.invoice_id)
       : null;
+    // An invoice not sent yet may still change: only its state is shown.
+    const issued = invoice && !['scheduled', 'pending_delivery', 'draft'].includes(invoice.status);
     return res.json({
       status: order.status,
       payment_provider: order.payment_provider,
-      ...(invoice ? { invoice: {
+      // The photos of a bank-transfer order: the cart drops them once ordered.
+      ...(order.payment_provider === 'invoice' ? { ordered_photo_ids: quote.lines.map((line) => line.photoId) } : {}),
+      ...(invoice && !issued ? { invoice: { status: invoice.status } } : {}),
+      ...(issued ? { invoice: {
         number: invoice.invoice_number, total_cents: Number(invoice.total_amount_minor),
         // What is still to pay after partial transfers, and whether the
         // invoice was cancelled (the buyer must not pay that one).

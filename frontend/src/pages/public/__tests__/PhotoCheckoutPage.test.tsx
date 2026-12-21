@@ -74,4 +74,11 @@ describe('photo checkout confirmation', () => {
     expect(await screen.findByRole('heading', { name: 'Your invoice is being prepared' })).toBeInTheDocument();
     expect(screen.queryByText(/Invoice RE-2026-001/)).not.toBeInTheDocument();
   });
+  it('takes a placed bank-transfer order\'s photos out of the cart at once', async () => {
+    sessionStorage.setItem('picpeak_photo_cart_example', JSON.stringify([{ id: 1 }, { id: 2 }, { id: 3 }]));
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...status('awaiting_confirmation'), payment_provider: 'invoice', ordered_photo_ids: [1, 3] } });
+    show();
+    await screen.findByRole('heading', { name: 'Your order has been sent' });
+    expect(sessionStorage.getItem('picpeak_photo_cart_example')).toBe(JSON.stringify([{ id: 2 }]));
+  });
 });
