@@ -87,6 +87,13 @@ describe('BookingCalendarsTab', () => {
         clientId: null,
         redirectUri: 'https://studio.example.com/api/admin/booking/calendars/oauth/google/callback',
       },
+      microsoft: {
+        configured: false,
+        viaEnv: false,
+        clientId: null,
+        tenantId: 'common',
+        redirectUri: 'https://studio.example.com/api/admin/booking/calendars/oauth/microsoft/callback',
+      },
     });
   });
 
@@ -191,6 +198,78 @@ describe('BookingCalendarsTab', () => {
         writeBackMode: 'accepted',
       });
       expect(onRedirect).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/v2/auth?state=abc');
+    });
+  });
+
+  it('switches to Microsoft 365 tab, saves tenant credentials, and starts OAuth connect', async () => {
+    listCalendars.mockResolvedValue([]);
+    saveOAuthConfig.mockImplementation(async () => {
+      getOAuthConfig.mockResolvedValue({
+        microsoft: {
+          configured: true,
+          viaEnv: false,
+          clientId: 'ms-client-id',
+          tenantId: 'contoso.onmicrosoft.com',
+          redirectUri: 'https://studio.example.com/api/admin/booking/calendars/oauth/microsoft/callback',
+        },
+      });
+      return {
+        config: { configured: true, viaEnv: false, clientId: 'ms-client-id', tenantId: 'contoso.onmicrosoft.com' },
+        providers: {},
+      };
+    });
+    startOAuthConnect.mockResolvedValue({ authUrl: 'https://login.microsoftonline.com/contoso/oauth2/v2.0/authorize?state=xyz' });
+
+    const { onRedirect } = renderTab();
+    await screen.findByText('Connect a calendar');
+    await userEvent.click(screen.getByRole('tab', { name: 'Microsoft 365' }));
+
+    expect(await screen.findByText('https://studio.example.com/api/admin/booking/calendars/oauth/microsoft/callback')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Client ID'), 'ms-client-id');
+    await userEvent.type(screen.getByLabelText('Client secret'), 'ms-fixture-val');
+    const tenantInput = screen.getByLabelText('Tenant ID (optional)');
+    await userEvent.clear(tenantInput);
+    await userEvent.type(tenantInput, 'contoso.onmicrosoft.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Save OAuth credentials' }));
+
+    await waitFor(() => {
+      expect(saveOAuthConfig).toHaveBeenCalledWith('microsoft', {
+        clientId: 'ms-client-id',
+        clientSecret: 'ms-fixture-val',
+        tenantId: 'contoso.onmicrosoft.com',
+      });
+    });
+
+    const connectBtn = await screen.findByRole('button', { name: /Connect with Microsoft/i });
+    await waitFor(() => expect(connectBtn).toBeEnabled());
+    await userEvent.click(connectBtn);
+
+    await waitFor(() => {
+      expect(onRedirect).toHaveBeenCalledWith('https://login.microsoftonline.com/contoso/oauth2/v2.0/authorize?state=xyz');
+    });
+  });
+
+  it('switches to iCal URL tab and connects a read-only .ics feed', async () => {
+    listCalendars.mockResolvedValue([]);
+    createCalendarConnection.mockResolvedValue({ id: 3 });
+
+    renderTab();
+    await screen.findByText('Connect a calendar');
+    await userEvent.click(screen.getByRole('tab', { name: 'iCal URL' }));
+
+    await userEvent.type(screen.getByLabelText('Label'), 'Proton Personal');
+    await userEvent.type(screen.getByLabelText('iCal / webcal feed URL'), 'https://calendar.proton.me/api/calendar/v1/url/token/calendar.ics');
+    await userEvent.click(screen.getByRole('button', { name: 'Connect iCal feed' }));
+
+    await waitFor(() => {
+      expect(createCalendarConnection).toHaveBeenCalledWith({
+        provider: 'ics',
+        name: 'Proton Personal',
+        serverUrl: 'https://calendar.proton.me/api/calendar/v1/url/token/calendar.ics',
+        allowPrivateNetwork: false,
+        failClosed: true,
+        writeBackMode: 'off',
+      });
     });
   });
 

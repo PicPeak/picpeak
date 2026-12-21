@@ -10653,7 +10653,7 @@
       "externalSyncRetry": "Erneut versuchen",
       "externalSyncRetried": "Kalender ist auf dem aktuellen Stand.",
       "calendars": {
-        "intro": "Verbinden Sie externe Kalender (Google Kalender, Apple iCloud, Fastmail, Nextcloud, Radicale, Mailbox.org, Synology u. v. m.) für Echtzeit-Konfliktprüfungen und automatische Zwei-Wege-Synchronisierung von Buchungen.",
+        "intro": "Verbinden Sie externe Kalender (Google Kalender, Microsoft 365 / Outlook, Apple iCloud, Fastmail, Nextcloud, Radicale, iCal-URLs u. v. m.) für Echtzeit-Konfliktprüfungen und automatische Zwei-Wege-Synchronisierung von Buchungen.",
         "paused": "Pausiert",
         "pause": "Pausieren",
         "resume": "Fortsetzen",
@@ -10720,6 +10720,18 @@
           "hint": "Erstellen Sie in der Google Cloud Console einen OAuth-Client vom Typ Webanwendung mit aktivierter Google Calendar API, fügen Sie die folgende Weiterleitungs-URI hinzu und autorisieren Sie Ihr Google-Konto.",
           "namePlaceholder": "Studio Google-Kalender",
           "connectButton": "Mit Google verbinden"
+        },
+        "microsoft": {
+          "hint": "Registrieren Sie eine Webanwendung in Microsoft Entra ID (Azure) mit den delegierten Berechtigungen Calendars.ReadWrite und User.Read, fügen Sie die folgende Weiterleitungs-URI hinzu und autorisieren Sie Ihr Microsoft-365- oder Outlook.com-Konto.",
+          "namePlaceholder": "Studio Outlook-Kalender",
+          "connectButton": "Mit Microsoft verbinden"
+        },
+        "ics": {
+          "hint": "Abonnieren Sie beliebige schreibgeschützte .ics- oder webcal://-Feeds (Proton Calendar, geteilte Teamkalender, Airbnb/Booking.com usw.), um belegte Zeitfenster zu sperren. Feed-URLs werden verschlüsselt gespeichert. Externe Kalender-Feeds werden bis zu 3 Minuten zwischengespeichert. Verfügbarkeitsprüfungen bei der Buchung können daher Kalenderinformationen verwenden, die bis zu 3 Minuten alt sind.",
+          "namePlaceholder": "Proton Calendar (schreibgeschützt)",
+          "fieldUrl": "iCal- / webcal-Feed-URL",
+          "connectButton": "iCal-Feed verbinden",
+          "cardReadOnlyNote": "Schreibgeschützter iCal-Feed – wird ausschließlich für Echtzeit-Konfliktprüfungen verwendet."
         }
       },
       "applyReviewHint": "{{amount}} sind eingegangen. Mit dem Verbuchen auf einer Rechnung ist die Prüfung erledigt.",

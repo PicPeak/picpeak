@@ -26,13 +26,17 @@ const { toStoredTimestamp, toIso } = require('../../utils/dateNormalize');
 const { isTruthyFlag } = require('../../utils/lineItemTotals');
 const caldavProvider = require('./caldavProvider');
 const googleProvider = require('./googleProvider');
+const microsoftProvider = require('./microsoftProvider');
+const icsFeedProvider = require('./icsFeedProvider');
 const oauthState = require('./oauthState');
 
 const PROVIDERS = Object.freeze({
   caldav: caldavProvider,
   google: googleProvider,
+  microsoft: microsoftProvider,
+  ics: icsFeedProvider,
 });
-const OAUTH_PROVIDERS = Object.freeze(['google']);
+const OAUTH_PROVIDERS = Object.freeze(['google', 'microsoft']);
 const WRITE_BACK_MODES = Object.freeze(['off', 'accepted', 'pending']);
 
 const DAY_MS = 86400000;
@@ -78,6 +82,7 @@ function runtimeConnection(row, overrideCredentials = null) {
     provider: row.provider,
     name: row.name,
     serverUrl: row.server_url,
+    feedUrl: creds.feedUrl ?? null,
     username: row.username,
     password: creds.password ?? null,
     accessToken: creds.accessToken ?? null,
@@ -147,8 +152,11 @@ function sanitizeSyncError(err) {
 function invalidateCache(connectionId = null) {
   if (connectionId == null) {
     hotCache.clear();
+    icsFeedProvider.clearFeedCache();
     return;
   }
+  // Drop the provider's per-connection feed cache (values and failures) too.
+  icsFeedProvider.clearFeedCacheForConnection(connectionId);
   const prefix = `${connectionId}:`;
   for (const key of hotCache.keys()) {
     if (key.startsWith(prefix)) hotCache.delete(key);
@@ -641,13 +649,6 @@ async function createConnection(input, adminId = null, { isSuperAdmin = false } 
   const name = String(input.name || '').trim().slice(0, 120);
   if (!name) throw new AppError('Calendar connection name is required', 400, 'VALIDATION');
 
-  const serverUrl = String(input.serverUrl || '').trim();
-  const username = String(input.username || '').trim();
-  const password = String(input.password || '');
-  if (!serverUrl || !username || !password) {
-    throw new AppError('Server URL, username, and password are required', 400, 'VALIDATION');
-  }
-  const writeBackMode = WRITE_BACK_MODES.includes(input.writeBackMode) ? input.writeBackMode : 'accepted';
   const allowPrivateNetwork = Boolean(input.allowPrivateNetwork);
   if (allowPrivateNetwork && !isSuperAdmin) {
     throw new AppError(
@@ -657,17 +658,39 @@ async function createConnection(input, adminId = null, { isSuperAdmin = false } 
     );
   }
   const failClosed = input.failClosed !== undefined ? Boolean(input.failClosed) : true;
-
-  // Test credentials & discover calendars live BEFORE storing anything.
-  const discovered = await provider.discoverCalendars({
-    serverUrl,
-    username,
-    password,
-    allowPrivateNetwork,
-  });
-
-  const encrypted = secretBox.encryptSecret(JSON.stringify({ password }));
   const nowTs = ts(new Date());
+
+  let serverUrl;
+  let username = null;
+  let encrypted;
+  let writeBackMode;
+  let discovered;
+
+  if (providerId === 'ics') {
+    const rawUrl = String(input.serverUrl || '').trim();
+    if (!rawUrl) throw new AppError('iCal feed URL is required', 400, 'VALIDATION');
+    const feedUrl = icsFeedProvider.normalizeFeedUrl(rawUrl);
+    discovered = await provider.discoverCalendars({ name, feedUrl, allowPrivateNetwork });
+    serverUrl = icsFeedProvider.maskFeedUrl(feedUrl);
+    encrypted = secretBox.encryptSecret(JSON.stringify({ feedUrl }));
+    writeBackMode = 'off';
+  } else {
+    serverUrl = String(input.serverUrl || '').trim();
+    username = String(input.username || '').trim();
+    const password = String(input.password || '');
+    if (!serverUrl || !username || !password) {
+      throw new AppError('Server URL, username, and password are required', 400, 'VALIDATION');
+    }
+    writeBackMode = WRITE_BACK_MODES.includes(input.writeBackMode) ? input.writeBackMode : 'accepted';
+    // Test credentials & discover calendars live BEFORE storing anything.
+    discovered = await provider.discoverCalendars({
+      serverUrl,
+      username,
+      password,
+      allowPrivateNetwork,
+    });
+    encrypted = secretBox.encryptSecret(JSON.stringify({ password }));
+  }
 
   const id = await db.transaction(async (trx) => {
     const inserted = await trx('booking_calendar_connections').insert({
@@ -687,11 +710,11 @@ async function createConnection(input, adminId = null, { isSuperAdmin = false } 
       updated_at: nowTs,
     }).returning('id');
     const connId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
-    await syncDiscoveredCalendars(trx, connId, discovered, { autoAssignWriteTarget: true });
+    await syncDiscoveredCalendars(trx, connId, discovered, { autoAssignWriteTarget: !provider.readOnly });
     return connId;
   });
 
-  invalidateCache();
+  invalidateCache(id);
   return getConnectionOut(id);
 }
 
@@ -724,9 +747,28 @@ async function updateConnection(id, patch, { isSuperAdmin = false } = {}) {
     if (!WRITE_BACK_MODES.includes(patch.writeBackMode)) {
       throw new AppError('Invalid writeBackMode', 400, 'VALIDATION');
     }
-    updates.write_back_mode = patch.writeBackMode;
+    updates.write_back_mode = existingProvider.readOnly ? 'off' : patch.writeBackMode;
   }
-  if (!existingProvider.oauth) {
+  if (existing.provider === 'ics') {
+    if (patch.serverUrl !== undefined && String(patch.serverUrl).trim()) {
+      const submitted = String(patch.serverUrl).trim();
+      // The admin API only ever shows a masked URL; echoing it back must not
+      // replace the stored real feed URL with a broken one.
+      if (icsFeedProvider.isMaskedFeedUrl(submitted) || submitted === existing.server_url) {
+        throw new AppError('Paste the full feed URL to replace it; the masked address cannot be used.', 400, 'ICS_MASKED_URL');
+      }
+      const feedUrl = icsFeedProvider.normalizeFeedUrl(submitted);
+      // A private-network approval belongs to the old address: changing the URL
+      // resets it unless a Super Admin re-approves in the same request.
+      if (isTruthyFlag(existing.allow_private_network) && !(patch.allowPrivateNetwork === true && isSuperAdmin)) {
+        updates.allow_private_network = false;
+      }
+      // Old feed's cached text/failures belong to the old address.
+      icsFeedProvider.clearFeedCacheForConnection(id);
+      updates.server_url = icsFeedProvider.maskFeedUrl(feedUrl);
+      updates.credentials_encrypted = secretBox.encryptSecret(JSON.stringify({ feedUrl }));
+    }
+  } else if (!existingProvider.oauth) {
     const nextUrl = patch.serverUrl !== undefined ? String(patch.serverUrl).trim() : '';
     const nextUser = patch.username !== undefined ? String(patch.username).trim() : '';
     const nextPass = patch.password !== undefined ? String(patch.password) : '';
@@ -853,7 +895,7 @@ async function deleteConnection(id) {
     return trx('booking_calendar_connections').where({ id }).del();
   });
   if (!deleted) throw new AppError('Calendar connection not found', 404);
-  invalidateCache();
+  invalidateCache(id);
 }
 
 // ---------------------------------------------------------------------

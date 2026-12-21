@@ -400,6 +400,224 @@ function expandRRuleStarts(startParsed, durationMs, rruleRaw, rangeStartMs, rang
 }
 
 /**
+ * Parse an RRULE's UNTIL value exactly the way `expandRRuleStarts` interprets
+ * it (same `parseIcsDate` call with empty params, same date-only end-of-day
+ * adjustment), so a pre-check based on it can never diverge from expansion.
+ * Returns null when the rule has no UNTIL or the value cannot be parsed.
+ */
+function rruleUntilMs(rruleRaw, fallbackTimezone) {
+  const m = /(?:^|;)UNTIL=([^;]+)/i.exec(String(rruleRaw || ''));
+  if (!m) return null;
+  const u = parseIcsDate(m[1].trim(), {}, fallbackTimezone);
+  if (!u) return null;
+  return u.isDateOnly ? u.ms + DAY_MS - 1 : u.ms;
+}
+
+function safeParseIcsDate(value, params, fallbackTimezone) {
+  try {
+    return parseIcsDate(value, params, fallbackTimezone);
+  } catch (_) {
+    return null; // e.g. unsupported TZID -> caller treats as unplaceable
+  }
+}
+
+/** Parse one RDATE item into `{ startMs, endMs }`, or null when unplaceable. */
+function parseRdateOccurrence(raw, params, fallbackTimezone, durationMs) {
+  const slash = raw.indexOf('/');
+  const isPeriod = String(params?.VALUE || '').toUpperCase() === 'PERIOD';
+  if (slash !== -1 || isPeriod) {
+    // A PERIOD value without "/" is malformed: unplaceable (fail closed).
+    if (slash === -1) return null;
+    const startParsed = safeParseIcsDate(raw.slice(0, slash), params, fallbackTimezone);
+    if (!startParsed) return null;
+    const tail = raw.slice(slash + 1).trim();
+    const durMs = parseDurationMs(tail);
+    if (durMs !== null) {
+      // A non-positive period duration is malformed: unplaceable, not zero-length.
+      if (durMs <= 0) return null;
+      return { startMs: startParsed.ms, endMs: startParsed.ms + durMs };
+    }
+    const endParsed = safeParseIcsDate(tail, params, fallbackTimezone);
+    if (!endParsed || endParsed.ms <= startParsed.ms) return null;
+    return { startMs: startParsed.ms, endMs: endParsed.ms };
+  }
+  const parsed = safeParseIcsDate(raw, params, fallbackTimezone);
+  if (!parsed) return null;
+  // A plain RDATE occurrence lasts as long as the event itself; a date-only
+  // occurrence spans at least its whole day.
+  const occDuration = parsed.isDateOnly ? Math.max(durationMs, DAY_MS) : durationMs;
+  return { startMs: parsed.ms, endMs: parsed.ms + occDuration };
+}
+
+/**
+ * True when at least one RDATE occurrence of `ev` could produce a busy
+ * interval overlapping `[rangeStartMs, rangeEndMs)`. RDATE expansion is
+ * unsupported, so an occurrence that cannot be placed at all counts as
+ * reaching the window (fail closed) rather than being silently dropped.
+ */
+function rdateReachesWindow(ev, durationMs, rangeStartMs, rangeEndMs, fallbackTimezone) {
+  for (const prop of ev.rdates || []) {
+    for (const item of String(prop.value || '').split(',')) {
+      const raw = item.trim();
+      if (!raw) continue;
+      const occ = parseRdateOccurrence(raw, prop.params, fallbackTimezone, durationMs);
+      if (!occ) return true;
+      if (occ.startMs < rangeEndMs && occ.endMs > rangeStartMs) return true;
+    }
+  }
+  return false;
+}
+
+/** Effective busy duration of a VEVENT, with the parser's defaults. */
+function computeEventDuration(ev, startParsed, fallbackTimezone) {
+  let durationMs = null;
+  if (ev.dtend) {
+    const endParsed = parseIcsDate(ev.dtend.value, ev.dtend.params, fallbackTimezone);
+    if (endParsed && endParsed.ms > startParsed.ms) durationMs = endParsed.ms - startParsed.ms;
+  } else if (ev.duration) {
+    durationMs = parseDurationMs(ev.duration);
+  }
+  if (!durationMs || durationMs <= 0) durationMs = startParsed.isDateOnly ? DAY_MS : 3600000;
+  return durationMs;
+}
+
+// Margin that covers every real-world UTC offset (+/-14h) plus DST shifts.
+const TZ_APPROX_MARGIN_MS = 36 * 3600000;
+
+/**
+ * An event whose DTSTART uses a TZID we cannot resolve (e.g. an Outlook
+ * "W. Europe Standard Time") is skippable only when it is clearly outside the
+ * window even if the unknown zone were off by any real offset: the wall clock
+ * is read as UTC and a generous margin is applied. Anything closer to the
+ * window fails closed, exactly as before.
+ */
+function unresolvedZoneEventIsClearlyOutside(ev, rangeStartMs, rangeEndMs) {
+  const approx = (prop) => {
+    if (!prop) return null;
+    try {
+      return parseIcsDate(prop.value, { ...prop.params, TZID: undefined }, 'UTC');
+    } catch (_) {
+      return null;
+    }
+  };
+  const start = approx(ev.dtstart);
+  if (!start) return false;
+  if (start.ms - TZ_APPROX_MARGIN_MS >= rangeEndMs) return true;
+  if (ev.rrule) {
+    const untilMs = rruleUntilMs(ev.rrule, 'UTC');
+    const end = approx(ev.dtend);
+    const dur = end && end.ms > start.ms ? end.ms - start.ms : (ev.duration ? parseDurationMs(ev.duration) || 0 : 0);
+    const longest = Math.max(dur, DAY_MS);
+    return untilMs !== null && untilMs + longest + TZ_APPROX_MARGIN_MS <= rangeStartMs;
+  }
+  const end = approx(ev.dtend);
+  const dur = end && end.ms > start.ms ? end.ms - start.ms : (ev.duration ? parseDurationMs(ev.duration) || 0 : 0);
+  return start.ms + Math.max(dur, DAY_MS) + TZ_APPROX_MARGIN_MS <= rangeStartMs;
+}
+
+/** Strip COUNT/UNTIL so a continuation rule can never under-report a bounded series. */
+function stripRuleBounds(rule) {
+  return String(rule).replace(/;?(?:COUNT|UNTIL)=[^;]*/gi, '').replace(/^;/, '');
+}
+
+function stripByDay(rule) {
+  return String(rule).replace(/;?BYDAY=[^;]*/gi, '').replace(/^;/, '');
+}
+
+/**
+ * Conservative handling of a RANGE=THISANDFUTURE override whose RECURRENCE-ID
+ * is outside the queried window: emit every occurrence the override could
+ * plausibly contribute as busy, IN ADDITION to the parent series' original
+ * occurrences. Providers disagree on THISANDFUTURE semantics and RFC 5545
+ * leaves the RANGE/COUNT/UNTIL interplay unspecified, so instead of picking
+ * one interpretation the union covers the named ones for EACH override — a
+ * superset of the real busy time whenever every override's continuation
+ * follows one of them, under any per-override choice or mixing:
+ *   (a) the override's own RRULE, if it carries one, from the override's DTSTART;
+ *   (b) the parent series' rule re-anchored at the override's DTSTART;
+ *   (b') the same rules with BYDAY dropped, i.e. following the weekday the
+ *       override moved to (providers that shift BYDAY with the instance);
+ *   (c) the parent series' original pattern kept (parent's calendar date),
+ *       moved to the override's new time of day in the override's zone.
+ * Scope: each continuation is generated from the parent's original rule or
+ * that override's own rule. A provider that applies a later override onto a
+ * PRECEDING override's already-modified pattern (an accumulated
+ * transformation) is not modelled; where such a pattern matches none of the
+ * interpretations above its occurrences may be missed. That residual gap is a
+ * documented product compromise, like the union itself.
+ * COUNT and UNTIL are deliberately stripped from continuation rules — the
+ * continuation is intentional, unbounded over-blocking, not exact expansion.
+ * Occurrences before the override's effective date are dropped (the parent
+ * series covers them); the effective date is the earlier of the
+ * RECURRENCE-ID date and the override's own DTSTART date, so an instance
+ * moved earlier is never discarded. Emission is charged to the shared parse
+ * budget and deduplicated across all overrides. Unsupported or unplaceable
+ * continuation data fails closed.
+ */
+function emitThisAndFutureContinuation(ev, parentEvent, overrideParsed, ctx) {
+  const { rangeStartMs, rangeEndMs, fallbackTimezone, budget, intervals, seen } = ctx;
+  const failClosed = () => new AppError('External calendar contains an unexpanded RANGE=THISANDFUTURE recurrence override.', 502, 'ICS_UNSUPPORTED_RECURRENCE');
+  if (!ev.dtstart) throw failClosed();
+  const startParsed = parseIcsDate(ev.dtstart.value, ev.dtstart.params, fallbackTimezone);
+  if (!startParsed) throw failClosed();
+  const durationMs = computeEventDuration(ev, startParsed, fallbackTimezone);
+  const midnight = (parsed) => (parsed.isDateOnly
+    ? parsed.ms
+    : tz.zonedWallClockToUtc(parsed.parts.y, parsed.parts.mo, parsed.parts.d, 0, 0, parsed.zone).getTime());
+  const thresholdMs = Math.min(midnight(overrideParsed), midnight(startParsed));
+  const emit = (ms) => {
+    if (ms < thresholdMs) return;
+    const end = ms + durationMs;
+    if (end <= rangeStartMs || ms >= rangeEndMs) return;
+    const key = `${ev.uid || ''}|${ms}|${end}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    chargeBudget(budget, 1);
+    intervals.push({ uid: ev.uid || null, start: ms, end });
+  };
+  const emitOccurrences = (starts) => { for (const occ of starts) emit(occ.ms); };
+
+  const parentRrule = (parentEvent && parentEvent.rrule) || null;
+  const rules = new Set();
+  for (const r of [ev.rrule, parentRrule]) {
+    if (!r) continue;
+    const bare = stripRuleBounds(r);
+    rules.add(bare);
+    if (/(?:^|;)BYDAY=/i.test(bare)) rules.add(stripByDay(bare));
+  }
+  if (!rules.size) {
+    // No rule anywhere: the rescheduled instance itself is all we know.
+    emit(startParsed.ms);
+    return;
+  }
+  for (const rule of rules) {
+    emitOccurrences(expandRRuleStarts(startParsed, durationMs, rule, rangeStartMs, rangeEndMs, fallbackTimezone, budget));
+  }
+  // (c): parent's pattern kept, at the override's new time of day.
+  if (parentRrule && parentEvent.dtstart) {
+    try {
+      const parentStart = parseIcsDate(parentEvent.dtstart.value, parentEvent.dtstart.params, fallbackTimezone);
+      if (parentStart) {
+        // The synthetic anchor is self-consistent: ms is materialised from the
+        // very parts it carries via occurrenceToMs (the expander's own formula).
+        const keptParts = {
+          ...parentStart.parts,
+          hh: startParsed.parts.hh,
+          mi: startParsed.parts.mi,
+          ss: startParsed.parts.ss,
+        };
+        const keptPattern = { ms: 0, isDateOnly: false, zone: startParsed.zone, parts: keptParts };
+        keptPattern.ms = occurrenceToMs(keptParts.y, keptParts.mo, keptParts.d, keptPattern);
+        emitOccurrences(expandRRuleStarts(keptPattern, durationMs, stripRuleBounds(parentRrule), rangeStartMs, rangeEndMs, fallbackTimezone, budget));
+      }
+    } catch (err) {
+      if (err instanceof AppError && err.code !== 'ICS_UNSUPPORTED_TIMEZONE') throw err;
+      /* parent pattern unplaceable - the main loop fails closed on the parent itself */
+    }
+  }
+}
+
+/**
  * Extract opaque busy intervals `{ uid, start, end }` overlapping
  * `[rangeStart, rangeEnd)` from an RFC 5545 iCalendar document.
  */
@@ -448,11 +666,20 @@ function parseBusyEvents(icsText, { rangeStart, rangeEnd, fallbackTimezone = 'UT
     case 'STATUS': cur.status = prop.value.trim().toUpperCase(); break;
     case 'TRANSP': cur.transp = prop.value.trim().toUpperCase(); break;
     case 'RRULE': cur.rrule = prop.value.trim(); break;
-    case 'RDATE': cur.hasRdate = true; break;
+    // Keep the raw RDATE props so the window check can tell an in-window
+    // occurrence (fail closed) from irrelevant ones.
+    case 'RDATE':
+      cur.hasRdate = true;
+      if (!cur.rdates) cur.rdates = [];
+      cur.rdates.push(prop);
+      break;
     case 'RECURRENCE-ID': cur.recurrenceId = prop; break;
     case 'EXDATE':
       for (const item of prop.value.split(',')) {
-        const parsed = parseIcsDate(item, prop.params, fallbackTimezone);
+        // An EXDATE in an unresolvable zone only removes an exclusion: the
+        // occurrence stays busy (over-blocking), which is safe, and it must
+        // not fail a feed over an event that may not even touch the window.
+        const parsed = safeParseIcsDate(item, prop.params, fallbackTimezone);
         if (!parsed) continue;
         if (parsed.isDateOnly) {
           cur.exdateDays.push(dateKey(parsed.parts.y, parsed.parts.mo, parsed.parts.d));
@@ -470,13 +697,49 @@ function parseBusyEvents(icsText, { rangeStart, rangeEnd, fallbackTimezone = 'UT
   // parent RRULE does not also emit the replaced original occurrence.
   const overriddenByUid = new Map();
   const overriddenDaysByUid = new Map();
+  const intervals = [];
+  const continuationCtx = {
+    rangeStartMs, rangeEndMs, fallbackTimezone, budget: parseBudget, intervals, seen: new Set(),
+  };
+  // Parent (non-override) VEVENT per UID: source of the recurrence rule and
+  // original anchor for RANGE=THISANDFUTURE continuations.
+  const parentByUid = new Map();
+  for (const ev of rawEvents) {
+    if (!ev.recurrenceId && ev.uid && !parentByUid.has(ev.uid)) parentByUid.set(ev.uid, ev);
+  }
+  const unsupportedThisAndFuture = () => new AppError('External calendar contains an unexpanded RANGE=THISANDFUTURE recurrence override.', 502, 'ICS_UNSUPPORTED_RECURRENCE');
   for (const ev of rawEvents) {
     if (!ev.recurrenceId) continue;
-    if (String(ev.recurrenceId.params?.RANGE || '').toUpperCase() === 'THISANDFUTURE') {
-      throw new AppError('External calendar contains an unexpanded RANGE=THISANDFUTURE recurrence override.', 502, 'ICS_UNSUPPORTED_RECURRENCE');
+    const isThisAndFuture = String(ev.recurrenceId.params?.RANGE || '').toUpperCase() === 'THISANDFUTURE';
+    // RANGE=THISANDFUTURE cannot be represented exactly without knowing which
+    // provider semantics produced the feed. Fail closed when the override's
+    // RECURRENCE-ID falls inside the window (the reshape happens mid-window)
+    // or cannot be placed at all; otherwise the parent keeps emitting its
+    // original occurrences AND the continuation union is added on top (see
+    // emitThisAndFutureContinuation).
+    if (isThisAndFuture) {
+      let overrideParsed = null;
+      try {
+        overrideParsed = parseIcsDate(ev.recurrenceId.value, ev.recurrenceId.params, fallbackTimezone);
+      } catch (_) { /* unplaceable override date -> fail closed below */ }
+      const overrideMs = overrideParsed ? overrideParsed.ms : null;
+      if (overrideMs === null || (overrideMs >= rangeStartMs && overrideMs < rangeEndMs)) {
+        throw unsupportedThisAndFuture();
+      }
+      // STATUS:CANCELLED ("delete this and following") leaves no rescheduled
+      // series, so its continuation would be phantom busy time. TRANSPARENT is
+      // deliberately NOT suppressed: it may only mark one instance free.
+      if (ev.status !== 'CANCELLED') {
+        emitThisAndFutureContinuation(ev, parentByUid.get(ev.uid) || null, overrideParsed, continuationCtx);
+      }
+      // The override's DTSTART may also be emitted by the ordinary loop below
+      // (duplicate identical intervals: over-blocking only).
+      continue;
     }
     if (!ev.uid) continue;
-    const parsed = parseIcsDate(ev.recurrenceId.value, ev.recurrenceId.params, fallbackTimezone);
+    // A single-instance override whose RECURRENCE-ID zone cannot be resolved
+    // simply fails to exclude the parent occurrence (over-blocking, safe).
+    const parsed = safeParseIcsDate(ev.recurrenceId.value, ev.recurrenceId.params, fallbackTimezone);
     if (!parsed) continue;
     if (parsed.isDateOnly) {
       if (!overriddenDaysByUid.has(ev.uid)) overriddenDaysByUid.set(ev.uid, new Set());
@@ -487,31 +750,44 @@ function parseBusyEvents(icsText, { rangeStart, rangeEnd, fallbackTimezone = 'UT
     }
   }
 
-  const intervals = [];
   for (const ev of rawEvents) {
-    chargeBudget(parseBudget, 1);
     if (ev.status === 'CANCELLED') continue;
     if (ev.transp === 'TRANSPARENT') continue;
-    if (ev.hasRdate) {
-      throw new AppError('External calendar contains an unexpanded RDATE recurrence series.', 502, 'ICS_UNSUPPORTED_RECURRENCE');
-    }
     if (!ev.dtstart) continue;
 
-    const startParsed = parseIcsDate(ev.dtstart.value, ev.dtstart.params, fallbackTimezone);
+    let startParsed;
+    try {
+      startParsed = parseIcsDate(ev.dtstart.value, ev.dtstart.params, fallbackTimezone);
+    } catch (err) {
+      // Unresolvable TZID: skip only when clearly outside the window; an
+      // event that might touch it (or carries RDATEs) still fails closed.
+      if (err && err.code === 'ICS_UNSUPPORTED_TIMEZONE' && !ev.hasRdate
+        && unresolvedZoneEventIsClearlyOutside(ev, rangeStartMs, rangeEndMs)) continue;
+      throw err;
+    }
     if (!startParsed) continue;
 
-    let durationMs = null;
-    if (ev.dtend) {
-      const endParsed = parseIcsDate(ev.dtend.value, ev.dtend.params, fallbackTimezone);
-      if (endParsed && endParsed.ms > startParsed.ms) {
-        durationMs = endParsed.ms - startParsed.ms;
-      }
-    } else if (ev.duration) {
-      durationMs = parseDurationMs(ev.duration);
+    const durationMs = computeEventDuration(ev, startParsed, fallbackTimezone);
+
+    // RDATE occurrences can lie far from DTSTART and RDATE expansion is
+    // unsupported, so an event fails closed only when one could reach the
+    // window (an unplaceable occurrence counts as reaching it).
+    if (ev.hasRdate && rdateReachesWindow(ev, durationMs, rangeStartMs, rangeEndMs, fallbackTimezone)) {
+      throw new AppError('External calendar contains an unexpanded RDATE recurrence series.', 502, 'ICS_UNSUPPORTED_RECURRENCE');
     }
-    if (!durationMs || durationMs <= 0) {
-      durationMs = startParsed.isDateOnly ? DAY_MS : 3600000;
+    // Events wholly outside the queried window never cost parse budget and can
+    // never fail the whole feed (one odd far-away event must not block booking).
+    const outsideWindow = ev.rrule
+      ? startParsed.ms >= rangeEndMs
+      : (startParsed.ms + durationMs <= rangeStartMs || startParsed.ms >= rangeEndMs);
+    if (outsideWindow) continue;
+    // UNTIL bounds the last recurrence START, so a series that ended before
+    // the window can never overlap it; skip it before its rule is validated.
+    if (ev.rrule) {
+      const untilMs = rruleUntilMs(ev.rrule, fallbackTimezone);
+      if (untilMs !== null && untilMs + durationMs <= rangeStartMs) continue;
     }
+    chargeBudget(parseBudget, 1);
 
     const excludedMs = new Set(ev.exdates);
     const excludedDays = new Set(ev.exdateDays);
