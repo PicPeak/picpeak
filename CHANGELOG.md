@@ -5,6 +5,20 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.226.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.225.1-beta.0...v3.226.0-beta.0) (2026-12-21)
+
+
+### Features
+
+* **booking:** add Microsoft 365 and iCal feed calendar sync ([#2833](https://github.com/PicPeak/picpeak/issues/2833)) ([7277560](https://github.com/PicPeak/picpeak/commit/727756007645e9f6e22b724a9a119bbee66f8876))
+* **galleries:** photo order under Appearance, a default for new galleries, Explorer-like filename order ([#2865](https://github.com/PicPeak/picpeak/issues/2865)) ([e909365](https://github.com/PicPeak/picpeak/commit/e909365e55156a752ab900a52a3bddce23b3666d))
+
+
+### Bug Fixes
+
+* **embed:** show the gallery's default photo order ([#2867](https://github.com/PicPeak/picpeak/issues/2867)) ([8e7fd85](https://github.com/PicPeak/picpeak/commit/8e7fd85471169623641be302ab01594cd32ae7f7))
+* **gallery:** page a filename-sorted gallery in the order it shows ([#2866](https://github.com/PicPeak/picpeak/issues/2866)) ([323f34f](https://github.com/PicPeak/picpeak/commit/323f34f5b1ec11a697af72b46e03fba43742dc8b))
+
 ## [3.225.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.225.0-beta.0...v3.225.1-beta.0) (2026-12-20)
 
 
