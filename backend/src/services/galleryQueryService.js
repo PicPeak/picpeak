@@ -171,15 +171,16 @@ async function pageByDisplayName(photosQuery, { limit, page, sortOrder, videosFi
   const { compareFilenames } = require('../utils/filenameOrder');
   const direction = sortOrder === 'asc' ? 1 : -1;
   const rank = (photo) => (videosFirst && isVideoRow(photo) ? 0 : 1);
-  // Equal names keep the order the browser receives them in (the default
-  // list order: newest upload first, then the higher id), in either
-  // direction: its name sort leaves ties as they arrive.
-  const tie = (a, b) => (new Date(b.uploaded_at).getTime() || 0) - (new Date(a.uploaded_at).getTime() || 0) || b.id - a.id;
+  // Equal names keep the order the browser receives them in, in either
+  // direction: the rows come in the default list order (newest upload
+  // first, then the higher id, as the database orders them) and the sort is
+  // stable, as the browser's name sort leaves ties as they arrive.
   const order = (a, b) => (rank(a) - rank(b))
-    || direction * compareFilenames(a.original_filename || a.filename, b.original_filename || b.filename) || tie(a, b);
-  if (!limit) return (await photosQuery.clone().clearOrder()).sort(order);
-  const keys = await photosQuery.clone().clearSelect().clearOrder()
-    .select('photos.id', 'photos.filename', 'photos.original_filename', 'photos.media_type', 'photos.mime_type', 'photos.uploaded_at');
+    || direction * compareFilenames(a.original_filename || a.filename, b.original_filename || b.filename);
+  const defaultOrder = (query) => query.clearOrder().orderBy('photos.uploaded_at', 'desc').orderBy('photos.id', 'desc');
+  if (!limit) return (await defaultOrder(photosQuery.clone())).sort(order);
+  const keys = await defaultOrder(photosQuery.clone().clearSelect())
+    .select('photos.id', 'photos.filename', 'photos.original_filename', 'photos.media_type', 'photos.mime_type');
   const ids = keys.sort(order).slice((page - 1) * limit, page * limit).map((row) => row.id);
   if (!ids.length) return [];
   const rows = await photosQuery.clone().clearOrder().whereIn('photos.id', ids);
