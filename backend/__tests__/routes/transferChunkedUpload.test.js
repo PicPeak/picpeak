@@ -645,19 +645,34 @@ describe('chunk count ceiling', () => {
   const GiB = 1024 * 1024 * 1024;
 
   it('follows a transfer cap above 10 GB, so an allowed 11 GB file fits', async () => {
-    const result = await chunkedUpload.initializeUpload({
-      filename: 'archive.zip', fileSize: 11 * GiB, transferId: 1, adminId: 1, maxFileSizeBytes: 12000 * 1024 * 1024,
+    const statfsSpy = jest.spyOn(fs.promises, 'statfs').mockResolvedValue({
+      bavail: Math.floor((4096 * GiB) / 4096), bsize: 4096, blocks: 2 * 1024 * 1024 * 1024, files: 10000000, ffree: 100000000,
     });
-    expect(result.expectedChunks).toBe(Math.ceil((11 * GiB) / CHUNK));
-    await chunkedUpload.abortUpload(result.uploadId);
+    const { id: transferId } = await createTransfer('send', ownerId);
+    let result;
+    try {
+      result = await chunkedUpload.initializeUpload({
+        filename: 'archive.zip',
+        fileSize: 11 * GiB,
+        transferId,
+        adminId: ownerId,
+        maxFileSizeBytes: 12000 * 1024 * 1024,
+        admission: true,
+      });
+      expect(result.expectedChunks).toBe(Math.ceil((11 * GiB) / CHUNK));
+    } finally {
+      if (result) await chunkedUpload.abortUpload(result.uploadId);
+      statfsSpy.mockRestore();
+    }
   });
 
   it('keeps the 10 GB chunk limit for a caller with a lower cap or none', async () => {
-    await expect(chunkedUpload.initializeUpload({ filename: 'a.mp4', fileSize: 11 * GiB, eventId: 1, adminId: 1 }))
-      .rejects.toMatchObject({ code: 'INVALID_CHUNK' });
     await expect(chunkedUpload.initializeUpload({
-      filename: 'a.mp4', fileSize: 11 * GiB, eventId: 1, adminId: 1, maxFileSizeBytes: 10 * GiB,
+      filename: 'a.mp4', fileSize: 11 * GiB, eventId: 1, adminId: 1, admission: true,
     })).rejects.toMatchObject({ code: 'INVALID_CHUNK' });
+    await expect(chunkedUpload.initializeUpload({
+      filename: 'a.mp4', fileSize: 11 * GiB, eventId: 1, adminId: 1, maxFileSizeBytes: 10 * GiB, admission: true,
+    })).rejects.toMatchObject({ code: 'FILE_TOO_LARGE' });
   });
 });
 

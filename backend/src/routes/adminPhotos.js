@@ -70,8 +70,9 @@ const isVideoRow = (photo) => photo.media_type === 'video'
 // The acting admin, for logActivity and the photo trash.
 const adminActor = (req) => ({ type: 'admin', id: req.admin.id, name: req.admin.username });
 
-// Filename order for the photo list: digit runs compare as numbers.
-const NATURAL_NAME_ORDER = new Intl.Collator('en', { numeric: true });
+// Filename order for the photo list: name before extension, digit runs as
+// numbers (utils/filenameOrder).
+const { compareFilenames } = require('../utils/filenameOrder');
 
 // Category ids are resolved within one event's scope (#500 / #525); shared
 // with the gallery upload route.
@@ -2284,7 +2285,7 @@ router.get('/:eventId/photos', adminAuth, requirePermission('photos.view'), requ
       const displayNameOf = (p) => p.original_filename || p.filename || '';
       const direction = order === 'asc' ? 1 : -1;
       photos.sort((a, b) => direction
-        * (NATURAL_NAME_ORDER.compare(displayNameOf(a), displayNameOf(b)) || a.id - b.id));
+        * (compareFilenames(displayNameOf(a), displayNameOf(b)) || a.id - b.id));
     }
     
     // Get comment counts separately

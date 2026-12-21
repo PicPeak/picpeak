@@ -118,6 +118,7 @@ export interface PublicSettings {
   event_default_keybind_mode?: 'colors' | 'lightroom';
   // Download limit default (issue 1560). null = unlimited.
   event_default_download_limit?: number | null;
+  event_default_photo_sort?: string;
   gallery_show_filter_bar?: boolean;
   // Maximum lightbox zoom in percent of the original's pixels (issue 2281), 100–1000.
   gallery_lightbox_max_zoom_percent?: number;

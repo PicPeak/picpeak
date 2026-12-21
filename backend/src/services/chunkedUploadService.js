@@ -1,17 +1,11 @@
 const path = require('path');
 const fs = require('fs').promises;
-const fsSync = require('fs');
-const { pipeline } = require('stream/promises');
 const crypto = require('crypto');
 const logger = require('../utils/logger');
-// Legacy geometry-only callers must not initialise a database connection.
 const quota = () => require('./publicUploadQuota');
 const admitted = () => require('./adminChunkedAdmission');
 
-// Get storage path from environment or default
-const { getStoragePath } = require('../config/storage');
 const { mergedUploadName } = require('../utils/mergedUploadName');
-const getChunksPath = () => path.join(getStoragePath(), 'chunks');
 
 // In-memory store for active uploads (in production, consider Redis)
 const activeUploads = new Map();
@@ -42,17 +36,6 @@ function fileTooLargeError(maxFileSizeBytes) {
   err.code = 'FILE_TOO_LARGE';
   err.statusCode = 413;
   return err;
-}
-
-function prematureCloseError() {
-  const err = new Error('Request body closed before the chunk was fully received');
-  err.code = 'CHUNK_PREMATURE_CLOSE';
-  err.statusCode = 400;
-  return err;
-}
-
-function overAllowanceError() {
-  return Object.assign(new Error('CHUNK_OVER_ALLOWANCE'), { overAllowance: true });
 }
 
 // A client-supplied upload id that is unknown, finished or expired is the
@@ -112,11 +95,20 @@ function findOwnedUpload(uploadId, owner) {
 }
 
 /**
- * Initialize a new chunked upload
+ * Initialize a new admitted chunked upload.
+ *
+ * Every session must opt into upload admission (`admission: true` for admin
+ * uploads, or the public admission descriptor object for guest/transfer-link
+ * uploads) so no caller can bypass concurrency, staging, or disk headroom
+ * reservations.
+ *
  * @param {Object} options - Upload options
  * @returns {Promise<Object>} - Upload metadata
  */
 async function initializeUpload(options) {
+  if (!options || !options.admission) {
+    throw new Error('Upload admission is required');
+  }
   const {
     filename,
     fileSize,
@@ -153,16 +145,15 @@ async function initializeUpload(options) {
   if (!Number.isSafeInteger(size) || size <= 0) {
     throw invalidChunkError('fileSize must be a positive integer');
   }
-  // The per-file cap is enforced on the BYTES ACTUALLY RECEIVED, not on the
-  // client-declared fileSize the init route checks: a client can declare
-  // `fileSize: 1` and then stream whatever it likes through the chunk route.
-  // Missing/invalid cap means "no cap" (callers outside the admin routes).
+  // The per-file cap is enforced on declared size here and on the running
+  // received-bytes total in uploadChunk; adminChunkedAdmission enforces each
+  // chunk's exact geometry and the merged file size.
   const cap = Number(maxFileSizeBytes);
   const sizeCap = Number.isFinite(cap) && cap > 0 ? cap : Infinity;
   // A cap above the gallery's 10 GB ceiling (PicTransfer allows up to
   // 100000 MB) raises the chunk limit with it, so every allowed file fits.
   const chunkLimit = Number.isFinite(sizeCap) ? Math.max(MAX_EXPECTED_CHUNKS, Math.ceil(sizeCap / CHUNK_SIZE)) : MAX_EXPECTED_CHUNKS;
-  if (options.admission && size > sizeCap) throw fileTooLargeError(sizeCap);
+  if (size > sizeCap) throw fileTooLargeError(sizeCap);
   const expectedChunks = Math.ceil(size / CHUNK_SIZE);
   if (expectedChunks > chunkLimit) {
     throw invalidChunkError(`fileSize exceeds the ${chunkLimit} chunk limit`);
@@ -174,23 +165,19 @@ async function initializeUpload(options) {
   // Generate unique upload ID
   const uploadId = crypto.randomUUID();
 
-  // Create chunks directory for this upload
-  let admission = null;
-  if (options.admission) {
-    // `admission: true` is the admin's; an object is a gallery guest's public
-    // admission (issue 2315), charged to the same gallery and guest allowances
-    // as the single-request guest upload, with the declared size as its body.
-    // A transfer upload is admitted against its transfer (`transferId`), the
-    // same target the multipart transfer routes charge.
-    admission = await quota().begin(options.admission === true
-      ? { eventId, transferId, mode: 'admin', accountId: adminId, maxFiles: 1, requestedBytes: size, stagedCopies: 2 }
-      : { ...options.admission, eventId, transferId, maxFiles: 1, maxFileBytes: Number(maxFileSizeBytes), declaredBytes: size, stagedCopies: 2 });
-  }
-  const uploadDir = admission ? path.join(admission.dir, 'chunks') : path.join(getChunksPath(), uploadId);
+  // `admission: true` is the admin's; an object is a gallery guest's public
+  // admission (issue 2315), charged to the same gallery and guest allowances
+  // as the single-request guest upload, with the declared size as its body.
+  // A transfer upload is admitted against its transfer (`transferId`), the
+  // same target the multipart transfer routes charge.
+  const admission = await quota().begin(options.admission === true
+    ? { eventId, transferId, mode: 'admin', accountId: adminId, maxFiles: 1, requestedBytes: size, stagedCopies: 2 }
+    : { ...options.admission, eventId, transferId, maxFiles: 1, maxFileBytes: Number(maxFileSizeBytes), declaredBytes: size, stagedCopies: 2 });
+  const uploadDir = path.join(admission.dir, 'chunks');
   try {
     await fs.mkdir(uploadDir, { recursive: true, mode: 0o700 });
   } catch (err) {
-    if (admission) await quota().finish(admission);
+    await quota().finish(admission);
     throw err;
   }
 
@@ -224,7 +211,7 @@ async function initializeUpload(options) {
     expiresAt: Date.now() + UPLOAD_EXPIRATION_MS,
     status: 'in_progress'
   };
-  if (admission) admission.isCancelled = () => !!uploadMeta.cancelled;
+  admission.isCancelled = () => !!uploadMeta.cancelled;
 
   activeUploads.set(uploadId, uploadMeta);
 
@@ -243,78 +230,6 @@ async function initializeUpload(options) {
     expectedChunks,
     expiresAt: uploadMeta.expiresAt
   };
-}
-
-/** The exact number of bytes chunk `chunkIndex` of this upload must carry. */
-function chunkBytesFor(uploadMeta, chunkIndex) {
-  if (chunkIndex < uploadMeta.expectedChunks - 1) return CHUNK_SIZE;
-  return uploadMeta.fileSize - (uploadMeta.expectedChunks - 1) * CHUNK_SIZE;
-}
-
-/**
- * Stream `source` into `partPath`, refusing to write more than `allowance`
- * bytes (#1403). The cap is the backstop for a request that lies about its
- * Content-Length or omits it: the moment the running total passes the
- * allowance the read stops and the partial file is removed, so an oversized
- * body costs the allowance rather than its own size.
- */
-function writeChunkStream(source, partPath, allowance) {
-  return new Promise((resolve, reject) => {
-    // A client that hung up while auth and ownership were awaiting the database
-    // hands us an already-dead stream. pipe() would then emit neither `end` nor
-    // `error`, leaving this promise pending forever with the write descriptor
-    // open. The async-iterator version this replaced rejected that case, so it
-    // has to be checked explicitly rather than inferred from an event.
-    if (source.destroyed || source.aborted) {
-      return reject(prematureCloseError());
-    }
-
-    const out = fsSync.createWriteStream(partPath);
-    let written = 0;
-    let settled = false;
-
-    const settle = (err, value) => {
-      if (settled) return;
-      settled = true;
-      source.unpipe(out);
-      if (err) {
-        // Wait for the descriptor to actually close before unlinking. destroy()
-        // does not await a pending open(), so unlinking straight away races it:
-        // the unlink fails with ENOENT and the open then recreates the .part
-        // file after cleanup was supposed to be done.
-        const removePart = () => fsSync.unlink(partPath, () => reject(err));
-        if (out.destroyed) {
-          removePart();
-        } else {
-          out.once('close', removePart);
-          out.destroy();
-        }
-      } else {
-        resolve(value);
-      }
-    };
-
-    source.on('data', (buf) => {
-      written += buf.length;
-      if (written > allowance) {
-        // Deliberately NOT source.destroy(). `source` is the IncomingMessage,
-        // and destroying it destroys the socket under it — the 413 the route is
-        // about to send would never reach the client, who would see a connection
-        // reset instead of the size-limit JSON. Pausing stops the read, which is
-        // the whole point of the cap.
-        source.pause();
-        settle(overAllowanceError());
-      }
-    });
-    source.on('error', settle);
-    source.on('aborted', () => settle(prematureCloseError()));
-    source.on('close', () => {
-      if (!source.readableEnded) settle(prematureCloseError());
-    });
-    out.on('error', settle);
-    out.on('finish', () => settle(null, written));
-    source.pipe(out);
-  });
 }
 
 /**
@@ -348,143 +263,21 @@ async function uploadChunk(uploadId, chunkIndex, source, { declaredBytes, owner 
     throw uploadStateError('Upload expired', 410);
   }
 
-  if (uploadMeta.admission) {
-    if (!Number.isSafeInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= uploadMeta.expectedChunks) {
-      throw invalidChunkError(`Invalid chunk index ${chunkIndex}: expected 0-${uploadMeta.expectedChunks - 1}`);
-    }
-    const banked = totalReceivedBytes(uploadMeta) - (uploadMeta.chunkSizes.get(chunkIndex) || 0);
-    const announced = Buffer.isBuffer(source) ? source.length : declaredBytes;
-    if (Number.isFinite(announced) && announced > uploadMeta.maxFileSizeBytes - banked) {
-      await abortUpload(uploadId);
-      throw fileTooLargeError(uploadMeta.maxFileSizeBytes);
-    }
-    uploadMeta.lastActivityAt = Date.now();
-    try {
-      return await admitted().upload(uploadMeta, chunkIndex, source, declaredBytes, CHUNK_SIZE);
-    } finally {
-      uploadMeta.lastActivityAt = Date.now();
-    }
-  }
-
-  // Only the announced chunk indices are valid — anything else would merge
-  // into nothing (a gap) or let more chunks in than the declared file has.
-  if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= uploadMeta.expectedChunks) {
+  if (!Number.isSafeInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= uploadMeta.expectedChunks) {
     throw invalidChunkError(`Invalid chunk index ${chunkIndex}: expected 0-${uploadMeta.expectedChunks - 1}`);
   }
-
-  // Enforce the per-file cap on the running byte total. The upload is
-  // aborted, not just rejected: the chunks on disk are already over the
-  // limit and the client can't complete the file any more.
-  //
-  // What this chunk may still contribute — everything already banked, minus a
-  // re-sent copy of this same index. Computed before the body is touched so a
-  // Content-Length that already blows the budget is refused having read zero
-  // bytes (#1403).
-  const bankedBytes = totalReceivedBytes(uploadMeta) - (uploadMeta.chunkSizes.get(chunkIndex) || 0);
-  const allowance = uploadMeta.maxFileSizeBytes - bankedBytes;
-
-  if (Number.isFinite(declaredBytes) && declaredBytes > allowance) {
+  const banked = totalReceivedBytes(uploadMeta) - (uploadMeta.chunkSizes.get(chunkIndex) || 0);
+  const announced = Buffer.isBuffer(source) ? source.length : declaredBytes;
+  if (Number.isFinite(announced) && announced > uploadMeta.maxFileSizeBytes - banked) {
     await abortUpload(uploadId);
     throw fileTooLargeError(uploadMeta.maxFileSizeBytes);
   }
-
-  // The chunk's size is fixed by its index (see initializeUpload): CHUNK_SIZE
-  // for every chunk but the last, the remainder for the last. Anything else is
-  // a client that is not speaking the protocol, and is refused before the body
-  // is read when it announces itself, or as soon as it overshoots when it
-  // doesn't. Unlike the cap this does not abort the upload: the client can
-  // re-send the chunk at the right size.
-  const expectedBytes = chunkBytesFor(uploadMeta, chunkIndex);
-  const wrongSizeError = () => invalidChunkError(`Chunk ${chunkIndex} must be ${expectedBytes} bytes`);
-
-  if (Number.isFinite(declaredBytes) && declaredBytes !== expectedBytes) {
-    throw wrongSizeError();
+  uploadMeta.lastActivityAt = Date.now();
+  try {
+    return await admitted().upload(uploadMeta, chunkIndex, source, declaredBytes, CHUNK_SIZE);
+  } finally {
+    uploadMeta.lastActivityAt = Date.now();
   }
-
-  const chunkPath = path.join(uploadMeta.uploadDir, `chunk_${String(chunkIndex).padStart(6, '0')}`);
-  let chunkLength;
-
-  if (Buffer.isBuffer(source)) {
-    if (bankedBytes + source.length > uploadMeta.maxFileSizeBytes) {
-      await abortUpload(uploadId);
-      throw fileTooLargeError(uploadMeta.maxFileSizeBytes);
-    }
-    if (source.length !== expectedBytes) {
-      throw wrongSizeError();
-    }
-    await fs.writeFile(chunkPath, source);
-    chunkLength = source.length;
-  } else {
-    // Staged through a sibling .part file, then renamed. Writing the canonical
-    // path directly truncates it the moment the stream opens, so a re-sent
-    // chunk that then failed left receivedChunks/chunkSizes still claiming the
-    // old copy: status reported 100% and completeUpload died on ENOENT.
-    //
-    // The suffix is per-attempt, not per-index: two in-flight requests for the
-    // same chunk would otherwise share one staging file, and whichever renamed
-    // first would publish bytes the other had already truncated.
-    const partPath = `${chunkPath}.${crypto.randomBytes(6).toString('hex')}.part`;
-    try {
-      // Read no further than the smaller of the two bounds; which one tripped
-      // decides the answer below.
-      chunkLength = await writeChunkStream(source, partPath, Math.min(allowance, expectedBytes));
-      if (chunkLength !== expectedBytes) {
-        await fs.rm(partPath, { force: true }).catch(() => {});
-        throw wrongSizeError();
-      }
-      // Re-check the aggregate before publishing. `allowance` was computed
-      // before the body arrived, so a chunk that completed while this one was
-      // still streaming is not counted in it — two overlapping 0.75MB chunks
-      // under a 1MB cap would otherwise both be accepted. The buffered version
-      // got this right for free by checking after the read; streaming has to
-      // ask again.
-      const bankedNow = totalReceivedBytes(uploadMeta) - (uploadMeta.chunkSizes.get(chunkIndex) || 0);
-      if (bankedNow + chunkLength > uploadMeta.maxFileSizeBytes) {
-        await fs.rm(partPath, { force: true }).catch(() => {});
-        await abortUpload(uploadId);
-        throw fileTooLargeError(uploadMeta.maxFileSizeBytes);
-      }
-      await fs.rename(partPath, chunkPath).catch(async (renameErr) => {
-        // A failed publish (ENOSPC, a vanished directory) left the fully
-        // written staging file behind. Its name is per-attempt, so a client
-        // that retries instead of aborting just accumulates more of them until
-        // the upload expires.
-        await fs.rm(partPath, { force: true }).catch(() => {});
-        throw renameErr;
-      });
-    } catch (err) {
-      if (err.overAllowance) {
-        // Past the chunk's own size but still inside the per-file allowance
-        // is a protocol error, not a cap violation.
-        if (expectedBytes < allowance) throw wrongSizeError();
-        await abortUpload(uploadId);
-        throw fileTooLargeError(uploadMeta.maxFileSizeBytes);
-      }
-      throw err;
-    }
-  }
-
-  // Mark chunk as received
-  uploadMeta.receivedChunks.add(chunkIndex);
-  uploadMeta.chunkSizes.set(chunkIndex, chunkLength);
-
-  const progress = (uploadMeta.receivedChunks.size / uploadMeta.expectedChunks) * 100;
-
-  logger.debug('Chunk uploaded', {
-    uploadId,
-    chunkIndex,
-    receivedChunks: uploadMeta.receivedChunks.size,
-    expectedChunks: uploadMeta.expectedChunks,
-    progress: progress.toFixed(1)
-  });
-
-  return {
-    chunkIndex,
-    received: uploadMeta.receivedChunks.size,
-    expected: uploadMeta.expectedChunks,
-    progress,
-    complete: uploadMeta.receivedChunks.size === uploadMeta.expectedChunks
-  };
 }
 
 /**
@@ -502,10 +295,8 @@ async function completeUpload(uploadId, { owner } = {}) {
   }
 
   // Only an in-progress upload can start merging, and the transition happens
-  // right here with nothing awaited in between, so of several concurrent
-  // completions exactly one merges and the rest are told the upload is
-  // already merging (or done, or failed). Without this each call merged its
-  // own full copy of the file.
+  // right here with nothing awaited in between (inside adminChunkedAdmission's
+  // exclusive gate), so of several concurrent completions exactly one merges.
   if (uploadMeta.status !== 'in_progress') {
     throw uploadStateError(`Upload is ${uploadMeta.status}`, 409);
   }
@@ -513,85 +304,11 @@ async function completeUpload(uploadId, { owner } = {}) {
     await abortUpload(uploadId);
     throw uploadStateError('Upload expired', 410);
   }
-  if (uploadMeta.admission) {
-    try {
-      return await admitted().complete(uploadMeta);
-    } catch (err) {
-      if (uploadMeta.status === 'failed') await abortUpload(uploadId);
-      throw err;
-    }
-  }
-
-  // Verify all chunks received
-  if (uploadMeta.receivedChunks.size !== uploadMeta.expectedChunks) {
-    throw uploadStateError(
-      `Missing chunks: received ${uploadMeta.receivedChunks.size} of ${uploadMeta.expectedChunks}`, 400);
-  }
-
-  uploadMeta.status = 'merging';
-
-  // Create temp file for merged result. Nothing of the upload has been
-  // touched yet, so a failure here (disk full, permissions) hands the upload
-  // back as in_progress for another completion attempt instead of leaving it
-  // in 'merging', where every later completion would be told 409.
-  const tempDir = path.join(getStoragePath(), 'temp', `merge_${Date.now()}_${Math.random().toString(36).substring(7)}`);
   try {
-    await fs.mkdir(tempDir, { recursive: true });
-  } catch (error) {
-    uploadMeta.status = 'in_progress';
-    throw error;
-  }
-
-  const mergedFilePath = path.join(tempDir, uploadMeta.mergeName || mergedUploadName(uploadMeta.filename));
-
-  try {
-    // Merge chunks in order, each streamed onto the end of the merged file.
-    // readFile() held a whole chunk on the heap at a time, which was the whole
-    // file when the client announced a single chunk.
-    for (let i = 0; i < uploadMeta.expectedChunks; i++) {
-      const chunkPath = path.join(uploadMeta.uploadDir, `chunk_${String(i).padStart(6, '0')}`);
-      await pipeline(
-        fsSync.createReadStream(chunkPath),
-        fsSync.createWriteStream(mergedFilePath, { flags: 'a' })
-      );
-    }
-
-    // The merged file has to be the file that was declared. The chunk
-    // geometry makes this hold for any client that got here; it is the
-    // backstop for one that did not.
-    const stats = await fs.stat(mergedFilePath);
-    if (stats.size !== uploadMeta.fileSize || stats.size > uploadMeta.maxFileSizeBytes) {
-      await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
-      await fs.rm(uploadMeta.uploadDir, { recursive: true, force: true }).catch(() => {});
-      activeUploads.delete(uploadId);
-      if (stats.size > uploadMeta.maxFileSizeBytes) throw fileTooLargeError(uploadMeta.maxFileSizeBytes);
-      throw invalidChunkError(`Merged file is ${stats.size} bytes, ${uploadMeta.fileSize} were declared`);
-    }
-
-    // Clean up chunks
-    await fs.rm(uploadMeta.uploadDir, { recursive: true, force: true });
-
-    uploadMeta.status = 'completed';
-    activeUploads.delete(uploadId);
-
-    logger.info('Chunked upload completed', {
-      uploadId,
-      filename: uploadMeta.filename,
-      fileSize: stats.size,
-      eventId: uploadMeta.eventId
-    });
-
-    return {
-      path: mergedFilePath,
-      filename: uploadMeta.filename,
-      size: stats.size,
-      mimeType: uploadMeta.mimeType,
-      eventId: uploadMeta.eventId,
-      tempDir
-    };
-  } catch (error) {
-    uploadMeta.status = 'failed';
-    throw error;
+    return await admitted().complete(uploadMeta);
+  } catch (err) {
+    if (uploadMeta.status === 'failed') await abortUpload(uploadId);
+    throw err;
   }
 }
 
@@ -607,21 +324,8 @@ async function abortUpload(uploadId, { owner } = {}) {
 
   if (!uploadMeta) return false;
 
-  if (uploadMeta.admission) {
-    await admitted().abort(uploadMeta);
-    activeUploads.delete(uploadId);
-    return true;
-  }
-
-  try {
-    await fs.rm(uploadMeta.uploadDir, { recursive: true, force: true });
-  } catch (err) {
-    logger.warn('Failed to clean up upload directory', { uploadId, error: err.message });
-  }
-
+  await admitted().abort(uploadMeta);
   activeUploads.delete(uploadId);
-
-  logger.info('Chunked upload aborted', { uploadId });
   return true;
 }
 
@@ -629,7 +333,7 @@ async function abortUpload(uploadId, { owner } = {}) {
 // can request cancellation earlier, but cannot release a live processor.
 async function finishUpload(uploadId, { owner } = {}) {
   const meta = findOwnedUpload(uploadId, owner);
-  if (!meta || !meta.admission) return false;
+  if (!meta) return false;
   admitted().processingSettled(meta);
   return abortUpload(uploadId, { owner });
 }
@@ -669,7 +373,7 @@ async function cleanupExpiredUploads() {
   const expiredIds = [];
 
   for (const [uploadId, meta] of activeUploads.entries()) {
-    const idle = meta.admission && meta.status === 'in_progress' && !meta.busy && now - meta.lastActivityAt > ADMITTED_IDLE_MS;
+    const idle = meta.status === 'in_progress' && !meta.busy && now - meta.lastActivityAt > ADMITTED_IDLE_MS;
     if (now > meta.expiresAt || idle) {
       expiredIds.push(uploadId);
     }

@@ -68,6 +68,8 @@ router.get('/', async (req, res) => {
               'event_default_show_credits_to_guests',
               // Folder structure default (issue 1786), for the create form.
               'event_default_folder_structure',
+              // Photo order for new galleries, for the create form.
+              'event_default_photo_sort',
               'gallery_show_filter_bar',
               // Maximum lightbox zoom (issue 2281).
               'gallery_lightbox_max_zoom_percent',
@@ -310,6 +312,9 @@ router.get('/', async (req, res) => {
       // Download limit default (issue 1560). null = unlimited; the backend
       // applies the same value when a create request omits the field.
       event_default_download_limit: normaliseDownloadLimit(settingsObject.event_default_download_limit),
+      // Photo order for new galleries; the backend applies the same value
+      // when a create request omits the field.
+      event_default_photo_sort: require('../services/eventSettings').newGalleryPhotoSort(settingsObject.event_default_photo_sort),
       // Phone-number field on events is opt-in (#322).
       event_phone_field_enabled: settingsObject.event_phone_field_enabled === true,
       // Whether to show the search/sort filter bar in public galleries (default: true)

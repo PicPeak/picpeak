@@ -6,6 +6,7 @@ import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import type { EventSettings } from '../hooks/useSettingsState';
 import { COLOR_LABEL_SWATCHES, COLOR_LABELS } from '../../../services/feedback.service';
 import { UploaderNameSettings } from '../../../components/admin/UploaderNameSettings';
+import { NEW_GALLERY_PHOTO_SORT_OPTIONS } from '../../../constants/photoSort';
 
 interface EventsTabProps {
   eventSettings: EventSettings;
@@ -365,6 +366,29 @@ export const EventsTab: React.FC<EventsTabProps> = ({
             />
             <p className="text-xs text-muted mt-1">
               {t('settings.events.defaultDownloadLimitHelp', 'Pre-filled on new events: how many photos a client can download. 0 = unlimited.')}
+            </p>
+          </div>
+
+          {/* Photo order for new galleries. */}
+          <div>
+            <label
+              className="block text-sm font-medium text-body mb-1"
+              htmlFor="event_default_photo_sort"
+            >
+              {t('settings.events.defaultPhotoSort', 'Default photo order')}
+            </label>
+            <select
+              id="event_default_photo_sort"
+              value={eventSettings.event_default_photo_sort}
+              onChange={(e) => setEventSettings(prev => ({ ...prev, event_default_photo_sort: e.target.value }))}
+              className="w-full sm:w-auto px-3 py-2 border border-line-strong rounded-lg bg-panel text-heading text-sm"
+            >
+              {NEW_GALLERY_PHOTO_SORT_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{t(o.labelKey, o.fallback)}</option>
+              ))}
+            </select>
+            <p className="text-xs text-muted mt-1">
+              {t('settings.events.defaultPhotoSortHelp', 'Pre-filled on new galleries. Existing galleries keep their own order; change it in a gallery under Settings → Appearance.')}
             </p>
           </div>
 

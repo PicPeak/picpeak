@@ -144,6 +144,13 @@ const PHOTO_SORT_ORDERS = [
   // The photographer's own order (migration 406); one direction only.
   'custom_asc'
 ];
+// What Settings > Events may preset for new galleries: every order except
+// the photographer's own, which a new gallery has not arranged yet.
+const NEW_GALLERY_PHOTO_SORTS = PHOTO_SORT_ORDERS.filter((sort) => sort !== 'custom_asc');
+/** The stored global default, or the built-in one when unset or invalid. */
+function newGalleryPhotoSort(value) {
+  return NEW_GALLERY_PHOTO_SORTS.includes(value) ? value : 'upload_date_desc';
+}
 
 /**
  * A gallery's default photo sort as the list query's `sort` / `order`
@@ -356,6 +363,8 @@ module.exports = {
   BANNER_MODES,
   PHOTO_SORT_ORDERS,
   photoListSortOf,
+  NEW_GALLERY_PHOTO_SORTS,
+  newGalleryPhotoSort,
   validateHeroImageAnchor,
   getStoragePath,
   getEventFieldRequirements,

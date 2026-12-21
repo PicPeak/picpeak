@@ -2584,6 +2584,9 @@ async function buildPlaceholderEventRow(conn, {
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     ...resolveImageSecurityColumns({}, await getImageSecurityDefaults(conn)),
+    // The photo order new galleries start with (Settings > Events), as for
+    // a gallery created by hand.
+    default_photo_sort: require('./eventSettings').newGalleryPhotoSort(await getAppSetting('event_default_photo_sort', null, conn)),
   };
   const eventRow = {};
   for (const [k, v] of Object.entries(candidate)) {

@@ -98,3 +98,15 @@ describe('joinFilenameStems prefers the ingest-time camera name', () => {
     expect(joinFilenameStems(photos, 'comma')).toBe('DSC_0001,IMG_0002,c');
   });
 });
+
+describe('compareFilenames orders names as Explorer and Lightroom do', () => {
+  it('puts the name without a suffix first and compares digit runs as numbers', async () => {
+    const { compareFilenames, photoNameCompare } = await import('../photoFilename');
+    const names = ['image-0015.jpg', 'image-0014_1.jpg', 'IMG_10.jpg', 'image-0014.jpg', 'IMG_9.jpg', 'image-0014-2.jpg'];
+    expect([...names].sort((a, b) => compareFilenames(a, b))).toEqual([
+      'image-0014.jpg', 'image-0014_1.jpg', 'image-0014-2.jpg', 'image-0015.jpg', 'IMG_9.jpg', 'IMG_10.jpg',
+    ]);
+    expect(photoNameCompare({ filename: 'x', original_filename: 'image-0014.jpg' }, { filename: 'y', original_filename: 'image-0014_1.jpg' })).toBeLessThan(0);
+    expect(compareFilenames('a', 'a.jpg')).toBeLessThan(0);
+  });
+});
