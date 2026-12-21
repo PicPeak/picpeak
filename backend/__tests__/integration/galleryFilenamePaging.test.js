@@ -7,13 +7,6 @@
  */
 
 const crypto = require('crypto');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-// Before anything loads db.js, which binds to this path on first require.
-process.env.TEST_DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-filename-paging-')), 'test.sqlite');
-
 const { bootCrmDb } = require('./helpers/crmDb');
 
 jest.setTimeout(120000);
