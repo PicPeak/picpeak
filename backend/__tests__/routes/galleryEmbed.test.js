@@ -88,6 +88,45 @@ describe('gallery embed (issue 1112)', () => {
   const photos = () => request(app).get(`/api/gallery/${SLUG}/embed/${TOKEN}/photos`);
   const policy = (uri) => request(app).get('/api/public/settings/embed-frame-policy').set('X-Original-URI', uri);
 
+  describe('photo order', () => {
+    // Three more stills whose upload, capture, name and arranged orders all
+    // differ, so each default sort gives its own sequence.
+    const extra = [
+      { name: 'C.jpg', uploaded: '2026-08-01T10:00:00Z', captured: '2026-07-01T12:00:00Z', arranged: 2 },
+      { name: 'A.jpg', uploaded: '2026-08-02T10:00:00Z', captured: '2026-07-03T12:00:00Z', arranged: 3 },
+      { name: 'B.jpg', uploaded: '2026-08-03T10:00:00Z', captured: '2026-07-02T12:00:00Z', arranged: 1 },
+    ];
+    let ids;
+    beforeAll(async () => {
+      ids = {};
+      for (const p of extra) {
+        ids[p.name] = unwrap(await db('photos').insert({
+          event_id: eventId, filename: `stored-${p.name}`, original_filename: p.name, path: `events/${SLUG}/${p.name}`,
+          thumbnail_path: `thumbnails/thumb_${p.name}`, type: 'individual', processing_status: 'complete',
+          media_type: 'image', mime_type: 'image/jpeg', uploaded_at: p.uploaded, captured_at: p.captured, sort_order: p.arranged,
+        }).returning('id'));
+      }
+    });
+    afterAll(async () => { await db('photos').whereIn('id', Object.values(ids)).del(); });
+    afterEach(async () => { await db('events').where({ id: eventId }).update({ default_photo_sort: 'upload_date_desc' }); });
+
+    const order = async () => (await photos()).body.photos.map((p) => p.id).filter((id) => Object.values(ids).includes(id));
+    const named = (...names) => names.map((n) => ids[n]);
+
+    it.each([
+      ['upload_date_desc', ['B.jpg', 'A.jpg', 'C.jpg']],
+      ['upload_date_asc', ['C.jpg', 'A.jpg', 'B.jpg']],
+      ['capture_date_asc', ['C.jpg', 'B.jpg', 'A.jpg']],
+      ['capture_date_desc', ['A.jpg', 'B.jpg', 'C.jpg']],
+      ['filename_asc', ['A.jpg', 'B.jpg', 'C.jpg']],
+      ['filename_desc', ['C.jpg', 'B.jpg', 'A.jpg']],
+      ['custom_asc', ['B.jpg', 'C.jpg', 'A.jpg']],
+    ])('follows the gallery default %s', async (sort, expected) => {
+      await db('events').where({ id: eventId }).update({ default_photo_sort: sort });
+      expect(await order()).toEqual(named(...expected));
+    });
+  });
+
   describe('public', () => {
     it('answers for a public gallery with the current token', async () => {
       const res = await info();
