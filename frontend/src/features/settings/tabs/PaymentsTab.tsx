@@ -260,7 +260,7 @@ export const PaymentsTab: React.FC = () => {
       <p className="text-sm text-soft">{t('settings.payments.invoice.intro', 'Customers assigned to a gallery can order photos on invoice and pay by bank transfer. Each order waits for the gallery’s owner: confirming it creates and sends a PicPeak invoice, and the photos are released as soon as that invoice is marked paid. Anonymous gallery guests keep paying by card.')}</p>
       <label className="flex items-center gap-2 text-sm text-body">
         <input type="checkbox" checked={(invoiceDraft || data.invoice).enabled} disabled={save.isPending}
-          onChange={(event) => { const next = { enabled: event.target.checked, vat_code: (invoiceDraft || data.invoice).vat_code, revision: data.invoice.revision };
+          onChange={(event) => { const next = { enabled: event.target.checked, vat_code: (invoiceDraft || data.invoice).vat_code, revision: invoiceDraft?.revision ?? data.invoice.revision };
             setInvoiceDraft(next.enabled === data.invoice.enabled && next.vat_code === data.invoice.vat_code ? null : next); }} />
         {t('settings.payments.invoice.offer', 'Offer payment by bank transfer to assigned customers')}
       </label>
@@ -268,15 +268,21 @@ export const PaymentsTab: React.FC = () => {
         <label htmlFor="invoice-vat-code" className="block text-sm font-medium text-heading">{t('settings.payments.invoice.vat', 'VAT on photo invoices')}</label>
         <select id="invoice-vat-code" className="input mt-1 w-full sm:w-auto" disabled={save.isPending}
           value={(invoiceDraft || data.invoice).vat_code ?? ''}
-          onChange={(event) => { const next = { enabled: (invoiceDraft || data.invoice).enabled, vat_code: event.target.value || null, revision: data.invoice.revision };
+          onChange={(event) => { const next = { enabled: (invoiceDraft || data.invoice).enabled, vat_code: event.target.value || null, revision: invoiceDraft?.revision ?? data.invoice.revision };
             setInvoiceDraft(next.enabled === data.invoice.enabled && next.vat_code === data.invoice.vat_code ? null : next); }}>
           <option value="">{t('settings.payments.invoice.noVat', 'No VAT (0 %)')}</option>
           {data.invoice.vat_codes.map((code) => <option key={code.code} value={code.code}>{code.name} ({code.rate} %)</option>)}
+          {/* A saved code that was switched off stays visible, so another choice is a change. */}
+          {(invoiceDraft || data.invoice).vat_code && !data.invoice.vat_codes.some((code) => code.code === (invoiceDraft || data.invoice).vat_code)
+            && <option value={(invoiceDraft || data.invoice).vat_code ?? ''} disabled>{t('settings.payments.invoice.vatUnavailable', '{{code}} (no longer active)', { code: (invoiceDraft || data.invoice).vat_code })}</option>}
         </select>
         <p className="mt-1 text-xs text-soft">{t('settings.payments.invoice.vatHelp', 'Photo prices are gross prices. The invoice shows them as net amounts plus this VAT rate; where rounding cannot hit the price exactly, the invoice is one cent lower, never higher.')}</p>
       </div>
-      {data.invoice.enabled && !data.invoice.ready && <Notice tone="warning" title={t('settings.payments.invoice.vatGone', 'The chosen VAT code is no longer active')}>
+      {data.invoice.enabled && data.invoice.vat_ready === false && <Notice tone="warning" title={t('settings.payments.invoice.vatGone', 'The chosen VAT code is no longer active')}>
         {t('settings.payments.invoice.vatGoneHelp', 'Bank transfer is unavailable until you choose an active VAT code or “No VAT”.')}
+      </Notice>}
+      {data.invoice.bank_account_ready === false && <Notice tone="warning" title={t('settings.payments.invoice.noBankAccount', 'No bank account for invoices')}>
+        {t('settings.payments.invoice.noBankAccountHelp', 'Invoices name the account customers pay into. Add one under Business profile → Bank accounts; bank transfer stays unavailable until then.')}
       </Notice>}
     </div></Card>
     <Card><div className="p-6 space-y-4">

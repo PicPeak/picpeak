@@ -59,9 +59,14 @@ async function invoiceSettings(conn = db) {
     vatReady = !!row && row.active !== false && row.active !== 0;
     vatRate = row ? Number(row.rate) || 0 : 0;
   }
+  // A bank-transfer invoice without bank details tells the customer nothing
+  // about where to pay: an account (any; the invoice picks the EUR one first)
+  // is required.
+  const bankAccount = await conn('business_bank_accounts').where({ business_profile_id: 1 }).first('id');
   return {
     enabled, vat_code: vatCode, vat_rate: vatRate,
-    ready: enabled && vatReady,
+    vat_ready: vatReady, bank_account_ready: !!bankAccount,
+    ready: enabled && vatReady && !!bankAccount,
     revision: revision(stored),
   };
 }
@@ -206,17 +211,27 @@ function trustedInvoices(reason, work) {
  * live replacement is returned as it is.
  */
 async function liveInvoice(conn, invoiceId) {
-  return trustedInvoices('photo order invoice', async () => {
-    let invoice = await conn('invoices').where({ id: invoiceId }).first();
-    const seen = new Set();
-    while (invoice?.status === 'cancelled' && !seen.has(invoice.id) && seen.size < 50) {
-      seen.add(invoice.id);
-      const replacements = await conn('invoices').where({ replaces_invoice_id: invoice.id });
-      if (!replacements.length) break;
-      invoice = replacements.find((i) => i.status !== 'cancelled') || replacements[0];
-    }
-    return invoice || null;
-  });
+  return trustedInvoices('photo order invoice', () => liveInvoiceOf(conn, invoiceId));
+}
+
+/**
+ * The invoice that bills an order among the original and every reissue
+ * descending from it (a cancelled invoice can be reissued again, so they
+ * branch): a paid one first, else one still open, else the original.
+ */
+async function liveInvoiceOf(conn, invoiceId) {
+  const root = await conn('invoices').where({ id: invoiceId }).first();
+  if (!root) return null;
+  const tree = [root];
+  let parents = [root.id];
+  const seen = new Set(parents.map(Number));
+  while (parents.length && seen.size < 200) {
+    const children = (await conn('invoices').whereIn('replaces_invoice_id', parents)).filter((i) => !seen.has(Number(i.id)));
+    children.forEach((i) => seen.add(Number(i.id)));
+    tree.push(...children);
+    parents = children.map((i) => i.id);
+  }
+  return tree.find((i) => i.status === 'paid') || tree.find((i) => i.status !== 'cancelled') || root;
 }
 
 /** The bank-transfer order an invoice (or a reissue of its invoice) bills. */
@@ -268,6 +283,19 @@ function adminActor(admin) {
   return { type: 'admin', id: admin.id, name: admin.username };
 }
 
+async function compatibleProject(conn, projectId, customerId) {
+  if (!projectId) return null;
+  const project = await conn('projects').where({ id: projectId }).first('customer_account_id');
+  return project && (project.customer_account_id == null || Number(project.customer_account_id) === Number(customerId)) ? projectId : null;
+}
+
+/** Refuse removing a gallery that open bank-transfer orders still need. */
+async function assertNoOpenOrders(eventId, conn = db) {
+  if (await conn('photo_purchase_orders').where({ gallery_id: eventId, payment_provider: PROVIDER }).whereIn('status', INVOICE_OPEN).first('id')) {
+    throw Object.assign(new ConflictError('Decline or settle the open bank-transfer photo orders of this gallery before deleting it'), { code: 'PHOTO_ORDERS_OPEN' });
+  }
+}
+
 /**
  * Confirm an order: create and send its invoice. A zero-total order is
  * released at once instead. Idempotent for an order already invoiced.
@@ -308,7 +336,10 @@ async function confirmOrder(eventId, orderId, admin) {
 
     const created = await require('../../services/invoiceService').createInvoice({
       customerAccountId: current.customer_account_id,
-      eventId: event.id, eventName: event.event_name, projectId: event.project_id || null,
+      eventId: event.id, eventName: event.event_name,
+      // The gallery's project only when it belongs to this customer (or to
+      // nobody): a gallery shared by two customers can sit in the other's.
+      projectId: await compatibleProject(trx, event.project_id, current.customer_account_id),
       currency: quote.currency, vatCode: settings.vat_code, vatRate: settings.vat_rate,
       lineItems: invoiceLines(quote, settings.vat_rate, { roundDown: await roundsVatDown(trx) }),
       language: quote.locale,
@@ -476,15 +507,8 @@ async function invoicesFor(orders) {
   // Followed to a reissue as release and decline do, but read under the
   // admin's own CRM view: an invoice they may not see is not listed.
   for (const id of ids) {
-    let invoice = await db('invoices').where({ id }).first('id', 'invoice_number', 'status');
-    const seen = new Set();
-    while (invoice?.status === 'cancelled' && !seen.has(invoice.id) && seen.size < 50) {
-      seen.add(invoice.id);
-      const replacements = await db('invoices').where({ replaces_invoice_id: invoice.id }).select('id', 'invoice_number', 'status');
-      if (!replacements.length) break;
-      invoice = replacements.find((i) => i.status !== 'cancelled') || replacements[0];
-    }
-    if (invoice) out.set(id, invoice);
+    const invoice = await liveInvoiceOf(db, id);
+    if (invoice) out.set(id, { id: invoice.id, invoice_number: invoice.invoice_number, status: invoice.status });
   }
   return out;
 }
@@ -495,12 +519,21 @@ async function invoicesFor(orders) {
  * between the two would leave them so. Called by the checkout reconciler.
  */
 async function reconcilePaidOrders(limit = 20) {
+  const now = new Date().toISOString();
+  // Rotates through every waiting order: one checked and still unpaid is
+  // next looked at in ten minutes, so unpaid orders cannot hold the batch.
   const orders = await db('photo_purchase_orders')
     .where({ payment_provider: PROVIDER, status: 'awaiting_payment', recovery_needs_attention: false })
-    .whereNotNull('invoice_id').orderBy('id').limit(limit);
+    .whereNotNull('invoice_id')
+    .where((q) => q.whereNull('recovery_next_at').orWhere('recovery_next_at', '<=', now))
+    .orderByRaw('COALESCE(recovery_next_at, purchased_at)').orderBy('id').limit(limit);
   for (const order of orders) {
     try {
       if (settled(await liveInvoice(db, order.invoice_id))) await releaseOrder(order);
+      else {
+        await db('photo_purchase_orders').where({ id: order.id, status: 'awaiting_payment' })
+          .update({ recovery_next_at: new Date(Date.now() + 10 * 60e3).toISOString() });
+      }
     } catch (error) {
       logger.warn('Could not reconcile a bank-transfer photo order', { orderId: order.order_id, error: error.message });
     }
@@ -519,5 +552,5 @@ module.exports = {
   invoiceBuyer, invoiceAvailableFor, assertOpenOrderCap, liveInvoice,
   netForGross, invoiceLines,
   confirmOrder, declineOrder, releaseOrder, retryRelease, onInvoicePaid, onInvoicePaidSafely,
-  eraseCustomer, invoicesFor, reconcilePaidOrders, releaseRefusal,
+  eraseCustomer, invoicesFor, reconcilePaidOrders, releaseRefusal, assertNoOpenOrders,
 };

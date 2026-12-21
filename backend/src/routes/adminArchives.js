@@ -1191,6 +1191,9 @@ router.delete('/:id', adminAuth, requirePermission('archives.delete'), requireEv
     if (await isArchiveRunning(archive.id)) {
       return res.status(409).json({ error: 'This gallery is being archived right now', code: 'ARCHIVE_IN_PROGRESS' });
     }
+    // Open bank-transfer orders still need this gallery (invoiceCheckout).
+    try { await require('../modules/photoSales/invoiceCheckout').assertNoOpenOrders(archive.id); }
+    catch (error) { if (error.code === 'PHOTO_ORDERS_OPEN') return res.status(409).json({ error: error.message, code: error.code }); throw error; }
 
     // Delete archive file if exists. Through the storage backend: on an S3
     // deployment the local path never had it, so the zip outlived the event.

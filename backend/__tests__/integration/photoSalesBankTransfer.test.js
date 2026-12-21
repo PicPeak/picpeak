@@ -77,6 +77,8 @@ beforeAll(async () => {
   await assignAdminRole(db, adminId, 'super_admin');
   adminToken = mintAdminToken(adminId);
   await db('customer_accounts').where({ id: customerId }).update({ email: 'client@example.test', is_active: true });
+  // Bank transfer needs an account the invoice can name.
+  await db('business_bank_accounts').insert({ business_profile_id: 1, label: 'Main', iban: 'DE89370400440532013000', currency: 'EUR', is_default: true });
   // Public routes run without a CRM context in production (server.js starts
   // the listener under withoutCrmContext); so do they here, rather than
   // under Jest's trusted fixture context, which would hide CRM reads.
@@ -509,6 +511,73 @@ describe('codex review follow-ups', () => {
     } finally {
       await db('business_profile').where({ id: profile.id }).update({ country_code: profile.country_code });
     }
+  });
+});
+
+describe('codex review round 2', () => {
+  const confirm = async (order) => {
+    await admin('post', `/photo-orders/${encodeURIComponent(order.order_id)}/confirm`).expect(200);
+    return db('photo_purchase_orders').where({ id: order.id }).first();
+  };
+  const reissue = async (of, status = 'sent') => {
+    const { id: _id, ...copy } = await db('invoices').where({ id: of }).first();
+    const [row] = await db('invoices').insert({ ...copy, invoice_number: `${copy.invoice_number}-${crypto.randomBytes(2).toString('hex')}`, status, replaces_invoice_id: of }).returning('id');
+    return idOf(row);
+  };
+
+  test('without a bank account, bank transfer is not offered', async () => {
+    const accounts = await db('business_bank_accounts').select('*');
+    await db('business_bank_accounts').del();
+    try {
+      expect(await invoiceCheckout.invoiceSettings()).toMatchObject({ ready: false, bank_account_ready: false });
+      expect((await checkout()).status).toBe(503);
+    } finally {
+      await db('business_bank_accounts').insert(accounts);
+    }
+  });
+
+  test('an unpaid order does not hold up the reconciler for a paid one behind it', async () => {
+    // Only this case's orders: earlier cases leave invoiced ones open.
+    await db('photo_purchase_orders').where({ status: 'awaiting_payment' }).update({ status: 'cancelled' });
+    const unpaid = await confirm(await orderOf(await checkout({ photoIds: [photoIds[0]] })));
+    const paid = await confirm(await orderOf(await checkout({ photoIds: [photoIds[1]] })));
+    await db('invoices').where({ id: paid.invoice_id }).update({ status: 'paid', paid_amount_minor: 500 });
+    await invoiceCheckout.reconcilePaidOrders(1);
+    expect((await db('photo_purchase_orders').where({ id: unpaid.id }).first()).recovery_next_at).toBeTruthy();
+    await invoiceCheckout.reconcilePaidOrders(1);
+    expect((await db('photo_purchase_orders').where({ id: paid.id }).first()).status).toBe('completed');
+  });
+
+  test('a live reissue on another branch of the reissue tree still blocks a decline and releases on payment', async () => {
+    const order = await confirm(await orderOf(await checkout()));
+    await db('invoices').where({ id: order.invoice_id }).update({ status: 'cancelled' });
+    // Two reissues of the original, both cancelled again; only the second
+    // was reissued once more, and that one is live.
+    await reissue(order.invoice_id, 'cancelled');
+    const second = await reissue(order.invoice_id, 'cancelled');
+    const live = await reissue(second, 'sent');
+    const refused = await admin('post', `/photo-orders/${encodeURIComponent(order.order_id)}/decline`);
+    expect(refused.status).toBe(409);
+    await pay(live, 1000);
+    expect((await db('photo_purchase_orders').where({ id: order.id }).first()).status).toBe('completed');
+  });
+
+  test('a gallery sitting in another customer\'s project does not link the invoice to it', async () => {
+    const [otherCustomer] = await db('customer_accounts').insert({ email: `other-${crypto.randomUUID()}@example.test`, display_name: 'Other', is_active: true, created_at: new Date().toISOString() }).returning('id');
+    const [project] = await db('projects').insert({ name: 'Theirs', status: 'active', customer_account_id: idOf(otherCustomer), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }).returning('id');
+    await db('events').where({ id: event.id }).update({ project_id: idOf(project) });
+    const order = await confirm(await orderOf(await checkout()));
+    expect((await db('invoices').where({ id: order.invoice_id }).first()).project_id).toBeNull();
+  });
+
+  test('an archived gallery with an open order cannot be deleted from the archive either', async () => {
+    await orderOf(await checkout());
+    await db('events').where({ id: event.id }).update({ is_archived: true });
+    const archives = buildRouteApp('/api/admin/archives', require('../../src/routes/adminArchives'));
+    const res = await request(archives).delete(`/api/admin/archives/${event.id}`).set('Authorization', `Bearer ${adminToken}`);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('PHOTO_ORDERS_OPEN');
+    expect(await db('events').where({ id: event.id }).first()).toBeTruthy();
   });
 });
 

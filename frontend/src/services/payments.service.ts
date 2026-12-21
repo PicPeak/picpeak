@@ -19,7 +19,7 @@ export interface PaymentSettings {
   api_version: string;
   webhook_events: string[];
   /** Bank transfer against a native invoice; vat_code null is "no VAT". */
-  invoice: { enabled: boolean; ready: boolean; vat_code: string | null; vat_rate: number; revision: string;
+  invoice: { enabled: boolean; ready: boolean; vat_ready?: boolean; bank_account_ready?: boolean; vat_code: string | null; vat_rate: number; revision: string;
     vat_codes: Array<{ code: string; name: string; rate: number }> };
 }
 export interface PaymentSettingsUpdate {

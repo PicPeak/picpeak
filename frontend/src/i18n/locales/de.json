@@ -3998,7 +3998,10 @@
         "noVat": "Keine Umsatzsteuer (0 %)",
         "vatHelp": "Fotopreise sind Bruttopreise. Die Rechnung weist sie netto plus diesen Steuersatz aus; wo die Rundung den Preis nicht genau trifft, ist die Rechnung einen Cent niedriger, nie höher.",
         "vatGone": "Der gewählte Steuerschlüssel ist nicht mehr aktiv",
-        "vatGoneHelp": "Die Zahlung per Überweisung ist nicht verfügbar, bis Sie einen aktiven Steuerschlüssel oder „Keine Umsatzsteuer“ wählen."
+        "vatGoneHelp": "Die Zahlung per Überweisung ist nicht verfügbar, bis Sie einen aktiven Steuerschlüssel oder „Keine Umsatzsteuer“ wählen.",
+        "vatUnavailable": "{{code}} (nicht mehr aktiv)",
+        "noBankAccount": "Kein Bankkonto für Rechnungen",
+        "noBankAccountHelp": "Rechnungen nennen das Konto, auf das Kunden zahlen. Legen Sie eines unter Geschäftsprofil → Bankverbindungen an; bis dahin ist die Zahlung per Überweisung nicht verfügbar."
       }
     },
     "loadingSettings": "Einstellungen werden geladen...",
@@ -8590,7 +8593,9 @@
     "invoicePaidTitle": "Zahlung eingegangen",
     "invoicePaidHelp": "Ihre Zahlung ist erfasst. Ihre Fotos werden freigegeben; den Download-Link erhalten Sie per E-Mail.",
     "invoiceCancelledTitle": "Diese Rechnung wurde storniert",
-    "invoiceCancelledHelp": "Bitte bezahlen Sie diese Rechnung nicht. Ihre Fotografin oder Ihr Fotograf meldet sich bei Ihnen, oder Sie fragen dort nach Ihrer Bestellung."
+    "invoiceCancelledHelp": "Bitte bezahlen Sie diese Rechnung nicht. Ihre Fotografin oder Ihr Fotograf meldet sich bei Ihnen, oder Sie fragen dort nach Ihrer Bestellung.",
+    "invoicePreparingTitle": "Ihre Rechnung wird vorbereitet",
+    "invoicePreparingHelp": "Die Bestellung ist bestätigt. Sie erhalten die Rechnung in Kürze per E-Mail; bitte überweisen Sie erst, wenn sie da ist."
   },
   "photos": {
     "moveToCategory_one": "{{count}} Foto in Kategorie verschieben",

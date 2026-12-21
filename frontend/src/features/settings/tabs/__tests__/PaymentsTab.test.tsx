@@ -199,6 +199,19 @@ describe('installation Payments settings', () => {
     expect(vi.mocked(api.put).mock.calls[0][1]).toEqual({ provider: 'invoice', enabled: true, vat_code: 'DE19', revision: 'invoice-one' });
   });
 
+  it('keeps a switched-off VAT code selectable away, and says when no bank account exists', async () => {
+    vi.mocked(api.put).mockResolvedValue({ data: stored });
+    const { user } = await open({ ...stored, invoice: { ...stored.invoice, enabled: true, ready: false, vat_ready: false, bank_account_ready: false, vat_code: 'OLD8' } });
+    const select = screen.getByLabelText('VAT on photo invoices');
+    expect(select).toHaveValue('OLD8');
+    expect(screen.getByRole('option', { name: /no longer active/ })).toBeDisabled();
+    expect(screen.getByText('No bank account for invoices')).toBeInTheDocument();
+    await user.selectOptions(select, '');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.put).mock.calls[0][1]).toEqual({ provider: 'invoice', enabled: true, vat_code: null, revision: 'invoice-one' });
+  });
+
   it('names the API_URL override when the site address is valid but the webhook address is not', async () => {
     const { user } = await open({ ...stored, webhook_url: '' });
     await go(user, /Check your gallery address/);

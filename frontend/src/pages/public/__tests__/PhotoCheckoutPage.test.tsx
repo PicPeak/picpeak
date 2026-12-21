@@ -67,4 +67,11 @@ describe('photo checkout confirmation', () => {
     expect(await screen.findByRole('heading', { name: 'This invoice was cancelled' })).toBeInTheDocument();
     expect(screen.getByText(/do not pay this invoice/)).toBeInTheDocument();
   });
+  it('asks the buyer to wait while the invoice is not sent yet', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...status('awaiting_payment'), payment_provider: 'invoice',
+      invoice: { number: 'RE-2026-001', total_cents: 1000, outstanding_cents: 1000, status: 'scheduled', currency: 'EUR', due_date: null } } });
+    show();
+    expect(await screen.findByRole('heading', { name: 'Your invoice is being prepared' })).toBeInTheDocument();
+    expect(screen.queryByText(/Invoice RE-2026-001/)).not.toBeInTheDocument();
+  });
 });

@@ -47,12 +47,7 @@ async function deleteEventCascade(eventId, adminContext) {
     if (!event) throw eventNotFound();
     // A bank-transfer order still waiting for the photographer or its
     // payment needs this gallery to be declined or released.
-    const { INVOICE_OPEN } = require('../../modules/photoSales/invoiceCheckout');
-    if (await db('photo_purchase_orders').where({ gallery_id: event.id, payment_provider: 'invoice' }).whereIn('status', INVOICE_OPEN).first('id')) {
-      const err = new Error('Decline or settle the open bank-transfer photo orders of this gallery before deleting it');
-      err.code = 'PHOTO_ORDERS_OPEN';
-      throw err;
-    }
+    await require('../../modules/photoSales/invoiceCheckout').assertNoOpenOrders(event.id);
     // Zips earlier restores brought back go with the gallery, the one a
     // restore before per-run keys left at the shared key too.
     const superseded = [...await archiveService.supersededArchives(event.id),

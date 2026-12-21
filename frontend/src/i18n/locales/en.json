@@ -3265,7 +3265,10 @@
         "noVat": "No VAT (0 %)",
         "vatHelp": "Photo prices are gross prices. The invoice shows them as net amounts plus this VAT rate; where rounding cannot hit the price exactly, the invoice is one cent lower, never higher.",
         "vatGone": "The chosen VAT code is no longer active",
-        "vatGoneHelp": "Bank transfer is unavailable until you choose an active VAT code or “No VAT”."
+        "vatGoneHelp": "Bank transfer is unavailable until you choose an active VAT code or “No VAT”.",
+        "vatUnavailable": "{{code}} (no longer active)",
+        "noBankAccount": "No bank account for invoices",
+        "noBankAccountHelp": "Invoices name the account customers pay into. Add one under Business profile → Bank accounts; bank transfer stays unavailable until then."
       }
     },
     "loadingSettings": "Loading settings...",
@@ -8625,7 +8628,9 @@
     "invoicePaidTitle": "Payment received",
     "invoicePaidHelp": "Your payment has been recorded. Your photographer is releasing your photos; the download link will be emailed to you.",
     "invoiceCancelledTitle": "This invoice was cancelled",
-    "invoiceCancelledHelp": "Please do not pay this invoice. Your photographer will contact you, or you can ask them about your order."
+    "invoiceCancelledHelp": "Please do not pay this invoice. Your photographer will contact you, or you can ask them about your order.",
+    "invoicePreparingTitle": "Your invoice is being prepared",
+    "invoicePreparingHelp": "Your photographer has confirmed the order. The invoice will be emailed to you shortly; please wait for it before transferring any money."
   },
   "photos": {
     "moveToCategory_one": "Move {{count}} photos to category",
