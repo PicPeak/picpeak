@@ -107,7 +107,7 @@ function findOwnedUpload(uploadId, owner) {
  */
 async function initializeUpload(options) {
   if (!options || !options.admission) {
-    throw invalidChunkError('Upload admission is required');
+    throw new Error('Upload admission is required');
   }
   const {
     filename,
@@ -145,8 +145,9 @@ async function initializeUpload(options) {
   if (!Number.isSafeInteger(size) || size <= 0) {
     throw invalidChunkError('fileSize must be a positive integer');
   }
-  // The per-file cap is enforced on both the declared size here and the bytes
-  // actually received in adminChunkedAdmission.
+  // The per-file cap is enforced on declared size here and on the running
+  // received-bytes total in uploadChunk; adminChunkedAdmission enforces each
+  // chunk's exact geometry and the merged file size.
   const cap = Number(maxFileSizeBytes);
   const sizeCap = Number.isFinite(cap) && cap > 0 ? cap : Infinity;
   // A cap above the gallery's 10 GB ceiling (PicTransfer allows up to

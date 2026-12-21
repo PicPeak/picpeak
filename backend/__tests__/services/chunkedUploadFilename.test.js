@@ -17,16 +17,23 @@ describe('chunkedUploadService.initializeUpload filename sanitisation (GHSA-pc72
     await fs.rm(process.env.STORAGE_PATH, { recursive: true, force: true }).catch(() => {});
   });
 
-  it('requires upload admission', async () => {
-    await expect(
-      chunkedUpload.initializeUpload({
+  it('requires upload admission as a server error', async () => {
+    let thrown;
+    try {
+      await chunkedUpload.initializeUpload({
         filename: 'clip.mp4',
         fileSize: 10,
         mimeType: 'video/mp4',
         eventId: 1,
         totalChunks: 1,
-      })
-    ).rejects.toMatchObject({ code: 'INVALID_CHUNK', statusCode: 400 });
+      });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown.message).toMatch(/Upload admission is required/);
+    expect(thrown.statusCode).toBeUndefined();
+    expect(thrown.code).toBeUndefined();
   });
 
   it('strips directory-traversal components from the stored filename', async () => {

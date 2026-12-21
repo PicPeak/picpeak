@@ -649,8 +649,9 @@ describe('chunk count ceiling', () => {
       bavail: Math.floor((4096 * GiB) / 4096), bsize: 4096, blocks: 2 * 1024 * 1024 * 1024, files: 10000000, ffree: 100000000,
     });
     const { id: transferId } = await createTransfer('send', ownerId);
+    let result;
     try {
-      const result = await chunkedUpload.initializeUpload({
+      result = await chunkedUpload.initializeUpload({
         filename: 'archive.zip',
         fileSize: 11 * GiB,
         transferId,
@@ -659,8 +660,8 @@ describe('chunk count ceiling', () => {
         admission: true,
       });
       expect(result.expectedChunks).toBe(Math.ceil((11 * GiB) / CHUNK));
-      await chunkedUpload.abortUpload(result.uploadId);
     } finally {
+      if (result) await chunkedUpload.abortUpload(result.uploadId);
       statfsSpy.mockRestore();
     }
   });

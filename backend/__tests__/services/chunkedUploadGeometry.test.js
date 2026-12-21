@@ -27,27 +27,28 @@ const chunkedUpload = require('../../src/services/chunkedUploadService');
 const MB = 1024 * 1024;
 const { CHUNK_SIZE } = chunkedUpload;
 
-const init = (overrides = {}) => chunkedUpload.initializeUpload({
-  filename: 'clip.mp4',
-  mimeType: 'video/mp4',
-  eventId: 1,
-  maxFileSizeBytes: 100 * MB,
-  opaque: true,
-  admission: true,
-  ...overrides,
-});
-
-const stagingDirOf = (uploadId) => {
-  for (const session of mockQuota.sessions.values()) {
-    if (session.dir && require('fs').existsSync(path.join(session.dir, 'chunks'))) {
-      // Find the matching session by matching the upload metadata is not exposed;
-      // callers with one live session get that session directly.
-      void uploadId;
-      return session.dir;
+const stagingDirsByUpload = new Map();
+const init = async (overrides = {}) => {
+  const before = new Set(mockQuota.sessions.keys());
+  const res = await chunkedUpload.initializeUpload({
+    filename: 'clip.mp4',
+    mimeType: 'video/mp4',
+    eventId: 1,
+    maxFileSizeBytes: 100 * MB,
+    opaque: true,
+    admission: true,
+    ...overrides,
+  });
+  for (const [id, session] of mockQuota.sessions.entries()) {
+    if (!before.has(id)) {
+      stagingDirsByUpload.set(res.uploadId, session.dir);
+      break;
     }
   }
-  return null;
+  return res;
 };
+
+const stagingDirOf = (uploadId) => stagingDirsByUpload.get(uploadId) || null;
 
 function countingSource(totalBytes, sliceSize = 64 * 1024) {
   let remaining = totalBytes;
@@ -66,7 +67,7 @@ function countingSource(totalBytes, sliceSize = 64 * 1024) {
 
 describe('chunked upload geometry (admitted)', () => {
   afterEach(() => {
-    // Keep staging lookup unambiguous between tests.
+    stagingDirsByUpload.clear();
     for (const session of [...mockQuota.sessions.values()]) {
       mockQuota.sessions.delete(session.id);
     }
