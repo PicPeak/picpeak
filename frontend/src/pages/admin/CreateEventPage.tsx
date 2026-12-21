@@ -366,6 +366,15 @@ export const CreateEventPage: React.FC = () => {
   // Each key is applied once, the first time it is defined: /public/settings
   // always sends all of them, but tests mock partial settings.
   const settingsDefaultsApplied = useRef(new Set<string>());
+  // The photo order follows the setting until the admin picks one: a cached
+  // settings payload can arrive before the refetch after a save, and the
+  // fresh default must still win then.
+  const photoSortChosen = useRef(false);
+  const defaultPhotoSort = publicSettings?.event_default_photo_sort;
+  useEffect(() => {
+    if (!defaultPhotoSort || photoSortChosen.current) return;
+    setFormData(prev => (prev.default_photo_sort === defaultPhotoSort ? prev : { ...prev, default_photo_sort: defaultPhotoSort }));
+  }, [defaultPhotoSort]);
   useEffect(() => {
     if (!publicSettings) return;
     const applied = settingsDefaultsApplied.current;
@@ -376,10 +385,9 @@ export const CreateEventPage: React.FC = () => {
     };
     const requirePassword = take('event_default_require_password');
     const downloadLimit = take('event_default_download_limit');
-    const photoSort = take('event_default_photo_sort');
     const guestNameMode = take('event_default_guest_name_mode');
     const feedbackEnabled = take('event_default_feedback_enabled');
-    if (!requirePassword && !downloadLimit && !photoSort && !guestNameMode && !feedbackEnabled) return;
+    if (!requirePassword && !downloadLimit && !guestNameMode && !feedbackEnabled) return;
     setFormData(prev => {
       const next = { ...prev };
       if (requirePassword) {
@@ -387,9 +395,6 @@ export const CreateEventPage: React.FC = () => {
       }
       if (downloadLimit) {
         next.download_limit = publicSettings.event_default_download_limit || 0;
-      }
-      if (photoSort) {
-        next.default_photo_sort = publicSettings.event_default_photo_sort || 'upload_date_desc';
       }
       if (guestNameMode) {
         next.guest_name_mode = publicSettings.event_default_guest_name_mode || 'off';
@@ -1430,7 +1435,7 @@ export const CreateEventPage: React.FC = () => {
               <select
                 id="create-default-photo-sort"
                 value={formData.default_photo_sort}
-                onChange={(e) => setFormData({ ...formData, default_photo_sort: e.target.value })}
+                onChange={(e) => { photoSortChosen.current = true; setFormData({ ...formData, default_photo_sort: e.target.value }); }}
                 className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent focus:border-accent-dark"
               >
                 {DEFAULT_PHOTO_SORT_OPTIONS.map((o) => (
