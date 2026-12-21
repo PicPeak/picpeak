@@ -10,6 +10,7 @@ const { sha256File } = require('./photoDuplicates');
 const pLimit = require('p-limit');
 const { db } = require('../database/db');
 const { formatBoolean } = require('../utils/dbCompat');
+const { getAppSetting, upsertAppSetting } = require('../utils/appSettings');
 const { generateThumbnail, generateVideoPlaceholder, withProcessableImage, extractCapture, captureWallColumn, prefixedBasename } = require('./imageProcessor');
 const logger = require('../utils/logger');
 const { isVideoMimeType } = require('./videoProcessor');
@@ -124,14 +125,30 @@ function startFileWatcher() {
     });
 
   // Rows imported before thumbnails got a per-photo name may still share one.
-  // Through the watcher's queue: same concurrency bound, and stopFileWatcher
-  // waits for it.
-  enqueue(() => repairSharedThumbnails()).catch((error) => {
+  // Guarded by an app_settings marker so restarts after a completed pass skip
+  // the grouped scans. Through the watcher's queue: same concurrency bound,
+  // and stopFileWatcher waits for it.
+  enqueue(() => repairSharedThumbnailsOnce()).catch((error) => {
     logger.warn('[fileWatcher] Shared thumbnail repair failed', { error: error.message });
   });
 
   logger.info('File watcher started');
   return watcher;
+}
+
+const SHARED_THUMBNAILS_REPAIRED_KEY = 'shared_thumbnails_repaired';
+
+/**
+ * Run repairSharedThumbnails() once per install. Writes the completion marker
+ * only after a clean pass finishes, so a crash or DB error retries on the next
+ * startup without losing work.
+ */
+async function repairSharedThumbnailsOnce() {
+  const done = await getAppSetting(SHARED_THUMBNAILS_REPAIRED_KEY);
+  if (done === true || done === 'true' || done === 1) return false;
+  await repairSharedThumbnails();
+  await upsertAppSetting(SHARED_THUMBNAILS_REPAIRED_KEY, JSON.stringify(true), 'system');
+  return true;
 }
 
 /**
@@ -521,4 +538,16 @@ async function removePhoto(filePath) {
   logger.info(`Removed photo: ${relativePath}`);
 }
 
-module.exports = { stopFileWatcher, startFileWatcher, pauseFileWatcher, fileWatcherRunning, findExistingPhoto, importableMedia, processNewPhoto, removePhoto, repairSharedThumbnails };
+module.exports = {
+  stopFileWatcher,
+  startFileWatcher,
+  pauseFileWatcher,
+  fileWatcherRunning,
+  findExistingPhoto,
+  importableMedia,
+  processNewPhoto,
+  removePhoto,
+  repairSharedThumbnails,
+  repairSharedThumbnailsOnce,
+  SHARED_THUMBNAILS_REPAIRED_KEY,
+};

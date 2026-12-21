@@ -25,7 +25,12 @@ process.env.STORAGE_BACKEND = 'local';
 
 const sharp = require('sharp');
 const { bootCrmDb, seedMinimal } = require('../integration/helpers/crmDb');
-const { processNewPhoto, repairSharedThumbnails } = require('../../src/services/fileWatcher');
+const {
+  processNewPhoto,
+  repairSharedThumbnails,
+  repairSharedThumbnailsOnce,
+  SHARED_THUMBNAILS_REPAIRED_KEY,
+} = require('../../src/services/fileWatcher');
 const { ensureThumbnail, ensurePreviewImage } = require('../../src/services/imageProcessor');
 
 const RED = { r: 220, g: 20, b: 20 };
@@ -260,5 +265,54 @@ describe('watch-folder thumbnail names', () => {
 
     expect(await db('photos').where('thumbnail_path', shared).first()).toBeUndefined();
     expect(fs.existsSync(abs(shared))).toBe(true);
+  });
+
+  it('runs the startup one-off repair only once and persists the marker', async () => {
+    await db('app_settings').where({ setting_key: SHARED_THUMBNAILS_REPAIRED_KEY }).del();
+    const a = await makeEvent('thumbs-once-a');
+    const b = await makeEvent('thumbs-once-b');
+    await dropJpeg(a, 'IMG_0021.JPG', RED);
+    await dropJpeg(b, 'IMG_0021.JPG', BLUE);
+    const shared = 'thumbnails/thumb_IMG_0021.JPG';
+    await sharp({ create: { width: 300, height: 225, channels: 3, background: BLUE } }).jpeg().toFile(abs(shared));
+    const row = (event) => ({
+      event_id: event.id, filename: 'IMG_0021.JPG', source_filename: 'IMG_0021.JPG',
+      path: `${event.slug}/individual/IMG_0021.JPG`, thumbnail_path: shared,
+      type: 'individual', media_type: 'image', source_origin: 'managed',
+      processing_status: 'complete', size_bytes: 1, mime_type: 'image/jpeg',
+    });
+    await db('photos').insert([row(a), row(b)]);
+
+    expect(await repairSharedThumbnailsOnce()).toBe(true);
+    const marker = await db('app_settings').where({ setting_key: SHARED_THUMBNAILS_REPAIRED_KEY }).first();
+    expect(marker).toBeDefined();
+    expect(marker.setting_type).toBe('system');
+    expect(JSON.parse(marker.setting_value)).toBe(true);
+
+    // Second run is a no-op even if a shared key is inserted afterwards.
+    const c = await makeEvent('thumbs-once-c');
+    const d = await makeEvent('thumbs-once-d');
+    const lateShared = 'thumbnails/thumb_IMG_0022.JPG';
+    await db('photos').insert([
+      { ...row(c), filename: 'IMG_0022.JPG', source_filename: 'IMG_0022.JPG', path: `${c.slug}/individual/IMG_0022.JPG`, thumbnail_path: lateShared },
+      { ...row(d), filename: 'IMG_0022.JPG', source_filename: 'IMG_0022.JPG', path: `${d.slug}/individual/IMG_0022.JPG`, thumbnail_path: lateShared },
+    ]);
+    expect(await repairSharedThumbnailsOnce()).toBe(false);
+    expect(await db('photos').where('thumbnail_path', lateShared)).toHaveLength(2);
+  });
+
+  it('does not write the completion marker when the repair throws', async () => {
+    await db('app_settings').where({ setting_key: SHARED_THUMBNAILS_REPAIRED_KEY }).del();
+    const storage = require('../../src/services/storage');
+    const getStorageSpy = jest.spyOn(storage, 'getStorage').mockImplementationOnce(() => {
+      throw new Error('simulated storage outage');
+    });
+    try {
+      await expect(repairSharedThumbnailsOnce()).rejects.toThrow('simulated storage outage');
+    } finally {
+      getStorageSpy.mockRestore();
+    }
+    const marker = await db('app_settings').where({ setting_key: SHARED_THUMBNAILS_REPAIRED_KEY }).first();
+    expect(marker).toBeUndefined();
   });
 });
