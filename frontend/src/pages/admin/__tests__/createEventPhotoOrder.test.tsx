@@ -43,19 +43,19 @@ vi.mock('../../../services/userManagement.service', () => ({
   userManagementService: { getUsers: vi.fn(async () => []) },
 }));
 
+// Mutable, so a test can hand the page a refreshed settings payload.
+const mockSettings = vi.hoisted(() => ({
+  event_require_customer_name: false,
+  event_require_customer_email: false,
+  event_require_admin_email: false,
+  event_require_event_date: false,
+  event_require_expiration: false,
+  event_default_require_password: false,
+  event_default_photo_sort: 'capture_date_asc',
+}));
 vi.mock('../../../hooks/usePublicSettings', () => ({
   PUBLIC_SETTINGS_QUERY_KEY: ['public-settings'],
-  usePublicSettings: () => ({
-    data: {
-      event_require_customer_name: false,
-      event_require_customer_email: false,
-      event_require_admin_email: false,
-      event_require_event_date: false,
-      event_require_expiration: false,
-      event_default_require_password: false,
-      event_default_photo_sort: 'capture_date_asc',
-    },
-  }),
+  usePublicSettings: () => ({ data: { ...mockSettings } }),
 }));
 
 vi.mock('../../../contexts/AdminAuthContext', () => ({ useAdminAuth: () => ({ user: null }) }));
@@ -82,16 +82,18 @@ import { CreateEventPage } from '../CreateEventPage';
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const ui = (
     <QueryClientProvider client={qc}>
       <MemoryRouter>
         <CreateEventPage />
       </MemoryRouter>
     </QueryClientProvider>
   );
+  return { ...render(ui), ui };
 }
 
 beforeEach(() => {
+  mockSettings.event_default_photo_sort = 'capture_date_asc';
   createEvent.mockReset();
   createEvent.mockImplementation(() => new Promise(() => {}));
 });
@@ -111,5 +113,19 @@ describe('CreateEventPage — photo order', () => {
     fireEvent.click(screen.getByRole('button', { name: 'events.createEvent' }));
     await waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
     expect(createEvent.mock.calls[0][0]).toMatchObject({ default_photo_sort: 'filename_asc' });
+  });
+
+  it('follows a refreshed default until the admin picks an order', async () => {
+    const view = renderPage();
+    const select = () => screen.getByLabelText('Default Photo Sort');
+    await waitFor(() => expect(select()).toHaveValue('capture_date_asc'));
+    // A cached payload came first; the refetch after a save brings the new default.
+    mockSettings.event_default_photo_sort = 'filename_asc';
+    view.rerender(view.ui);
+    await waitFor(() => expect(select()).toHaveValue('filename_asc'));
+    fireEvent.change(select(), { target: { value: 'upload_date_asc' } });
+    mockSettings.event_default_photo_sort = 'capture_date_desc';
+    view.rerender(view.ui);
+    await waitFor(() => expect(select()).toHaveValue('upload_date_asc'));
   });
 });

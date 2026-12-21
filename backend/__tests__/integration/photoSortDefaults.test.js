@@ -5,13 +5,6 @@
  * order (name before extension, as Explorer and Lightroom show it).
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-// Before anything loads db.js, which binds to this path on first require.
-process.env.TEST_DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'picpeak-photo-sort-')), 'test.sqlite');
-
 const request = require('supertest');
 const { bootCrmDb, seedMinimal, assignAdminRole, mintAdminToken, buildRouteApp } = require('./helpers/crmDb');
 const { compareFilenames } = require('../../src/utils/filenameOrder');
@@ -69,6 +62,17 @@ describe('photo order for new galleries', () => {
     await db('app_settings').insert({ setting_key: 'event_default_photo_sort', setting_value: JSON.stringify('capture_date_asc'), setting_type: 'general' });
     expect(await sortOf(await create({}))).toBe('capture_date_asc');
     expect(await sortOf(await create({ default_photo_sort: 'filename_asc' }))).toBe('filename_asc');
+  });
+
+  test('a gallery made from an accepted quote or signed contract takes the default too', async () => {
+    await db('app_settings').where({ setting_key: 'event_default_photo_sort' }).del();
+    await db('app_settings').insert({ setting_key: 'event_default_photo_sort', setting_value: JSON.stringify('filename_asc'), setting_type: 'general' });
+    const row = await require('../../src/services/quoteService').buildPlaceholderEventRow(db, {
+      customer: { first_name: 'C', email: 'c@example.com' }, adminId, documentNumber: 'Q-1', eventName: 'From a quote',
+      eventDate: '2026-09-01', eventType: 'wedding', slug: 'from-a-quote', shareLinkToStore: '/gallery/from-a-quote/x',
+      shareToken: 'x', expiresAt: null, quoteId: null, projectId: null,
+    });
+    expect(row.default_photo_sort).toBe('filename_asc');
   });
 
   test('without a usable default, a new gallery keeps the newest uploads first', async () => {
