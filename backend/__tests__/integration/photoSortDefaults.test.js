@@ -76,7 +76,8 @@ describe('photo order for new galleries', () => {
   });
 
   test('without a usable default, a new gallery keeps the newest uploads first', async () => {
-    await db('app_settings').where({ setting_key: 'event_default_photo_sort' }).update({ setting_value: JSON.stringify('custom_asc') });
+    await db('app_settings').where({ setting_key: 'event_default_photo_sort' }).del();
+    await db('app_settings').insert({ setting_key: 'event_default_photo_sort', setting_value: JSON.stringify('custom_asc'), setting_type: 'general' });
     expect(await sortOf(await create({}))).toBe('upload_date_desc');
     await db('app_settings').where({ setting_key: 'event_default_photo_sort' }).del();
     expect(await sortOf(await create({}))).toBe('upload_date_desc');
