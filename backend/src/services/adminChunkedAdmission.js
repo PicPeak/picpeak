@@ -1,7 +1,6 @@
 // HTTP chunk uploads keep one persistent admission from init through the last
 // processing side effect: the whole session is ONE active request, however
-// many chunks it takes. Legacy non-HTTP callers of chunkedUploadService do
-// not opt in. No body is consumed before the per-session gate.
+// many chunks it takes. No body is consumed before the per-session gate.
 const fs = require('fs').promises;
 const fsSync = require('fs');
 const path = require('path');
