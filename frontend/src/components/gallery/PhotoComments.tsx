@@ -7,6 +7,7 @@ import { toast } from 'react-toastify';
 import { Button, Input } from '../common';
 import type { PhotoFeedback } from '../../services/feedback.service';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { useCommentAnnotation } from './annotation/CommentAnnotationContext';
 import { parseAnnotation } from '../../utils/photoAnnotation';
@@ -156,13 +157,10 @@ export const PhotoComments: React.FC<PhotoCommentsProps> = ({
       return;
     }
 
-    if (isGuestMode && guestIdentity) {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return;
-      }
-      submitCommentMutation.mutate({ comment_text: commentText.trim(), annotation: draftAnnotation, annotationRevision: annotation?.draftRevision });
+    if (isGuestMode) {
+      void runWithFeedbackIdentity({ guestIdentity }, () => {
+        submitCommentMutation.mutate({ comment_text: commentText.trim(), annotation: draftAnnotation, annotationRevision: annotation?.draftRevision });
+      });
       return;
     }
 

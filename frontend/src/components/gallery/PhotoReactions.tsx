@@ -5,6 +5,7 @@ import { feedbackService, REACTION_EMOJIS } from '../../services/feedback.servic
 import { toast } from 'react-toastify';
 import { FeedbackIdentityModal } from './FeedbackIdentityModal';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 
 interface PhotoReactionsProps {
   photoId: string;
@@ -76,28 +77,17 @@ export const PhotoReactions: React.FC<PhotoReactionsProps> = ({
   const handleReactionClick = async (emoji: string) => {
     if (!isEnabled || isSubmitting) return;
 
-    // Guest identity mode: ensure a per-person guest token; the server reads
-    // name/email from the token — body values are ignored.
-    if (guestIdentity?.identityMode === 'guest') {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return; // user cancelled the prompt
-      }
-      submitReactionMutation.mutate({ emoji });
-      return;
-    }
-
-    // Simple mode: legacy inline prompt flow.
-    if (requireNameEmail && !savedIdentity) {
-      setPendingEmoji(emoji);
-      setShowIdentityModal(true);
-    } else {
-      submitReactionMutation.mutate({
-        emoji,
-        ...(savedIdentity ? { guest_name: savedIdentity.name, guest_email: savedIdentity.email } : {})
-      });
-    }
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail,
+      savedIdentity,
+      onPrompt: () => {
+        setPendingEmoji(emoji);
+        setShowIdentityModal(true);
+      },
+    }, (gate) => {
+      submitReactionMutation.mutate({ emoji, ...gate.payload });
+    });
   };
 
   const handleIdentitySubmit = (name: string, email: string) => {

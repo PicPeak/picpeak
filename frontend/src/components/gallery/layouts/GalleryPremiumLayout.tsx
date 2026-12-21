@@ -33,6 +33,7 @@ import { thumbnailUrlForTile } from '../imageTiers';
 import { TileImage } from '../TileImage';
 import { PhotoLabelsProvider, usePhotoLabels } from '../PhotoLabels';
 import { feedbackService } from '../../../services/feedback.service';
+import { runWithFeedbackIdentity } from '../hooks/ensureFeedbackIdentity';
 import { BulkRatingPopover } from '../BulkRatingPopover';
 import { PhotoReactions } from '../PhotoReactions';
 import { useGuestIdentityOptional } from '../../../contexts/GuestIdentityContext';
@@ -650,20 +651,23 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
   }, [filteredPhotos, allowDownloads, showOriginalFilename, photoLabels, imageDimensions, t]);
   const showCaptions = showOriginalFilename || photoLabels.neutral || slides.some((slide) => !!slide.description);
 
-  const handleLike = useCallback(async (photo: Photo, e: React.MouseEvent) => {
+  const handleLike = useCallback((photo: Photo, e: React.MouseEvent) => {
     e.stopPropagation();
-
-    if (guestIdentity?.identityMode === 'guest') {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return;
-      }
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail: !!feedbackOptions?.requireNameEmail,
+      savedIdentity,
+      onPrompt: () => {
+        setPendingLikePhotoId(photo.id);
+        setShowIdentityModal(true);
+      },
+    }, async (gate) => {
       // Toggle — server /feedback like is a toggle (#590).
       toggleLikedOptimistically(photo.id);
       try {
         await feedbackService.submitFeedback(slug, String(photo.id), {
           feedback_type: 'like',
+          ...gate.payload,
         });
         likeSettled(photo.id);
       } catch (err) {
@@ -673,29 +677,7 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
         likeFailed(photo.id);
         if (!feedbackLockKind(err)) console.warn('Like submit failed', err);
       }
-      return;
-    }
-
-    if (feedbackOptions?.requireNameEmail && !savedIdentity) {
-      setPendingLikePhotoId(photo.id);
-      setShowIdentityModal(true);
-      return;
-    }
-
-    // Optimistic update — toggle, not add (#590).
-    toggleLikedOptimistically(photo.id);
-
-    try {
-      await feedbackService.submitFeedback(slug, String(photo.id), {
-        feedback_type: 'like',
-        guest_name: savedIdentity?.name,
-        guest_email: savedIdentity?.email,
-      });
-      likeSettled(photo.id);
-    } catch (err) {
-      likeFailed(photo.id);
-      if (!feedbackLockKind(err)) console.warn('Like submit failed', err);
-    }
+    });
   }, [slug, savedIdentity, feedbackOptions, guestIdentity, toggleLikedOptimistically, likeSettled, likeFailed]);
 
   const handleIdentitySubmit = useCallback(async (name: string, email: string) => {

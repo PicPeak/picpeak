@@ -7,6 +7,7 @@ import { toast } from 'react-toastify';
 import { feedbackService } from '../../services/feedback.service';
 import { FeedbackIdentityModal } from './FeedbackIdentityModal';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 import type { GalleryData, Photo } from '../../types';
 
 interface TileRatingProps {
@@ -123,24 +124,25 @@ export const TileRating: React.FC<TileRatingProps> = ({
     if (mutation.isPending) return;
     // Pressing the current rating again clears it (#884).
     const next = star === current ? 0 : star;
-    if (guestIdentity?.identityMode === 'guest') {
-      const identityBefore = guestIdentity.identity?.id ?? null;
-      let ensured;
-      try {
-        ensured = await guestIdentity.ensureIdentity();
-      } catch {
-        onDone?.();
-        return;
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail,
+      savedIdentity: identity,
+      onPrompt: () => {
+        setPendingRating(next);
+        setShowIdentityModal(true);
+      },
+      onBlocked: (reason) => {
+        if (reason === 'cancelled') onDone?.();
+      },
+    }, (gate) => {
+      if (gate.mode === 'guest') {
+        mutation.mutate({ rating: next, identityChanged: gate.identityChanged });
+      } else {
+        mutation.mutate({ rating: next, ...gate.payload });
       }
-      mutation.mutate({ rating: next, identityChanged: (ensured?.id ?? null) !== identityBefore });
-    } else if (requireNameEmail && !identity) {
-      setPendingRating(next);
-      setShowIdentityModal(true);
-      return;
-    } else {
-      mutation.mutate({ rating: next, guest_name: identity?.name, guest_email: identity?.email });
-    }
-    onDone?.();
+      onDone?.();
+    });
   };
 
   const pillClass = variant === 'dark'

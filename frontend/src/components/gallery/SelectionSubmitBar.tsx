@@ -13,6 +13,7 @@ import { FEEDBACK_SUBMITTED_EVENT } from '../../utils/feedbackEvents';
 import type { FeedbackSubmittedDetail } from '../../utils/feedbackEvents';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { useGalleryDialog } from './hooks/useGalleryDialog';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 import { FeedbackIdentityModal } from './FeedbackIdentityModal';
 
 /**
@@ -186,24 +187,20 @@ export const SelectionSubmitBar: React.FC<SelectionSubmitBarProps> = ({
   };
 
   const openDialog = async (kind: SubmissionKind) => {
-    // Guest identity mode: the submission belongs to the registered guest, so
-    // the name is asked for before this dialog opens. The name prompt sits
-    // below it (z-[60] against z-[9999]): opened from the confirm button it
-    // was covered, and the dialog waited on an answer nobody could give.
-    if (guestIdentity?.identityMode === 'guest') {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return;
-      }
-    } else if (requireNameEmail && !savedIdentity) {
-      // Same order as above: the name first, then the confirmation.
+    // Guest identity mode / simple mode: the name is asked for before this
+    // dialog opens (the prompt sits below the dialog's z-index).
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail,
+      savedIdentity,
+      onPrompt: () => {
+        setNote('');
+        setAskedIn({ slug, kind });
+      },
+    }, () => {
       setNote('');
-      setAskedIn({ slug, kind });
-      return;
-    }
-    setNote('');
-    showConfirmation(kind);
+      showConfirmation(kind);
+    });
   };
 
   const handleIdentitySubmit = (name: string, email: string) => {

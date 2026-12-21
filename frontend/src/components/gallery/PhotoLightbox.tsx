@@ -21,6 +21,7 @@ import { analyticsService } from '../../services/analytics.service';
 import { FeedbackIdentityModal } from './FeedbackIdentityModal';
 import { VideoPlayer } from './VideoPlayer';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 import { useDownloadQuota } from '../../contexts/DownloadQuotaContext';
 import { useDownloadChoice } from '../../contexts/DownloadChoiceContext';
 import { notifyDownloadQuotaChanged, showDownloadLimitReached, videoUnavailableMessage } from '../../utils/downloadLimit';
@@ -218,7 +219,6 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
   const [showIdentityModal, setShowIdentityModal] = useState(false);
   const [pendingAction, setPendingAction] = useState<null | { type: 'like' | 'rating' | 'color_label'; rating?: number; color?: ColorLabel }>(null);
   const guestIdentity = useGuestIdentityOptional();
-  const isGuestMode = guestIdentity?.identityMode === 'guest';
   // Which shortcut scheme this gallery uses (#1044).
   const keybindMode: KeybindMode = feedbackSettings?.keybind_mode || 'colors';
   // Per-guest cap modal (#655) — shared across every submitFeedback call site
@@ -665,46 +665,19 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
       : t('feedback.likeError', 'Failed to update like'));
   };
 
-  const submitLike = async () => {
-    // Guest identity mode: ensure we have a per-person guest token. The
-    // server reads name/email from the token — body values are ignored.
-    if (isGuestMode && guestIdentity) {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        // User cancelled the prompt — abort silently.
-        return;
-      }
-      try {
-        await feedbackService.submitFeedback(slug, String(currentPhoto.id), {
-          feedback_type: 'like',
-        });
-        setMyLiked(prev => {
-          const next = !prev;
-          setLikeCount(c => Math.max(0, c + (next ? 1 : -1)));
-          return next;
-        });
-        if (onFeedbackChange) onFeedbackChange(currentPhoto.id);
-      } catch (err) {
-        // Per-guest cap reached (#655) surfaces the shared modal.
-        if (handleLimitError(err)) return;
-        showLikeError(err);
-      }
-      return;
-    }
-
-    // Simple mode: legacy inline identity modal flow.
-    const needIdentity = feedbackSettings?.require_name_email && !savedIdentity;
-    if (needIdentity) {
+  const submitLike = () => runWithFeedbackIdentity({
+    guestIdentity,
+    requireNameEmail: !!feedbackSettings?.require_name_email,
+    savedIdentity,
+    onPrompt: () => {
       setPendingAction({ type: 'like' });
       setShowIdentityModal(true);
-      return;
-    }
+    },
+  }, async (gate) => {
     try {
       await feedbackService.submitFeedback(slug, String(currentPhoto.id), {
         feedback_type: 'like',
-        guest_name: savedIdentity?.name,
-        guest_email: savedIdentity?.email,
+        ...gate.payload,
       });
       setMyLiked(prev => {
         const next = !prev;
@@ -712,15 +685,15 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
         return next;
       });
       // Keep the gallery's photo list (like_count drives the feedback
-      // filter chips) in sync — the guest-mode path above already does
-      // this; without it, likes made in the lightbox don't appear in
-      // the Likes filter until a full page reload.
+      // filter chips) in sync so likes made in the lightbox appear in
+      // the Likes filter without a full page reload.
       if (onFeedbackChange) onFeedbackChange(currentPhoto.id);
     } catch (err) {
+      // Per-guest cap reached (#655) surfaces the shared modal.
       if (handleLimitError(err)) return;
       showLikeError(err);
     }
-  };
+  });
 
   // The bar's stars are the only rating control in the lightbox (issue 1733:
   // the panel's PhotoRating left), so they say a refused rating out loud as
@@ -742,45 +715,20 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
     }
   };
 
-  const sendRating = async (value: number) => {
-    // Guest identity mode.
-    if (isGuestMode && guestIdentity) {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return;
-      }
-      try {
-        await feedbackService.submitFeedback(slug, String(currentPhoto.id), {
-          feedback_type: 'rating',
-          rating: value,
-        });
-        setMyRating(value);
-        try {
-          const fresh = await feedbackService.getPhotoFeedback(slug, String(currentPhoto.id));
-          setAvgRating(Number(fresh.summary?.average_rating) || 0);
-          setTotalRatings(Number(fresh.summary?.total_ratings) || 0);
-        } catch {}
-        if (onFeedbackChange) onFeedbackChange();
-      } catch (err) {
-        showRatingError(err);
-      }
-      return;
-    }
-
-    // Simple mode: legacy inline identity modal flow.
-    const needIdentity = feedbackSettings?.require_name_email && !savedIdentity;
-    if (needIdentity) {
+  const sendRating = (value: number) => runWithFeedbackIdentity({
+    guestIdentity,
+    requireNameEmail: !!feedbackSettings?.require_name_email,
+    savedIdentity,
+    onPrompt: () => {
       setPendingAction({ type: 'rating', rating: value });
       setShowIdentityModal(true);
-      return;
-    }
+    },
+  }, async (gate) => {
     try {
       await feedbackService.submitFeedback(slug, String(currentPhoto.id), {
         feedback_type: 'rating',
         rating: value,
-        guest_name: savedIdentity?.name,
-        guest_email: savedIdentity?.email,
+        ...gate.payload,
       });
     } catch (err) {
       showRatingError(err);
@@ -794,9 +742,9 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
       setTotalRatings(Number(fresh.summary?.total_ratings) || 0);
     } catch {}
     // Sync gallery photo list so the Rated filter reflects this rating
-    // without a reload (parity with the guest-mode path above).
+    // without a reload.
     if (onFeedbackChange) onFeedbackChange();
-  };
+  });
 
   /**
    * Set / switch / clear the guest's colour label (#1044). Same identity
@@ -816,16 +764,20 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
     // always agree with the guess — only the guest can move their own label.
     const resolve = (result: any) => (result?.removed ? null : value);
 
-    if (isGuestMode && guestIdentity) {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return;
-      }
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail: !!feedbackSettings?.require_name_email,
+      savedIdentity,
+      onPrompt: () => {
+        setPendingAction({ type: 'color_label', color: value });
+        setShowIdentityModal(true);
+      },
+    }, async (gate) => {
       try {
         const result = await feedbackService.submitFeedback(slug, String(currentPhoto.id), {
           feedback_type: 'color_label',
           color_label: value,
+          ...gate.payload,
         });
         setMyColorLabel(resolve(result));
         if (onFeedbackChange) onFeedbackChange();
@@ -833,28 +785,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
         if (handleLimitError(err)) return;
         console.warn('Color label submit failed', err);
       }
-      return;
-    }
-
-    const needIdentity = feedbackSettings?.require_name_email && !savedIdentity;
-    if (needIdentity) {
-      setPendingAction({ type: 'color_label', color: value });
-      setShowIdentityModal(true);
-      return;
-    }
-    try {
-      const result = await feedbackService.submitFeedback(slug, String(currentPhoto.id), {
-        feedback_type: 'color_label',
-        color_label: value,
-        guest_name: savedIdentity?.name,
-        guest_email: savedIdentity?.email,
-      });
-      setMyColorLabel(resolve(result));
-      if (onFeedbackChange) onFeedbackChange();
-    } catch (err) {
-      if (handleLimitError(err)) return;
-      console.warn('Color label submit failed', err);
-    }
+    });
   };
 
   // Refreshed on every render (see the ref's declaration above): the keydown

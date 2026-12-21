@@ -10,6 +10,7 @@ import {
 import { toast } from 'react-toastify';
 import { FeedbackIdentityModal } from './FeedbackIdentityModal';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 
 interface PhotoColorLabelsProps {
   photoId: string;
@@ -102,28 +103,17 @@ export const PhotoColorLabels: React.FC<PhotoColorLabelsProps> = ({
   const handleColorClick = async (color: ColorLabel) => {
     if (!isEnabled || isSubmitting) return;
 
-    // Guest identity mode: ensure a per-person guest token; the server reads
-    // name/email from the token — body values are ignored.
-    if (guestIdentity?.identityMode === 'guest') {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return; // user cancelled the prompt
-      }
-      submitColorLabelMutation.mutate({ color });
-      return;
-    }
-
-    // Simple mode: legacy inline prompt flow.
-    if (requireNameEmail && !savedIdentity) {
-      setPendingColor(color);
-      setShowIdentityModal(true);
-    } else {
-      submitColorLabelMutation.mutate({
-        color,
-        ...(savedIdentity ? { guest_name: savedIdentity.name, guest_email: savedIdentity.email } : {})
-      });
-    }
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail,
+      savedIdentity,
+      onPrompt: () => {
+        setPendingColor(color);
+        setShowIdentityModal(true);
+      },
+    }, (gate) => {
+      submitColorLabelMutation.mutate({ color, ...gate.payload });
+    });
   };
 
   const handleIdentitySubmit = (name: string, email: string) => {

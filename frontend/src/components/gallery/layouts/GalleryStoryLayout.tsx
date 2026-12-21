@@ -11,6 +11,7 @@ import type { BaseGalleryLayoutProps } from './BaseGalleryLayout';
 import type { ChapterMarkerStyle, Photo, PhotoCategory } from '../../../types';
 import { STORY_FOOTER_TEXT_MAX, STORY_FOOTER_TITLE_MAX } from '../../../types/theme.types';
 import { feedbackService } from '../../../services/feedback.service';
+import { runWithFeedbackIdentity } from '../hooks/ensureFeedbackIdentity';
 import { BulkRatingPopover } from '../BulkRatingPopover';
 import { isVideoItem, mediaSplitLabel, selectLabel, splitMediaCount } from '../../../utils/mediaCounts';
 import { toast } from 'react-toastify';
@@ -358,27 +359,18 @@ export const GalleryStoryLayout: React.FC<GalleryStoryLayoutProps> = ({
   // caller keeps its busy state until handleIdentitySubmit or the modal's
   // close releases it.
   const likeWithIdentity = useCallback(async (ids: number[], unlike: boolean, bulk: boolean): Promise<'done' | 'deferred'> => {
-    if (guestIdentity?.identityMode === 'guest') {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return 'done';
-      }
-      await runLikeBatch(ids, unlike, {}, bulk);
-      return 'done';
-    }
-    if (feedbackOptions?.requireNameEmail && !savedIdentity) {
-      setPendingLikes({ ids, unlike, bulk });
-      setShowIdentityModal(true);
-      return 'deferred';
-    }
-    await runLikeBatch(
-      ids,
-      unlike,
-      savedIdentity ? { guest_name: savedIdentity.name, guest_email: savedIdentity.email } : {},
-      bulk
-    );
-    return 'done';
+    let deferred = false;
+    await runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail: !!feedbackOptions?.requireNameEmail,
+      savedIdentity,
+      onPrompt: () => {
+        setPendingLikes({ ids, unlike, bulk });
+        setShowIdentityModal(true);
+        deferred = true;
+      },
+    }, (gate) => runLikeBatch(ids, unlike, gate.payload, bulk));
+    return deferred ? 'deferred' : 'done';
   }, [guestIdentity, feedbackOptions, savedIdentity, runLikeBatch]);
 
   const [favoritingSelection, setFavoritingSelection] = useState(false);

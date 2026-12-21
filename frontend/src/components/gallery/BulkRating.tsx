@@ -7,6 +7,7 @@ import { toast } from 'react-toastify';
 import { BULK_RATING_MAX_PHOTOS, feedbackService } from '../../services/feedback.service';
 import { FeedbackIdentityModal } from './FeedbackIdentityModal';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 import { getGuestIdentity } from '../../utils/guestIdentityStorage';
 import type { GalleryData, Photo } from '../../types';
 
@@ -187,31 +188,29 @@ export const BulkRating: React.FC<BulkRatingProps> = ({
 
   const rate = async (rating: number) => {
     if (busy || photoIds.length === 0) return;
-    if (guestIdentity?.identityMode === 'guest') {
-      const identityBefore = guestIdentity.identity?.id ?? null;
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail,
+      savedIdentity: identity,
       // Without an identity ensureIdentity() opens the registration prompt.
       // Reported now, not from the effect: the prompt takes focus before
       // that runs.
-      const prompts = !guestIdentity.identity;
-      if (prompts) {
+      onGuestPromptStart: () => {
         onDialogChangeRef.current?.(true);
         setAwaitingIdentity(true);
+      },
+      onGuestPromptEnd: () => setAwaitingIdentity(false),
+      onPrompt: () => {
+        onDialogChangeRef.current?.(true);
+        setPendingRating(rating);
+      },
+    }, (gate) => {
+      if (gate.mode === 'guest') {
+        submit({ rating, identityChanged: gate.identityChanged });
+      } else {
+        submit({ rating, ...gate.payload });
       }
-      let ensured;
-      try {
-        ensured = await guestIdentity.ensureIdentity();
-      } catch {
-        return;
-      } finally {
-        if (prompts) setAwaitingIdentity(false);
-      }
-      submit({ rating, identityChanged: (ensured?.id ?? null) !== identityBefore });
-    } else if (requireNameEmail && !identity) {
-      onDialogChangeRef.current?.(true);
-      setPendingRating(rating);
-    } else {
-      submit({ rating, guest_name: identity?.name, guest_email: identity?.email });
-    }
+    });
   };
 
   return (
