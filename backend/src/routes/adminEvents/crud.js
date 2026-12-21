@@ -2428,7 +2428,7 @@ module.exports = (router) => {
       if (error.code === 'EVENT_NOT_FOUND') {
         return res.status(404).json({ error: 'Event not found' });
       }
-      if (error.code === 'ARCHIVE_IN_PROGRESS') {
+      if (error.code === 'ARCHIVE_IN_PROGRESS' || error.code === 'PHOTO_ORDERS_OPEN') {
         return res.status(409).json({ error: error.message, code: error.code });
       }
       logger.error('Error deleting event', { eventId: req.params.id, error: error.message });

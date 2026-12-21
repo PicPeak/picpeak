@@ -8583,7 +8583,14 @@
     "invoiceNumber": "Rechnung {{number}}",
     "createInvoice": "Rechnung erstellen",
     "releasePhotos": "Fotos freigeben",
-    "invoiceDuplicate": "Einige dieser Fotos sind bereits in einer Bestellung, die auf Ihre Fotografin oder Ihren Fotografen wartet. Entfernen Sie sie und versuchen Sie es erneut."
+    "invoiceDuplicate": "Einige dieser Fotos sind bereits in einer Bestellung, die auf Ihre Fotografin oder Ihren Fotografen wartet. Entfernen Sie sie und versuchen Sie es erneut.",
+    "invoiceNeedsGbpRate": "Rechnung erstellt. Tragen Sie in der Buchhaltung den GBP-Wechselkurs ein; sie wird versendet, sobald er gesetzt ist.",
+    "freeOrderReleased": "Nichts zu bezahlen: Fotos freigegeben",
+    "priceChanged": "Der Preis Ihrer Auswahl hat sich geändert. Bitte prüfen Sie Ihren Warenkorb und bestellen Sie erneut.",
+    "invoicePaidTitle": "Zahlung eingegangen",
+    "invoicePaidHelp": "Ihre Zahlung ist erfasst. Ihre Fotos werden freigegeben; den Download-Link erhalten Sie per E-Mail.",
+    "invoiceCancelledTitle": "Diese Rechnung wurde storniert",
+    "invoiceCancelledHelp": "Bitte bezahlen Sie diese Rechnung nicht. Ihre Fotografin oder Ihr Fotograf meldet sich bei Ihnen, oder Sie fragen dort nach Ihrer Bestellung."
   },
   "photos": {
     "moveToCategory_one": "{{count}} Foto in Kategorie verschieben",

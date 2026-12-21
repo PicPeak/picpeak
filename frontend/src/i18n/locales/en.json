@@ -8618,7 +8618,14 @@
     "invoiceNumber": "Invoice {{number}}",
     "createInvoice": "Create invoice",
     "releasePhotos": "Release photos",
-    "invoiceDuplicate": "Some of these photos are already in an order waiting for your photographer. Remove them and try again."
+    "invoiceDuplicate": "Some of these photos are already in an order waiting for your photographer. Remove them and try again.",
+    "invoiceNeedsGbpRate": "Invoice created. Enter its GBP exchange rate in billing; it is sent once the rate is set.",
+    "freeOrderReleased": "Nothing to pay: photos released",
+    "priceChanged": "The price of your selection has changed. Please check your cart and order again.",
+    "invoicePaidTitle": "Payment received",
+    "invoicePaidHelp": "Your payment has been recorded. Your photographer is releasing your photos; the download link will be emailed to you.",
+    "invoiceCancelledTitle": "This invoice was cancelled",
+    "invoiceCancelledHelp": "Please do not pay this invoice. Your photographer will contact you, or you can ask them about your order."
   },
   "photos": {
     "moveToCategory_one": "Move {{count}} photos to category",

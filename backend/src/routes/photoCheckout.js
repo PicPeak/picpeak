@@ -36,6 +36,10 @@ router.get('/:token', async (req, res) => {
       payment_provider: order.payment_provider,
       ...(invoice ? { invoice: {
         number: invoice.invoice_number, total_cents: Number(invoice.total_amount_minor),
+        // What is still to pay after partial transfers, and whether the
+        // invoice was cancelled (the buyer must not pay that one).
+        outstanding_cents: Math.max(0, Number(invoice.total_amount_minor) - Number(invoice.paid_amount_minor || 0)),
+        status: invoice.status,
         currency: invoice.currency, due_date: invoice.due_date || null,
       } } : {}),
       gallery_url: `/gallery/${encodeURIComponent(quote.gallerySlug)}`,

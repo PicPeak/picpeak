@@ -121,6 +121,11 @@ async function reserveCheckout(gallery, body, { customerId = null } = {}) {
     };
   });
   const totalCents = lines.reduce((sum, line) => sum + line.amountCents, 0);
+  // An invoice order is binding at once (no provider page shows the amount
+  // again): refuse it when the price changed since the cart showed it.
+  if (onInvoice && body.expectedTotalCents !== undefined && body.expectedTotalCents !== totalCents) {
+    throw checkoutError('The price of your selection has changed. Please check your cart and order again.', 409, 'CHECKOUT_PRICE_CHANGED');
+  }
   // Reject before claiming the shared promo. Zero-total gifts remain valid.
   if (provider === 'stripe' && totalCents > 0 && totalCents < 50) {
     throw checkoutError('Stripe requires at least €0.50. Add another photo or choose another payment provider.', 400, 'CHECKOUT_MINIMUM');
@@ -180,6 +185,14 @@ async function reserveCheckout(gallery, body, { customerId = null } = {}) {
       }
       if (onInvoice) {
         if (!(await invoiceCheckout.invoiceSettings(trx)).ready) throw checkoutError('This payment provider is no longer available.', 409);
+        // The customer row as customer erasure locks it: an erasure that
+        // committed since the first check is seen here, not undone by
+        // writing the old address back into a new order.
+        const customerRow = trx('customer_accounts').where({ id: invoiceCustomer.id });
+        if (trx.client.config.client === 'pg') customerRow.forUpdate();
+        await customerRow.first('id');
+        const { customer: current } = await invoiceCheckout.invoiceBuyer(trx, gallery, invoiceCustomer.id);
+        order.buyer_email = current.email;
         await invoiceCheckout.assertOpenOrderCap(trx, gallery.id, invoiceCustomer.id, photoIds);
       } else {
         if (!(await providerConfiguration(trx)).available.includes(provider)) throw checkoutError('This payment provider is no longer available.', 409);

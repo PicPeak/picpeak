@@ -426,6 +426,92 @@ describe('review follow-ups', () => {
   });
 });
 
+describe('codex review follow-ups', () => {
+  const confirmOrder = async (order) => {
+    const res = await admin('post', `/photo-orders/${encodeURIComponent(order.order_id)}/confirm`).expect(200);
+    return { res, order: await db('photo_purchase_orders').where({ id: order.id }).first() };
+  };
+
+  test('an order whose price changed since the cart showed it is refused', async () => {
+    const changed = await checkout({ expectedTotalCents: 900 });
+    expect(changed.status).toBe(409);
+    expect(changed.body.code).toBe('CHECKOUT_PRICE_CHANGED');
+    expect((await checkout({ expectedTotalCents: 1000 })).status).toBe(200);
+  });
+
+  test('the access link goes to the customer address at payment time', async () => {
+    const { order } = await confirmOrder(await orderOf(await checkout()));
+    await db('customer_accounts').where({ id: customerId }).update({ email: 'client-new@example.test' });
+    try {
+      await pay(order.invoice_id, 1000);
+      const done = await db('photo_purchase_orders').where({ id: order.id }).first();
+      expect(done).toMatchObject({ status: 'completed', buyer_email: 'client-new@example.test' });
+      expect((await db('photo_purchases').where({ order_id: order.order_id })).every((p) => p.buyer_email === 'client-new@example.test')).toBe(true);
+      expect(queueEmail).toHaveBeenCalledWith(null, 'client-new@example.test', 'photo_purchase_access', expect.anything(), expect.anything());
+    } finally {
+      await db('customer_accounts').where({ id: customerId }).update({ email: 'client@example.test' });
+    }
+  });
+
+  test('a paid order whose release did not run is released by the reconciler pass', async () => {
+    const { order } = await confirmOrder(await orderOf(await checkout()));
+    // As if the process stopped between the payment commit and the hook.
+    await db('invoices').where({ id: order.invoice_id }).update({ status: 'paid', paid_amount_minor: 1000 });
+    expect((await db('photo_purchase_orders').where({ id: order.id }).first()).status).toBe('awaiting_payment');
+    const list = await admin('get', '/photo-orders');
+    expect(list.body.orders.find((o) => o.order_id === order.order_id).invoice.status).toBe('paid');
+    await invoiceCheckout.reconcilePaidOrders();
+    expect((await db('photo_purchase_orders').where({ id: order.id }).first()).status).toBe('completed');
+  });
+
+  test('a gallery with an open bank-transfer order cannot be deleted', async () => {
+    await orderOf(await checkout());
+    const { deleteEventCascade } = require('../../src/routes/adminEvents/helpers');
+    await expect(deleteEventCascade(event.id, { id: adminId, username: 'admin' })).rejects.toMatchObject({ code: 'PHOTO_ORDERS_OPEN' });
+    expect(await db('events').where({ id: event.id }).first()).toBeTruthy();
+  });
+
+  test('the status page shows what is still to pay, and a cancelled invoice as such', async () => {
+    const { order } = await confirmOrder(await orderOf(await checkout()));
+    await pay(order.invoice_id, 400);
+    const status = () => request(statusApp).get(`/api/photo-checkout/${order.checkout_token}`).set('X-Photo-Checkout-Key', browserKey);
+    expect((await status()).body.invoice).toMatchObject({ total_cents: 1000, outstanding_cents: 600 });
+    await db('invoices').where({ id: order.invoice_id }).update({ status: 'cancelled' });
+    expect((await status()).body.invoice.status).toBe('cancelled');
+  });
+
+  test('a free order that cannot be released is refused, not reported as done', async () => {
+    await db('events').where({ id: event.id }).update({ free_photo_count: 1, promo_code: 'FOTO-ONCE' });
+    const grant = promoIdentity.issueGrant({ gallery_id: event.id, browser_hash: promoIdentity.browserHash(browserKey), email_hash: promoIdentity.emailHash('client@example.test') });
+    const order = await orderOf(await checkout({ photoIds: [photoIds[0]], promoCode: 'FOTO-ONCE', promoGrant: grant }));
+    await db('photos').where({ id: photoIds[0] }).update({ visibility: 'hidden' });
+    const res = await admin('post', `/photo-orders/${encodeURIComponent(order.order_id)}/confirm`);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/no longer in the gallery/);
+  });
+
+  test('the orders list names the reissued invoice after a Storno', async () => {
+    const { order } = await confirmOrder(await orderOf(await checkout()));
+    const original = await db('invoices').where({ id: order.invoice_id }).first();
+    await db('invoices').where({ id: original.id }).update({ status: 'cancelled' });
+    const { id: _id, ...copy } = original;
+    const [reissue] = await db('invoices').insert({ ...copy, invoice_number: `${original.invoice_number}-R`, status: 'sent', replaces_invoice_id: original.id }).returning('id');
+    const list = await admin('get', '/photo-orders');
+    expect(list.body.orders.find((o) => o.order_id === order.order_id).invoice).toMatchObject({ id: idOf(reissue), number: `${original.invoice_number}-R` });
+  });
+
+  test('a UK business is told the invoice waits for a GBP exchange rate', async () => {
+    const profile = await db('business_profile').first('id', 'country_code');
+    await db('business_profile').where({ id: profile.id }).update({ country_code: 'GB' });
+    try {
+      const { res } = await confirmOrder(await orderOf(await checkout()));
+      expect(res.body.gbp_rate_pending).toBe(true);
+    } finally {
+      await db('business_profile').where({ id: profile.id }).update({ country_code: profile.country_code });
+    }
+  });
+});
+
 describe('customer erasure', () => {
   test('an invoiced, unpaid order blocks it; a waiting order is cancelled and scrubbed', async () => {
     // Only this gallery's orders count here; close the earlier cases' ones.

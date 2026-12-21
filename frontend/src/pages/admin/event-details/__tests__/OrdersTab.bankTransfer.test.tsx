@@ -52,6 +52,11 @@ describe('Orders tab: bank transfer', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/admin/events/42/photo-orders/invoice%3Aone/decline'));
   });
 
+  it('offers to release a paid order whose release did not run, without an attention flag', async () => {
+    show([order({ status: 'awaiting_payment', needs_attention: false, invoice: { id: 5, number: 'RE-2026-001', status: 'paid' } })]);
+    expect(await screen.findByRole('button', { name: 'Release photos' })).toBeInTheDocument();
+  });
+
   it('offers to release a paid order that needs attention', async () => {
     show([order({ status: 'awaiting_payment', needs_attention: true, invoice: { id: 5, number: 'RE-2026-001', status: 'paid' } })]);
     fireEvent.click(await screen.findByRole('button', { name: 'Release photos' }));

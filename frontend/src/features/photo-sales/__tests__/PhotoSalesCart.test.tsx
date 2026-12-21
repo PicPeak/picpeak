@@ -346,7 +346,8 @@ describe('PicPeak photo cart', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('sends you an invoice by email');
     fireEvent.click(screen.getByRole('button', { name: 'Order on invoice' }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith(destination));
-    expect(vi.mocked(api.post).mock.calls[0][1]).toMatchObject({ provider: 'invoice', photoIds: [1] });
+    // The shown total goes along, so a price change is refused, not ordered.
+    expect(vi.mocked(api.post).mock.calls[0][1]).toMatchObject({ provider: 'invoice', photoIds: [1], expectedTotalCents: 500 });
   });
 
   it('names bank transfer next to the card providers', () => {

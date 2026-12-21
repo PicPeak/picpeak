@@ -37,10 +37,18 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ eventId }) => {
   const invoiceAction = useMutation({
     mutationFn: ({ order, action }: { order: PhotoOrderSummary; action: 'confirm' | 'decline' | 'release' }) =>
       api.post(`/admin/events/${eventId}/photo-orders/${encodeURIComponent(order.order_id)}/${action}`),
-    onSuccess: (_data, { action }) => {
-      toast.success(action === 'confirm' ? t('photoSales.invoiceCreated', 'Invoice created; it is sent to the customer shortly')
-        : action === 'decline' ? t('photoSales.orderDeclined', 'Order declined')
-          : t('photoSales.orderReleased', 'Photos released'));
+    onSuccess: (response, { action }) => {
+      const result = (response as { data?: { status?: string; gbp_rate_pending?: boolean } })?.data;
+      if (action === 'confirm' && result?.gbp_rate_pending) {
+        toast.warning(t('photoSales.invoiceNeedsGbpRate', 'Invoice created. Enter its GBP exchange rate in billing; it is sent once the rate is set.'));
+      } else {
+        toast.success(action === 'confirm'
+          ? (result?.status === 'completed'
+            ? t('photoSales.freeOrderReleased', 'Nothing to pay: photos released')
+            : t('photoSales.invoiceCreated', 'Invoice created; it is sent to the customer shortly'))
+          : action === 'decline' ? t('photoSales.orderDeclined', 'Order declined')
+            : t('photoSales.orderReleased', 'Photos released'));
+      }
       queryClient.invalidateQueries({ queryKey: photoOrdersQueryKey(eventId) });
     },
     onError: (error: any) => {
@@ -182,7 +190,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ eventId }) => {
                                 {t('photoSales.createInvoice', 'Create invoice')}
                               </button>
                             )}
-                            {order.status === 'awaiting_payment' && order.needs_attention && (
+                            {order.status === 'awaiting_payment' && (order.needs_attention || order.invoice?.status === 'paid') && (
                               <button
                                 onClick={() => invoiceAction.mutate({ order, action: 'release' })}
                                 disabled={invoiceAction.isPending}

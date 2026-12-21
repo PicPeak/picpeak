@@ -33,6 +33,8 @@ async function reconcilePhotoCheckouts() {
   const keeper = lease.startLeaseKeeper(JOB, token);
   try {
     await require('../modules/photoSales/promoIdentity').prune();
+    // Bank transfer: orders whose invoice was paid while the release failed.
+    await require('../modules/photoSales/invoiceCheckout').reconcilePaidOrders();
     const config = await stripeConfiguration();
     const orders = await db('photo_purchase_orders')
       .where((q) => q.whereIn('status', [...OPEN, 'refund_pending', 'refund_failed'])

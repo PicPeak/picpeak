@@ -161,7 +161,8 @@ module.exports = (router) => {
       const event = await loadOwnedEvent(req);
       if (!event) return res.status(404).json({ error: 'Event not found' });
       const order = await invoiceCheckout.confirmOrder(event.id, req.params.orderId, req.admin);
-      res.json({ ok: true, status: order.status });
+      // completed: a fully discounted order released without an invoice.
+      res.json({ ok: true, status: order.status, gbp_rate_pending: order.gbp_rate_pending === true });
     } catch (error) {
       actionFailure(res, error, 'Failed to confirm the order');
     }

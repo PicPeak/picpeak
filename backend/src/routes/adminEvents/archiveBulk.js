@@ -196,7 +196,7 @@ module.exports = (router) => {
             id: eventId,
             name: null,
             error: err.code === 'EVENT_NOT_FOUND' ? 'Event not found'
-              : err.code === 'ARCHIVE_IN_PROGRESS' ? err.message : 'Failed to delete event'
+              : ['ARCHIVE_IN_PROGRESS', 'PHOTO_ORDERS_OPEN'].includes(err.code) ? err.message : 'Failed to delete event'
           });
           logger.warn('Bulk-delete: per-event failure', { eventId, error: err.message });
         }

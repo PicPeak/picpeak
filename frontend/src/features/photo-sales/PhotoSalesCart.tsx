@@ -82,6 +82,9 @@ export const PhotoSalesCart: React.FC<{
     try {
       const response = await api.post<{ checkout_url?: string; return_url?: string; snipcart?: SnipcartHandoff }>(`/gallery/${encodeURIComponent(config.slug)}/checkout`, {
         provider, photoIds, promoCode: code, checkoutKey: current.key, browserKey: checkoutBrowserKey(), language: i18n?.language || 'en',
+        // An invoice order is binding at once: the server refuses it if the
+        // price differs from what this cart shows.
+        ...(provider === 'invoice' ? { expectedTotalCents: gross - discount } : {}),
         ...(promoApplied && promoAccess ? { promoGrant: promoAccess.grant } : {}),
       });
       if (provider === 'snipcart' && response.data.snipcart) {
@@ -110,6 +113,7 @@ export const PhotoSalesCart: React.FC<{
         CHECKOUT_PROMO_BUSY: t('photoSales.promoCheckoutBusy', 'Finish your existing promo checkout or wait for it to end before starting another. You can remove the promo to continue without it.'),
         CHECKOUT_INVOICE_CUSTOMER_REQUIRED: t('photoSales.invoiceCustomerRequired', 'Payment by bank transfer is only available when you open this gallery through your customer account.'),
         CHECKOUT_INVOICE_LIMIT: t('photoSales.invoiceLimit', 'You have several orders waiting for your photographer. Please wait until they are invoiced or paid.'),
+        CHECKOUT_PRICE_CHANGED: t('photoSales.priceChanged', 'The price of your selection has changed. Please check your cart and order again.'),
         CHECKOUT_INVOICE_DUPLICATE: t('photoSales.invoiceDuplicate', 'Some of these photos are already in an order waiting for your photographer. Remove them and try again.'),
       };
       setError(messages[code || ''] || t('photoSales.checkoutRetry', 'Checkout is temporarily unavailable. Your cart is saved; please try again.'));

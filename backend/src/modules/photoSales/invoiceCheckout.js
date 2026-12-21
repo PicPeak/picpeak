@@ -21,7 +21,7 @@ const { db, logActivity } = require('../../database/db');
 const { getAppSetting } = require('../../utils/appSettings');
 const { AppError, ConflictError, NotFoundError } = require('../../utils/errors');
 const { isTrue } = require('../../utils/galleryLifecycle');
-const { vatMinorFor, roundsVatDown } = require('../../utils/vatAmount');
+const { vatMinorFor, roundsVatDown, isUkBusiness } = require('../../utils/vatAmount');
 const logger = require('../../utils/logger');
 const { lock: lockPaymentSettings, revision } = require('./paymentSettings');
 const { isGalleryOnSale, sellablePhotos } = require('./sellable');
@@ -281,7 +281,10 @@ async function confirmOrder(eventId, orderId, admin) {
     const event = await db('events').where({ id: eventId }).first();
     try { await invoiceBuyer(db, event, order.customer_account_id); }
     catch { throw new ConflictError('The customer is no longer assigned to this gallery, or cannot be billed.'); }
-    await releaseOrder(order, { confirmedBy: admin });
+    if (!(await releaseOrder(order, { confirmedBy: admin }))) {
+      const held = await db('photo_purchase_orders').where({ id: order.id }).first('recovery_error');
+      throw new ConflictError(releaseRefusal(held?.recovery_error));
+    }
     return db('photo_purchase_orders').where({ id: order.id }).first();
   }
   const settings = await invoiceSettings();
@@ -289,6 +292,7 @@ async function confirmOrder(eventId, orderId, admin) {
 
   const policy = require('../../database/crmAccess');
   const actor = await policy.loadCrmActor({ id: admin.id });
+  let gbpRatePending = false;
   await policy.withCrmActor(actor, () => db.transaction(async (trx) => {
     const event = await lockedEvent(trx, eventId);
     const current = await lockedOrder(trx, { id: order.id });
@@ -313,7 +317,11 @@ async function confirmOrder(eventId, orderId, admin) {
       _skipMonthlyRouting: true, skontoDisabled: true,
     }, admin.id, trx);
     if (created.invoiceIds.length !== 1) throw new ConflictError('A photo order needs exactly one invoice.');
-    const invoice = await trx('invoices').where({ id: created.invoiceIds[0] }).first('id', 'invoice_number', 'total_amount_minor');
+    const invoice = await trx('invoices').where({ id: created.invoiceIds[0] }).first('id', 'invoice_number', 'total_amount_minor', 'vat_amount_minor', 'currency', 'vat_gbp_rate');
+    // A UK business's invoice with VAT in another currency waits in the
+    // scheduler for a GBP exchange rate (invoice/scheduler.js): say so.
+    gbpRatePending = Number(invoice.vat_amount_minor) !== 0 && String(invoice.currency).toUpperCase() !== 'GBP'
+      && !(Number(invoice.vat_gbp_rate) > 0) && await isUkBusiness(trx);
     if (Number(invoice.total_amount_minor) > quote.totalCents) throw new ConflictError('The invoice total exceeds the order. Check the VAT settings.');
     await trx('photo_purchase_orders').where({ id: order.id, status: 'awaiting_confirmation' }).update({
       status: 'awaiting_payment', invoice_id: invoice.id,
@@ -324,7 +332,7 @@ async function confirmOrder(eventId, orderId, admin) {
       orderId: order.order_id, invoiceId: invoice.id, invoiceNumber: invoice.invoice_number, eventName: event.event_name,
     }, event.id, adminActor(admin), trx);
   }));
-  return db('photo_purchase_orders').where({ id: order.id }).first();
+  return { ...await db('photo_purchase_orders').where({ id: order.id }).first(), gbp_rate_pending: gbpRatePending };
 }
 
 /**
@@ -384,13 +392,18 @@ async function releaseOrder(order, { confirmedBy = null } = {}) {
     const live = await sellablePhotos(trx, event.id).whereIn('photos.id', photoIds).select('photos.id');
     if (live.length !== photoIds.length) return { granted: false, attention: 'PHOTOS_UNAVAILABLE' };
     const now = new Date(grantedAt).toISOString();
+    // The access link goes to the customer's address as it is now: the
+    // invoice went there too, and the one from checkout may have changed.
+    const customer = current.customer_account_id
+      ? await trx('customer_accounts').where({ id: current.customer_account_id }).first('email') : null;
+    const buyerEmail = customer?.email || current.buyer_email;
     const changed = await trx('photo_purchase_orders').where({ id: current.id }).whereIn('status', INVOICE_OPEN).update({
       status: 'completed', purchased_at: now, expires_at: expiresAt, promo_used: !!quote.promoCode, updated_at: now,
-      recovery_needs_attention: false, recovery_error: null,
+      recovery_needs_attention: false, recovery_error: null, buyer_email: buyerEmail,
     });
     if (!changed) return { granted: false };
     await trx('photo_purchases').insert(purchaseRows({
-      orderId: current.order_id, galleryId: event.id, buyerEmail: current.buyer_email, purchasedAt: now,
+      orderId: current.order_id, galleryId: event.id, buyerEmail, purchasedAt: now,
       expiresAt, accessToken: current.access_token, currency: current.currency, lines: quote.lines,
     }));
     await logActivity('photo_order_released', { orderId: current.order_id, invoiceId: current.invoice_id || null }, event.id,
@@ -407,6 +420,15 @@ async function releaseOrder(order, { confirmedBy = null } = {}) {
   return true;
 }
 
+/** Why a release did not happen, for the photographer. */
+function releaseRefusal(code) {
+  return code === 'GALLERY_UNAVAILABLE'
+    ? 'The gallery is closed or expired. Reopen or extend it, then release the photos again.'
+    : code === 'PHOTOS_UNAVAILABLE'
+      ? 'Some ordered photos are no longer in the gallery.'
+      : 'The invoice is not fully paid yet.';
+}
+
 /** The photographer retries the release of a paid order. */
 async function retryRelease(eventId, orderId, admin) {
   const order = await findOrder(eventId, orderId);
@@ -414,13 +436,7 @@ async function retryRelease(eventId, orderId, admin) {
   if (order.status !== 'awaiting_payment') throw new ConflictError('Only a paid order can be released.');
   const granted = await releaseOrder(order, { confirmedBy: admin });
   const fresh = await db('photo_purchase_orders').where({ id: order.id }).first();
-  if (!granted) {
-    throw new ConflictError(fresh.recovery_error === 'GALLERY_UNAVAILABLE'
-      ? 'The gallery is closed or expired. Reopen or extend it, then release the photos again.'
-      : fresh.recovery_error === 'PHOTOS_UNAVAILABLE'
-        ? 'Some ordered photos are no longer in the gallery.'
-        : 'The invoice is not fully paid yet.');
-  }
+  if (!granted) throw new ConflictError(releaseRefusal(fresh.recovery_error));
   return fresh;
 }
 
@@ -455,10 +471,40 @@ async function eraseCustomer(trx, customerId) {
 
 /** The invoice numbers and states of some orders, for the admin views. */
 async function invoicesFor(orders) {
-  const ids = [...new Set(orders.map((o) => o.invoice_id).filter(Boolean))];
-  if (!ids.length) return new Map();
-  const rows = await db('invoices').whereIn('id', ids).select('id', 'invoice_number', 'status');
-  return new Map(rows.map((row) => [Number(row.id), row]));
+  const ids = [...new Set(orders.map((o) => Number(o.invoice_id)).filter(Boolean))];
+  const out = new Map();
+  // Followed to a reissue as release and decline do, but read under the
+  // admin's own CRM view: an invoice they may not see is not listed.
+  for (const id of ids) {
+    let invoice = await db('invoices').where({ id }).first('id', 'invoice_number', 'status');
+    const seen = new Set();
+    while (invoice?.status === 'cancelled' && !seen.has(invoice.id) && seen.size < 50) {
+      seen.add(invoice.id);
+      const replacements = await db('invoices').where({ replaces_invoice_id: invoice.id }).select('id', 'invoice_number', 'status');
+      if (!replacements.length) break;
+      invoice = replacements.find((i) => i.status !== 'cancelled') || replacements[0];
+    }
+    if (invoice) out.set(id, invoice);
+  }
+  return out;
+}
+
+/**
+ * Release the orders whose invoice is paid but which are still waiting: the
+ * payment hook runs once, after the payment commits, so a crash or an error
+ * between the two would leave them so. Called by the checkout reconciler.
+ */
+async function reconcilePaidOrders(limit = 20) {
+  const orders = await db('photo_purchase_orders')
+    .where({ payment_provider: PROVIDER, status: 'awaiting_payment', recovery_needs_attention: false })
+    .whereNotNull('invoice_id').orderBy('id').limit(limit);
+  for (const order of orders) {
+    try {
+      if (settled(await liveInvoice(db, order.invoice_id))) await releaseOrder(order);
+    } catch (error) {
+      logger.warn('Could not reconcile a bank-transfer photo order', { orderId: order.order_id, error: error.message });
+    }
+  }
 }
 
 /** Best-effort hook for invoice/payments.js: never fails a recorded payment. */
@@ -473,5 +519,5 @@ module.exports = {
   invoiceBuyer, invoiceAvailableFor, assertOpenOrderCap, liveInvoice,
   netForGross, invoiceLines,
   confirmOrder, declineOrder, releaseOrder, retryRelease, onInvoicePaid, onInvoicePaidSafely,
-  eraseCustomer, invoicesFor,
+  eraseCustomer, invoicesFor, reconcilePaidOrders, releaseRefusal,
 };
