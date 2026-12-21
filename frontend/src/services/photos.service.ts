@@ -4,6 +4,7 @@ import { parseContentDispositionFilename } from '../utils/contentDisposition';
 import { uploadMultipartBudget } from '../utils/uploadMultipartBudget';
 import { formatBytes } from '../utils/formatBytes';
 import { saveBlob } from '../utils/saveBlob';
+import { uploadFileInChunks } from './guestChunkedUpload';
 
 // The photo copy never had 'TB'; keep its list so the output stays the same.
 const PHOTO_BYTE_UNITS = ['Bytes', 'KB', 'MB', 'GB'] as const;
@@ -682,42 +683,28 @@ class PhotosService {
     categoryId?: number | null,
     onProgress?: (progress: number) => void,
     folder: FolderPlacement = {},
-    detectDuplicates = false
+    detectDuplicates = false,
+    signal?: AbortSignal
   ): Promise<AdminPhoto[]> {
-    // Initialize upload
-    const { uploadId, expectedChunks } = await this.initChunkedUpload(
-      eventId,
-      file.name,
-      file.size,
-      file.type
+    const completeFields = {
+      ...uploadPlacementBody({ ...folder, categoryId }),
+      ...(detectDuplicates ? { detect_duplicates: true } : {}),
+    };
+    const response = await uploadFileInChunks<{ success: boolean; uploaded: number; photos: AdminPhoto[] }>(
+      `/admin/photos/${eventId}`,
+      file,
+      {
+        initFields: { mimeType: file.type },
+        completeFields,
+        signal,
+        // Admin photo uploads run in UploadSessionContext across routes; keep
+        // them out of the transfer pages' global "connection interrupted" note.
+        trackInterruption: false,
+        // Floored: 100 means every byte is out, not 99.5 % of a large file.
+        onBytes: (sent) => onProgress?.(file.size ? Math.floor((sent / file.size) * 100) : 100),
+      }
     );
-
-    try {
-      // Upload chunks
-      for (let i = 0; i < expectedChunks; i++) {
-        const start = i * this.CHUNK_SIZE;
-        const end = Math.min(start + this.CHUNK_SIZE, file.size);
-        const chunk = file.slice(start, end);
-
-        const result = await this.uploadChunk(eventId, uploadId, i, chunk);
-
-        if (onProgress) {
-          onProgress(result.progress);
-        }
-      }
-
-      // Complete upload
-      const result = await this.completeChunkedUpload(eventId, uploadId, categoryId, folder, detectDuplicates);
-      return result.photos;
-    } catch (error) {
-      // Abort on error
-      try {
-        await this.abortChunkedUpload(eventId, uploadId);
-      } catch (abortError) {
-        console.error('Failed to abort upload:', abortError);
-      }
-      throw error;
-    }
+    return response.data.photos;
   }
 
   // Check if file should use chunked upload (default > 95MB Cloudflare-safe batch).

@@ -15,9 +15,9 @@ const { displayDimensions, videoCapture } = require('../utils/videoProbe');
 // Use system ffmpeg/ffprobe (apk-installed in the Docker image, brew/apt on
 // dev hosts). The npm `@ffmpeg-installer/ffmpeg` binary is glibc-built and
 // (a) doesn't run reliably on Alpine and (b) only ships ffmpeg, not ffprobe
-// — but `ffmpeg.ffprobe()` below needs both. Letting fluent-ffmpeg fall
-// back to PATH lookup picks up the apk-installed binaries inside the
-// container and the developer's locally-installed ones outside it.
+// — and `mediaProcessService.probeVideo()` needs both. Calling the binaries
+// via PATH picks up the apk-installed ones inside the container and the
+// developer's locally-installed ones outside it.
 
 /**
  * Extract video metadata using FFmpeg

@@ -8,12 +8,12 @@ const { getStoragePath } = require('../config/storage');
 const CHUNK_UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Remove chunk directories (storage/chunks/<uploadId>) and merge directories
- * (temp/merge_<ms>_*) of chunked uploads that ran without an upload admission.
- * The expiry sweep only knows the uploads in its in-memory map, so a restart
- * stranded every such directory, and a failed merge left its merge directory.
- * Admitted uploads stage under temp/public-uploads, which the upload quota's
- * own lease reaper clears.
+ * Sweeper for pre-upgrade leftover chunk directories
+ * (storage/chunks/<uploadId>) and merge directories (temp/merge_<ms>_*) from
+ * chunked uploads that ran without an upload admission. That non-admitted path
+ * has been removed from chunkedUploadService; this sweeper stays for one
+ * release to clear any pre-upgrade leftovers. Admitted uploads stage under
+ * temp/public-uploads, which the upload quota's own lease reaper clears.
  */
 async function cleanupStaleChunkUploads() {
   const cutoff = Date.now() - CHUNK_UPLOAD_MAX_AGE_MS;

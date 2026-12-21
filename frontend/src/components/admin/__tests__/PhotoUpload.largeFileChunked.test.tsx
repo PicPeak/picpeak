@@ -110,11 +110,12 @@ describe('PhotoUpload large single files', () => {
     await selectAndUpload(container, [big]);
 
     await waitFor(() => expect(uploadLargeFile).toHaveBeenCalledTimes(1));
-    const [eventId, sent, categoryId, onProgress] = uploadLargeFile.mock.calls[0];
+    const [eventId, sent, categoryId, onProgress, , , signal] = uploadLargeFile.mock.calls[0];
     expect(eventId).toBe(7);
     expect(sent).toBe(big);
     expect(categoryId).toBeNull();
     expect(typeof onProgress).toBe('function');
+    expect(signal).toBeInstanceOf(AbortSignal);
     expect(postMock).not.toHaveBeenCalled();
   });
 
