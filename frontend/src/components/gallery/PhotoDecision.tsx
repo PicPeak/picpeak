@@ -11,6 +11,7 @@ import {
 import { Button } from '../common';
 import { FeedbackIdentityModal } from './FeedbackIdentityModal';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 import { feedbackLockKind } from '../../utils/feedbackLock';
 
 interface PhotoDecisionProps {
@@ -108,26 +109,18 @@ export const PhotoDecision: React.FC<PhotoDecisionProps> = ({
     onSettled: () => setIsSubmitting(false),
   });
 
-  const submit = async (data: Submission) => {
+  const submit = (data: Submission) => {
     if (isSubmitting) return;
-    // Guest identity mode: the server reads name/email from the guest token.
-    if (guestIdentity?.identityMode === 'guest') {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return; // prompt cancelled
-      }
-      mutation.mutate(data);
-      return;
-    }
-    if (requireNameEmail && !savedIdentity) {
-      setPending(data);
-      setShowIdentityModal(true);
-      return;
-    }
-    mutation.mutate({
-      ...data,
-      ...(savedIdentity ? { guest_name: savedIdentity.name, guest_email: savedIdentity.email } : {}),
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail,
+      savedIdentity,
+      onPrompt: () => {
+        setPending(data);
+        setShowIdentityModal(true);
+      },
+    }, (gate) => {
+      mutation.mutate({ ...data, ...gate.payload });
     });
   };
 

@@ -15,6 +15,7 @@ import { TileRating } from './TileRating';
 import { FirstLookBadge, FolderHintPill } from './GalleryTileBadges';
 import { usePhotoLabels } from './PhotoLabels';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 import { useDownloadQuota } from '../../contexts/DownloadQuotaContext';
 import { downloadLimitReachedMessage } from '../../utils/downloadLimit';
 import { useInputMode } from '../../hooks/useInputMode';
@@ -528,20 +529,29 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
     }
   };
 
-  const handleLike = async (e: React.MouseEvent) => {
+  const handleLike = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (guestIdentity?.identityMode === 'guest') {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        hideOverlay();
-        return;
-      }
+    const canPrompt = identityMode === 'self' || !!onRequireIdentity;
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail: !!feedbackOptions?.requireNameEmail,
+      savedIdentity: savedIdentityValue,
+      onPrompt: canPrompt ? () => {
+        if (identityMode === 'self') {
+          setPendingAction({ type: 'like', photoId: photo.id });
+          setShowIdentityModal(true);
+        } else if (onRequireIdentity) {
+          onRequireIdentity('like', photo.id);
+        }
+      } : undefined,
+      onBlocked: () => hideOverlay(),
+    }, async (gate) => {
       // Optimistic UI: mark as liked immediately
       if (onLikeSuccess) onLikeSuccess();
       try {
         await feedbackService.submitFeedback(slug!, String(photo.id), {
           feedback_type: 'like',
+          ...gate.payload,
         });
       } catch (err) {
         // Refused by a finished selection (issue 1733): nothing was written,
@@ -556,43 +566,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
       }
       if (onFeedbackChange) onFeedbackChange(photo.id);
       hideOverlay();
-      return;
-    }
-    if (
-      feedbackOptions?.requireNameEmail &&
-      !savedIdentityValue &&
-      (identityMode === 'self' || onRequireIdentity)
-    ) {
-      if (identityMode === 'self') {
-        setPendingAction({ type: 'like', photoId: photo.id });
-        setShowIdentityModal(true);
-      } else if (onRequireIdentity) {
-        onRequireIdentity('like', photo.id);
-      }
-      hideOverlay();
-      return;
-    }
-    // Optimistic UI: mark as liked immediately
-    if (onLikeSuccess) onLikeSuccess();
-    try {
-      await feedbackService.submitFeedback(slug!, String(photo.id), {
-        feedback_type: 'like',
-        guest_name: savedIdentityValue?.name,
-        guest_email: savedIdentityValue?.email,
-      });
-    } catch (err) {
-      // A locked pick goes back; otherwise keep the optimistic state, a
-      // refresh will reconcile.
-      if (feedbackLockKind(err) && onLikeRefused) {
-        onLikeRefused();
-        hideOverlay();
-        return;
-      }
-      if (feedbackLockKind(err)) onLikeSuccess?.();
-      else console.warn('Like submit failed, keeping optimistic UI', err);
-    }
-    if (onFeedbackChange) onFeedbackChange(photo.id);
-    hideOverlay();
+    });
   };
 
   const commentButton =

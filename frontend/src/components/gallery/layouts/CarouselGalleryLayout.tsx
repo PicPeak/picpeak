@@ -15,6 +15,7 @@ import { FeedbackIdentityModal } from '../../gallery/FeedbackIdentityModal';
 import { feedbackService } from '../../../services/feedback.service';
 import { feedbackLockKind } from '../../../utils/feedbackLock';
 import { useGuestIdentityOptional } from '../../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from '../hooks/ensureFeedbackIdentity';
 import { useDownloadQuota } from '../../../contexts/DownloadQuotaContext';
 import { downloadLimitReachedMessage } from '../../../utils/downloadLimit';
 import { usePhotoDownloadPending, preparingDownloadMessage } from '../../../hooks/usePhotoDownloadPending';
@@ -221,18 +222,22 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={async () => {
-                  if (guestIdentity?.identityMode === 'guest') {
-                    try {
-                      await guestIdentity.ensureIdentity();
-                    } catch {
-                      return;
-                    }
+                onClick={() => {
+                  void runWithFeedbackIdentity({
+                    guestIdentity,
+                    requireNameEmail: !!feedbackOptions?.requireNameEmail,
+                    savedIdentity,
+                    onPrompt: () => {
+                      setPendingAction({ type: 'like', photoId: currentPhoto.id });
+                      setShowIdentityModal(true);
+                    },
+                  }, async (gate) => {
                     // Toggle — server /feedback like is a toggle (#590).
                     toggleLiked(currentPhoto.id);
                     try {
                       await feedbackService.submitFeedback(slug!, String(currentPhoto.id), {
                         feedback_type: 'like',
+                        ...gate.payload,
                       });
                     } catch (err) {
                       // Same rule as PhotoCard: a pick refused by a finished
@@ -248,29 +253,7 @@ export const CarouselGalleryLayout: React.FC<BaseGalleryLayoutProps> = ({
                     // /my-feedback, which this refreshes (issue 1733); the
                     // held heart's confirmation window starts here.
                     likeSettled(currentPhoto.id);
-                    return;
-                  }
-                  if (feedbackOptions?.requireNameEmail && !savedIdentity) {
-                    setPendingAction({ type: 'like', photoId: currentPhoto.id });
-                    setShowIdentityModal(true);
-                    return;
-                  }
-                  // Toggle — server /feedback like is a toggle (#590).
-                  toggleLiked(currentPhoto.id);
-                  try {
-                    await feedbackService.submitFeedback(slug!, String(currentPhoto.id), {
-                      feedback_type: 'like',
-                      guest_name: savedIdentity?.name,
-                      guest_email: savedIdentity?.email,
-                    });
-                  } catch (err) {
-                    if (feedbackLockKind(err)) {
-                      likeFailed(currentPhoto.id);
-                      return;
-                    }
-                    console.warn('Like submit failed, keeping optimistic UI', err);
-                  }
-                  likeSettled(currentPhoto.id);
+                  });
                 }}
                 className={`bg-black/30 hover:bg-black/50 rounded-full border border-white/40 ${likedIds.has(currentPhoto.id) ? 'text-danger' : 'text-white'}`}
                 title={t('gallery.tile.likePhoto', 'Like photo')}

@@ -7,6 +7,7 @@ import { feedbackService } from '../../services/feedback.service';
 import { toast } from 'react-toastify';
 import { FeedbackIdentityModal } from './FeedbackIdentityModal';
 import { useGuestIdentityOptional } from '../../contexts/GuestIdentityContext';
+import { runWithFeedbackIdentity } from './hooks/ensureFeedbackIdentity';
 import { useFeedbackLimitModal } from '../../hooks/useFeedbackLimitModal';
 import { favoriteListsQueryKey, useFavoriteListsOptional } from '../../contexts/FavoriteListsContext';
 
@@ -126,27 +127,17 @@ export const PhotoFavorites: React.FC<PhotoFavoritesProps> = ({
 
   const listChoice = favoriteLists ? { favoriteListId: favoriteLists.activeListId } : {};
 
-  const handleFavoriteClick = async () => {
+  const handleFavoriteClick = () => {
     if (!isEnabled || isSubmitting) return;
 
-    if (guestIdentity?.identityMode === 'guest') {
-      try {
-        await guestIdentity.ensureIdentity();
-      } catch {
-        return;
-      }
-      submitFavoriteMutation.mutate({ photoId, ...listChoice });
-      return;
-    }
-
-    if (requireNameEmail && !savedIdentity) {
-      setShowIdentityModal(true);
-    } else {
-      const identityPayload = savedIdentity
-        ? { guest_name: savedIdentity.name, guest_email: savedIdentity.email }
-        : {};
-      submitFavoriteMutation.mutate({ ...identityPayload, photoId, ...listChoice });
-    }
+    void runWithFeedbackIdentity({
+      guestIdentity,
+      requireNameEmail,
+      savedIdentity,
+      onPrompt: () => setShowIdentityModal(true),
+    }, (gate) => {
+      submitFavoriteMutation.mutate({ ...gate.payload, photoId, ...listChoice });
+    });
   };
 
   const handleIdentitySubmit = (name: string, email: string) => {
