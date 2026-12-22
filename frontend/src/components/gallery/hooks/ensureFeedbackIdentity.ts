@@ -103,7 +103,7 @@ function resolveSimpleFeedbackIdentity(
 export function runWithFeedbackIdentity<T>(
   options: FeedbackIdentityGateOptions,
   action: (gate: FeedbackIdentityProceedResult) => T | Promise<T>
-): T | Promise<T> | undefined {
+): T | Promise<T | undefined> | undefined {
   if (options.guestIdentity?.identityMode === 'guest') {
     return (async () => {
       const gate = await resolveGuestFeedbackIdentity(options.guestIdentity!, options);

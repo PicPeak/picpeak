@@ -475,7 +475,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
     allowRatings: false,
     keybindMode: 'colors' as KeybindMode,
     myRating: 0,
-    submitColorLabel: (async () => {}) as (color: ColorLabel | null) => Promise<void>,
+    submitColorLabel: (() => {}) as (color: ColorLabel | null) => void,
     submitRating: (async () => {}) as (value: number) => Promise<void>,
   });
   // The lightbox is a layer of the shared dialog stack, like the admin
