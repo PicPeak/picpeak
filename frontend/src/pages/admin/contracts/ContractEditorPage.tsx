@@ -14,6 +14,7 @@
  */
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { displayContractBlockName } from '../../../utils/contractBlockLabel';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
@@ -40,6 +41,7 @@ const CRM_DISCLAIMER_URL = 'https://docs.picpeak.app/features/crm/disclaimers';
 
 interface BlockRow {
   blockId: number;
+  slug?: string;
   section: ContractBlockSection;
   name: string;
   description: string | null;
@@ -281,6 +283,7 @@ export const ContractForm = forwardRef<ContractFormHandle, ContractFormProps>(({
     })));
     setBlocks((c.inclusions || []).map((inc) => ({
       blockId: inc.blockId,
+      slug: inc.block?.slug,
       section: inc.section,
       name: inc.block?.name || `Block ${inc.blockId}`,
       description: inc.block?.description ?? null,
@@ -314,6 +317,7 @@ export const ContractForm = forwardRef<ContractFormHandle, ContractFormProps>(({
     if (isEdit || !blockLibrary) return;
     const toRow = (b: (typeof blockLibrary.blocks)[number]): BlockRow => ({
       blockId: b.id,
+      slug: b.slug,
       section: b.section,
       name: b.name,
       description: b.description,
@@ -982,7 +986,7 @@ export const ContractForm = forwardRef<ContractFormHandle, ContractFormProps>(({
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-medium text-sm">{b.name}</span>
+                      <span className="font-medium text-sm">{displayContractBlockName(t, b)}</span>
                       {b.isSystem && (
                         <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-fill">
                           {t('contracts.editor.systemBadge', 'System')}

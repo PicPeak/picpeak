@@ -12308,6 +12308,20 @@
         "calloutTitle": "Automatisch erzeugte Tabelle folgt auf den Text",
         "calloutBody": "Wenn dieser Baustein in einem aus einem Angebot erstellten Vertrag enthalten ist, fügt das PDF direkt nach dem obigen Text eine echte Tabelle mit den Positionen des Ausgangsangebots ein (Nr., Beschreibung, Menge, Einzelpreis, Gesamt). Unterpositionen werden eingerückt mit einem ↳ dargestellt. Verträge ohne Ausgangsangebot lassen die Tabelle weg und zeigen nur den Text.",
         "previewExample": "Beispielausgabe:"
+      },
+      "systemNames": {
+        "basics_service": "Vertragsgegenstand (Foto-/Videoauftrag)",
+        "image_rights_private": "Bildrechte – privater Gebrauch",
+        "image_rights_commercial": "Bildrechte – kommerzielle Nutzung",
+        "model_release_private": "Modelvertrag / Persönlichkeitsrecht – privat",
+        "model_release_commercial": "Modelvertrag – kommerziell",
+        "model_release_minors": "Aufnahmen von Minderjährigen",
+        "dsgvo_data_protection": "Datenschutz (DSGVO)",
+        "payment_terms_reference": "Zahlungsbedingungen (Verweis)",
+        "cancellation_tiered": "Stornierungsregelung (gestaffelt)",
+        "nda_mutual": "Vertraulichkeit (beidseitig)",
+        "closing_jurisdiction_ch": "Schlussbestimmungen (Schweizer Recht)",
+        "closing_jurisdiction_de": "Schlussbestimmungen (Deutsches Recht)"
       }
     },
     "templates": {

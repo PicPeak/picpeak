@@ -49,7 +49,7 @@ describe('Ireland (IE) jurisdiction: VAT validation, contracts, disclosures, and
   test('fits standard contract template to Ireland for consumers vs businesses', async () => {
     const baseItems = [
       { kind: 'block', section: 'scope', block_slug: 'scope_services', position: 1 },
-      { kind: 'block', section: 'payment', block_slug: 'cancellation_tiered', position: 2 },
+      { kind: 'block', section: 'commercial', block_slug: 'cancellation_tiered', position: 2 },
       { kind: 'block', section: 'privacy', block_slug: 'dsgvo_data_protection', position: 3 },
       { kind: 'block', section: 'closing', block_slug: 'closing_jurisdiction_ch', position: 4 },
     ];
@@ -130,5 +130,70 @@ describe('Ireland (IE) jurisdiction: VAT validation, contracts, disclosures, and
     expect(html).toContain('Aoife Murphy');
     expect(text).toContain('CRO no. 654321');
     expect(text).toContain('Aoife Murphy');
+  });
+
+  test('seeds all Ireland contract blocks inside ALLOWED_SECTIONS and self-heals legacy payment section', async () => {
+    const ieSlugs = [
+      'closing_jurisdiction_ie',
+      'data_protection_ie',
+      'moral_rights_ie',
+      'portfolio_consent_ie',
+      'deposit_cancellation_ie',
+      'consumer_cancellation_ie',
+    ];
+    const rows = await db('contract_blocks').whereIn('slug', ieSlugs);
+    expect(rows).toHaveLength(ieSlugs.length);
+    for (const row of rows) {
+      expect(contractBlocksService.ALLOWED_SECTIONS).toContain(row.section);
+    }
+    expect(rows.find((r) => r.slug === 'deposit_cancellation_ie').section).toBe('commercial');
+    expect(rows.find((r) => r.slug === 'consumer_cancellation_ie').section).toBe('commercial');
+
+    // Simulate an install that seeded both IE deposit/cancellation blocks with the legacy invalid 'payment' section.
+    await db('contract_blocks')
+      .whereIn('slug', ['deposit_cancellation_ie', 'consumer_cancellation_ie'])
+      .update({ section: 'payment' });
+    const depositId = rows.find((r) => r.slug === 'deposit_cancellation_ie').id;
+    const [cust] = await db('customer_accounts').insert({
+      email: 'ie-heal@example.com',
+      password_hash: 'x',
+      display_name: 'IE Heal Customer',
+      is_active: true,
+      created_at: new Date(),
+      updated_at: new Date(),
+    }).returning('id');
+    const customerId = typeof cust === 'object' ? cust.id : cust;
+    const [draftContract] = await db('contracts').insert({
+      contract_number: 'IE-HEAL-DRAFT',
+      customer_account_id: customerId,
+      title: 'Draft IE heal test',
+      status: 'draft',
+      issue_date: '2026-12-22',
+      created_at: new Date(),
+      updated_at: new Date(),
+    }).returning('id');
+    const draftContractId = typeof draftContract === 'object' ? draftContract.id : draftContract;
+    const [sentContract] = await db('contracts').insert({
+      contract_number: 'IE-HEAL-SENT',
+      customer_account_id: customerId,
+      title: 'Sent IE heal test',
+      status: 'sent',
+      issue_date: '2026-12-22',
+      created_at: new Date(),
+      updated_at: new Date(),
+    }).returning('id');
+    const sentContractId = typeof sentContract === 'object' ? sentContract.id : sentContract;
+    await db('contract_block_inclusions').insert([
+      { contract_id: draftContractId, block_id: depositId, section: 'payment', position: 1, included: true },
+      { contract_id: sentContractId, block_id: depositId, section: 'payment', position: 1, included: true },
+    ]);
+
+    contractBlocksService._resetSystemBlocksSeededForTest();
+    await contractBlocksService.ensureSystemBlocksSeeded();
+    const healed = await db('contract_blocks').whereIn('slug', ['deposit_cancellation_ie', 'consumer_cancellation_ie']);
+    for (const row of healed) expect(row.section).toBe('commercial');
+    expect((await db('contract_block_inclusions').where({ contract_id: draftContractId, block_id: depositId }).first()).section).toBe('commercial');
+    // Frozen/sent contracts must remain untouched for evidentiary integrity.
+    expect((await db('contract_block_inclusions').where({ contract_id: sentContractId, block_id: depositId }).first()).section).toBe('payment');
   });
 });
