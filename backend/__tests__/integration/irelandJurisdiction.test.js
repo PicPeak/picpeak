@@ -188,7 +188,7 @@ describe('Ireland (IE) jurisdiction: VAT validation, contracts, disclosures, and
       { contract_id: sentContractId, block_id: depositId, section: 'payment', position: 1, included: true },
     ]);
 
-    contractBlocksService._resetSystemBlocksSeededForTest();
+    contractBlocksService.forgetSeeded();
     await contractBlocksService.ensureSystemBlocksSeeded();
     const healed = await db('contract_blocks').whereIn('slug', ['deposit_cancellation_ie', 'consumer_cancellation_ie']);
     for (const row of healed) expect(row.section).toBe('commercial');

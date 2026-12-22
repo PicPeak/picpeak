@@ -669,6 +669,11 @@ async function deleteBlock(id) {
   return { id };
 }
 
+/** Forget the once-per-process seed check after a restore replaces the database. */
+function forgetSeeded() {
+  _systemBlocksSeeded = false;
+}
+
 module.exports = {
   listBlocks,
   getBlockById,
@@ -676,6 +681,6 @@ module.exports = {
   updateBlock,
   deleteBlock,
   ensureSystemBlocksSeeded,
-  _resetSystemBlocksSeededForTest: () => { _systemBlocksSeeded = false; },
+  forgetSeeded,
   ALLOWED_SECTIONS,
 };
