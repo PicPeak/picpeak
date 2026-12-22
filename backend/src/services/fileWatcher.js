@@ -10,6 +10,7 @@ const { sha256File } = require('./photoDuplicates');
 const pLimit = require('p-limit');
 const { db } = require('../database/db');
 const { formatBoolean } = require('../utils/dbCompat');
+const { getAppSetting, upsertAppSetting } = require('../utils/appSettings');
 const { generateThumbnail, generateVideoPlaceholder, withProcessableImage, extractCapture, captureWallColumn, prefixedBasename } = require('./imageProcessor');
 const logger = require('../utils/logger');
 const { isVideoMimeType } = require('./videoProcessor');
@@ -124,14 +125,37 @@ function startFileWatcher() {
     });
 
   // Rows imported before thumbnails got a per-photo name may still share one.
-  // Through the watcher's queue: same concurrency bound, and stopFileWatcher
-  // waits for it.
-  enqueue(() => repairSharedThumbnails()).catch((error) => {
+  // Guarded by an app_settings marker so restarts after a completed pass skip
+  // the grouped scans. Through the watcher's queue: same concurrency bound,
+  // and stopFileWatcher waits for it.
+  enqueue(() => repairSharedThumbnailsOnce()).catch((error) => {
     logger.warn('[fileWatcher] Shared thumbnail repair failed', { error: error.message });
   });
 
   logger.info('File watcher started');
   return watcher;
+}
+
+const SHARED_THUMBNAILS_REPAIRED_KEY = 'shared_thumbnails_repaired';
+const DERIVED_REPAIR_COLUMNS = ['thumbnail_path', 'preview_path', 'hero_path'];
+
+/**
+ * Run repairSharedThumbnails() once per install. Writes the completion marker
+ * only after a clean pass leaves no shared derived keys behind (e.g. rows
+ * retained by archived galleries, which could be restored later), so a crash,
+ * DB error, or archived shared key retries on the next startup.
+ */
+async function repairSharedThumbnailsOnce() {
+  const done = await getAppSetting(SHARED_THUMBNAILS_REPAIRED_KEY);
+  if (done === true) return false;
+  await repairSharedThumbnails();
+  for (const column of DERIVED_REPAIR_COLUMNS) {
+    const remaining = await db('photos').whereNotNull(column)
+      .groupBy(column).havingRaw('count(*) > 1').first(column);
+    if (remaining) return false;
+  }
+  await upsertAppSetting(SHARED_THUMBNAILS_REPAIRED_KEY, JSON.stringify(true), 'system');
+  return true;
 }
 
 /**
@@ -521,4 +545,17 @@ async function removePhoto(filePath) {
   logger.info(`Removed photo: ${relativePath}`);
 }
 
-module.exports = { stopFileWatcher, startFileWatcher, pauseFileWatcher, fileWatcherRunning, findExistingPhoto, importableMedia, processNewPhoto, removePhoto, repairSharedThumbnails };
+module.exports = {
+  stopFileWatcher,
+  startFileWatcher,
+  pauseFileWatcher,
+  fileWatcherRunning,
+  findExistingPhoto,
+  importableMedia,
+  processNewPhoto,
+  removePhoto,
+  repairSharedThumbnails,
+  repairSharedThumbnailsOnce,
+  // Exported for tests.
+  SHARED_THUMBNAILS_REPAIRED_KEY,
+};
