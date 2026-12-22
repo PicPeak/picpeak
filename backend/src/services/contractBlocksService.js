@@ -425,11 +425,20 @@ async function ensureSystemBlocksSeeded() {
           // Repair draft child rows copied from the invalid section; never mutate
           // frozen sent/signed contracts or published/superseded template versions.
           if (await db.schema.hasTable('contract_block_inclusions')) {
-            await db('contract_block_inclusions')
-              .where({ block_id: existing.id })
-              .whereNotIn('section', ALLOWED_SECTIONS)
-              .whereIn('contract_id', db('contracts').select('id').where({ status: 'draft' }))
-              .update({ section: def.section });
+            const draftContractIds = await db('contracts').where({ status: 'draft' }).pluck('id');
+            if (draftContractIds.length > 0) {
+              const { auditedUpdate } = require('./accountingHistory');
+              await auditedUpdate(
+                db,
+                'contract_block_inclusions',
+                (qb) => qb
+                  .where({ block_id: existing.id })
+                  .whereNotIn('section', ALLOWED_SECTIONS)
+                  .whereIn('contract_id', draftContractIds),
+                { section: def.section },
+                { actor: 'system', source: 'contractBlocksService.selfHeal' },
+              );
+            }
           }
           if (await db.schema.hasTable('contract_template_version_items')) {
             await db('contract_template_version_items')
