@@ -48,7 +48,7 @@ const ALL_ROWS = {
   'services/faceQueue.js': [3, 'state of a claimed scan and the stuck-scan janitor; the claim itself is live only'],
   'services/feedbackIntegrity.js': [2, 'migration 309 and the portable restore: the rating dedupe recomputes the average of a photo it removed a duplicate from, and the comment_count backfill recounts every row, trashed or not'],
   'services/feedbackService.js': [8, 'row locks (shared colour label, every recount) and per-photo counters by id, after the route checked the photo; recounts keep trashed rows consistent; the applied edit a drawing is recorded with and shown on (issue 2619), by id of a photo the route checked'],
-  'services/fileWatcher.js': [9, 'which file already belongs to a photo; insert; unlink removes the row whatever its state; start-up repair gives every row on a shared thumbnail, preview or hero its own, trashed rows included'],
+  'services/fileWatcher.js': [10, 'which file already belongs to a photo; insert; unlink removes the row whatever its state; start-up repair gives every row on a shared thumbnail, preview or hero its own, trashed rows included, and only marks itself done once no row of any state shares one'],
   'services/focalPointBackfill.js': [2, 'marks a row it walked from a live-photo query by id; waits while the upload pipeline has rows in flight'],
   'services/folderRequestService.js': [4, 'settling a folder request moves trashed photos with the rest'],
   'services/folderTreeService.js': [1, 'deleting a folder moves every photo in it to the parent'],
