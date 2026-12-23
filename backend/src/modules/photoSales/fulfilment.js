@@ -92,7 +92,12 @@ async function sendPurchaseEmail(order, galleryName, photoCount) {
  * and create its `photo_purchases` grant rows under the shared event-first
  * lock order (#2296).
  *
- * Returns `{ granted: boolean, committed: boolean }`.
+ * Callbacks (`onOrderUnavailable`, `onSaleClosed`, `onUpdateConflict`) run
+ * inside the open transaction while row locks are held, so keep them
+ * synchronous and side-effect free. `extraOrderFields` only applies when
+ * updating an existing order (ignored when `insertOrder` is supplied).
+ *
+ * Returns `{ granted: boolean }`.
  */
 async function grantOrderPurchase({
   galleryId,
@@ -107,16 +112,14 @@ async function grantOrderPurchase({
   extraOrderFields = {},
   recheckSellable = true,
   onOrderUnavailable = () => false,
-  onUpdateConflict = () => false,
+  onUpdateConflict = null,
   insertOrder = null,
   onSaleClosed = null,
 }) {
   return db.transaction(async (trx) => {
     // Match #2296's event-first lock order. A purchase committed after a
     // resume starts after that pause, rather than missing its compensation.
-    const eventQuery = trx('events').where({ id: galleryId || -1 });
-    if (trx.client.config.client === 'pg') eventQuery.forUpdate();
-    const currentEvent = await eventQuery.first();
+    const currentEvent = await lockGallery(trx, galleryId || -1);
 
     let currentOrder = null;
     if (orderId != null) {
@@ -124,13 +127,13 @@ async function grantOrderPurchase({
       if (trx.client.config.client === 'pg') orderQuery.forUpdate();
       currentOrder = await orderQuery.first();
       if (!currentOrder || !openStatuses.includes(currentOrder.status)) {
-        return { granted: Boolean(onOrderUnavailable(currentOrder)), committed: false };
+        return { granted: Boolean(onOrderUnavailable(currentOrder)) };
       }
     }
 
     if (!isGalleryOnSale(currentEvent, { allowTemporarilyDisabled: true })) {
       if (onSaleClosed) onSaleClosed();
-      return { granted: false, committed: false };
+      return { granted: false };
     }
 
     const grantedAt = Date.now();
@@ -139,7 +142,7 @@ async function grantOrderPurchase({
       ? purchaseExpiry(currentEvent, grantedAt)
       : reservationExpiry(currentOrder, currentEvent, grantedAt);
     if (!insertOrder && (!expiresAt || Date.parse(expiresAt) <= grantedAt)) {
-      return { granted: false, committed: false };
+      return { granted: false };
     }
 
     if (recheckSellable) {
@@ -148,7 +151,7 @@ async function grantOrderPurchase({
         .whereIn('photos.id', photoIds)
         .select('photos.id');
       if (currentPhotos.length !== photoIds.length) {
-        return { granted: false, committed: false };
+        return { granted: false };
       }
     }
 
@@ -181,8 +184,9 @@ async function grantOrderPurchase({
           updated_at: now,
         });
       if (!changed) {
+        if (!onUpdateConflict) return { granted: false };
         const latestStatus = (await trx('photo_purchase_orders').where({ id: orderId }).first('status'))?.status;
-        return { granted: Boolean(onUpdateConflict(latestStatus)), committed: false };
+        return { granted: Boolean(onUpdateConflict(latestStatus)) };
       }
     }
 
@@ -197,7 +201,7 @@ async function grantOrderPurchase({
       lines,
     }));
 
-    return { granted: true, committed: true };
+    return { granted: true };
   });
 }
 

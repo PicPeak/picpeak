@@ -411,5 +411,87 @@ describe('photoSales mark-paid-and-grant fulfilment paths', () => {
       expect(await db('photo_purchases').where({ order_id: orderToken })).toHaveLength(1);
       expect(await db('email_queue').where({ recipient_email: 'legacy-buyer@example.com' })).toHaveLength(1);
     });
+
+    it('rejects and refunds when gallery closes before pre-reservation grant', async () => {
+      const { galleryId, slug, photoId } = await seedGalleryAndPhoto();
+      const orderToken = uid('sn-closed-legacy');
+      const sig = sellable.signPhotoSale(photoId);
+      await db('events').where({ id: galleryId }).update({ is_priced: 0 });
+      const prevFetch = global.fetch;
+      global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+      try {
+        await snipcartOrders.reconcileOrder({
+          token: orderToken,
+          paymentStatus: 'Paid',
+          status: 'Processed',
+          email: 'legacy-closed@example.com',
+          currency: 'EUR',
+          total: 5,
+          discounts: [],
+          items: [{
+            url: `https://example.test/api/gallery/${slug}/price-check?photoId=${photoId}&sig=${sig}`,
+            quantity: 1,
+          }],
+        });
+      } finally {
+        global.fetch = prevFetch;
+      }
+
+      const rejected = await db('photo_purchase_orders').where({ order_id: orderToken }).first();
+      expect(rejected.status).toBe('refunded');
+      expect(await db('photo_purchases').where({ order_id: orderToken })).toHaveLength(0);
+    });
+  });
+
+  describe('Shared fulfilment edge cases', () => {
+    it('grants a paused gallery and queues photo_purchase_paused', async () => {
+      const { galleryId, slug, photoId } = await seedGalleryAndPhoto({
+        temporarily_disabled: 1,
+      });
+      const order = await seedReservedOrder({
+        provider: 'stripe',
+        galleryId,
+        gallerySlug: slug,
+        photoId,
+        amountCents: 500,
+      });
+      const client = makeFakeStripeClient();
+
+      await stripeCheckout.reconcileSession(order, makeStripeSession(order, { email: 'paused-buyer@example.com' }), { client });
+
+      expect((await db('photo_purchase_orders').where({ id: order.id }).first()).status).toBe('completed');
+      const emails = await db('email_queue').where({ recipient_email: 'paused-buyer@example.com' });
+      expect(emails).toHaveLength(1);
+      expect(emails[0].email_type).toBe('photo_purchase_paused');
+    });
+
+    it('returns false when the reservation window has expired or a photo is no longer sellable', async () => {
+      const { galleryId, slug, photoId } = await seedGalleryAndPhoto({
+        expires_at: new Date(Date.now() - 60 * 1000).toISOString(),
+      });
+      const expiredOrder = await seedReservedOrder({
+        provider: 'snipcart',
+        galleryId,
+        gallerySlug: slug,
+        photoId,
+        amountCents: 500,
+      });
+      const remote = { token: uid('sn-exp'), email: 'exp@example.com', currency: 'EUR', total: 5, discounts: [] };
+      expect(await snipcartCheckout.grantReservation(expiredOrder, remote, { id: galleryId }, [photoId])).toBe(false);
+      expect(await db('photo_purchases').where({ order_id: expiredOrder.order_id })).toHaveLength(0);
+
+      const g2 = await seedGalleryAndPhoto();
+      const missingPhotoOrder = await seedReservedOrder({
+        provider: 'snipcart',
+        galleryId: g2.galleryId,
+        gallerySlug: g2.slug,
+        photoId: g2.photoId,
+        amountCents: 500,
+      });
+      await db('photos').where({ id: g2.photoId }).delete();
+      const remote2 = { token: uid('sn-miss'), email: 'miss@example.com', currency: 'EUR', total: 5, discounts: [] };
+      expect(await snipcartCheckout.grantReservation(missingPhotoOrder, remote2, { id: g2.galleryId }, [g2.photoId])).toBe(false);
+      expect(await db('photo_purchases').where({ order_id: missingPhotoOrder.order_id })).toHaveLength(0);
+    });
   });
 });
