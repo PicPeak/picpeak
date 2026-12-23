@@ -20,18 +20,19 @@ const PG_URL = process.env.PICPEAK_PG_TEST_URL;
 const maybe = PG_URL ? describe : describe.skip;
 
 maybe('invoice Stripe payments concurrency on Postgres (#2252)', () => {
+  let owner;
+  let schema;
   let poolA;
   let poolB;
 
   beforeAll(async () => {
-    poolA = knex({ client: 'pg', connection: PG_URL, pool: { min: 0, max: 4 } });
-    poolB = knex({ client: 'pg', connection: PG_URL, pool: { min: 0, max: 4 } });
-
-    await poolA.schema.dropTableIfExists('invoice_stripe_payments');
-    await poolA.schema.dropTableIfExists('invoice_payment_log');
-    await poolA.schema.dropTableIfExists('invoices');
-    await poolA.schema.dropTableIfExists('customer_accounts');
-    await poolA.schema.dropTableIfExists('admin_users');
+    // Isolate into a throwaway schema so we never touch or drop tables in the
+    // shared CI Postgres database (`public` already has migrated tables).
+    schema = `isp_pg_${crypto.randomUUID().replace(/-/g, '')}`;
+    owner = knex({ client: 'pg', connection: PG_URL, pool: { min: 0, max: 1 } });
+    await owner.schema.createSchema(schema);
+    poolA = knex({ client: 'pg', connection: PG_URL, searchPath: [schema], pool: { min: 0, max: 4 } });
+    poolB = knex({ client: 'pg', connection: PG_URL, searchPath: [schema], pool: { min: 0, max: 4 } });
 
     await poolA.schema.createTable('admin_users', (t) => {
       t.increments('id').primary();
@@ -65,13 +66,12 @@ maybe('invoice Stripe payments concurrency on Postgres (#2252)', () => {
   });
 
   afterAll(async () => {
-    await poolA.schema.dropTableIfExists('invoice_stripe_payments');
-    await poolA.schema.dropTableIfExists('invoice_payment_log');
-    await poolA.schema.dropTableIfExists('invoices');
-    await poolA.schema.dropTableIfExists('customer_accounts');
-    await poolA.schema.dropTableIfExists('admin_users');
-    await poolB.destroy();
-    await poolA.destroy();
+    if (poolB) await poolB.destroy();
+    if (poolA) await poolA.destroy();
+    if (owner) {
+      if (schema) await owner.schema.dropSchemaIfExists(schema, true);
+      await owner.destroy();
+    }
   });
 
   async function seedInvoice() {
