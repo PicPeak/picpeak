@@ -15,6 +15,7 @@ const V = require('../services/albumProducts/validation');
 const { pipeline } = require('stream/promises');
 const { formatBoolean } = require('../utils/dbCompat');
 const fulfilment = () => require('../services/printSales/fulfilment').createService({ db, storage: require('../services/storage').getStorage() });
+const labSubmissions = () => require('../services/printSales/labSubmissions').createService({ db, storage: require('../services/storage').getStorage() });
 const permissions = (...names) => requirePermission(names, { requireAll: true });
 const downloadStatus = () => require('../services/printSales/downloadStatus').createService(db);
 const requirePrintSales = requireFeatureFlag('printSales');
@@ -183,5 +184,47 @@ router.delete('/connections/:id/mappings', requirePrintLabApi, permissions('prod
     null, { type: 'admin', id: req.admin.id });
   res.json(result);
 }));
+
+// ---- Print Lab API Submissions (Phase 3) ----
+router.get('/orders/:id/lab', requirePrintLabApi, permissions('products.view', 'bills.view', 'customers.view'), handleAsync(async (req, res) => {
+  res.json(await labSubmissions().listForOrder(req.params.id, req.admin));
+}));
+router.post('/orders/:id/lab-quote', requirePrintSales, requirePrintLabApi,
+  permissions('products.configure', 'bills.manage', 'customers.edit'), handleAsync(async (req, res) => {
+    const quote = await require('../services/activeApplicationWork').track('print lab quote', () =>
+      labSubmissions().requestQuote(req.params.id, req.admin, { connectionId: req.body?.connectionId }));
+    res.status(201).json(quote);
+  }));
+router.post('/orders/:id/lab-release', requirePrintSales, requirePrintLabApi,
+  permissions('products.configure', 'bills.manage', 'customers.edit'), handleAsync(async (req, res) => {
+    const submission = await require('../services/activeApplicationWork').track('print lab release', () =>
+      labSubmissions().releaseOrder(req.params.id, req.admin, {
+        connectionId: req.body?.connectionId,
+        mode: req.body?.mode,
+        quoteId: req.body?.quoteId,
+        approvedTotalMinor: req.body?.approvedTotalMinor,
+        approvedCurrency: req.body?.approvedCurrency,
+        artworkVersion: req.body?.artworkVersion,
+        ttlMs: req.body?.ttlMs,
+        req,
+      }));
+    res.status(201).json(submission);
+  }));
+router.post('/orders/:id/lab-reconcile', requirePrintLabApi,
+  permissions('products.configure', 'bills.manage', 'customers.edit'), handleAsync(async (req, res) => {
+    const submission = await require('../services/activeApplicationWork').track('print lab reconcile', () =>
+      labSubmissions().reconcileOrder(req.params.id, req.admin));
+    res.json(submission);
+  }));
+router.post('/orders/:id/lab-artwork-reissue', requirePrintLabApi,
+  permissions('products.configure', 'bills.manage', 'customers.edit'), handleAsync(async (req, res) => {
+    const result = await require('../services/activeApplicationWork').track('print lab artwork reissue', () =>
+      labSubmissions().reissueArtwork(req.params.id, req.admin, {
+        submissionId: req.body?.submissionId,
+        ttlMs: req.body?.ttlMs,
+        req,
+      }));
+    res.json(result);
+  }));
 
 module.exports = router;

@@ -948,6 +948,7 @@ app.use('/api/admin/quotes',     require('./src/routes/adminQuotes'));
 // never collide with /api/admin/quotes/:id.
 app.use('/api/admin/album-products', require('./src/routes/adminAlbumProducts'));
 app.use('/api/admin/print-sales', require('./src/routes/adminPrintSales'));
+app.use('/api/print-sales/artwork', require('./src/routes/publicPrintArtwork'));
 app.use('/api/admin/quote-catalog', require('./src/routes/adminQuoteCatalog'));
 app.use('/api/admin/invoices',   require('./src/routes/adminInvoices'));
 app.use('/api/admin/contracts',  require('./src/routes/adminContracts'));

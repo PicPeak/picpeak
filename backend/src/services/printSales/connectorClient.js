@@ -124,6 +124,7 @@ function createConnectorClient({
       }
       const err = new AppError(safeExcerpt(errMsg, 300), 502, errCode);
       err.connectorStatus = response.status;
+      if (json !== null) err.connectorBody = json;
       throw err;
     }
 
@@ -150,8 +151,70 @@ function createConnectorClient({
     }
   }
 
+  /**
+   * Non-binding supplier cost quote (POST /v1/quotes).
+   */
+  async function requestQuote(payload) {
+    const validatedReq = contract.validateQuoteRequest(payload);
+    const { json } = await request('POST', '/v1/quotes', { body: validatedReq });
+    try {
+      return contract.validateQuoteResponse(json);
+    } catch (err) {
+      throw new AppError(
+        `Connector quote response failed contract validation: ${safeExcerpt(err.message, 220)}`,
+        502,
+        'CONNECTOR_CONTRACT_MISMATCH'
+      );
+    }
+  }
+
+  /**
+   * Idempotent order submission (POST /v1/submissions). Never retried inside the client.
+   */
+  async function submitOrder(payload, { idempotencyKey }) {
+    const validatedKey = contract.validateIdempotencyKey(idempotencyKey);
+    const validatedReq = contract.validateSubmissionRequest(payload);
+    const { status, json } = await request('POST', '/v1/submissions', {
+      body: validatedReq,
+      headers: { [contract.IDEMPOTENCY_HEADER]: validatedKey },
+    });
+    try {
+      return { status, body: contract.validateSubmissionResponse(json) };
+    } catch (err) {
+      const mismatch = new AppError(
+        `Connector submission response failed contract validation: ${safeExcerpt(err.message, 220)}`,
+        502,
+        'CONNECTOR_CONTRACT_MISMATCH'
+      );
+      mismatch.connectorStatus = status;
+      throw mismatch;
+    }
+  }
+
+  /**
+   * Authoritative submission status poll (GET /v1/submissions/:submissionId).
+   */
+  async function getSubmissionStatus(submissionId) {
+    if (typeof submissionId !== 'string' || !/^[a-f0-9-]{36}$/.test(submissionId)) {
+      throw new ValidationError('Submission identifier must be a valid UUID');
+    }
+    const { json } = await request('GET', `/v1/submissions/${encodeURIComponent(submissionId)}`);
+    try {
+      return contract.validateSubmissionStatusResponse(json);
+    } catch (err) {
+      throw new AppError(
+        `Connector submission status response failed contract validation: ${safeExcerpt(err.message, 220)}`,
+        502,
+        'CONNECTOR_CONTRACT_MISMATCH'
+      );
+    }
+  }
+
   return {
     getCapabilities,
+    requestQuote,
+    submitOrder,
+    getSubmissionStatus,
     request,
   };
 }

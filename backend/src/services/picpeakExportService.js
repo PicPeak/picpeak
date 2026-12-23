@@ -46,6 +46,7 @@ const PICPEAK_FORMAT_VERSION = 1;
 // event_people. That is accepted — see ml/README.md and the #1074 thread.
 const EXCLUDED_TABLES = new Set([
   'print_sales_downloads', // Ephemeral browser delivery status, not retained orders.
+  'print_lab_artwork_grants', // Ephemeral capability tokens; quotes and submissions stay for audit.
   // The runner's own ledger, `migrations`, is exported on purpose: restoring
   // it makes the next start re-run the migrations an older archive predates
   // (see replaceAllTables in picpeakImportService, issue 2458).
