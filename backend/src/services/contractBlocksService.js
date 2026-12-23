@@ -421,7 +421,7 @@ async function ensureSystemBlocksSeeded() {
         if (isSystem && !ALLOWED_SECTIONS.includes(existing.section)) {
           await db('contract_blocks')
             .where({ id: existing.id })
-            .update({ section: def.section, updated_at: new Date() });
+            .update({ section: def.section, updated_at: new Date().toISOString() });
           // Repair draft child rows copied from the invalid section; never mutate
           // frozen sent/signed contracts or published/superseded template versions.
           if (await db.schema.hasTable('contract_block_inclusions')) {

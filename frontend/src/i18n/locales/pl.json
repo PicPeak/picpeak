@@ -12652,6 +12652,20 @@
         "calloutTitle": "Po treści następuje automatycznie wygenerowana tabela",
         "calloutBody": "Gdy ten blok znajduje się w umowie utworzonej z oferty, PDF wstawia bezpośrednio po powyższej treści prawdziwą tabelę pozycji oferty źródłowej (#, Opis, Ilość, Jednostka, Razem). Podpozycje są wcięte ze znacznikiem ↳. Umowy bez oferty źródłowej pomijają tabelę i pokazują tylko treść.",
         "previewExample": "Przykładowy wynik:"
+      },
+      "systemNames": {
+        "basics_service": "Przedmiot umowy (foto/wideo)",
+        "image_rights_private": "Prawa do wizerunku — użytek prywatny",
+        "image_rights_commercial": "Prawa do wizerunku — użytek komercyjny",
+        "model_release_private": "Zgoda modela / dobra osobiste — prywatnie",
+        "model_release_commercial": "Zgoda modela — komercyjnie",
+        "model_release_minors": "Zdjęcia osób niepełnoletnich",
+        "dsgvo_data_protection": "Ochrona danych (RODO)",
+        "payment_terms_reference": "Warunki płatności (odniesienie)",
+        "cancellation_tiered": "Zasady anulowania (stopniowane)",
+        "nda_mutual": "Poufność (wzajemna)",
+        "closing_jurisdiction_ch": "Postanowienia końcowe (prawo szwajcarskie)",
+        "closing_jurisdiction_de": "Postanowienia końcowe (prawo niemieckie)"
       }
     },
     "templates": {
