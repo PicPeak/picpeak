@@ -458,12 +458,15 @@ router.get(
     const skontoPercent = await invoiceService.resolveSkontoPercentForInvoice(data.invoice);
     const invoiceOut = transformInvoice(data.invoice);
     invoiceOut.skontoPercent = skontoPercent || null;
+    const { stripePayments, stripeAlerts } = await require('../services/invoice/stripePayments').listAttemptsForInvoice(id);
     return successResponse(res, {
       invoice: invoiceOut,
       lineItems: await lineItemsWithSources(id, data.lineItems),
       payments: data.payments.map(transformPaymentLog),
       // A booking deposit booked here that was refunded or disputed since.
       depositAlerts: await require('../services/bookingDeposits').depositAlertsForInvoice(data.payments),
+      stripePayments,
+      stripeAlerts,
     });
   })
 );
@@ -1287,6 +1290,36 @@ router.get(
     const data = await invoiceService.getInvoiceById(parseInt(req.params.id, 10));
     if (!data) return res.status(404).json({ error: 'Invoice not found' });
     return successResponse(res, { payments: data.payments.map(transformPaymentLog) });
+  })
+);
+
+router.post(
+  '/:id/stripe-payments/:attemptId/reconcile',
+  requirePermission('bills.manage'),
+  [param('id').isInt({ min: 1 }), param('attemptId').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const result = await require('../services/invoice/stripePayments').reconcileAttemptByAdmin(
+      parseInt(req.params.id, 10),
+      parseInt(req.params.attemptId, 10),
+      req.admin.id,
+    );
+    return successResponse(res, result);
+  })
+);
+
+router.post(
+  '/:id/stripe-payments/:attemptId/acknowledge',
+  requirePermission('bills.manage'),
+  [param('id').isInt({ min: 1 }), param('attemptId').isInt({ min: 1 })],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const result = await require('../services/invoice/stripePayments').acknowledgeAttention(
+      parseInt(req.params.id, 10),
+      parseInt(req.params.attemptId, 10),
+      req.admin.id,
+    );
+    return successResponse(res, result);
   })
 );
 

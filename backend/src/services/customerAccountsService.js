@@ -1613,6 +1613,11 @@ async function eraseCustomer(id, erasedByAdminId) {
     }, { actor: erasedByAdminId || null, source: 'customer.erase' });
     // After the erasure's own entry, which still holds the erased values.
     await redactCustomerHistory(trx, id);
+    if (await trx.schema.hasTable('invoice_stripe_payments')) {
+      await trx('invoice_stripe_payments')
+        .where({ customer_account_id: id })
+        .update({ payer_email: null, updated_at: new Date() });
+    }
 
     // Drop pending invitations the customer hasn't accepted yet AND any
     // that ARE pointed at this customer (accepted_customer_id) — keep the

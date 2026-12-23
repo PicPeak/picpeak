@@ -3,9 +3,12 @@
 const crypto = require('crypto');
 const Stripe = require('stripe');
 const { db } = require('../../database/db');
+const { withTrustedCrmAccess } = require('../../database/crmAccess');
 const { getAppSetting } = require('../../utils/appSettings');
 const logger = require('../../utils/logger');
 const { OPEN, REFUSING } = require('./orderStatus');
+
+const INVOICE_OPEN_STATUSES = ['creating', 'open', 'processing'];
 
 const KEY = 'payments_stripe_credentials';
 const WEBHOOK_STATUS_KEY = 'payments_stripe_webhook_status';
@@ -127,10 +130,16 @@ async function save(input) {
     throw problem('Changing Stripe accounts requires the matching webhook signing secret.');
   }
   const orders = await db('photo_purchase_orders').where({ payment_provider: 'stripe' }).select('checkout_quote', 'status', 'checkout_session_id');
+  const hasInvoiceTable = await db.schema.hasTable('invoice_stripe_payments');
+  const invoicePayments = hasInvoiceTable
+    ? await withTrustedCrmAccess('payment settings: inspect invoice stripe payments', () => db('invoice_stripe_payments').select('test_mode', 'status', 'checkout_session_id'))
+    : [];
   if (!stored?.account_id) {
     const sameMode = orders.filter((order) => readOrderQuote(order).testMode === testMode);
-    const anchor = sameMode.find((order) => order.checkout_session_id);
-    if (sameMode.length && !anchor) throw problem('Resolve existing checkouts using the current server credentials before moving them into Settings.', 409);
+    const sameModeInvoices = invoicePayments.filter((row) => Boolean(row.test_mode) === testMode);
+    const anchor = sameMode.find((order) => order.checkout_session_id)
+      || sameModeInvoices.find((row) => row.checkout_session_id);
+    if ((sameMode.length || sameModeInvoices.length) && !anchor) throw problem('Resolve existing checkouts using the current server credentials before moving them into Settings.', 409);
     if (anchor) {
       try { await clientFor(secretKey).checkout.sessions.retrieve(anchor.checkout_session_id); }
       catch { throw problem('The key cannot access this installation\'s existing Stripe orders. Use credentials for the same account.', 409); }
@@ -147,13 +156,23 @@ async function save(input) {
     const fresh = await getAppSetting(KEY, null, trx);
     if (input.revision !== revision(fresh)) throw problem('Payment settings changed. Reload before saving.', 409);
     const orders = await trx('photo_purchase_orders').where({ payment_provider: 'stripe' }).select('checkout_quote', 'status');
+    const trxInvoicePayments = hasInvoiceTable
+      ? await withTrustedCrmAccess('payment settings: guard invoice stripe payments', () => trx('invoice_stripe_payments').select('test_mode', 'status'))
+      : [];
     if (orders.length && fresh?.account_id && fresh.account_id !== verified.account_id) {
       throw problem('This installation already has Stripe orders. Rotate a key for the same merchant account; changing accounts requires a migration.', 409);
+    }
+    if (trxInvoicePayments.length && fresh?.account_id && fresh.account_id !== verified.account_id) {
+      throw problem('This installation already has Stripe invoice payments. Rotate a key for the same merchant account; changing accounts requires a migration.', 409);
     }
     if (orders.some((order) => {
       const quote = readOrderQuote(order);
       return quote.testMode !== testMode && (!quote.testMode || [...OPEN, ...REFUSING].includes(order.status));
     })) throw problem('Resolve outstanding checkouts before changing mode. An installation with live orders must retain live payment access.', 409);
+    if (trxInvoicePayments.some((row) => {
+      const rowTestMode = Boolean(row.test_mode);
+      return rowTestMode !== testMode && (!rowTestMode || INVOICE_OPEN_STATUSES.includes(row.status));
+    })) throw problem('Resolve outstanding invoice checkouts before changing mode. An installation with live payments must retain live payment access.', 409);
     if (fresh) {
       await trx('app_settings').where({ setting_key: KEY }).update({ setting_value: JSON.stringify(next), updated_at: new Date().toISOString() });
     } else {
@@ -180,5 +199,9 @@ async function recordWebhook(value) {
     .onConflict('setting_key').merge({ setting_value: next, updated_at: new Date().toISOString() });
 }
 
+function resolveStripeAccountId(value) {
+  return value?.stored?.account_id || null;
+}
+
 module.exports = { credentials, configurationOf, settings, save, verifyApi, clientFor, recordWebhook, lock,
-  encrypt, decrypt, revision, reportUnreadableCredentials, WEBHOOK_EVENTS };
+  resolveStripeAccountId, encrypt, decrypt, revision, reportUnreadableCredentials, WEBHOOK_EVENTS };

@@ -9,7 +9,17 @@ let cached;
 function invalidateConfiguration() { cached = null; }
 async function preferences(conn = db) {
   const stored = await getAppSetting(KEY, null, conn);
-  return { stripe: stored?.stripe !== false, snipcart: stored?.snipcart !== false, revision: stripe.revision(stored) };
+  return {
+    stripe: stored?.stripe !== false,
+    snipcart: stored?.snipcart !== false,
+    invoices_stripe: stored?.invoices_stripe === true,
+    revision: stripe.revision(stored),
+  };
+}
+async function isInvoiceStripeEnabled(conn = db) {
+  const [stripeKeys, enabled] = await Promise.all([stripe.credentials(conn), preferences(conn)]);
+  const stripeConfig = stripe.configurationOf(stripeKeys);
+  return enabled.invoices_stripe === true && stripeConfig.checkout_configured && stripeConfig.webhook_configured;
 }
 async function readConfiguration(conn) {
   const [stripeKeys, snipcartKeys, enabled] = await Promise.all([stripe.credentials(conn), snipcart.credentials(conn), preferences(conn)]);
@@ -41,10 +51,13 @@ async function savePreferences(input) {
     await stripe.lock(trx);
     const stored = await getAppSetting(KEY, null, trx);
     if (input.revision !== stripe.revision(stored)) throw Object.assign(new Error('Payment settings changed. Reload before saving.'), { statusCode: 409 });
-    const value = JSON.stringify({ stripe: input.stripe, snipcart: input.snipcart });
+    const invoicesStripe = input.invoices_stripe === undefined
+      ? stored?.invoices_stripe === true
+      : input.invoices_stripe === true;
+    const value = JSON.stringify({ stripe: input.stripe, snipcart: input.snipcart, invoices_stripe: invoicesStripe });
     await trx('app_settings').insert({ setting_key: KEY, setting_type: 'payments', setting_value: value })
       .onConflict('setting_key').merge({ setting_value: value, updated_at: new Date().toISOString() });
   });
   invalidateConfiguration();
 }
-module.exports = { configuration, preferences, savePreferences, invalidateConfiguration };
+module.exports = { configuration, preferences, isInvoiceStripeEnabled, savePreferences, invalidateConfiguration };

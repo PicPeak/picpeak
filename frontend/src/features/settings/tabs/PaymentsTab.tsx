@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { AxiosError } from 'axios';
 import { toast } from 'react-toastify';
+import { Link } from 'react-router-dom';
 import { Check, Copy, ExternalLink } from 'lucide-react';
 import { Button, Card, Input, Loading, Notice } from '../../../components/common';
 import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { paymentsService, type PaymentSettingsUpdate } from '../../../services/payments.service';
 import { useOrderStatus } from '../../photo-sales/usePhotoOrderStatus';
 import { formatPhotoPrice } from '../../photo-sales/photoSales';
+import { formatMoneyMinor } from '../../../utils/money';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
 
 export const PaymentsTab: React.FC = () => {
@@ -16,11 +18,12 @@ export const PaymentsTab: React.FC = () => {
   const orderStatus = useOrderStatus();
   const { formatDateTime } = useLocalizedDate();
   const queryClient = useQueryClient();
-  const [availabilityDraft, setAvailabilityDraft] = useState<{ stripe: boolean; snipcart: boolean; revision: string } | null>(null);
+  const [availabilityDraft, setAvailabilityDraft] = useState<{ stripe: boolean; snipcart: boolean; invoices_stripe: boolean; revision: string } | null>(null);
   const [snipcartPublicKey, setSnipcartPublicKey] = useState('');
   const [snipcartSecretKey, setSnipcartSecretKey] = useState('');
   const [snipcartRevision, setSnipcartRevision] = useState<string | null>(null);
   const [ordersPage, setOrdersPage] = useState(1);
+  const [invoiceAttentionPage, setInvoiceAttentionPage] = useState(1);
   const [secretKey, setSecretKey] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
@@ -33,6 +36,7 @@ export const PaymentsTab: React.FC = () => {
   const isDirty = stripeDirty || snipcartDirty || !!availabilityDraft;
   const query = useQuery({ queryKey: ['admin-payments'], queryFn: paymentsService.get });
   const orders = useQuery({ queryKey: ['admin-payment-attention', ordersPage], queryFn: () => paymentsService.orders(ordersPage) });
+  const invoiceAttention = useQuery({ queryKey: ['admin-invoice-payment-attention', invoiceAttentionPage], queryFn: () => paymentsService.invoiceAttention(invoiceAttentionPage) });
   const discard = () => { setAvailabilityDraft(null); setSnipcartPublicKey(''); setSnipcartSecretKey(''); setSnipcartRevision(null); discardStripe(); };
   const discardStripe = () => { setSecretKey(''); setWebhookSecret(''); setDraftRevision(null); setCheckedRevision(null); };
   const message = (error: AxiosError<{ error?: string }>) => toast.error(error.response?.data?.error || t('settings.payments.failed'));
@@ -112,9 +116,45 @@ export const PaymentsTab: React.FC = () => {
       <p className="text-sm text-soft">{t('settings.payments.providersHelp', 'Offer either provider or both. Stripe is selected first when available. Turning off a provider stops new checkouts and keeps credentials for existing payments, refunds and disputes.')}</p>
       {(['stripe', 'snipcart'] as const).map((provider) => <label key={provider} className="flex items-center gap-2 text-sm text-body">
         <input type="checkbox" checked={enabled?.[provider] !== false} disabled={save.isPending}
-          onChange={(event) => { const next = { ...data.checkout_enabled, ...availabilityDraft, [provider]: event.target.checked }; setAvailabilityDraft(next.stripe === data.checkout_enabled.stripe && next.snipcart === data.checkout_enabled.snipcart ? null : next); }} />
+          onChange={(event) => {
+            const base = {
+              stripe: data.checkout_enabled.stripe,
+              snipcart: data.checkout_enabled.snipcart,
+              invoices_stripe: data.checkout_enabled.invoices_stripe === true,
+              revision: data.checkout_enabled.revision,
+            };
+            const next = { ...base, ...availabilityDraft, [provider]: event.target.checked };
+            const unchanged = next.stripe === base.stripe && next.snipcart === base.snipcart && next.invoices_stripe === base.invoices_stripe;
+            setAvailabilityDraft(unchanged ? null : next);
+          }} />
         {provider === 'stripe' ? t('settings.payments.offerStripe', 'Offer Stripe checkout when configured') : t('settings.payments.offerSnipcart', 'Offer Snipcart checkout when configured')}
       </label>)}
+      <div className="pt-2 border-t border-line-faint space-y-1">
+        <label className="flex items-center gap-2 text-sm text-body">
+          <input
+            type="checkbox"
+            checked={enabled?.invoices_stripe === true}
+            disabled={save.isPending || (!ready && enabled?.invoices_stripe !== true)}
+            onChange={(event) => {
+              const base = {
+                stripe: data.checkout_enabled.stripe,
+                snipcart: data.checkout_enabled.snipcart,
+                invoices_stripe: data.checkout_enabled.invoices_stripe === true,
+                revision: data.checkout_enabled.revision,
+              };
+              const next = { ...base, ...availabilityDraft, invoices_stripe: event.target.checked };
+              const unchanged = next.stripe === base.stripe && next.snipcart === base.snipcart && next.invoices_stripe === base.invoices_stripe;
+              setAvailabilityDraft(unchanged ? null : next);
+            }}
+          />
+          {t('settings.payments.offerInvoicesStripe', 'Offer Stripe card payments on CRM invoices')}
+        </label>
+        <p className="text-xs text-soft pl-6">
+          {!ready
+            ? t('settings.payments.offerInvoicesStripeNeedsConfig', 'Configure Stripe API credentials and webhook signing secret below to enable card payments on invoices.')
+            : t('settings.payments.offerInvoicesStripeHelp', 'Clients signed into the Customer Portal can pay eligible open invoices in full by card via Stripe Checkout. The studio absorbs card fees; bank transfer remains available. Refunds and disputes are reconciled from Stripe without altering issued invoices.')}
+        </p>
+      </div>
     </div></Card>
     <Card><div className="p-6 space-y-5">
       {step === 0 && <p className="text-sm text-soft">{t('settings.payments.stripeIntro', 'One Stripe merchant account receives Stripe photo payments from every gallery on this installation. Only super admins can change credentials. Set individual prices in each gallery’s Photo sales settings.')}</p>}
@@ -269,6 +309,35 @@ export const PaymentsTab: React.FC = () => {
         <Button variant="outline" isLoading={orders.isFetching} onClick={() => void orders.refetch()}>{t('common.refresh', 'Refresh')}</Button>
       </div>
     </div></Card>
+    {(invoiceAttention.data?.payments?.length || 0) > 0 && (
+      <Card><div className="p-6 space-y-4">
+        <h2 className="text-lg font-semibold text-heading">{t('settings.payments.invoiceAttention.title', 'Invoice Stripe payments needing attention')}</h2>
+        <p className="text-sm text-soft">{t('settings.payments.invoiceAttention.help', 'Open the linked invoice to inspect the payment attempt, check status with Stripe, or record an accounting adjustment / Storno.')}</p>
+        <ul className="divide-y divide-line">
+          {invoiceAttention.data!.payments.map((item) => (
+            <li key={item.id} className="py-3 text-sm space-y-1">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <Link to={`/admin/clients/bills/${item.invoice_id}`} className="font-medium text-accent hover:underline">
+                  {item.invoice_number}
+                </Link>
+                <span className="text-soft">{item.status}{item.review_reason ? ` · ${item.review_reason}` : ''}</span>
+              </div>
+              <p className="text-body">
+                {formatMoneyMinor(Number(item.received_amount_minor ?? item.amount_minor), item.currency)}
+                {item.payment_intent_id ? ` · ${item.payment_intent_id}` : ''}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap gap-2">
+          {(invoiceAttentionPage > 1 || invoiceAttention.data?.has_more) && <>
+            <Button variant="outline" disabled={invoiceAttentionPage <= 1} onClick={() => setInvoiceAttentionPage((page) => page - 1)}>{t('common.previous', 'Previous')}</Button>
+            <Button variant="outline" disabled={!invoiceAttention.data?.has_more} onClick={() => setInvoiceAttentionPage((page) => page + 1)}>{t('common.next', 'Next')}</Button>
+          </>}
+          <Button variant="outline" isLoading={invoiceAttention.isFetching} onClick={() => void invoiceAttention.refetch()}>{t('common.refresh', 'Refresh')}</Button>
+        </div>
+      </div></Card>
+    )}
     <SettingsSaveBar isDirty={isDirty} isSaving={save.isPending} canSave={canSave} onDiscard={discard} onSave={() => save.mutate()} />
   </div>;
 };
