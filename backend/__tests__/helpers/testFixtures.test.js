@@ -13,10 +13,13 @@ const {
 } = require('./testFixtures');
 
 describe('shared testFixtures helpers', () => {
-  it('idOf handles object rows, scalar arrays, and bare numbers', () => {
+  it('idOf handles object rows, scalar arrays, and bare numbers, and throws on invalid input', () => {
     expect(idOf([{ id: '12' }])).toBe(12);
     expect(idOf([7])).toBe(7);
     expect(idOf(9)).toBe(9);
+    for (const bad of [null, undefined, '', [], [{}], [{ id: null }], ['abc']]) {
+      expect(() => idOf(bad)).toThrow(/Could not extract/);
+    }
   });
 
   it('seedEvent inserts with defaults and allows overrides', async () => {
@@ -31,9 +34,9 @@ describe('shared testFixtures helpers', () => {
       event_name: 'Custom',
       share_link: '/gallery/custom-slug/share',
       share_token: 'custom-slug-share',
-      is_active: 1,
-      is_archived: 0,
-      is_draft: 0,
+      is_active: true,
+      is_archived: false,
+      is_draft: false,
     }));
   });
 
