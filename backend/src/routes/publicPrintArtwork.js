@@ -76,6 +76,7 @@ router.get('/:token', handleAsync(async (req, res) => {
         const first = await iterator.next();
         setArtworkHeaders(res, grant);
         if (first.done) {
+          await grants.recordDownload(db, grant.id);
           res.end();
         } else {
           const remaining = Readable.from((async function* () {
@@ -86,9 +87,12 @@ router.get('/:token', handleAsync(async (req, res) => {
               yield next.value;
             }
           })(), { objectMode: false });
-          await pipeline(remaining, res, { signal: controller.signal });
+          // Record the download before closing the HTTP response so callers
+          // and tests observing the completed 200 always see the updated count.
+          await pipeline(remaining, res, { signal: controller.signal, end: false });
+          await grants.recordDownload(db, grant.id);
+          res.end();
         }
-        await grants.recordDownload(db, grant.id);
       } catch (err) {
         if (res.headersSent) {
           res.destroy(err);
