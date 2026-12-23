@@ -57,6 +57,30 @@ describe('photoRow helper', () => {
       expect(row.type).toBe('collage');
       expect(row.captured_at).toBeNull();
     });
+
+    it('preserves explicit null sourceFilename and prevents extra from overriding core columns', () => {
+      const row = buildPhotoRow({
+        eventId: 5,
+        filename: 'safe.jpg',
+        originalFilename: 'orig.jpg',
+        sourceFilename: null,
+        relativePath: 'events/active/e/safe.jpg',
+        sizeBytes: 100,
+        contentSha256: 'hash',
+        mediaType: 'image',
+        mimeType: 'image/jpeg',
+        extra: {
+          filename: 'clobbered.jpg',
+          event_id: 999,
+          uploaded_by: 'admin',
+        },
+      });
+
+      expect(row.source_filename).toBeNull();
+      expect(row.filename).toBe('safe.jpg');
+      expect(row.event_id).toBe(5);
+      expect(row.uploaded_by).toBe('admin');
+    });
   });
 
   describe('supportsReturning', () => {
@@ -94,10 +118,18 @@ describe('photoRow helper', () => {
     });
 
     it('throws when inserted ID cannot be determined', async () => {
-      const insert = jest.fn(async () => []);
+      for (const result of [[], [{ id: null }], [undefined]]) {
+        const insert = jest.fn(async () => result);
+        const sqliteKnex = Object.assign(() => ({ insert }), { client: { config: { client: 'better-sqlite3' } } });
+        await expect(insertPhotoRow(sqliteKnex, { filename: 'd.jpg' }))
+          .rejects.toThrow('Failed to determine inserted photo ID');
+      }
+    });
+
+    it('handles non-array scalar return', async () => {
+      const insert = jest.fn(async () => 88);
       const sqliteKnex = Object.assign(() => ({ insert }), { client: { config: { client: 'better-sqlite3' } } });
-      await expect(insertPhotoRow(sqliteKnex, { filename: 'd.jpg' }))
-        .rejects.toThrow('Failed to determine inserted photo ID');
+      expect(await insertPhotoRow(sqliteKnex, { filename: 'e.jpg' })).toBe(88);
     });
   });
 });

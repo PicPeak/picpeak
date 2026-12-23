@@ -24,6 +24,7 @@ function buildPhotoRow({
   extra = {},
 }) {
   return {
+    ...extra,
     event_id: eventId,
     filename,
     original_filename: originalFilename,
@@ -35,7 +36,6 @@ function buildPhotoRow({
     captured_at: capturedAt,
     media_type: mediaType,
     mime_type: mimeType,
-    ...extra,
   };
 }
 
