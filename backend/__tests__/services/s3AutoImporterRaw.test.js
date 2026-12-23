@@ -51,7 +51,7 @@ describe('s3AutoImporter: camera RAW files', () => {
   it('imports a RAW the MIME lookup does not know, once RAW is allowed', async () => {
     await allowFileTypes('jpg,jpeg,png,webp,cr2');
     const row = await importFile('shot.cr2');
-    expect(row).toMatchObject({ filename: 'shot.cr2', media_type: 'image', mime_type: 'image/x-canon-cr2' });
+    expect(row).toMatchObject({ filename: 'shot.cr2', source_filename: 'shot.cr2', media_type: 'image', mime_type: 'image/x-canon-cr2' });
   }, 30000);
 
   it('skips a RAW while its extension is not allowed', async () => {
