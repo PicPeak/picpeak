@@ -4735,5 +4735,12 @@
       "project_location": "Locatie (uit het project)",
       "project_guests": "Aantal gasten (uit het project)"
     }
+  },
+  "transfers": {
+    "upload": {
+      "chooseFromGallery": "Kiezen uit galerij",
+      "takePhoto": "Foto maken",
+      "browseFiles": "Bladeren door bestanden"
+    }
   }
 }

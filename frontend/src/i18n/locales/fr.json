@@ -4808,5 +4808,12 @@
       "project_location": "Lieu (du projet)",
       "project_guests": "Nombre d'invités (du projet)"
     }
+  },
+  "transfers": {
+    "upload": {
+      "chooseFromGallery": "Choisir dans la galerie",
+      "takePhoto": "Prendre une photo",
+      "browseFiles": "Parcourir les fichiers"
+    }
   }
 }

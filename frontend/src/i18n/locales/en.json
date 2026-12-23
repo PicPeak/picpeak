@@ -1451,7 +1451,10 @@
       "acceptedTypes": "Accepted: {{types}}",
       "someFailed": "These files could not be stored. Please try them again: {{names}}",
       "removeFile": "Remove {{name}}",
-      "pacing": "The server asked for a short pause. Continuing in {{seconds}} seconds…"
+      "pacing": "The server asked for a short pause. Continuing in {{seconds}} seconds…",
+      "chooseFromGallery": "Choose from Gallery",
+      "takePhoto": "Take a Photo",
+      "browseFiles": "Browse Files"
     },
     "newSend": "Send files",
     "newRequest": "Request files",

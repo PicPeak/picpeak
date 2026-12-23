@@ -19,7 +19,7 @@ import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
-import { UploadCloud, CheckCircle, AlertCircle, X, File as FileIcon } from 'lucide-react';
+import { UploadCloud, CheckCircle, AlertCircle, X, File as FileIcon, Images, Camera, FolderOpen } from 'lucide-react';
 
 import { Button, Loading } from '../../components/common';
 import { transfersService } from '../../services/transfers.service';
@@ -62,11 +62,45 @@ function isAccepted(
   return !!mime && info.allowed_mime.includes(mime);
 }
 
+const GALLERY_IMAGE_EXTENSIONS = new Set([
+  '.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', '.heif', '.avif',
+]);
+
+const GALLERY_IMAGE_MIMES = new Set([
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif', 'image/avif',
+]);
+
+export function policyAllowsImages(
+  info: { accept_all: boolean; allowed_mime: string[]; allowed_extensions: string[] },
+): boolean {
+  if (info.accept_all) return true;
+  if (info.allowed_mime.some((m) => GALLERY_IMAGE_MIMES.has(m.toLowerCase()))) return true;
+  return info.allowed_extensions.some((ext) => GALLERY_IMAGE_EXTENSIONS.has(ext.toLowerCase()));
+}
+
+export function policyAllowsCameraPhoto(
+  info: { accept_all: boolean; allowed_mime: string[]; allowed_extensions: string[] },
+): boolean {
+  if (info.accept_all) return true;
+  if (info.allowed_mime.some((m) => m.toLowerCase() === 'image/jpeg')) return true;
+  return info.allowed_extensions.some((ext) => {
+    const lower = ext.toLowerCase();
+    return lower === '.jpg' || lower === '.jpeg';
+  });
+}
+
 export const TransferUploadPage: React.FC = () => {
   const { t } = useTranslation();
   usePublicDarkMode();
   const { token } = useParams<{ token: string }>();
   const inputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const [coarsePointer] = useState(() => (
+    typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+      ? true
+      : window.matchMedia('(pointer: coarse)').matches
+  ));
   const [files, setFiles] = useState<File[]>([]);
   const [progress, setProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
@@ -248,6 +282,9 @@ export const TransferUploadPage: React.FC = () => {
     );
   }
 
+  const canChooseGallery = policyAllowsImages(data);
+  const canTakePhoto = policyAllowsCameraPhoto(data);
+
   return wrap(
     <div className="p-6">
       <div className="mb-5 text-center">
@@ -266,23 +303,95 @@ export const TransferUploadPage: React.FC = () => {
         </p>
       </div>
 
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        className="flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed py-10 transition hover:opacity-80 border-border-token text-muted-theme"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => { e.preventDefault(); addFiles(e.dataTransfer.files); }}
-      >
-        <UploadCloud className="mb-2 h-8 w-8" />
-        <span className="text-sm">{t('transfers.upload.dropzone', 'Click to choose files or drag them here')}</span>
-      </button>
+      {coarsePointer ? (
+        <div className="flex flex-col gap-2.5">
+          {canChooseGallery && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="w-full min-h-[44px]"
+              leftIcon={<Images className="h-5 w-5" />}
+              disabled={uploading}
+              onClick={() => galleryInputRef.current?.click()}
+            >
+              {t('transfers.upload.chooseFromGallery', 'Choose from Gallery')}
+            </Button>
+          )}
+          {canTakePhoto && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="w-full min-h-[44px]"
+              leftIcon={<Camera className="h-5 w-5" />}
+              disabled={uploading}
+              onClick={() => cameraInputRef.current?.click()}
+            >
+              {t('transfers.upload.takePhoto', 'Take a Photo')}
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="w-full min-h-[44px]"
+            leftIcon={<FolderOpen className="h-5 w-5" />}
+            disabled={uploading}
+            onClick={() => inputRef.current?.click()}
+          >
+            {t('transfers.upload.browseFiles', 'Browse Files')}
+          </Button>
+        </div>
+      ) : (
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => { e.preventDefault(); if (!uploading) addFiles(e.dataTransfer.files); }}
+        >
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => inputRef.current?.click()}
+            className="flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed py-10 transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50 border-border-token text-muted-theme"
+          >
+            <UploadCloud className="mb-2 h-8 w-8" />
+            <span className="text-sm">{t('transfers.upload.dropzone', 'Click to choose files or drag them here')}</span>
+          </button>
+        </div>
+      )}
       <input
         ref={inputRef}
         type="file"
         multiple
+        disabled={uploading}
+        data-testid="files-input"
         className="hidden"
-        onChange={(e) => { addFiles(e.target.files); if (inputRef.current) inputRef.current.value = ''; }}
+        onChange={(e) => { addFiles(e.target.files); e.currentTarget.value = ''; }}
       />
+      {coarsePointer && canChooseGallery && (
+        <input
+          ref={galleryInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          disabled={uploading}
+          data-testid="gallery-input"
+          className="hidden"
+          onChange={(e) => { addFiles(e.target.files); e.currentTarget.value = ''; }}
+        />
+      )}
+      {coarsePointer && canTakePhoto && (
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          disabled={uploading}
+          data-testid="camera-input"
+          className="hidden"
+          onChange={(e) => { addFiles(e.target.files); e.currentTarget.value = ''; }}
+        />
+      )}
 
       {files.length > 0 && (
         <ul className="mt-4 border-t border-border-token">

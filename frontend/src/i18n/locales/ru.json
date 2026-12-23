@@ -4917,5 +4917,12 @@
       "project_location": "Место (из проекта)",
       "project_guests": "Количество гостей (из проекта)"
     }
+  },
+  "transfers": {
+    "upload": {
+      "chooseFromGallery": "Выбрать из галереи",
+      "takePhoto": "Сделать фото",
+      "browseFiles": "Выбрать файлы"
+    }
   }
 }

@@ -3887,5 +3887,12 @@
         "agreements": "Acuerdos"
       }
     }
+  },
+  "transfers": {
+    "upload": {
+      "chooseFromGallery": "Elegir de la galería",
+      "takePhoto": "Tomar una foto",
+      "browseFiles": "Explorar archivos"
+    }
   }
 }
