@@ -269,4 +269,20 @@ describe('GET /api/admin/system-health/backup-coverage', () => {
     expect(res.body.report.summary.databaseOk).toBe(false);
     expect(res.body.report.summary.overallOk).toBe(false);
   });
+
+  it('derives fallback paths from LEGACY_BACKUP_PATHS (including transfers and watermarks) when backup_paths is unavailable', async () => {
+    const { LEGACY_BACKUP_PATHS } = require('../../src/services/backupService');
+    await db.schema.renameTable('backup_paths', 'backup_paths_hidden');
+    try {
+      const res = await request(app).get('/api/admin/system-health/backup-coverage');
+      expect(res.status).toBe(200);
+      expect(res.body.report.summary.tableMissingFallbackInUse).toBe(true);
+      const returnedPaths = res.body.report.paths.map((p) => p.path);
+      expect(returnedPaths).toEqual(LEGACY_BACKUP_PATHS.map((p) => p.path));
+      expect(returnedPaths).toContain('transfers');
+      expect(returnedPaths).toContain('watermarks');
+    } finally {
+      await db.schema.renameTable('backup_paths_hidden', 'backup_paths');
+    }
+  });
 });

@@ -305,24 +305,16 @@ async function getCoverageReport() {
   const diskDirs = await listTopLevelStorageDirs();
 
   // Fallback when the table doesn't exist yet (migration 109 hasn't
-  // run for some reason). Mirrors the walker's LEGACY_BACKUP_PATHS
-  // contract — every other layer of this system uses the same
-  // belt-and-suspenders fallback.
+  // run for some reason). Derives directly from the walker's
+  // LEGACY_BACKUP_PATHS so the diagnostic and walker cannot drift apart.
   const fallback = configuredRows === null;
-  const effectiveRows = configuredRows || [
-    { path: 'album-products', include_in_default: true, feature_flag: null, display_order: 110, description: 'Private product option images' },
-    { path: '.print-sales', include_in_default: true, feature_flag: null, display_order: 115, description: 'Retained print order originals and production artwork' },
-    { path: 'website', include_in_default: true, feature_flag: null, display_order: 120, description: 'Website builder images and hero videos' },
-    { path: 'fonts', include_in_default: true, feature_flag: null, display_order: 125, description: 'Uploaded fonts' },
-    { path: 'events/active',    include_in_default: true,  feature_flag: null,                       display_order: 10, description: 'Legacy fallback (backup_paths missing)' },
-    { path: 'events/archived',  include_in_default: true,  feature_flag: 'backup_include_archived', display_order: 20, description: 'Legacy fallback (backup_paths missing)' },
-    { path: 'thumbnails',       include_in_default: true,  feature_flag: null,                       display_order: 30, description: 'Legacy fallback (backup_paths missing)' },
-    { path: 'previews',         include_in_default: true,  feature_flag: null,                       display_order: 40, description: 'Legacy fallback (backup_paths missing)' },
-    { path: 'heroes',           include_in_default: true,  feature_flag: null,                       display_order: 50, description: 'Legacy fallback (backup_paths missing)' },
-    { path: 'uploads',          include_in_default: true,  feature_flag: null,                       display_order: 60, description: 'Legacy fallback (backup_paths missing)' },
-    { path: 'business-docs',    include_in_default: true,  feature_flag: null,                       display_order: 70, description: 'Legacy fallback (backup_paths missing)' },
-    { path: 'videos',           include_in_default: true,  feature_flag: null,                       display_order: 80, description: 'Legacy fallback (backup_paths missing)' },
-  ];
+  const effectiveRows = configuredRows || require('./backupService').LEGACY_BACKUP_PATHS.map((entry, idx) => ({
+    path: entry.path,
+    include_in_default: entry.include_in_default !== false,
+    feature_flag: entry.feature_flag || null,
+    display_order: (idx + 1) * 10,
+    description: 'Legacy fallback (backup_paths missing)',
+  }));
 
   const [database, paths] = await Promise.all([
     buildDatabaseStatus(config),

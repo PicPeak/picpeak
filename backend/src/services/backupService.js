@@ -2171,6 +2171,7 @@ service.validateBackupManifest = validateBackupManifest;
 service.loadManifestFromS3Bounded = loadManifestFromS3Bounded;
 service.MAX_S3_MANIFEST_BYTES = MAX_S3_MANIFEST_BYTES;
 service.resolveBackupPaths = resolveBackupPaths;
+service.LEGACY_BACKUP_PATHS = LEGACY_BACKUP_PATHS;
 service.backedUpFolderAtDestination = backedUpFolderAtDestination;
 service.destinationIsBackedUpFolderMessage = destinationIsBackedUpFolderMessage;
 service.resolveExcludedBackupPaths = resolveExcludedBackupPaths;
