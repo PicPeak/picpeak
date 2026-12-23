@@ -2290,7 +2290,24 @@
         "POST /orders/:id/actions",
         "POST /orders/:id/files/:kind/downloads",
         "GET /orders/:id/files/:kind/downloads/:downloadId",
-        "GET /orders/:id/files/:kind"
+        "GET /orders/:id/files/:kind",
+        "GET /connections",
+        "GET /connections/:id",
+        "POST /connections",
+        "PUT /connections/:id",
+        "POST /connections/:id/disable",
+        "POST /connections/:id/reactivate",
+        "POST /connections/:id/test",
+        "GET /connections/:id/mappings",
+        "PUT /connections/:id/mappings",
+        "DELETE /connections/:id/mappings/:mappingId",
+        "DELETE /connections/:id/mappings",
+        "GET /orders/:id/lab",
+        "POST /orders/:id/lab-quote",
+        "POST /orders/:id/lab-release",
+        "POST /orders/:id/lab-reconcile",
+        "POST /orders/:id/lab-artwork-reissue",
+        "POST /orders/:id/lab-cancel"
       ]
     },
     "gallery/printSales.js": {
@@ -2454,6 +2471,22 @@
       "reason": "Public website image and video delivery: visitor traffic, no product-usage middleware, counters or report triggers.",
       "route_signatures": [
         "GET /:token/:size"
+      ]
+    },
+    "printLabWebhook.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Inbound HMAC-authenticated print lab connector callbacks carry external order, tracking, and cancellation payloads; no product-usage middleware, counters or report triggers.",
+      "route_signatures": [
+        "POST /:connectionId/events"
+      ]
+    },
+    "publicPrintArtwork.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Scoped capability-token artwork download endpoint for connected print labs; serves frozen print assets and never records product-usage telemetry or buyer data.",
+      "route_signatures": [
+        "GET /:token"
       ]
     }
   },
@@ -2676,6 +2709,10 @@
     "multiCategory": {
       "signals": [],
       "reason": "Excluded: several filter categories per photo are reported as part of the gallery capability, not on their own; no flag value, category names, assignments or counts."
+    },
+    "printLabApi": {
+      "signals": [],
+      "reason": "Excluded: usage.v7 wire schema is immutable; print lab API connector endpoints, credentials, quotes, submissions, tracking and webhooks are never reported."
     }
   },
   "excluded_runtime": [
