@@ -6,6 +6,8 @@ const { getFrontendBaseUrl } = require('../../utils/frontendUrl');
 const { buildPurchasedDownloadUrl, pauseAdjustedExpiry } = require('./purchaseAccess');
 const { lockGallery } = require('../../services/galleryPauseService');
 const { isTrue } = require('../../utils/galleryLifecycle');
+const { isGalleryOnSale, sellablePhotos } = require('./sellable');
+const { OPEN } = require('./orderStatus');
 
 function purchaseExpiry(gallery, now = Date.now()) {
   const days = Number(gallery.purchase_access_days || 30);
@@ -85,4 +87,125 @@ async function sendPurchaseEmail(order, galleryName, photoCount) {
   });
 }
 
-module.exports = { purchaseExpiry, reservationExpiry, purchaseRows, purchaseEmailVariables, sendPurchaseEmail };
+/**
+ * Atomically mark a paid order completed (or insert a pre-reservation order)
+ * and create its `photo_purchases` grant rows under the shared event-first
+ * lock order (#2296).
+ *
+ * Returns `{ granted: boolean, committed: boolean }`.
+ */
+async function grantOrderPurchase({
+  galleryId,
+  orderId = null,
+  orderRef,
+  buyerEmail,
+  currency,
+  lines,
+  accessToken,
+  promoCode = false,
+  openStatuses = OPEN,
+  extraOrderFields = {},
+  recheckSellable = true,
+  onOrderUnavailable = () => false,
+  onUpdateConflict = () => false,
+  insertOrder = null,
+  onSaleClosed = null,
+}) {
+  return db.transaction(async (trx) => {
+    // Match #2296's event-first lock order. A purchase committed after a
+    // resume starts after that pause, rather than missing its compensation.
+    const eventQuery = trx('events').where({ id: galleryId || -1 });
+    if (trx.client.config.client === 'pg') eventQuery.forUpdate();
+    const currentEvent = await eventQuery.first();
+
+    let currentOrder = null;
+    if (orderId != null) {
+      const orderQuery = trx('photo_purchase_orders').where({ id: orderId });
+      if (trx.client.config.client === 'pg') orderQuery.forUpdate();
+      currentOrder = await orderQuery.first();
+      if (!currentOrder || !openStatuses.includes(currentOrder.status)) {
+        return { granted: Boolean(onOrderUnavailable(currentOrder)), committed: false };
+      }
+    }
+
+    if (!isGalleryOnSale(currentEvent, { allowTemporarilyDisabled: true })) {
+      if (onSaleClosed) onSaleClosed();
+      return { granted: false, committed: false };
+    }
+
+    const grantedAt = Date.now();
+    const now = new Date(grantedAt).toISOString();
+    const expiresAt = insertOrder
+      ? purchaseExpiry(currentEvent, grantedAt)
+      : reservationExpiry(currentOrder, currentEvent, grantedAt);
+    if (!insertOrder && (!expiresAt || Date.parse(expiresAt) <= grantedAt)) {
+      return { granted: false, committed: false };
+    }
+
+    if (recheckSellable) {
+      const photoIds = lines.map((line) => line.photoId);
+      const currentPhotos = await sellablePhotos(trx, currentEvent.id)
+        .whereIn('photos.id', photoIds)
+        .select('photos.id');
+      if (currentPhotos.length !== photoIds.length) {
+        return { granted: false, committed: false };
+      }
+    }
+
+    if (insertOrder) {
+      await trx('photo_purchase_orders').insert({
+        ...insertOrder,
+        gallery_id: currentEvent.id,
+        buyer_email: buyerEmail,
+        currency,
+        status: 'completed',
+        purchased_at: now,
+        expires_at: expiresAt,
+        access_token: accessToken,
+        email_sent: false,
+      });
+    } else {
+      const changed = await trx('photo_purchase_orders')
+        .where({ id: orderId })
+        .whereIn('status', openStatuses)
+        .modify((q) => {
+          if (promoCode) q.where({ promo_gallery_id: currentEvent.id });
+        })
+        .update({
+          ...extraOrderFields,
+          status: 'completed',
+          buyer_email: buyerEmail,
+          purchased_at: now,
+          expires_at: expiresAt,
+          promo_used: Boolean(promoCode),
+          updated_at: now,
+        });
+      if (!changed) {
+        const latestStatus = (await trx('photo_purchase_orders').where({ id: orderId }).first('status'))?.status;
+        return { granted: Boolean(onUpdateConflict(latestStatus)), committed: false };
+      }
+    }
+
+    await trx('photo_purchases').insert(purchaseRows({
+      orderId: orderRef,
+      galleryId: currentEvent.id,
+      buyerEmail,
+      purchasedAt: now,
+      expiresAt,
+      accessToken,
+      currency,
+      lines,
+    }));
+
+    return { granted: true, committed: true };
+  });
+}
+
+module.exports = {
+  purchaseExpiry,
+  reservationExpiry,
+  purchaseRows,
+  purchaseEmailVariables,
+  grantOrderPurchase,
+  sendPurchaseEmail,
+};
