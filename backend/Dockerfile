@@ -1,11 +1,5 @@
 FROM node:22-alpine AS builder
 
-# Add build arguments
-ARG CACHEBUST=1
-ARG BUILD_DATE
-ARG VCS_REF
-ARG VERSION
-
 # Add labels for GitHub Container Registry
 LABEL org.opencontainers.image.source="https://github.com/PicPeak/picpeak"
 LABEL org.opencontainers.image.description="PicPeak Backend Service"
@@ -18,6 +12,14 @@ COPY package*.json ./
 
 # Install dependencies (--omit=dev replaces deprecated --only=production)
 RUN npm ci --omit=dev
+
+# Declared after `npm ci` so changing metadata/cache-bust build args does not
+# invalidate the dependency installation layer (allows install-smoke to reuse
+# cached `npm ci` layers across builds).
+ARG CACHEBUST=1
+ARG BUILD_DATE
+ARG VCS_REF
+ARG VERSION
 
 # Copy application files
 COPY . .
