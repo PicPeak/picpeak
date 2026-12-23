@@ -10,6 +10,7 @@ const { AppError, ConflictError, ForbiddenError, NotFoundError } = require('../u
 const P = require('../services/printSales/profiles');
 const O = require('../services/printSales/orders');
 const LC = require('../services/printSales/labConnections');
+const LE = require('../services/printSales/labEvents');
 const G = require('../services/albumProducts/library');
 const V = require('../services/albumProducts/validation');
 const { pipeline } = require('stream/promises');
@@ -60,10 +61,16 @@ router.get('/orders', permissions('products.view', 'bills.view', 'customers.view
   const query = db('print_sales_orders').orderBy('created_at', 'desc');
   if (req.admin.roleName !== 'super_admin') query.where({ created_by_admin_id: req.admin.id });
   const offset = Math.max(0, Math.min(100000, Number(req.query.offset) || 0));
-  res.json({ orders: (await query.limit(50).offset(offset)).map(O.application().shape) });
+  const rows = await query.limit(50).offset(offset);
+  const summaries = await LE.loadOrderLabSummaries(db, rows);
+  const ordersService = O.application();
+  res.json({ orders: rows.map(row => ordersService.shape(row, summaries.get(row.id) || null)) });
 }));
-router.get('/orders/:id', permissions('products.view', 'bills.view', 'customers.view'), handleAsync(async (req, res) =>
-  res.json(O.application().shape(await fulfilment().order(req.params.id, req.admin)))));
+router.get('/orders/:id', permissions('products.view', 'bills.view', 'customers.view'), handleAsync(async (req, res) => {
+  const row = await fulfilment().order(req.params.id, req.admin);
+  const summaries = await LE.loadOrderLabSummaries(db, [row]);
+  res.json(O.application().shape(row, summaries.get(row.id) || null));
+}));
 router.post('/orders/:id/actions', permissions('products.configure', 'bills.manage', 'customers.edit'), (req, res, next) => {
   // Closing retained orders must remain possible for customer erasure when
   // sales are off. Fulfilment still enforces ownership and native billing.
@@ -71,7 +78,9 @@ router.post('/orders/:id/actions', permissions('products.configure', 'bills.mana
   return requirePrintSales(req, res, next);
 }, handleAsync(async (req, res) => {
   const result = await require('../services/activeApplicationWork').track('manual print fulfilment', () => fulfilment().action(req.params.id, req.admin, req.body));
-  res.json({ ...O.application().shape(await fulfilment().order(req.params.id, req.admin)), ...(result?.repair ? { repair: result.repair } : {}) });
+  const row = await fulfilment().order(req.params.id, req.admin);
+  const summaries = await LE.loadOrderLabSummaries(db, [row]);
+  res.json({ ...O.application().shape(row, summaries.get(row.id) || null), ...(result?.repair ? { repair: result.repair } : {}) });
 }));
 router.post('/orders/:id/files/:kind/downloads', requirePrintSales, permissions('products.configure', 'bills.manage', 'customers.view'), handleAsync(async (req, res) => {
   const result = await require('../services/activeApplicationWork').track('print download status preparation', async () => {
@@ -223,6 +232,15 @@ router.post('/orders/:id/lab-artwork-reissue', requirePrintLabApi,
         submissionId: req.body?.submissionId,
         ttlMs: req.body?.ttlMs,
         req,
+      }));
+    res.json(result);
+  }));
+router.post('/orders/:id/lab-cancel', requirePrintLabApi,
+  permissions('products.configure', 'bills.manage', 'customers.edit'), handleAsync(async (req, res) => {
+    const result = await require('../services/activeApplicationWork').track('print lab cancel', () =>
+      labSubmissions().cancelOrder(req.params.id, req.admin, {
+        submissionId: req.body?.submissionId,
+        reason: req.body?.reason,
       }));
     res.json(result);
   }));

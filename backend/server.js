@@ -291,6 +291,8 @@ app.use('/api/analytics/tracker', require('./src/routes/analyticsTrackerProxy'))
 app.use('/api/gallery', require('./src/routes/gallery/snipcartWebhook'));
 // Stripe authenticates the original bytes with a timestamped signature.
 app.use('/api/photo-sales/stripe/webhook', require('./src/routes/stripeWebhook'));
+// Print lab connector callbacks authenticate the exact raw JSON bytes (HMAC-SHA256).
+app.use('/api/print-sales/connectors', require('./src/routes/printLabWebhook'));
 
 // Health check endpoint. Public, so it answers only `status` (see
 // src/services/healthCheck.js).

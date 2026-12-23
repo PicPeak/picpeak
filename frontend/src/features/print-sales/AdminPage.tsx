@@ -13,7 +13,8 @@ import { ProfileEditor } from './ProfileEditor';
 import { DeliveryEditor } from './DeliveryEditor';
 import { ManualLabsSection } from './ManualLabsSection';
 import { ApiConnectionsSection } from './ApiConnectionsSection';
-import { printSales, type Settings, type Order, type Profile } from './model';
+import { ApiFulfilmentPanel } from './ApiFulfilmentPanel';
+import { printSales, printLabConnections, type Settings, type Order, type Profile, type LabConnection } from './model';
 import { downloadPrintFile, DownloadStatusUnavailable } from './download';
 function newProfile(): Profile {
   return { cataloguePresetId: 0, definition: { id: crypto.randomUUID(), revision: 1, enabled: false, labReference: '',
@@ -22,10 +23,16 @@ function newProfile(): Profile {
       safeInsetMm: { top: 0, right: 0, bottom: 0, left: 0 }, resolution: { targetDpi: 300, minimumDpi: 150 },
       output: { format: 'jpeg', colourSpace: 'srgb' }, fitModes: ['cover', 'contain'] } } };
 }
-function StudioOrder({ initial }: { initial: Order }) {
+function StudioOrder({ initial, connections, printLabApiEnabled, onUpdated }: {
+  initial: Order;
+  connections: LabConnection[];
+  printLabApiEnabled: boolean;
+  onUpdated: () => void;
+}) {
   const { hasPermission } = usePermissions(), enabled = useFeatureEnabled('printSales'), { formatDateTime } = useLocalizedDate();
   const canFiles = enabled && ['products.configure', 'bills.manage', 'customers.view'].every(hasPermission);
   const canManage = enabled && ['products.configure', 'bills.manage', 'customers.edit'].every(hasPermission);
+  const canLabManage = ['products.configure', 'bills.manage', 'customers.edit'].every(hasPermission);
   const { t } = useTranslation(), [order, setOrder] = useState(initial), [busy, setBusy] = useState(false),
     [reference, setReference] = useState(initial.supplierReference || ''), [tracking, setTracking] = useState(initial.tracking || ''), [note, setNote] = useState(''),
     [notice, setNotice] = useState(''), [orderError, setOrderError] = useState('');
@@ -73,7 +80,7 @@ function StudioOrder({ initial }: { initial: Order }) {
     <p>{order.buyerEmail} · {order.delivery && Object.values(order.delivery).filter(Boolean).join(', ')}</p>
     <ul>{order.items?.map((i, n) => <li key={n}>{i.filename} — {i.selection.product.name} × {i.quantity}</li>)}</ul>
     {order.needsAttention && <p role="status" className="text-warning-text">{t('printSales.needsAttention', 'This order needs studio attention. Payment and file preparation are checked separately.')}</p>}
-    {notice && <p role="status" className="text-sm text-muted-theme">{notice}</p>}
+    {notice && <p role="status" className="text-sm text-muted">{notice}</p>}
     {orderError && <Notice tone="danger">{orderError}</Notice>}
     <fieldset disabled={busy} className="min-w-0 flex flex-wrap gap-3">
       {order.acceptedAt && ['accepted', 'dispatched'].includes(order.status) && order.renderStatus === 'ready' && !order.purgedAt && <>
@@ -95,6 +102,14 @@ function StudioOrder({ initial }: { initial: Order }) {
     </fieldset>
     {order.supplierReference && <p>{t('printSales.labReference', 'Lab reference or production code')}: {order.supplierReference}</p>}
     {order.dispatchedAt && <p>{t('printSales.dispatched', 'Dispatched')}: {formatDateTime(order.dispatchedAt)} {order.tracking}</p>}
+    <ApiFulfilmentPanel
+      order={order}
+      connections={connections}
+      printSalesEnabled={enabled}
+      printLabApiEnabled={printLabApiEnabled}
+      canManage={canLabManage}
+      onUpdated={onUpdated}
+    />
   </details>;
 }
 export function PrintSalesAdminPage() {
@@ -111,6 +126,7 @@ export function PrintSalesAdminPage() {
   const settings = useQuery({ queryKey: ['print-sales', 'settings'], queryFn: printSales.settings, enabled: canSettings, refetchOnWindowFocus: false });
   const orders = useQuery({ queryKey: ['print-sales', 'orders', offset], queryFn: () => printSales.orders(offset), enabled: canOrders,
     refetchInterval: query => enabled && query.state.data?.some(o => ['queued', 'running'].includes(o.renderStatus)) ? 10000 : false });
+  const connections = useQuery({ queryKey: ['print-sales', 'connections'], queryFn: printLabConnections.list, enabled: canSettings && printLabApiEnabled, refetchOnWindowFocus: false });
   const isDirty = JSON.stringify(saved) !== JSON.stringify(draft);
   useEffect(() => {
     // Refresh clean settings, but retain an edited draft and its optimistic revision after a refetch.
@@ -152,7 +168,13 @@ export function PrintSalesAdminPage() {
       {orders.isPending && <Loading />}
       {orders.isError && <ErrorState size="inline" title={t('printSales.ordersFailed', 'Could not load print orders')} message={errorMessage(orders.error)} onRetry={() => { void orders.refetch(); }} retrying={orders.isFetching} />}
       {orders.isSuccess && !orders.data.length && <EmptyState size="inline" title={t('printSales.noOrders', 'No print orders yet')} description={t('printSales.noOrdersHelp', 'Enable ordering for an assigned customer’s gallery to receive an order.')} />}
-      {orders.data?.map(o => <StudioOrder key={o.id} initial={o} />)}
+      {orders.data?.map(o => <StudioOrder
+        key={o.id}
+        initial={o}
+        connections={Array.isArray(connections.data) ? connections.data : []}
+        printLabApiEnabled={printLabApiEnabled}
+        onUpdated={() => { void orders.refetch(); }}
+      />)}
       <div className="flex gap-3"><Button variant="secondary" disabled={!offset || orders.isFetching} onClick={() => setOffset(n => Math.max(0, n - 50))}>{t('common.previous', 'Previous')}</Button>
         <Button variant="secondary" disabled={!orders.isSuccess || orders.data.length < 50 || orders.isFetching} onClick={() => setOffset(n => n + 50)}>{t('common.next', 'Next')}</Button></div>
     </section>}

@@ -210,11 +210,35 @@ function createConnectorClient({
     }
   }
 
+  /**
+   * Requests lab-side cancellation (POST /v1/submissions/:submissionId/cancel).
+   * Strictly separated from native customer invoice cancellation/refunds.
+   */
+  async function cancelSubmission(submissionId, payload) {
+    if (typeof submissionId !== 'string' || !/^[a-f0-9-]{36}$/.test(submissionId)) {
+      throw new ValidationError('Submission identifier must be a valid UUID');
+    }
+    const validatedReq = contract.validateCancelRequest(payload);
+    const { json } = await request('POST', `/v1/submissions/${encodeURIComponent(submissionId)}/cancel`, {
+      body: validatedReq,
+    });
+    try {
+      return contract.validateCancelResponse(json);
+    } catch (err) {
+      throw new AppError(
+        `Connector cancel response failed contract validation: ${safeExcerpt(err.message, 220)}`,
+        502,
+        'CONNECTOR_CONTRACT_MISMATCH'
+      );
+    }
+  }
+
   return {
     getCapabilities,
     requestQuote,
     submitOrder,
     getSubmissionStatus,
+    cancelSubmission,
     request,
   };
 }

@@ -21,10 +21,12 @@ const customer = req => req.galleryAccess.session.customerId;
 router.get('/:slug/print-sales', handleAsync(async (req, res) => res.json({ ...(await service().offers(req.event.id, customer(req))),
   readOnly: !(await customerContactsService.sessionMayAct(req.galleryAccess.session, 'galleries')) })));
 router.get('/:slug/print-sales/orders', handleAsync(async (req, res) => {
-  const s = service(); await s.buyer(require('../../database/db').db, req.event.id, customer(req));
-  const rows = await require('../../database/db').db('print_sales_orders')
+  const db = require('../../database/db').db;
+  const s = service(); await s.buyer(db, req.event.id, customer(req));
+  const rows = await db('print_sales_orders')
     .where({ event_id: req.event.id, customer_account_id: customer(req) }).orderBy('created_at', 'desc').limit(50);
-  res.json({ orders: rows.map(s.customerShape) });
+  const summaries = await require('../../services/printSales/labEvents').loadOrderLabSummaries(db, rows);
+  res.json({ orders: rows.map(row => s.customerShape(row, summaries.get(row.id) || null)) });
 }));
 router.get('/:slug/print-sales/orders/:id', handleAsync(async (req, res) =>
   res.json(await service().status(req.event.id, customer(req), req.params.id))));

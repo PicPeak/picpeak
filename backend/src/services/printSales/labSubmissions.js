@@ -10,6 +10,7 @@ const contract = require('./connectorContract');
 const labSecrets = require('./labSecrets');
 const { createConnectorClient, safeExcerpt } = require('./connectorClient');
 const artworkGrants = require('./artworkGrants');
+const labEvents = require('./labEvents');
 const { createService: createFulfilmentService } = require('./fulfilment');
 const { isTruthyFlag } = require('../../utils/lineItemTotals');
 const { formatBoolean } = require('../../utils/dbCompat');
@@ -43,7 +44,7 @@ const NON_TERMINAL_SUBMISSION_STATUSES = Object.freeze([
   'cancel_refused',
 ]);
 
-const RECONCILABLE_STATUSES = Object.freeze(['submitting', 'queued', 'uncertain']);
+const RECONCILABLE_STATUSES = Object.freeze(['submitting', 'queued', 'uncertain', 'cancel_requested']);
 const TERMINAL_SUBMISSION_STATUSES = Object.freeze(['rejected', 'cancelled', 'resolved']);
 
 const MAX_RECONCILE_ATTEMPTS = 8;
@@ -104,17 +105,22 @@ function shapeQuote(row) {
   };
 }
 
-function shapeSubmission(row) {
+function shapeSubmission(row, extra = null) {
   if (!row) return null;
+  const dispatchCoverage = extra?.dispatchCoverage || null;
   const needsAttention =
     row.status === 'uncertain' ||
     (row.status === 'submitting' && !row.claim) ||
     row.status === 'cancel_refused' ||
-    Number(row.reconcile_attempts) >= MAX_RECONCILE_ATTEMPTS;
+    Number(row.reconcile_attempts) >= MAX_RECONCILE_ATTEMPTS ||
+    Boolean(dispatchCoverage?.needsAttention);
   return {
     id: row.id,
     orderId: row.order_id,
     connectionId: row.connection_id,
+    ...(extra?.connectionName !== undefined ? { connectionName: extra.connectionName } : {}),
+    ...(extra?.connectionStatus !== undefined ? { connectionStatus: extra.connectionStatus } : {}),
+    ...(extra?.canCancel !== undefined ? { canCancel: Boolean(extra.canCancel) } : {}),
     mode: row.mode,
     status: row.status,
     snapshotHash: row.snapshot_hash,
@@ -137,6 +143,9 @@ function shapeSubmission(row) {
     submittedAt: toIsoOrNull(row.submitted_at),
     acceptedAt: toIsoOrNull(row.accepted_at),
     closedAt: toIsoOrNull(row.closed_at),
+    ...(extra?.externalOrders !== undefined ? { externalOrders: extra.externalOrders } : {}),
+    ...(extra?.shipments !== undefined ? { shipments: extra.shipments } : {}),
+    ...(dispatchCoverage ? { dispatchCoverage } : {}),
   };
 }
 
@@ -308,39 +317,8 @@ function resolveClientSecrets(connection) {
   return secrets.outboundSecret;
 }
 
-function mapConnectorPollStatus(status) {
-  switch (status) {
-  case 'queued': return 'queued';
-  case 'accepted': return 'accepted';
-  case 'rejected': return 'rejected';
-  case 'partially_dispatched': return 'partially_dispatched';
-  case 'dispatched': return 'dispatched';
-  case 'cancel_pending': return 'cancel_requested';
-  case 'cancelled': return 'cancelled';
-  case 'failed': return 'uncertain';
-  default: return 'uncertain';
-  }
-}
-
-function isStatusRegression(fromStatus, toStatus) {
-  if (fromStatus === toStatus) return false;
-  if (TERMINAL_SUBMISSION_STATUSES.includes(fromStatus)) return true;
-  if (fromStatus === 'dispatched') return true;
-  if (
-    fromStatus === 'partially_dispatched' &&
-    ['submitting', 'uncertain', 'queued', 'accepted', 'cancel_requested', 'cancel_refused', 'cancelled', 'rejected'].includes(toStatus)
-  ) {
-    return true;
-  }
-  if (
-    ['accepted', 'cancel_requested', 'cancel_refused'].includes(fromStatus) &&
-    ['submitting', 'uncertain', 'queued', 'rejected'].includes(toStatus)
-  ) {
-    return true;
-  }
-  if (fromStatus === 'queued' && toStatus === 'submitting') return true;
-  return false;
-}
+const mapConnectorPollStatus = labEvents.mapConnectorPollStatus;
+const isStatusRegression = labEvents.isSubmissionStatusRegression;
 
 function classifySubmissionError(err, expectedMode, expectedSubmissionId) {
   const status = err?.connectorStatus;
@@ -481,14 +459,41 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
    * Lists audit quotes and submissions for an order (strictly read-only).
    */
   async function listForOrder(orderId, admin) {
-    await fulfilment.order(orderId, admin);
+    const order = await fulfilment.order(orderId, admin);
     const [quotes, submissions] = await Promise.all([
       db('print_lab_quotes').where({ order_id: orderId }).orderBy('created_at', 'desc'),
       db('print_lab_submissions').where({ order_id: orderId }).orderBy('created_at', 'desc'),
     ]);
+    const trackingBySub = await labEvents.loadTrackingForSubmissions(db, submissions.map((s) => s.id));
+    const connIds = [...new Set(submissions.map((s) => s.connection_id))];
+    const conns = connIds.length
+      ? await db('print_lab_connections').whereIn('id', connIds).select('id', 'name', 'status', 'capabilities_json')
+      : [];
+    const connById = new Map(conns.map((c) => [c.id, c]));
+    const snapshot = parse(order.snapshot);
     return {
       quotes: quotes.map(shapeQuote),
-      submissions: submissions.map(shapeSubmission),
+      submissions: submissions.map((s) => {
+        const tracking = trackingBySub.get(s.id);
+        const conn = connById.get(s.connection_id);
+        const caps = safeJsonParse(conn?.capabilities_json, null);
+        const dispatchCoverage = tracking
+          ? labEvents.computeDispatchCoverage(
+            snapshot,
+            tracking.rawAllocations,
+            tracking.rawShipments,
+            tracking.rawExternalOrders
+          )
+          : null;
+        return shapeSubmission(s, {
+          connectionName: conn?.name || null,
+          connectionStatus: conn?.status || null,
+          canCancel: Boolean(caps?.capabilities?.cancel),
+          externalOrders: tracking?.externalOrders || [],
+          shipments: tracking?.shipments || [],
+          dispatchCoverage,
+        });
+      }),
     };
   }
 
@@ -876,6 +881,7 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
         outcome = {
           status: resp.status,
           providerSubmissionRef: resp.providerSubmissionRef || null,
+          externalOrders: Array.isArray(resp.externalOrders) ? resp.externalOrders : [],
           lastError: resp.status === 'rejected'
             ? safeExcerpt(`${resp.rejectionCode}: ${resp.rejectionMessage}`, 500)
             : null,
@@ -916,6 +922,19 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
 
       const changed = await tx('print_lab_submissions').where({ id: submissionRow.id, status: 'submitting' }).update(patch);
       if (changed > 0) {
+        if (Array.isArray(outcome.externalOrders) && outcome.externalOrders.length > 0) {
+          const currentSub = await tx('print_lab_submissions').where({ id: submissionRow.id }).first();
+          const currentOrder = await tx('print_sales_orders').where({ id: submissionRow.order_id }).first();
+          await labEvents.projectSubmissionState(tx, {
+            submission: currentSub,
+            order: currentOrder,
+            connection,
+            source: 'submission_response',
+            externalOrders: outcome.externalOrders,
+            shipments: [],
+            providerSubmissionRef: patch.provider_submission_ref || null,
+          });
+        }
         await log(
           `print_lab_submission_${patch.status}`,
           {
@@ -1006,7 +1025,6 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
       pollError = err;
     }
 
-    const finishedAt = nowIso();
     const updatedRow = await db.transaction(async (tx) => {
       const current = await tx('print_lab_submissions')
         .where({ id: claimed.id, claim: claimed.claim })
@@ -1033,87 +1051,34 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
       }
 
       const mappedStatus = mapConnectorPollStatus(pollResult.status);
-      if (isStatusRegression(current.status, mappedStatus)) {
-        const exhausted = Number(current.reconcile_attempts) >= MAX_RECONCILE_ATTEMPTS;
-        const diag = safeExcerpt(
-          `Ignored stale connector status regression ("${current.status}" -> "${mappedStatus}")`,
-          500
-        );
-        await tx('print_lab_submissions').where({ id: claimed.id, claim: claimed.claim }).update({
-          last_error: diag,
+      const exhausted = Number(current.reconcile_attempts) >= MAX_RECONCILE_ATTEMPTS;
+      const orderRow = await tx('print_sales_orders').where({ id: current.order_id }).forUpdate().first();
+      const nextReconcileAt =
+        RECONCILABLE_STATUSES.includes(mappedStatus) && !exhausted
+          ? new Date(Date.now() + computeBackoffMs(current.reconcile_attempts)).toISOString()
+          : (RECONCILABLE_STATUSES.includes(current.status) && isStatusRegression(current.status, mappedStatus) && !exhausted
+            ? new Date(Date.now() + computeBackoffMs(current.reconcile_attempts)).toISOString()
+            : null);
+
+      const projected = await labEvents.projectSubmissionState(tx, {
+        submission: current,
+        order: orderRow,
+        connection,
+        source: 'poll',
+        desiredStatus: mappedStatus,
+        externalOrders: pollResult.externalOrders || [],
+        shipments: pollResult.shipments || [],
+        rawProviderStatus: pollResult.rawProviderStatus || null,
+        providerSubmissionRef: pollResult.providerSubmissionRef || null,
+        rejectionCode: pollResult.rejectionCode || null,
+        rejectionMessage: pollResult.rejectionMessage || null,
+        reconcilePatch: {
           claim: null,
           heartbeat: null,
-          next_reconcile_at:
-            RECONCILABLE_STATUSES.includes(current.status) && !exhausted
-              ? new Date(Date.now() + computeBackoffMs(current.reconcile_attempts)).toISOString()
-              : null,
-        });
-        const orderRow = await tx('print_sales_orders').where({ id: current.order_id }).first('event_id');
-        await log(
-          'print_lab_submission_regression_ignored',
-          {
-            orderId: current.order_id,
-            submissionId: claimed.id,
-            fromStatus: current.status,
-            ignoredStatus: mappedStatus,
-          },
-          orderRow?.event_id ?? null,
-          { type: 'system', id: null },
-          tx
-        );
-        return tx('print_lab_submissions').where({ id: claimed.id }).first();
-      }
-      const isTerminal = TERMINAL_SUBMISSION_STATUSES.includes(mappedStatus);
-      const patch = {
-        status: mappedStatus,
-        claim: null,
-        heartbeat: null,
-        ...(pollResult.providerSubmissionRef ? { provider_submission_ref: pollResult.providerSubmissionRef } : {}),
-        last_error:
-          mappedStatus === 'rejected'
-            ? safeExcerpt(`${pollResult.rejectionCode || 'REJECTED'}: ${pollResult.rejectionMessage || 'Rejected by lab'}`, 500)
-            : pollResult.status === 'failed'
-              ? safeExcerpt(pollResult.rejectionMessage || pollResult.rawProviderStatus || 'Lab reported failure', 500)
-              : null,
-      };
-      if (!current.submitted_at && ['queued', 'accepted', 'partially_dispatched', 'dispatched', 'cancel_requested', 'cancelled'].includes(mappedStatus)) {
-        patch.submitted_at = finishedAt;
-      }
-      if (!current.accepted_at && ['accepted', 'partially_dispatched', 'dispatched'].includes(mappedStatus)) {
-        patch.accepted_at = finishedAt;
-      }
-      if (isTerminal) {
-        patch.closed_at = current.closed_at || finishedAt;
-        patch.next_reconcile_at = null;
-        await artworkGrants.revokeForSubmission(tx, claimed.id, finishedAt);
-      } else if (mappedStatus === 'dispatched') {
-        patch.closed_at = current.closed_at || finishedAt;
-        patch.next_reconcile_at = null;
-      } else if (RECONCILABLE_STATUSES.includes(mappedStatus)) {
-        const exhausted = Number(current.reconcile_attempts) >= MAX_RECONCILE_ATTEMPTS;
-        patch.next_reconcile_at = exhausted
-          ? null
-          : new Date(Date.now() + computeBackoffMs(current.reconcile_attempts)).toISOString();
-      } else {
-        patch.next_reconcile_at = null;
-      }
-
-      await tx('print_lab_submissions').where({ id: claimed.id, claim: claimed.claim }).update(patch);
-      const orderRow = await tx('print_sales_orders').where({ id: current.order_id }).first('event_id');
-      await log(
-        'print_lab_submission_reconciled',
-        {
-          orderId: current.order_id,
-          submissionId: claimed.id,
-          fromStatus: current.status,
-          toStatus: mappedStatus,
-          ...(patch.provider_submission_ref ? { providerSubmissionRef: patch.provider_submission_ref } : {}),
+          next_reconcile_at: nextReconcileAt,
         },
-        orderRow?.event_id ?? null,
-        { type: 'system', id: null },
-        tx
-      );
-      return tx('print_lab_submissions').where({ id: claimed.id }).first();
+      });
+      return projected.submission;
     });
 
     if (pollError) {
@@ -1160,6 +1125,161 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
     return artworkGrants.reissueForSubmission(db, storage, targetId, admin, { ttlMs, baseApiUrl, req });
   }
 
+  /**
+   * Requests lab-side cancellation for an active print lab submission.
+   * Checks capabilities.cancel, calls POST /v1/submissions/:id/cancel, and
+   * records cancel_requested | cancelled | cancel_refused with provider reason.
+   *
+   * Strictly separated from native billing: NEVER cancels, credits, or refunds
+   * the customer invoice.
+   */
+  async function cancelOrder(orderId, admin, { submissionId = null, reason } = {}) {
+    V.uuid(orderId);
+    const order = await fulfilment.order(orderId, admin);
+
+    let submission;
+    if (submissionId) {
+      submission = await db('print_lab_submissions').where({ id: V.uuid(submissionId), order_id: orderId }).first();
+      if (!submission) throw new NotFoundError('Print lab submission', submissionId);
+    } else {
+      submission = await db('print_lab_submissions')
+        .where({ order_id: orderId })
+        .whereIn('status', NON_TERMINAL_SUBMISSION_STATUSES)
+        .orderBy('created_at', 'desc')
+        .first();
+      if (!submission) throw new NotFoundError('Active print lab submission for order', orderId);
+    }
+
+    if (TERMINAL_SUBMISSION_STATUSES.includes(submission.status) || submission.status === 'dispatched') {
+      throw new ConflictError(`Cannot request lab cancellation when submission status is "${submission.status}"`);
+    }
+
+    const connection = await db('print_lab_connections').where({ id: submission.connection_id }).first();
+    if (!connection) {
+      throw new NotFoundError('Print lab connection', submission.connection_id);
+    }
+    const caps = safeJsonParse(connection.capabilities_json, null);
+    if (caps?.capabilities?.cancel !== true) {
+      throw new ConflictError('This print lab connection does not support API cancellation');
+    }
+
+    const cleanReason = reason !== undefined && reason !== null && String(reason).trim()
+      ? safeExcerpt(String(reason).trim(), 500)
+      : undefined;
+
+    const outboundSecret = resolveClientSecrets(connection);
+    const client = makeClient(connection, outboundSecret);
+    const cancelResp = await client.cancelSubmission(submission.id, {
+      contractVersion: contract.CONTRACT_VERSION,
+      mode: submission.mode,
+      ...(cleanReason ? { reason: cleanReason } : {}),
+    });
+
+    if (cancelResp.mode !== submission.mode || cancelResp.submissionId !== submission.id) {
+      throw new AppError(
+        'Connector cancellation response mode or submissionId did not match request',
+        502,
+        'CONNECTOR_MODE_MISMATCH'
+      );
+    }
+
+    const mappedStatus =
+      cancelResp.status === 'cancelled'
+        ? 'cancelled'
+        : cancelResp.status === 'cancel_pending'
+          ? 'cancel_requested'
+          : 'cancel_refused';
+
+    const cancelledAt = nowIso();
+    const updated = await db.transaction(async (tx) => {
+      const currentSub = await tx('print_lab_submissions').where({ id: submission.id }).forUpdate().first();
+      const currentOrder = await tx('print_sales_orders').where({ id: orderId }).forUpdate().first();
+
+      // Use monotonic status check so a late cancel response never overrides a dispatched order.
+      if (isStatusRegression(currentSub.status, mappedStatus)) {
+        return currentSub;
+      }
+
+      const patch = {
+        status: mappedStatus,
+        last_error: cancelResp.reason ? safeExcerpt(cancelResp.reason, 500) : null,
+        next_reconcile_at: mappedStatus === 'cancel_requested'
+          ? new Date(Date.now() + BACKOFF_BASE_MS).toISOString()
+          : null,
+      };
+      if (mappedStatus === 'cancelled') {
+        patch.closed_at = currentSub.closed_at || cancelledAt;
+        await artworkGrants.revokeForSubmission(tx, currentSub.id, cancelledAt);
+        if (Array.isArray(cancelResp.affectedExternalOrders) && cancelResp.affectedExternalOrders.length > 0) {
+          const affectedRows = await tx('print_lab_external_orders')
+            .where({ submission_id: currentSub.id })
+            .whereIn('external_order_id', cancelResp.affectedExternalOrders)
+            .whereNotIn('status', ['dispatched', 'failed'])
+            .select('id');
+          const affectedRefs = affectedRows.map((row) => row.id);
+          if (affectedRefs.length > 0) {
+            await tx('print_lab_external_orders')
+              .whereIn('id', affectedRefs)
+              .update({ status: 'cancelled', updated_at: cancelledAt });
+            await tx('print_lab_line_allocations')
+              .where({ submission_id: currentSub.id })
+              .whereIn('external_order_ref', affectedRefs)
+              .whereNotIn('status', ['dispatched', 'failed'])
+              .update({ status: 'cancelled', updated_at: cancelledAt });
+          }
+        }
+      }
+
+      await tx('print_lab_submissions').where({ id: currentSub.id }).update(patch);
+
+      await log(
+        mappedStatus === 'cancelled'
+          ? 'print_lab_cancellation_confirmed'
+          : mappedStatus === 'cancel_requested'
+            ? 'print_lab_cancellation_requested'
+            : 'print_lab_cancellation_refused',
+        {
+          orderId: currentOrder.id,
+          submissionId: currentSub.id,
+          connectionId: connection.id,
+          mode: currentSub.mode,
+          affectedExternalOrders: cancelResp.affectedExternalOrders || [],
+          ...(cancelResp.reason ? { reason: safeExcerpt(cancelResp.reason, 200) } : {}),
+        },
+        currentOrder.event_id,
+        { type: 'admin', id: admin.id },
+        tx
+      );
+
+      return tx('print_lab_submissions').where({ id: currentSub.id }).first();
+    });
+
+    const trackingBySub = await labEvents.loadTrackingForSubmissions(db, [updated.id]);
+    const tracking = trackingBySub.get(updated.id);
+    const dispatchCoverage = tracking
+      ? labEvents.computeDispatchCoverage(
+        parse(order.snapshot),
+        tracking.rawAllocations,
+        tracking.rawShipments,
+        tracking.rawExternalOrders
+      )
+      : null;
+
+    return {
+      outcome: cancelResp.status,
+      reason: cancelResp.reason || null,
+      affectedExternalOrders: cancelResp.affectedExternalOrders || [],
+      submission: shapeSubmission(updated, {
+        connectionName: connection.name,
+        connectionStatus: connection.status,
+        canCancel: true,
+        externalOrders: tracking?.externalOrders || [],
+        shipments: tracking?.shipments || [],
+        dispatchCoverage,
+      }),
+    };
+  }
+
   return {
     listForOrder,
     requestQuote,
@@ -1167,6 +1287,7 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
     reconcileOne,
     reconcileOrder,
     reissueArtwork,
+    cancelOrder,
   };
 }
 

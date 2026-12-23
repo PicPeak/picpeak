@@ -3,18 +3,18 @@
 No lab is preferred or integrated. This follows the
 [maintainer's supplier-neutral scope](https://github.com/PicPeak/picpeak/issues/48#issuecomment-6402523874).
 
-**Implemented:** configurable manufacturing profiles, supplier labels/codes/notes,
-native customer invoices, prepared artwork, supplier packs and reviewed manual
-submission. **Proposed:** a Print Labs settings area with Manual and API connection
-sections, a lab registry and a generic connector contract. There is currently no
-connector endpoint, API credential field, public artwork link or automatic lab
-purchase in this branch. The API setup below is a development guide; it cannot
-be enabled by entering a lab API key today.
+**Implemented:** configurable manufacturing profiles, studio-defined manual labs,
+supplier labels/codes/notes, native customer invoices, prepared artwork, supplier
+packs, reviewed manual submission, AND the generic, provider-neutral API harness
+([Issue #2341](https://github.com/PicPeak/picpeak/issues/2341)) behind feature flag
+`printLabApi` (default `false`, gated on `printSales`). See
+[the connector operator guide](print-lab-connector-guide.md) and the
+[OpenAPI 3.1 contract](print-lab-connector-v1.openapi.yaml) for setup, secret
+management, webhook authentication, recovery, and physical sample checks.
 
-The API portion has its own
-[Feature issue #2341](https://github.com/PicPeak/picpeak/issues/2341), separate from
-the invoice/manual-fulfilment PR. The connector design below informs that issue;
-it is not an API deliverable of the manual PR.
+No provider-specific SDK, SKU, endpoint, or API key is shipped in PicPeak core.
+Studios deploy or choose a studio-managed connector speaking
+`print-lab-connector/v1` while manual fulfilment continues unchanged.
 
 ## Payments and lab selection today
 
@@ -70,7 +70,7 @@ A future registry should give each studio-defined lab a stable ID, name,
 instructions and linked profiles. It should accept any lab and retain accepted
 order identities when a lab is renamed or disabled.
 
-## API-compatible section: proposed boundary
+## API-compatible section: implemented #2341 boundary
 
 Feasible, with a **studio-managed connector** between PicPeak and the lab. APIs
 commonly cover products/options, artwork, quotes, shipping, submission and status.
