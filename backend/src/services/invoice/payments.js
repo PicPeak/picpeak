@@ -212,7 +212,7 @@ async function recordPaymentInTrx(trx, id, { amountMinor, paidAt, paymentMethod,
   };
 }
 
-async function runPostPaymentSideEffects(markResult, { paymentMethod, reference, paidAt } = {}) {
+async function runPostPaymentSideEffects(markResult, { paymentMethod, reference, paidAt, fromInvoiceStripe = false } = {}) {
   const { invoice, paidTotalMinor, status, skontoFlag, skontoAmountMinor } = markResult;
   const id = invoice.id;
 
@@ -277,9 +277,10 @@ async function runPostPaymentSideEffects(markResult, { paymentMethod, reference,
     }
   }
 
-  // Expire any open Stripe checkout sessions when a non-Stripe payment is
-  // recorded so customers cannot pay an already-settled or changed balance.
-  if (paymentMethod !== 'stripe') {
+  // Expire any open Stripe checkout sessions when a non-invoice-Stripe payment
+  // (manual payment or booking deposit) is recorded so customers cannot pay an
+  // already-settled or changed balance.
+  if (!fromInvoiceStripe) {
     try {
       await require('./stripePayments').expireOpenAttemptsForInvoice(id, 'manual_payment_recorded');
     } catch (err) {

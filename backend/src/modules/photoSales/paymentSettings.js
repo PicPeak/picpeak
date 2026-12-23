@@ -136,7 +136,10 @@ async function save(input) {
     : [];
   if (!stored?.account_id) {
     const sameMode = orders.filter((order) => readOrderQuote(order).testMode === testMode);
-    const sameModeInvoices = invoicePayments.filter((row) => Boolean(row.test_mode) === testMode);
+    const sameModeInvoices = invoicePayments.filter((row) => (
+      Boolean(row.test_mode) === testMode
+      && (row.checkout_session_id || ['creating', 'open', 'processing'].includes(row.status))
+    ));
     const anchor = sameMode.find((order) => order.checkout_session_id)
       || sameModeInvoices.find((row) => row.checkout_session_id);
     if ((sameMode.length || sameModeInvoices.length) && !anchor) throw problem('Resolve existing checkouts using the current server credentials before moving them into Settings.', 409);

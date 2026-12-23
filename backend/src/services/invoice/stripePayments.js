@@ -33,6 +33,7 @@ const {
 const { recordPaymentInTrx, runPostPaymentSideEffects } = require('./payments');
 
 const OPEN_STATUSES = ['creating', 'open', 'processing'];
+const SETTLED_STATUSES = ['settled', 'partially_refunded', 'refunded', 'disputed'];
 const ATTENTION_STATUSES = ['needs_review', 'disputed', 'partially_refunded'];
 const PAYABLE_INVOICE_STATUSES = ['sent', 'overdue'];
 const CHECKOUT_MINUTES = 30;
@@ -447,8 +448,9 @@ async function reconcileSession(attempt, session, { failed = false, client = nul
   const piCurrency = String(paymentIntent.currency || '').toUpperCase();
   const receivedMinor = fromStripeAmount(paymentIntent.amount_received, expectedCurrency);
   const sessionTotalMinor = fromStripeAmount(session.amount_total, expectedCurrency);
-  const paidAtIso = paymentIntent.created
-    ? new Date(paymentIntent.created * 1000).toISOString()
+  const paidAtSec = charge?.created || paymentIntent.created || null;
+  const paidAtIso = paidAtSec
+    ? new Date(paidAtSec * 1000).toISOString()
     : nowIso;
 
   if (sessionCurrency !== expectedCurrency || piCurrency !== expectedCurrency) {
@@ -533,7 +535,9 @@ async function reconcileSession(attempt, session, { failed = false, client = nul
     const fresh = await attQ.first();
 
     if (!fresh) return { kind: 'missing' };
-    if (fresh.payment_log_id) return { kind: 'already_settled', fresh };
+    if (fresh.payment_log_id || fresh.settled_at || SETTLED_STATUSES.includes(fresh.status)) {
+      return { kind: 'already_settled', fresh };
+    }
 
     const isUnpayableState = !inv
       || inv.status === 'cancelled'
@@ -610,6 +614,7 @@ async function reconcileSession(attempt, session, { failed = false, client = nul
       paymentMethod: 'stripe',
       reference: piId,
       paidAt: paidAtIso,
+      fromInvoiceStripe: true,
     });
   }
   if (outcome.kind === 'paid_after_cancel' || outcome.kind === 'overpaid' || outcome.kind === 'invoice_not_issued') {
@@ -989,7 +994,7 @@ async function createOrReuseCheckout(invoiceId, customerSession) {
       }, { idempotencyKey });
 
       await withTrustedCrmAccess('customer portal: persist checkout session', () => db('invoice_stripe_payments')
-        .where({ id: reserved.id })
+        .where({ id: reserved.id, status: 'creating' })
         .update({
           checkout_session_id: session.id,
           status: 'open',
