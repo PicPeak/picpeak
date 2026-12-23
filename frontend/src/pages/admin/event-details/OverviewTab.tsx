@@ -1,4 +1,5 @@
 import { EventProductsCard } from '../../../features/album-products/EventProductsCard';
+import { EventAlbumDraftsCard } from '../../../features/album-drafts/EventAlbumDraftsCard';
 /**
  * Overview: what the gallery is and how to reach it, plus the one-click
  * actions for helping a client. Nothing here is a setting — those live in the
@@ -239,6 +240,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
         <ClientAccessCard event={event} refetchEvent={refetchEvent} />
         <EventProductsCard eventId={event.id} ownsEvent={event.can_manage_assignments !== false} slug={event.slug} />
+        <EventAlbumDraftsCard eventId={event.id} ownsEvent={event.can_manage_assignments !== false} />
 
         {!archived && feedbackSettings?.feedback_enabled && (
           <div className="space-y-2">

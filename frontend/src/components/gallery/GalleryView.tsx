@@ -1,5 +1,6 @@
 import { PrintSalesProvider, PrintShopEntry } from '../../features/print-sales/GalleryPrintShop';
 import { GalleryProductPanel } from '../../features/album-products/GalleryProductPanel';
+import { GalleryAlbumDraftPanel } from '../../features/album-drafts/GalleryAlbumDraftPanel';
 import { isGalleryTemporarilyDisabled } from '../../utils/galleryAvailability';
 import { GalleryUnavailableNotice } from './GalleryUnavailableNotice';
 import { useGalleryFiltering, resolveMediaType } from './hooks/useGalleryFiltering';
@@ -2413,6 +2414,12 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
             className={theme.galleryLayout === 'gallery-story' && !selectionBarShown ? 'pt-20' : undefined}
           />
         )}
+        {(isClient || viaCustomer) && data.event.album_drafts_enabled === true && (
+          <GalleryAlbumDraftPanel
+            slug={slug}
+            className={theme.galleryLayout === 'gallery-story' && !selectionBarShown ? 'pt-20' : undefined}
+          />
+        )}
         </>)}
         <PhotoGridWithLayouts
           // Remount on a scope change (#1160): layout state such as the
@@ -2750,6 +2757,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         {clientAccessDialog}
         <GalleryWalkthroughHost walkthrough={walkthrough} ready={walkthroughReady} albumLinkPending={walkthroughAlbumPending} steps={walkthroughSteps} anchored />
         {(isClient || viaCustomer) && <GalleryProductPanel slug={slug} />}
+        {(isClient || viaCustomer) && data.event.album_drafts_enabled === true && <GalleryAlbumDraftPanel slug={slug} />}
         <PrintShopEntry />
         {/* Expiration Banner */}
         {showUrgentWarning && event.expires_at && (
