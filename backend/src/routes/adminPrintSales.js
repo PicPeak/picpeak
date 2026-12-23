@@ -1,7 +1,7 @@
 'use strict';
 const router = require('express').Router();
 const { adminAuth } = require('../middleware/auth');
-const { requirePermission, userHasAllPermissions } = require('../middleware/permissions');
+const { requirePermission, requireSuperAdmin, userHasAllPermissions } = require('../middleware/permissions');
 const { requireFeatureFlag } = require('../middleware/requireFeatureFlag');
 const { requireEventOwner, canLinkCrmToEvent } = require('../middleware/ownership');
 const { handleAsync } = require('../utils/routeHelpers');
@@ -9,6 +9,7 @@ const { db } = require('../database/db');
 const { AppError, ConflictError, ForbiddenError, NotFoundError } = require('../utils/errors');
 const P = require('../services/printSales/profiles');
 const O = require('../services/printSales/orders');
+const LC = require('../services/printSales/labConnections');
 const G = require('../services/albumProducts/library');
 const V = require('../services/albumProducts/validation');
 const { pipeline } = require('stream/promises');
@@ -17,6 +18,7 @@ const fulfilment = () => require('../services/printSales/fulfilment').createServ
 const permissions = (...names) => requirePermission(names, { requireAll: true });
 const downloadStatus = () => require('../services/printSales/downloadStatus').createService(db);
 const requirePrintSales = requireFeatureFlag('printSales');
+const requirePrintLabApi = requireFeatureFlag('printLabApi');
 const { requirePrintSalesFlags } = require('../services/printSales/flags');
 router.use(adminAuth, (req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
 router.get('/settings', permissions('products.view'), handleAsync(async (_req, res) => {
@@ -112,4 +114,74 @@ router.get('/orders/:id/files/:kind', requirePrintSales, permissions('products.c
     });
   } finally { res.removeListener('close', abort); }
 }));
+
+// ---- Print Lab API Connections (Phase 2, gated by printLabApi flag) ----
+router.get('/connections', requirePrintLabApi, permissions('products.view'), handleAsync(async (_req, res) => {
+  res.json({ connections: await LC.listConnections(db) });
+}));
+router.get('/connections/:id', requirePrintLabApi, permissions('products.view'), handleAsync(async (req, res) => {
+  res.json(await LC.getConnection(db, req.params.id));
+}));
+router.post('/connections', requirePrintLabApi, requireSuperAdmin(), handleAsync(async (req, res) => {
+  const connection = await LC.createConnection(db, req.body, req.admin);
+  await require('../database/db').logActivity('print_lab_connection_created',
+    { connectionId: connection.id, mode: connection.mode, secretSource: connection.secretSource },
+    null, { type: 'admin', id: req.admin.id });
+  res.status(201).json(connection);
+}));
+router.put('/connections/:id', requirePrintLabApi, requireSuperAdmin(), handleAsync(async (req, res) => {
+  const connection = await LC.updateConnection(db, req.params.id, req.body);
+  await require('../database/db').logActivity('print_lab_connection_updated',
+    { connectionId: connection.id, mode: connection.mode, status: connection.status },
+    null, { type: 'admin', id: req.admin.id });
+  res.json(connection);
+}));
+router.post('/connections/:id/disable', requirePrintLabApi, requireSuperAdmin(), handleAsync(async (req, res) => {
+  const connection = await LC.disableConnection(db, req.params.id);
+  await require('../database/db').logActivity('print_lab_connection_disabled',
+    { connectionId: connection.id, mode: connection.mode },
+    null, { type: 'admin', id: req.admin.id });
+  res.json(connection);
+}));
+router.post('/connections/:id/reactivate', requirePrintLabApi, requireSuperAdmin(), handleAsync(async (req, res) => {
+  const connection = await LC.reactivateConnection(db, req.params.id);
+  await require('../database/db').logActivity('print_lab_connection_reactivated',
+    { connectionId: connection.id, mode: connection.mode },
+    null, { type: 'admin', id: req.admin.id });
+  res.json(connection);
+}));
+router.post('/connections/:id/test', requirePrintLabApi, requireSuperAdmin(), handleAsync(async (req, res) => {
+  const result = await LC.testConnection(db, req.params.id);
+  await require('../database/db').logActivity('print_lab_connection_tested',
+    { connectionId: req.params.id, ok: result.ok },
+    null, { type: 'admin', id: req.admin.id });
+  res.json(result);
+}));
+router.get('/connections/:id/mappings', requirePrintLabApi, permissions('products.view'), handleAsync(async (req, res) => {
+  res.json({ mappings: await LC.listMappings(db, req.params.id) });
+}));
+router.put('/connections/:id/mappings', requirePrintLabApi, permissions('products.manage', 'bills.manage'), handleAsync(async (req, res) => {
+  const mapping = await LC.upsertMapping(db, req.params.id, req.body);
+  await require('../database/db').logActivity('print_lab_mapping_saved',
+    { connectionId: req.params.id, mappingId: mapping.id, profileId: mapping.profileId, profileRevision: mapping.profileRevision },
+    null, { type: 'admin', id: req.admin.id });
+  res.json(mapping);
+}));
+router.delete('/connections/:id/mappings/:mappingId', requirePrintLabApi, permissions('products.manage', 'bills.manage'), handleAsync(async (req, res) => {
+  const result = await LC.deleteMapping(db, req.params.id, req.params.mappingId);
+  await require('../database/db').logActivity('print_lab_mapping_deleted',
+    { connectionId: req.params.id, mappingId: req.params.mappingId },
+    null, { type: 'admin', id: req.admin.id });
+  res.json(result);
+}));
+router.delete('/connections/:id/mappings', requirePrintLabApi, permissions('products.manage', 'bills.manage'), handleAsync(async (req, res) => {
+  const mappingId = req.body?.id || req.query?.id;
+  if (!mappingId) throw new AppError('Mapping id is required', 400);
+  const result = await LC.deleteMapping(db, req.params.id, mappingId);
+  await require('../database/db').logActivity('print_lab_mapping_deleted',
+    { connectionId: req.params.id, mappingId },
+    null, { type: 'admin', id: req.admin.id });
+  res.json(result);
+}));
+
 module.exports = router;

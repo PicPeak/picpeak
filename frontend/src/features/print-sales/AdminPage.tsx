@@ -11,6 +11,8 @@ import { errorMessage } from '../album-products/model';
 import { formatMoneyMinor } from '../../utils/money';
 import { ProfileEditor } from './ProfileEditor';
 import { DeliveryEditor } from './DeliveryEditor';
+import { ManualLabsSection } from './ManualLabsSection';
+import { ApiConnectionsSection } from './ApiConnectionsSection';
 import { printSales, type Settings, type Order, type Profile } from './model';
 import { downloadPrintFile, DownloadStatusUnavailable } from './download';
 function newProfile(): Profile {
@@ -96,11 +98,13 @@ function StudioOrder({ initial }: { initial: Order }) {
   </details>;
 }
 export function PrintSalesAdminPage() {
-  const { t } = useTranslation(), { hasPermission } = usePermissions(), enabled = useFeatureEnabled('printSales');
+  const { t } = useTranslation(), { hasPermission, isSuperAdmin = false } = usePermissions(), enabled = useFeatureEnabled('printSales');
+  const printLabApiEnabled = useFeatureEnabled('printLabApi');
   const catalogueEnabled = useFeatureEnabled('albumProducts'), billsEnabled = useFeatureEnabled('bills');
   const canSettings = hasPermission('products.view');
   const canConfigure = enabled && catalogueEnabled && billsEnabled && hasPermission('products.manage') && hasPermission('bills.manage'),
     canOrders = canSettings && hasPermission('bills.view') && hasPermission('customers.view');
+  const canManageMappings = hasPermission('products.manage') && hasPermission('bills.manage');
   const client = useQueryClient();
   const [saved, setSaved] = useState<Settings>(), [draft, setDraft] = useState<Settings>(),
     [error, setError] = useState(''), [busy, setBusy] = useState(false), [offset, setOffset] = useState(0);
@@ -124,15 +128,25 @@ export function PrintSalesAdminPage() {
     {canSettings && settings.isPending && <Loading />}
     {settings.isError && <ErrorState size="inline" title={t('printSales.settingsFailed', 'Could not load print settings')} message={errorMessage(settings.error)} onRetry={() => { void settings.refetch(); }} retrying={settings.isFetching} />}
     {canSettings && draft && <fieldset disabled={!canConfigure || busy} className="min-w-0 space-y-5">
-      <DeliveryEditor value={draft} onChange={setDraft} />
-      <label className="block">{t('printSales.policy', 'Buyer policy and delivery information')}
-        <textarea className="input w-full h-auto min-h-28" rows={4} maxLength={5000} value={draft.policy} onChange={e => setDraft({ ...draft, policy: e.target.value })} /></label>
-      {draft.profiles.map((p, n) => <div key={p.definition.id} className="space-y-2">
-        <ProfileEditor value={p} products={draft.products || []} presets={draft.presets} onChange={value => setDraft({ ...draft, profiles: draft.profiles.map((p, i) => i === n ? value : p) })} />
-        <Button variant="ghost" onClick={() => setDraft({ ...draft, profiles: draft.profiles.filter((_, i) => i !== n) })}>{t('printSales.removeProfile', 'Remove variant from future orders')}</Button>
-      </div>)}
-      <Button variant="secondary" disabled={draft.profiles.length >= 100} onClick={() => setDraft({ ...draft, profiles: [...draft.profiles, newProfile()] })}>{t('printSales.addProfile', 'Add print variant')}</Button>
+      <div className="space-y-4">
+        <ManualLabsSection value={draft} onChange={setDraft} />
+        <DeliveryEditor value={draft} onChange={setDraft} />
+        <label className="block">{t('printSales.policy', 'Buyer policy and delivery information')}
+          <textarea className="input w-full h-auto min-h-28" rows={4} maxLength={5000} value={draft.policy} onChange={e => setDraft({ ...draft, policy: e.target.value })} /></label>
+        {draft.profiles.map((p, n) => <div key={p.definition.id} className="space-y-2">
+          <ProfileEditor value={p} products={draft.products || []} presets={draft.presets} manualLabs={draft.manualLabs} onChange={value => setDraft({ ...draft, profiles: draft.profiles.map((p, i) => i === n ? value : p) })} />
+          <Button variant="ghost" onClick={() => setDraft({ ...draft, profiles: draft.profiles.filter((_, i) => i !== n) })}>{t('printSales.removeProfile', 'Remove variant from future orders')}</Button>
+        </div>)}
+        <Button variant="secondary" disabled={draft.profiles.length >= 100} onClick={() => setDraft({ ...draft, profiles: [...draft.profiles, newProfile()] })}>{t('printSales.addProfile', 'Add print variant')}</Button>
+      </div>
     </fieldset>}
+    {canSettings && <ApiConnectionsSection
+      enabled={printLabApiEnabled}
+      canView={canSettings}
+      canManageConnections={isSuperAdmin}
+      canManageMappings={canManageMappings}
+      profiles={draft?.profiles || []}
+    />}
     {canOrders && <section className="space-y-3"><h2 className="text-lg font-semibold">{t('printSales.orders', 'Print orders')}</h2>
       <Button variant="secondary" isLoading={orders.isFetching} onClick={() => { void orders.refetch(); }}>{t('printSales.refresh', 'Refresh')}</Button>
       {orders.isPending && <Loading />}

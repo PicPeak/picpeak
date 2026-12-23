@@ -176,11 +176,15 @@ async function writeTableNdjson(table, dataDir, pathMap = null, onRows, dateColu
     //
     // Reset the derived state so the target simply re-scans once the operator
     // enables the feature there.
-    const line = JSON.stringify(
+    const sanitized =
       table === 'photos' && (row.face_status !== null && row.face_status !== undefined)
         ? { ...row, face_status: null, face_count: null, face_started_at: null, face_error: null }
-        : row
-    );
+        : table === 'print_lab_connections'
+          // Strip encrypted connector secrets so portable exports never carry
+          // lab credentials into staging or cross-instance restores.
+          ? { ...row, outbound_secret_enc: null, webhook_secret_enc: null }
+          : row;
+    const line = JSON.stringify(sanitized);
     hash.update(`${line}\n`);
     largestRowBytes = Math.max(largestRowBytes, Buffer.byteLength(line));
     return line;

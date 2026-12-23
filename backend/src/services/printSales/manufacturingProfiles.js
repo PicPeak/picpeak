@@ -90,11 +90,13 @@ function manufacturing(input) {
 /** Compile one trusted studio definition into a detached, content-versioned snapshot. */
 function defineProfile(catalogue, input) {
   object(input, ['id', 'revision', 'enabled', 'selection', 'manufacturing',
-    'labReference', 'supplierName', 'instructions'], 'manufacturing profile');
+    'labReference', 'supplierName', 'instructions', 'manualLabId'], 'manufacturing profile');
   V.uuid(input.id);
   if (!Number.isSafeInteger(input.revision) || input.revision < 1)
     fail('Profile revision must be a positive integer');
   if (typeof input.enabled !== 'boolean') fail('Profile enablement is required');
+  const hasManualLabId = input.manualLabId !== undefined && input.manualLabId !== null && input.manualLabId !== '';
+  const manualLabId = hasManualLabId ? V.uuid(input.manualLabId) : null;
   const selection = select(catalogue, input.selection),
     spec = manufacturing(input.manufacturing);
   const widthMm = spec.trimMm.width + spec.bleedMm.left + spec.bleedMm.right,
@@ -114,6 +116,7 @@ function defineProfile(catalogue, input) {
     labReference: V.text(input.labReference ?? '', 200),
     supplierName: V.text(input.supplierName ?? '', 120),
     instructions: instructions(input.instructions ?? ''),
+    ...(manualLabId ? { manualLabId } : {}),
   };
   return { ...snapshot, version: V.hash(snapshot) };
 }
