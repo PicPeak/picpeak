@@ -296,4 +296,6 @@ export const printLabOrders = {
     api.post(`/admin/print-sales/orders/${orderId}/lab-artwork-reissue`, submissionId ? { submissionId } : {}).then(r => r.data),
   cancel: (orderId: string, payload: { submissionId?: string; reason?: string }) =>
     api.post<LabCancelResult>(`/admin/print-sales/orders/${orderId}/lab-cancel`, payload).then(r => r.data),
+  resolve: (orderId: string, payload: { submissionId?: string; note: string }) =>
+    api.post<LabSubmission>(`/admin/print-sales/orders/${orderId}/lab-resolve`, payload).then(r => r.data),
 };

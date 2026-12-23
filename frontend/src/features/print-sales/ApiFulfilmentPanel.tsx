@@ -44,7 +44,7 @@ const CANCEL_LOCKED_STATUSES = new Set([
   'resolved',
 ]);
 
-type BusyAction = 'quote' | 'release' | 'reconcile' | 'reissue' | 'cancel' | null;
+type BusyAction = 'quote' | 'release' | 'reconcile' | 'reissue' | 'cancel' | 'resolve' | null;
 
 function isSafeHttpsUrl(value: string | null | undefined): value is string {
   if (!value || typeof value !== 'string') return false;
@@ -62,6 +62,7 @@ export function ApiFulfilmentPanel({
   printSalesEnabled,
   printLabApiEnabled,
   canManage,
+  isSuperAdmin = false,
   onUpdated,
 }: {
   order: Order;
@@ -69,6 +70,7 @@ export function ApiFulfilmentPanel({
   printSalesEnabled: boolean;
   printLabApiEnabled: boolean;
   canManage: boolean;
+  isSuperAdmin?: boolean;
   onUpdated: () => void;
 }) {
   const { t } = useTranslation();
@@ -80,6 +82,8 @@ export function ApiFulfilmentPanel({
   const [quote, setQuote] = useState<LabQuote | null>(null);
   const [confirmCancelSubId, setConfirmCancelSubId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [confirmResolveSubId, setConfirmResolveSubId] = useState<string | null>(null);
+  const [resolveNote, setResolveNote] = useState('');
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -188,7 +192,7 @@ export function ApiFulfilmentPanel({
     setNotice('');
     try {
       await printLabOrders.reissueArtwork(order.id, submissionId);
-      setNotice(t('printSales.labArtworkReissued', 'Artwork download links re-issued for the frozen artwork version.'));
+      setNotice(t('printSales.labArtworkReissued', 'Artwork download links re-issued and pushed to the lab connector for the frozen artwork version.'));
       onUpdated();
     } catch (e) {
       setError(errorMessage(e));
@@ -214,6 +218,25 @@ export function ApiFulfilmentPanel({
           defaultValue: 'Lab cancellation response: {{outcome}}. Handle any invoice correction or refund separately in Native Billing.',
         })
       );
+      onUpdated();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResolve = async (submissionId: string) => {
+    const trimmed = resolveNote.trim();
+    if (!trimmed) return;
+    setBusyAction('resolve');
+    setError('');
+    setNotice('');
+    try {
+      await printLabOrders.resolve(order.id, { submissionId, note: trimmed });
+      setConfirmResolveSubId(null);
+      setResolveNote('');
+      setNotice(t('printSales.labSubmissionResolved', 'Submission marked resolved. Artwork links were revoked and cleanup/erasure checks are unblocked.'));
       onUpdated();
     } catch (e) {
       setError(errorMessage(e));
@@ -773,6 +796,74 @@ export function ApiFulfilmentPanel({
                         {t('printSales.confirmLabCancelButton', 'Confirm lab cancellation')}
                       </Button>
                     </div>
+                  </div>
+                )}
+
+                {isSuperAdmin && sub.status === 'uncertain' && (
+                  <div className="space-y-2 pt-2 border-t border-line-faint">
+                    {confirmResolveSubId !== sub.id ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setConfirmResolveSubId(sub.id);
+                          setResolveNote('');
+                          setError('');
+                        }}
+                      >
+                        {t('printSales.markLabResolved', 'Mark resolved (nothing will ship)')}
+                      </Button>
+                    ) : (
+                      <div
+                        role="region"
+                        aria-label={t('printSales.confirmLabResolveTitle', 'Confirm manual submission resolution')}
+                        className="rounded-lg border border-warning-line bg-warning-soft p-3 space-y-3"
+                      >
+                        <p className="text-xs text-body">
+                          {t(
+                            'printSales.confirmLabResolveNote',
+                            'Only mark this submission resolved after confirming directly with the lab that nothing will ship. Artwork links will be revoked and GDPR erasure/cleanup will be unblocked.'
+                          )}
+                        </p>
+                        <label className="block text-xs font-medium text-body space-y-1">
+                          <span>{t('printSales.resolveLabNoteLabel', 'Confirmation note (required)')}</span>
+                          <input
+                            className="input w-full font-normal"
+                            value={resolveNote}
+                            maxLength={500}
+                            disabled={busy}
+                            placeholder={t('printSales.resolveLabNotePlaceholder', 'e.g. Lab support confirmed no order was created')}
+                            onChange={(e) => setResolveNote(e.target.value)}
+                          />
+                        </label>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => {
+                              setConfirmResolveSubId(null);
+                              setResolveNote('');
+                            }}
+                          >
+                            {t('common.cancel', 'Cancel')}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            isLoading={busyAction === 'resolve'}
+                            disabled={!resolveNote.trim() || (busy && busyAction !== 'resolve')}
+                            onClick={() => handleResolve(sub.id)}
+                          >
+                            {t('printSales.confirmLabResolveButton', 'Confirm mark resolved')}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

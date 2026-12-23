@@ -2307,7 +2307,8 @@
         "POST /orders/:id/lab-release",
         "POST /orders/:id/lab-reconcile",
         "POST /orders/:id/lab-artwork-reissue",
-        "POST /orders/:id/lab-cancel"
+        "POST /orders/:id/lab-cancel",
+        "POST /orders/:id/lab-resolve"
       ]
     },
     "gallery/printSales.js": {

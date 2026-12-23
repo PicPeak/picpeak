@@ -24,10 +24,11 @@ function newProfile(): Profile {
       safeInsetMm: { top: 0, right: 0, bottom: 0, left: 0 }, resolution: { targetDpi: 300, minimumDpi: 150 },
       output: { format: 'jpeg', colourSpace: 'srgb' }, fitModes: ['cover', 'contain'] } } };
 }
-function StudioOrder({ initial, connections, printLabApiEnabled, onUpdated }: {
+function StudioOrder({ initial, connections, printLabApiEnabled, isSuperAdmin, onUpdated }: {
   initial: Order;
   connections: LabConnection[];
   printLabApiEnabled: boolean;
+  isSuperAdmin: boolean;
   onUpdated: () => void;
 }) {
   const { hasPermission } = usePermissions(), enabled = useFeatureEnabled('printSales'), { formatDateTime } = useLocalizedDate();
@@ -112,6 +113,7 @@ function StudioOrder({ initial, connections, printLabApiEnabled, onUpdated }: {
         printSalesEnabled={enabled}
         printLabApiEnabled={printLabApiEnabled}
         canManage={canLabManage}
+        isSuperAdmin={isSuperAdmin}
         onUpdated={onUpdated}
       />
     </div>
@@ -131,7 +133,7 @@ export function PrintSalesAdminPage() {
   const settings = useQuery({ queryKey: ['print-sales', 'settings'], queryFn: printSales.settings, enabled: canSettings, refetchOnWindowFocus: false });
   const orders = useQuery({ queryKey: ['print-sales', 'orders', offset], queryFn: () => printSales.orders(offset), enabled: canOrders,
     refetchInterval: query => enabled && query.state.data?.some(o => ['queued', 'running'].includes(o.renderStatus)) ? 10000 : false });
-  const connections = useQuery({ queryKey: ['print-sales', 'connections'], queryFn: printLabConnections.list, enabled: canSettings && printLabApiEnabled, refetchOnWindowFocus: false });
+  const connections = useQuery({ queryKey: ['print-sales', 'connections'], queryFn: printLabConnections.list, enabled: isSuperAdmin && printLabApiEnabled, refetchOnWindowFocus: false });
   const isDirty = JSON.stringify(saved) !== JSON.stringify(draft);
   useEffect(() => {
     // Refresh clean settings, but retain an edited draft and its optimistic revision after a refetch.
@@ -218,9 +220,9 @@ export function PrintSalesAdminPage() {
         <Button variant="secondary" disabled={draft.profiles.length >= 100} onClick={() => setDraft({ ...draft, profiles: [...draft.profiles, newProfile()] })}>{t('printSales.addProfile', 'Add print variant')}</Button>
       </section>
     </fieldset>}
-    {canSettings && <ApiConnectionsSection
+    {isSuperAdmin && <ApiConnectionsSection
       enabled={printLabApiEnabled}
-      canView={canSettings}
+      canView={isSuperAdmin}
       canManageConnections={isSuperAdmin}
       canManageMappings={canManageMappings}
       profiles={draft?.profiles || []}
@@ -247,6 +249,7 @@ export function PrintSalesAdminPage() {
           initial={o}
           connections={Array.isArray(connections.data) ? connections.data : []}
           printLabApiEnabled={printLabApiEnabled}
+          isSuperAdmin={isSuperAdmin}
           onUpdated={() => { void orders.refetch(); }}
         />)}
       </div>

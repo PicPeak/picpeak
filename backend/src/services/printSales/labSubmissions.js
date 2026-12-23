@@ -1107,22 +1107,182 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
 
   async function reissueArtwork(orderId, admin, { submissionId = null, ttlMs, baseApiUrl, req } = {}) {
     await fulfilment.order(orderId, admin);
-    let targetId = submissionId;
-    if (!targetId) {
-      const sub = await db('print_lab_submissions')
+    let submission;
+    if (!submissionId) {
+      submission = await db('print_lab_submissions')
         .where({ order_id: orderId })
         .whereNotIn('status', ['rejected', 'cancelled', 'resolved', 'dispatched'])
         .orderBy('created_at', 'desc')
         .first();
-      if (!sub) {
+      if (!submission) {
         throw new NotFoundError('Active print lab submission for order', orderId);
       }
-      targetId = sub.id;
     } else {
-      const sub = await db('print_lab_submissions').where({ id: V.uuid(targetId), order_id: orderId }).first();
-      if (!sub) throw new NotFoundError('Print lab submission', targetId);
+      submission = await db('print_lab_submissions').where({ id: V.uuid(submissionId), order_id: orderId }).first();
+      if (!submission) throw new NotFoundError('Print lab submission', submissionId);
     }
-    return artworkGrants.reissueForSubmission(db, storage, targetId, admin, { ttlMs, baseApiUrl, req });
+
+    const connection = await db('print_lab_connections').where({ id: submission.connection_id }).first();
+    if (!connection || connection.status !== 'active') {
+      throw new ConflictError('Print lab connection is disabled; artwork links cannot be reissued');
+    }
+
+    const resolvedSecrets = labSecrets.resolveConnectionSecrets(connection, { purpose: 'outbound' });
+    if (resolvedSecrets.unreadable || !resolvedSecrets.outboundSecret) {
+      throw new ConflictError('Connection outbound credentials are unavailable; re-enter secrets before reissuing artwork links');
+    }
+
+    // Issue fresh grants first WITHOUT revoking previous ones so a failed push
+    // never strands the lab without working links.
+    const issued = await artworkGrants.reissueForSubmission(
+      db,
+      storage,
+      submission.id,
+      admin,
+      { ttlMs, baseApiUrl, req, revokePrevious: false }
+    );
+    const newGrantIds = issued.grants.map((g) => g.grantId).filter(Boolean);
+
+    const client = createConnectorClient({
+      baseUrl: connection.base_url,
+      mode: connection.mode,
+      outboundSecret: resolvedSecrets.outboundSecret,
+    });
+
+    try {
+      await client.pushArtworkLinks(submission.id, {
+        contractVersion: contract.CONTRACT_VERSION,
+        submissionId: submission.id,
+        artworkVersion: issued.artworkVersion,
+        expiresAt: issued.expiresAt,
+        grants: issued.grants.map(({ grantId: _gid, ...rest }) => rest),
+      });
+    } catch (pushErr) {
+      // Roll back only the newly minted grants so previously valid links stay intact.
+      if (newGrantIds.length > 0) {
+        await db('print_lab_artwork_grants')
+          .whereIn('id', newGrantIds)
+          .update({ revoked_at: nowIso() });
+      }
+      throw new AppError(
+        `Failed to push re-issued artwork links to lab connector: ${safeExcerpt(pushErr?.message || 'network error', 220)}`,
+        pushErr?.statusCode >= 400 && pushErr?.statusCode < 600 ? pushErr.statusCode : 502,
+        'ARTWORK_PUSH_FAILED'
+      );
+    }
+
+    // Push succeeded: now revoke superseded grants for this submission.
+    if (newGrantIds.length > 0) {
+      await db('print_lab_artwork_grants')
+        .where({ submission_id: submission.id })
+        .whereNotIn('id', newGrantIds)
+        .whereNull('revoked_at')
+        .update({ revoked_at: nowIso() });
+    }
+
+    return {
+      ...issued,
+      pushedToLab: true,
+      grants: issued.grants.map(({ grantId: _gid, ...rest }) => rest),
+    };
+  }
+
+  /**
+   * Super-admin escape hatch to close a stuck non-terminal/uncertain submission
+   * after the studio confirms with the lab that nothing will ship. Revokes
+   * artwork grants, clears reconciliation polling, sets closed_at, and unblocks
+   * GDPR customer erasure / cleanup / manual fulfilment.
+   */
+  async function resolveSubmission(orderId, admin, { submissionId = null, note } = {}) {
+    V.uuid(orderId);
+    if (!admin || admin.roleName !== 'super_admin') {
+      throw new AppError('Super admin access required to resolve a print lab submission', 403, 'FORBIDDEN');
+    }
+    const trimmedNote = typeof note === 'string' ? note.trim() : '';
+    if (!trimmedNote) {
+      throw new ValidationError('A confirmation note is required to mark a submission as resolved');
+    }
+    if (trimmedNote.length > 500) {
+      throw new ValidationError('Resolution note must be 500 characters or fewer');
+    }
+
+    const order = await fulfilment.order(orderId, admin);
+    const resolvedAt = nowIso();
+
+    const updated = await db.transaction(async (tx) => {
+      let currentSub;
+      if (submissionId) {
+        currentSub = await tx('print_lab_submissions')
+          .where({ id: V.uuid(submissionId), order_id: orderId })
+          .forUpdate()
+          .first();
+        if (!currentSub) throw new NotFoundError('Print lab submission', submissionId);
+      } else {
+        currentSub = await tx('print_lab_submissions')
+          .where({ order_id: orderId })
+          .whereIn('status', NON_TERMINAL_SUBMISSION_STATUSES)
+          .orderBy('created_at', 'desc')
+          .forUpdate()
+          .first();
+        if (!currentSub) throw new NotFoundError('Active or uncertain print lab submission for order', orderId);
+      }
+
+      const currentOrder = await tx('print_sales_orders').where({ id: orderId }).forUpdate().first();
+      if (!NON_TERMINAL_SUBMISSION_STATUSES.includes(currentSub.status)) {
+        throw new ConflictError(`Submission in status "${currentSub.status}" cannot be manually resolved`);
+      }
+
+      await artworkGrants.revokeForSubmission(tx, currentSub.id, resolvedAt);
+
+      await tx('print_lab_submissions')
+        .where({ id: currentSub.id })
+        .update({
+          status: 'resolved',
+          closed_at: currentSub.closed_at || resolvedAt,
+          next_reconcile_at: null,
+          claim: null,
+          heartbeat: null,
+          last_error: safeExcerpt(`Manually resolved: ${trimmedNote}`, 500),
+        });
+
+      await log(
+        'print_lab_submission_resolved',
+        {
+          orderId: currentOrder.id,
+          submissionId: currentSub.id,
+          previousStatus: currentSub.status,
+          connectionId: currentSub.connection_id,
+          mode: currentSub.mode,
+          note: safeExcerpt(trimmedNote, 200),
+        },
+        currentOrder.event_id,
+        { type: 'admin', id: admin.id },
+        tx
+      );
+
+      return tx('print_lab_submissions').where({ id: currentSub.id }).first();
+    });
+
+    const connection = await db('print_lab_connections').where({ id: updated.connection_id }).first();
+    const trackingBySub = await labEvents.loadTrackingForSubmissions(db, [updated.id]);
+    const tracking = trackingBySub.get(updated.id);
+    const dispatchCoverage = tracking
+      ? labEvents.computeDispatchCoverage(
+        parse(order.snapshot),
+        tracking.rawAllocations,
+        tracking.rawShipments,
+        tracking.rawExternalOrders
+      )
+      : null;
+
+    return shapeSubmission(updated, {
+      connectionName: connection?.name || null,
+      connectionStatus: connection?.status || null,
+      canCancel: false,
+      externalOrders: tracking?.externalOrders || [],
+      shipments: tracking?.shipments || [],
+      dispatchCoverage,
+    });
   }
 
   /**
@@ -1287,6 +1447,7 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
     reconcileOne,
     reconcileOrder,
     reissueArtwork,
+    resolveSubmission,
     cancelOrder,
   };
 }

@@ -592,10 +592,19 @@ describe('labConnections CRUD, immutability, testConnection and RBAC', () => {
     const connId = createRes.body.id;
     expect(JSON.stringify(createRes.body)).not.toContain(OUTBOUND_SECRET);
 
-    // 4. products.view can list connections and mappings without secrets.
-    const listRes = await request(adminApp)
+    // 4. Non-super-admin (products.view) cannot list connection details (super_admin only);
+    //    super_admin lists connections without leaking secrets.
+    await request(adminApp)
       .get('/api/admin/print-sales/connections')
       .set('Authorization', `Bearer ${viewerToken}`)
+      .expect(403);
+    await request(adminApp)
+      .get(`/api/admin/print-sales/connections/${connId}`)
+      .set('Authorization', `Bearer ${viewerToken}`)
+      .expect(403);
+    const listRes = await request(adminApp)
+      .get('/api/admin/print-sales/connections')
+      .set('Authorization', `Bearer ${superToken}`)
       .expect(200);
     expect(listRes.body.connections).toHaveLength(1);
     expect(listRes.body.connections[0].outbound_secret_enc).toBeUndefined();

@@ -126,10 +126,10 @@ router.get('/orders/:id/files/:kind', requirePrintSales, permissions('products.c
 }));
 
 // ---- Print Lab API Connections (Phase 2, gated by printLabApi flag) ----
-router.get('/connections', requirePrintLabApi, permissions('products.view'), handleAsync(async (_req, res) => {
+router.get('/connections', requirePrintLabApi, requireSuperAdmin(), handleAsync(async (_req, res) => {
   res.json({ connections: await LC.listConnections(db) });
 }));
-router.get('/connections/:id', requirePrintLabApi, permissions('products.view'), handleAsync(async (req, res) => {
+router.get('/connections/:id', requirePrintLabApi, requireSuperAdmin(), handleAsync(async (req, res) => {
   res.json(await LC.getConnection(db, req.params.id));
 }));
 router.post('/connections', requirePrintLabApi, requireSuperAdmin(), handleAsync(async (req, res) => {
@@ -243,6 +243,15 @@ router.post('/orders/:id/lab-cancel', requirePrintLabApi,
         reason: req.body?.reason,
       }));
     res.json(result);
+  }));
+router.post('/orders/:id/lab-resolve', requirePrintLabApi, requireSuperAdmin(),
+  handleAsync(async (req, res) => {
+    const submission = await require('../services/activeApplicationWork').track('print lab resolve', () =>
+      labSubmissions().resolveSubmission(req.params.id, req.admin, {
+        submissionId: req.body?.submissionId,
+        note: req.body?.note,
+      }));
+    res.json(submission);
   }));
 
 module.exports = router;

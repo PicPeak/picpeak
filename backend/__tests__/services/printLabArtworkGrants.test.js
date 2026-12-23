@@ -35,6 +35,7 @@ let artworkBytes;
 let artworkVersion;
 let submissionId;
 const OUTBOUND_SECRET = 'test-artwork-outbound-secret-0123456789';
+const WEBHOOK_SECRET = 'test-artwork-webhook-secret-9876543210';
 
 beforeAll(async () => {
   process.env.PRINT_LAB_ENCRYPTION_KEY = 'print-lab-artwork-grants-test-key-v1';
@@ -91,7 +92,7 @@ async function seedOrderFixture({ requireSignedArtworkFetch = false } = {}) {
       connectionId: connId,
       mode: 'test',
       purpose: 'webhook',
-      secret: 'test-artwork-webhook-secret-9876543210',
+      secret: WEBHOOK_SECRET,
     }),
     capabilities_json: JSON.stringify({
       contractVersion: '1.0',
@@ -385,6 +386,8 @@ describe('printLabArtworkGrants', () => {
 
   test('enforces HMAC header verification when requireSignedArtworkFetch is enabled on connection', async () => {
     const signedSubId = uuid();
+    // Mark prior active submission as resolved so partial UNIQUE active-order index allows a new one.
+    await db('print_lab_submissions').where({ id: submissionId }).update({ status: 'resolved', closed_at: new Date().toISOString() });
     await db('print_lab_submissions').insert({
       id: signedSubId,
       order_id: orderId,
@@ -422,27 +425,37 @@ describe('printLabArtworkGrants', () => {
     // Wrong secret -> 401
     await request(publicApp)
       .get(`/api/print-sales/artwork/${token}`)
-      .set(contract.SIGNATURE_HEADER, contract.signConnectorPayload('', 'wrong-secret-0123456789'))
+      .set(contract.SIGNATURE_HEADER, contract.signConnectorPayload(`GET /api/print-sales/artwork/${token}`, 'wrong-secret-0123456789'))
+      .expect(401);
+
+    // Outbound secret over empty body must now be rejected -> 401
+    await request(publicApp)
+      .get(`/api/print-sales/artwork/${token}`)
+      .set(contract.SIGNATURE_HEADER, contract.signConnectorPayload('', OUTBOUND_SECRET))
       .expect(401);
 
     // Stale timestamp -> 401
     const staleTs = Math.floor(Date.now() / 1000) - 900;
     await request(publicApp)
       .get(`/api/print-sales/artwork/${token}`)
-      .set(contract.SIGNATURE_HEADER, contract.signConnectorPayload('', OUTBOUND_SECRET, staleTs))
+      .set(contract.SIGNATURE_HEADER, contract.signConnectorPayload(`GET /api/print-sales/artwork/${token}`, WEBHOOK_SECRET, staleTs))
       .expect(401);
 
-    // Valid signature -> 200
-    const sig = contract.signConnectorPayload('', OUTBOUND_SECRET);
+    // Valid webhookSecret signature bound to method + path -> 200
+    const artworkPath = `/api/print-sales/artwork/${token}`;
     await request(publicApp)
-      .head(`/api/print-sales/artwork/${token}`)
-      .set(contract.SIGNATURE_HEADER, sig)
+      .head(artworkPath)
+      .set(contract.SIGNATURE_HEADER, contract.signConnectorPayload(`HEAD ${artworkPath}`, WEBHOOK_SECRET))
       .expect(200);
     const res = await request(publicApp)
-      .get(`/api/print-sales/artwork/${token}`)
-      .set(contract.SIGNATURE_HEADER, sig)
+      .get(artworkPath)
+      .set(contract.SIGNATURE_HEADER, contract.signConnectorPayload(`GET ${artworkPath}`, WEBHOOK_SECRET))
       .expect(200);
     expect(res.headers['x-content-sha256']).toBe(artworkAsset.sha256);
+
+    // Restore prior submission to accepted for subsequent tests in this suite.
+    await db('print_lab_submissions').where({ id: signedSubId }).update({ status: 'resolved', closed_at: new Date().toISOString() });
+    await db('print_lab_submissions').where({ id: submissionId }).update({ status: 'accepted', closed_at: null });
   });
 
   test('reissueForSubmission revokes old tokens and issues fresh tokens for exact frozen artwork_version/sha256', async () => {

@@ -233,12 +233,27 @@ function createConnectorClient({
     }
   }
 
+  /**
+   * Pushes re-issued expiring artwork download URLs to the connector
+   * (POST /v1/submissions/:submissionId/artwork) for a frozen artworkVersion.
+   */
+  async function pushArtworkLinks(submissionId, payload) {
+    if (typeof submissionId !== 'string' || !/^[a-f0-9-]{36}$/.test(submissionId)) {
+      throw new ValidationError('Submission identifier must be a valid UUID');
+    }
+    const { json } = await request('POST', `/v1/submissions/${encodeURIComponent(submissionId)}/artwork`, {
+      body: payload,
+    });
+    return json;
+  }
+
   return {
     getCapabilities,
     requestQuote,
     submitOrder,
     getSubmissionStatus,
     cancelSubmission,
+    pushArtworkLinks,
     request,
   };
 }

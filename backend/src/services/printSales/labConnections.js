@@ -284,6 +284,22 @@ async function updateConnection(db, id, input) {
       assertCredentialsReady(nextCandidate);
     }
 
+    // Clear stale capability/test results whenever endpoint or credentials change.
+    const endpointChanged = patch.base_url !== undefined && patch.base_url !== existing.base_url;
+    const secretSourceChanged = patch.secret_source !== existing.secret_source;
+    const envRefChanged = patch.secret_env_name !== undefined && patch.secret_env_name !== existing.secret_env_name;
+    const dbSecretsRotated = nextSecretSource === 'encrypted_db' && (
+      (typeof input.outboundSecret === 'string' && input.outboundSecret.trim().length > 0) ||
+      (typeof input.webhookSecret === 'string' && input.webhookSecret.trim().length > 0)
+    );
+    if (endpointChanged || secretSourceChanged || envRefChanged || dbSecretsRotated) {
+      patch.capabilities_json = null;
+      patch.last_tested_at = null;
+      patch.last_test_status = null;
+      patch.last_test_error = null;
+      patch.last_conformance_version = null;
+    }
+
     await tx('print_lab_connections').where({ id }).update(patch);
     const updated = await tx('print_lab_connections').where({ id }).first();
     return shapeConnection(updated);

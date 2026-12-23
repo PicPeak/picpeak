@@ -41,14 +41,22 @@ function clearArtworkHeaders(res) {
 
 router.head('/:token', handleAsync(async (req, res) => {
   const signatureHeader = req.get(contract.SIGNATURE_HEADER);
-  const { grant } = await grants.resolveGrant(db, req.params.token, { signatureHeader });
+  const { grant } = await grants.resolveGrant(db, req.params.token, {
+    signatureHeader,
+    method: req.method,
+    path: req.originalUrl.split('?')[0],
+  });
   setArtworkHeaders(res, grant);
   res.status(200).end();
 }));
 
 router.get('/:token', handleAsync(async (req, res) => {
   const signatureHeader = req.get(contract.SIGNATURE_HEADER);
-  const { grant, asset } = await grants.resolveGrant(db, req.params.token, { signatureHeader });
+  const { grant, asset } = await grants.resolveGrant(db, req.params.token, {
+    signatureHeader,
+    method: req.method,
+    path: req.originalUrl.split('?')[0],
+  });
   const storage = require('../services/storage').getStorage();
 
   const controller = new AbortController();

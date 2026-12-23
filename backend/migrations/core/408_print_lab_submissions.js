@@ -67,6 +67,14 @@ exports.up = async function (db) {
     });
   }
 
+  // Defence in depth alongside row-level FOR UPDATE locking in labSubmissions.js:
+  // allow at most one blocking/active submission per order.
+  await db.raw(
+    'CREATE UNIQUE INDEX IF NOT EXISTS uq_print_lab_active_submission_per_order ' +
+    'ON print_lab_submissions (order_id) ' +
+    "WHERE status IN ('submitting', 'queued', 'accepted', 'uncertain', 'partially_dispatched', 'dispatched', 'cancel_requested', 'cancel_refused')"
+  );
+
   if (!(await db.schema.hasTable('print_lab_artwork_grants'))) {
     await db.schema.createTable('print_lab_artwork_grants', (t) => {
       t.string('id', 36).primary();
@@ -83,7 +91,7 @@ exports.up = async function (db) {
       t.integer('quantity').notNullable();
       t.string('artwork_version', 64).notNullable();
       t.string('sha256', 64).notNullable();
-      t.integer('size').notNullable();
+      t.bigInteger('size').notNullable();
       t.string('mime_type', 64).notNullable();
       t.timestamp('expires_at').notNullable();
       t.timestamp('revoked_at').nullable();
@@ -103,6 +111,7 @@ exports.down = async function (db) {
   ) {
     throw new Error('Retained print lab submissions or quotes prevent destructive rollback');
   }
+  await db.raw('DROP INDEX IF EXISTS uq_print_lab_active_submission_per_order');
   await db.schema.dropTableIfExists('print_lab_artwork_grants');
   await db.schema.dropTableIfExists('print_lab_submissions');
   await db.schema.dropTableIfExists('print_lab_quotes');

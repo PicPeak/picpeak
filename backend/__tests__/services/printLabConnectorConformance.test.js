@@ -570,8 +570,9 @@ describe('print-lab-connector/v1 HTTP conformance', () => {
     artworkServer = http.createServer((req, res) => {
       artworkPolicy.fetchCount += 1;
       if (artworkPolicy.requireSignature) {
+        const requestPath = (req.url || '/').split('?')[0];
         const check = contract.verifyConnectorSignature({
-          rawBody: '',
+          rawBody: `${(req.method || 'GET').toUpperCase()} ${requestPath}`,
           signatureHeader: req.headers[contract.SIGNATURE_HEADER],
           secret: artworkPolicy.expectedSecret
         });
@@ -610,7 +611,7 @@ describe('print-lab-connector/v1 HTTP conformance', () => {
     fake.setRequireSignedArtworkFetch(false);
     artworkPolicy.expired = false;
     artworkPolicy.requireSignature = false;
-    artworkPolicy.expectedSecret = fake.config.outboundSecret;
+    artworkPolicy.expectedSecret = fake.config.webhookSecret;
     artworkPolicy.fetchCount = 0;
   });
 

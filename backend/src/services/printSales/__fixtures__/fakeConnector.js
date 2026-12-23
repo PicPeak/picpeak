@@ -206,7 +206,8 @@ function createFakeConnector(options = {}) {
       if (config.verifyArtworkUrl || scenario.name === 'expired_artwork_url') {
         const headers = {};
         if (config.requireSignedArtworkFetch) {
-          headers[SIGNATURE_HEADER] = signConnectorPayload('', config.outboundSecret);
+          const artworkPath = new URL(item.artwork.url).pathname;
+          headers[SIGNATURE_HEADER] = signConnectorPayload(`GET ${artworkPath}`, config.webhookSecret);
         }
         const fetched = await httpGetBuffer(item.artwork.url, headers);
         if (fetched.statusCode === 410 || fetched.statusCode === 403 || fetched.statusCode === 404) {
@@ -754,6 +755,34 @@ function createFakeConnector(options = {}) {
       });
       await deliverWebhookRecord(webhook);
       return sendJson(res, 200, response);
+    }
+
+    // POST /v1/submissions/:submissionId/artwork
+    const artworkMatch = pathname.match(/^\/v1\/submissions\/([a-f0-9-]+)\/artwork$/);
+    if (req.method === 'POST' && artworkMatch) {
+      const submissionId = artworkMatch[1];
+      const record = state.submissions.get(submissionId);
+      if (!record) {
+        return sendError(res, 404, 'SUBMISSION_NOT_FOUND', `Unknown submission "${submissionId}"`);
+      }
+      let artworkBody;
+      try {
+        artworkBody = JSON.parse(rawBody || '{}');
+      } catch {
+        return sendError(res, 400, 'INVALID_JSON', 'Request body must be valid JSON');
+      }
+      if (artworkBody?.artworkVersion && artworkBody.artworkVersion !== record.artworkVersion) {
+        return sendError(res, 409, 'ARTWORK_VERSION_MISMATCH', 'Artwork version does not match frozen submission');
+      }
+      record.artworkUrls = Array.isArray(artworkBody?.grants) ? artworkBody.grants : [];
+      record.updatedAt = new Date().toISOString();
+      return sendJson(res, 200, {
+        contractVersion: CONTRACT_VERSION,
+        submissionId,
+        artworkVersion: record.artworkVersion,
+        accepted: true,
+        count: record.artworkUrls.length,
+      });
     }
 
     return sendError(res, 404, 'NOT_FOUND', `Unknown route ${req.method} ${pathname}`);

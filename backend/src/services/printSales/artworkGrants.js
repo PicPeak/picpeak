@@ -198,10 +198,21 @@ async function issueGrantsInTx(tx, {
 }
 
 /**
+ * Canonical payload signed by the lab/connector when fetching scoped artwork.
+ * Bound to HTTP method and exact path (including capability token) using the
+ * lab->PicPeak webhook secret, preventing replay of outbound GET signatures.
+ */
+function artworkFetchSigningPayload(method, requestPath) {
+  const normalizedMethod = String(method || 'GET').toUpperCase();
+  const normalizedPath = String(requestPath || '').split('?')[0];
+  return `${normalizedMethod} ${normalizedPath}`;
+}
+
+/**
  * Resolves and authorizes an incoming public artwork capability request.
  * Never exposes gallery originals, source files, studio sheets, or ZIP packs.
  */
-async function resolveGrant(db, rawToken, { signatureHeader } = {}) {
+async function resolveGrant(db, rawToken, { signatureHeader, method = 'GET', path = null } = {}) {
   if (typeof rawToken !== 'string' || !TOKEN_RE.test(rawToken)) {
     throw new NotFoundError('Artwork');
   }
@@ -238,16 +249,25 @@ async function resolveGrant(db, rawToken, { signatureHeader } = {}) {
   if (!connection) {
     throw new NotFoundError('Artwork');
   }
+  if (connection.status === 'disabled') {
+    throw new AppError('Print lab connection is disabled; artwork link is no longer active', 410, 'ARTWORK_GRANT_REVOKED');
+  }
+
+  const submission = await db('print_lab_submissions').where({ id: grant.submission_id }).first();
+  if (!submission || CLOSED_SUBMISSION_STATUSES.includes(submission.status)) {
+    throw new AppError('Artwork link is closed for this submission', 410, 'ARTWORK_GRANT_REVOKED');
+  }
 
   if (connectionRequiresSignedFetch(connection)) {
-    const resolved = labSecrets.resolveConnectionSecrets(connection, { purpose: 'outbound' });
-    if (resolved.unreadable || !resolved.outboundSecret) {
+    const resolved = labSecrets.resolveConnectionSecrets(connection, { purpose: 'webhook' });
+    if (resolved.unreadable || !resolved.webhookSecret) {
       throw new AppError('Connector authentication is temporarily unavailable', 503, 'ARTWORK_AUTH_UNAVAILABLE');
     }
+    const signingPath = path || `/api/print-sales/artwork/${rawToken}`;
     const verified = contract.verifyConnectorSignature({
-      rawBody: '',
+      rawBody: artworkFetchSigningPayload(method, signingPath),
       signatureHeader,
-      secret: resolved.outboundSecret,
+      secret: resolved.webhookSecret,
     });
     if (!verified.valid) {
       throw new AppError('Valid connector signature is required to fetch artwork', 401, 'ARTWORK_SIGNATURE_INVALID');
@@ -280,7 +300,7 @@ async function revokeForSubmission(tx, submissionId, at = nowIso()) {
  * bound to the submission's frozen artwork_version and sha256 values.
  * Never regenerates artwork or modifies the parent order.
  */
-async function reissueForSubmission(db, storage, submissionId, admin, { ttlMs, baseApiUrl, req } = {}) {
+async function reissueForSubmission(db, storage, submissionId, admin, { ttlMs, baseApiUrl, req, revokePrevious = true } = {}) {
   const uuidRe = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
   if (typeof submissionId !== 'string' || !uuidRe.test(submissionId)) {
     throw new ValidationError('Invalid submission identifier');
@@ -364,7 +384,9 @@ async function reissueForSubmission(db, storage, submissionId, admin, { ttlMs, b
       throw new ConflictError('Submission or order changed; reload before reissuing artwork links');
     }
 
-    await revokeForSubmission(tx, submissionId);
+    if (revokePrevious) {
+      await revokeForSubmission(tx, submissionId);
+    }
     const issued = await issueGrantsInTx(tx, {
       orderId: order.id,
       submissionId,
@@ -389,6 +411,7 @@ async function reissueForSubmission(db, storage, submissionId, admin, { ttlMs, b
       artworkVersion: currentSub.artwork_version,
       expiresAt: issued.expiresAt,
       grants: issued.grants.map((g) => ({
+        grantId: g.grantId,
         orderItemIndex: g.orderItemIndex,
         quantity: g.quantity,
         url: g.url,
@@ -431,6 +454,7 @@ module.exports = {
   MAX_TTL_MS,
   MAX_CONCURRENT_CONNECTOR_DOWNLOADS,
   CLOSED_SUBMISSION_STATUSES,
+  artworkFetchSigningPayload,
   withConnectorDownloadSlot,
   getActiveConnectorDownloads,
   generateToken,

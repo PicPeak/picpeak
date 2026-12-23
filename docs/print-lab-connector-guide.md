@@ -41,6 +41,10 @@ docker pull ghcr.io/icelessgo/picpeak-lab-connector:v0.2.1
 - **Disabled connections preserve history:** Disabling a connection blocks new
   quotes and releases, while webhook authentication, status reconciliation, and
   read-only history display remain active so in-flight orders finish cleanly.
+  Similarly, toggling the `printLabApi` feature flag off blocks new admin
+  management/quote/release actions while intentionally leaving
+  `printLabWebhook.js`, `publicPrintArtwork.js`, and worker `reconcileOne()`
+  active so in-flight orders can settle cleanly.
 - **Manual orders untouched:** Pre-existing accepted orders have zero
   `print_lab_submissions` rows and stay on the manual workflow.
 - **Buyer privacy:** Customer-facing order views expose only buyer-safe shipment
