@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Ban, ExternalLink, Link2, RefreshCw, Truck } from 'lucide-react';
 import { Badge, Button, Notice } from '../../components/common';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { errorMessage } from '../album-products/model';
 import { formatMoneyMinor } from '../../utils/money';
+import { CopyValueButton, ModeBadge, getLabStatusPresentation } from './printLabUi';
 import {
   printLabOrders,
   type LabConnection,
@@ -33,6 +35,17 @@ const NON_TERMINAL_STATUSES = new Set([
   'cancel_refused',
 ]);
 
+const CANCEL_LOCKED_STATUSES = new Set([
+  'dispatched',
+  'cancel_refused',
+  'cancel_requested',
+  'cancelled',
+  'rejected',
+  'resolved',
+]);
+
+type BusyAction = 'quote' | 'release' | 'reconcile' | 'reissue' | 'cancel' | null;
+
 function isSafeHttpsUrl(value: string | null | undefined): value is string {
   if (!value || typeof value !== 'string') return false;
   try {
@@ -40,27 +53,6 @@ function isSafeHttpsUrl(value: string | null | undefined): value is string {
     return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
   } catch {
     return false;
-  }
-}
-
-function submissionBadgeTone(status: string): 'success' | 'danger' | 'warning' | 'storno' | 'info' | 'neutral' {
-  switch (status) {
-  case 'dispatched':
-    return 'success';
-  case 'partially_dispatched':
-  case 'accepted':
-  case 'queued':
-    return 'info';
-  case 'uncertain':
-  case 'cancel_refused':
-    return 'warning';
-  case 'rejected':
-    return 'danger';
-  case 'cancelled':
-  case 'cancel_requested':
-    return 'storno';
-  default:
-    return 'neutral';
   }
 }
 
@@ -86,11 +78,13 @@ export function ApiFulfilmentPanel({
 
   const [selectedConnectionId, setSelectedConnectionId] = useState(activeConnections[0]?.id || '');
   const [quote, setQuote] = useState<LabQuote | null>(null);
+  const [confirmCancelSubId, setConfirmCancelSubId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<BusyAction>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const busy = busyAction !== null;
   const hasSubmissions = submissions.length > 0;
   const blockingSub = submissions.find((s) => BLOCKING_SUBMISSION_STATUSES.has(s.status)) || null;
   const activeSub = submissions.find((s) => NON_TERMINAL_STATUSES.has(s.status)) || null;
@@ -115,9 +109,14 @@ export function ApiFulfilmentPanel({
 
   if (!hasSubmissions && !canReleaseFlow) return null;
 
+  const coverage = order.apiFulfilment?.dispatchCoverage;
+  const dispatchPercent = coverage && coverage.expectedTotal > 0
+    ? Math.min(100, Math.round((coverage.dispatchedTotal / coverage.expectedTotal) * 100))
+    : 0;
+
   const handleRequestQuote = async () => {
     if (!effectiveConnectionId) return;
-    setBusy(true);
+    setBusyAction('quote');
     setError('');
     setNotice('');
     try {
@@ -127,13 +126,13 @@ export function ApiFulfilmentPanel({
     } catch (e) {
       setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleRelease = async () => {
     if (!quote || !order.artworkVersion) return;
-    setBusy(true);
+    setBusyAction('release');
     setError('');
     setNotice('');
     try {
@@ -146,9 +145,10 @@ export function ApiFulfilmentPanel({
         artworkVersion: order.artworkVersion,
       });
       setQuote(null);
+      const statusLabel = getLabStatusPresentation(sub.status, t).label;
       setNotice(
         t('printSales.labReleaseSubmitted', {
-          status: sub.status,
+          status: statusLabel,
           defaultValue: 'Submission recorded with status: {{status}}.',
         })
       );
@@ -157,19 +157,20 @@ export function ApiFulfilmentPanel({
       setError(errorMessage(e));
       onUpdated();
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleReconcile = async () => {
-    setBusy(true);
+    setBusyAction('reconcile');
     setError('');
     setNotice('');
     try {
       const sub = await printLabOrders.reconcile(order.id);
+      const statusLabel = getLabStatusPresentation(sub.status, t).label;
       setNotice(
         t('printSales.labReconciled', {
-          status: sub.status,
+          status: statusLabel,
           defaultValue: 'Status reconciled: {{status}}.',
         })
       );
@@ -177,12 +178,12 @@ export function ApiFulfilmentPanel({
     } catch (e) {
       setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleReissueArtwork = async (submissionId: string) => {
-    setBusy(true);
+    setBusyAction('reissue');
     setError('');
     setNotice('');
     try {
@@ -192,12 +193,12 @@ export function ApiFulfilmentPanel({
     } catch (e) {
       setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleCancel = async (submissionId: string) => {
-    setBusy(true);
+    setBusyAction('cancel');
     setError('');
     setNotice('');
     try {
@@ -205,6 +206,7 @@ export function ApiFulfilmentPanel({
         submissionId,
         reason: cancelReason.trim() || undefined,
       });
+      setConfirmCancelSubId(null);
       setCancelReason('');
       setNotice(
         t('printSales.labCancelResult', {
@@ -216,30 +218,107 @@ export function ApiFulfilmentPanel({
     } catch (e) {
       setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
+  const cancelUnavailableReason = (sub: LabSubmission): string | null => {
+    if (sub.status === 'dispatched') {
+      return t('printSales.cancelUnavailableDispatched', 'Cancellation unavailable — already dispatched.');
+    }
+    if (sub.status === 'cancel_refused') {
+      return t(
+        'printSales.cancelUnavailableRefused',
+        'Cancellation was refused by the lab. Handle any invoice adjustment separately in Native Billing.'
+      );
+    }
+    if (sub.status === 'cancel_requested') {
+      return t(
+        'printSales.cancelUnavailablePending',
+        'Cancellation already requested. Use Reconcile to check the lab’s response.'
+      );
+    }
+    if (!sub.canCancel) {
+      return t(
+        'printSales.cancelUnavailableUnsupported',
+        'Automated cancellation is not supported by this connector.'
+      );
+    }
+    return null;
+  };
+
   return (
-    <section className="border border-line rounded-lg p-3 space-y-3 bg-subtle">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">{t('printSales.apiFulfilment', 'Print lab API fulfilment')}</h3>
-        {order.apiFulfilment?.dispatchCoverage && (
-          <span className="text-xs text-muted">
-            {t('printSales.dispatchCoverage', {
-              dispatched: order.apiFulfilment.dispatchCoverage.dispatchedTotal,
-              expected: order.apiFulfilment.dispatchCoverage.expectedTotal,
-              defaultValue: 'Dispatched {{dispatched}} / {{expected}} items',
-            })}
-          </span>
+    <section className="rounded-xl border border-line bg-subtle p-4 space-y-4">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Truck className="w-4 h-4 text-muted" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-heading">
+              {t('printSales.apiFulfilment', 'Print lab API fulfilment')}
+            </h3>
+          </div>
+          {coverage && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium text-body tabular-nums">
+                {t('printSales.dispatchCoverage', {
+                  dispatched: coverage.dispatchedTotal,
+                  expected: coverage.expectedTotal,
+                  defaultValue: 'Dispatched {{dispatched}} / {{expected}} items',
+                })}
+              </span>
+              {coverage.failedTotal > 0 && (
+                <Badge tone="danger" dot>
+                  {t('printSales.dispatchFailedCount', {
+                    count: coverage.failedTotal,
+                    defaultValue: '{{count}} failed',
+                  })}
+                </Badge>
+              )}
+              {coverage.cancelledTotal > 0 && (
+                <Badge tone="storno">
+                  {t('printSales.dispatchCancelledCount', {
+                    count: coverage.cancelledTotal,
+                    defaultValue: '{{count}} cancelled',
+                  })}
+                </Badge>
+              )}
+              {coverage.hasQuantityMismatch && (
+                <Badge tone="warning">
+                  {t('printSales.dispatchQuantityMismatch', 'Quantity mismatch')}
+                </Badge>
+              )}
+            </div>
+          )}
+        </div>
+
+        {coverage && coverage.expectedTotal > 0 && (
+          <div
+            role="progressbar"
+            aria-label={t('printSales.dispatchProgressLabel', 'Lab dispatch progress')}
+            aria-valuemin={0}
+            aria-valuemax={coverage.expectedTotal}
+            aria-valuenow={coverage.dispatchedTotal}
+            className="h-1.5 w-full overflow-hidden rounded-full bg-fill"
+          >
+            <div
+              className={`h-full rounded-full transition-all ${
+                coverage.hasPartialFailure || coverage.hasQuantityMismatch
+                  ? 'bg-warning'
+                  : coverage.allDispatched
+                    ? 'bg-success'
+                    : 'bg-info'
+              }`}
+              style={{ width: `${dispatchPercent}%` }}
+            />
+          </div>
         )}
       </div>
 
-      {notice && <p role="status" className="text-sm text-muted">{notice}</p>}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {notice && <Notice tone="info" size="sm">{notice}</Notice>}
+      {error && <Notice tone="danger" size="sm">{error}</Notice>}
 
       {canReleaseFlow && (
-        <div className="space-y-3 border border-line rounded p-3">
+        <div className="rounded-lg border border-line bg-panel p-4 space-y-3">
           {activeConnections.length === 0 ? (
             <p className="text-sm text-muted">
               {t('printSales.noActiveConnections', 'No active API connections are configured. Enable or create a connection in API Connections first.')}
@@ -247,10 +326,10 @@ export function ApiFulfilmentPanel({
           ) : (
             <>
               <div className="flex flex-wrap items-end gap-3">
-                <label className="text-sm space-y-1">
+                <label className="text-sm font-medium text-body space-y-1 min-w-[14rem] flex-1 sm:flex-initial">
                   <span className="block">{t('printSales.selectLabConnection', 'API connection')}</span>
                   <select
-                    className="input"
+                    className="input w-full font-normal"
                     value={effectiveConnectionId}
                     disabled={busy}
                     onChange={(e) => {
@@ -266,48 +345,58 @@ export function ApiFulfilmentPanel({
                   </select>
                 </label>
                 {selectedConnection && (
-                  <Badge tone={selectedConnection.mode === 'live' ? 'warning' : 'info'}>
-                    {selectedConnection.mode.toUpperCase()}
-                  </Badge>
+                  <div className="pb-2">
+                    <ModeBadge mode={selectedConnection.mode} />
+                  </div>
                 )}
-                <Button variant="secondary" disabled={busy || !effectiveConnectionId} onClick={handleRequestQuote}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  isLoading={busyAction === 'quote'}
+                  focusableWhileLoading
+                  disabled={(busy && busyAction !== 'quote') || !effectiveConnectionId}
+                  onClick={handleRequestQuote}
+                >
                   {t('printSales.requestSupplierQuote', 'Request Supplier Quote')}
                 </Button>
               </div>
 
               {quote && (
-                <div className="border border-line rounded p-3 space-y-2">
+                <div
+                  className={`rounded-lg border p-4 space-y-3 ${
+                    quote.mode === 'live'
+                      ? 'border-danger-line bg-danger-soft'
+                      : 'border-info-line bg-info-soft'
+                  }`}
+                >
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={quote.mode === 'live' ? 'danger' : 'info'}>
-                      {quote.mode === 'live'
-                        ? t('printSales.liveModeWarningBadge', 'LIVE — BILLABLE LAB ORDER')
-                        : t('printSales.testModeBadge', 'TEST MODE')}
-                    </Badge>
+                    <ModeBadge mode={quote.mode} verbose />
                     {quote.isEstimate && (
                       <Badge tone="warning">{t('printSales.estimateBadge', 'Estimate')}</Badge>
                     )}
                   </div>
-                  <p className="text-sm">
+                  <p className="text-sm text-body">
                     {quote.mode === 'live'
                       ? t('printSales.liveModeWarning', 'Warning: releasing this order submits a real, billable production order to the connected lab. Retail customer totals are never altered.')
                       : t('printSales.testModeNotice', 'This quote uses a TEST connection. No live print will be ordered.')}
                   </p>
-                  <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
+                  <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-lg border border-line bg-panel p-3 text-sm">
                     <div>
-                      <dt className="text-muted">{t('printSales.quoteItems', 'Items')}</dt>
-                      <dd>{formatMoneyMinor(quote.itemsTotalMinor, quote.currency)}</dd>
+                      <dt className="text-xs text-muted">{t('printSales.quoteItems', 'Items')}</dt>
+                      <dd className="mt-0.5 tabular-nums text-body">{formatMoneyMinor(quote.itemsTotalMinor, quote.currency)}</dd>
                     </div>
                     <div>
-                      <dt className="text-muted">{t('printSales.quoteShipping', 'Shipping')}</dt>
-                      <dd>{formatMoneyMinor(quote.shippingMinor, quote.currency)}</dd>
+                      <dt className="text-xs text-muted">{t('printSales.quoteShipping', 'Shipping')}</dt>
+                      <dd className="mt-0.5 tabular-nums text-body">{formatMoneyMinor(quote.shippingMinor, quote.currency)}</dd>
                     </div>
                     <div>
-                      <dt className="text-muted">{t('printSales.quoteTax', 'Tax')}</dt>
-                      <dd>{formatMoneyMinor(quote.taxMinor, quote.currency)}</dd>
+                      <dt className="text-xs text-muted">{t('printSales.quoteTax', 'Tax')}</dt>
+                      <dd className="mt-0.5 tabular-nums text-body">{formatMoneyMinor(quote.taxMinor, quote.currency)}</dd>
                     </div>
                     <div>
-                      <dt className="text-muted font-semibold">{t('printSales.quoteTotal', 'Supplier total')}</dt>
-                      <dd className="font-semibold">{formatMoneyMinor(quote.totalMinor, quote.currency)}</dd>
+                      <dt className="text-xs font-semibold text-muted">{t('printSales.quoteTotal', 'Supplier total')}</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums text-heading">{formatMoneyMinor(quote.totalMinor, quote.currency)}</dd>
                     </div>
                   </dl>
                   {quote.expiresAt && (
@@ -319,19 +408,34 @@ export function ApiFulfilmentPanel({
                     </p>
                   )}
                   {quote.warnings.length > 0 && (
-                    <ul className="list-disc list-inside text-xs text-warning-text">
+                    <ul className="list-disc list-inside text-xs text-warning-text space-y-0.5">
                       {quote.warnings.map((w, i) => <li key={i}>{w}</li>)}
                     </ul>
                   )}
-                  <Button
-                    variant={quote.mode === 'live' ? 'danger' : 'primary'}
-                    disabled={busy}
-                    onClick={handleRelease}
-                  >
-                    {quote.mode === 'live'
-                      ? t('printSales.confirmReleaseLive', 'Release to Print Lab (LIVE)')
-                      : t('printSales.confirmReleaseTest', 'Release to Print Lab (TEST)')}
-                  </Button>
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setQuote(null)}
+                    >
+                      {t('printSales.discardQuote', 'Discard quote')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={quote.mode === 'live' ? 'danger' : 'primary'}
+                      size="sm"
+                      isLoading={busyAction === 'release'}
+                      focusableWhileLoading
+                      disabled={busy && busyAction !== 'release'}
+                      onClick={handleRelease}
+                    >
+                      {quote.mode === 'live'
+                        ? t('printSales.confirmReleaseLive', 'Release to Print Lab (LIVE)')
+                        : t('printSales.confirmReleaseTest', 'Release to Print Lab (TEST)')}
+                    </Button>
+                  </div>
                 </div>
               )}
             </>
@@ -339,141 +443,343 @@ export function ApiFulfilmentPanel({
         </div>
       )}
 
-      {submissions.map((sub) => (
-        <div key={sub.id} className="border border-line rounded p-3 space-y-3">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <Badge tone={submissionBadgeTone(sub.status)}>{sub.status}</Badge>
-            <Badge tone={sub.mode === 'live' ? 'warning' : 'info'}>{sub.mode.toUpperCase()}</Badge>
-            <span className="font-medium">{sub.connectionName || sub.connectionId.slice(0, 8)}</span>
-            {sub.connectionStatus === 'disabled' && (
-              <Badge tone="neutral">{t('printSales.connectionDisabledReadOnly', 'Connection disabled (history)')}</Badge>
-            )}
-            <span className="text-muted">
-              {formatMoneyMinor(sub.quoteTotalMinor, sub.quoteCurrency)}
-            </span>
-            {sub.providerSubmissionRef && (
-              <span className="text-xs text-muted">Ref: {sub.providerSubmissionRef}</span>
-            )}
-          </div>
+      {submissions.map((sub) => {
+        const subStatus = getLabStatusPresentation(sub.status, t);
+        const isActiveSub = activeSub?.id === sub.id;
+        const canShowActionBar = canManage && printLabApiEnabled && (isActiveSub || sub.status === 'dispatched');
+        const cancelAllowedNow = Boolean(sub.canCancel) && isActiveSub && !CANCEL_LOCKED_STATUSES.has(sub.status);
+        const disabledCancelReason = cancelAllowedNow ? null : cancelUnavailableReason(sub);
+        const isConfirmingCancel = confirmCancelSubId === sub.id;
 
-          {sub.needsAttention && (
-            <Notice tone="warning">
-              {sub.lastError || t('printSales.submissionNeedsAttention', 'This submission needs studio attention.')}
-            </Notice>
-          )}
-          {!sub.needsAttention && sub.lastError && (
-            <p className="text-xs text-muted">{sub.lastError}</p>
-          )}
+        return (
+          <article
+            key={sub.id}
+            className={`rounded-lg border bg-panel p-4 space-y-3 ${
+              sub.mode === 'live'
+                ? 'border-danger-line border-l-4 border-l-danger'
+                : 'border-line'
+            }`}
+          >
+            {/* Submission roll-up header */}
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Badge dot tone={subStatus.tone}>{subStatus.label}</Badge>
+                <ModeBadge mode={sub.mode} />
+                <span className="font-semibold text-heading">
+                  {sub.connectionName || sub.connectionId.slice(0, 8)}
+                </span>
+                {sub.connectionStatus === 'disabled' && (
+                  <Badge tone="neutral" appearance="outline">
+                    {t('printSales.connectionDisabledReadOnly', 'Connection disabled (history)')}
+                  </Badge>
+                )}
+              </div>
 
-          {sub.externalOrders && sub.externalOrders.length > 0 && (
-            <div className="overflow-x-auto">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-muted mb-1">
-                {t('printSales.externalOrdersAndAllocations', 'External orders & line allocations')}
-              </h4>
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-line text-left">
-                    <th className="py-1 pr-3">{t('printSales.externalOrderId', 'External order')}</th>
-                    <th className="py-1 pr-3">{t('printSales.status', 'Status')}</th>
-                    <th className="py-1 pr-3">{t('printSales.rawStatus', 'Provider status')}</th>
-                    <th className="py-1">{t('printSales.lineAllocations', 'Line allocations')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sub.externalOrders.map((eo) => (
-                    <tr key={eo.id} className="border-b border-line-faint align-top">
-                      <td className="py-1 pr-3 font-mono">{eo.externalOrderId}</td>
-                      <td className="py-1 pr-3">{eo.status}</td>
-                      <td className="py-1 pr-3 text-muted">{eo.rawProviderStatus || '—'}</td>
-                      <td className="py-1">
-                        {eo.lineAllocations.map((alloc, idx) => (
-                          <div key={alloc.id || idx}>
-                            #{alloc.orderItemIndex + 1} × {alloc.quantity} — {alloc.status}
-                            {alloc.rawStatus ? ` (${alloc.rawStatus})` : ''}
-                          </div>
-                        ))}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {sub.shipments && sub.shipments.length > 0 && (
-            <div className="overflow-x-auto">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-muted mb-1">
-                {t('printSales.shipments', 'Shipments')}
-              </h4>
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-line text-left">
-                    <th className="py-1 pr-3">{t('printSales.carrier', 'Carrier')}</th>
-                    <th className="py-1 pr-3">{t('printSales.trackingNumber', 'Tracking')}</th>
-                    <th className="py-1 pr-3">{t('printSales.status', 'Status')}</th>
-                    <th className="py-1">{t('printSales.shippedItems', 'Items')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sub.shipments.map((sh, idx) => (
-                    <tr key={sh.id || sh.externalShipmentId || idx} className="border-b border-line-faint">
-                      <td className="py-1 pr-3">{sh.carrier}</td>
-                      <td className="py-1 pr-3 font-mono">
-                        {isSafeHttpsUrl(sh.trackingUrl) ? (
-                          <a className="underline" href={sh.trackingUrl} target="_blank" rel="noopener noreferrer">
-                            {sh.trackingNumber}
-                          </a>
-                        ) : (
-                          sh.trackingNumber
-                        )}
-                      </td>
-                      <td className="py-1 pr-3">{sh.status}</td>
-                      <td className="py-1">
-                        {sh.items.map((item) => `#${item.orderItemIndex + 1} × ${item.quantity}`).join(', ')}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {canManage && printLabApiEnabled && activeSub?.id === sub.id && (
-            <div className="flex flex-wrap items-end gap-3 pt-2 border-t border-line-faint">
-              <Button variant="secondary" disabled={busy} onClick={handleReconcile}>
-                {t('printSales.reconcileLabStatus', 'Reconcile')}
-              </Button>
-              {sub.status !== 'dispatched' && (
-                <Button variant="secondary" disabled={busy} onClick={() => handleReissueArtwork(sub.id)}>
-                  {t('printSales.reissueArtworkLinks', 'Re-issue Artwork Links')}
-                </Button>
-              )}
-              {sub.canCancel && (
-                <div className="flex flex-wrap items-end gap-2">
-                  <label className="text-xs space-y-1">
-                    <span className="block">{t('printSales.cancelReason', 'Lab cancel reason (optional)')}</span>
-                    <input
-                      className="input"
-                      value={cancelReason}
-                      maxLength={500}
-                      disabled={busy}
-                      onChange={(e) => setCancelReason(e.target.value)}
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <span className="font-semibold tabular-nums text-heading">
+                  {formatMoneyMinor(sub.quoteTotalMinor, sub.quoteCurrency)}
+                </span>
+                {sub.providerSubmissionRef && (
+                  <span className="inline-flex items-center gap-1 text-xs text-muted">
+                    <span>{t('printSales.submissionRefLabel', 'Ref')}:</span>
+                    <code className="font-mono text-body">{sub.providerSubmissionRef}</code>
+                    <CopyValueButton
+                      value={sub.providerSubmissionRef}
+                      label={t('printSales.copySubmissionRef', 'Copy submission reference')}
                     />
-                  </label>
-                  <Button variant="secondary" disabled={busy} onClick={() => handleCancel(sub.id)}>
-                    {t('printSales.requestLabCancel', 'Request Lab Cancellation')}
-                  </Button>
-                </div>
-              )}
-              {sub.canCancel && (
-                <p className="w-full text-xs text-muted">
-                  {t('printSales.labCancelBillingNote', 'Invoice correction or refund is handled separately in Native Billing. Lab cancellation never credits or cancels the customer invoice.')}
-                </p>
-              )}
+                  </span>
+                )}
+              </div>
             </div>
-          )}
-        </div>
-      ))}
+
+            {/* Timestamps & reconcile attempts */}
+            {(sub.submittedAt || sub.acceptedAt || sub.closedAt || sub.reconcileAttempts > 0) && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+                {sub.submittedAt && (
+                  <span>
+                    {t('printSales.submittedAtLabel', {
+                      date: formatDateTime(sub.submittedAt),
+                      defaultValue: 'Submitted {{date}}',
+                    })}
+                  </span>
+                )}
+                {sub.acceptedAt && (
+                  <span>
+                    {t('printSales.acceptedAtLabel', {
+                      date: formatDateTime(sub.acceptedAt),
+                      defaultValue: 'Accepted {{date}}',
+                    })}
+                  </span>
+                )}
+                {sub.closedAt && (
+                  <span>
+                    {t('printSales.closedAtLabel', {
+                      date: formatDateTime(sub.closedAt),
+                      defaultValue: 'Closed {{date}}',
+                    })}
+                  </span>
+                )}
+                {sub.reconcileAttempts > 0 && (
+                  <span>
+                    {t('printSales.reconcileAttemptsLabel', {
+                      count: sub.reconcileAttempts,
+                      defaultValue: 'Reconcile checks: {{count}}',
+                    })}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {sub.needsAttention && (
+              <Notice tone="warning" size="sm">
+                {sub.lastError || t('printSales.submissionNeedsAttention', 'This submission needs studio attention.')}
+              </Notice>
+            )}
+            {!sub.needsAttention && sub.lastError && (
+              <p className="text-xs text-muted">{sub.lastError}</p>
+            )}
+
+            {/* External orders & line allocations */}
+            {sub.externalOrders && sub.externalOrders.length > 0 && (
+              <div className="space-y-1.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">
+                  {t('printSales.externalOrdersAndAllocations', 'External orders & line allocations')}
+                </h4>
+                <div className="overflow-x-auto rounded-lg border border-line">
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="bg-subtle border-b border-line">
+                      <tr className="text-left text-[11px] uppercase tracking-wide text-muted">
+                        <th className="px-3 py-2 font-medium">{t('printSales.externalOrderId', 'External order')}</th>
+                        <th className="px-3 py-2 font-medium">{t('printSales.status', 'Status')}</th>
+                        <th className="px-3 py-2 font-medium">{t('printSales.rawStatus', 'Provider status')}</th>
+                        <th className="px-3 py-2 font-medium">{t('printSales.lineAllocations', 'Line allocations')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line-faint">
+                      {sub.externalOrders.map((eo) => {
+                        const eoStatus = getLabStatusPresentation(eo.status, t);
+                        return (
+                          <tr key={eo.id} className="align-top">
+                            <td className="px-3 py-2 font-mono text-heading whitespace-nowrap">{eo.externalOrderId}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <Badge dot tone={eoStatus.tone}>{eoStatus.label}</Badge>
+                            </td>
+                            <td className="px-3 py-2 text-muted font-mono">{eo.rawProviderStatus || '—'}</td>
+                            <td className="px-3 py-2 space-y-1">
+                              {eo.lineAllocations.map((alloc, idx) => {
+                                const allocStatus = getLabStatusPresentation(alloc.status, t);
+                                return (
+                                  <div key={alloc.id || idx} className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono text-heading">
+                                      #{alloc.orderItemIndex + 1} × {alloc.quantity}
+                                    </span>
+                                    <Badge tone={allocStatus.tone} appearance="outline">
+                                      {allocStatus.label}
+                                    </Badge>
+                                    {alloc.rawStatus && (
+                                      <span className="text-muted font-mono">({alloc.rawStatus})</span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Shipments & tracking links */}
+            {sub.shipments && sub.shipments.length > 0 && (
+              <div className="space-y-1.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">
+                  {t('printSales.shipments', 'Shipments')}
+                </h4>
+                <div className="overflow-x-auto rounded-lg border border-line">
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="bg-subtle border-b border-line">
+                      <tr className="text-left text-[11px] uppercase tracking-wide text-muted">
+                        <th className="px-3 py-2 font-medium">{t('printSales.carrier', 'Carrier')}</th>
+                        <th className="px-3 py-2 font-medium">{t('printSales.trackingNumber', 'Tracking')}</th>
+                        <th className="px-3 py-2 font-medium">{t('printSales.status', 'Status')}</th>
+                        <th className="px-3 py-2 font-medium">{t('printSales.shippedItems', 'Items')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line-faint">
+                      {sub.shipments.map((sh, idx) => {
+                        const shStatus = getLabStatusPresentation(sh.status, t);
+                        return (
+                          <tr key={sh.id || sh.externalShipmentId || idx}>
+                            <td className="px-3 py-2 font-medium text-heading whitespace-nowrap">{sh.carrier}</td>
+                            <td className="px-3 py-2 font-mono whitespace-nowrap">
+                              {isSafeHttpsUrl(sh.trackingUrl) ? (
+                                <a
+                                  className="text-accent hover:underline inline-flex items-center gap-1"
+                                  href={sh.trackingUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  {sh.trackingNumber}
+                                  <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+                                </a>
+                              ) : (
+                                <span className="text-heading">{sh.trackingNumber}</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <Badge dot tone={shStatus.tone}>{shStatus.label}</Badge>
+                            </td>
+                            <td className="px-3 py-2 font-mono text-body">
+                              {sh.items.map((item) => `#${item.orderItemIndex + 1} × ${item.quantity}`).join(', ')}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Reconcile, Re-issue Artwork Links, and Cancel actions with confirmation & disabled states */}
+            {canShowActionBar && (
+              <div className="space-y-3 pt-3 border-t border-line-faint">
+                <div className="flex flex-wrap items-center gap-2">
+                  {isActiveSub && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      isLoading={busyAction === 'reconcile'}
+                      focusableWhileLoading
+                      disabled={busy && busyAction !== 'reconcile'}
+                      leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                      onClick={handleReconcile}
+                    >
+                      {t('printSales.reconcileLabStatus', 'Reconcile')}
+                    </Button>
+                  )}
+
+                  {isActiveSub && sub.status !== 'dispatched' && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      isLoading={busyAction === 'reissue'}
+                      focusableWhileLoading
+                      disabled={busy && busyAction !== 'reissue'}
+                      leftIcon={<Link2 className="w-3.5 h-3.5" />}
+                      onClick={() => handleReissueArtwork(sub.id)}
+                    >
+                      {t('printSales.reissueArtworkLinks', 'Re-issue Artwork Links')}
+                    </Button>
+                  )}
+
+                  {cancelAllowedNow ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-expanded={isConfirmingCancel}
+                      disabled={busy}
+                      leftIcon={<Ban className="w-3.5 h-3.5 text-danger-text" />}
+                      onClick={() => {
+                        setConfirmCancelSubId(isConfirmingCancel ? null : sub.id);
+                        setError('');
+                      }}
+                    >
+                      {t('printSales.requestLabCancel', 'Request Lab Cancellation')}
+                    </Button>
+                  ) : (
+                    disabledCancelReason && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled
+                          aria-describedby={`cancel-disabled-${sub.id}`}
+                          leftIcon={<Ban className="w-3.5 h-3.5" />}
+                        >
+                          {t('printSales.requestLabCancel', 'Request Lab Cancellation')}
+                        </Button>
+                        <span id={`cancel-disabled-${sub.id}`} className="text-xs text-muted">
+                          {disabledCancelReason}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
+
+                {cancelAllowedNow && isConfirmingCancel && (
+                  <div
+                    role="region"
+                    aria-label={t('printSales.confirmLabCancelTitle', 'Confirm lab cancellation')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && !busy) {
+                        e.stopPropagation();
+                        setConfirmCancelSubId(null);
+                      }
+                    }}
+                    className="rounded-lg border border-danger-line bg-danger-soft p-3 space-y-3"
+                  >
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-heading">
+                        {t('printSales.confirmLabCancelTitle', 'Confirm lab cancellation')}
+                      </p>
+                      <p className="text-xs text-body">
+                        {t(
+                          'printSales.labCancelBillingNote',
+                          'Invoice correction or refund is handled separately in Native Billing. Lab cancellation never credits or cancels the customer invoice.'
+                        )}
+                      </p>
+                    </div>
+                    <label className="block text-xs font-medium text-body space-y-1">
+                      <span>{t('printSales.cancelReason', 'Lab cancel reason (optional)')}</span>
+                      <input
+                        className="input w-full font-normal"
+                        value={cancelReason}
+                        maxLength={500}
+                        disabled={busy}
+                        placeholder={t('printSales.cancelReasonPlaceholder', 'e.g. Customer requested crop change before printing')}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setConfirmCancelSubId(null);
+                          setCancelReason('');
+                        }}
+                      >
+                        {t('printSales.keepSubmission', 'Keep submission')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="sm"
+                        isLoading={busyAction === 'cancel'}
+                        focusableWhileLoading
+                        disabled={busy && busyAction !== 'cancel'}
+                        onClick={() => handleCancel(sub.id)}
+                      >
+                        {t('printSales.confirmLabCancelButton', 'Confirm lab cancellation')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </article>
+        );
+      })}
     </section>
   );
 }

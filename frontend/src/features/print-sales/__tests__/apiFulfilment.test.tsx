@@ -244,15 +244,116 @@ describe('ApiFulfilmentPanel', () => {
 
     expect(screen.getByText('Connection disabled (history)')).toBeInTheDocument();
     expect(screen.getByText('Dispatched 1 / 2 items')).toBeInTheDocument();
+    expect(screen.getByText('Partially dispatched')).toBeInTheDocument();
     expect(screen.getByText('ext-001')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'SAFE-1' })).toHaveAttribute('href', 'https://track.dhl.example/SAFE-1');
     expect(screen.queryByRole('link', { name: 'UNSAFE-2' })).not.toBeInTheDocument();
+
+    // Two-step confirmation: clicking Request Lab Cancellation opens confirmation panel with billing note
+    fireEvent.click(screen.getByRole('button', { name: 'Request Lab Cancellation' }));
+    expect(api.post).not.toHaveBeenCalled();
     expect(screen.getByText(/never credits or cancels the customer invoice/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Request Lab Cancellation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm lab cancellation' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(
       '/admin/print-sales/orders/order-1/lab-cancel',
       { submissionId: 'sub-1', reason: undefined },
     ));
+  });
+
+  it('shows disabled cancel action with clear reason when cancellation is refused or already dispatched', () => {
+    const orderDispatched: Order = {
+      ...baseOrder,
+      status: 'dispatched',
+      apiFulfilment: {
+        latestStatus: 'dispatched',
+        mode: 'live',
+        connectionStatus: 'active',
+        needsAttention: false,
+        dispatchCoverage: {
+          expectedTotal: 1,
+          dispatchedTotal: 1,
+          failedTotal: 0,
+          cancelledTotal: 0,
+          allDispatched: true,
+          anyDispatched: true,
+          hasPartialFailure: false,
+          hasQuantityMismatch: false,
+          needsAttention: false,
+          perItem: [{ orderItemIndex: 0, expectedQuantity: 1, dispatchedQuantity: 1, failedQuantity: 0, cancelledQuantity: 0 }],
+        },
+        submissions: [
+          {
+            id: 'sub-shipped',
+            connectionId: 'conn-live',
+            connectionName: 'Studio Live Lab',
+            connectionStatus: 'active',
+            canCancel: true,
+            mode: 'live',
+            status: 'dispatched',
+            quoteCurrency: 'EUR',
+            quoteTotalMinor: 1900,
+            providerSubmissionRef: 'ref-shipped',
+            lastError: null,
+            reconcileAttempts: 0,
+            needsAttention: false,
+            createdAt: '2026-12-23T10:15:00.000Z',
+            submittedAt: '2026-12-23T10:15:00.000Z',
+            acceptedAt: '2026-12-23T10:15:00.000Z',
+            closedAt: '2026-12-23T12:00:00.000Z',
+          },
+        ],
+        shipments: [],
+      },
+    };
+
+    const { rerender } = render(
+      <ApiFulfilmentPanel
+        order={orderDispatched}
+        connections={[liveConn]}
+        printSalesEnabled
+        printLabApiEnabled
+        canManage
+        onUpdated={vi.fn()}
+      />,
+    );
+
+    const cancelBtn = screen.getByRole('button', { name: 'Request Lab Cancellation' });
+    expect(cancelBtn).toBeDisabled();
+    expect(screen.getByText(/Cancellation unavailable — already dispatched/i)).toBeInTheDocument();
+
+    const orderRefused: Order = {
+      ...orderDispatched,
+      status: 'accepted',
+      apiFulfilment: {
+        ...orderDispatched.apiFulfilment!,
+        latestStatus: 'cancel_refused',
+        submissions: [
+          {
+            ...orderDispatched.apiFulfilment!.submissions[0],
+            id: 'sub-refused',
+            status: 'cancel_refused',
+            needsAttention: true,
+            lastError: 'Already in print queue',
+            closedAt: null,
+          },
+        ],
+      },
+    };
+
+    rerender(
+      <ApiFulfilmentPanel
+        order={orderRefused}
+        connections={[liveConn]}
+        printSalesEnabled
+        printLabApiEnabled
+        canManage
+        onUpdated={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Cancel refused')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request Lab Cancellation' })).toBeDisabled();
+    expect(screen.getByText(/Cancellation was refused by the lab/i)).toBeInTheDocument();
   });
 });
