@@ -15,9 +15,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Receipt, Download, CreditCard, RefreshCw } from 'lucide-react';
+import { Receipt, Download, CreditCard, RefreshCw, X } from 'lucide-react';
 import { customerService, type CustomerInvoice } from '../../services/customer.service';
-import { Card, EmptyState, Loading, Notice } from '../../components/common';
+import { Button, Card, EmptyState, Loading, Notice } from '../../components/common';
 import { toast } from 'react-toastify';
 import { formatMoney } from '../../utils/money';
 import { formatShortDate } from '../../utils/dateShort';
@@ -250,24 +250,37 @@ export const CustomerBillsPage: React.FC = () => {
 
       {stripeBanner && (
         <div className="mb-4">
-          <Notice tone={stripeBanner.tone}>
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <span>{stripeBanner.message}</span>
-              {stripeBanner.tone === 'info' && stripeBanner.checkTarget && (
+          <Notice
+            tone={stripeBanner.tone}
+            action={(
+              <div className="flex items-center gap-2">
+                {stripeBanner.tone === 'info' && stripeBanner.checkTarget && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    isLoading={checkingInvoiceId === stripeBanner.checkTarget.invoiceId}
+                    leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
+                    onClick={() => {
+                      const target = stripeBanner.checkTarget!;
+                      void handleCheckStatus(target.invoiceId, target.attemptKey);
+                    }}
+                  >
+                    {t('customer.bills.stripe.checkStatus', 'Check status')}
+                  </Button>
+                )}
                 <button
                   type="button"
-                  disabled={checkingInvoiceId === stripeBanner.checkTarget.invoiceId}
-                  onClick={() => {
-                    const target = stripeBanner.checkTarget!;
-                    void handleCheckStatus(target.invoiceId, target.attemptKey);
-                  }}
-                  className="text-xs font-medium text-accent hover:underline inline-flex items-center gap-1"
+                  aria-label={t('common.dismiss', 'Dismiss')}
+                  onClick={() => setStripeBanner(null)}
+                  className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-md text-muted-theme hover:text-theme focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${checkingInvoiceId === stripeBanner.checkTarget.invoiceId ? 'animate-spin' : ''}`} />
-                  {t('customer.bills.stripe.checkStatus', 'Check status')}
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
-              )}
-            </div>
+              </div>
+            )}
+          >
+            {stripeBanner.message}
           </Notice>
         </div>
       )}
@@ -362,7 +375,7 @@ const InvoiceRow: React.FC<{
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono text-sm">{inv.invoiceNumber}</span>
+            <span id={`invoice-number-${inv.id}`} className="font-mono text-sm">{inv.invoiceNumber}</span>
             <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusClass}`}>
               {isStorno
                 ? t('customer.bills.kind.storno', 'Cancellation invoice')
@@ -432,24 +445,25 @@ const InvoiceRow: React.FC<{
             {isStorno ? '-' : ''}{formatMoney(displayTotal, inv.currency)}
           </div>
           {showOutstanding && (
-            <div className="text-xs text-status hue-danger mt-0.5">
+            <div className="text-xs text-status hue-danger mt-0.5 tabular-nums">
               {t('customer.bills.field.outstanding', 'Outstanding')}: {formatMoney(outstanding, inv.currency)}
             </div>
           )}
           {lateFee > 0 && !isStorno && (
-            <div className="text-xs text-status hue-warning mt-0.5">
+            <div className="text-xs text-status hue-warning mt-0.5 tabular-nums">
               {t('customer.bills.field.lateFee', 'Late fee')}: {formatMoney(lateFee, inv.currency)}
             </div>
           )}
-          <div className="mt-1 flex items-center justify-end gap-3 flex-wrap">
+          <div className="mt-2 flex items-center justify-end gap-2 flex-wrap">
             {showPayByCard && (
               <button
                 type="button"
                 disabled={paying}
+                aria-describedby={`invoice-number-${inv.id}`}
                 onClick={onPayByCard}
-                className="text-xs font-medium text-accent inline-flex items-center gap-1 hover:underline disabled:opacity-50"
+                className="min-h-[36px] px-3 py-1.5 rounded-md border border-accent/40 bg-accent-soft/40 text-xs font-medium text-accent inline-flex items-center gap-1.5 hover:bg-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
               >
-                <CreditCard className="w-3.5 h-3.5" />
+                <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 {t('customer.bills.stripe.payByCard', 'Pay by card')}
               </button>
             )}
@@ -457,16 +471,21 @@ const InvoiceRow: React.FC<{
               <button
                 type="button"
                 disabled={checking}
+                aria-describedby={`invoice-number-${inv.id}`}
                 onClick={onCheckStatus}
-                className="text-xs font-medium text-accent inline-flex items-center gap-1 hover:underline disabled:opacity-50"
+                className="min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium text-accent inline-flex items-center gap-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
               >
-                <RefreshCw className={`w-3 h-3 ${checking ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${checking ? 'animate-spin' : ''}`} aria-hidden="true" />
                 {t('customer.bills.stripe.checkStatus', 'Check status')}
               </button>
             )}
-            <button type="button" onClick={onViewPdf}
-              className="text-xs text-accent inline-flex items-center gap-1 hover:underline">
-              <Download className="w-3 h-3" />
+            <button
+              type="button"
+              aria-describedby={`invoice-number-${inv.id}`}
+              onClick={onViewPdf}
+              className="min-h-[36px] px-2 py-1.5 rounded-md text-xs text-accent inline-flex items-center gap-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('customer.bills.viewPdf', 'View PDF')}
             </button>
           </div>

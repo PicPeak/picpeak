@@ -67,6 +67,7 @@ export const BillDetailPage: React.FC = () => {
   const [sendProofs, setSendProofs] = useState<InvoiceRebillProof[]>([]);
   const [selectedProofIds, setSelectedProofIds] = useState<Set<number>>(new Set());
   const [sending, setSending] = useState(false);
+  const [busyStripeAction, setBusyStripeAction] = useState<string | null>(null);
 
   // Pre-build the line-item rows once per data change. Previously this
   // was an inline IIFE inside the JSX, rebuilding the array (and N
@@ -608,6 +609,7 @@ export const BillDetailPage: React.FC = () => {
               return messages.map((m) => (
                 <p
                   key={`${a.attemptId}-${m.key}`}
+                  role={isAcknowledged ? 'status' : 'alert'}
                   className={`mb-3 rounded-lg border p-3 text-sm ${isAcknowledged ? 'border-line bg-subtle text-soft' : 'border-danger-line bg-danger-soft text-danger-text'}`}
                 >
                   {m.text}
@@ -680,13 +682,17 @@ export const BillDetailPage: React.FC = () => {
                           <Button
                             size="sm"
                             variant="outline"
+                            isLoading={busyStripeAction === `reconcile:${a.id}`}
+                            disabled={busyStripeAction === `ack:${a.id}`}
                             onClick={() => {
+                              setBusyStripeAction(`reconcile:${a.id}`);
                               void billsService.reconcileStripeAttempt(inv.id, a.id)
                                 .then(() => {
                                   toast.success(t('bills.stripe.reconciled', 'Checked with Stripe'));
                                   void qc.invalidateQueries({ queryKey: ['invoice', id] });
                                 })
-                                .catch((err: any) => toast.error(err?.response?.data?.error || err.message || t('bills.stripe.reconcileFailed', 'Could not check with Stripe')));
+                                .catch((err: any) => toast.error(err?.response?.data?.error || err.message || t('bills.stripe.reconcileFailed', 'Could not check with Stripe')))
+                                .finally(() => setBusyStripeAction((cur) => (cur === `reconcile:${a.id}` ? null : cur)));
                             }}
                           >
                             {t('bills.stripe.checkWithStripe', 'Check with Stripe')}
@@ -695,13 +701,17 @@ export const BillDetailPage: React.FC = () => {
                             <Button
                               size="sm"
                               variant="outline"
+                              isLoading={busyStripeAction === `ack:${a.id}`}
+                              disabled={busyStripeAction === `reconcile:${a.id}`}
                               onClick={() => {
+                                setBusyStripeAction(`ack:${a.id}`);
                                 void billsService.acknowledgeStripeAttempt(inv.id, a.id)
                                   .then(() => {
                                     toast.success(t('bills.stripe.acknowledged', 'Marked reviewed'));
                                     void qc.invalidateQueries({ queryKey: ['invoice', id] });
                                   })
-                                  .catch((err: any) => toast.error(err?.response?.data?.error || err.message || t('bills.stripe.acknowledgeFailed', 'Could not mark reviewed')));
+                                  .catch((err: any) => toast.error(err?.response?.data?.error || err.message || t('bills.stripe.acknowledgeFailed', 'Could not mark reviewed')))
+                                  .finally(() => setBusyStripeAction((cur) => (cur === `ack:${a.id}` ? null : cur)));
                               }}
                             >
                               {t('bills.stripe.markReviewed', 'Mark reviewed')}

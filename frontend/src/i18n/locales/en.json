@@ -3261,7 +3261,21 @@
       "offerInvoicesStripeHelp": "Clients signed into the Customer Portal can pay eligible open invoices in full by card via Stripe Checkout. The studio absorbs card fees; bank transfer remains available. Refunds and disputes are reconciled from Stripe without altering issued invoices.",
       "invoiceAttention": {
         "title": "Invoice Stripe payments needing attention",
-        "help": "Open the linked invoice to inspect the payment attempt, check status with Stripe, or record an accounting adjustment / Storno."
+        "help": "Open the linked invoice to inspect the payment attempt, check status with Stripe, or record an accounting adjustment / Storno.",
+        "reason": {
+          "overpaid_cross_method": "Overpaid (overlapping payment)",
+          "paid_after_cancel": "Paid after cancellation",
+          "amount_mismatch": "Amount mismatch",
+          "currency_mismatch": "Currency mismatch",
+          "account_mismatch": "Account mismatch",
+          "partial_refund": "Partial refund",
+          "full_refund_logged": "Full refund",
+          "dispute_open": "Dispute open",
+          "dispute_lost": "Dispute lost",
+          "refund_failed": "Refund failed",
+          "recovery_failed": "Reconciliation failed",
+          "invoice_not_issued": "Paid before invoice issued"
+        }
       }
     },
     "loadingSettings": "Loading settings...",

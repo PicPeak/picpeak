@@ -5,7 +5,7 @@ import type { AxiosError } from 'axios';
 import { toast } from 'react-toastify';
 import { Link } from 'react-router-dom';
 import { Check, Copy, ExternalLink } from 'lucide-react';
-import { Button, Card, Input, Loading, Notice } from '../../../components/common';
+import { Badge, Button, Card, Input, Loading, Notice } from '../../../components/common';
 import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { paymentsService, type PaymentSettingsUpdate } from '../../../services/payments.service';
 import { useOrderStatus } from '../../photo-sales/usePhotoOrderStatus';
@@ -317,15 +317,28 @@ export const PaymentsTab: React.FC = () => {
           {invoiceAttention.data!.payments.map((item) => (
             <li key={item.id} className="py-3 text-sm space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <Link to={`/admin/clients/bills/${item.invoice_id}`} className="font-medium text-accent hover:underline">
+                <Link to={`/admin/clients/bills/${item.invoice_id}`} className="font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded">
                   {item.invoice_number}
                 </Link>
-                <span className="text-soft">{item.status}{item.review_reason ? ` · ${item.review_reason}` : ''}</span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <Badge tone={item.status === 'settled' ? 'success' : 'danger'}>
+                    {t(`bills.stripe.status.${item.status}`, item.status)}
+                  </Badge>
+                  {item.review_reason && (
+                    <span className="text-xs text-soft">
+                      {t(`settings.payments.invoiceAttention.reason.${item.review_reason}`, item.review_reason.replace(/_/g, ' '))}
+                    </span>
+                  )}
+                </div>
               </div>
-              <p className="text-body">
-                {formatMoneyMinor(Number(item.received_amount_minor ?? item.amount_minor), item.currency)}
-                {item.payment_intent_id ? ` · ${item.payment_intent_id}` : ''}
-              </p>
+              <div className="flex items-center gap-2 flex-wrap text-body">
+                <span className="tabular-nums font-medium">
+                  {formatMoneyMinor(Number(item.received_amount_minor ?? item.amount_minor), item.currency)}
+                </span>
+                {item.payment_intent_id && (
+                  <span className="font-mono text-xs text-soft break-all">{item.payment_intent_id}</span>
+                )}
+              </div>
             </li>
           ))}
         </ul>

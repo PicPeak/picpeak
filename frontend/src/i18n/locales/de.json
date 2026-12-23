@@ -3994,7 +3994,21 @@
       "offerInvoicesStripeHelp": "Im Kundenportal angemeldete Kunden können offene Rechnungen vollständig per Karte über Stripe Checkout bezahlen. Das Studio trägt die Kartengebühren; Überweisung bleibt weiterhin möglich. Rückerstattungen und Streitfälle werden von Stripe abgeglichen, ohne ausgestellte Rechnungen zu verändern.",
       "invoiceAttention": {
         "title": "Stripe-Rechnungszahlungen mit Handlungsbedarf",
-        "help": "Öffnen Sie die verknüpfte Rechnung, um den Zahlungsversuch zu prüfen, den Status mit Stripe abzugleichen oder eine Korrektur / Stornorechnung zu erfassen."
+        "help": "Öffnen Sie die verknüpfte Rechnung, um den Zahlungsversuch zu prüfen, den Status mit Stripe abzugleichen oder eine Korrektur / Stornorechnung zu erfassen.",
+        "reason": {
+          "overpaid_cross_method": "Überzahlt (parallele Zahlung)",
+          "paid_after_cancel": "Nach Stornierung bezahlt",
+          "amount_mismatch": "Betragsabweichung",
+          "currency_mismatch": "Währungsabweichung",
+          "account_mismatch": "Kontoabweichung",
+          "partial_refund": "Teilerstattung",
+          "full_refund_logged": "Vollerstattung",
+          "dispute_open": "Offener Zahlungseinwand",
+          "dispute_lost": "Zahlungseinwand verloren",
+          "refund_failed": "Erstattung fehlgeschlagen",
+          "recovery_failed": "Abgleich fehlgeschlagen",
+          "invoice_not_issued": "Vor Rechnungsausgabe bezahlt"
+        }
       }
     },
     "loadingSettings": "Einstellungen werden geladen...",
