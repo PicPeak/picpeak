@@ -19,8 +19,8 @@ const path = require('path');
 const request = require('supertest');
 const express = require('express');
 const cookieParser = require('cookie-parser');
-const jwt = require('jsonwebtoken');
 const { bootCrmDb, seedMinimal, assignAdminRole, mintAdminToken } = require('./helpers/crmDb');
+const { idOf, seedEvent, bearerHeader, signGalleryToken } = require('../helpers/testFixtures');
 
 const storageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chapter-markers-'));
 process.env.STORAGE_PATH = storageDir;
@@ -30,22 +30,21 @@ jest.setTimeout(120000);
 describe('category chapter markers (issue 2548)', () => {
   let db; let cleanup; let app; let adminId; let adminToken; let counter = 0;
 
-  const admin = (req) => req.set('Authorization', `Bearer ${adminToken}`);
-  const idOf = (r) => Number(r[0]?.id ?? r[0]);
+  const admin = (req) => req.set(bearerHeader(adminToken));
 
   async function makeEvent(overrides = {}) {
     counter += 1;
     const slug = `chapters-${counter}`;
-    const id = idOf(await db('events').insert({
-      slug, event_type: 'wedding', event_name: `Chapters ${counter}`, event_date: '2026-08-01',
-      host_email: 'h@example.com', admin_email: 'a@example.com', password_hash: 'x',
-      share_link: `/gallery/${slug}/share`, share_token: `chapters-share-${counter}`,
-      expires_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
-      is_active: 1, is_archived: 0, is_draft: 0, created_by: adminId, created_at: new Date().toISOString(),
+    const id = await seedEvent(db, {
+      slug,
+      event_name: `Chapters ${counter}`,
+      host_email: 'h@example.com',
+      admin_email: 'a@example.com',
+      share_token: `chapters-share-${counter}`,
+      created_by: adminId,
       ...overrides,
-    }).returning('id'));
-    const token = jwt.sign({ eventId: id, eventSlug: slug, type: 'gallery' }, process.env.JWT_SECRET,
-      { expiresIn: '1h', issuer: 'picpeak-auth' });
+    });
+    const token = signGalleryToken(id, slug);
     return { id, slug, token };
   }
 
