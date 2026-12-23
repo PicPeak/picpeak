@@ -1,0 +1,1001 @@
+openapi: 3.1.0
+info:
+  title: PicPeak Generic Print Lab Connector Contract
+  version: "1.0"
+  summary: Versioned fulfilment API contract (print-lab-connector/v1) between PicPeak core and separately maintained studio/community print lab connectors.
+  description: |
+    Provider-neutral contract for PicPeak issue #2341.
+
+    ### Security & Trust Boundary
+    - **Separate secrets:** PicPeak authenticates outbound requests to the connector using a dedicated
+      `outboundSecret`. The connector authenticates inbound callbacks to PicPeak using a separate
+      `webhookSecret`. Neither secret is a print lab provider API key; lab credentials live exclusively
+      inside the connector's server-side secret store.
+    - **Signature format:** Both directions use the `X-PicPeak-Lab-Signature` header formatted as
+      `t=<unix-seconds>,v1=<hmac-sha256-hex>` where the HMAC-SHA256 digest is computed over
+      `${t}.${rawBody}` (UTF-8 bytes). For empty-body `GET` requests (`GET /v1/capabilities`,
+      `GET /v1/submissions/{submissionId}`, and optional signed artwork fetches), `${t}.` is signed
+      over TLS so reverse-proxy path prefixes do not break signature verification; inbound callbacks
+      bind `connectionId`, `submissionId`, `eventId`, and `mode` inside the signed JSON body, and
+      artwork URLs additionally rely on 256-bit capability-token secrecy over TLS.
+    - **Identifiers:** UUID fields (`submissionId`, `orderId`, `connectionId`) MUST use canonical
+      lowercase hexadecimal RFC 4122 format (`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`).
+    - **Mode isolation:** Every contract response and inbound callback envelope MUST include
+      `mode` (`"test"` or `"live"`). PicPeak rejects any response or callback whose `mode` does not
+      match the configured connection mode.
+    - **Strict schemas:** All objects set `additionalProperties: false` (except `externalOptions`,
+      which is a bounded flat key-value map of primitive option values). Unknown fields are rejected.
+    - **Artwork delivery:** By default, PicPeak supplies scoped, expiring capability-token URLs bound
+      to the reviewed production artwork's SHA-256 and order line. When a connector advertises
+      `capabilities.requireSignedArtworkFetch: true`, PicPeak also enforces connector HMAC authentication
+      on artwork fetch requests.
+    - **Ledger isolation:** Lab supplier quotes, submissions, cancellations, and callbacks are studio
+      fulfilment records only; they never settle customer invoices or modify retail prices.
+
+servers:
+  - url: https://connector.studio.example
+    description: Studio-managed print lab connector base URL
+
+security:
+  - PicPeakOutboundSignature: []
+
+paths:
+  /v1/capabilities:
+    get:
+      operationId: getCapabilities
+      summary: Read-only capability and mode negotiation probe
+      description: |
+        MUST be strictly read-only. Must never create orders, reserve funds, or mutate live
+        provider resources. Used by PicPeak connection tests to verify contract version, mode
+        alignment, artwork fetch requirements, and supported features.
+      responses:
+        "200":
+          description: Connector capabilities and active mode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilitiesResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /v1/quotes:
+    post:
+      operationId: createQuote
+      summary: Request a supplier cost quote before studio release approval
+      description: |
+        Computes supplier production, shipping, and tax costs for mapped lines and destination.
+        Must not place an order. Returned costs are studio supplier costs only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteRequest"
+      responses:
+        "200":
+          description: Supplier cost quote
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuoteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "422":
+          $ref: "#/components/responses/UnprocessableError"
+
+  /v1/submissions:
+    post:
+      operationId: createSubmission
+      summary: Submit a studio-approved print order idempotently
+      description: |
+        Requires an `Idempotency-Key` header persisted by PicPeak prior to the network call.
+        Replaying the exact same `Idempotency-Key` and payload MUST return the original submission
+        result without placing a duplicate order. Reusing an `Idempotency-Key` with a different
+        payload MUST fail with HTTP 409.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmissionRequest"
+      responses:
+        "200":
+          description: Order accepted or idempotent replay returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionResponse"
+        "201":
+          description: Order created and accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionResponse"
+        "202":
+          description: Order queued asynchronously for lab acceptance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          description: Deterministic rejection (no lab purchase created)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionResponse"
+
+  /v1/submissions/{submissionId}:
+    get:
+      operationId: getSubmission
+      summary: Reconcile authoritative submission, external order, and shipment status
+      description: |
+        Used by PicPeak to reconcile async queued submissions, network timeouts, or missed callbacks.
+        Must be strictly read-only.
+      parameters:
+        - $ref: "#/components/parameters/SubmissionId"
+      responses:
+        "200":
+          description: Current normalized submission state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionStatusResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /v1/submissions/{submissionId}/cancel:
+    post:
+      operationId: cancelSubmission
+      summary: Request lab cancellation for a previously submitted order
+      description: |
+        Explicit studio action separate from customer invoice correction or refund.
+        Connectors MUST return `refused` when production is too far advanced to cancel.
+      parameters:
+        - $ref: "#/components/parameters/SubmissionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelRequest"
+      responses:
+        "200":
+          description: Cancellation result (confirmed, pending, or refused)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+webhooks:
+  printLabEvent:
+    post:
+      operationId: receivePrintLabEvent
+      summary: Inbound authenticated event callback to PicPeak
+      description: |
+        Delivered by the connector to PicPeak at:
+        `POST /api/print-sales/connectors/{connectionId}/events`
+
+        Signed using the connection's dedicated `webhookSecret` via
+        `X-PicPeak-Lab-Signature: t=<unix>,v1=<hmac-sha256-hex>` over `${t}.${rawBody}`.
+        PicPeak deduplicates events by `(connectionId, eventId)` and tolerates duplicate
+        and out-of-order deliveries.
+      security:
+        - PicPeakWebhookSignature: []
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookEventEnvelope"
+      responses:
+        "200":
+          description: Event authenticated and accepted (or deduplicated)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+                  duplicate:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+components:
+  securitySchemes:
+    PicPeakOutboundSignature:
+      type: apiKey
+      in: header
+      name: X-PicPeak-Lab-Signature
+      description: Timestamped HMAC-SHA256 (`t=<unix>,v1=<hex>`) signed with the connection's `outboundSecret` over `${t}.${rawBody}`.
+    PicPeakWebhookSignature:
+      type: apiKey
+      in: header
+      name: X-PicPeak-Lab-Signature
+      description: Timestamped HMAC-SHA256 (`t=<unix>,v1=<hex>`) signed with the connection's `webhookSecret` over `${t}.${rawBody}`.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Studio-persisted unique key bound to a single submission attempt (16-128 printable ASCII chars, no whitespace).
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[!-~]{16,128}$"
+    SubmissionId:
+      name: submissionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequestError:
+      description: Contract validation failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnauthorizedError:
+      description: Missing, expired, or invalid signature
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ConflictError:
+      description: Idempotency conflict or state conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnprocessableError:
+      description: Semantic rejection (e.g., unknown SKU or unsupported destination)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ContractVersion:
+      type: string
+      const: "1.0"
+
+    Mode:
+      type: string
+      enum: [test, live]
+
+    CurrencyCode:
+      type: string
+      pattern: "^[A-Z]{3}$"
+
+    CountryCode:
+      type: string
+      pattern: "^[A-Z]{2}$"
+
+    Sha256Hex:
+      type: string
+      pattern: "^[a-f0-9]{64}$"
+
+    ArtworkFormat:
+      type: string
+      enum: [jpeg, png, tiff]
+
+    ColourSpace:
+      type: string
+      enum: [srgb, adobe-rgb-1998, display-p3, prophoto-rgb]
+
+    ArtworkMimeType:
+      type: string
+      enum: [image/jpeg, image/png, image/tiff]
+
+    AddressField:
+      type: string
+      enum: [name, line1, line2, city, region, postalCode, country, phone, email]
+
+    WebhookEventType:
+      type: string
+      enum:
+        - submission.accepted
+        - submission.rejected
+        - order.updated
+        - shipment.created
+        - shipment.updated
+        - cancellation.confirmed
+        - cancellation.refused
+
+    ExternalOptions:
+      type: object
+      maxProperties: 25
+      propertyNames:
+        minLength: 1
+        maxLength: 64
+      additionalProperties:
+        oneOf:
+          - type: string
+            maxLength: 200
+          - type: number
+          - type: boolean
+
+    Recipient:
+      type: object
+      additionalProperties: false
+      required: [name, line1, city, postalCode, country]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        line1:
+          type: string
+          minLength: 1
+          maxLength: 200
+        line2:
+          type: string
+          maxLength: 200
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        region:
+          type: string
+          maxLength: 100
+        postalCode:
+          type: string
+          minLength: 1
+          maxLength: 30
+        country:
+          $ref: "#/components/schemas/CountryCode"
+        phone:
+          type: string
+          maxLength: 40
+        email:
+          type: string
+          maxLength: 254
+
+    ArtworkDescriptor:
+      type: object
+      additionalProperties: false
+      required:
+        - url
+        - expiresAt
+        - sha256
+        - sizeBytes
+        - mimeType
+        - widthPx
+        - heightPx
+        - widthMm
+        - heightMm
+        - dpi
+        - colourSpace
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Scoped expiring production-file URL (capability token by default; optionally HMAC-authenticated when requireSignedArtworkFetch is true).
+        expiresAt:
+          type: string
+          format: date-time
+        sha256:
+          $ref: "#/components/schemas/Sha256Hex"
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 268435456
+        mimeType:
+          $ref: "#/components/schemas/ArtworkMimeType"
+        widthPx:
+          type: integer
+          minimum: 1
+          maximum: 60000
+        heightPx:
+          type: integer
+          minimum: 1
+          maximum: 60000
+        widthMm:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 5000
+        heightMm:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 5000
+        dpi:
+          type: number
+          minimum: 72
+          maximum: 600
+        colourSpace:
+          $ref: "#/components/schemas/ColourSpace"
+
+    CapabilitiesResponse:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, mode, providerLabel, capabilities, webhookEvents]
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        mode:
+          $ref: "#/components/schemas/Mode"
+        providerLabel:
+          type: string
+          minLength: 1
+          maxLength: 120
+        connectorVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        capabilities:
+          type: object
+          additionalProperties: false
+          required:
+            - quote
+            - cancel
+            - statusPoll
+            - requireSignedArtworkFetch
+            - maxArtworkBytes
+            - formats
+            - colourSpaces
+            - addressFields
+          properties:
+            quote:
+              type: boolean
+            cancel:
+              type: boolean
+            statusPoll:
+              type: boolean
+            requireSignedArtworkFetch:
+              type: boolean
+              description: When false (default), PicPeak issues capability-token artwork URLs. When true, artwork fetch requests also require connector HMAC authentication.
+            maxArtworkBytes:
+              type: integer
+              minimum: 1
+              maximum: 1073741824
+            formats:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                $ref: "#/components/schemas/ArtworkFormat"
+            colourSpaces:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                $ref: "#/components/schemas/ColourSpace"
+            addressFields:
+              type: array
+              uniqueItems: true
+              items:
+                $ref: "#/components/schemas/AddressField"
+        webhookEvents:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/WebhookEventType"
+
+    QuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, mode, recipient, shippingServiceCode, items]
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        mode:
+          $ref: "#/components/schemas/Mode"
+        currencyHint:
+          $ref: "#/components/schemas/CurrencyCode"
+        recipient:
+          $ref: "#/components/schemas/Recipient"
+        shippingServiceCode:
+          type: string
+          minLength: 1
+          maxLength: 200
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: Order lines to quote. Each item MUST have a unique `orderItemIndex`.
+          items:
+            type: object
+            additionalProperties: false
+            required: [orderItemIndex, externalProductCode, externalOptions, quantity]
+            properties:
+              orderItemIndex:
+                type: integer
+                minimum: 0
+                maximum: 999
+              externalProductCode:
+                type: string
+                minLength: 1
+                maxLength: 200
+              externalOptions:
+                $ref: "#/components/schemas/ExternalOptions"
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 100
+
+    QuoteResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - contractVersion
+        - mode
+        - quoteId
+        - currency
+        - itemsTotalMinor
+        - shippingMinor
+        - taxMinor
+        - totalMinor
+        - isEstimate
+        - expiresAt
+        - warnings
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        mode:
+          $ref: "#/components/schemas/Mode"
+        quoteId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        currency:
+          $ref: "#/components/schemas/CurrencyCode"
+        itemsTotalMinor:
+          type: integer
+          minimum: 0
+        shippingMinor:
+          type: integer
+          minimum: 0
+        taxMinor:
+          type: integer
+          minimum: 0
+        totalMinor:
+          type: integer
+          minimum: 0
+        taxIncluded:
+          type: boolean
+        isEstimate:
+          type: boolean
+        expiresAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 300
+
+    SubmissionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - contractVersion
+        - submissionId
+        - orderId
+        - mode
+        - snapshotHash
+        - artworkVersion
+        - recipient
+        - shippingServiceCode
+        - items
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        submissionId:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        mode:
+          $ref: "#/components/schemas/Mode"
+        snapshotHash:
+          $ref: "#/components/schemas/Sha256Hex"
+        artworkVersion:
+          $ref: "#/components/schemas/Sha256Hex"
+        quoteId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        recipient:
+          $ref: "#/components/schemas/Recipient"
+        shippingServiceCode:
+          type: string
+          minLength: 1
+          maxLength: 200
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: Reviewed production lines to submit. Each item MUST have a unique `orderItemIndex`.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - orderItemIndex
+              - quantity
+              - externalProductCode
+              - externalOptions
+              - artwork
+            properties:
+              orderItemIndex:
+                type: integer
+                minimum: 0
+                maximum: 999
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 100
+              externalProductCode:
+                type: string
+                minLength: 1
+                maxLength: 200
+              externalOptions:
+                $ref: "#/components/schemas/ExternalOptions"
+              artwork:
+                $ref: "#/components/schemas/ArtworkDescriptor"
+
+    LineAllocation:
+      type: object
+      additionalProperties: false
+      required: [orderItemIndex, quantity, status]
+      properties:
+        orderItemIndex:
+          type: integer
+          minimum: 0
+          maximum: 999
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        status:
+          type: string
+          enum: [allocated, in_production, dispatched, failed, cancelled]
+        rawStatus:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    ExternalOrder:
+      type: object
+      additionalProperties: false
+      required: [externalOrderId, status, rawProviderStatus, lineAllocations]
+      properties:
+        externalOrderId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        status:
+          type: string
+          enum:
+            - queued
+            - accepted
+            - in_production
+            - partially_dispatched
+            - dispatched
+            - failed
+            - cancelled
+        rawProviderStatus:
+          type: string
+          minLength: 1
+          maxLength: 200
+        lineAllocations:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/LineAllocation"
+
+    Shipment:
+      type: object
+      additionalProperties: false
+      required: [externalShipmentId, carrier, trackingNumber, status, items]
+      properties:
+        externalShipmentId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        externalOrderId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        carrier:
+          type: string
+          minLength: 1
+          maxLength: 120
+        trackingNumber:
+          type: string
+          minLength: 1
+          maxLength: 200
+        trackingUrl:
+          type: string
+          format: uri
+          pattern: "^https://"
+          maxLength: 512
+          description: Optional carrier tracking URL. MUST use `https://`.
+        status:
+          type: string
+          enum: [created, in_transit, delivered, exception]
+        shippedAt:
+          type: string
+          format: date-time
+        deliveredAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [orderItemIndex, quantity]
+            properties:
+              orderItemIndex:
+                type: integer
+                minimum: 0
+                maximum: 999
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 100
+
+    SubmissionResponse:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, mode, submissionId, status, externalOrders]
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        mode:
+          $ref: "#/components/schemas/Mode"
+        submissionId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, accepted, rejected]
+        providerSubmissionRef:
+          type: string
+          minLength: 1
+          maxLength: 200
+        externalOrders:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ExternalOrder"
+        rejectionCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        rejectionMessage:
+          type: string
+          minLength: 1
+          maxLength: 500
+      if:
+        properties:
+          status:
+            const: rejected
+        required: [status]
+      then:
+        required: [rejectionCode, rejectionMessage]
+
+    SubmissionStatusResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - contractVersion
+        - mode
+        - submissionId
+        - status
+        - externalOrders
+        - shipments
+        - updatedAt
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        mode:
+          $ref: "#/components/schemas/Mode"
+        submissionId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - queued
+            - accepted
+            - rejected
+            - partially_dispatched
+            - dispatched
+            - cancel_pending
+            - cancelled
+            - failed
+        providerSubmissionRef:
+          type: string
+          minLength: 1
+          maxLength: 200
+        externalOrders:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ExternalOrder"
+        shipments:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Shipment"
+        rawProviderStatus:
+          type: string
+          minLength: 1
+          maxLength: 200
+        rejectionCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        rejectionMessage:
+          type: string
+          minLength: 1
+          maxLength: 500
+        updatedAt:
+          type: string
+          format: date-time
+
+    CancelRequest:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, mode]
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        mode:
+          $ref: "#/components/schemas/Mode"
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    CancelResponse:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, mode, submissionId, status, affectedExternalOrders]
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        mode:
+          $ref: "#/components/schemas/Mode"
+        submissionId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [cancelled, cancel_pending, refused]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        affectedExternalOrders:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+      if:
+        properties:
+          status:
+            const: refused
+        required: [status]
+      then:
+        required: [reason]
+
+    WebhookEventEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - contractVersion
+        - eventId
+        - occurredAt
+        - mode
+        - connectionId
+        - submissionId
+        - type
+        - rawProviderStatus
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        eventId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        occurredAt:
+          type: string
+          format: date-time
+        mode:
+          $ref: "#/components/schemas/Mode"
+        connectionId:
+          type: string
+          format: uuid
+        submissionId:
+          type: string
+          format: uuid
+        type:
+          $ref: "#/components/schemas/WebhookEventType"
+        externalOrders:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ExternalOrder"
+        shipments:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Shipment"
+        rawProviderStatus:
+          type: string
+          minLength: 1
+          maxLength: 200
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, mode]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+        message:
+          type: string
+          minLength: 1
+          maxLength: 500
+        mode:
+          $ref: "#/components/schemas/Mode"
