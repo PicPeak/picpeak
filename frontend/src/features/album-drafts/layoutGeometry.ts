@@ -1,7 +1,7 @@
 /**
  * Normalized double-page spread geometry helpers (#2251).
  *
- * Direct TypeScript port of `/home/conor/PicPeak/album-designer/static/layout_geometry.js`.
+ * Direct TypeScript port of the album-designer prototype (`static/layout_geometry.js`).
  * Frame coordinates are `[x, y, width, height]` fractions in `[0..1]`.
  */
 

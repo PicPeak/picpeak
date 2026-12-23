@@ -3,7 +3,7 @@
 /**
  * Aspect-aware spread layout engine and cross-format reflow (#2251).
  *
- * Direct port of `/home/conor/PicPeak/album-designer/layout_reflow.py`.
+ * Direct port of the album-designer prototype (`layout_reflow.py`).
  * Uses a 3-stage hybrid strategy with a hard 15% max-crop ceiling:
  *   1. Score curated editorial templates (1-4 photos), disqualifying any
  *      candidate where any single photo exceeds `maxCrop`.

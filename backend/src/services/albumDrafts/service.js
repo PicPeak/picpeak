@@ -37,6 +37,7 @@ const {
 const ACTIVE_JOB_STATUSES = ['queued', 'running'];
 const MAX_PHOTO_ID = 2147483647;
 const MAX_COMMENT_LENGTH = 2000;
+const MAX_COMMENTS_PER_DRAFT = 200;
 const PHOTO_SELECT_COLS = [
   'photos.id',
   'photos.event_id',
@@ -82,6 +83,44 @@ function eligiblePhotosQuery(conn, eventId) {
       applyPhotoVisibilityFilter(livePhotos(conn).where('photos.event_id', eventId), 'guest'),
     ),
   ).whereNull('photos.moderation_status');
+}
+
+async function countEligiblePhotos(conn, eventId) {
+  const row = await eligiblePhotosQuery(conn, eventId).count('* as count').first();
+  return Number(row?.count || 0);
+}
+
+async function loadEligiblePhotosByIds(conn, eventId, photoIds) {
+  const uniqueIds = [...new Set((photoIds || []).map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))];
+  if (!uniqueIds.length) return new Map();
+  const byId = new Map();
+  const chunkSize = 500;
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    const rows = await eligiblePhotosQuery(conn, eventId)
+      .whereIn('photos.id', chunk)
+      .select(PHOTO_SELECT_COLS);
+    for (const r of rows) byId.set(String(r.id), r);
+  }
+  return byId;
+}
+
+function collectRevisionPhotoIds(revisions) {
+  const ids = [];
+  for (const rev of revisions) {
+    if (!rev) continue;
+    for (const idStr of Object.keys(rev.sourceManifest || {})) {
+      const id = Number(idStr);
+      if (Number.isInteger(id) && id > 0) ids.push(id);
+    }
+    for (const sp of rev.spreads || []) {
+      for (const slot of sp?.slots || []) {
+        const id = Number(slot?.photoId);
+        if (Number.isInteger(id) && id > 0) ids.push(id);
+      }
+    }
+  }
+  return ids;
 }
 
 async function loadEligiblePhotos(conn, eventId) {
@@ -382,22 +421,30 @@ function createService({ db, nudgeWorker = () => {}, logActivity = async () => {
   }
 
   async function listForEvent(eventId) {
-    const [{ rows: eligibleRows, byId: liveById }, drafts, offers] = await Promise.all([
-      loadEligiblePhotos(db, eventId),
+    const [eligiblePhotoCount, drafts, offers] = await Promise.all([
+      countEligiblePhotos(db, eventId),
       db('album_drafts').where({ event_id: eventId }).orderBy('updated_at', 'desc'),
       listAvailableOffers(eventId),
     ]);
 
+    const publishedIds = drafts.map((d) => d.published_revision_id).filter(Boolean);
+    const currentIds = drafts.map((d) => d.current_revision_id).filter(Boolean);
+    const revIds = [...new Set([...publishedIds, ...currentIds])];
+    const revRows = revIds.length
+      ? await db('album_draft_revisions').whereIn('id', revIds)
+      : [];
+    const revById = new Map(revRows.map((r) => [r.id, hydrateRevision(r)]));
+    const publishedRevs = publishedIds.map((id) => revById.get(id)).filter(Boolean);
+    const liveById = await loadEligiblePhotosByIds(db, eventId, collectRevisionPhotoIds(publishedRevs));
+
     const items = [];
     for (const draft of drafts) {
-      const [currentRow, publishedRow, latestJobRow, approvalRows] = await Promise.all([
-        draft.current_revision_id ? db('album_draft_revisions').where({ id: draft.current_revision_id }).first() : null,
-        draft.published_revision_id ? db('album_draft_revisions').where({ id: draft.published_revision_id }).first() : null,
+      const [latestJobRow, approvalRows] = await Promise.all([
         db('album_draft_jobs').where({ draft_id: draft.id }).orderBy('created_at', 'desc').first(),
         db('album_draft_approvals').where({ draft_id: draft.id }).orderBy('approved_at', 'desc'),
       ]);
-      const currentRev = hydrateRevision(currentRow);
-      const publishedRev = hydrateRevision(publishedRow);
+      const currentRev = draft.current_revision_id ? revById.get(draft.current_revision_id) || null : null;
+      const publishedRev = draft.published_revision_id ? revById.get(draft.published_revision_id) || null : null;
       const pubFreshness = publishedRev ? evaluateSourceFreshness(publishedRev, liveById) : null;
       const approvalStatus = computeApprovalStatus(draft, publishedRev, approvalRows, pubFreshness);
       items.push({
@@ -419,7 +466,7 @@ function createService({ db, nudgeWorker = () => {}, logActivity = async () => {
     }
 
     return {
-      eligiblePhotoCount: eligibleRows.length,
+      eligiblePhotoCount,
       linkedOffers: offers,
       drafts: items,
     };
@@ -995,19 +1042,25 @@ function createService({ db, nudgeWorker = () => {}, logActivity = async () => {
   // ---- Client-facing methods (strictly published revisions & sanitized payloads) ----
 
   async function getClientDrafts(eventId) {
-    const [drafts, { byId: liveById }] = await Promise.all([
-      db('album_drafts')
-        .where({ event_id: eventId })
-        .whereNotNull('published_revision_id')
-        .orderBy('published_at', 'desc'),
-      loadEligiblePhotos(db, eventId),
-    ]);
+    const drafts = await db('album_drafts')
+      .where({ event_id: eventId })
+      .whereNotNull('published_revision_id')
+      .orderBy('published_at', 'desc');
+    const publishedIds = drafts.map((d) => d.published_revision_id).filter(Boolean);
+    const revRows = publishedIds.length
+      ? await db('album_draft_revisions').whereIn('id', publishedIds)
+      : [];
+    const revById = new Map(revRows.map((r) => [r.id, hydrateRevision(r)]));
+    const liveById = await loadEligiblePhotosByIds(
+      db,
+      eventId,
+      collectRevisionPhotoIds([...revById.values()]),
+    );
 
     const result = [];
     for (const draft of drafts) {
-      const revRow = await db('album_draft_revisions').where({ id: draft.published_revision_id }).first();
-      if (!revRow) continue;
-      const rev = hydrateRevision(revRow);
+      const rev = revById.get(draft.published_revision_id);
+      if (!rev) continue;
       const freshness = evaluateSourceFreshness(rev, liveById);
       const [approvalRows, commentRows] = await Promise.all([
         db('album_draft_approvals').where({ draft_id: draft.id }).orderBy('approved_at', 'desc'),
@@ -1089,6 +1142,13 @@ function createService({ db, nudgeWorker = () => {}, logActivity = async () => {
         if (!Array.isArray(spreads) || !spreads.some((sp) => sp?.id === cleanSpreadId)) {
           throw new AppError('Referenced spread does not exist in this revision', 400, 'INVALID_SPREAD');
         }
+      }
+      const commentCountRow = await trx('album_draft_comments')
+        .where({ draft_id: draft.id })
+        .count('* as count')
+        .first();
+      if (Number(commentCountRow?.count || 0) >= MAX_COMMENTS_PER_DRAFT) {
+        throw new AppError(`Maximum of ${MAX_COMMENTS_PER_DRAFT} comments reached for this draft`, 429, 'COMMENT_LIMIT_REACHED');
       }
       const insertRow = {
         id,

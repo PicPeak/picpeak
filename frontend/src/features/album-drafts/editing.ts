@@ -1,7 +1,7 @@
 /**
  * Pure immutable spread-slot editing & crop-geometry helpers (#2251).
  *
- * Direct TypeScript port of `/home/conor/PicPeak/album-designer/static/editing.js`.
+ * Direct TypeScript port of the album-designer prototype (`static/editing.js`).
  */
 
 export interface EditableSlot {

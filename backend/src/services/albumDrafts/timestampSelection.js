@@ -3,7 +3,7 @@
 /**
  * Pure, deterministic timestamp-first photo selection for album drafts (#2251).
  *
- * Direct port of `/home/conor/PicPeak/album-designer/timestamp_selection.py`.
+ * Direct port of the album-designer prototype (`timestamp_selection.py`).
  * Fills the largest uncovered capture-time interval first (O(N * target)),
  * breaking equal time-distance ties by ordinal distance so bursts/repeated
  * timestamps spread evenly instead of clumping at the start.

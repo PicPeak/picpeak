@@ -1616,12 +1616,12 @@ async function eraseCustomer(id, erasedByAdminId) {
     if (await trx.schema.hasTable('album_draft_approvals')) {
       await trx('album_draft_approvals')
         .where({ customer_account_id: id })
-        .update({ actor_name: null, session_digest: null, customer_account_id: null });
+        .update({ actor_name: null, notes: null, session_digest: null, customer_account_id: null });
     }
     if (await trx.schema.hasTable('album_draft_comments')) {
       await trx('album_draft_comments')
         .where({ customer_account_id: id })
-        .update({ author_name: null, customer_account_id: null });
+        .update({ author_name: null, body: '[removed]', customer_account_id: null });
     }
 
     // Drop pending invitations the customer hasn't accepted yet AND any

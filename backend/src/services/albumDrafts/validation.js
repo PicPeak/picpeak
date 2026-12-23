@@ -3,7 +3,7 @@
 /**
  * Pure structural validation & metadata preflight for album drafts (#2251).
  *
- * Adapted from `/home/conor/PicPeak/album-designer/renderer.py`
+ * Adapted from the album-designer prototype (`renderer.py`)
  * (`validate_project` + pure metadata preflight — NO Pillow / pixel reads).
  */
 

@@ -37,14 +37,15 @@ const isUniqueViolation = (err) => (
 
 function createWorker({ db, leaseMs = LEASE_MS, heartbeatMs = HEARTBEAT_MS }) {
   async function runOne() {
+    if (await db.schema.hasTable('feature_flags')) {
+      const flag = await db('feature_flags').where({ key: 'albumDrafts' }).first();
+      if (!isTrue(flag?.value)) return null;
+    }
+
     let job = null;
     for (let pickAttempt = 0; pickAttempt < 5 && !job; pickAttempt += 1) {
       let skippedTerminal = false;
       job = await db.transaction(async (trx) => {
-        if (await trx.schema.hasTable('feature_flags')) {
-          const flag = await trx('feature_flags').where({ key: 'albumDrafts' }).first();
-          if (!isTrue(flag?.value)) return null;
-        }
 
         const cutoff = new Date(Date.now() - leaseMs).toISOString();
         // Reclaim stale running leases whose heartbeat expired.

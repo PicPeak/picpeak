@@ -3,7 +3,7 @@
 /**
  * Canonical SHA-256 identity & source-version manifest helpers (#2251).
  *
- * Adapted from `/home/conor/PicPeak/album-designer/approval_record.py`,
+ * Adapted from the album-designer prototype (`approval_record.py`),
  * `source_integrity.py`, and `picpeak_bridge.cjs`. Uses DB metadata only —
  * never reads original image files from disk/S3.
  */
