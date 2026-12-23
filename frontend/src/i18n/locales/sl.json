@@ -1320,7 +1320,8 @@
       "send_other": "Naloži {{count}} datotek",
       "chooseFromGallery": "Izberi iz galerije",
       "takePhoto": "Posnemi fotografijo",
-      "browseFiles": "Prebrskaj datoteke"
+      "browseFiles": "Prebrskaj datoteke",
+      "pickerGroup": "Izberi vir nalaganja"
     }
   },
   "workflows": {

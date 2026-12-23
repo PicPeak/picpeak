@@ -4740,7 +4740,8 @@
     "upload": {
       "chooseFromGallery": "Kiezen uit galerij",
       "takePhoto": "Foto maken",
-      "browseFiles": "Bladeren door bestanden"
+      "browseFiles": "Bladeren door bestanden",
+      "pickerGroup": "Uploadbron kiezen"
     }
   }
 }

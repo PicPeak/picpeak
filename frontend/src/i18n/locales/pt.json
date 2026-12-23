@@ -9511,7 +9511,8 @@
       "pacing": "O servidor pediu uma breve pausa. Continuando em {{seconds}} segundos…",
       "chooseFromGallery": "Escolher da galeria",
       "takePhoto": "Tirar uma foto",
-      "browseFiles": "Procurar arquivos"
+      "browseFiles": "Procurar arquivos",
+      "pickerGroup": "Escolher origem do envio"
     },
     "newSend": "Enviar arquivos",
     "newRequest": "Solicitar arquivos",

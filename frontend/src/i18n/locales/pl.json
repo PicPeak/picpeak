@@ -1500,7 +1500,8 @@
       "send_many": "Prześlij {{count}} plików",
       "chooseFromGallery": "Wybierz z galerii",
       "takePhoto": "Zrób zdjęcie",
-      "browseFiles": "Przeglądaj pliki"
+      "browseFiles": "Przeglądaj pliki",
+      "pickerGroup": "Wybierz źródło przesyłania"
     },
     "newSend": "Wyślij pliki",
     "newRequest": "Poproś o pliki",

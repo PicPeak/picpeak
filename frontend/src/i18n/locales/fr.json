@@ -4813,7 +4813,8 @@
     "upload": {
       "chooseFromGallery": "Choisir dans la galerie",
       "takePhoto": "Prendre une photo",
-      "browseFiles": "Parcourir les fichiers"
+      "browseFiles": "Parcourir les fichiers",
+      "pickerGroup": "Choisir la source de téléversement"
     }
   }
 }

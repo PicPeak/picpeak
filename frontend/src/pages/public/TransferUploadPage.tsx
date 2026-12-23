@@ -366,7 +366,7 @@ export const TransferUploadPage: React.FC = () => {
             disabled={uploading}
             onClick={() => inputRef.current?.click()}
             className={`flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed py-10 transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 text-muted-theme ${
-              isDragOver ? 'border-accent bg-accent-soft/30' : 'border-border-token'
+              isDragOver ? 'border-accent bg-subtle' : 'border-border-token'
             }`}
           >
             <UploadCloud className="mb-2 h-8 w-8" aria-hidden="true" />

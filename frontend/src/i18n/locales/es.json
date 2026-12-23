@@ -3892,7 +3892,8 @@
     "upload": {
       "chooseFromGallery": "Elegir de la galería",
       "takePhoto": "Tomar una foto",
-      "browseFiles": "Explorar archivos"
+      "browseFiles": "Explorar archivos",
+      "pickerGroup": "Elegir origen de subida"
     }
   }
 }

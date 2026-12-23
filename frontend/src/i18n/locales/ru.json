@@ -4922,7 +4922,8 @@
     "upload": {
       "chooseFromGallery": "Выбрать из галереи",
       "takePhoto": "Сделать фото",
-      "browseFiles": "Выбрать файлы"
+      "browseFiles": "Выбрать файлы",
+      "pickerGroup": "Выбрать источник загрузки"
     }
   }
 }
