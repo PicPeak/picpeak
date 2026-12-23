@@ -308,7 +308,7 @@ async function getCoverageReport() {
   // run for some reason). Derives directly from the walker's
   // LEGACY_BACKUP_PATHS so the diagnostic and walker cannot drift apart.
   const fallback = configuredRows === null;
-  const effectiveRows = configuredRows || require('./backupService').LEGACY_BACKUP_PATHS.map((entry, idx) => ({
+  const effectiveRows = configuredRows || backupService.LEGACY_BACKUP_PATHS.map((entry, idx) => ({
     path: entry.path,
     include_in_default: entry.include_in_default !== false,
     feature_flag: entry.feature_flag || null,

@@ -479,7 +479,7 @@ async function scanDirectory(dirPath, fileList, basePath, excludePatterns = [], 
  * Order matches the legacy behavior of the inlined sequence this
  * function used to contain.
  */
-const LEGACY_BACKUP_PATHS = [
+const LEGACY_BACKUP_PATHS = Object.freeze([
   { path: 'album-products', include_in_default: true, feature_flag: null },
   { path: '.print-sales', include_in_default: true, feature_flag: null },
   { path: 'website', include_in_default: true, feature_flag: null },
@@ -494,7 +494,7 @@ const LEGACY_BACKUP_PATHS = [
   { path: 'videos',           feature_flag: null },
   { path: 'transfers',        feature_flag: null },
   { path: 'watermarks',       feature_flag: null },
-];
+].map(Object.freeze));
 
 // "What to Backup" opt-OUT toggles written by BackupConfiguration.tsx.
 // Default-ON semantics: only an explicit false excludes the path, so
