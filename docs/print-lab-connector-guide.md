@@ -7,6 +7,23 @@ PicPeak core stays **provider-neutral**: no lab SDKs, hardcoded SKUs, endpoints,
 or API keys exist in core. The harness is gated behind the `printLabApi` feature
 flag (default `false`), which requires `printSales` (and `albumProducts`, `bills`).
 
+## Reference Tier 1 DIY Sidecar
+
+For a ready-to-run external sidecar speaking `print-lab-connector/v1`, see the
+separately maintained reference image:
+
+- **Image:** `ghcr.io/icelessgo/picpeak-lab-connector:v0.2.1`
+- **Repository:** <https://github.com/icelessgo/picpeak-lab-connector>
+- **Role:** Optional Tier 1 DIY reference connector deployed alongside PicPeak
+  (outside core). Transfer into the `PicPeak` organization can be revisited
+  later if the maintainers prefer.
+
+```bash
+docker pull ghcr.io/icelessgo/picpeak-lab-connector:v0.2.1
+# Run with --init on your connector host to print the Name, Mode, Base URL,
+# Secret Source, and Secret Prefix to paste into Settings → Print Sales → API connections.
+```
+
 ## Core Invariants
 
 - **Absolute billing/lab separation:** Customer retail pricing, VAT, invoices, and

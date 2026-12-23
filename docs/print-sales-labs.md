@@ -14,7 +14,11 @@ management, webhook authentication, recovery, and physical sample checks.
 
 No provider-specific SDK, SKU, endpoint, or API key is shipped in PicPeak core.
 Studios deploy or choose a studio-managed connector speaking
-`print-lab-connector/v1` while manual fulfilment continues unchanged.
+`print-lab-connector/v1` while manual fulfilment continues unchanged. The
+optional reference Tier 1 DIY sidecar image is
+`ghcr.io/icelessgo/picpeak-lab-connector:v0.2.1` (separately maintained; org
+transfer can be revisited later if maintainers wish — see
+[the connector operator guide](print-lab-connector-guide.md#reference-tier-1-diy-sidecar)).
 
 ## Payments and lab selection today
 
