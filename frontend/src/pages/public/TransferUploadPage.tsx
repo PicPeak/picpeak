@@ -102,6 +102,7 @@ export const TransferUploadPage: React.FC = () => {
       : window.matchMedia('(pointer: coarse)').matches
   ));
   const [files, setFiles] = useState<File[]>([]);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [progress, setProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [done, setDone] = useState(false);
@@ -304,14 +305,18 @@ export const TransferUploadPage: React.FC = () => {
       </div>
 
       {coarsePointer ? (
-        <div className="flex flex-col gap-2.5">
+        <div
+          role="group"
+          aria-label={t('transfers.upload.pickerGroup', 'Choose upload source')}
+          className="flex flex-col gap-2.5"
+        >
           {canChooseGallery && (
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="lg"
               className="w-full min-h-[44px]"
-              leftIcon={<Images className="h-5 w-5" />}
+              leftIcon={<Images className="h-5 w-5" aria-hidden="true" />}
               disabled={uploading}
               onClick={() => galleryInputRef.current?.click()}
             >
@@ -324,7 +329,7 @@ export const TransferUploadPage: React.FC = () => {
               variant="outline"
               size="lg"
               className="w-full min-h-[44px]"
-              leftIcon={<Camera className="h-5 w-5" />}
+              leftIcon={<Camera className="h-5 w-5" aria-hidden="true" />}
               disabled={uploading}
               onClick={() => cameraInputRef.current?.click()}
             >
@@ -336,7 +341,7 @@ export const TransferUploadPage: React.FC = () => {
             variant="outline"
             size="lg"
             className="w-full min-h-[44px]"
-            leftIcon={<FolderOpen className="h-5 w-5" />}
+            leftIcon={<FolderOpen className="h-5 w-5" aria-hidden="true" />}
             disabled={uploading}
             onClick={() => inputRef.current?.click()}
           >
@@ -345,16 +350,26 @@ export const TransferUploadPage: React.FC = () => {
         </div>
       ) : (
         <div
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => { e.preventDefault(); if (!uploading) addFiles(e.dataTransfer.files); }}
+          onDragOver={(e) => { e.preventDefault(); if (!uploading) setIsDragOver(true); }}
+          onDragEnter={(e) => { e.preventDefault(); if (!uploading) setIsDragOver(true); }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragOver(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragOver(false);
+            if (!uploading) addFiles(e.dataTransfer.files);
+          }}
         >
           <button
             type="button"
             disabled={uploading}
             onClick={() => inputRef.current?.click()}
-            className="flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed py-10 transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50 border-border-token text-muted-theme"
+            className={`flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed py-10 transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 text-muted-theme ${
+              isDragOver ? 'border-accent bg-accent-soft/30' : 'border-border-token'
+            }`}
           >
-            <UploadCloud className="mb-2 h-8 w-8" />
+            <UploadCloud className="mb-2 h-8 w-8" aria-hidden="true" />
             <span className="text-sm">{t('transfers.upload.dropzone', 'Click to choose files or drag them here')}</span>
           </button>
         </div>
@@ -401,19 +416,19 @@ export const TransferUploadPage: React.FC = () => {
               className="flex items-center justify-between border-b py-2 text-sm border-border-token"
             >
               <span className="flex min-w-0 items-center gap-2">
-                <FileIcon className="h-4 w-4 shrink-0 text-muted-theme" />
+                <FileIcon className="h-4 w-4 shrink-0 text-muted-theme" aria-hidden="true" />
                 <span className="truncate">{f.name}</span>
               </span>
-              <span className="flex shrink-0 items-center gap-3 text-muted-theme">
-                <span>{formatBytes(f.size)}</span>
+              <span className="flex shrink-0 items-center gap-2 text-muted-theme">
+                <span className="tabular-nums text-xs">{formatBytes(f.size)}</span>
                 {!uploading && (
                   <button
                     type="button"
                     onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
-                    className="rounded p-1 hover:opacity-70"
+                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md hover:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     aria-label={t('transfers.upload.removeFile', 'Remove {{name}}', { name: f.name })}
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
               </span>

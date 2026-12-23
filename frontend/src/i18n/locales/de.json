@@ -1454,7 +1454,8 @@
       "pacing": "Der Server bittet um eine kurze Pause. Weiter in {{seconds}} Sekunden …",
       "chooseFromGallery": "Aus Galerie wählen",
       "takePhoto": "Foto aufnehmen",
-      "browseFiles": "Dateien durchsuchen"
+      "browseFiles": "Dateien durchsuchen",
+      "pickerGroup": "Upload-Quelle wählen"
     },
     "newSend": "Dateien senden",
     "newRequest": "Dateien anfordern",

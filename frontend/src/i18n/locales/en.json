@@ -1454,7 +1454,8 @@
       "pacing": "The server asked for a short pause. Continuing in {{seconds}} seconds…",
       "chooseFromGallery": "Choose from Gallery",
       "takePhoto": "Take a Photo",
-      "browseFiles": "Browse Files"
+      "browseFiles": "Browse Files",
+      "pickerGroup": "Choose upload source"
     },
     "newSend": "Send files",
     "newRequest": "Request files",
