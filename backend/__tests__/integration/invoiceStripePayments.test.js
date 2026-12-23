@@ -922,4 +922,160 @@ describe('invoice Stripe card payments (#2252)', () => {
       .set('Authorization', `Bearer ${adminToken}`);
     expect(afterAck.body.payments.find((p) => p.id === attJpy.id)).toBeUndefined();
   });
+
+  test('code-auditor regressions: preserves processing lock on expiry/cancel, scales refunds by charge.currency, preserves hold reasons, matches refund.failed by charge_id, backfills charge_id, rejects bad prod URLs, keeps paid metadata on overpay, and preserves expired status on cancel return', async () => {
+    const invoiceStripePayments = require('../../src/services/invoice/stripePayments');
+    const invoicePayments = require('../../src/services/invoice/payments');
+
+    // Finding #1 & #3: complete + payment_status='paid' with PI status='processing'
+    // moves attempt to 'processing' and expireOpenAttemptsForInvoice MUST NOT clear open_invoice_lock.
+    const invProc = await createInvoice(customerB);
+    const coProc = await request(customerApp)
+      .post(`/api/customer/invoices/${invProc}/stripe-checkout`)
+      .set('Cookie', `customer_token=${customerBToken}`);
+    const attProc = await db('invoice_stripe_payments').where({ attempt_key: coProc.body.attemptKey }).first();
+    const sProc = sessions.get(attProc.checkout_session_id);
+    const piProcId = sProc.__piId;
+    paymentIntents.set(piProcId, {
+      id: piProcId,
+      status: 'processing',
+      currency: 'eur',
+      amount_received: 0,
+      created: Math.floor(Date.now() / 1000),
+      latest_charge: null,
+    });
+    sProc.status = 'complete';
+    sProc.payment_status = 'paid';
+    sProc.payment_intent = piProcId;
+
+    await invoiceStripePayments.expireOpenAttemptsForInvoice(invProc, 'manual_payment_recorded');
+    const procRow = await db('invoice_stripe_payments').where({ id: attProc.id }).first();
+    expect(procRow.status).toBe('processing');
+    expect(procRow.open_invoice_lock).toBe(invProc);
+
+    // Also verify createOrReuseCheckout returns processing when post-create recheck sees processing.
+    const invProc2 = await createInvoice(customerB);
+    mockStripe.checkout.sessions.create.mockImplementationOnce(async (body, opts) => {
+      const id = `cs_inv_proc_${crypto.randomUUID().replace(/-/g, '')}`;
+      const piId = `pi_inv_proc_${crypto.randomUUID().replace(/-/g, '')}`;
+      paymentIntents.set(piId, { id: piId, status: 'processing', currency: 'eur', amount_received: 0, created: Math.floor(Date.now() / 1000), latest_charge: null });
+      const s = { id, status: 'complete', payment_status: 'paid', payment_intent: piId, livemode: false, mode: 'payment', currency: 'eur', amount_total: 11900, metadata: body.metadata, expires_at: body.expires_at, created: Math.floor(Date.now() / 1000), url: `https://checkout.stripe.com/c/pay/${id}`, __piId: piId, __idempotencyKey: opts?.idempotencyKey };
+      sessions.set(id, s);
+      await db('invoices').where({ id: invProc2 }).update({ status: 'cancelled' });
+      return { ...s };
+    });
+    const procCreateRes = await request(customerApp)
+      .post(`/api/customer/invoices/${invProc2}/stripe-checkout`)
+      .set('Cookie', `customer_token=${customerBToken}`);
+    expect(procCreateRes.status).toBe(200);
+    expect(procCreateRes.body.status).toBe('processing');
+    const procRow2 = await db('invoice_stripe_payments').where({ invoice_id: invProc2 }).first();
+    expect(procRow2.status).toBe('processing');
+    expect(procRow2.open_invoice_lock).toBe(invProc2);
+
+    // Finding #2: zero-decimal currency_mismatch full refund scales by charge.currency (JPY),
+    // and partial refund preserves hold reasons like currency_mismatch.
+    const invJpyRef = await createInvoice(customerB);
+    const coJpyRef = await request(customerApp)
+      .post(`/api/customer/invoices/${invJpyRef}/stripe-checkout`)
+      .set('Cookie', `customer_token=${customerBToken}`);
+    const attJpyRef = await db('invoice_stripe_payments').where({ attempt_key: coJpyRef.body.attemptKey }).first();
+    const { chId: chJpyId } = markSessionPaid(attJpyRef.checkout_session_id, { amountReceived: 500, currency: 'JPY' });
+    await sendSignedWebhook('checkout.session.completed', { id: attJpyRef.checkout_session_id, metadata: sessions.get(attJpyRef.checkout_session_id).metadata });
+    charges.get(chJpyId).currency = 'jpy';
+    charges.get(chJpyId).amount_refunded = 200;
+    await sendSignedWebhook('charge.refunded', { id: chJpyId, payment_intent: sessions.get(attJpyRef.checkout_session_id).payment_intent });
+    let jpyRefRow = await db('invoice_stripe_payments').where({ id: attJpyRef.id }).first();
+    expect(jpyRefRow.status).toBe('partially_refunded');
+    expect(jpyRefRow.review_reason).toBe('currency_mismatch');
+    expect(Number(jpyRefRow.refunded_amount_minor)).toBe(20000);
+
+    charges.get(chJpyId).amount_refunded = 500;
+    await sendSignedWebhook('charge.refunded', { id: chJpyId, payment_intent: sessions.get(attJpyRef.checkout_session_id).payment_intent });
+    jpyRefRow = await db('invoice_stripe_payments').where({ id: attJpyRef.id }).first();
+    expect(jpyRefRow.status).toBe('refunded');
+    expect(jpyRefRow.review_reason).toBe('full_refund_logged');
+    expect(Number(jpyRefRow.refunded_amount_minor)).toBe(50000);
+
+    // Finding #5: refund.failed without payment_intent matches via charge_id.
+    const invChOnly = await createInvoice(customerB);
+    const coChOnly = await request(customerApp)
+      .post(`/api/customer/invoices/${invChOnly}/stripe-checkout`)
+      .set('Cookie', `customer_token=${customerBToken}`);
+    const attChOnly = await db('invoice_stripe_payments').where({ attempt_key: coChOnly.body.attemptKey }).first();
+    const { chId: chOnlyId } = markSessionPaid(attChOnly.checkout_session_id);
+    await sendSignedWebhook('checkout.session.completed', { id: attChOnly.checkout_session_id, metadata: sessions.get(attChOnly.checkout_session_id).metadata });
+    const rfRes = await sendSignedWebhook('refund.failed', { id: 're_fail_1', status: 'failed', charge: chOnlyId, payment_intent: null });
+    expect(rfRes.status).toBe(200);
+    const rfRow = await db('invoice_stripe_payments').where({ id: attChOnly.id }).first();
+    expect(rfRow.review_reason).toBe('refund_failed');
+    expect(Boolean(rfRow.recovery_needs_attention)).toBe(true);
+
+    // Finding #6: reconcileAttemptByAdmin backfills missing charge_id and picks up refund.
+    const invBackfill = await createInvoice(customerB);
+    const coBackfill = await request(customerApp)
+      .post(`/api/customer/invoices/${invBackfill}/stripe-checkout`)
+      .set('Cookie', `customer_token=${customerBToken}`);
+    const attBackfill = await db('invoice_stripe_payments').where({ attempt_key: coBackfill.body.attemptKey }).first();
+    const { chId: chBackfill } = markSessionPaid(attBackfill.checkout_session_id);
+    await sendSignedWebhook('checkout.session.completed', { id: attBackfill.checkout_session_id, metadata: sessions.get(attBackfill.checkout_session_id).metadata });
+    await db('invoice_stripe_payments').where({ id: attBackfill.id }).update({ charge_id: null });
+    charges.get(chBackfill).amount_refunded = 11900;
+    const recRes = await request(adminInvoicesApp)
+      .post(`/api/admin/invoices/${invBackfill}/stripe-payments/${attBackfill.id}/reconcile`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(recRes.status).toBe(200);
+    const recBody = recRes.body.data || recRes.body;
+    expect(recBody.attempt.chargeId).toBe(chBackfill);
+    expect(recBody.attempt.status).toBe('refunded');
+
+    // Finding #9: production base URL with query/hash/userinfo is rejected.
+    const prevNodeEnv = process.env.NODE_ENV;
+    const frontendUrl = require('../../src/utils/frontendUrl');
+    process.env.NODE_ENV = 'production';
+    try {
+      frontendUrl.getFrontendBaseUrl.mockResolvedValueOnce('https://photos.example.test/?bad=1');
+      expect(await invoiceStripePayments.isStripeAvailableForInvoices()).toBe(false);
+      frontendUrl.getFrontendBaseUrl.mockResolvedValueOnce('https://user:pass@photos.example.test');
+      expect(await invoiceStripePayments.isStripeAvailableForInvoices()).toBe(false);
+      frontendUrl.getFrontendBaseUrl.mockResolvedValueOnce('https://photos.example.test/#frag');
+      expect(await invoiceStripePayments.isStripeAvailableForInvoices()).toBe(false);
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+
+    // Finding #10: cross-method overpayment preserves original paid metadata on invoices row.
+    const invKeepMeta = await createInvoice(customerB);
+    const coKeepMeta = await request(customerApp)
+      .post(`/api/customer/invoices/${invKeepMeta}/stripe-checkout`)
+      .set('Cookie', `customer_token=${customerBToken}`);
+    const attKeepMeta = await db('invoice_stripe_payments').where({ attempt_key: coKeepMeta.body.attemptKey }).first();
+    const originalPaidAt = '2026-10-05T09:00:00.000Z';
+    await invoicePayments.markPaid(invKeepMeta, {
+      amountMinor: 11900,
+      paidAt: originalPaidAt,
+      paymentMethod: 'bank_transfer',
+      reference: 'BANK-ORIG-1',
+    }, adminId);
+    markSessionPaid(attKeepMeta.checkout_session_id);
+    await sendSignedWebhook('checkout.session.completed', { id: attKeepMeta.checkout_session_id, metadata: sessions.get(attKeepMeta.checkout_session_id).metadata });
+    const invAfterOverpay = await db('invoices').where({ id: invKeepMeta }).first();
+    expect(invAfterOverpay.payment_method).toBe('bank_transfer');
+    expect(invAfterOverpay.payment_reference).toBe('BANK-ORIG-1');
+    expect(Number(invAfterOverpay.paid_amount_minor)).toBe(23800);
+
+    // Finding #12: cancel return on an already-expired session keeps status='expired'.
+    const invExp = await createInvoice(customerB);
+    const coExp = await request(customerApp)
+      .post(`/api/customer/invoices/${invExp}/stripe-checkout`)
+      .set('Cookie', `customer_token=${customerBToken}`);
+    const attExp = await db('invoice_stripe_payments').where({ attempt_key: coExp.body.attemptKey }).first();
+    sessions.get(attExp.checkout_session_id).status = 'expired';
+    const expRefresh = await request(customerApp)
+      .post(`/api/customer/invoices/${invExp}/stripe-checkout/${coExp.body.attemptKey}/refresh`)
+      .set('Cookie', `customer_token=${customerBToken}`)
+      .send({ cancelled: true });
+    expect(expRefresh.status).toBe(200);
+    expect(expRefresh.body.attemptStatus).toBe('expired');
+  });
 });

@@ -8938,6 +8938,7 @@
         "cancelled": "Card payment was cancelled. You can try again or pay by bank transfer.",
         "failed": "The card payment did not complete. You can try again or pay by bank transfer.",
         "pending": "Payment received by your card provider — waiting for confirmation. Bank transfer details remain on your PDF if you did not complete card payment.",
+        "notConfirmed": "No completed card payment has been confirmed yet. You can try again or pay by bank transfer.",
         "checkLater": "We could not verify the payment status right now. Please refresh in a moment.",
         "alreadyPaid": "This invoice is already paid.",
         "alreadyConfirming": "Payment is already being confirmed.",

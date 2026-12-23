@@ -178,4 +178,21 @@ describe('CustomerBillsPage Stripe card payments', () => {
     renderPage(`/customer/bills?stripe_return=success&attempt=${'f'.repeat(48)}`);
     expect(await screen.findByText(/no longer the latest attempt/i)).toBeInTheDocument();
   });
+
+  it('shows neutral unconfirmed message when return refresh reports open or creating', async () => {
+    const attemptKey = 'a'.repeat(48);
+    vi.mocked(customerService.listInvoices).mockResolvedValue([baseInvoice]);
+    vi.mocked(customerService.refreshInvoiceStripeCheckout).mockResolvedValue({
+      attemptStatus: 'open',
+      invoiceStatus: 'sent',
+      paidAmountMinor: 0,
+      openAmountMinor: 11900,
+      totalAmountMinor: 11900,
+      currency: 'EUR',
+    });
+
+    renderPage(`/customer/bills?stripe_return=success&attempt=${attemptKey}`);
+    expect(await screen.findByText(/No completed card payment has been confirmed yet/i)).toBeInTheDocument();
+    expect(screen.queryByText(/waiting for confirmation/i)).not.toBeInTheDocument();
+  });
 });

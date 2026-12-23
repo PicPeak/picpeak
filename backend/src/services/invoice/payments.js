@@ -175,13 +175,18 @@ async function recordPaymentInTrx(trx, id, { amountMinor, paidAt, paymentMethod,
 
   const update = {
     paid_amount_minor: total,
-    payment_method: paymentMethod || invoice.payment_method,
-    payment_reference: reference || invoice.payment_reference,
     updated_at: new Date(),
   };
-  if (isFull) {
-    update.status = 'paid';
-    update.paid_at = paidAt ? new Date(paidAt) : new Date();
+  // Preserve the original settling payment metadata when a cross-method
+  // overpayment is appended after the invoice is already paid; both real
+  // transactions remain recorded in invoice_payment_log.
+  if (invoice.status !== 'paid') {
+    update.payment_method = paymentMethod || invoice.payment_method;
+    update.payment_reference = reference || invoice.payment_reference;
+    if (isFull) {
+      update.status = 'paid';
+      update.paid_at = paidAt ? new Date(paidAt) : new Date();
+    }
   }
   await auditedUpdate(trx, 'invoices', { id }, update, { actor, source: 'invoice.markPaid' });
   // Settled: no outstanding payment-check link may reopen it.

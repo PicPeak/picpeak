@@ -547,45 +547,77 @@ export const BillDetailPage: React.FC = () => {
             ))}
             {(data.stripeAlerts || []).map((a) => {
               const ref = a.paymentIntentId || a.checkoutSessionId || `#${a.attemptId}`;
-              let message: string;
+              const isAcknowledged = Boolean(a.acknowledgedAt) && !a.recoveryNeedsAttention;
+              const hasRefund = Number(a.refundedAmountMinor || 0) > 0;
+              const hasActiveDispute = a.status === 'disputed'
+                || (Boolean(a.disputeStatus) && !['won', 'warning_closed'].includes(a.disputeStatus!));
+              const messages: Array<{ key: string; text: string }> = [];
+
               if (a.reviewReason === 'overpaid_cross_method') {
-                message = t('bills.stripeAlert.overpaidCrossMethod', 'A Stripe card payment ({{reference}}) overlapped with another recorded payment on this invoice. Both transactions are recorded in the payment log; refund the overpayment in Stripe and record an accounting correction or Storno.', { reference: ref });
-              } else if (a.reviewReason === 'paid_after_cancel') {
-                message = t('bills.stripeAlert.paidAfterCancel', 'A Stripe card payment ({{reference}}) arrived after this invoice was cancelled. It was not applied to the cancelled invoice; refund the charge in Stripe.', { reference: ref });
-              } else if (a.reviewReason === 'partial_refund' || a.reviewReason === 'full_refund_logged') {
-                message = t('bills.stripeAlert.refunded', 'Stripe reported a refund ({{refunded}} of {{received}}) for payment {{reference}}. The original payment log entry was kept intact; record a Storno or accounting adjustment as needed.', {
-                  refunded: formatMoneyMinor(Number(a.refundedAmountMinor || 0), a.currency),
-                  received: formatMoneyMinor(Number(a.receivedAmountMinor ?? a.amountMinor), a.currency),
-                  reference: ref,
+                messages.push({
+                  key: 'reason',
+                  text: t('bills.stripeAlert.overpaidCrossMethod', 'A Stripe card payment ({{reference}}) overlapped with another recorded payment on this invoice. Both transactions are recorded in the payment log; refund the overpayment in Stripe and record an accounting correction or Storno.', { reference: ref }),
                 });
-              } else if (a.reviewReason === 'dispute_open' || a.reviewReason === 'dispute_lost') {
-                message = t('bills.stripeAlert.disputed', 'Stripe reported a card dispute ({{disputeStatus}}) for payment {{reference}}. Review in Stripe Dashboard and record a Storno or adjustment if lost.', {
-                  disputeStatus: a.disputeStatus || a.status,
-                  reference: ref,
+              } else if (a.reviewReason === 'paid_after_cancel') {
+                messages.push({
+                  key: 'reason',
+                  text: t('bills.stripeAlert.paidAfterCancel', 'A Stripe card payment ({{reference}}) arrived after this invoice was cancelled. It was not applied to the cancelled invoice; refund the charge in Stripe.', { reference: ref }),
                 });
               } else if (a.reviewReason === 'amount_mismatch' || a.reviewReason === 'currency_mismatch' || a.reviewReason === 'account_mismatch') {
-                message = t('bills.stripeAlert.mismatch', 'Stripe payment {{reference}} did not match the expected invoice amount, currency, or account and was held for review instead of auto-settling.', { reference: ref });
+                messages.push({
+                  key: 'reason',
+                  text: t('bills.stripeAlert.mismatch', 'Stripe payment {{reference}} did not match the expected invoice amount, currency, or account and was held for review instead of auto-settling.', { reference: ref }),
+                });
               } else if (a.reviewReason === 'refund_failed') {
-                message = t('bills.stripeAlert.refundFailed', 'Stripe reported that a refund failed for payment {{reference}}. Check the refund in Stripe Dashboard.', { reference: ref });
+                messages.push({
+                  key: 'reason',
+                  text: t('bills.stripeAlert.refundFailed', 'Stripe reported that a refund failed for payment {{reference}}. Check the refund in Stripe Dashboard.', { reference: ref }),
+                });
               } else if (a.reviewReason === 'invoice_not_issued') {
-                message = t('bills.stripeAlert.invoiceNotIssued', 'A Stripe card payment ({{reference}}) arrived while this invoice was not yet issued. It was held for review instead of auto-settling.', { reference: ref });
-              } else {
-                message = t('bills.stripeAlert.recoveryFailed', 'Stripe payment reconciliation needs attention for {{reference}}. Use "Check with Stripe" or inspect the session in Stripe Dashboard.', { reference: ref });
+                messages.push({
+                  key: 'reason',
+                  text: t('bills.stripeAlert.invoiceNotIssued', 'A Stripe card payment ({{reference}}) arrived while this invoice was not yet issued. It was held for review instead of auto-settling.', { reference: ref }),
+                });
+              } else if (a.reviewReason === 'recovery_failed' || (a.recoveryNeedsAttention && !hasRefund && !hasActiveDispute)) {
+                messages.push({
+                  key: 'reason',
+                  text: t('bills.stripeAlert.recoveryFailed', 'Stripe payment reconciliation needs attention for {{reference}}. Use "Check with Stripe" or inspect the session in Stripe Dashboard.', { reference: ref }),
+                });
               }
-              const isAcknowledged = Boolean(a.acknowledgedAt) && !a.recoveryNeedsAttention;
-              return (
+
+              if (hasRefund) {
+                messages.push({
+                  key: 'refund',
+                  text: t('bills.stripeAlert.refunded', 'Stripe reported a refund ({{refunded}} of {{received}}) for payment {{reference}}. The original payment log entry was kept intact; record a Storno or accounting adjustment as needed.', {
+                    refunded: formatMoneyMinor(Number(a.refundedAmountMinor || 0), a.currency),
+                    received: formatMoneyMinor(Number(a.receivedAmountMinor ?? a.amountMinor), a.currency),
+                    reference: ref,
+                  }),
+                });
+              }
+              if (hasActiveDispute) {
+                messages.push({
+                  key: 'dispute',
+                  text: t('bills.stripeAlert.disputed', 'Stripe reported a card dispute ({{disputeStatus}}) for payment {{reference}}. Review in Stripe Dashboard and record a Storno or adjustment if lost.', {
+                    disputeStatus: a.disputeStatus || a.status,
+                    reference: ref,
+                  }),
+                });
+              }
+
+              return messages.map((m) => (
                 <p
-                  key={a.attemptId}
+                  key={`${a.attemptId}-${m.key}`}
                   className={`mb-3 rounded-lg border p-3 text-sm ${isAcknowledged ? 'border-line bg-subtle text-soft' : 'border-danger-line bg-danger-soft text-danger-text'}`}
                 >
-                  {message}
+                  {m.text}
                   {isAcknowledged && (
                     <span className="ml-2 font-medium">
                       ({t('bills.stripeAlert.reviewedOn', 'Reviewed {{date}}', { date: fmtDate(a.acknowledgedAt!) })})
                     </span>
                   )}
                 </p>
-              );
+              ));
             })}
             {data.payments.length === 0 ? (
               <p className="text-sm text-muted">{t('bills.noPayments', 'No payments recorded yet.')}</p>

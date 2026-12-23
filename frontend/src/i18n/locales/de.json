@@ -8903,6 +8903,7 @@
         "cancelled": "Die Kartenzahlung wurde abgebrochen. Sie können es erneut versuchen oder per Überweisung bezahlen.",
         "failed": "Die Kartenzahlung konnte nicht abgeschlossen werden. Sie können es erneut versuchen oder per Überweisung bezahlen.",
         "pending": "Zahlung vom Kartenanbieter erhalten — Bestätigung steht noch aus. Die Bankverbindung bleibt auf Ihrem PDF, falls Sie die Kartenzahlung nicht abgeschlossen haben.",
+        "notConfirmed": "Es wurde noch keine abgeschlossene Kartenzahlung bestätigt. Sie können es erneut versuchen oder per Überweisung zahlen.",
         "checkLater": "Der Zahlungsstatus konnte gerade nicht geprüft werden. Bitte aktualisieren Sie in einem Moment.",
         "alreadyPaid": "Diese Rechnung ist bereits bezahlt.",
         "alreadyConfirming": "Die Zahlung wird bereits bestätigt.",

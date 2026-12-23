@@ -61,7 +61,9 @@ function isCheckoutBaseAllowed(base) {
   if (process.env.NODE_ENV === 'production') {
     try {
       const url = new URL(base);
-      return url.protocol === 'https:' && !isLoopbackBase(base) && !url.hostname.endsWith('.localhost');
+      return url.protocol === 'https:'
+        && !url.username && !url.password && !url.search && !url.hash
+        && !isLoopbackBase(base) && !url.hostname.endsWith('.localhost');
     } catch {
       return false;
     }
@@ -230,11 +232,13 @@ async function getCustomerInvoicePaymentSummaries(customerAccountId, invoiceIds)
 }
 
 async function safeExpireSession(client, sessionId) {
-  if (!client || !sessionId) return;
+  if (!client || !sessionId) return false;
   try {
     await client.checkout.sessions.expire(sessionId);
+    return true;
   } catch (_) {
     // Session may already be complete or expired; caller always re-retrieves.
+    return false;
   }
 }
 
@@ -264,7 +268,7 @@ async function resolvePaymentIntentAndCharge(session, client) {
 
 async function reconcileChargeRefund(attempt, charge, nowIso = new Date().toISOString()) {
   if (!charge || !(Number(charge.amount_refunded) > 0)) return false;
-  const refundedMinor = fromStripeAmount(charge.amount_refunded, attempt.currency);
+  const refundedMinor = fromStripeAmount(charge.amount_refunded, charge.currency || attempt.currency);
   const receivedMinor = attempt.received_amount_minor != null
     ? ensureInt(attempt.received_amount_minor)
     : ensureInt(attempt.amount_minor);
@@ -276,16 +280,25 @@ async function reconcileChargeRefund(attempt, charge, nowIso = new Date().toISOS
     if (trx.client.config.client === 'pg') q.forUpdate();
     const fresh = await q.first();
     if (!fresh) return false;
+    const prevRefunded = ensureInt(fresh.refunded_amount_minor || 0);
     // Do not downgrade an active open/lost dispute back to partial refund, and
-    // keep higher-priority review reasons (paid_after_cancel, overpaid_cross_method)
-    // visible on partial refunds so the operator alert is never silently dropped.
+    // keep higher-priority hold/review reasons visible on partial refunds so
+    // the operator alert is never silently dropped.
     const preserveDispute = fresh.status === 'disputed' && !isFullRefund;
-    const preserveReviewReason = !isFullRefund
-      && ['paid_after_cancel', 'overpaid_cross_method'].includes(fresh.review_reason);
+    const preserveReviewReason = !isFullRefund && (
+      [
+        'paid_after_cancel',
+        'overpaid_cross_method',
+        'amount_mismatch',
+        'currency_mismatch',
+        'account_mismatch',
+        'invoice_not_issued',
+      ].includes(fresh.review_reason)
+      || (fresh.review_reason === 'refund_failed' && refundedMinor <= prevRefunded)
+    );
     const nextReason = preserveDispute || preserveReviewReason
       ? fresh.review_reason
       : (isFullRefund ? 'full_refund_logged' : 'partial_refund');
-    const prevRefunded = ensureInt(fresh.refunded_amount_minor || 0);
     if (refundedMinor <= prevRefunded && fresh.status === (preserveDispute ? fresh.status : nextStatus) && fresh.review_reason === nextReason) {
       return false;
     }
@@ -400,7 +413,7 @@ async function reconcileSession(attempt, session, { failed = false, client = nul
           patch.recovery_attempts = 0;
           patch.recovery_error = null;
         }
-      } else if (session.status === 'complete' && session.payment_status !== 'paid') {
+      } else if (session.status === 'complete') {
         if (failed || ['canceled', 'requires_payment_method'].includes(paymentIntent?.status)) {
           patch.status = 'failed';
           patch.open_invoice_lock = null;
@@ -847,18 +860,17 @@ async function createOrReuseCheckout(invoiceId, customerSession) {
           await safeExpireSession(client, existing.checkout_session_id);
           const recheck = await retrieveAuthoritativeSession(client, existing.checkout_session_id);
           const afterExpire = await reconcileSession(existing, recheck, { client });
-          if (afterExpire && !OPEN_STATUSES.includes(afterExpire.status)) {
-            if (afterExpire.status === 'settled' || afterExpire.status === 'needs_review') {
-              return {
-                status: afterExpire.status,
-                attemptKey: existing.attempt_key,
-                amountMinor: ensureInt(existing.amount_minor),
-                currency: existing.currency,
-              };
-            }
-          } else {
+          if (afterExpire && (afterExpire.status === 'settled' || afterExpire.status === 'needs_review' || afterExpire.status === 'processing')) {
+            return {
+              status: afterExpire.status,
+              attemptKey: existing.attempt_key,
+              amountMinor: ensureInt(existing.amount_minor),
+              currency: existing.currency,
+            };
+          }
+          if (afterExpire?.status === 'open') {
             await withTrustedCrmAccess('customer portal: release superseded attempt', () => db('invoice_stripe_payments')
-              .where({ id: existing.id, open_invoice_lock: invoice.id })
+              .where({ id: existing.id, open_invoice_lock: invoice.id, status: 'open' })
               .update({
                 status: 'expired',
                 open_invoice_lock: null,
@@ -884,7 +896,11 @@ async function createOrReuseCheckout(invoiceId, customerSession) {
         }
         const freshCreds = await paymentSettings.credentials(trx);
         const freshConfig = paymentSettings.configurationOf(freshCreds);
-        if (Boolean(freshConfig.test_mode) !== Boolean(stripeConfig.test_mode)) {
+        const freshAccountId = paymentSettings.resolveStripeAccountId(freshCreds);
+        if (
+          Boolean(freshConfig.test_mode) !== Boolean(stripeConfig.test_mode)
+          || (freshAccountId || null) !== (stripeAccountId || null)
+        ) {
           throw new AppError('Payment configuration changed. Please try again.', 409, 'PAYMENT_CONFIG_CHANGED');
         }
 
@@ -1022,7 +1038,7 @@ async function createOrReuseCheckout(invoiceId, customerSession) {
       await safeExpireSession(client, session.id);
       const recheck = await retrieveAuthoritativeSession(client, session.id);
       const reconciled = await reconcileSession(persistedAttempt, recheck, { client });
-      if (reconciled?.status === 'settled' || reconciled?.status === 'needs_review') {
+      if (reconciled?.status === 'settled' || reconciled?.status === 'needs_review' || reconciled?.status === 'processing') {
         return {
           status: reconciled.status,
           attemptKey,
@@ -1030,9 +1046,9 @@ async function createOrReuseCheckout(invoiceId, customerSession) {
           currency: reserved.currency,
         };
       }
-      if (reconciled && OPEN_STATUSES.includes(reconciled.status)) {
+      if (reconciled?.status === 'open') {
         await withTrustedCrmAccess('customer portal: cancel superseded in-flight attempt', () => db('invoice_stripe_payments')
-          .where({ id: reserved.id, open_invoice_lock: reserved.invoice.id })
+          .where({ id: reserved.id, open_invoice_lock: reserved.invoice.id, status: 'open' })
           .update({
             status: 'cancelled',
             open_invoice_lock: null,
@@ -1058,11 +1074,14 @@ async function reconcilePaymentEvent(event, client, { preloadedDispute = null } 
   const object = event.data?.object;
   if (!object) return false;
   const paymentIntentId = idOf(object.payment_intent) || (object.object === 'payment_intent' ? object.id : null);
-  if (!paymentIntentId) return false;
+  const chargeId = idOf(object.charge) || (object.object === 'charge' ? object.id : null);
+  if (!paymentIntentId && !chargeId) return false;
 
-  const attempt = await withTrustedCrmAccess('stripe webhook: lookup invoice payment by PI', () => db('invoice_stripe_payments')
-    .where({ payment_intent_id: paymentIntentId })
-    .first());
+  const attempt = await withTrustedCrmAccess('stripe webhook: lookup invoice payment', () => (
+    paymentIntentId
+      ? db('invoice_stripe_payments').where({ payment_intent_id: paymentIntentId }).first()
+      : db('invoice_stripe_payments').where({ charge_id: chargeId }).first()
+  ));
   if (!attempt) return false;
 
   if (typeof event.livemode === 'boolean' && event.livemode !== !attempt.test_mode) {
@@ -1282,12 +1301,13 @@ async function refreshAttemptForCustomer(invoiceId, attemptKey, customerId, { ca
       const config = paymentSettings.configurationOf(creds);
       if (config.checkout_configured && Boolean(config.test_mode) === Boolean(attempt.test_mode)) {
         const client = await stripeClient(creds);
+        let didExpire = false;
         if (cancelled && attempt.status === 'open') {
-          await safeExpireSession(client, attempt.checkout_session_id);
+          didExpire = await safeExpireSession(client, attempt.checkout_session_id);
         }
         const session = await retrieveAuthoritativeSession(client, attempt.checkout_session_id);
         current = await reconcileSession(attempt, session, { client });
-        if (cancelled && current?.status === 'expired') {
+        if (cancelled && didExpire && current?.status === 'expired') {
           await withTrustedCrmAccess('customer portal: mark attempt cancelled', () => db('invoice_stripe_payments')
             .where({ id: current.id, status: 'expired' })
             .update({ status: 'cancelled', updated_at: new Date().toISOString() }));
@@ -1343,9 +1363,9 @@ async function expireOpenAttemptsForInvoice(invoiceId, reason = 'invoice_changed
       await safeExpireSession(client, attempt.checkout_session_id);
       const session = await retrieveAuthoritativeSession(client, attempt.checkout_session_id);
       const updated = await reconcileSession(attempt, session, { client });
-      if (updated && OPEN_STATUSES.includes(updated.status)) {
+      if (updated?.status === 'open') {
         await withTrustedCrmAccess('invoice stripe: release cancelled attempt', () => db('invoice_stripe_payments')
-          .where({ id: updated.id, open_invoice_lock: invoiceId })
+          .where({ id: updated.id, open_invoice_lock: invoiceId, status: 'open' })
           .update({
             status: 'cancelled',
             open_invoice_lock: null,
@@ -1400,12 +1420,26 @@ async function reconcileAttemptByAdmin(invoiceId, attemptId, adminId) {
     const session = await retrieveAuthoritativeSession(client, current.checkout_session_id);
     current = await reconcileSession(current, session, { client });
     let chargeObj = null;
-    if (current.charge_id && client?.charges?.retrieve) {
-      chargeObj = await client.charges.retrieve(current.charge_id);
-      if (Number(chargeObj?.amount_refunded) > 0) {
-        await reconcileChargeRefund(current, chargeObj);
+    if (!current.charge_id && current.payment_intent_id && client?.paymentIntents?.retrieve) {
+      const pi = await client.paymentIntents.retrieve(current.payment_intent_id, { expand: ['latest_charge'] });
+      const latestChargeId = idOf(pi?.latest_charge);
+      if (latestChargeId) {
+        await db('invoice_stripe_payments')
+          .where({ id: attempt.id })
+          .whereNull('charge_id')
+          .update({ charge_id: latestChargeId, updated_at: new Date().toISOString() });
         current = await db('invoice_stripe_payments').where({ id: attempt.id }).first();
+        if (pi?.latest_charge && typeof pi.latest_charge === 'object') {
+          chargeObj = pi.latest_charge;
+        }
       }
+    }
+    if (!chargeObj && current.charge_id && client?.charges?.retrieve) {
+      chargeObj = await client.charges.retrieve(current.charge_id);
+    }
+    if (chargeObj && Number(chargeObj.amount_refunded) > 0) {
+      await reconcileChargeRefund(current, chargeObj);
+      current = await db('invoice_stripe_payments').where({ id: attempt.id }).first();
     }
     let disputeObj = null;
     if (current.dispute_id && client?.disputes?.retrieve) {

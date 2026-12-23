@@ -84,12 +84,22 @@ export const CustomerBillsPage: React.FC = () => {
         message: t('customer.bills.stripe.failed', 'The card payment did not complete. You can try again or pay by bank transfer.'),
       });
       void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
-    } else {
+    } else if (res.attemptStatus === 'processing') {
       setStripeBanner({
         tone: 'info',
         message: t(
           'customer.bills.stripe.pending',
           'Payment received by your card provider — waiting for confirmation. Bank transfer details remain on your PDF if you did not complete card payment.',
+        ),
+        checkTarget: { invoiceId, attemptKey },
+      });
+      void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+    } else {
+      setStripeBanner({
+        tone: 'info',
+        message: t(
+          'customer.bills.stripe.notConfirmed',
+          'No completed card payment has been confirmed yet. You can try again or pay by bank transfer.',
         ),
         checkTarget: { invoiceId, attemptKey },
       });

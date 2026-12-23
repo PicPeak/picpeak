@@ -1,7 +1,7 @@
 'use strict';
 
 const { db } = require('../database/db');
-const { whereTimestamp } = require('../utils/dbCompat');
+const { isPostgreSQL, whereTimestamp, sqliteTimestampMs } = require('../utils/dbCompat');
 const { withTrustedCrmAccess } = require('../database/crmAccess');
 const { scheduledTask } = require('./scheduledTask');
 const lease = require('./maintenanceJobState');
@@ -51,10 +51,17 @@ async function reconcileInvoiceStripePayments() {
     await withTrustedCrmAccess('invoice stripe recovery reconciler', async () => {
       const config = await stripeConfiguration();
       const now = new Date();
-      const attempts = await db('invoice_stripe_payments')
+      const attemptsQuery = db('invoice_stripe_payments')
         .whereIn('status', OPEN_STATUSES)
-        .where((q) => q.whereNull('recovery_next_at').orWhere((sub) => whereTimestamp(sub, 'recovery_next_at', '<=', now)))
-        .orderByRaw('COALESCE(recovery_next_at, created_at)')
+        .where((q) => q.whereNull('recovery_next_at').orWhere((sub) => whereTimestamp(sub, 'recovery_next_at', '<=', now)));
+      if (isPostgreSQL()) {
+        attemptsQuery.orderByRaw('COALESCE(recovery_next_at, created_at)');
+      } else {
+        const nextMs = sqliteTimestampMs('recovery_next_at');
+        const createdMs = sqliteTimestampMs('created_at');
+        attemptsQuery.orderByRaw(`COALESCE(${nextMs.sql}, ${createdMs.sql})`, [...nextMs.bindings, ...createdMs.bindings]);
+      }
+      const attempts = await attemptsQuery
         .orderBy('id')
         .limit(20);
 
