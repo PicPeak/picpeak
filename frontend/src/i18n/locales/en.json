@@ -14053,7 +14053,12 @@
     "webhookUrlAfterCreate": "After creating this connection, copy its Connection ID and exact Webhook URL (/api/print-sales/connectors/<id>/events) into your connector’s .env if you enable inbound push updates.",
     "webhookUrlHeading": "Inbound webhook callback URL",
     "zoneBadge": "zone: {{zone}}",
-    "zoneKeyFormatError": "Use letters, numbers, dots, dashes, or underscores (no spaces)."
+    "zoneKeyFormatError": "Use letters, numbers, dots, dashes, or underscores (no spaces).",
+    "staleReason": {
+      "profile_missing": "Stale: profile removed",
+      "revision_changed": "Stale: revision changed",
+      "version_changed": "Stale: version hash changed"
+    }
   },
   "gifts": {
     "title": "Gifts",
