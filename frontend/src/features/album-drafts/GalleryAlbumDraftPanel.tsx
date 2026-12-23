@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, MessageSquare } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, MessageSquare, AlertTriangle } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { Button } from '../../components/common';
 import { AuthenticatedImage } from '../../components/common/AuthenticatedImage';
 import { rectToPercentStyle } from './layoutGeometry';
 import { albumDraftsApi, type ClientAlbumDraft } from './model';
@@ -98,14 +99,17 @@ export const GalleryAlbumDraftPanel: React.FC<GalleryAlbumDraftPanelProps> = ({ 
 
   return (
     <div className={className}>
-    <section className="my-6 rounded-xl border border-border-token bg-surface p-4 sm:p-6 space-y-4">
+    <section
+      aria-label={t('albumDrafts.client.sectionLabel', 'Album draft review')}
+      className="my-6 rounded-xl border border-border-token bg-surface p-4 sm:p-6 space-y-4"
+    >
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-lg font-semibold text-theme flex items-center gap-2">
-            <BookOpen className="w-5 h-5" />
+            <BookOpen className="w-5 h-5 shrink-0" aria-hidden="true" />
             {activeDraft.title}
           </h2>
-          <p className="text-sm text-muted-theme mt-0.5">
+          <p className="text-sm text-muted-theme mt-0.5 tabular-nums">
             {t('albumDrafts.client.subtitle', 'Revision #{{num}} · {{count}} spreads', {
               num: activeDraft.revisionNumber,
               count: activeDraft.spreads.length,
@@ -114,12 +118,13 @@ export const GalleryAlbumDraftPanel: React.FC<GalleryAlbumDraftPanelProps> = ({ 
         </div>
         {drafts.length > 1 && (
           <select
+            aria-label={t('albumDrafts.client.selectDraft', 'Select album draft')}
             value={activeDraft.id}
             onChange={(e) => {
               setActiveDraftId(e.target.value);
               setSpreadIdx(0);
             }}
-            className="rounded-md border border-border-token bg-surface px-3 py-1.5 text-sm text-theme"
+            className="rounded-md border border-border-token bg-surface px-3 py-2 text-sm text-theme focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             {drafts.map((d) => (
               <option key={d.id} value={d.id}>{d.title}</option>
@@ -129,9 +134,12 @@ export const GalleryAlbumDraftPanel: React.FC<GalleryAlbumDraftPanelProps> = ({ 
       </div>
 
       {activeDraft.approvalStatus === 'approved' && activeDraft.fresh && (
-        <div className="rounded-lg border border-border-token bg-surface px-3 py-2 text-sm text-theme flex items-center gap-2 flex-wrap">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{t('albumDrafts.client.approvedBanner', 'You approved this exact draft revision.')}</span>
+        <div
+          role="status"
+          className="rounded-lg border border-border-token bg-surface px-3.5 py-2.5 text-sm text-status hue-success flex items-center gap-2 flex-wrap"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="font-medium">{t('albumDrafts.client.approvedBanner', 'You approved this exact draft revision.')}</span>
           {activeDraft.latestApproval?.approvedAt && (
             <span className="text-xs text-muted-theme">
               {activeDraft.latestApproval.actorName ? `${activeDraft.latestApproval.actorName} · ` : ''}
@@ -142,8 +150,12 @@ export const GalleryAlbumDraftPanel: React.FC<GalleryAlbumDraftPanelProps> = ({ 
       )}
 
       {(activeDraft.approvalStatus === 'stale' || !activeDraft.fresh) && (
-        <div className="rounded-lg border border-border-token bg-surface px-3 py-2 text-sm text-muted-theme">
-          {t('albumDrafts.client.staleBanner', 'One or more photos or the layout changed since the previous approval. Please review this draft again before approving.')}
+        <div
+          role="alert"
+          className="rounded-lg border border-border-token bg-surface px-3.5 py-2.5 text-sm text-status hue-warning flex items-start gap-2"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{t('albumDrafts.client.staleBanner', 'One or more photos or the layout changed since the previous approval. Please review this draft again before approving.')}</span>
         </div>
       )}
 
@@ -184,30 +196,34 @@ export const GalleryAlbumDraftPanel: React.FC<GalleryAlbumDraftPanelProps> = ({ 
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-[38px]"
               disabled={spreadIdx === 0}
+              leftIcon={<ChevronLeft className="w-4 h-4" aria-hidden="true" />}
               onClick={() => setSpreadIdx((i) => Math.max(0, i - 1))}
-              className="inline-flex items-center gap-1 rounded-md border border-border-token px-3 py-1.5 text-sm text-theme disabled:opacity-40"
             >
-              <ChevronLeft className="w-4 h-4" />
               {t('common.previous', 'Previous')}
-            </button>
-            <span className="text-sm text-muted-theme">
+            </Button>
+            <span className="text-sm text-muted-theme tabular-nums" aria-live="polite">
               {t('albumDrafts.client.spreadCounter', 'Spread {{current}} of {{total}}', {
                 current: spreadIdx + 1,
                 total: activeDraft.spreads.length,
               })}
             </span>
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-[38px]"
               disabled={spreadIdx >= activeDraft.spreads.length - 1}
+              rightIcon={<ChevronRight className="w-4 h-4" aria-hidden="true" />}
               onClick={() => setSpreadIdx((i) => Math.min(activeDraft.spreads.length - 1, i + 1))}
-              className="inline-flex items-center gap-1 rounded-md border border-border-token px-3 py-1.5 text-sm text-theme disabled:opacity-40"
             >
               {t('common.next', 'Next')}
-              <ChevronRight className="w-4 h-4" />
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -232,24 +248,28 @@ export const GalleryAlbumDraftPanel: React.FC<GalleryAlbumDraftPanelProps> = ({ 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-border-token">
           <div className="space-y-2">
             <h3 className="text-sm font-medium text-theme flex items-center gap-1.5">
-              <MessageSquare className="w-4 h-4" />
+              <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
               {t('albumDrafts.client.noteTitle', 'Add a note for this spread')}
             </h3>
             <textarea
               rows={2}
+              aria-label={t('albumDrafts.client.noteTitle', 'Add a note for this spread')}
               value={commentBody}
               onChange={(e) => setCommentBody(e.target.value)}
               placeholder={t('albumDrafts.client.notePlaceholder', 'Share any swap or caption feedback…')}
-              className="w-full rounded-md border border-border-token bg-surface px-3 py-2 text-sm text-theme"
+              className="w-full rounded-md border border-border-token bg-surface px-3 py-2 text-sm text-theme focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             />
-            <button
+            <Button
               type="button"
-              disabled={!commentBody.trim() || commentMutation.isPending}
+              variant="outline"
+              size="sm"
+              className="min-h-[38px]"
+              disabled={!commentBody.trim()}
+              isLoading={commentMutation.isPending}
               onClick={() => commentMutation.mutate(activeDraft)}
-              className="rounded-md border border-border-token px-3 py-1.5 text-sm font-medium text-theme disabled:opacity-50"
             >
               {t('albumDrafts.client.sendNote', 'Send note')}
-            </button>
+            </Button>
           </div>
 
           <div className="space-y-2">
@@ -258,26 +278,31 @@ export const GalleryAlbumDraftPanel: React.FC<GalleryAlbumDraftPanelProps> = ({ 
             </h3>
             <input
               type="text"
+              aria-label={t('albumDrafts.client.yourName', 'Your name')}
               value={approverName}
               onChange={(e) => setApproverName(e.target.value)}
               placeholder={t('albumDrafts.client.yourName', 'Your name')}
-              className="w-full rounded-md border border-border-token bg-surface px-3 py-1.5 text-sm text-theme"
+              className="w-full rounded-md border border-border-token bg-surface px-3 py-2 text-sm text-theme focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             />
             <input
               type="text"
+              aria-label={t('albumDrafts.client.optionalNote', 'Optional approval note')}
               value={approverNotes}
               onChange={(e) => setApproverNotes(e.target.value)}
               placeholder={t('albumDrafts.client.optionalNote', 'Optional approval note')}
-              className="w-full rounded-md border border-border-token bg-surface px-3 py-1.5 text-sm text-theme"
+              className="w-full rounded-md border border-border-token bg-surface px-3 py-2 text-sm text-theme focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             />
-            <button
+            <Button
               type="button"
-              disabled={!activeDraft.fresh || activeDraft.approvalStatus === 'approved' || approveMutation.isPending}
+              variant="primary"
+              size="sm"
+              className="min-h-[38px]"
+              disabled={!activeDraft.fresh || activeDraft.approvalStatus === 'approved'}
+              isLoading={approveMutation.isPending}
               onClick={() => approveMutation.mutate(activeDraft)}
-              className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
             >
               {t('albumDrafts.client.approveButton', 'Approve this exact draft')}
-            </button>
+            </Button>
           </div>
         </div>
       )}

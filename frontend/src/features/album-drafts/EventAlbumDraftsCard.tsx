@@ -78,7 +78,7 @@ export const EventAlbumDraftsCard: React.FC<EventAlbumDraftsCardProps> = ({ even
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-soft" />
+            <BookOpen className="w-5 h-5 text-soft shrink-0" aria-hidden="true" />
             {t('albumDrafts.cardTitle', 'Album drafts')}
           </h2>
           <p className="text-sm text-soft mt-1">
@@ -89,8 +89,9 @@ export const EventAlbumDraftsCard: React.FC<EventAlbumDraftsCardProps> = ({ even
           <Button
             size="sm"
             variant="outline"
-            leftIcon={<Plus className="w-4 h-4" />}
+            leftIcon={<Plus className="w-4 h-4" aria-hidden="true" />}
             disabled={eligibleCount === 0}
+            aria-expanded={showCreate}
             onClick={() => setShowCreate((v) => !v)}
           >
             {t('albumDrafts.generateButton', 'Generate album draft')}
@@ -108,18 +109,19 @@ export const EventAlbumDraftsCard: React.FC<EventAlbumDraftsCardProps> = ({ even
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder={t('albumDrafts.defaultTitle', 'Album draft')}
-                className="w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading"
+                className="w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
             </label>
-            <label className="block text-sm text-body">
-              <span className="block mb-1 font-medium">{t('albumDrafts.targetPhotos', 'Target photos')}</span>
+            <fieldset className="block text-sm text-body">
+              <legend className="block mb-1 font-medium">{t('albumDrafts.targetPhotos', 'Target photos')}</legend>
               <div className="flex items-center gap-2">
                 <select
+                  aria-label={t('albumDrafts.targetPhotosPreset', 'Target photo count preset')}
                   value={TARGET_PRESETS.includes(targetPhotos) ? targetPhotos : 'custom'}
                   onChange={(e) => {
                     if (e.target.value !== 'custom') setTargetPhotos(Number(e.target.value));
                   }}
-                  className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading"
+                  className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   {TARGET_PRESETS.map((n) => (
                     <option key={n} value={n}>{n}</option>
@@ -128,14 +130,15 @@ export const EventAlbumDraftsCard: React.FC<EventAlbumDraftsCardProps> = ({ even
                 </select>
                 <input
                   type="number"
+                  aria-label={t('albumDrafts.targetPhotosCustom', 'Custom target photo count')}
                   min={10}
                   max={100}
                   value={targetPhotos}
                   onChange={(e) => setTargetPhotos(Math.max(10, Math.min(100, Number(e.target.value) || 80)))}
-                  className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm text-heading"
+                  className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm text-heading tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 />
               </div>
-            </label>
+            </fieldset>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block text-sm text-body">
@@ -144,7 +147,7 @@ export const EventAlbumDraftsCard: React.FC<EventAlbumDraftsCardProps> = ({ even
                 value={formatPreset}
                 disabled={Boolean(linkedOfferId)}
                 onChange={(e) => setFormatPreset(e.target.value as AlbumDraftFormatShape)}
-                className="w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading disabled:opacity-50"
+                className="w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {FORMAT_PRESETS.map((p) => (
                   <option key={p.shape} value={p.shape}>{p.label}</option>
@@ -157,7 +160,7 @@ export const EventAlbumDraftsCard: React.FC<EventAlbumDraftsCardProps> = ({ even
                 <select
                   value={linkedOfferId}
                   onChange={(e) => setLinkedOfferId(e.target.value)}
-                  className="w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading"
+                  className="w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <option value="">{t('albumDrafts.noLinkedOffer', 'Standalone preset')}</option>
                   {offers.map((offer) => (

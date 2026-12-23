@@ -245,10 +245,10 @@ export const AlbumDraftEditorPage: React.FC = () => {
         </div>
         {canEdit && (
           <div className="flex items-center gap-2 flex-wrap">
-            <Button size="sm" variant="outline" leftIcon={<History className="w-4 h-4" />} onClick={() => setShowHistory((v) => !v)}>
+            <Button size="sm" variant="outline" aria-expanded={showHistory} leftIcon={<History className="w-4 h-4" aria-hidden="true" />} onClick={() => setShowHistory((v) => !v)}>
               {t('albumDrafts.historyButton', 'History ({{count}})', { count: data.revisions.length })}
             </Button>
-            <Button size="sm" variant="outline" leftIcon={<RefreshCw className="w-4 h-4" />} onClick={() => setShowRegenerate((v) => !v)}>
+            <Button size="sm" variant="outline" aria-expanded={showRegenerate} leftIcon={<RefreshCw className="w-4 h-4" aria-hidden="true" />} onClick={() => setShowRegenerate((v) => !v)}>
               {t('albumDrafts.regenerateButton', 'Regenerate')}
             </Button>
             {dirty && (
@@ -394,26 +394,32 @@ export const AlbumDraftEditorPage: React.FC = () => {
             <div className="flex items-center justify-between mb-2 px-1">
               <span className="text-xs font-semibold uppercase tracking-wide text-soft">{t('albumDrafts.spreadsUnit', 'Spreads')}</span>
               {canEdit && (
-                <div className="flex gap-1">
-                  {FORMAT_PRESETS.map((p) => (
-                    <button
-                      key={p.shape}
-                      type="button"
-                      title={`Reflow to ${p.label}`}
-                      onClick={() => reflowMutation.mutate(p.shape)}
-                      className={`text-[10px] px-1.5 py-0.5 rounded border ${
-                        currentRev.formatSpec.shape === p.shape
-                          ? 'border-accent text-accent'
-                          : 'border-line text-soft hover:text-heading'
-                      }`}
-                    >
-                      {p.shape[0].toUpperCase()}
-                    </button>
-                  ))}
+                <div className="flex gap-1" role="group" aria-label={t('albumDrafts.formatLabel', 'Spread format')}>
+                  {FORMAT_PRESETS.map((p) => {
+                    const active = currentRev.formatSpec.shape === p.shape;
+                    return (
+                      <button
+                        key={p.shape}
+                        type="button"
+                        title={t('albumDrafts.reflowTo', 'Reflow to {{label}}', { label: p.label })}
+                        aria-label={t('albumDrafts.reflowTo', 'Reflow to {{label}}', { label: p.label })}
+                        aria-pressed={active}
+                        disabled={reflowMutation.isPending}
+                        onClick={() => reflowMutation.mutate(p.shape)}
+                        className={`min-h-[28px] min-w-[28px] text-xs px-2 py-0.5 rounded border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 ${
+                          active
+                            ? 'border-accent text-accent font-medium'
+                            : 'border-line text-soft hover:text-heading'
+                        }`}
+                      >
+                        {p.shape[0].toUpperCase()}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
-            <ul className="space-y-1 max-h-[540px] overflow-y-auto">
+            <ul className="space-y-1 max-h-56 lg:max-h-[540px] overflow-y-auto">
               {spreads.map((sp, idx) => (
                 <li
                   key={sp.id}
@@ -425,20 +431,21 @@ export const AlbumDraftEditorPage: React.FC = () => {
                 >
                   <button
                     type="button"
+                    aria-current={idx === selectedSpreadIdx ? 'true' : undefined}
                     onClick={() => {
                       setSelectedSpreadIdx(idx);
                       setReplaceSlotIdx(null);
                     }}
-                    className="flex-1 text-left py-0.5"
+                    className="flex-1 text-left py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     {t('albumDrafts.spreadLabel', 'Spread {{num}}', { num: idx + 1 })}
-                    <span className="text-xs text-soft ml-1">({sp.slots.length})</span>
+                    <span className="text-xs text-soft ml-1 tabular-nums">({sp.slots.length})</span>
                   </button>
                   {canEdit && (
                     <span className="inline-flex gap-0.5 shrink-0">
                       <button
                         type="button"
-                        aria-label="Move spread up"
+                        aria-label={t('albumDrafts.moveSpreadUp', 'Move spread {{num}} up', { num: idx + 1 })}
                         disabled={idx === 0}
                         onClick={() => {
                           if (idx === 0) return;
@@ -446,13 +453,13 @@ export const AlbumDraftEditorPage: React.FC = () => {
                           setSelectedSpreadIdx(idx - 1);
                           setDirty(true);
                         }}
-                        className="p-0.5 text-soft hover:text-heading disabled:opacity-30"
+                        className="p-1.5 rounded text-soft hover:text-heading disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                       >
-                        <ArrowUp className="w-3 h-3" />
+                        <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
-                        aria-label="Move spread down"
+                        aria-label={t('albumDrafts.moveSpreadDown', 'Move spread {{num}} down', { num: idx + 1 })}
                         disabled={idx >= spreads.length - 1}
                         onClick={() => {
                           if (idx >= spreads.length - 1) return;
@@ -460,9 +467,9 @@ export const AlbumDraftEditorPage: React.FC = () => {
                           setSelectedSpreadIdx(idx + 1);
                           setDirty(true);
                         }}
-                        className="p-0.5 text-soft hover:text-heading disabled:opacity-30"
+                        className="p-1.5 rounded text-soft hover:text-heading disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                       >
-                        <ArrowDown className="w-3 h-3" />
+                        <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </span>
                   )}
@@ -521,7 +528,8 @@ export const AlbumDraftEditorPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setReplaceSlotIdx(slotIdx)}
-                          className="absolute bottom-1 right-1 text-[11px] px-2 py-0.5 rounded bg-panel/90 text-heading border border-line opacity-90 hover:opacity-100"
+                          aria-label={t('albumDrafts.pickReplacement', 'Replace photo in slot {{num}}', { num: slotIdx + 1 })}
+                          className="absolute bottom-1.5 right-1.5 text-xs px-2 py-1 rounded bg-panel/90 text-heading border border-line opacity-90 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           {t('albumDrafts.replacePhoto', 'Replace')}
                         </button>
@@ -537,16 +545,22 @@ export const AlbumDraftEditorPage: React.FC = () => {
                     <span className="text-sm font-medium text-heading">
                       {t('albumDrafts.pickReplacement', 'Replace photo in slot {{num}}', { num: replaceSlotIdx + 1 })}
                     </span>
-                    <button type="button" onClick={() => setReplaceSlotIdx(null)} className="text-soft hover:text-heading">
-                      <X className="w-4 h-4" />
+                    <button
+                      type="button"
+                      aria-label={t('common.close', 'Close')}
+                      onClick={() => setReplaceSlotIdx(null)}
+                      className="p-1 rounded text-soft hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
                   <input
                     type="text"
+                    aria-label={t('albumDrafts.searchPhotos', 'Search gallery photos…')}
                     value={photoSearch}
                     onChange={(e) => setPhotoSearch(e.target.value)}
                     placeholder={t('albumDrafts.searchPhotos', 'Search gallery photos…')}
-                    className="w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading"
+                    className="w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   />
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 max-h-60 overflow-y-auto">
                     {filteredPhotos.map((p) => {
@@ -566,32 +580,36 @@ export const AlbumDraftEditorPage: React.FC = () => {
                               setReplaceSlotIdx(null);
                               setDirty(true);
                             }}
-                            className="block w-full aspect-square overflow-hidden rounded bg-subtle"
+                            className="block w-full aspect-square overflow-hidden rounded bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <AdminAuthenticatedImage src={previewUrl(p.id)} alt={p.filename} className="w-full h-full object-cover" />
                           </button>
                           <div className="flex items-center justify-center gap-2 text-xs">
                             <button
                               type="button"
-                              title="Must-use"
+                              title={t('albumDrafts.mustUseToggle', 'Must-use')}
+                              aria-label={t('albumDrafts.mustUsePhoto', 'Mark {{name}} as must-use', { name: p.filename })}
+                              aria-pressed={pinned}
                               onClick={() => {
                                 setRulesDirty(true);
                                 setMustUseIds((ids) => (ids.includes(p.id) ? ids.filter((x) => x !== p.id) : [...ids, p.id]));
                               }}
-                              className={pinned ? 'text-accent' : 'text-soft'}
+                              className={`p-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${pinned ? 'text-accent' : 'text-soft'}`}
                             >
-                              <Star className="w-3.5 h-3.5" />
+                              <Star className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                             <button
                               type="button"
-                              title="Exclude"
+                              title={t('albumDrafts.excludeToggle', 'Exclude')}
+                              aria-label={t('albumDrafts.excludePhoto', 'Exclude {{name}}', { name: p.filename })}
+                              aria-pressed={excluded}
                               onClick={() => {
                                 setRulesDirty(true);
                                 setExcludedIds((ids) => (ids.includes(p.id) ? ids.filter((x) => x !== p.id) : [...ids, p.id]));
                               }}
-                              className={excluded ? 'text-danger-text' : 'text-soft'}
+                              className={`p-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${excluded ? 'text-danger-text' : 'text-soft'}`}
                             >
-                              <X className="w-3.5 h-3.5" />
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -634,24 +652,33 @@ export const AlbumDraftEditorPage: React.FC = () => {
                   <p className="text-xs text-soft">{t('albumDrafts.noComments', 'No client notes yet.')}</p>
                 ) : (
                   <ul className="space-y-2 text-xs">
-                    {data.comments.map((c) => (
-                      <li key={c.id} className="border-t border-line pt-2 first:border-t-0 first:pt-0 flex items-start justify-between gap-2">
-                        <div>
-                          <span className="font-medium text-heading">{c.authorName || c.authorType}</span>
-                          {c.spreadId && <span className="text-soft ml-1">({c.spreadId})</span>}
-                          <p className={`text-body mt-0.5 ${c.resolvedAt ? 'line-through text-soft' : ''}`}>{c.body}</p>
-                        </div>
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => resolveCommentMutation.mutate({ commentId: c.id, resolved: !c.resolvedAt })}
-                            className="text-accent hover:underline whitespace-nowrap"
-                          >
-                            {c.resolvedAt ? t('albumDrafts.reopenNote', 'Reopen') : t('albumDrafts.resolveNote', 'Resolve')}
-                          </button>
-                        )}
-                      </li>
-                    ))}
+                    {data.comments.map((c) => {
+                      const spreadPos = c.spreadId ? spreads.findIndex((sp) => sp.id === c.spreadId) : -1;
+                      return (
+                        <li key={c.id} className="border-t border-line pt-2 first:border-t-0 first:pt-0 flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-medium text-heading">{c.authorName || c.authorType}</span>
+                            {c.spreadId && (
+                              <span className="text-soft ml-1">
+                                ({spreadPos >= 0
+                                  ? t('albumDrafts.spreadLabel', 'Spread {{num}}', { num: spreadPos + 1 })
+                                  : c.spreadId})
+                              </span>
+                            )}
+                            <p className={`text-body mt-0.5 break-words ${c.resolvedAt ? 'line-through text-soft' : ''}`}>{c.body}</p>
+                          </div>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => resolveCommentMutation.mutate({ commentId: c.id, resolved: !c.resolvedAt })}
+                              className="text-accent hover:underline whitespace-nowrap rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            >
+                              {c.resolvedAt ? t('albumDrafts.reopenNote', 'Reopen') : t('albumDrafts.resolveNote', 'Resolve')}
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </Card>
