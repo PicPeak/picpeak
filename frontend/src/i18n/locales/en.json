@@ -12343,6 +12343,20 @@
         "calloutTitle": "Auto-generated table follows the body",
         "calloutBody": "When this block is included in a contract that was created from a quote, the PDF inserts a real table of the source quote's line items (#, Description, Qty, Unit, Total) immediately after the body text above. Sub-items render indented with a ↳ marker. Contracts without a source quote skip the table and render only the body.",
         "previewExample": "Example rendered output:"
+      },
+      "systemNames": {
+        "basics_service": "Subject of contract (photo/video)",
+        "image_rights_private": "Image rights — private use",
+        "image_rights_commercial": "Image rights — commercial use",
+        "model_release_private": "Model release / personality rights — private",
+        "model_release_commercial": "Model release — commercial",
+        "model_release_minors": "Photography of minors",
+        "dsgvo_data_protection": "Data protection (GDPR)",
+        "payment_terms_reference": "Payment terms (reference)",
+        "cancellation_tiered": "Cancellation policy (tiered)",
+        "nda_mutual": "Confidentiality (mutual)",
+        "closing_jurisdiction_ch": "Closing provisions (Swiss law)",
+        "closing_jurisdiction_de": "Closing provisions (German law)"
       }
     },
     "templates": {

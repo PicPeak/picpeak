@@ -19,11 +19,14 @@ import { Input } from '../../../components/common';
 import { CONTRACT_SECTIONS, type ContractBlockSection } from '../../../services/contracts.service';
 import type { ContractLocale, LocaleText, TemplatePublishCheck } from '../../../services/contractTemplates.service';
 import { ClauseConditionField, LocaleTextField, fieldClass, iconButton, labelClass } from './TemplateEditorFields';
+import { displayContractBlockName } from '../../../utils/contractBlockLabel';
 
 export interface DraftItem {
   key: string;
   kind: 'block' | 'text';
   blockId: number | null;
+  slug?: string | null;
+  isSystem?: boolean;
   section: ContractBlockSection;
   name: string;
   heading: string;
@@ -57,7 +60,9 @@ const Clause: React.FC<ClauseProps> = ({
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.key, disabled: readOnly,
   });
-  const label = item.kind === 'block' ? item.name : (item.heading || t('contracts.templates.untitled', 'Untitled'));
+  const label = item.kind === 'block'
+    ? displayContractBlockName(t, { slug: item.slug, name: item.name, isSystem: item.isSystem })
+    : (item.heading || t('contracts.templates.untitled', 'Untitled'));
 
   // Alt+↑/↓ anywhere on the clause but inside a text field, where the
   // browser's own caret movement wins.
@@ -201,7 +206,10 @@ export const TemplateClauseList: React.FC<{
   );
   const nameOf = (id: string | number | undefined) => {
     const item = items.find((i) => i.key === id);
-    return item ? (item.kind === 'block' ? item.name : item.heading) || t('contracts.templates.untitled', 'Untitled') : '';
+    if (!item) return '';
+    return item.kind === 'block'
+      ? displayContractBlockName(t, { slug: item.slug, name: item.name, isSystem: item.isSystem })
+      : (item.heading || t('contracts.templates.untitled', 'Untitled'));
   };
   const positionOf = (id: string | number | undefined) => items.findIndex((i) => i.key === id) + 1;
   const announcements: Announcements = {

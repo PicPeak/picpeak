@@ -4808,5 +4808,23 @@
       "project_location": "Lieu (du projet)",
       "project_guests": "Nombre d'invités (du projet)"
     }
+  },
+  "contracts": {
+    "blocks": {
+      "systemNames": {
+        "basics_service": "Objet du contrat (photo/vidéo)",
+        "image_rights_private": "Droits à l’image — usage privé",
+        "image_rights_commercial": "Droits à l’image — usage commercial",
+        "model_release_private": "Cession de droit à l’image — privé",
+        "model_release_commercial": "Cession de droit à l’image — commercial",
+        "model_release_minors": "Prises de vue de mineurs",
+        "dsgvo_data_protection": "Protection des données (RGPD)",
+        "payment_terms_reference": "Conditions de paiement (référence)",
+        "cancellation_tiered": "Conditions d’annulation (échelonnées)",
+        "nda_mutual": "Confidentialité (mutuelle)",
+        "closing_jurisdiction_ch": "Dispositions finales (droit suisse)",
+        "closing_jurisdiction_de": "Dispositions finales (droit allemand)"
+      }
+    }
   }
 }

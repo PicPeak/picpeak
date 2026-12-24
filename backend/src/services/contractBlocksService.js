@@ -320,7 +320,7 @@ Sofern der Auftraggeber gesondert einwilligt, darf der Auftragnehmer ausgewählt
   },
   {
     slug: 'deposit_cancellation_ie',
-    section: 'payment',
+    section: 'commercial',
     name: 'Booking deposit and cancellation (Ireland)',
     description: 'EXAMPLE — have an Irish solicitor review before sending. Reservation deposit and proportionate cancellation fees under the Consumer Rights Act 2022.',
     body_text: `**Booking deposit and cancellation**
@@ -338,7 +338,7 @@ Storniert der Auftraggeber nach Ablauf einer etwaigen gesetzlichen Widerrufsfris
   },
   {
     slug: 'consumer_cancellation_ie',
-    section: 'payment',
+    section: 'commercial',
     name: 'Consumer 14-day cancellation notice (Ireland)',
     description: 'EXAMPLE — have an Irish solicitor review before sending. Distance contract 14-day cooling-off right and model cancellation form under the Consumer Rights Act 2022 (Part 5, which replaced S.I. 484/2013).',
     body_text: `**Your right to cancel**
@@ -414,7 +414,43 @@ async function ensureSystemBlocksSeeded() {
   for (const def of RUNTIME_SEEDED_BLOCKS) {
     try {
       const existing = await db('contract_blocks').where({ slug: def.slug }).first();
-      if (existing) continue;
+      if (existing) {
+        // Self-heal system blocks previously seeded with an invalid section
+        // (e.g. IE deposit/cancellation blocks seeded with 'payment' instead of 'commercial').
+        const isSystem = existing.is_system === true || existing.is_system === 1 || existing.is_system === '1';
+        if (isSystem && !ALLOWED_SECTIONS.includes(existing.section)) {
+          await db('contract_blocks')
+            .where({ id: existing.id })
+            .update({ section: def.section, updated_at: new Date().toISOString() });
+          // Repair draft child rows copied from the invalid section; never mutate
+          // frozen sent/signed contracts or published/superseded template versions.
+          if (await db.schema.hasTable('contract_block_inclusions')) {
+            const draftContractIds = await db('contracts').where({ status: 'draft' }).pluck('id');
+            if (draftContractIds.length > 0) {
+              const { auditedUpdate } = require('./accountingHistory');
+              await auditedUpdate(
+                db,
+                'contract_block_inclusions',
+                (qb) => qb
+                  .where({ block_id: existing.id })
+                  .whereNotIn('section', ALLOWED_SECTIONS)
+                  .whereIn('contract_id', draftContractIds),
+                { section: def.section },
+                { actor: 'system', source: 'contractBlocksService.selfHeal' },
+              );
+            }
+          }
+          if (await db.schema.hasTable('contract_template_version_items')) {
+            await db('contract_template_version_items')
+              .where({ block_id: existing.id })
+              .whereNotIn('section', ALLOWED_SECTIONS)
+              .whereIn('version_id', db('contract_template_versions').select('id').where({ status: 'draft' }))
+              .update({ section: def.section });
+          }
+          logger.info(`Self-healed invalid section for system contract block ${def.slug}: ${existing.section} -> ${def.section}`);
+        }
+        continue;
+      }
       // display_order = current MAX in the target section + 1 so the
       // new block sorts to the end. Matches the migration's behaviour.
       const maxOrderRow = await db('contract_blocks')
@@ -642,6 +678,11 @@ async function deleteBlock(id) {
   return { id };
 }
 
+/** Forget the once-per-process seed check after a restore replaces the database. */
+function forgetSeeded() {
+  _systemBlocksSeeded = false;
+}
+
 module.exports = {
   listBlocks,
   getBlockById,
@@ -649,5 +690,6 @@ module.exports = {
   updateBlock,
   deleteBlock,
   ensureSystemBlocksSeeded,
+  forgetSeeded,
   ALLOWED_SECTIONS,
 };
