@@ -2291,6 +2291,7 @@
         "POST /orders/:id/files/:kind/downloads",
         "GET /orders/:id/files/:kind/downloads/:downloadId",
         "GET /orders/:id/files/:kind",
+        "GET /connection-options",
         "GET /connections",
         "GET /connections/:id",
         "POST /connections",

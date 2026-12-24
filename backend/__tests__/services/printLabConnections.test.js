@@ -38,6 +38,7 @@ let superAdmin;
 let superToken;
 let managerToken;
 let viewerToken;
+let releaserToken;
 let fakeConnector;
 let fakeUrl;
 let savedPrivateOrigins;
@@ -110,6 +111,9 @@ beforeAll(async () => {
 
   const viewer = await createRoleUser('print_lab_viewer', ['products.view']);
   viewerToken = viewer.token;
+
+  const releaser = await createRoleUser('print_lab_releaser', ['products.configure', 'bills.manage', 'customers.edit']);
+  releaserToken = releaser.token;
 
   const Local = require('../../src/services/storage/LocalFsStorage');
   const storage = new Local({ root: process.env.STORAGE_PATH });
@@ -219,14 +223,14 @@ beforeEach(async () => {
   });
 });
 
-describe('migration 407 and feature flag default', () => {
+describe('migration 409 and feature flag default', () => {
   test('creates print_lab_connections, print_lab_profile_mappings, and seeds printLabApi=false', async () => {
     expect(await db.schema.hasTable('print_lab_connections')).toBe(true);
     expect(await db.schema.hasTable('print_lab_profile_mappings')).toBe(true);
 
     // Re-run migration up() directly to verify idempotency and default flag seeding on clean row.
     await db('feature_flags').where({ key: 'printLabApi' }).del();
-    const migration = require('../../migrations/core/407_print_lab_connections');
+    const migration = require('../../migrations/core/409_print_lab_connections');
     await migration.up(db);
     const flag = await db('feature_flags').where({ key: 'printLabApi' }).first();
     expect(flag).toBeTruthy();
@@ -593,6 +597,7 @@ describe('labConnections CRUD, immutability, testConnection and RBAC', () => {
     expect(JSON.stringify(createRes.body)).not.toContain(OUTBOUND_SECRET);
 
     // 4. Non-super-admin (products.view) cannot list connection details (super_admin only);
+    //    release-permitted admins can fetch slim secret-free connection-options;
     //    super_admin lists connections without leaking secrets.
     await request(adminApp)
       .get('/api/admin/print-sales/connections')
@@ -601,6 +606,21 @@ describe('labConnections CRUD, immutability, testConnection and RBAC', () => {
     await request(adminApp)
       .get(`/api/admin/print-sales/connections/${connId}`)
       .set('Authorization', `Bearer ${viewerToken}`)
+      .expect(403);
+    await request(adminApp)
+      .get('/api/admin/print-sales/connection-options')
+      .set('Authorization', `Bearer ${viewerToken}`)
+      .expect(403);
+    const optionsRes = await request(adminApp)
+      .get('/api/admin/print-sales/connection-options')
+      .set('Authorization', `Bearer ${releaserToken}`)
+      .expect(200);
+    expect(optionsRes.body.connections).toEqual([
+      { id: connId, name: 'HTTP Sandbox', mode: 'test', status: 'active' },
+    ]);
+    await request(adminApp)
+      .get('/api/admin/print-sales/connections')
+      .set('Authorization', `Bearer ${releaserToken}`)
       .expect(403);
     const listRes = await request(adminApp)
       .get('/api/admin/print-sales/connections')

@@ -241,10 +241,22 @@ function createConnectorClient({
     if (typeof submissionId !== 'string' || !/^[a-f0-9-]{36}$/.test(submissionId)) {
       throw new ValidationError('Submission identifier must be a valid UUID');
     }
+    const validatedReq = contract.validateArtworkLinksRequest(payload);
+    if (validatedReq.submissionId !== submissionId) {
+      throw new ValidationError('Artwork links payload submissionId must match path parameter');
+    }
     const { json } = await request('POST', `/v1/submissions/${encodeURIComponent(submissionId)}/artwork`, {
-      body: payload,
+      body: validatedReq,
     });
-    return json;
+    try {
+      return contract.validateArtworkLinksResponse(json);
+    } catch (err) {
+      throw new AppError(
+        `Connector artwork push response failed contract validation: ${safeExcerpt(err.message, 220)}`,
+        502,
+        'CONNECTOR_CONTRACT_MISMATCH'
+      );
+    }
   }
 
   return {

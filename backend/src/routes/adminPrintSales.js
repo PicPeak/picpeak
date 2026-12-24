@@ -126,6 +126,10 @@ router.get('/orders/:id/files/:kind', requirePrintSales, permissions('products.c
 }));
 
 // ---- Print Lab API Connections (Phase 2, gated by printLabApi flag) ----
+router.get('/connection-options', requirePrintLabApi,
+  permissions('products.configure', 'bills.manage', 'customers.edit'), handleAsync(async (_req, res) => {
+    res.json({ connections: await LC.listConnectionOptions(db) });
+  }));
 router.get('/connections', requirePrintLabApi, requireSuperAdmin(), handleAsync(async (_req, res) => {
   res.json({ connections: await LC.listConnections(db) });
 }));

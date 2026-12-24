@@ -17,6 +17,8 @@ const {
   validateSubmissionResponse,
   validateSubmissionStatusResponse,
   validateCancelResponse,
+  validateArtworkLinksRequest,
+  validateArtworkLinksResponse,
   validateWebhookEvent,
   signConnectorPayload,
   verifyConnectorSignature
@@ -130,6 +132,7 @@ function createFakeConnector(options = {}) {
     webhookSecret: options.webhookSecret || 'fake-webhook-secret-fedcba9876543210',
     connectionId: options.connectionId || '11111111-1111-4111-8111-111111111111',
     requireSignedArtworkFetch: Boolean(options.requireSignedArtworkFetch),
+    artworkPush: options.artworkPush !== undefined ? Boolean(options.artworkPush) : true,
     verifyArtworkUrl: Boolean(options.verifyArtworkUrl),
     knownSkus: new Set(options.knownSkus || DEFAULT_KNOWN_SKUS),
     supportedCountries: new Set(options.supportedCountries || DEFAULT_SUPPORTED_COUNTRIES),
@@ -405,6 +408,7 @@ function createFakeConnector(options = {}) {
           cancel: true,
           statusPoll: true,
           requireSignedArtworkFetch: config.requireSignedArtworkFetch,
+          artworkPush: config.artworkPush,
           maxArtworkBytes: 268435456,
           formats: ['jpeg', 'png', 'tiff'],
           colourSpaces: ['srgb', 'adobe-rgb-1998', 'display-p3'],
@@ -760,6 +764,9 @@ function createFakeConnector(options = {}) {
     // POST /v1/submissions/:submissionId/artwork
     const artworkMatch = pathname.match(/^\/v1\/submissions\/([a-f0-9-]+)\/artwork$/);
     if (req.method === 'POST' && artworkMatch) {
+      if (!config.artworkPush) {
+        return sendError(res, 404, 'NOT_FOUND', `Unknown route ${req.method} ${pathname}`);
+      }
       const submissionId = artworkMatch[1];
       const record = state.submissions.get(submissionId);
       if (!record) {
@@ -771,18 +778,36 @@ function createFakeConnector(options = {}) {
       } catch {
         return sendError(res, 400, 'INVALID_JSON', 'Request body must be valid JSON');
       }
-      if (artworkBody?.artworkVersion && artworkBody.artworkVersion !== record.artworkVersion) {
+      let validated;
+      try {
+        validated = validateArtworkLinksRequest(artworkBody);
+      } catch (err) {
+        return sendError(res, 400, 'CONTRACT_VIOLATION', err.message);
+      }
+      if (validated.mode !== effectiveMode()) {
+        return sendError(res, 400, 'MODE_MISMATCH', `Expected mode "${effectiveMode()}"`);
+      }
+      if (validated.submissionId !== submissionId) {
+        return sendError(res, 400, 'SUBMISSION_ID_MISMATCH', 'Payload submissionId must match path parameter');
+      }
+      const frozenArtworkVersion = record.request.artworkVersion;
+      if (validated.artworkVersion !== frozenArtworkVersion) {
         return sendError(res, 409, 'ARTWORK_VERSION_MISMATCH', 'Artwork version does not match frozen submission');
       }
-      record.artworkUrls = Array.isArray(artworkBody?.grants) ? artworkBody.grants : [];
+      if (scenario.name === 'artwork_push_error') {
+        return sendError(res, 502, 'UPSTREAM_ERROR', 'Simulated artwork push failure');
+      }
+      record.artworkUrls = validated.grants;
       record.updatedAt = new Date().toISOString();
-      return sendJson(res, 200, {
+      const response = validateArtworkLinksResponse({
         contractVersion: CONTRACT_VERSION,
+        mode: effectiveMode(),
         submissionId,
-        artworkVersion: record.artworkVersion,
+        artworkVersion: frozenArtworkVersion,
         accepted: true,
         count: record.artworkUrls.length,
       });
+      return sendJson(res, 200, response);
     }
 
     return sendError(res, 404, 'NOT_FOUND', `Unknown route ${req.method} ${pathname}`);

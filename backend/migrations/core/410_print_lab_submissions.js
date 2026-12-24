@@ -72,7 +72,7 @@ exports.up = async function (db) {
   await db.raw(
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_print_lab_active_submission_per_order ' +
     'ON print_lab_submissions (order_id) ' +
-    "WHERE status IN ('submitting', 'queued', 'accepted', 'uncertain', 'partially_dispatched', 'dispatched', 'cancel_requested', 'cancel_refused')"
+    'WHERE status IN (\'submitting\', \'queued\', \'accepted\', \'uncertain\', \'partially_dispatched\', \'dispatched\', \'cancel_requested\', \'cancel_refused\')'
   );
 
   if (!(await db.schema.hasTable('print_lab_artwork_grants'))) {

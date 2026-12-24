@@ -346,6 +346,7 @@ function validateCapabilitiesResponse(payload) {
     payload.capabilities,
     [
       'quote', 'cancel', 'statusPoll', 'requireSignedArtworkFetch',
+      'artworkPush',
       'maxArtworkBytes', 'formats', 'colourSpaces', 'addressFields'
     ],
     'CapabilitiesResponse.capabilities'
@@ -362,6 +363,9 @@ function validateCapabilitiesResponse(payload) {
         caps.requireSignedArtworkFetch,
         'capabilities.requireSignedArtworkFetch'
       ),
+      artworkPush: caps.artworkPush === undefined
+        ? false
+        : requireBoolean(caps.artworkPush, 'capabilities.artworkPush'),
       maxArtworkBytes: requireInt(caps.maxArtworkBytes, 1, 1073741824, 'capabilities.maxArtworkBytes'),
       formats: assertUniqueEnumArray(caps.formats, ARTWORK_FORMATS, 1, 'capabilities.formats'),
       colourSpaces: assertUniqueEnumArray(caps.colourSpaces, COLOUR_SPACES, 1, 'capabilities.colourSpaces'),
@@ -647,6 +651,60 @@ function validateCancelResponse(payload) {
   return out;
 }
 
+function validateArtworkLinkGrant(value, label = 'ArtworkLinkGrant') {
+  assertPlainObject(
+    value,
+    ['orderItemIndex', 'quantity', 'url', 'expiresAt', 'sha256', 'sizeBytes', 'mimeType'],
+    label
+  );
+  return {
+    orderItemIndex: requireInt(value.orderItemIndex, 0, 999, `${label}.orderItemIndex`),
+    quantity: requireInt(value.quantity, 1, 100, `${label}.quantity`),
+    url: requireUrl(value.url, { httpsOnly: false, maxLength: 2048 }, `${label}.url`),
+    expiresAt: requireIsoTimestamp(value.expiresAt, `${label}.expiresAt`),
+    sha256: requireRegex(value.sha256, SHA256_RE, `${label}.sha256`),
+    sizeBytes: requireInt(value.sizeBytes, 1, 268435456, `${label}.sizeBytes`),
+    mimeType: requireEnum(value.mimeType, ARTWORK_MIME_TYPES, `${label}.mimeType`),
+  };
+}
+
+function validateArtworkLinksRequest(payload) {
+  assertPlainObject(
+    payload,
+    ['contractVersion', 'mode', 'submissionId', 'artworkVersion', 'expiresAt', 'grants'],
+    'ArtworkLinksRequest'
+  );
+  if (!Array.isArray(payload.grants) || payload.grants.length < 1 || payload.grants.length > 100) {
+    fail('ArtworkLinksRequest.grants must contain between 1 and 100 entries');
+  }
+  return {
+    contractVersion: requireContractVersion(payload.contractVersion),
+    mode: requireMode(payload.mode),
+    submissionId: requireRegex(payload.submissionId, UUID_RE, 'ArtworkLinksRequest.submissionId'),
+    artworkVersion: requireRegex(payload.artworkVersion, SHA256_RE, 'ArtworkLinksRequest.artworkVersion'),
+    expiresAt: requireIsoTimestamp(payload.expiresAt, 'ArtworkLinksRequest.expiresAt'),
+    grants: payload.grants.map((grant, idx) =>
+      validateArtworkLinkGrant(grant, `ArtworkLinksRequest.grants[${idx}]`)
+    ),
+  };
+}
+
+function validateArtworkLinksResponse(payload) {
+  assertPlainObject(
+    payload,
+    ['contractVersion', 'mode', 'submissionId', 'artworkVersion', 'accepted', 'count'],
+    'ArtworkLinksResponse'
+  );
+  return {
+    contractVersion: requireContractVersion(payload.contractVersion),
+    mode: requireMode(payload.mode),
+    submissionId: requireRegex(payload.submissionId, UUID_RE, 'ArtworkLinksResponse.submissionId'),
+    artworkVersion: requireRegex(payload.artworkVersion, SHA256_RE, 'ArtworkLinksResponse.artworkVersion'),
+    accepted: requireBoolean(payload.accepted, 'ArtworkLinksResponse.accepted'),
+    count: requireInt(payload.count, 0, 100, 'ArtworkLinksResponse.count'),
+  };
+}
+
 function validateWebhookEvent(payload) {
   assertPlainObject(
     payload,
@@ -817,6 +875,8 @@ module.exports = {
   validateSubmissionStatusResponse,
   validateCancelRequest,
   validateCancelResponse,
+  validateArtworkLinksRequest,
+  validateArtworkLinksResponse,
   validateWebhookEvent,
   validateErrorResponse,
   signConnectorPayload,

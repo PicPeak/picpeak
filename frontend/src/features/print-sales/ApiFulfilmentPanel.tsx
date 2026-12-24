@@ -8,7 +8,8 @@ import { formatMoneyMinor } from '../../utils/money';
 import { CopyValueButton, ModeBadge, getLabStatusPresentation } from './printLabUi';
 import {
   printLabOrders,
-  type LabConnection,
+  type LabArtworkReissueResult,
+  type LabConnectionOption,
   type LabQuote,
   type LabSubmission,
   type Order,
@@ -32,6 +33,11 @@ const NON_TERMINAL_STATUSES = new Set([
   'uncertain',
   'partially_dispatched',
   'cancel_requested',
+  'cancel_refused',
+]);
+
+const RESOLVABLE_STATUSES = new Set([
+  'uncertain',
   'cancel_refused',
 ]);
 
@@ -66,7 +72,7 @@ export function ApiFulfilmentPanel({
   onUpdated,
 }: {
   order: Order;
-  connections: LabConnection[];
+  connections: LabConnectionOption[];
   printSalesEnabled: boolean;
   printLabApiEnabled: boolean;
   canManage: boolean;
@@ -84,6 +90,7 @@ export function ApiFulfilmentPanel({
   const [cancelReason, setCancelReason] = useState('');
   const [confirmResolveSubId, setConfirmResolveSubId] = useState<string | null>(null);
   const [resolveNote, setResolveNote] = useState('');
+  const [manualReissueGrants, setManualReissueGrants] = useState<LabArtworkReissueResult['grants'] | null>(null);
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -190,9 +197,15 @@ export function ApiFulfilmentPanel({
     setBusyAction('reissue');
     setError('');
     setNotice('');
+    setManualReissueGrants(null);
     try {
-      await printLabOrders.reissueArtwork(order.id, submissionId);
-      setNotice(t('printSales.labArtworkReissued', 'Artwork download links re-issued and pushed to the lab connector for the frozen artwork version.'));
+      const result = await printLabOrders.reissueArtwork(order.id, submissionId);
+      if (result && result.pushedToLab === false) {
+        setManualReissueGrants(Array.isArray(result.grants) ? result.grants : []);
+        setNotice(t('printSales.labArtworkReissuedManual', 'Artwork download links re-issued. This connector does not support automatic link push; forward the new URLs to the lab manually.'));
+      } else {
+        setNotice(t('printSales.labArtworkReissued', 'Artwork download links re-issued and pushed to the lab connector for the frozen artwork version.'));
+      }
       onUpdated();
     } catch (e) {
       setError(errorMessage(e));
@@ -338,6 +351,19 @@ export function ApiFulfilmentPanel({
       </div>
 
       {notice && <Notice tone="info" size="sm">{notice}</Notice>}
+      {manualReissueGrants && manualReissueGrants.length > 0 && (
+        <div className="rounded-lg border border-line bg-panel p-3 space-y-2 text-xs">
+          <ul className="space-y-1.5">
+            {manualReissueGrants.map((grant) => (
+              <li key={`${grant.orderItemIndex}-${grant.sha256}`} className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-muted">#{grant.orderItemIndex + 1}</span>
+                <code className="flex-1 min-w-0 break-all font-mono text-body">{grant.url}</code>
+                <CopyValueButton value={grant.url} label={t('common.copy', 'Copy')} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {error && <Notice tone="danger" size="sm">{error}</Notice>}
 
       {canReleaseFlow && (
@@ -799,7 +825,7 @@ export function ApiFulfilmentPanel({
                   </div>
                 )}
 
-                {isSuperAdmin && sub.status === 'uncertain' && (
+                {isSuperAdmin && RESOLVABLE_STATUSES.has(sub.status) && (
                   <div className="space-y-2 pt-2 border-t border-line-faint">
                     {confirmResolveSubId !== sub.id ? (
                       <Button

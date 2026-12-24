@@ -13909,6 +13909,7 @@
     "invalidJsonBadge": "Invalid JSON",
     "keepSubmission": "Keep submission",
     "labArtworkReissued": "Artwork download links re-issued and pushed to the lab connector for the frozen artwork version.",
+    "labArtworkReissuedManual": "Artwork download links re-issued. This connector does not support automatic link push; forward the new URLs to the lab manually.",
     "labCancelBillingNote": "Invoice correction or refund is handled separately in Native Billing. Lab cancellation never credits or cancels the customer invoice.",
     "labCancelResult": "Lab cancellation response: {{outcome}}. Handle any invoice correction or refund separately in Native Billing.",
     "labQuoteReady": "Supplier cost quote received. Review mode and total before releasing.",

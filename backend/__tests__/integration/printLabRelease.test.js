@@ -965,4 +965,145 @@ describe('Phase 3 Print Lab Release & Reconciliation', () => {
     const reconciledLogs = await db('activity_logs').where({ activity_type: 'print_lab_submission_reconciled' });
     expect(reconciledLogs).toHaveLength(1);
   });
+
+  test('reissueArtwork pushes validated links when artworkPush=true, rolls back new grants on failure, and falls back when false', async () => {
+    const { orderId, artworkVersion } = await seedSettledOrder();
+    const svc = makeSvc();
+    const quote = await svc.requestQuote(orderId, superAdmin, { connectionId: connA.id });
+    const sub = await svc.releaseOrder(orderId, superAdmin, {
+      connectionId: connA.id,
+      mode: 'test',
+      quoteId: quote.id,
+      approvedTotalMinor: quote.totalMinor,
+      approvedCurrency: quote.currency,
+      artworkVersion,
+      baseApiUrl: publicApiBaseUrl,
+    });
+    expect(sub.status).toBe('accepted');
+
+    // 1. artworkPush: true -> pushes to fake connector and revokes superseded grants.
+    await db('print_lab_connections').where({ id: connA.id }).update({
+      capabilities_json: JSON.stringify({ artworkPush: true }),
+    });
+    const oldGrants = await db('print_lab_artwork_grants').where({ submission_id: sub.id, revoked_at: null });
+    expect(oldGrants.length).toBeGreaterThan(0);
+
+    const pushed = await svc.reissueArtwork(orderId, superAdmin, {
+      submissionId: sub.id,
+      baseApiUrl: publicApiBaseUrl,
+    });
+    expect(pushed.pushedToLab).toBe(true);
+    expect(pushed.grants.length).toBe(oldGrants.length);
+    const pushRequests = fakeConnector.state.requests.filter(
+      (r) => r.method === 'POST' && r.path === `/v1/submissions/${sub.id}/artwork`
+    );
+    expect(pushRequests.length).toBeGreaterThanOrEqual(1);
+    const revokedOld = await db('print_lab_artwork_grants')
+      .whereIn('id', oldGrants.map((g) => g.id))
+      .whereNotNull('revoked_at');
+    expect(revokedOld).toHaveLength(oldGrants.length);
+    const activeAfterPush = await db('print_lab_artwork_grants').where({ submission_id: sub.id, revoked_at: null });
+    expect(activeAfterPush).toHaveLength(oldGrants.length);
+
+    // 2. Push failure rolls back only newly minted grants, keeping active grants intact.
+    fakeConnector.setScenario('artwork_push_error');
+    await expect(
+      svc.reissueArtwork(orderId, superAdmin, { submissionId: sub.id, baseApiUrl: publicApiBaseUrl })
+    ).rejects.toMatchObject({ code: 'ARTWORK_PUSH_FAILED' });
+    const stillActive = await db('print_lab_artwork_grants').where({ submission_id: sub.id, revoked_at: null });
+    expect(stillActive.map((g) => g.id).sort()).toEqual(activeAfterPush.map((g) => g.id).sort());
+    fakeConnector.setScenario('clean_accept');
+
+    // 3. artworkPush: false -> skips connector push, revokes previous grants, returns links for manual forwarding.
+    await db('print_lab_connections').where({ id: connA.id }).update({
+      capabilities_json: JSON.stringify({ artworkPush: false }),
+    });
+    const pushCountBeforeFallback = fakeConnector.state.requests.filter(
+      (r) => r.method === 'POST' && r.path === `/v1/submissions/${sub.id}/artwork`
+    ).length;
+    const fallback = await svc.reissueArtwork(orderId, superAdmin, {
+      submissionId: sub.id,
+      baseApiUrl: publicApiBaseUrl,
+    });
+    expect(fallback.pushedToLab).toBe(false);
+    expect(fallback.grants.length).toBe(oldGrants.length);
+    expect(fallback.grants[0].url).toContain('/api/print-sales/artwork/');
+    const pushCountAfterFallback = fakeConnector.state.requests.filter(
+      (r) => r.method === 'POST' && r.path === `/v1/submissions/${sub.id}/artwork`
+    ).length;
+    expect(pushCountAfterFallback).toBe(pushCountBeforeFallback);
+    const revokedAfterFallback = await db('print_lab_artwork_grants')
+      .whereIn('id', activeAfterPush.map((g) => g.id))
+      .whereNotNull('revoked_at');
+    expect(revokedAfterFallback).toHaveLength(activeAfterPush.length);
+  });
+
+  test('resolveSubmission rejects in-flight statuses, resolves uncertain submission, and unblocks eraseCustomer', async () => {
+    const orderInfo = await seedSettledOrder();
+    const svc = makeSvc();
+    const quote = await svc.requestQuote(orderInfo.orderId, superAdmin, { connectionId: connA.id });
+    const sub = await svc.releaseOrder(orderInfo.orderId, superAdmin, {
+      connectionId: connA.id,
+      mode: 'test',
+      quoteId: quote.id,
+      approvedTotalMinor: quote.totalMinor,
+      approvedCurrency: quote.currency,
+      artworkVersion: orderInfo.artworkVersion,
+      baseApiUrl: publicApiBaseUrl,
+    });
+    expect(sub.status).toBe('accepted');
+
+    // In-flight accepted and submitting submissions must be refused.
+    await expect(
+      svc.resolveSubmission(orderInfo.orderId, superAdmin, { submissionId: sub.id, note: 'Too early' })
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    await db('print_lab_submissions').where({ id: sub.id }).update({ status: 'submitting' });
+    await expect(
+      svc.resolveSubmission(orderInfo.orderId, superAdmin, { submissionId: sub.id, note: 'Still submitting' })
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    // Close prior test orders/submissions on seeded.customerId so only this
+    // uncertain submission blocks eraseCustomer.
+    await db('print_sales_orders')
+      .where({ customer_account_id: seeded.customerId })
+      .whereNotIn('status', ['cancelled', 'dispatched', 'resolved'])
+      .update({ status: 'resolved' });
+    await db('print_lab_submissions')
+      .whereNot({ id: sub.id })
+      .whereIn('status', labSubmissionsMod.NON_TERMINAL_SUBMISSION_STATUSES)
+      .update({ status: 'resolved', closed_at: new Date().toISOString() });
+
+    // Move to uncertain: erasure is blocked specifically by the uncertain API submission.
+    await db('print_lab_submissions').where({ id: sub.id }).update({
+      status: 'uncertain',
+      next_reconcile_at: null,
+    });
+    await expect(
+      db.transaction((tx) => fulfilmentMod.eraseCustomer(tx, seeded.customerId))
+    ).rejects.toThrow(/Resolve active or uncertain print lab API submissions/i);
+
+    const resolved = await svc.resolveSubmission(orderInfo.orderId, superAdmin, {
+      submissionId: sub.id,
+      note: 'Lab confirmed order was never received and will not ship.',
+    });
+    expect(resolved.status).toBe('resolved');
+    expect(resolved.closedAt).toBeTruthy();
+
+    const activeGrants = await db('print_lab_artwork_grants').where({ submission_id: sub.id, revoked_at: null });
+    expect(activeGrants).toHaveLength(0);
+
+    const resolveLog = await db('activity_logs')
+      .where({ activity_type: 'print_lab_submission_resolved' })
+      .orderBy('id', 'desc')
+      .first();
+    expect(resolveLog).toBeTruthy();
+
+    // Now GDPR customer erasure succeeds.
+    await expect(
+      db.transaction((tx) => fulfilmentMod.eraseCustomer(tx, seeded.customerId))
+    ).resolves.toBeUndefined();
+    const erasedOrder = await db('print_sales_orders').where({ id: orderInfo.orderId }).first();
+    expect(erasedOrder.contact).toBeNull();
+  });
 });

@@ -39,12 +39,13 @@ docker pull ghcr.io/icelessgo/picpeak-lab-connector:v0.2.1
   the submission to `uncertain` and lock out both new API releases and manual
   submission until reconciled via `GET /v1/submissions/:submissionId`.
 - **Disabled connections preserve history:** Disabling a connection blocks new
-  quotes and releases, while webhook authentication, status reconciliation, and
-  read-only history display remain active so in-flight orders finish cleanly.
-  Similarly, toggling the `printLabApi` feature flag off blocks new admin
-  management/quote/release actions while intentionally leaving
-  `printLabWebhook.js`, `publicPrintArtwork.js`, and worker `reconcileOne()`
-  active so in-flight orders can settle cleanly.
+  quotes, releases, artwork link reissues, and new artwork downloads (returning
+  `410 ARTWORK_GRANT_REVOKED`), while webhook authentication, status
+  reconciliation, and read-only history display remain active so already-fetched
+  in-flight orders finish cleanly. Similarly, toggling the `printLabApi` feature
+  flag off blocks new admin management/quote/release actions while intentionally
+  leaving `printLabWebhook.js`, `publicPrintArtwork.js`, and worker
+  `reconcileOne()` active so in-flight orders can settle cleanly.
 - **Manual orders untouched:** Pre-existing accepted orders have zero
   `print_lab_submissions` rows and stay on the manual workflow.
 - **Buyer privacy:** Customer-facing order views expose only buyer-safe shipment
@@ -59,9 +60,11 @@ and inbound callback verification can rotate independently:
 
 - **Outbound secret** (`outbound`): PicPeak signs outbound requests to the
   connector (`GET /v1/capabilities`, `POST /v1/quotes`, `POST /v1/submissions`,
-  `GET /v1/submissions/:id`, `POST /v1/submissions/:id/cancel`).
+  `GET /v1/submissions/:id`, `POST /v1/submissions/:id/cancel`, and optional
+  `POST /v1/submissions/:id/artwork` when `capabilities.artworkPush` is `true`).
 - **Webhook secret** (`webhook`): The connector signs inbound callbacks posted to
-  `POST /api/print-sales/connectors/:connectionId/events`.
+  `POST /api/print-sales/connectors/:connectionId/events` and signed artwork
+  fetches (`GET <path>`).
 
 ### Option A: Environment References (`env_ref`, Recommended)
 

@@ -12,12 +12,17 @@ info:
       `webhookSecret`. Neither secret is a print lab provider API key; lab credentials live exclusively
       inside the connector's server-side secret store.
     - **Signature format:** Both directions use the `X-PicPeak-Lab-Signature` header formatted as
-      `t=<unix-seconds>,v1=<hmac-sha256-hex>` where the HMAC-SHA256 digest is computed over
-      `${t}.${rawBody}` (UTF-8 bytes). For empty-body `GET` requests (`GET /v1/capabilities`,
-      `GET /v1/submissions/{submissionId}`, and optional signed artwork fetches), `${t}.` is signed
-      over TLS so reverse-proxy path prefixes do not break signature verification; inbound callbacks
-      bind `connectionId`, `submissionId`, `eventId`, and `mode` inside the signed JSON body, and
-      artwork URLs additionally rely on 256-bit capability-token secrecy over TLS.
+      `t=<unix-seconds>,v1=<hmac-sha256-hex>`. For JSON requests and inbound webhooks, the HMAC-SHA256
+      digest is computed over `${t}.${rawBody}` (UTF-8 bytes) using `outboundSecret` (PicPeak →
+      connector) or `webhookSecret` (connector → PicPeak). For empty-body outbound `GET` requests
+      (`GET /v1/capabilities`, `GET /v1/submissions/{submissionId}`), PicPeak signs `${t}.` with
+      `outboundSecret`. For signed artwork fetches (`GET /api/print-sales/artwork/...` when
+      `capabilities.requireSignedArtworkFetch: true`), the connector MUST sign `${t}.GET <path>`
+      using `webhookSecret` (NOT `outboundSecret`), where `<path>` is the exact request path sent
+      to PicPeak (`req.originalUrl`). Because the path is bound into the signature, reverse proxies
+      must preserve the request path prefix without rewriting it or verification will fail. Inbound
+      callbacks bind `connectionId`, `submissionId`, `eventId`, and `mode` inside the signed JSON
+      body, and artwork URLs additionally rely on 256-bit capability-token secrecy over TLS.
     - **Identifiers:** UUID fields (`submissionId`, `orderId`, `connectionId`) MUST use canonical
       lowercase hexadecimal RFC 4122 format (`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`).
     - **Mode isolation:** Every contract response and inbound callback envelope MUST include
@@ -183,6 +188,39 @@ paths:
           $ref: "#/components/responses/UnauthorizedError"
         "404":
           $ref: "#/components/responses/NotFoundError"
+
+  /v1/submissions/{submissionId}/artwork:
+    post:
+      operationId: pushArtworkLinks
+      summary: Push re-issued expiring artwork download links for a frozen submission
+      description: |
+        Optional endpoint advertised via `capabilities.artworkPush: true`. PicPeak calls this
+        before revoking previously issued grants so a failed push never strands an active
+        submission without working artwork URLs. When `capabilities.artworkPush` is `false`
+        or omitted, PicPeak skips this call and returns the new links to the studio admin.
+      parameters:
+        - $ref: "#/components/parameters/SubmissionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArtworkLinksRequest"
+      responses:
+        "200":
+          description: Re-issued artwork links accepted by the connector
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtworkLinksResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
 
 webhooks:
   printLabEvent:
@@ -487,6 +525,10 @@ components:
             requireSignedArtworkFetch:
               type: boolean
               description: When false (default), PicPeak issues capability-token artwork URLs. When true, artwork fetch requests also require connector HMAC authentication.
+            artworkPush:
+              type: boolean
+              default: false
+              description: When true, the connector implements POST /v1/submissions/{submissionId}/artwork so PicPeak pushes re-issued artwork links before revoking superseded ones. When false or omitted, PicPeak returns re-issued links to the studio admin.
             maxArtworkBytes:
               type: integer
               minimum: 1
@@ -932,6 +974,83 @@ components:
         required: [status]
       then:
         required: [reason]
+
+    ArtworkLinkGrant:
+      type: object
+      additionalProperties: false
+      required: [orderItemIndex, quantity, url, expiresAt, sha256, sizeBytes, mimeType]
+      properties:
+        orderItemIndex:
+          type: integer
+          minimum: 0
+          maximum: 999
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+        expiresAt:
+          type: string
+          format: date-time
+        sha256:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 268435456
+        mimeType:
+          $ref: "#/components/schemas/ArtworkMimeType"
+
+    ArtworkLinksRequest:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, mode, submissionId, artworkVersion, expiresAt, grants]
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        mode:
+          $ref: "#/components/schemas/Mode"
+        submissionId:
+          type: string
+          format: uuid
+        artworkVersion:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+        expiresAt:
+          type: string
+          format: date-time
+        grants:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ArtworkLinkGrant"
+
+    ArtworkLinksResponse:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, mode, submissionId, artworkVersion, accepted, count]
+      properties:
+        contractVersion:
+          $ref: "#/components/schemas/ContractVersion"
+        mode:
+          $ref: "#/components/schemas/Mode"
+        submissionId:
+          type: string
+          format: uuid
+        artworkVersion:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+        accepted:
+          type: boolean
+        count:
+          type: integer
+          minimum: 0
+          maximum: 100
 
     WebhookEventEnvelope:
       type: object

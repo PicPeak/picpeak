@@ -997,4 +997,63 @@ describe('print-lab-connector/v1 HTTP conformance', () => {
     expect(validated.mode).toBe('live');
     expect(validated.mode).not.toBe(fake.config.mode);
   });
+
+  test('validates optional artworkPush capability and POST /v1/submissions/:id/artwork schemas', async () => {
+    const baseCaps = {
+      contractVersion: contract.CONTRACT_VERSION,
+      mode: 'test',
+      providerLabel: 'Older Connector',
+      capabilities: {
+        quote: true,
+        cancel: true,
+        statusPoll: true,
+        requireSignedArtworkFetch: false,
+        maxArtworkBytes: 1024 * 1024,
+        formats: ['jpeg'],
+        colourSpaces: ['srgb'],
+        addressFields: ['name', 'line1', 'city', 'postalCode', 'country'],
+      },
+      webhookEvents: ['submission.accepted'],
+    };
+    expect(contract.validateCapabilitiesResponse(baseCaps).capabilities.artworkPush).toBe(false);
+    expect(contract.validateCapabilitiesResponse({
+      ...baseCaps,
+      capabilities: { ...baseCaps.capabilities, artworkPush: true },
+    }).capabilities.artworkPush).toBe(true);
+
+    const subId = crypto.randomUUID();
+    const artworkVersion = 'a'.repeat(64);
+    const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+    const validReq = {
+      contractVersion: contract.CONTRACT_VERSION,
+      mode: 'test',
+      submissionId: subId,
+      artworkVersion,
+      expiresAt,
+      grants: [{
+        orderItemIndex: 0,
+        quantity: 1,
+        url: 'https://picpeak.example/api/print-sales/artwork/tok-1',
+        expiresAt,
+        sha256: 'b'.repeat(64),
+        sizeBytes: 1234,
+        mimeType: 'image/jpeg',
+      }],
+    };
+    expect(contract.validateArtworkLinksRequest(validReq)).toEqual(validReq);
+    expect(() => contract.validateArtworkLinksRequest({ ...validReq, extra: true })).toThrow();
+    expect(() => contract.validateArtworkLinksRequest({ ...validReq, submissionId: 'not-a-uuid' })).toThrow();
+
+    const validRes = {
+      contractVersion: contract.CONTRACT_VERSION,
+      mode: 'test',
+      submissionId: subId,
+      artworkVersion,
+      accepted: true,
+      count: 1,
+    };
+    expect(contract.validateArtworkLinksResponse(validRes)).toEqual(validRes);
+    expect(() => contract.validateArtworkLinksResponse({ ...validRes, extra: true })).toThrow();
+    expect(() => contract.validateArtworkLinksResponse({ ...validRes, mode: 'invalid' })).toThrow();
+  });
 });

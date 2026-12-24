@@ -114,6 +114,18 @@ async function listConnections(db) {
   return rows.map(shapeConnection);
 }
 
+async function listConnectionOptions(db) {
+  const rows = await db('print_lab_connections')
+    .select('id', 'name', 'mode', 'status')
+    .orderBy('created_at', 'desc');
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    mode: row.mode,
+    status: row.status,
+  }));
+}
+
 async function getConnection(db, id) {
   V.uuid(id);
   const row = await db('print_lab_connections').where({ id }).first();
@@ -615,6 +627,7 @@ module.exports = {
   shapeConnection,
   shapeMapping,
   listConnections,
+  listConnectionOptions,
   getConnection,
   createConnection,
   updateConnection,

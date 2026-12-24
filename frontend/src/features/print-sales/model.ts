@@ -188,14 +188,32 @@ export interface LabCapabilities {
     colourSpaces?: string[];
     addressFields?: string[];
     requireSignedArtworkFetch?: boolean;
+    artworkPush?: boolean;
   };
   webhookEvents?: string[];
 }
-export interface LabConnection {
+export interface LabConnectionOption {
   id: string;
   name: string;
   mode: 'test' | 'live';
   status: 'active' | 'disabled';
+}
+export interface LabArtworkReissueResult {
+  submissionId: string;
+  artworkVersion: string;
+  expiresAt: string;
+  pushedToLab: boolean;
+  grants: Array<{
+    orderItemIndex: number;
+    quantity: number;
+    url: string;
+    expiresAt: string;
+    sha256: string;
+    sizeBytes: number;
+    mimeType: string;
+  }>;
+}
+export interface LabConnection extends LabConnectionOption {
   contractVersion: string;
   baseUrl: string;
   secretSource: 'env_ref' | 'encrypted_db';
@@ -265,6 +283,7 @@ export const printSales = {
     api.post<ActionResult>(`/admin/print-sales/orders/${id}/actions`, { action, ...details }).then(r => r.data),
 };
 export const printLabConnections = {
+  options: () => api.get<{ connections: LabConnectionOption[] }>('/admin/print-sales/connection-options').then(r => r.data.connections),
   list: () => api.get<{ connections: LabConnection[] }>('/admin/print-sales/connections').then(r => r.data.connections),
   create: (input: LabConnectionInput) => api.post<LabConnection>('/admin/print-sales/connections', input).then(r => r.data),
   update: (id: string, input: LabConnectionInput) => api.put<LabConnection>(`/admin/print-sales/connections/${id}`, input).then(r => r.data),
@@ -293,7 +312,7 @@ export const printLabOrders = {
   reconcile: (orderId: string) =>
     api.post<LabSubmission>(`/admin/print-sales/orders/${orderId}/lab-reconcile`).then(r => r.data),
   reissueArtwork: (orderId: string, submissionId?: string) =>
-    api.post(`/admin/print-sales/orders/${orderId}/lab-artwork-reissue`, submissionId ? { submissionId } : {}).then(r => r.data),
+    api.post<LabArtworkReissueResult>(`/admin/print-sales/orders/${orderId}/lab-artwork-reissue`, submissionId ? { submissionId } : {}).then(r => r.data),
   cancel: (orderId: string, payload: { submissionId?: string; reason?: string }) =>
     api.post<LabCancelResult>(`/admin/print-sales/orders/${orderId}/lab-cancel`, payload).then(r => r.data),
   resolve: (orderId: string, payload: { submissionId?: string; note: string }) =>

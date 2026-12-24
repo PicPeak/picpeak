@@ -14,6 +14,7 @@ const labEvents = require('./labEvents');
 const { createService: createFulfilmentService } = require('./fulfilment');
 const { isTruthyFlag } = require('../../utils/lineItemTotals');
 const { formatBoolean } = require('../../utils/dbCompat');
+const { isUniqueViolation } = require('../../utils/dbErrors');
 const { AppError, ConflictError, NotFoundError, ValidationError } = require('../../utils/errors');
 const logger = require('../../utils/logger');
 
@@ -41,6 +42,14 @@ const NON_TERMINAL_SUBMISSION_STATUSES = Object.freeze([
   'uncertain',
   'partially_dispatched',
   'cancel_requested',
+  'cancel_refused',
+]);
+
+// Stuck statuses where a super-admin may manually mark the submission resolved
+// after confirming with the lab that nothing will ship. Excludes in-flight
+// submitting/queued/accepted/partially_dispatched/cancel_requested rows.
+const RESOLVABLE_SUBMISSION_STATUSES = Object.freeze([
+  'uncertain',
   'cancel_refused',
 ]);
 
@@ -793,7 +802,14 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
       };
 
       // Insert submission BEFORE artwork grants to satisfy FK submission_id.
-      await tx('print_lab_submissions').insert(submissionRow);
+      try {
+        await tx('print_lab_submissions').insert(submissionRow);
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictError('Order already has an active print lab submission');
+        }
+        throw err;
+      }
 
       const issued = await artworkGrants.issueGrantsInTx(tx, {
         orderId: currentOrder.id,
@@ -1127,6 +1143,26 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
       throw new ConflictError('Print lab connection is disabled; artwork links cannot be reissued');
     }
 
+    const capabilities = safeJsonParse(connection.capabilities_json, {}) || {};
+    const supportsArtworkPush = capabilities.artworkPush === true;
+
+    if (!supportsArtworkPush) {
+      // Connector does not advertise POST /v1/submissions/:id/artwork; fall back
+      // to revoking old grants and returning fresh links for the admin to forward.
+      const issued = await artworkGrants.reissueForSubmission(
+        db,
+        storage,
+        submission.id,
+        admin,
+        { ttlMs, baseApiUrl, req, revokePrevious: true }
+      );
+      return {
+        ...issued,
+        pushedToLab: false,
+        grants: issued.grants.map(({ grantId: _gid, ...rest }) => rest),
+      };
+    }
+
     const resolvedSecrets = labSecrets.resolveConnectionSecrets(connection, { purpose: 'outbound' });
     if (resolvedSecrets.unreadable || !resolvedSecrets.outboundSecret) {
       throw new ConflictError('Connection outbound credentials are unavailable; re-enter secrets before reissuing artwork links');
@@ -1143,15 +1179,12 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
     );
     const newGrantIds = issued.grants.map((g) => g.grantId).filter(Boolean);
 
-    const client = createConnectorClient({
-      baseUrl: connection.base_url,
-      mode: connection.mode,
-      outboundSecret: resolvedSecrets.outboundSecret,
-    });
+    const client = makeClient(connection, resolvedSecrets.outboundSecret);
 
     try {
       await client.pushArtworkLinks(submission.id, {
         contractVersion: contract.CONTRACT_VERSION,
+        mode: connection.mode,
         submissionId: submission.id,
         artworkVersion: issued.artworkVersion,
         expiresAt: issued.expiresAt,
@@ -1188,10 +1221,11 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
   }
 
   /**
-   * Super-admin escape hatch to close a stuck non-terminal/uncertain submission
-   * after the studio confirms with the lab that nothing will ship. Revokes
-   * artwork grants, clears reconciliation polling, sets closed_at, and unblocks
-   * GDPR customer erasure / cleanup / manual fulfilment.
+   * Super-admin escape hatch to close a stuck uncertain or cancel_refused
+   * submission after the studio confirms with the lab that nothing will ship.
+   * Refuses in-flight submissions so an active lab call cannot race with
+   * manual resolution. Revokes artwork grants, clears reconciliation polling,
+   * sets closed_at, and unblocks GDPR customer erasure / cleanup / manual fulfilment.
    */
   async function resolveSubmission(orderId, admin, { submissionId = null, note } = {}) {
     V.uuid(orderId);
@@ -1220,15 +1254,15 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
       } else {
         currentSub = await tx('print_lab_submissions')
           .where({ order_id: orderId })
-          .whereIn('status', NON_TERMINAL_SUBMISSION_STATUSES)
+          .whereIn('status', RESOLVABLE_SUBMISSION_STATUSES)
           .orderBy('created_at', 'desc')
           .forUpdate()
           .first();
-        if (!currentSub) throw new NotFoundError('Active or uncertain print lab submission for order', orderId);
+        if (!currentSub) throw new NotFoundError('Uncertain or cancel-refused print lab submission for order', orderId);
       }
 
       const currentOrder = await tx('print_sales_orders').where({ id: orderId }).forUpdate().first();
-      if (!NON_TERMINAL_SUBMISSION_STATUSES.includes(currentSub.status)) {
+      if (!RESOLVABLE_SUBMISSION_STATUSES.includes(currentSub.status)) {
         throw new ConflictError(`Submission in status "${currentSub.status}" cannot be manually resolved`);
       }
 
@@ -1455,6 +1489,7 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
 module.exports = {
   BLOCKING_SUBMISSION_STATUSES,
   NON_TERMINAL_SUBMISSION_STATUSES,
+  RESOLVABLE_SUBMISSION_STATUSES,
   RECONCILABLE_STATUSES,
   TERMINAL_SUBMISSION_STATUSES,
   MAX_RECONCILE_ATTEMPTS,

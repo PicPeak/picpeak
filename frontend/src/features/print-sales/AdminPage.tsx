@@ -15,7 +15,7 @@ import { DeliveryEditor } from './DeliveryEditor';
 import { ManualLabsSection } from './ManualLabsSection';
 import { ApiConnectionsSection } from './ApiConnectionsSection';
 import { ApiFulfilmentPanel } from './ApiFulfilmentPanel';
-import { printSales, printLabConnections, type Settings, type Order, type Profile, type LabConnection } from './model';
+import { printSales, printLabConnections, type Settings, type Order, type Profile, type LabConnectionOption } from './model';
 import { downloadPrintFile, DownloadStatusUnavailable } from './download';
 function newProfile(): Profile {
   return { cataloguePresetId: 0, definition: { id: crypto.randomUUID(), revision: 1, enabled: false, labReference: '',
@@ -26,7 +26,7 @@ function newProfile(): Profile {
 }
 function StudioOrder({ initial, connections, printLabApiEnabled, isSuperAdmin, onUpdated }: {
   initial: Order;
-  connections: LabConnection[];
+  connections: LabConnectionOption[];
   printLabApiEnabled: boolean;
   isSuperAdmin: boolean;
   onUpdated: () => void;
@@ -124,8 +124,9 @@ export function PrintSalesAdminPage() {
   const printLabApiEnabled = useFeatureEnabled('printLabApi');
   const catalogueEnabled = useFeatureEnabled('albumProducts'), billsEnabled = useFeatureEnabled('bills');
   const canSettings = hasPermission('products.view');
-  const canConfigure = enabled && catalogueEnabled && billsEnabled && hasPermission('products.manage') && hasPermission('bills.manage'),
-    canOrders = canSettings && hasPermission('bills.view') && hasPermission('customers.view');
+  const canConfigure = enabled && catalogueEnabled && billsEnabled && hasPermission('products.manage') && hasPermission('bills.manage');
+  const canOrders = canSettings && hasPermission('bills.view') && hasPermission('customers.view');
+  const canLabManage = ['products.configure', 'bills.manage', 'customers.edit'].every(hasPermission);
   const canManageMappings = hasPermission('products.manage') && hasPermission('bills.manage');
   const client = useQueryClient();
   const [saved, setSaved] = useState<Settings>(), [draft, setDraft] = useState<Settings>(),
@@ -133,7 +134,12 @@ export function PrintSalesAdminPage() {
   const settings = useQuery({ queryKey: ['print-sales', 'settings'], queryFn: printSales.settings, enabled: canSettings, refetchOnWindowFocus: false });
   const orders = useQuery({ queryKey: ['print-sales', 'orders', offset], queryFn: () => printSales.orders(offset), enabled: canOrders,
     refetchInterval: query => enabled && query.state.data?.some(o => ['queued', 'running'].includes(o.renderStatus)) ? 10000 : false });
-  const connections = useQuery({ queryKey: ['print-sales', 'connections'], queryFn: printLabConnections.list, enabled: isSuperAdmin && printLabApiEnabled, refetchOnWindowFocus: false });
+  const connections = useQuery({
+    queryKey: ['print-sales', isSuperAdmin ? 'connections' : 'connection-options'],
+    queryFn: () => (isSuperAdmin ? printLabConnections.list() : printLabConnections.options()),
+    enabled: printLabApiEnabled && (isSuperAdmin || canLabManage),
+    refetchOnWindowFocus: false,
+  });
   const isDirty = JSON.stringify(saved) !== JSON.stringify(draft);
   useEffect(() => {
     // Refresh clean settings, but retain an edited draft and its optimistic revision after a refetch.

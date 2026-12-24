@@ -13874,6 +13874,7 @@
     "invalidJsonBadge": "Ungültiges JSON",
     "keepSubmission": "Übermittlung behalten",
     "labArtworkReissued": "Druckdaten-Download-Links wurden für die eingefrorene Druckdatenversion neu ausgestellt und an den Labor-Connector übertragen.",
+    "labArtworkReissuedManual": "Druckdaten-Download-Links wurden neu ausgestellt. Dieser Connector unterstützt keine automatische Übertragung; bitte leiten Sie die neuen URLs manuell an das Labor weiter.",
     "labCancelBillingNote": "Rechnungskorrektur oder Erstattung erfolgt separat in der nativen Abrechnung. Eine Laborstornierung schreibt die Kundenrechnung niemals gut oder storniert sie.",
     "labCancelResult": "Antwort der Laborstornierung: {{outcome}}. Nehmen Sie eventuelle Rechnungskorrekturen oder Erstattungen separat in der nativen Abrechnung vor.",
     "labQuoteReady": "Lieferantenangebot erhalten. Prüfen Sie Modus und Gesamtbetrag vor der Freigabe.",
