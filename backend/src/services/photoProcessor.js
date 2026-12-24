@@ -252,6 +252,7 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
         eventId,
         filename: newFilename,
         originalFilename: file.originalname,
+        sourceFilename: null,
         relativePath,
         type: photoType,
         sizeBytes: actualSize,
@@ -304,6 +305,9 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
           await writeUploadExtras(ledgerTrx, { id: newId, event_id: eventId }, extraCategoryIds);
           return newId;
         });
+        if (photoId === undefined || photoId === null) {
+          throw new Error('Failed to determine inserted photo ID');
+        }
       } else if (extraCategoryIds.length) {
         // One transaction for the row and its extra categories, opened only
         // now: no media work runs inside it.
@@ -314,10 +318,6 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
         });
       } else {
         photoId = await insertPhotoRow(db, photoData);
-      }
-
-      if (photoId === undefined || photoId === null) {
-        throw new Error('Failed to determine inserted photo ID');
       }
 
       rowCommitted = true;
@@ -558,6 +558,7 @@ async function queueFilesForProcessing(files, options = {}) {
         eventId: parseInt(eventId, 10),
         filename: newFilename,
         originalFilename: file.originalname,
+        sourceFilename: null,
         relativePath,
         type: photoType,
         sizeBytes: tempStats.size,
