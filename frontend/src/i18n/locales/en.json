@@ -3255,6 +3255,27 @@
         "deleted": "Gallery deleted",
         "review": "Check payment status in the provider dashboard",
         "retryAt": "Next recovery check: {{time}}"
+      },
+      "offerInvoicesStripe": "Offer Stripe card payments on CRM invoices",
+      "offerInvoicesStripeNeedsConfig": "Configure Stripe API credentials and webhook signing secret below to enable card payments on invoices.",
+      "offerInvoicesStripeHelp": "Clients signed into the Customer Portal can pay eligible open invoices in full by card via Stripe Checkout. The studio absorbs card fees; bank transfer remains available. Refunds and disputes are reconciled from Stripe without altering issued invoices.",
+      "invoiceAttention": {
+        "title": "Invoice Stripe payments needing attention",
+        "help": "Open the linked invoice to inspect the payment attempt, check status with Stripe, or record an accounting adjustment / Storno.",
+        "reason": {
+          "overpaid_cross_method": "Overpaid (overlapping payment)",
+          "paid_after_cancel": "Paid after cancellation",
+          "amount_mismatch": "Amount mismatch",
+          "currency_mismatch": "Currency mismatch",
+          "account_mismatch": "Account mismatch",
+          "partial_refund": "Partial refund",
+          "full_refund_logged": "Full refund",
+          "dispute_open": "Dispute open",
+          "dispute_lost": "Dispute lost",
+          "refund_failed": "Refund failed",
+          "recovery_failed": "Reconciliation failed",
+          "invoice_not_issued": "Paid before invoice issued"
+        }
       }
     },
     "loadingSettings": "Loading settings...",
@@ -8921,7 +8942,25 @@
         "storno": "Cancellation invoice"
       },
       "cancelsLabel": "Cancels invoice",
-      "cancelledByLabel": "Cancelled by cancellation invoice"
+      "cancelledByLabel": "Cancelled by cancellation invoice",
+      "stripe": {
+        "payByCard": "Pay by card",
+        "checkStatus": "Check status",
+        "confirmingChip": "Confirming card payment…",
+        "confirmed": "Payment confirmed. Thank you!",
+        "underReview": "Your payment was received and is being reviewed by the studio.",
+        "cancelled": "Card payment was cancelled. You can try again or pay by bank transfer.",
+        "failed": "The card payment did not complete. You can try again or pay by bank transfer.",
+        "pending": "Payment received by your card provider — waiting for confirmation. Bank transfer details remain on your PDF if you did not complete card payment.",
+        "notConfirmed": "No completed card payment has been confirmed yet. You can try again or pay by bank transfer.",
+        "checkLater": "We could not verify the payment status right now. Please refresh in a moment.",
+        "alreadyPaid": "This invoice is already paid.",
+        "alreadyConfirming": "Payment is already being confirmed.",
+        "startFailed": "Could not start card payment.",
+        "supersededReturn": "That payment link is no longer the latest attempt for this invoice. Please check the current invoice status below before paying again.",
+        "preparingChip": "Preparing card payment…",
+        "underReviewChip": "Payment under review"
+      }
     },
     "sort": {
       "label": "Sort",
@@ -11516,6 +11555,46 @@
       "rebill": "Re-billed cost",
       "unknownSupplier": "Supplier",
       "label": "{{mode}} · incoming invoice {{doc}}"
+    },
+    "stripeAlert": {
+      "overpaidCrossMethod": "A Stripe card payment ({{reference}}) overlapped with another recorded payment on this invoice. Both transactions are recorded in the payment log; refund the overpayment in Stripe and record an accounting correction or Storno.",
+      "paidAfterCancel": "A Stripe card payment ({{reference}}) arrived after this invoice was cancelled. It was not applied to the cancelled invoice; refund the charge in Stripe.",
+      "refunded": "Stripe reported a refund ({{refunded}} of {{received}}) for payment {{reference}}. The original payment log entry was kept intact; record a Storno or accounting adjustment as needed.",
+      "disputed": "Stripe reported a card dispute ({{disputeStatus}}) for payment {{reference}}. Review in Stripe Dashboard and record a Storno or adjustment if lost.",
+      "mismatch": "Stripe payment {{reference}} did not match the expected invoice amount, currency, or account and was held for review instead of auto-settling.",
+      "recoveryFailed": "Stripe payment reconciliation needs attention for {{reference}}. Use \"Check with Stripe\" or inspect the session in Stripe Dashboard.",
+      "refundFailed": "Stripe reported that a refund failed for payment {{reference}}. Check the refund in Stripe Dashboard.",
+      "invoiceNotIssued": "A Stripe card payment ({{reference}}) arrived while this invoice was not yet issued. It was held for review instead of auto-settling.",
+      "reviewedOn": "Reviewed {{date}}"
+    },
+    "stripe": {
+      "sectionTitle": "Online card payments (Stripe)",
+      "colDate": "Date",
+      "colStatus": "Status",
+      "colAmount": "Amount",
+      "colReference": "Stripe reference",
+      "colActions": "Actions",
+      "modeTest": "Test",
+      "modeLive": "Live",
+      "checkWithStripe": "Check with Stripe",
+      "reconciled": "Checked with Stripe",
+      "reconcileFailed": "Could not check with Stripe",
+      "markReviewed": "Mark reviewed",
+      "acknowledged": "Marked reviewed",
+      "acknowledgeFailed": "Could not mark reviewed",
+      "status": {
+        "creating": "Preparing",
+        "open": "Open",
+        "processing": "Processing",
+        "settled": "Settled",
+        "expired": "Expired",
+        "cancelled": "Cancelled",
+        "failed": "Failed",
+        "needs_review": "Needs review",
+        "partially_refunded": "Partially refunded",
+        "refunded": "Refunded",
+        "disputed": "Disputed"
+      }
     }
   },
   "businessProfile": {

@@ -9,6 +9,7 @@ const { noStoreCache } = require('../middleware/noStoreCache');
 const { rateLimitKey } = require('../utils/rateLimitKey');
 const { getFrontendBaseUrl, getApiBaseUrl, isLoopbackBase } = require('../utils/frontendUrl');
 const { db } = require('../database/db');
+const { withTrustedCrmAccess } = require('../database/crmAccess');
 const { summarisePurchaseOrder } = require('../modules/photoSales/adminOrders');
 const { REFUSING } = require('../modules/photoSales/orderStatus');
 const { logActivity } = require('../database/db');
@@ -54,10 +55,21 @@ router.get('/', async (req, res) => {
 router.put('/', probeLimiter, async (req, res) => {
   const input = req.body;
   if (input?.provider === 'availability') {
-    if (typeof input.revision !== 'string' || typeof input.stripe !== 'boolean' || typeof input.snipcart !== 'boolean' || Object.keys(input).some((key) => !['provider', 'revision', 'stripe', 'snipcart'].includes(key))) return res.status(400).json({ error: 'Invalid provider availability.' });
+    const allowedKeys = ['provider', 'revision', 'stripe', 'snipcart', 'invoices_stripe'];
+    if (typeof input.revision !== 'string'
+        || typeof input.stripe !== 'boolean'
+        || typeof input.snipcart !== 'boolean'
+        || (input.invoices_stripe !== undefined && typeof input.invoices_stripe !== 'boolean')
+        || Object.keys(input).some((key) => !allowedKeys.includes(key))) {
+      return res.status(400).json({ error: 'Invalid provider availability.' });
+    }
     try {
       await providers.savePreferences(input);
-      await logActivity('payment_checkout_availability_updated', { stripe: input.stripe, snipcart: input.snipcart }, null, { type: 'admin', id: req.admin.id, name: req.admin.username });
+      await logActivity('payment_checkout_availability_updated', {
+        stripe: input.stripe,
+        snipcart: input.snipcart,
+        ...(input.invoices_stripe !== undefined ? { invoices_stripe: input.invoices_stripe } : {}),
+      }, null, { type: 'admin', id: req.admin.id, name: req.admin.username });
       return res.json(await payload());
     } catch (error) { return failure(res, error); }
   }
@@ -83,6 +95,43 @@ router.get('/orders', async (req, res) => {
       .orderBy('id', 'desc').limit(51).offset((page - 1) * 50);
     return res.json({ orders: rows.slice(0, 50).map((order) => ({ ...summarisePurchaseOrder(order),
       id: order.id, gallery_id: order.gallery_id, orphaned: order.gallery_id == null })), has_more: rows.length > 50 });
+  } catch (error) { return failure(res, error); }
+});
+
+router.get('/invoice-attention', async (req, res) => {
+  const page = Number(req.query.page || 1);
+  if (!Number.isSafeInteger(page) || page < 1) return res.status(400).json({ error: 'Invalid page.' });
+  try {
+    const rows = await withTrustedCrmAccess('admin payments: invoice attention queue', () => db('invoice_stripe_payments as isp')
+      .join('invoices as i', 'i.id', 'isp.invoice_id')
+      .where((q) => q.where('isp.recovery_needs_attention', true)
+        .orWhere((sub) => sub.whereIn('isp.status', ['needs_review', 'disputed', 'partially_refunded']).whereNull('isp.acknowledged_at')))
+      .select(
+        'isp.id',
+        'isp.invoice_id',
+        'i.invoice_number',
+        'isp.status',
+        'isp.review_reason',
+        'isp.amount_minor',
+        'isp.received_amount_minor',
+        'isp.refunded_amount_minor',
+        'isp.currency',
+        'isp.test_mode',
+        'isp.payment_intent_id',
+        'isp.dispute_status',
+        'isp.recovery_error',
+        'isp.recovery_needs_attention',
+        'isp.acknowledged_at',
+        'isp.paid_at',
+        'isp.created_at',
+      )
+      .orderBy('isp.id', 'desc')
+      .limit(51)
+      .offset((page - 1) * 50));
+    return res.json({
+      payments: rows.slice(0, 50),
+      has_more: rows.length > 50,
+    });
   } catch (error) { return failure(res, error); }
 });
 

@@ -200,12 +200,63 @@ export interface InvoiceLineIncomingSource {
 
 export type InvoiceLineItem = QuoteLineItem & { sourceIncomingInvoice?: InvoiceLineIncomingSource | null };
 
+export interface InvoiceStripeAttempt {
+  id: number;
+  invoiceId: number;
+  attemptKey: string;
+  invoiceNumberSnapshot: string;
+  amountMinor: number;
+  receivedAmountMinor: number | null;
+  refundedAmountMinor: number;
+  currency: string;
+  testMode: boolean;
+  status: string;
+  reviewReason: string | null;
+  checkoutSessionId: string | null;
+  paymentIntentId: string | null;
+  chargeId: string | null;
+  paymentLogId: number | null;
+  initiatedByType: string;
+  paidAt: string | null;
+  settledAt: string | null;
+  lastStripeEventAt: string | null;
+  disputeId: string | null;
+  disputeStatus: string | null;
+  recoveryError: string | null;
+  recoveryNeedsAttention: boolean;
+  acknowledgedAt: string | null;
+  acknowledgedByAdminId: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InvoiceStripeAlert {
+  attemptId: number;
+  status: string;
+  reviewReason: string | null;
+  amountMinor: number;
+  receivedAmountMinor: number | null;
+  refundedAmountMinor: number;
+  currency: string;
+  paymentIntentId: string | null;
+  checkoutSessionId: string | null;
+  disputeStatus: string | null;
+  recoveryError: string | null;
+  recoveryNeedsAttention: boolean;
+  acknowledgedAt: string | null;
+  testMode: boolean;
+}
+
 export interface InvoiceWithLineItems {
   invoice: InvoiceDetail;
   lineItems: InvoiceLineItem[];
   payments: InvoicePayment[];
   /** Booking deposits booked here whose money was refunded or disputed since (#2440). */
   depositAlerts?: Array<{ requestId: number; reference: string; depositStatus: 'refunded' | 'disputed' }>;
+  /** Stripe card payment attempts on this invoice (#2252). */
+  stripePayments?: InvoiceStripeAttempt[];
+  /** Operator attention alerts for Stripe card payments (#2252). */
+  stripeAlerts?: InvoiceStripeAlert[];
   /** Migration 140 + commit #4. Always present on create; single
    *  invoice = one-element array, multi-installment spawn = N. */
   invoiceIds?: number[];
@@ -375,6 +426,22 @@ export const billsService = {
    *  before sending. */
   async reissue(id: number): Promise<{ id: number; replaces: number; stornoId: number | null }> {
     const { data } = await api.post(`/admin/invoices/${id}/reissue`);
+    return data.data || data;
+  },
+
+  async reconcileStripeAttempt(
+    invoiceId: number,
+    attemptId: number,
+  ): Promise<{ attempt: InvoiceStripeAttempt; invoiceStatus: string | null; paidAmountMinor: number }> {
+    const { data } = await api.post(`/admin/invoices/${invoiceId}/stripe-payments/${attemptId}/reconcile`);
+    return data.data || data;
+  },
+
+  async acknowledgeStripeAttempt(
+    invoiceId: number,
+    attemptId: number,
+  ): Promise<{ acknowledged: true }> {
+    const { data } = await api.post(`/admin/invoices/${invoiceId}/stripe-payments/${attemptId}/acknowledge`);
     return data.data || data;
   },
 

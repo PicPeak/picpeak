@@ -18,6 +18,7 @@ const CHILDREN = {
   invoice_line_items: ['invoices', 'invoice_id'], invoice_payment_log: ['invoices', 'invoice_id'],
   invoice_payment_check_tokens: ['invoices', 'invoice_id'],
   invoice_accumulated_sources: ['invoices', 'invoice_id'],
+  invoice_stripe_payments: ['invoices', 'invoice_id'],
   contract_block_inclusions: ['contracts', 'contract_id'],
   contract_text_sections: ['contracts', 'contract_id'], contract_attachment_inclusions: ['contracts', 'contract_id'],
   contract_action_tokens: ['contracts', 'contract_id'], contract_signers: ['contracts', 'contract_id'],

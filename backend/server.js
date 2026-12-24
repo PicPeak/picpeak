@@ -1351,6 +1351,7 @@ async function startServerInternal() {
     // flag is OFF (the service short-circuits on empty result sets).
     startInvoiceScheduler();
     require('./src/services/photoCheckoutReconciler').start();
+    require('./src/services/invoicePaymentReconciler').start();
     
     // Initialize email transporter and start queue processor.
     // Skipped under the webhook transport (#1225): an install that switched to

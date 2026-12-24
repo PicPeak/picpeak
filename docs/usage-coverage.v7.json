@@ -1127,7 +1127,9 @@
         "POST /:id/cancel",
         "GET /:id/pdf",
         "POST /preview",
-        "GET /:id/payment-log"
+        "GET /:id/payment-log",
+        "POST /:id/stripe-payments/:attemptId/reconcile",
+        "POST /:id/stripe-payments/:attemptId/acknowledge"
       ]
     },
     "adminLedger.js": {
@@ -1741,6 +1743,8 @@
         "POST /profile/password",
         "GET /quotes",
         "GET /invoices",
+        "POST /invoices/:id/stripe-checkout",
+        "POST /invoices/:id/stripe-checkout/:attemptKey/refresh",
         "GET /quotes/:id/pdf",
         "GET /invoices/:id/pdf",
         "GET /contracts",
@@ -2356,6 +2360,7 @@
         "GET /",
         "PUT /",
         "GET /orders",
+        "GET /invoice-attention",
         "POST /test"
       ]
     },
