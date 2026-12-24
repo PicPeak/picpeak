@@ -56,7 +56,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onMenuClick, onOpenSea
   const queryClient = useQueryClient();
 
   const { data: brandingSettings, isLoading: brandingLoading } = usePublicSettings();
-  const currentLanguage = SUPPORTED_LANGUAGES.find(lang => lang.code === i18n.language) || SUPPORTED_LANGUAGES[0];
+  const currentLanguage = SUPPORTED_LANGUAGES.find(lang => lang.code === (i18n.resolvedLanguage || i18n.language)) || SUPPORTED_LANGUAGES[0];
 
   const companyName = brandingSettings?.branding_company_name?.trim() || 'PicPeak';
   // Dark-mode logo variant. Symmetric fallback: if only one logo is set,
@@ -450,7 +450,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onMenuClick, onOpenSea
 
               {/* User dropdown */}
               {userMenuModal.isOpen && (
-                <div className="absolute right-0 mt-2 w-56 bg-panel rounded-lg shadow-lg border border-line py-1">
+                <div className="absolute end-0 mt-2 w-56 bg-panel rounded-lg shadow-lg border border-line py-1">
                   <div className="px-4 py-2 border-b border-line sm:hidden">
                     <p className="text-sm font-medium text-heading">{user?.username}</p>
                     <p className="text-xs text-muted">{user?.email}</p>

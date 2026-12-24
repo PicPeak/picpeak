@@ -50,7 +50,7 @@ export const LegalPage: React.FC = () => {
   const { data: settingsData } = usePublicSettings();
 
   // Use admin settings language
-  const lang = settingsData?.default_language || 'en';
+  const lang = i18n.resolvedLanguage === 'ar' ? 'ar' : settingsData?.default_language || 'en';
 
   // Fetch page content
   const { data: page, isLoading, error } = useQuery({

@@ -30,7 +30,8 @@ const mockCategories = [
 ];
 
 export const PreviewPage: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const arabic = i18n.resolvedLanguage === 'ar';
   const { setTheme } = useTheme();
   const [brandingSettings, setBrandingSettings] = useState<any>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | string | null>(null);
@@ -39,9 +40,16 @@ export const PreviewPage: React.FC = () => {
   // upload-date branch below — the mock photos carry no EXIF capture date.
   const [sortBy, setSortBy] = useState<GallerySortBy>('date');
 
-  const mockPhotos = useMemo(() => generateMockPhotos(12), []);
+  const categories = useMemo(() => mockCategories.map((category, index) => ({
+    ...category,
+    name: arabic ? ['المراسم', 'الاستقبال', 'صور شخصية', 'الحفل'][index] : category.name,
+  })), [arabic]);
+  const originals = useMemo(() => generateMockPhotos(12), []);
+  const mockPhotos = useMemo(() => originals.map(photo => ({
+    ...photo, category_name: categories[photo.category_id - 1].name,
+  })), [originals, categories]);
   const mockEvent = {
-    event_name: 'Preview Wedding Gallery',
+    event_name: arabic ? 'معرض زفاف تجريبي' : 'Preview Wedding Gallery',
     event_date: new Date().toISOString(),
     expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
   };
@@ -138,7 +146,7 @@ export const PreviewPage: React.FC = () => {
         />
         <GalleryCategoryChips
           className="mt-4"
-          categories={mockCategories}
+          categories={categories}
           photos={mockPhotos}
           selectedCategoryId={selectedCategoryId}
           onCategoryChange={setSelectedCategoryId}

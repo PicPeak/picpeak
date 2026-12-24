@@ -38,14 +38,22 @@ export const CMSContentBlock: React.FC<CMSContentBlockProps> = ({ slug, fallback
 
   const { data: settings } = usePublicSettings();
 
-  const lang = settings?.default_language || i18n.language || 'en';
+  const lang = i18n.resolvedLanguage === 'ar' ? 'ar' : settings?.default_language || i18n.language || 'en';
 
-  const { data: page, isLoading, error } = useQuery({
+  const { data: source, isLoading, error } = useQuery({
     queryKey: ['cms-public-page', slug, lang],
     queryFn: () => cmsService.getPublicPage(slug, lang),
     enabled: !!slug,
     retry: false,
   });
+
+  // Only localize the bundled placeholders. Preserve custom CMS copy verbatim.
+  const seed = slug === 'gallery-not-found'
+    ? '<h2>Gallery Not Found</h2><p>This gallery could not be found. The link may be incorrect, or the gallery may have expired or been archived. Please contact the organiser if you believe this is a mistake.</p>'
+    : '<h2>Page Not Found</h2><p>The page you are looking for does not exist or has been moved.</p>';
+  const page = lang === 'ar' && source?.content === seed && seed.startsWith(`<h2>${source.title}</h2>`)
+    ? { ...source, title: t(`legal.${slug}`), content: t(slug === 'gallery-not-found' ? 'legal.missingGallery' : 'legal.missingPage') }
+    : source;
 
   useEffect(() => {
     if (page?.title) document.title = `${page.title} - ${settings?.branding_company_name || 'PicPeak'}`;

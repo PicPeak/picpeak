@@ -1,3 +1,4 @@
+import { LanguageSelector } from '../../components/common/LanguageSelector';
 /**
  * Customer login page (#354).
  *
@@ -136,6 +137,7 @@ export const CustomerLoginPage: React.FC = () => {
       className="min-h-screen flex items-center justify-center p-4 bg-background"
     >
       <div className="w-full max-w-md">
+        <div className="text-end"><LanguageSelector variant="gallery" /></div>
         {/* Logo / header — matches AdminLoginPage. The frame and size
             are admin-controllable via Branding → "Login pages logo"
             settings; both toggles apply to /admin/login and
@@ -217,7 +219,7 @@ export const CustomerLoginPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowPassword((p) => !p)}
-                  className="absolute right-3 top-3 text-muted-theme hover:text-theme transition-colors"
+                  className="absolute end-3 top-3 text-muted-theme hover:text-theme transition-colors"
                   tabIndex={-1}
                   aria-label={showPassword
                     ? t('customer.login.hidePassword', 'Hide password')
