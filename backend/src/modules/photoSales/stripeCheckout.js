@@ -1,8 +1,7 @@
 'use strict';
 const { db } = require('../../database/db');
 const { getFrontendBaseUrl } = require('../../utils/frontendUrl');
-const { reservationExpiry, purchaseRows, sendPurchaseEmail } = require('./fulfilment');
-const { isGalleryOnSale, sellablePhotos } = require('./sellable');
+const { grantOrderPurchase, sendPurchaseEmail } = require('./fulfilment');
 const { stripeClient, stripeConfiguration } = require('./stripeClient');
 const { quoteOf, checkoutError, OPEN } = require('./checkoutReservation');
 const { REFUSING } = require('./orderStatus');
@@ -214,34 +213,18 @@ async function reconcileSession(order, session, { failed = false, client = strip
   }
   // Honor the immutable quote, with any newly shortened gallery expiry as
   // an additional cap. Price edits alone never invalidate a paid order.
-  const granted = await db.transaction(async (trx) => {
-    // Match #2296's event-first lock order. A purchase committed after a
-    // resume starts after that pause, rather than missing its compensation.
-    const eventQuery = trx('events').where({ id: order.gallery_id || -1 });
-    if (trx.client.config.client === 'pg') eventQuery.forUpdate();
-    const current = await eventQuery.first();
-    const orderQuery = trx('photo_purchase_orders').where({ id: order.id });
-    if (trx.client.config.client === 'pg') orderQuery.forUpdate();
-    const currentOrder = await orderQuery.first();
-    if (!currentOrder || !OPEN.includes(currentOrder.status)) return true;
-    if (!isGalleryOnSale(current, { allowTemporarilyDisabled: true })) return false;
-    const grantedAt = Date.now();
-    const expiresAt = reservationExpiry(currentOrder, current, grantedAt);
-    if (!expiresAt || Date.parse(expiresAt) <= grantedAt) return false;
-    const now = new Date(grantedAt).toISOString();
-    const currentPhotos = await sellablePhotos(trx, current.id).whereIn('photos.id', quote.lines.map((line) => line.photoId)).select('photos.id');
-    if (currentPhotos.length !== quote.lines.length) return false;
-    const changed = await trx('photo_purchase_orders').where({ id: order.id }).whereIn('status', OPEN)
-      .modify((q) => { if (quote.promoCode) q.where({ promo_gallery_id: current.id }); }).update({
-        status: 'completed', buyer_email: buyerEmail, purchased_at: now, expires_at: expiresAt,
-        promo_used: !!quote.promoCode, updated_at: now,
-      });
-    if (!changed) return (await trx('photo_purchase_orders').where({ id: order.id }).first('status'))?.status === 'completed';
-    await trx('photo_purchases').insert(purchaseRows({
-      orderId: order.order_id, galleryId: current.id, buyerEmail, purchasedAt: now,
-      expiresAt, accessToken: order.access_token, currency: order.currency, lines: quote.lines,
-    }));
-    return true;
+  const { granted } = await grantOrderPurchase({
+    galleryId: order.gallery_id,
+    orderId: order.id,
+    orderRef: order.order_id,
+    buyerEmail,
+    currency: order.currency,
+    lines: quote.lines,
+    accessToken: order.access_token,
+    promoCode: quote.promoCode,
+    openStatuses: OPEN,
+    onOrderUnavailable: () => true,
+    onUpdateConflict: (status) => status === 'completed',
   });
   if (!granted) return refusePaidOrder({ ...order, buyer_email: buyerEmail }, client);
   order = await db('photo_purchase_orders').where({ id: order.id }).first();
