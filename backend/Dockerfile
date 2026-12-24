@@ -1,11 +1,5 @@
 FROM node:22-alpine AS builder
 
-# Add build arguments
-ARG CACHEBUST=1
-ARG BUILD_DATE
-ARG VCS_REF
-ARG VERSION
-
 # Add labels for GitHub Container Registry
 LABEL org.opencontainers.image.source="https://github.com/PicPeak/picpeak"
 LABEL org.opencontainers.image.description="PicPeak Backend Service"
@@ -22,6 +16,14 @@ RUN npm ci --omit=dev
 # Copy application files
 COPY . .
 RUN apk add --no-cache --virtual .media-build build-base linux-headers && npm run build:native
+
+# Declared after `npm ci` and `build:native` so changing metadata/cache-bust
+# build args passed by `_docker-image-build.yml` does not invalidate either
+# cached builder layer. (`CACHEBUST` is redeclared in the production stage.)
+ARG CACHEBUST=1
+ARG BUILD_DATE
+ARG VCS_REF
+ARG VERSION
 
 # Production stage
 FROM node:22-alpine

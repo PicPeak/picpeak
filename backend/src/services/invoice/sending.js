@@ -621,6 +621,11 @@ async function reissueInvoice(id, adminId) {
   let stornoId = null;
   if (original.status !== 'cancelled') {
     stornoId = await db.transaction(async (trx) => createStorno(id, adminId, trx));
+    try {
+      await require('./stripePayments').expireOpenAttemptsForInvoice(id, 'invoice_reissued');
+    } catch (err) {
+      logger.warn('Could not expire open Stripe attempts for reissued invoice', { invoiceId: id, err: err.message });
+    }
     try { await sendStorno(stornoId, adminId); } catch (err) {
       logger.warn('sendStorno during reissue failed — scheduler will retry', { stornoId, err: err.message });
     }
@@ -837,6 +842,11 @@ async function cancelInvoice(id, adminId) {
     } catch (_) { /* non-fatal */ }
     // Still unsent until now: a booking run's review gate for it is answered.
     await require('../workflows').answerGatesForInvoice(id);
+    try {
+      await require('./stripePayments').expireOpenAttemptsForInvoice(id, 'invoice_cancelled');
+    } catch (err) {
+      logger.warn('Could not expire open Stripe attempts for cancelled draft', { invoiceId: id, err: err.message });
+    }
     return { cancelled: true, stornoId: null };
   }
 
@@ -845,6 +855,11 @@ async function cancelInvoice(id, adminId) {
   // cancellation; the scheduler picks up an unsent Storno on the
   // next tick.
   const stornoId = await db.transaction(async (trx) => createStorno(id, adminId, trx));
+  try {
+    await require('./stripePayments').expireOpenAttemptsForInvoice(id, 'invoice_cancelled');
+  } catch (err) {
+    logger.warn('Could not expire open Stripe attempts for cancelled invoice', { invoiceId: id, err: err.message });
+  }
   try { await sendStorno(stornoId, adminId); } catch (err) {
     logger.warn('sendStorno after cancelInvoice failed — scheduler will retry', { stornoId, err: err.message });
   }

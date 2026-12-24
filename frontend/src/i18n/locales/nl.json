@@ -4736,6 +4736,24 @@
       "project_guests": "Aantal gasten (uit het project)"
     }
   },
+  "contracts": {
+    "blocks": {
+      "systemNames": {
+        "basics_service": "Onderwerp van de overeenkomst (foto/video)",
+        "image_rights_private": "Beeldrechten — privégebruik",
+        "image_rights_commercial": "Beeldrechten — commercieel gebruik",
+        "model_release_private": "Portretrecht / modelovereenkomst — privé",
+        "model_release_commercial": "Modelovereenkomst — commercieel",
+        "model_release_minors": "Opnamen van minderjarigen",
+        "dsgvo_data_protection": "Gegevensbescherming (AVG)",
+        "payment_terms_reference": "Betalingsvoorwaarden (verwijzing)",
+        "cancellation_tiered": "Annuleringsregeling (gestaffeld)",
+        "nda_mutual": "Geheimhouding (wederzijds)",
+        "closing_jurisdiction_ch": "Slotbepalingen (Zwitsers recht)",
+        "closing_jurisdiction_de": "Slotbepalingen (Duits recht)"
+      }
+    }
+  },
   "transfers": {
     "upload": {
       "chooseFromGallery": "Kiezen uit galerij",

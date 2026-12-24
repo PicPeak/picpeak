@@ -9913,6 +9913,20 @@
         "calloutTitle": "Samodejno ustvarjena tabela sledi besedilu",
         "calloutBody": "Ko je ta sklop vključen v pogodbo, ustvarjeno iz ponudbe, PDF takoj za zgornjim besedilom vstavi pravo tabelo postavk izvorne ponudbe (#, Opis, Količina, Enota, Skupaj). Podpostavke so zamaknjene in označene z ↳. Pogodbe brez izvorne ponudbe tabelo izpustijo in prikažejo samo besedilo.",
         "previewExample": "Primer izpisa:"
+      },
+      "systemNames": {
+        "basics_service": "Predmet pogodbe (foto/video)",
+        "image_rights_private": "Pravice do posnetkov — zasebna uporaba",
+        "image_rights_commercial": "Pravice do posnetkov — komercialna uporaba",
+        "model_release_private": "Soglasje modela / osebnostne pravice — zasebno",
+        "model_release_commercial": "Soglasje modela — komercialno",
+        "model_release_minors": "Fotografiranje mladoletnikov",
+        "dsgvo_data_protection": "Varstvo podatkov (GDPR)",
+        "payment_terms_reference": "Plačilni pogoji (sklic)",
+        "cancellation_tiered": "Pravila odpovedi (stopenjska)",
+        "nda_mutual": "Zaupnost (vzajemna)",
+        "closing_jurisdiction_ch": "Končne določbe (švicarsko pravo)",
+        "closing_jurisdiction_de": "Končne določbe (nemško pravo)"
       }
     },
     "templates": {

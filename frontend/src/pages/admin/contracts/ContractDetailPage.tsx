@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { ActionMenu, Badge, Button, Card, Loading, Notice, useConfirm, type ActionMenuItem, type BadgeTone } from '../../../components/common';
 import { DocumentHeader } from '../../../components/admin/DocumentHeader';
+import { displayContractBlockName } from '../../../utils/contractBlockLabel';
 import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { usePermission } from '../../../hooks/usePermission';
 import { ContractForm, type ContractFormHandle, type ContractFormState } from './ContractEditorPage';
@@ -707,8 +708,8 @@ export const ContractDetailPage: React.FC = () => {
                   .filter((inc) => inc.included)
                   .map((inc) => (
                     <li key={inc.id} className="flex items-center gap-2">
-                      <span className="text-xs uppercase tracking-wide text-muted w-24">{inc.section}</span>
-                      <span>{inc.block?.name || `Block ${inc.blockId}`}</span>
+                      <span className="text-xs uppercase tracking-wide text-muted w-24">{t(`contracts.sections.${inc.section}`, inc.section)}</span>
+                      <span>{inc.block ? displayContractBlockName(t, inc.block) : `Block ${inc.blockId}`}</span>
                     </li>
                   ))}
               </ul>

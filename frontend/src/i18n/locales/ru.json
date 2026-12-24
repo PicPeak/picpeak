@@ -4918,6 +4918,24 @@
       "project_guests": "Количество гостей (из проекта)"
     }
   },
+  "contracts": {
+    "blocks": {
+      "systemNames": {
+        "basics_service": "Предмет договора (фото/видео)",
+        "image_rights_private": "Права на изображение — личное использование",
+        "image_rights_commercial": "Права на изображение — коммерческое использование",
+        "model_release_private": "Согласие модели / права личности — частное",
+        "model_release_commercial": "Согласие модели — коммерческое",
+        "model_release_minors": "Съёмка несовершеннолетних",
+        "dsgvo_data_protection": "Защита данных (GDPR)",
+        "payment_terms_reference": "Условия оплаты (ссылка)",
+        "cancellation_tiered": "Условия отмены (ступенчатые)",
+        "nda_mutual": "Конфиденциальность (взаимная)",
+        "closing_jurisdiction_ch": "Заключительные положения (право Швейцарии)",
+        "closing_jurisdiction_de": "Заключительные положения (право Германии)"
+      }
+    }
+  },
   "transfers": {
     "upload": {
       "chooseFromGallery": "Выбрать из галереи",

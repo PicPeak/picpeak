@@ -53,7 +53,7 @@ export interface ContractTemplateItem {
   section: ContractBlockSection;
   kind: 'block' | 'text';
   blockId: number | null;
-  block?: { slug: string | null; name: string | null; isActive: boolean; bodies: LocaleText } | null;
+  block?: { slug: string | null; name: string | null; isSystem?: boolean; isActive: boolean; bodies: LocaleText } | null;
   heading: string | null;
   /** A block's per-template text, or a free-text section's body. */
   body: LocaleText;

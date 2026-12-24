@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../../../config/api';
 import { toast } from 'react-toastify';
@@ -24,10 +25,15 @@ const stored: PaymentSettings = {
   site_url: 'https://photos.example.test', site_url_ready: true,
   api_version: 'test-version', webhook_events: ['checkout.session.completed'],
 };
-async function open(data = stored) {
-  vi.mocked(api.get).mockImplementation(async (url) => ({ data: String(url).endsWith('/orders') ? { orders: [], has_more: false } : data }));
+async function open(data = stored, invoiceAttentionItems: unknown[] = []) {
+  vi.mocked(api.get).mockImplementation(async (url) => {
+    const path = String(url);
+    if (path.endsWith('/orders')) return { data: { orders: [], has_more: false } };
+    if (path.endsWith('/invoice-attention')) return { data: { payments: invoiceAttentionItems, has_more: false } };
+    return { data };
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  render(<QueryClientProvider client={client}><PaymentsTab /></QueryClientProvider>);
+  render(<MemoryRouter><QueryClientProvider client={client}><PaymentsTab /></QueryClientProvider></MemoryRouter>);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: /Add a restricted Stripe key/ }));
   const field = screen.getByLabelText('Stripe API key');
@@ -193,6 +199,43 @@ describe('installation Payments settings', () => {
     expect(screen.getByText('Correct the server’s public API address')).toBeInTheDocument();
     expect(screen.getByText(/API_URL override/)).toBeInTheDocument();
     expect(screen.queryByText('Set your public HTTPS address first')).not.toBeInTheDocument();
+  });
+
+  it('saves the invoices_stripe opt-in toggle and renders invoice attention items', async () => {
+    const { user } = await open(stored, [
+      {
+        id: 12,
+        invoice_id: 77,
+        invoice_number: 'R-2026-0077',
+        attempt_key: 'a'.repeat(48),
+        status: 'needs_review',
+        review_reason: 'overpaid_cross_method',
+        amount_minor: 11900,
+        received_amount_minor: 11900,
+        refunded_amount_minor: 0,
+        currency: 'EUR',
+        test_mode: true,
+        payment_intent_id: 'pi_att_77',
+        dispute_status: null,
+        recovery_error: null,
+        recovery_needs_attention: true,
+        paid_at: '2026-10-02T10:00:00Z',
+        created_at: '2026-10-02T10:00:00Z',
+      },
+    ]);
+    const toggle = screen.getByLabelText('Offer Stripe card payments on CRM invoices');
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/admin/settings/payments', {
+      provider: 'availability',
+      stripe: true,
+      snipcart: true,
+      invoices_stripe: true,
+      revision: 'availability-one',
+    }));
+    expect(await screen.findByText('Invoice Stripe payments needing attention')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'R-2026-0077' })).toHaveAttribute('href', '/admin/clients/bills/77');
   });
 
 });
