@@ -3,8 +3,8 @@
 const { toMinorUnits } = require('./priceRules');
 const { db } = require('../../database/db');
 const { quoteOf, checkoutError, OPEN } = require('./checkoutReservation');
-const { signPhotoSale, sellablePhotos, isGalleryOnSale } = require('./sellable');
-const { reservationExpiry, purchaseRows, sendPurchaseEmail } = require('./fulfilment');
+const { signPhotoSale } = require('./sellable');
+const { grantOrderPurchase, sendPurchaseEmail } = require('./fulfilment');
 
 function reservationParameter(url) {
   if (typeof url !== 'string') return false;
@@ -63,32 +63,26 @@ async function grantReservation(local, remote, gallery, photoIds) {
       || (quote.promoCode ? discounts.length !== 1 || discounts[0] !== quote.promoCode : discounts.length > 0)
       || !buyerEmail || String(remote.currency).toUpperCase() !== quote.currency
       || toMinorUnits(Number(remote.total)) !== quote.totalCents) return false;
-  const result = await db.transaction(async (trx) => {
-    // Same event-first lock as gallery pause compensation (#2296).
-    const eventQuery = trx('events').where({ id: gallery.id });
-    if (trx.client.config.client === 'pg') eventQuery.forUpdate();
-    const event = await eventQuery.first();
-    const orderQuery = trx('photo_purchase_orders').where({ id: local.id });
-    if (trx.client.config.client === 'pg') orderQuery.forUpdate();
-    const currentOrder = await orderQuery.first();
-    if (!currentOrder || !OPEN.includes(currentOrder.status)) return currentOrder?.status === 'completed' && currentOrder.provider_order_id === String(remote.token);
-    if (!isGalleryOnSale(event, { allowTemporarilyDisabled: true })) return false;
-    const now = Date.now();
-    const expiresAt = reservationExpiry(currentOrder, event, now);
-    if (!expiresAt || Date.parse(expiresAt) <= now) return false;
-    const photos = await sellablePhotos(trx, gallery.id).whereIn('photos.id', photoIds).select('photos.id');
-    if (photos.length !== photoIds.length) return false;
-    const changed = await trx('photo_purchase_orders').where({ id: local.id }).whereIn('status', OPEN)
-      .modify((q) => { if (quote.promoCode) q.where({ promo_gallery_id: gallery.id }); })
-      .update({ provider_order_id: String(remote.token), status: 'completed', buyer_email: buyerEmail,
-        purchased_at: new Date(now).toISOString(), expires_at: expiresAt, promo_used: !!quote.promoCode,
-        recovery_error: null, recovery_needs_attention: false, updated_at: new Date(now).toISOString() });
-    if (!changed) return false;
-    await trx('photo_purchases').insert(purchaseRows({ orderId: local.order_id, galleryId: gallery.id, buyerEmail,
-      purchasedAt: new Date(now).toISOString(), expiresAt, accessToken: local.access_token, currency: quote.currency, lines: quote.lines }));
-    return true;
+  const { granted } = await grantOrderPurchase({
+    galleryId: gallery.id,
+    orderId: local.id,
+    orderRef: local.order_id,
+    buyerEmail,
+    currency: quote.currency,
+    lines: quote.lines,
+    accessToken: local.access_token,
+    promoCode: quote.promoCode,
+    openStatuses: OPEN,
+    extraOrderFields: {
+      provider_order_id: String(remote.token),
+      recovery_error: null,
+      recovery_needs_attention: false,
+    },
+    onOrderUnavailable: (currentOrder) => (
+      currentOrder?.status === 'completed' && currentOrder.provider_order_id === String(remote.token)
+    ),
   });
-  if (result) await sendPurchaseEmail(await db('photo_purchase_orders').where({ id: local.id }).first(), quote.galleryName, quote.lines.length);
-  return result;
+  if (granted) await sendPurchaseEmail(await db('photo_purchase_orders').where({ id: local.id }).first(), quote.galleryName, quote.lines.length);
+  return granted;
 }
 module.exports = { handoff, reservationToken, reservationParameter, findProviderOrder, grantReservation };

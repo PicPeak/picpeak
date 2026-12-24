@@ -16,9 +16,9 @@
 const request = require('supertest');
 const express = require('express');
 const cookieParser = require('cookie-parser');
-const jwt = require('jsonwebtoken');
 
 const { bootCrmDb, seedMinimal } = require('./helpers/crmDb');
+const { idOf, seedEvent, bearerHeader, signGalleryToken, signGuestToken } = require('../helpers/testFixtures');
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'clear-own-likes-secret';
 
@@ -28,18 +28,10 @@ describe('taking back likes (issue 2561)', () => {
   let db; let cleanup; let app;
   let eventId; let photoIds; let meId; let otherId;
 
-  const galleryToken = () => jwt.sign(
-    { eventId, eventSlug: SLUG, type: 'gallery' },
-    process.env.JWT_SECRET,
-    { expiresIn: '1h', issuer: 'picpeak-auth' }
-  );
-  const guestToken = (guestId) => jwt.sign(
-    { type: 'guest', guestId, eventId },
-    process.env.JWT_SECRET,
-    { expiresIn: '1h', issuer: 'picpeak-auth' }
-  );
+  const galleryToken = () => signGalleryToken(eventId, SLUG);
+  const guestToken = (guestId) => signGuestToken(guestId, eventId);
   const as = (req, guestId) => req
-    .set('Authorization', `Bearer ${galleryToken()}`)
+    .set(bearerHeader(galleryToken()))
     .set('x-guest-token', guestToken(guestId));
 
   const toggleLike = (photoId, guestId = meId) => as(
@@ -60,27 +52,18 @@ describe('taking back likes (issue 2561)', () => {
   };
   const likeRows = (where = {}) => db('photo_feedback').where({ event_id: eventId, feedback_type: 'like', ...where });
 
-  const insertId = (row) => (typeof row === 'object' ? row.id : row);
+  const insertId = idOf;
 
   beforeAll(async () => {
     ({ db, cleanup } = await bootCrmDb());
     await seedMinimal(db);
 
-    const [ev] = await db('events').insert({
+    eventId = await seedEvent(db, {
       slug: SLUG,
-      event_type: 'wedding',
       event_name: 'Clear Own Likes',
-      event_date: '2026-08-01',
       host_email: 'h@example.com',
       admin_email: 'a@example.com',
-      password_hash: 'x',
-      share_link: `/gallery/${SLUG}/share`,
-      share_token: 'clear-own-likes-share',
-      expires_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
-      is_active: 1, is_archived: 0, is_draft: 0,
-      created_at: new Date().toISOString(),
-    }).returning('id');
-    eventId = insertId(ev);
+    });
 
     photoIds = [];
     for (const name of ['a', 'b', 'c']) {

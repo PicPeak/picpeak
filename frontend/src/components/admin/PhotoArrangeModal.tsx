@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import {
@@ -72,6 +72,38 @@ interface TileProps {
   onMove: (from: number, to: number) => void;
 }
 
+/**
+ * A tile's thumbnail, fetched only once the tile comes near the visible part
+ * of the dialog (as in the trash dialog). "All photos" on a large gallery has
+ * thousands of tiles, and each thumbnail is an authenticated fetch plus an
+ * object URL: loading them all when the dialog opens floods the connection.
+ * Once loaded it stays loaded, so dragging never refetches it.
+ */
+const LazyThumb: React.FC<{ photo: AdminPhoto }> = ({ photo }) => {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (near || !ref.current) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+    }, { rootMargin: '300px' });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [near]);
+  return (
+    <span ref={ref} className="absolute inset-0" data-testid={near ? undefined : 'arrange-thumb-pending'}>
+      {near && photo.thumbnail_url && (
+        <AdminAuthenticatedImage
+          src={photo.thumbnail_url}
+          alt={nameOf(photo)}
+          className="w-full h-full object-cover pointer-events-none"
+          draggable={false}
+        />
+      )}
+    </span>
+  );
+};
+
 const Tile: React.FC<TileProps> = ({ photo, index, count, onMove }) => {
   const { t } = useTranslation();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: photo.id });
@@ -82,14 +114,7 @@ const Tile: React.FC<TileProps> = ({ photo, index, count, onMove }) => {
       data-photo-id={photo.id}
       className={`relative group rounded overflow-hidden bg-fill aspect-square ${isDragging ? 'shadow-lg z-10 ring-2 ring-accent' : ''}`}
     >
-      {photo.thumbnail_url && (
-        <AdminAuthenticatedImage
-          src={photo.thumbnail_url}
-          alt={nameOf(photo)}
-          className="w-full h-full object-cover pointer-events-none"
-          draggable={false}
-        />
-      )}
+      {photo.thumbnail_url && <LazyThumb photo={photo} />}
       <span className="absolute top-1 left-1 text-xs tabular-nums bg-black/60 text-white rounded px-1">{index + 1}</span>
       <button
         type="button"

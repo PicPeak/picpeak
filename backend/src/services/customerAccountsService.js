@@ -1623,6 +1623,11 @@ async function eraseCustomer(id, erasedByAdminId) {
         .where({ customer_account_id: id })
         .update({ author_name: null, body: '[removed]', customer_account_id: null });
     }
+    if (await trx.schema.hasTable('invoice_stripe_payments')) {
+      await trx('invoice_stripe_payments')
+        .where({ customer_account_id: id })
+        .update({ payer_email: null, updated_at: new Date().toISOString() });
+    }
 
     // Drop pending invitations the customer hasn't accepted yet AND any
     // that ARE pointed at this customer (accepted_customer_id) — keep the

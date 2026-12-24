@@ -28,6 +28,7 @@ import { AttachmentListEditor, type AttachmentRow } from '../../../components/ad
 import type { IncludedAttachment } from '../../../services/documentAttachments.service';
 import { TemplateConsentsEditor } from './TemplateConsentsEditor';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
+import { displayContractBlockName } from '../../../utils/contractBlockLabel';
 import {
   contractsService, CONTRACT_SECTIONS, type ContractBlock, type ContractBlockSection,
 } from '../../../services/contracts.service';
@@ -111,6 +112,8 @@ function draftFromDetail(detail: ContractTemplateDetail): EditorDraft {
       key: nextKey(),
       kind: item.kind,
       blockId: item.blockId,
+      slug: item.block?.slug ?? null,
+      isSystem: item.block?.isSystem === true,
       section: item.section,
       name: item.block?.name || '',
       heading: item.heading || '',
@@ -557,6 +560,8 @@ export const ContractTemplateEditorPage: React.FC = () => {
           key: nextKey(),
           kind: item.kind,
           blockId: item.blockId,
+          slug: item.block?.slug ?? null,
+          isSystem: item.block?.isSystem === true,
           section: item.section,
           name: item.block?.name || '',
           heading: item.heading || '',
@@ -682,7 +687,7 @@ export const ContractTemplateEditorPage: React.FC = () => {
     change((cur) => ({
       ...cur,
       items: [...cur.items, {
-        key: nextKey(), kind: 'block', blockId: block.id, section: block.section, name: block.name, heading: '',
+        key: nextKey(), kind: 'block', blockId: block.id, slug: block.slug, isSystem: block.isSystem, section: block.section, name: block.name, heading: '',
         body: {}, baseText: libraryBodies(block), blockArchived: false,
       }],
     }));
@@ -838,7 +843,10 @@ export const ContractTemplateEditorPage: React.FC = () => {
             labels={{
               clauseName: (position) => {
                 const item = draft.items[position - 1];
-                return item ? (item.kind === 'block' ? item.name : item.heading) || null : null;
+                if (!item) return null;
+                return (item.kind === 'block'
+                  ? displayContractBlockName(t, { slug: item.slug, name: item.name, isSystem: item.isSystem })
+                  : item.heading) || null;
               },
               attachmentName: (attachmentId) => draft.attachments.find((a) => a.attachmentId === attachmentId)?.name || null,
             }}
@@ -908,7 +916,7 @@ export const ContractTemplateEditorPage: React.FC = () => {
                 <option value="">—</option>
                 {CONTRACT_SECTIONS.filter((s) => blocksBySection.has(s)).map((s) => (
                   <optgroup key={s} label={t(`contracts.sections.${s}`, s) as string}>
-                    {(blocksBySection.get(s) || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    {(blocksBySection.get(s) || []).map((b) => <option key={b.id} value={b.id}>{displayContractBlockName(t, b)}</option>)}
                   </optgroup>
                 ))}
               </select>

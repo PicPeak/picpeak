@@ -94,6 +94,7 @@ function itemToApi(row) {
     block: isBlock ? {
       slug: row.block_slug || null,
       name: row.block_name || null,
+      isSystem: truthy(row.block_is_system),
       isActive: truthy(row.block_is_active),
       bodies: content.blockBodies(row, 'block_'),
     } : null,

@@ -29,6 +29,13 @@ const { withTrustedCrmAccess } = require('../database/crmAccess');
 const { formatBoolean } = require('../utils/dbCompat');
 const { isAwaitingPayment } = require('../utils/galleryLifecycle');
 const { stripeClient } = require('../modules/photoSales/stripeClient');
+const {
+  STRIPE_MINIMUM_MINOR,
+  stripeMinimumMinor,
+  requiresWholeUnits: wholeUnits,
+  toStripeAmount,
+  fromStripeAmount,
+} = require('../utils/stripeMoney');
 const { notifyReceived, notifyDeclined } = require('./bookingNotifications');
 // bookingService requires this module lazily (the two call each other).
 const booking = require('./bookingService');
@@ -43,30 +50,6 @@ const CHECKOUT_MINUTES = 30;
 const CHECKOUT_HOLD_MINUTES = 35;
 
 const hashToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
-
-// Stripe's smallest card charge per currency, in the app's minor units
-// (hundredths, JPY included), from Stripe's published minimums. A currency
-// not listed here is not raised; Stripe refuses a charge below its minimum.
-const STRIPE_MINIMUM_MINOR = {
-  AED: 200, AUD: 50, CAD: 50, CHF: 50, CZK: 1500, DKK: 250, EUR: 50, GBP: 30, HKD: 400, HUF: 17500, INR: 50,
-  JPY: 5000, KRW: 5000, MXN: 1000, MYR: 200, NOK: 300, NZD: 50, PLN: 200, RON: 200, SEK: 300, SGD: 50,
-  THB: 1000, USD: 50,
-};
-const stripeMinimumMinor = (currency) => STRIPE_MINIMUM_MINOR[upper(currency)] || 0;
-
-// Currencies Stripe counts in whole units. The app keeps every currency in
-// hundredths, so these are divided by 100 on the way to Stripe and
-// multiplied on the way back; their deposits are whole units.
-const STRIPE_ZERO_DECIMAL = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
-// Whole units too, but Stripe still takes them with two decimals for
-// backwards compatibility (Stripe's special cases): the amount is sent as
-// is, and must be a whole unit.
-const STRIPE_WHOLE_TWO_DECIMAL = new Set(['ISK', 'UGX']);
-const upper = (currency) => String(currency || '').toUpperCase();
-const zeroDecimal = (currency) => STRIPE_ZERO_DECIMAL.has(upper(currency));
-const wholeUnits = (currency) => zeroDecimal(currency) || STRIPE_WHOLE_TWO_DECIMAL.has(upper(currency));
-const toStripeAmount = (minor, currency) => (zeroDecimal(currency) ? Math.round(Number(minor) / 100) : Number(minor));
-const fromStripeAmount = (amount, currency) => (zeroDecimal(currency) ? Number(amount) * 100 : Number(amount));
 
 /**
  * Deposit in minor units for a service and an estimate; 0 = none. Below
