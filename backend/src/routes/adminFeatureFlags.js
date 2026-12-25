@@ -33,6 +33,7 @@ const logger = require('../utils/logger');
 // `FeatureKey` union in frontend/src/contexts/FeatureFlagsContext.tsx.
 const KNOWN_FLAGS = [
   'albumProducts',
+  'albumDrafts',
   'printSales',
   'galleries',
   'reminderEmails',
@@ -167,6 +168,7 @@ const KNOWN_FLAGS = [
 // Spec defaults for any flag that has no row in feature_flags.
 const DEFAULT_FLAGS = {
   albumProducts: false,
+  albumDrafts: false,
   printSales: false,
   galleries: true,
   incomingMail: false,

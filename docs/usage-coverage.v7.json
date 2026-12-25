@@ -2242,6 +2242,36 @@
         "PUT /:slug/album-products/:id"
       ]
     },
+    "adminAlbumDrafts.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Optional metadata-only album draft management (#2251); no telemetry, photo contents, or usage counters are collected.",
+      "route_signatures": [
+        "GET /events/:eventId",
+        "POST /events/:eventId",
+        "GET /events/:eventId/:draftId",
+        "DELETE /events/:eventId/:draftId",
+        "POST /events/:eventId/:draftId/generate",
+        "GET /events/:eventId/:draftId/jobs/:jobId",
+        "POST /events/:eventId/:draftId/jobs/:jobId/cancel",
+        "POST /events/:eventId/:draftId/revisions",
+        "POST /events/:eventId/:draftId/revisions/:revisionId/reflow",
+        "POST /events/:eventId/:draftId/revisions/:revisionId/activate",
+        "POST /events/:eventId/:draftId/revisions/:revisionId/publish",
+        "POST /events/:eventId/:draftId/unpublish",
+        "PATCH /events/:eventId/:draftId/comments/:commentId"
+      ]
+    },
+    "gallery/albumDrafts.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Authenticated client proof review and exact-version approval for published album drafts (#2251); no client activity or photo values are collected.",
+      "route_signatures": [
+        "GET /:slug/album-drafts",
+        "POST /:slug/album-drafts/:draftId/comments",
+        "POST /:slug/album-drafts/:draftId/approve"
+      ]
+    },
     "adminEvents/photoOrders.js": {
       "decision": "excluded",
       "signals": [],
@@ -2639,6 +2669,11 @@
         "album_products"
       ],
       "reason": "usage.v7: the effective albumProducts switch is reported through album_products; only a boolean, nothing it holds."
+    },
+    "albumDrafts": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; optional albumDrafts switch is not collected."
     },
     "printSales": {
       "signals": [

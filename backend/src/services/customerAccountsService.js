@@ -1613,6 +1613,16 @@ async function eraseCustomer(id, erasedByAdminId) {
     }, { actor: erasedByAdminId || null, source: 'customer.erase' });
     // After the erasure's own entry, which still holds the erased values.
     await redactCustomerHistory(trx, id);
+    if (await trx.schema.hasTable('album_draft_approvals')) {
+      await trx('album_draft_approvals')
+        .where({ customer_account_id: id })
+        .update({ actor_name: null, notes: null, session_digest: null, customer_account_id: null });
+    }
+    if (await trx.schema.hasTable('album_draft_comments')) {
+      await trx('album_draft_comments')
+        .where({ customer_account_id: id })
+        .update({ author_name: null, body: '[removed]', customer_account_id: null });
+    }
     if (await trx.schema.hasTable('invoice_stripe_payments')) {
       await trx('invoice_stripe_payments')
         .where({ customer_account_id: id })

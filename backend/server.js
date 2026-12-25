@@ -947,6 +947,7 @@ app.use('/api/admin/quotes',     require('./src/routes/adminQuotes'));
 // Quote catalogue + templates (#1451). Own prefix so its collection paths
 // never collide with /api/admin/quotes/:id.
 app.use('/api/admin/album-products', require('./src/routes/adminAlbumProducts'));
+app.use('/api/admin/album-drafts', require('./src/routes/adminAlbumDrafts'));
 app.use('/api/admin/print-sales', require('./src/routes/adminPrintSales'));
 app.use('/api/admin/quote-catalog', require('./src/routes/adminQuoteCatalog'));
 app.use('/api/admin/invoices',   require('./src/routes/adminInvoices'));
@@ -1332,6 +1333,7 @@ async function startServerInternal() {
     // flush the counts, check the thresholds, alert once per kind per hour.
     require('./src/services/contract/signingSignals').startSigningSignals();
     require('./src/services/printSales/worker').start();
+    require('./src/services/albumDrafts/worker').start();
     // Custom-resolution download archives (#858) are disposable renditions —
     // sweep them once their TTL passes so .download-cache doesn't grow forever.
     // Best-effort, as before the scheduler refactor: a transient DB error on

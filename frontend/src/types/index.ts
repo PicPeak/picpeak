@@ -601,6 +601,7 @@ export interface GalleryData {
     neutral_photo_labels?: boolean;
     // First-visit walkthrough (issue 2551): shown once, reopenable.
     walkthrough_enabled?: boolean;
+    album_drafts_enabled?: boolean;
     // The gallery's share link for the header Share button; null when the
     // photographer switched sharing off.
     share_url?: string | null;

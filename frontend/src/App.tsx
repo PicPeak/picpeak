@@ -62,6 +62,7 @@ const CalendarPage = lazy(() => import('./pages/admin/clients/CalendarPage').the
 // Its own chunk: the template editor carries the drag-and-drop library (#1445).
 const ContractTemplateEditorPage = lazy(() => import('./pages/admin/contracts/ContractTemplateEditorPage').then((m) => ({ default: m.ContractTemplateEditorPage })));
 const WebsiteBuilderPage = lazy(() => import('./features/website/WebsiteBuilderPage').then((m) => ({ default: m.WebsiteBuilderPage })));
+const AlbumDraftEditorPage = lazy(() => import('./features/album-drafts/AlbumDraftEditorPage').then((m) => ({ default: m.AlbumDraftEditorPage })));
 const MessagesPage = lazy(() => import('./pages/admin/messages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
 import { QuoteResponsePage } from './pages/public/QuoteResponsePage';
 import { ContractResponsePage, ContractSigningSessionPage } from './pages/public/ContractResponsePage';
@@ -277,6 +278,13 @@ const router = createBrowserRouter(
         <Route path="events" element={<EventsListPage />} />
         <Route path="events/new" element={<CreateEventPage />} />
         <Route path="events/:id" element={<EventDetailsPage />} />
+        <Route element={<RequireFeature flag="albumDrafts" />}>
+          <Route path="events/:id/album-drafts/:draftId" element={
+            <Suspense fallback={<Loading />}>
+              <AlbumDraftEditorPage />
+            </Suspense>
+          } />
+        </Route>
         <Route path="events/:id/feedback" element={<EventFeedbackPage />} />
         {/* Archives is a sub-page of the Events section now —
             an archived event is still an event. Static segment,
