@@ -4,6 +4,7 @@ export type FeatureKey =
   | 'albumProducts'
   | 'albumDrafts'
   | 'printSales'
+  | 'printLabApi'
   | 'galleries'
   | 'reminderEmails'
   | 'calendar'

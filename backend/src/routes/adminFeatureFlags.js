@@ -35,6 +35,7 @@ const KNOWN_FLAGS = [
   'albumProducts',
   'albumDrafts',
   'printSales',
+  'printLabApi',
   'galleries',
   'reminderEmails',
   // Incoming mail (migration 128) — IMAP polling of a dedicated mailbox into
@@ -170,6 +171,7 @@ const DEFAULT_FLAGS = {
   albumProducts: false,
   albumDrafts: false,
   printSales: false,
+  printLabApi: false,
   galleries: true,
   incomingMail: false,
   // F.3 — reminderEmails is a placeholder card in the Features tab

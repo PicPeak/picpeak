@@ -291,6 +291,8 @@ app.use('/api/analytics/tracker', require('./src/routes/analyticsTrackerProxy'))
 app.use('/api/gallery', require('./src/routes/gallery/snipcartWebhook'));
 // Stripe authenticates the original bytes with a timestamped signature.
 app.use('/api/photo-sales/stripe/webhook', require('./src/routes/stripeWebhook'));
+// Print lab connector callbacks authenticate the exact raw JSON bytes (HMAC-SHA256).
+app.use('/api/print-sales/connectors', require('./src/routes/printLabWebhook'));
 
 // Health check endpoint. Public, so it answers only `status` (see
 // src/services/healthCheck.js).
@@ -949,6 +951,7 @@ app.use('/api/admin/quotes',     require('./src/routes/adminQuotes'));
 app.use('/api/admin/album-products', require('./src/routes/adminAlbumProducts'));
 app.use('/api/admin/album-drafts', require('./src/routes/adminAlbumDrafts'));
 app.use('/api/admin/print-sales', require('./src/routes/adminPrintSales'));
+app.use('/api/print-sales/artwork', require('./src/routes/publicPrintArtwork'));
 app.use('/api/admin/quote-catalog', require('./src/routes/adminQuoteCatalog'));
 app.use('/api/admin/invoices',   require('./src/routes/adminInvoices'));
 app.use('/api/admin/contracts',  require('./src/routes/adminContracts'));

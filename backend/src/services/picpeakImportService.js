@@ -824,6 +824,18 @@ async function replaceAllTables(tables, dataDir, currentAdmin, roleSnapshot, { c
             return { ...row, custom_theme_enabled: 0 };
           });
         }
+        if (table === 'print_lab_connections') {
+          // Restored connectors always start disabled with secret columns cleared
+          // so staging/restored instances cannot accidentally hit live labs.
+          const disabledAt = new Date().toISOString();
+          prepared = prepared.map((row) => ({
+            ...row,
+            status: 'disabled',
+            outbound_secret_enc: null,
+            webhook_secret_enc: null,
+            disabled_at: row.disabled_at || disabledAt,
+          }));
+        }
         await trx.batchInsert(table, prepared, prepared.length);
       }
       // The invoice holds below and backfillMailIntake write history rows.

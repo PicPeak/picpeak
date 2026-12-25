@@ -8,6 +8,14 @@ const { formatBoolean } = require('../../utils/dbCompat');
 const now = () => new Date().toISOString();
 const log = (...args) => require('../../database/db').logActivity(...args);
 const SWEEP_SIZE = 20;
+const BLOCKING_SUBMISSION_STATUSES = [
+  'submitting', 'queued', 'accepted', 'uncertain',
+  'partially_dispatched', 'dispatched', 'cancel_requested', 'cancel_refused',
+];
+const NON_TERMINAL_SUBMISSION_STATUSES = [
+  'submitting', 'queued', 'accepted', 'uncertain',
+  'partially_dispatched', 'cancel_requested', 'cancel_refused',
+];
 // Rows that keep failing must not hold the sweep, so each pass resumes after the last.
 let sweepAfter = '';
 function createService({ db, storage }) {
@@ -67,6 +75,8 @@ function createService({ db, storage }) {
     if (input.action === 'repair') {
       if (row.status !== 'accepted' || row.submitted_at || row.purged_at || !['ready', 'failed'].includes(row.render_status))
         throw new ConflictError('Only confirmed files not yet submitted to the lab can be repaired');
+      if (await db('print_lab_submissions').where({ order_id: id }).whereIn('status', BLOCKING_SUBMISSION_STATUSES).first())
+        throw new ConflictError('Cannot repair artwork while an API lab submission is active or uncertain');
       let broken = row.render_status === 'failed';
       if (!broken) {
         try { await files(row); }
@@ -89,6 +99,8 @@ function createService({ db, storage }) {
         if (current.status !== 'accepted' || current.submitted_at || current.purged_at || current.claim !== row.claim ||
             current.artwork_version !== row.artwork_version || !['ready', 'failed'].includes(current.render_status))
           throw new ConflictError('The order changed; reload before repairing');
+        if (await tx('print_lab_submissions').where({ order_id: id }).whereIn('status', BLOCKING_SUBMISSION_STATUSES).first())
+          throw new ConflictError('Cannot repair artwork while an API lab submission is active or uncertain');
         await tx('print_sales_orders').where({ id }).update({ render_status: 'queued', attempts: 0, error: null, artwork_version: null,
           reviewed_version: null, reviewed_at: null, reviewed_by: null });
         await log('print_order_repair', { orderId: id }, row.event_id, { type: 'admin', id: admin.id }, tx);
@@ -117,6 +129,8 @@ function createService({ db, storage }) {
       const current = await tx('print_sales_orders').where({ id }).forUpdate().first();
       if (['expired', 'cancelled', 'dispatched', 'resolved'].includes(current.status)) throw new ConflictError('This order is already closed');
       if (current.submitted_at) throw new ConflictError('An order already submitted to a lab needs manual resolution');
+      if (await tx('print_lab_submissions').where({ order_id: id }).whereIn('status', BLOCKING_SUBMISSION_STATUSES).first())
+        throw new ConflictError('Cannot cancel order while an API lab submission is active or uncertain');
       const invoice = current.invoice_id && await tx('invoices').where({ id: current.invoice_id }).forUpdate().first();
       if (invoice && invoice.status !== 'cancelled') throw new ConflictError('Cancel/correct the invoice in native billing first');
       if (invoice && (await replacementTree(tx, invoice.id)).some(i => i.status !== 'cancelled'))
@@ -137,6 +151,8 @@ function createService({ db, storage }) {
         if (current.submitted_at) throw new ConflictError('This order was already submitted');
         update = { reviewed_version: current.artwork_version, reviewed_at: now(), reviewed_by: admin.id };
       } else if (input.action === 'submit') {
+        if (await tx('print_lab_submissions').where({ order_id: id }).whereIn('status', BLOCKING_SUBMISSION_STATUSES).first())
+          throw new ConflictError('Cannot record a manual lab submission while an API lab submission is active or uncertain');
         if (current.reviewed_version !== current.artwork_version) throw new ConflictError('Check the exact production files before lab submission');
         const ref = V.text(input.supplierReference, 200, true);
         if (current.submitted_at) {
@@ -193,6 +209,7 @@ function createService({ db, storage }) {
       // its reservation until it acknowledges cancellation or its lease lapses.
       if (row.heartbeat && new Date(row.heartbeat).getTime() > Date.now() - 5 * 60e3 &&
           await db('print_sales_assets').where({ order_id: row.id, kind: 'staging', claim: row.claim }).first()) continue;
+      if (await db('print_lab_submissions').where({ order_id: row.id }).whereIn('status', NON_TERMINAL_SUBMISSION_STATUSES).first()) continue;
       const assets = await db('print_sales_assets').where({ order_id: row.id });
       let complete = true;
       for (const a of assets) {
@@ -207,6 +224,7 @@ function createService({ db, storage }) {
       }
       if (complete) await db('print_sales_orders').where({ id: row.id }).update({ purged_at: now(), contact: null });
     }
+    await require('./artworkGrants').cleanupExpired(db);
   }
   return { order, settled, files, action, download, downloadMetadata, cleanup };
 }
@@ -216,6 +234,12 @@ async function eraseCustomer(tx, customerId) {
   const rows = await tx('print_sales_orders').where({ customer_account_id: customerId }).forUpdate();
   if (rows.some(o => o.accepted_at && !['cancelled', 'dispatched', 'resolved'].includes(o.status)))
     throw new ConflictError('Resolve active print orders before erasing this customer');
+  if (rows.length > 0 && await tx('print_lab_submissions')
+    .whereIn('order_id', rows.map(o => o.id))
+    .whereIn('status', NON_TERMINAL_SUBMISSION_STATUSES)
+    .first()) {
+    throw new ConflictError('Resolve active or uncertain print lab API submissions before erasing this customer');
+  }
   for (const row of rows) await tx('print_sales_orders').where({ id: row.id }).update({
     contact: null, purge_requested: formatBoolean(true),
     ...(!row.accepted_at ? { status: 'expired', render_status: 'cancelled' } : {}),

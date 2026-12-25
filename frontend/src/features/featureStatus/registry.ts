@@ -33,6 +33,7 @@ export const FEATURE_STATUS: Record<FeatureKey | PortalFeatureKey, FeatureStatus
   albumProducts: { maturity: 'experimental' },
   albumDrafts: { maturity: 'experimental' },
   printSales: { maturity: 'experimental' },
+  printLabApi: { maturity: 'experimental' },
   slideshow: { maturity: 'beta' },
   transfers: { maturity: 'beta' },
   faces: { maturity: 'beta' },

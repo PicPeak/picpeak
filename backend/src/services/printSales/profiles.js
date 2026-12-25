@@ -5,14 +5,43 @@ const { defineProfile } = require('./manufacturingProfiles');
 const { AppError, ConflictError } = require('../../utils/errors');
 const { isTruthyFlag } = require('../../utils/lineItemTotals');
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
-const defaults = () => ({ profiles: [], countries: [], policy: '', shippingPresetId: null });
+const defaults = () => ({ profiles: [], countries: [], policy: '', shippingPresetId: null, manualLabs: [] });
+const MAX_MANUAL_LABS = 50;
+
+function validateManualLabs(input, previous) {
+  const raw = input.manualLabs === undefined ? (previous.manualLabs ?? []) : input.manualLabs;
+  if (!Array.isArray(raw) || raw.length > MAX_MANUAL_LABS) {
+    throw new AppError(`Use at most ${MAX_MANUAL_LABS} manual print labs`, 400);
+  }
+  const seen = new Set();
+  return raw.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+        Object.keys(entry).some((k) => !['id', 'name', 'instructions', 'active'].includes(k))) {
+      throw new AppError('Invalid manual print lab entry', 400);
+    }
+    const id = V.uuid(entry.id);
+    if (seen.has(id)) throw new AppError('Manual print lab identifiers must be unique', 400);
+    seen.add(id);
+    const name = V.text(entry.name ?? '', 120, true);
+    const rawInstructions = entry.instructions ?? '';
+    if (typeof rawInstructions !== 'string' || rawInstructions.length > 2000) {
+      throw new AppError('Manual lab instructions support at most 2000 characters', 400);
+    }
+    const instructions = rawInstructions.replace(/\r\n?/g, '\n').split('\n').map((line) => V.text(line, 2000)).join('\n').trim();
+    if (typeof entry.active !== 'boolean') {
+      throw new AppError('Manual print lab active state must be a boolean', 400);
+    }
+    return { id, name, instructions, active: entry.active };
+  });
+}
+
 async function catalogue(tx) {
   const row = await tx('album_product_catalogue').where({ id: 1 }).first();
   return { products: parse(row?.products || '[]'), library: parse(row?.library || '[]'), types: parse(row?.types || '[]') };
 }
 async function settings(tx) {
   const row = await tx('print_sales_settings').where({ id: 1 }).first();
-  return { revision: row?.revision || 0, ...(row ? parse(row.configuration) : defaults()) };
+  return { revision: row?.revision || 0, ...defaults(), ...(row ? parse(row.configuration) : {}) };
 }
 async function priceItem(tx, id, productId = null) {
   const query = tx('quote_line_item_presets').where({ id });
@@ -53,16 +82,30 @@ async function save(db, input) {
     const current = await tx('print_sales_settings').where({ id: 1 }).forUpdate().first();
     if (current.revision !== input.revision) throw new ConflictError('Print settings changed; reload before saving');
     const previous = parse(current.configuration), cat = await catalogue(tx), seen = new Set(), variants = new Set();
+    const manualLabs = validateManualLabs(input, previous);
+    const manualLabsById = new Map(manualLabs.map((lab) => [lab.id, lab]));
     const profiles = [], prices = [], deliveries = [];
     for (const entry of input.profiles) {
       if (!entry?.definition || !Number.isSafeInteger(entry.cataloguePresetId)) throw new AppError('Choose a CRM price item', 400);
       const prior = previous.profiles.find(p => p.definition.id === entry.definition.id);
+      const normalizeForHash = (def) => {
+        const copy = { ...def, revision: 0 };
+        if (copy.manualLabId === null || copy.manualLabId === undefined || copy.manualLabId === '') {
+          delete copy.manualLabId;
+        }
+        return copy;
+      };
       const definition = { ...entry.definition, revision: prior ? prior.definition.revision : 1 };
-      if (prior && V.hash({ ...prior.definition, revision: 0 }) !== V.hash({ ...definition, revision: 0 })) definition.revision++;
+      if (prior && V.hash(normalizeForHash(prior.definition)) !== V.hash(normalizeForHash(definition))) definition.revision++;
       // A withdrawn stale profile can be retained without re-validating its old product.
       const withdrawn = prior && definition.enabled === false &&
-        V.hash({ ...prior.definition, enabled: false, revision: 0 }) === V.hash({ ...definition, revision: 0 });
+        V.hash(normalizeForHash({ ...prior.definition, enabled: false })) === V.hash(normalizeForHash({ ...definition, enabled: false }));
       const snapshot = withdrawn ? null : defineProfile(cat, definition);
+      if (!withdrawn && snapshot.manualLabId) {
+        const lab = manualLabsById.get(snapshot.manualLabId);
+        if (!lab) throw new AppError('Referenced manual print lab does not exist', 400);
+        if (definition.enabled && !lab.active) throw new AppError('Cannot enable a print variant referencing an inactive manual print lab', 400);
+      }
       if (seen.has(definition.id)) throw new AppError('Duplicate manufacturing profile', 400);
       seen.add(definition.id);
       if (definition.enabled) {
@@ -79,7 +122,7 @@ async function save(db, input) {
     // A quotation prices delivery with the prints, on one invoice with one VAT code.
     if (deliveries.some(d => prices.some(p => p.currency !== d.currency || p.vat_code !== d.vat_code)))
       throw new AppError('Delivery prices must use the same currency and output VAT code as the enabled print variants', 400);
-    const configuration = { profiles, policy, ...delivery };
+    const configuration = { profiles, policy, ...delivery, manualLabs };
     await tx('print_sales_settings').where({ id: 1, revision: input.revision }).update({
       revision: input.revision + 1, configuration: JSON.stringify(configuration), updated_at: new Date().toISOString(),
     });
