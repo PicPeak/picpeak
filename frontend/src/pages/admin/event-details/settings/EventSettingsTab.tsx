@@ -357,13 +357,13 @@ export const EventSettingsTab: React.FC<EventSettingsTabProps> = ({
               <button
                 type="button"
                 onClick={closeSection}
-                className="lg:hidden -ml-1 p-1 rounded-lg text-soft hover:bg-hover"
+                className="lg:hidden -ms-1 p-1 rounded-lg text-soft hover:bg-hover"
                 aria-label={t('events.settingsTab.backToSections', 'All settings')}
               >
-                <ArrowLeft className="w-5 h-5" />
+                <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
               </button>
               <ActiveIcon className={`w-5 h-5 mt-0.5 shrink-0 ${active === 'danger' ? 'text-danger-text' : 'text-soft'}`} aria-hidden="true" />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-[1_1_10rem] break-words">
                 <h2 className={`text-lg font-semibold ${active === 'danger' ? 'text-danger-text' : 'text-heading'}`}>{activeLabel}</h2>
                 <p className="text-sm text-soft mt-0.5">{about[active]}</p>
               </div>

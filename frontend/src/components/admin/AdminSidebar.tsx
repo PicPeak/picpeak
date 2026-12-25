@@ -548,7 +548,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
       : 'text-body hover:bg-hover-soft hover:text-heading'
   }`;
   const iconClass = (isActive: boolean) => `w-5 h-5 flex-shrink-0 ${
-    collapsed ? 'mr-3 lg:mr-0' : 'mr-3'
+    collapsed ? 'me-3 lg:me-0' : 'me-3'
   } ${
     isActive ? 'text-white' : 'text-faint'
   }`;
@@ -774,7 +774,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
                             className={itemClass(isActive)}
                           >
                             <item.icon className={iconClass(isActive)} />
-                            <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
+                            <span className={`min-w-0 break-words ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
                           </Link>
                         );
                       })}
