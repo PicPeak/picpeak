@@ -251,40 +251,21 @@ function isPostgres() {
 
 /**
  * Atomically claim the oldest pending photo. Returns the row or null.
- * Same two-path approach as backgroundProcessor: SKIP LOCKED on Postgres so
- * multiple pods race cleanly, a status-guarded UPDATE on SQLite.
+ * SKIP LOCKED on Postgres so multiple pods race cleanly, a status-guarded
+ * UPDATE on SQLite (matching tagQueue.claimNextPhoto).
  *
  * Every claim gets its own id (issue 2069), and everything the worker writes
  * afterwards is guarded on it: after a purge and a re-queue the row can be
  * 'processing' again under a newer claim, and the old scan must not land.
  */
 async function claimNextPhoto(excludeEventIds = []) {
-  if (isPostgres()) {
-    return db.transaction(async (trx) => {
-      const row = await livePhotos(trx)
-        .where('face_status', 'pending')
-        .modify((q) => applySourceBackoff(q, excludeEventIds))
-        .orderBy('id', 'asc')
-        .forUpdate()
-        .skipLocked()
-        .first();
-      if (!row) return null;
-      const attemptId = crypto.randomUUID();
-      await trx('photos').where('id', row.id).update({
-        face_status: 'processing',
-        face_started_at: new Date().toISOString(),
-        face_attempt_id: attemptId,
-      });
-      return { ...row, face_status: 'processing', face_attempt_id: attemptId };
-    });
-  }
-
   return db.transaction(async (trx) => {
-    const row = await livePhotos(trx)
+    const query = livePhotos(trx)
       .where('face_status', 'pending')
       .modify((q) => applySourceBackoff(q, excludeEventIds))
-      .orderBy('id', 'asc')
-      .first();
+      .orderBy('id', 'asc');
+    if (isPostgres()) query.forUpdate().skipLocked();
+    const row = await query.first();
     if (!row) return null;
     const attemptId = crypto.randomUUID();
     const updated = await trx('photos')

@@ -11,18 +11,24 @@
  * price ↑/↓; status: all / sent / paid / overdue / outstanding).
  * "outstanding" rolls up everything still owing (sent + overdue).
  */
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
-import { Receipt, Download } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Receipt, Download, CreditCard, RefreshCw, X } from 'lucide-react';
 import { customerService, type CustomerInvoice } from '../../services/customer.service';
-import { Card, EmptyState, Loading } from '../../components/common';
+import { Button, Card, EmptyState, Loading, Notice } from '../../components/common';
 import { toast } from 'react-toastify';
 import { formatMoney } from '../../utils/money';
 import { formatShortDate } from '../../utils/dateShort';
 import { FilterSortBar, PortalLoadError, sortPortalRows, type SortKey } from './PortalListControls';
 
 type StatusFilter = 'all' | 'sent' | 'paid' | 'overdue' | 'outstanding';
+
+type StripeBannerState =
+  | { tone: 'success'; message: string }
+  | { tone: 'info'; message: string; checkTarget?: { invoiceId: number; attemptKey: string } }
+  | { tone: 'warning'; message: string };
 
 const STATUS_OPTIONS: { value: StatusFilter; key: string; fallback: string }[] = [
   { value: 'all',         key: 'customer.filter.all',           fallback: 'All' },
@@ -34,6 +40,9 @@ const STATUS_OPTIONS: { value: StatusFilter; key: string; fallback: string }[] =
 
 export const CustomerBillsPage: React.FC = () => {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const handledAttemptRef = useRef<string | null>(null);
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['customer-invoices'],
     queryFn: () => customerService.listInvoices(),
@@ -41,6 +50,107 @@ export const CustomerBillsPage: React.FC = () => {
 
   const [sort, setSort] = useState<SortKey>('newest');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [stripeBanner, setStripeBanner] = useState<StripeBannerState | null>(null);
+  const [startingInvoiceId, setStartingInvoiceId] = useState<number | null>(null);
+  const [checkingInvoiceId, setCheckingInvoiceId] = useState<number | null>(null);
+
+  const applyRefreshOutcome = useCallback((
+    invoiceId: number,
+    attemptKey: string,
+    res: { attemptStatus: string; invoiceStatus: string | null },
+  ) => {
+    if (res.attemptStatus === 'settled' || res.invoiceStatus === 'paid') {
+      setStripeBanner({
+        tone: 'success',
+        message: t('customer.bills.stripe.confirmed', 'Payment confirmed. Thank you!'),
+      });
+      void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+      void queryClient.invalidateQueries({ queryKey: ['customer-dashboard'] });
+    } else if (res.attemptStatus === 'needs_review') {
+      setStripeBanner({
+        tone: 'warning',
+        message: t('customer.bills.stripe.underReview', 'Your payment was received and is being reviewed by the studio.'),
+      });
+      void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+    } else if (res.attemptStatus === 'cancelled' || res.attemptStatus === 'expired') {
+      setStripeBanner({
+        tone: 'info',
+        message: t('customer.bills.stripe.cancelled', 'Card payment was cancelled. You can try again or pay by bank transfer.'),
+      });
+      void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+    } else if (res.attemptStatus === 'failed') {
+      setStripeBanner({
+        tone: 'warning',
+        message: t('customer.bills.stripe.failed', 'The card payment did not complete. You can try again or pay by bank transfer.'),
+      });
+      void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+    } else if (res.attemptStatus === 'processing') {
+      setStripeBanner({
+        tone: 'info',
+        message: t(
+          'customer.bills.stripe.pending',
+          'Payment received by your card provider — waiting for confirmation. Bank transfer details remain on your PDF if you did not complete card payment.',
+        ),
+        checkTarget: { invoiceId, attemptKey },
+      });
+      void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+    } else {
+      setStripeBanner({
+        tone: 'info',
+        message: t(
+          'customer.bills.stripe.notConfirmed',
+          'No completed card payment has been confirmed yet. You can try again or pay by bank transfer.',
+        ),
+        checkTarget: { invoiceId, attemptKey },
+      });
+      void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+    }
+  }, [queryClient, t]);
+
+  useEffect(() => {
+    const stripeReturn = searchParams.get('stripe_return');
+    const attempt = searchParams.get('attempt');
+    if (!stripeReturn || !attempt || !data) return;
+    if (handledAttemptRef.current === attempt) return;
+    const match = data.find((inv) => inv.stripePayment?.attemptKey === attempt);
+    handledAttemptRef.current = attempt;
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('stripe_return');
+    nextParams.delete('attempt');
+    setSearchParams(nextParams, { replace: true });
+
+    if (!match) {
+      setStripeBanner({
+        tone: 'info',
+        message: t(
+          'customer.bills.stripe.supersededReturn',
+          'That payment link is no longer the latest attempt for this invoice. Please check the current invoice status below before paying again.',
+        ),
+      });
+      return;
+    }
+    void (async () => {
+      setCheckingInvoiceId(match.id);
+      try {
+        const res = await customerService.refreshInvoiceStripeCheckout(match.id, attempt, {
+          cancelled: stripeReturn === 'cancelled',
+        });
+        applyRefreshOutcome(match.id, attempt, res);
+      } catch {
+        setStripeBanner({
+          tone: 'info',
+          message: t(
+            'customer.bills.stripe.checkLater',
+            'We could not verify the payment status right now. Please refresh in a moment.',
+          ),
+          checkTarget: { invoiceId: match.id, attemptKey: attempt },
+        });
+      } finally {
+        setCheckingInvoiceId(null);
+      }
+    })();
+  }, [applyRefreshOutcome, data, searchParams, setSearchParams, t]);
 
   const visible = useMemo(() => {
     const rows = data || [];
@@ -87,6 +197,44 @@ export const CustomerBillsPage: React.FC = () => {
     }
   };
 
+  const handlePayByCard = async (inv: CustomerInvoice) => {
+    setStartingInvoiceId(inv.id);
+    try {
+      const res = await customerService.startInvoiceStripeCheckout(inv.id);
+      if (res.url) {
+        window.location.assign(res.url);
+        return;
+      }
+      if (res.status === 'settled') {
+        toast.success(t('customer.bills.stripe.alreadyPaid', 'This invoice is already paid.'));
+        void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+        void queryClient.invalidateQueries({ queryKey: ['customer-dashboard'] });
+      } else if (res.status === 'processing') {
+        toast.info(t('customer.bills.stripe.alreadyConfirming', 'Payment is already being confirmed.'));
+        void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+      } else {
+        toast.info(t('customer.bills.stripe.underReview', 'Your payment was received and is being reviewed by the studio.'));
+        void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || err.message || t('customer.bills.stripe.startFailed', 'Could not start card payment.'));
+    } finally {
+      setStartingInvoiceId(null);
+    }
+  };
+
+  const handleCheckStatus = async (invoiceId: number, attemptKey: string) => {
+    setCheckingInvoiceId(invoiceId);
+    try {
+      const res = await customerService.refreshInvoiceStripeCheckout(invoiceId, attemptKey);
+      applyRefreshOutcome(invoiceId, attemptKey, res);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || err.message || t('customer.bills.stripe.checkLater', 'We could not verify the payment status right now. Please refresh in a moment.'));
+    } finally {
+      setCheckingInvoiceId(null);
+    }
+  };
+
   return (
     <div className="container py-6">
       <div className="mb-6">
@@ -99,6 +247,43 @@ export const CustomerBillsPage: React.FC = () => {
             'Every invoice your photographer has sent you. Click "View PDF" to download.')}
         </p>
       </div>
+
+      {stripeBanner && (
+        <div className="mb-4">
+          <Notice
+            tone={stripeBanner.tone}
+            action={(
+              <div className="flex items-center gap-2">
+                {stripeBanner.tone === 'info' && stripeBanner.checkTarget && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    isLoading={checkingInvoiceId === stripeBanner.checkTarget.invoiceId}
+                    leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
+                    onClick={() => {
+                      const target = stripeBanner.checkTarget!;
+                      void handleCheckStatus(target.invoiceId, target.attemptKey);
+                    }}
+                  >
+                    {t('customer.bills.stripe.checkStatus', 'Check status')}
+                  </Button>
+                )}
+                <button
+                  type="button"
+                  aria-label={t('common.dismiss', 'Dismiss')}
+                  onClick={() => setStripeBanner(null)}
+                  className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-md text-muted-theme hover:text-theme focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          >
+            {stripeBanner.message}
+          </Notice>
+        </div>
+      )}
 
       {invoices.length === 0 ? (
         <Card padding="lg">
@@ -116,7 +301,15 @@ export const CustomerBillsPage: React.FC = () => {
           <Card padding="none">
             <ul className="divide-y divide-border-token">
               {visible.map((inv) => (
-                <InvoiceRow key={inv.id} inv={inv} onViewPdf={() => handleViewPdf(inv)} />
+                <InvoiceRow
+                  key={inv.id}
+                  inv={inv}
+                  onViewPdf={() => handleViewPdf(inv)}
+                  onPayByCard={() => { void handlePayByCard(inv); }}
+                  onCheckStatus={inv.stripePayment ? () => { void handleCheckStatus(inv.id, inv.stripePayment!.attemptKey); } : undefined}
+                  paying={startingInvoiceId === inv.id}
+                  checking={checkingInvoiceId === inv.id}
+                />
               ))}
             </ul>
           </Card>
@@ -126,7 +319,14 @@ export const CustomerBillsPage: React.FC = () => {
   );
 };
 
-const InvoiceRow: React.FC<{ inv: CustomerInvoice; onViewPdf: () => void }> = ({ inv, onViewPdf }) => {
+const InvoiceRow: React.FC<{
+  inv: CustomerInvoice;
+  onViewPdf: () => void;
+  onPayByCard: () => void;
+  onCheckStatus?: () => void;
+  paying: boolean;
+  checking: boolean;
+}> = ({ inv, onViewPdf, onPayByCard, onCheckStatus, paying, checking }) => {
   const { t } = useTranslation();
   const total = Number(inv.totalAmountMinor || 0) / 100;
   const lateFee = Number(inv.lateFeeAmountMinor || 0) / 100;
@@ -142,6 +342,12 @@ const InvoiceRow: React.FC<{ inv: CustomerInvoice; onViewPdf: () => void }> = ({
 
   const isStorno = inv.kind === 'storno';
   const isCancelled = inv.status === 'cancelled';
+  const isProcessingStripe = inv.stripePayment?.status === 'processing';
+  const isCreatingStripe = inv.stripePayment?.status === 'creating';
+  const isReviewStripe = inv.stripePayment?.status === 'needs_review';
+  const isDisputedStripe = inv.stripePayment?.status === 'disputed';
+  const blockNewCardPayment = isProcessingStripe || isCreatingStripe || isReviewStripe || isDisputedStripe;
+  const showPayByCard = Boolean(inv.stripePayable) && !isPaid && !isStorno && !isCancelled && !blockNewCardPayment;
   // Outstanding hidden for Storni (negative total → meaningless) and
   // cancelled invoices (no longer owed). Total still renders so the
   // customer's bookkeeper can match line totals between the document
@@ -169,12 +375,27 @@ const InvoiceRow: React.FC<{ inv: CustomerInvoice; onViewPdf: () => void }> = ({
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono text-sm">{inv.invoiceNumber}</span>
+            <span id={`invoice-number-${inv.id}`} className="font-mono text-sm">{inv.invoiceNumber}</span>
             <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusClass}`}>
               {isStorno
                 ? t('customer.bills.kind.storno', 'Cancellation invoice')
                 : t(`bills.status.${inv.status}`, inv.status)}
             </span>
+            {isProcessingStripe && (
+              <span className="px-2 py-0.5 rounded text-xs font-medium status-chip hue-warning">
+                {t('customer.bills.stripe.confirmingChip', 'Confirming card payment…')}
+              </span>
+            )}
+            {isCreatingStripe && (
+              <span className="px-2 py-0.5 rounded text-xs font-medium status-chip hue-info">
+                {t('customer.bills.stripe.preparingChip', 'Preparing card payment…')}
+              </span>
+            )}
+            {(isReviewStripe || isDisputedStripe) && (
+              <span className="px-2 py-0.5 rounded text-xs font-medium status-chip hue-warning">
+                {t('customer.bills.stripe.underReviewChip', 'Payment under review')}
+              </span>
+            )}
             {inv.installmentTotal > 1 && !isStorno && (
               <span className="text-xs text-muted-theme">
                 {inv.installmentIndex + 1}/{inv.installmentTotal}
@@ -224,20 +445,50 @@ const InvoiceRow: React.FC<{ inv: CustomerInvoice; onViewPdf: () => void }> = ({
             {isStorno ? '-' : ''}{formatMoney(displayTotal, inv.currency)}
           </div>
           {showOutstanding && (
-            <div className="text-xs text-status hue-danger mt-0.5">
+            <div className="text-xs text-status hue-danger mt-0.5 tabular-nums">
               {t('customer.bills.field.outstanding', 'Outstanding')}: {formatMoney(outstanding, inv.currency)}
             </div>
           )}
           {lateFee > 0 && !isStorno && (
-            <div className="text-xs text-status hue-warning mt-0.5">
+            <div className="text-xs text-status hue-warning mt-0.5 tabular-nums">
               {t('customer.bills.field.lateFee', 'Late fee')}: {formatMoney(lateFee, inv.currency)}
             </div>
           )}
-          <button type="button" onClick={onViewPdf}
-            className="text-xs text-accent mt-1 inline-flex items-center gap-1 hover:underline">
-            <Download className="w-3 h-3" />
-            {t('customer.bills.viewPdf', 'View PDF')}
-          </button>
+          <div className="mt-2 flex items-center justify-end gap-2 flex-wrap">
+            {showPayByCard && (
+              <button
+                type="button"
+                disabled={paying}
+                aria-describedby={`invoice-number-${inv.id}`}
+                onClick={onPayByCard}
+                className="min-h-[36px] px-3 py-1.5 rounded-md border border-accent/40 bg-accent-soft/40 text-xs font-medium text-accent inline-flex items-center gap-1.5 hover:bg-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+              >
+                <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                {t('customer.bills.stripe.payByCard', 'Pay by card')}
+              </button>
+            )}
+            {blockNewCardPayment && onCheckStatus && (
+              <button
+                type="button"
+                disabled={checking}
+                aria-describedby={`invoice-number-${inv.id}`}
+                onClick={onCheckStatus}
+                className="min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium text-accent inline-flex items-center gap-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${checking ? 'animate-spin' : ''}`} aria-hidden="true" />
+                {t('customer.bills.stripe.checkStatus', 'Check status')}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-describedby={`invoice-number-${inv.id}`}
+              onClick={onViewPdf}
+              className="min-h-[36px] px-2 py-1.5 rounded-md text-xs text-accent inline-flex items-center gap-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              {t('customer.bills.viewPdf', 'View PDF')}
+            </button>
+          </div>
         </div>
       </div>
     </li>

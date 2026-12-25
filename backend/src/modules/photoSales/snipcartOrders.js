@@ -2,7 +2,7 @@
 const { db } = require('../../database/db');
 const { createPurchaseAccessToken } = require('./purchaseAccess');
 const logger = require('../../utils/logger');
-const { purchaseExpiry, purchaseRows, sendPurchaseEmail } = require('./fulfilment');
+const { grantOrderPurchase, sendPurchaseEmail } = require('./fulfilment');
 const { allocateFreeLines, toMinorUnits } = require('./priceRules');
 const { OPEN, REFUSING } = require('./orderStatus');
 const { isDiscountId } = require('./promoDiscount');
@@ -256,36 +256,28 @@ async function grantOrder(order) {
   }
 
   const buyerEmail = order.email || order.user?.email || order.billingAddress?.email || '';
-  let purchasedAt; let expiresAt;
   const accessToken = createPurchaseAccessToken();
 
   try {
-    await db.transaction(async (trx) => {
-      const eventQuery = trx('events').where({ id: gallery.id });
-      if (trx.client.config.client === 'pg') eventQuery.forUpdate();
-      const currentGallery = await eventQuery.first();
-      if (!isGalleryOnSale(currentGallery, { allowTemporarilyDisabled: true })) throw Object.assign(new Error('Gallery closed'), { code: 'SALE_CLOSED' });
-      const now = Date.now();
-      purchasedAt = new Date(now).toISOString();
-      expiresAt = purchaseExpiry(currentGallery, now);
-      await trx('photo_purchase_orders').insert({
-        order_id: orderToken, payment_provider: 'snipcart', provider_order_id: orderToken,
-        gallery_id: gallery.id,
-        buyer_email: buyerEmail,
+    await grantOrderPurchase({
+      galleryId: gallery.id,
+      orderRef: orderToken,
+      buyerEmail,
+      currency: SALES_CURRENCY,
+      lines: allocation,
+      accessToken,
+      recheckSellable: false,
+      insertOrder: {
+        order_id: orderToken,
+        payment_provider: 'snipcart',
+        provider_order_id: orderToken,
         total_cents: chargedTotalCents,
-        currency: SALES_CURRENCY,
-        status: 'completed',
-        purchased_at: purchasedAt,
-        expires_at: expiresAt,
-        access_token: accessToken,
-        email_sent: false,
         promo_used: codeHonored,
         promo_gallery_id: codeHonored ? gallery.id : null,
-      });
-      await trx('photo_purchases').insert(purchaseRows({
-        orderId: orderToken, galleryId: gallery.id, buyerEmail, purchasedAt,
-        expiresAt, accessToken, currency: SALES_CURRENCY, lines: allocation,
-      }));
+      },
+      onSaleClosed: () => {
+        throw Object.assign(new Error('Gallery closed'), { code: 'SALE_CLOSED' });
+      },
     });
   } catch (error) {
     if (await findProviderOrder(orderToken)) return;

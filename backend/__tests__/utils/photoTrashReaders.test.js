@@ -45,7 +45,7 @@ const ALL_ROWS = {
   'services/faceAutoCategories.js': [5, 'derived categorisation kept consistent for a restore; a person-categorised photo re-read under the guard before an automatic extra category is added to it (issue 2742); the scan result re-checked before stale automatic extras are dropped (issue 2742)'],
   'services/faceFocalPoint.js': [1, 'the size of a photo whose faces a scan or a rebuild in flight just read'],
   'services/faceProcessor.js': [4, 'guard of a scan claim in flight, queueing (the queue skips trashed rows), purge of face data'],
-  'services/faceQueue.js': [3, 'state of a claimed scan and the stuck-scan janitor; the claim itself is live only'],
+  'services/faceQueue.js': [2, 'state of a claimed scan and the stuck-scan janitor; the claim itself is live only'],
   'services/feedbackIntegrity.js': [2, 'migration 309 and the portable restore: the rating dedupe recomputes the average of a photo it removed a duplicate from, and the comment_count backfill recounts every row, trashed or not'],
   'services/feedbackService.js': [8, 'row locks (shared colour label, every recount) and per-photo counters by id, after the route checked the photo; recounts keep trashed rows consistent; the applied edit a drawing is recorded with and shown on (issue 2619), by id of a photo the route checked'],
   'services/fileWatcher.js': [10, 'which file already belongs to a photo; insert; unlink removes the row whatever its state; start-up repair gives every row on a shared thumbnail, preview or hero its own, trashed rows included, and only marks itself done once no row of any state shares one'],

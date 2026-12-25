@@ -553,6 +553,23 @@ export const customerService = {
     return response.data.invoices;
   },
 
+  async startInvoiceStripeCheckout(invoiceId: number): Promise<CustomerStripeCheckoutResponse> {
+    const response = await api.post<CustomerStripeCheckoutResponse>(`/customer/invoices/${invoiceId}/stripe-checkout`);
+    return response.data;
+  },
+
+  async refreshInvoiceStripeCheckout(
+    invoiceId: number,
+    attemptKey: string,
+    opts?: { cancelled?: boolean },
+  ): Promise<CustomerStripeRefreshResponse> {
+    const response = await api.post<CustomerStripeRefreshResponse>(
+      `/customer/invoices/${invoiceId}/stripe-checkout/${attemptKey}/refresh`,
+      opts?.cancelled ? { cancelled: true } : {},
+    );
+    return response.data;
+  },
+
   /** Returns a blob URL ready for window.open(). */
   async invoicePdfUrl(id: number): Promise<string> {
     const res = await api.get(`/customer/invoices/${id}/pdf`, { responseType: 'blob' });
@@ -716,6 +733,36 @@ export interface CustomerInvoice {
    *  invoice number on the customer portal bills list. */
   eventName: string | null;
   eventDate: string | null;
+  /** Whether the customer can start a Stripe card payment for this invoice (#2252). */
+  stripePayable?: boolean;
+  /** Latest sanitized Stripe card payment attempt summary (#2252). */
+  stripePayment?: CustomerInvoiceStripePayment | null;
+}
+
+export interface CustomerInvoiceStripePayment {
+  attemptKey: string;
+  status: string;
+  amountMinor: number;
+  currency: string;
+  paidAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface CustomerStripeCheckoutResponse {
+  status: 'open' | 'settled' | 'processing' | 'needs_review';
+  url?: string;
+  attemptKey: string;
+  amountMinor: number;
+  currency: string;
+}
+
+export interface CustomerStripeRefreshResponse {
+  attemptStatus: string;
+  invoiceStatus: string | null;
+  paidAmountMinor: number;
+  openAmountMinor: number;
+  totalAmountMinor: number;
+  currency: string;
 }
 
 export interface CustomerContract {

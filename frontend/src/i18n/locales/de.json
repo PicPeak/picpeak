@@ -3988,6 +3988,27 @@
         "deleted": "Galerie gelöscht",
         "review": "Zahlungsstatus im Anbieter-Dashboard prüfen",
         "retryAt": "Nächste Wiederherstellungsprüfung: {{time}}"
+      },
+      "offerInvoicesStripe": "Stripe-Kartenzahlungen für CRM-Rechnungen anbieten",
+      "offerInvoicesStripeNeedsConfig": "Konfigurieren Sie unten die Stripe-API-Zugangsdaten und das Webhook-Signaturgeheimnis, um Kartenzahlungen für Rechnungen zu aktivieren.",
+      "offerInvoicesStripeHelp": "Im Kundenportal angemeldete Kunden können offene Rechnungen vollständig per Karte über Stripe Checkout bezahlen. Das Studio trägt die Kartengebühren; Überweisung bleibt weiterhin möglich. Rückerstattungen und Streitfälle werden von Stripe abgeglichen, ohne ausgestellte Rechnungen zu verändern.",
+      "invoiceAttention": {
+        "title": "Stripe-Rechnungszahlungen mit Handlungsbedarf",
+        "help": "Öffnen Sie die verknüpfte Rechnung, um den Zahlungsversuch zu prüfen, den Status mit Stripe abzugleichen oder eine Korrektur / Stornorechnung zu erfassen.",
+        "reason": {
+          "overpaid_cross_method": "Überzahlt (parallele Zahlung)",
+          "paid_after_cancel": "Nach Stornierung bezahlt",
+          "amount_mismatch": "Betragsabweichung",
+          "currency_mismatch": "Währungsabweichung",
+          "account_mismatch": "Kontoabweichung",
+          "partial_refund": "Teilerstattung",
+          "full_refund_logged": "Vollerstattung",
+          "dispute_open": "Offener Zahlungseinwand",
+          "dispute_lost": "Zahlungseinwand verloren",
+          "refund_failed": "Erstattung fehlgeschlagen",
+          "recovery_failed": "Abgleich fehlgeschlagen",
+          "invoice_not_issued": "Vor Rechnungsausgabe bezahlt"
+        }
       }
     },
     "loadingSettings": "Einstellungen werden geladen...",
@@ -8886,7 +8907,25 @@
         "storno": "Stornorechnung"
       },
       "cancelsLabel": "Hebt Rechnung auf:",
-      "cancelledByLabel": "Aufgehoben durch Stornorechnung"
+      "cancelledByLabel": "Aufgehoben durch Stornorechnung",
+      "stripe": {
+        "payByCard": "Mit Karte bezahlen",
+        "checkStatus": "Status prüfen",
+        "confirmingChip": "Kartenzahlung wird bestätigt…",
+        "confirmed": "Zahlung bestätigt. Vielen Dank!",
+        "underReview": "Ihre Zahlung ist eingegangen und wird vom Studio geprüft.",
+        "cancelled": "Die Kartenzahlung wurde abgebrochen. Sie können es erneut versuchen oder per Überweisung bezahlen.",
+        "failed": "Die Kartenzahlung konnte nicht abgeschlossen werden. Sie können es erneut versuchen oder per Überweisung bezahlen.",
+        "pending": "Zahlung vom Kartenanbieter erhalten — Bestätigung steht noch aus. Die Bankverbindung bleibt auf Ihrem PDF, falls Sie die Kartenzahlung nicht abgeschlossen haben.",
+        "notConfirmed": "Es wurde noch keine abgeschlossene Kartenzahlung bestätigt. Sie können es erneut versuchen oder per Überweisung zahlen.",
+        "checkLater": "Der Zahlungsstatus konnte gerade nicht geprüft werden. Bitte aktualisieren Sie in einem Moment.",
+        "alreadyPaid": "Diese Rechnung ist bereits bezahlt.",
+        "alreadyConfirming": "Die Zahlung wird bereits bestätigt.",
+        "startFailed": "Die Kartenzahlung konnte nicht gestartet werden.",
+        "supersededReturn": "Dieser Zahlungslink ist nicht mehr der aktuelle Versuch für diese Rechnung. Bitte prüfen Sie unten den aktuellen Rechnungsstatus, bevor Sie erneut zahlen.",
+        "preparingChip": "Kartenzahlung wird vorbereitet…",
+        "underReviewChip": "Zahlung wird geprüft"
+      }
     },
     "sort": {
       "label": "Sortieren",
@@ -11481,6 +11520,46 @@
       "rebill": "Weiterverrechnete Kosten",
       "unknownSupplier": "Lieferant",
       "label": "{{mode}} · Eingangsrechnung {{doc}}"
+    },
+    "stripeAlert": {
+      "overpaidCrossMethod": "Eine Stripe-Kartenzahlung ({{reference}}) hat sich mit einer anderen erfassten Zahlung auf dieser Rechnung überschnitten. Beide Transaktionen sind im Zahlungsprotokoll erfasst; erstatten Sie den Überzahlungsbetrag in Stripe und erfassen Sie eine Buchungskorrektur oder eine Stornorechnung.",
+      "paidAfterCancel": "Eine Stripe-Kartenzahlung ({{reference}}) ist nach der Stornierung dieser Rechnung eingegangen. Sie wurde nicht auf die stornierte Rechnung verbucht; erstatten Sie den Betrag in Stripe.",
+      "refunded": "Stripe hat eine Rückerstattung ({{refunded}} von {{received}}) für die Zahlung {{reference}} gemeldet. Der ursprüngliche Eintrag im Zahlungsprotokoll bleibt unverändert; erstellen Sie bei Bedarf eine Stornorechnung oder Buchungskorrektur.",
+      "disputed": "Stripe hat einen Zahlungsstreitfall ({{disputeStatus}}) für die Zahlung {{reference}} gemeldet. Prüfen Sie den Fall im Stripe-Dashboard und erfassen Sie bei Verlust eine Stornorechnung oder Korrektur.",
+      "mismatch": "Die Stripe-Zahlung {{reference}} stimmte nicht mit Betrag, Währung oder Konto der Rechnung überein und wurde zur Prüfung zurückgehalten.",
+      "recoveryFailed": "Der Abgleich der Stripe-Zahlung {{reference}} erfordert Aufmerksamkeit. Nutzen Sie „Mit Stripe prüfen“ oder prüfen Sie die Sitzung im Stripe-Dashboard.",
+      "refundFailed": "Stripe hat gemeldet, dass eine Rückerstattung für die Zahlung {{reference}} fehlgeschlagen ist. Prüfen Sie die Rückerstattung im Stripe-Dashboard.",
+      "invoiceNotIssued": "Eine Stripe-Kartenzahlung ({{reference}}) ist eingegangen, während diese Rechnung noch nicht ausgestellt war. Sie wurde zur Prüfung zurückgehalten.",
+      "reviewedOn": "Geprüft am {{date}}"
+    },
+    "stripe": {
+      "sectionTitle": "Online-Kartenzahlungen (Stripe)",
+      "colDate": "Datum",
+      "colStatus": "Status",
+      "colAmount": "Betrag",
+      "colReference": "Stripe-Referenz",
+      "colActions": "Aktionen",
+      "modeTest": "Test",
+      "modeLive": "Live",
+      "checkWithStripe": "Mit Stripe prüfen",
+      "reconciled": "Mit Stripe geprüft",
+      "reconcileFailed": "Prüfung mit Stripe fehlgeschlagen",
+      "markReviewed": "Als geprüft markieren",
+      "acknowledged": "Als geprüft markiert",
+      "acknowledgeFailed": "Konnte nicht als geprüft markiert werden",
+      "status": {
+        "creating": "Wird vorbereitet",
+        "open": "Offen",
+        "processing": "In Bearbeitung",
+        "settled": "Verbucht",
+        "expired": "Abgelaufen",
+        "cancelled": "Abgebrochen",
+        "failed": "Fehlgeschlagen",
+        "needs_review": "Prüfung erforderlich",
+        "partially_refunded": "Teilweise erstattet",
+        "refunded": "Erstattet",
+        "disputed": "Streitfall"
+      }
     }
   },
   "businessProfile": {
@@ -12308,6 +12387,20 @@
         "calloutTitle": "Automatisch erzeugte Tabelle folgt auf den Text",
         "calloutBody": "Wenn dieser Baustein in einem aus einem Angebot erstellten Vertrag enthalten ist, fügt das PDF direkt nach dem obigen Text eine echte Tabelle mit den Positionen des Ausgangsangebots ein (Nr., Beschreibung, Menge, Einzelpreis, Gesamt). Unterpositionen werden eingerückt mit einem ↳ dargestellt. Verträge ohne Ausgangsangebot lassen die Tabelle weg und zeigen nur den Text.",
         "previewExample": "Beispielausgabe:"
+      },
+      "systemNames": {
+        "basics_service": "Vertragsgegenstand (Foto-/Videoauftrag)",
+        "image_rights_private": "Bildrechte – privater Gebrauch",
+        "image_rights_commercial": "Bildrechte – kommerzielle Nutzung",
+        "model_release_private": "Modelvertrag / Persönlichkeitsrecht – privat",
+        "model_release_commercial": "Modelvertrag – kommerziell",
+        "model_release_minors": "Aufnahmen von Minderjährigen",
+        "dsgvo_data_protection": "Datenschutz (DSGVO)",
+        "payment_terms_reference": "Zahlungsbedingungen (Verweis)",
+        "cancellation_tiered": "Stornierungsregelung (gestaffelt)",
+        "nda_mutual": "Vertraulichkeit (beidseitig)",
+        "closing_jurisdiction_ch": "Schlussbestimmungen (Schweizer Recht)",
+        "closing_jurisdiction_de": "Schlussbestimmungen (Deutsches Recht)"
       }
     },
     "templates": {

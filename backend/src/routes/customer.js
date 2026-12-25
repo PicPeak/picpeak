@@ -34,6 +34,8 @@ const customerDocumentRequestsService = require('../services/customerDocumentReq
 const customerPortalService = require('../services/customerPortalService');
 const briefService = require('../services/briefService');
 const { isInvoiceEditable, orPaidAwaitingDelivery } = require('../services/invoice/helpers');
+const invoiceStripePayments = require('../services/invoice/stripePayments');
+const { rateLimitKey } = require('../utils/rateLimitKey');
 const publicDocumentViews = require('../services/publicDocumentViews');
 const { clientIpForAudit } = require('../utils/clientIp');
 const contractSignedPdfUpload = require('../utils/contractSignedPdfUpload');
@@ -641,6 +643,14 @@ router.get('/quotes', customerAuth, async (req, res) => {
 // Mirrors /quotes — list owned by the customer with the same feature
 // gate. Adds a PDF download endpoint so customers can grab the rendered
 // invoice from their dashboard.
+const invoiceStripeLimiter = rateLimit({
+  windowMs: 60000,
+  max: 20,
+  keyGenerator: rateLimitKey,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 router.get('/invoices', customerAuth, async (req, res) => {
   try {
     // Customer-feature gate — master flag AND per-customer override.
@@ -678,6 +688,7 @@ router.get('/invoices', customerAuth, async (req, res) => {
         'invoices.net_amount_minor', 'invoices.vat_rate', 'invoices.vat_amount_minor',
         'invoices.shipping_amount_minor', 'invoices.total_amount_minor',
         'invoices.paid_amount_minor', 'invoices.paid_at',
+        'invoices.is_monthly_draft',
         'invoices.late_fee_amount_minor', 'invoices.reminder_level', 'invoices.sent_at',
         // Lineage — drives the Storno banner / cancelled-by-Storno
         // indicator on the customer's bills page. Self-join the
@@ -687,7 +698,13 @@ router.get('/invoices', customerAuth, async (req, res) => {
         'cancels_inv.invoice_number as cancels_invoice_number',
         'cancellation_storno.invoice_number as cancellation_storno_number',
       );
+    const stripeAvailable = await invoiceStripePayments.isStripeAvailableForInvoices();
+    const stripeSummaries = await invoiceStripePayments.getCustomerInvoicePaymentSummaries(
+      req.customer.id,
+      rows.map((i) => i.id),
+    );
     res.json({
+      stripeAvailable,
       invoices: rows.map((i) => ({
         id: i.id,
         kind: i.kind || 'invoice',
@@ -715,12 +732,59 @@ router.get('/invoices', customerAuth, async (req, res) => {
         cancellationStornoNumber: i.cancellation_storno_number || null,
         eventName: i.event_name || null,
         eventDate: toDateOnly(i.event_date),
+        stripePayable: invoiceStripePayments.evaluateInvoiceEligibility(i, { stripeEnabled: stripeAvailable }).eligible,
+        stripePayment: stripeSummaries.get(i.id) || null,
       })),
     });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to load invoices');
   }
 });
+
+router.post(
+  '/invoices/:id/stripe-checkout',
+  customerAuth,
+  invoiceStripeLimiter,
+  [param('id').isInt({ min: 1 })],
+  async (req, res) => {
+    try {
+      if (!(await customerFeatureAllowed(req, res, 'bills', 'Invoices'))) return;
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) return res.status(400).json({ errors: safeValidationErrors(errors) });
+      const result = await invoiceStripePayments.createOrReuseCheckout(parseInt(req.params.id, 10), req.customer);
+      return res.json(result);
+    } catch (error) {
+      return errorResponse(res, error, error.statusCode || 500, error.statusCode ? error.message : 'Failed to start card payment');
+    }
+  },
+);
+
+router.post(
+  '/invoices/:id/stripe-checkout/:attemptKey/refresh',
+  customerAuth,
+  invoiceStripeLimiter,
+  [
+    param('id').isInt({ min: 1 }),
+    param('attemptKey').matches(/^[a-f0-9]{16,64}$/),
+    body('cancelled').optional().isBoolean(),
+  ],
+  async (req, res) => {
+    try {
+      if (!(await customerFeatureAllowed(req, res, 'bills', 'Invoices'))) return;
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) return res.status(400).json({ errors: safeValidationErrors(errors) });
+      const result = await invoiceStripePayments.refreshAttemptForCustomer(
+        parseInt(req.params.id, 10),
+        req.params.attemptKey,
+        req.customer.id,
+        { cancelled: Boolean(req.body?.cancelled) },
+      );
+      return res.json(result);
+    } catch (error) {
+      return errorResponse(res, error, error.statusCode || 500, error.statusCode ? error.message : 'Failed to refresh payment status');
+    }
+  },
+);
 
 // A rendered or stored document PDF, inline, named after its number and
 // the customer (utils/pdfFilename).

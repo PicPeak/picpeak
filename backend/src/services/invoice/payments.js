@@ -96,7 +96,7 @@ async function markPaid(id, payment, adminId) {
 // markPaid with the change-history actor kept apart from
 // recorded_by_admin_id: the payment-check link records the payment on
 // behalf of the invoice's admin, but the history names the link.
-async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference, notes, skontoApplied, capToOpen = false }, adminId, actor) {
+async function recordPaymentInTrx(trx, id, { amountMinor, paidAt, paymentMethod, reference, notes, skontoApplied, capToOpen = false }, adminId, actor) {
   let amount = ensureInt(amountMinor);
   if (amount <= 0) {
     throw new AppError('amount must be > 0', 400);
@@ -108,99 +108,113 @@ async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference
   // later template/percentage edits — the tax-report row stays
   // accurate for years.
   const skontoFlag = Boolean(skontoApplied);
-  let invoice;
-  let skontoAmountMinor;
+  // Serialize payments before inserting their FK children or reading the
+  // running sum. Otherwise two successful inserts can overwrite the total
+  // with different partial sums, even with a compatible recorder lock.
+  const invoiceQuery = trx('invoices').where({ id });
+  if (trx.client.config.client === 'pg') invoiceQuery.forNoKeyUpdate();
+  const invoice = await invoiceQuery.first();
+  if (!invoice) throw new AppError('Invoice not found', 404);
+  // A Storno cancels an invoice; nothing is owed on it.
+  if (invoice.kind === 'storno') {
+    throw new AppError('A Storno is not a payment instrument; record payments on the invoice instead.', 409, 'IS_STORNO');
+  }
+  if (invoice.status === 'cancelled') {
+    throw new AppError('Cannot mark a cancelled invoice as paid', 409);
+  }
+  // A running monthly bill still collects items and has not been issued;
+  // it is paid once it went out.
+  if (invoice.is_monthly_draft === true || invoice.is_monthly_draft === 1) {
+    throw new AppError('This is the running monthly bill. Send it before recording a payment.', 409, 'MONTHLY_DRAFT_NOT_PAYABLE');
+  }
+  // Not issued yet, and a paid invoice can no longer be marked delivered,
+  // so it would never reach the customer.
+  if (invoice.status === 'pending_delivery') {
+    throw new AppError('This invoice is awaiting delivery. Mark it delivered before recording a payment.', 409, 'INVOICE_AWAITING_DELIVERY');
+  }
+  if (capToOpen) {
+    const open = ensureInt(invoice.total_amount_minor) - ensureInt(invoice.paid_amount_minor || 0);
+    if (open <= 0 || invoice.status === 'paid') throw new AppError('This invoice is already paid', 409, 'INVOICE_ALREADY_PAID');
+    amount = Math.min(amount, open);
+  }
+  const skontoAmountMinor = skontoFlag
+    ? Math.max(0, ensureInt(invoice.total_amount_minor) - amount)
+    : null;
+  const [insertedLog] = await auditedInsert(trx, 'invoice_payment_log', {
+    invoice_id: id,
+    amount_minor: amount,
+    paid_at: paidAt ? new Date(paidAt) : new Date(),
+    payment_method: paymentMethod || null,
+    reference: reference || null,
+    notes: notes || null,
+    recorded_by_admin_id: adminId,
+    skonto_applied: skontoFlag,
+    skonto_amount_minor: skontoAmountMinor,
+    created_at: new Date(),
+  }, { actor, source: 'invoice.markPaid' });
+  const sumRow = await trx('invoice_payment_log').where({ invoice_id: id }).sum('amount_minor as total').first();
+  const total = ensureInt(sumRow?.total || 0);
+  // Consider the invoice paid when the recorded payments cover the
+  // invoice total. The late fee is NOT added to the threshold here
+  // — admins frequently waive it once the customer actually pays
+  // (and chasing the extra 25 CHF after a 1500 CHF invoice clears
+  // makes nobody happy). Admin can record a separate payment_log
+  // row if they did collect the fee; status flips to paid the
+  // moment the principal is covered.
+  //
+  // Skonto path (migration 126): when the admin flagged this
+  // payment as Skonto-applied, the discounted amount equals the
+  // expected payment — flip to 'paid' even though paid_amount_minor
+  // is strictly less than total_amount_minor. Without this branch
+  // the invoice would sit in 'sent' or 'overdue' forever despite
+  // being legitimately settled.
+  const skontoEffectiveTotal = skontoFlag
+    ? ensureInt(invoice.total_amount_minor) - (skontoAmountMinor || 0)
+    : ensureInt(invoice.total_amount_minor);
+  const isFull = total >= skontoEffectiveTotal;
 
-  const markResult = await db.transaction(async (trx) => {
-    // Serialize payments before inserting their FK children or reading the
-    // running sum. Otherwise two successful inserts can overwrite the total
-    // with different partial sums, even with a compatible recorder lock.
-    const invoiceQuery = trx('invoices').where({ id });
-    if (trx.client.config.client === 'pg') invoiceQuery.forNoKeyUpdate();
-    invoice = await invoiceQuery.first();
-    if (!invoice) throw new AppError('Invoice not found', 404);
-    // A Storno cancels an invoice; nothing is owed on it.
-    if (invoice.kind === 'storno') {
-      throw new AppError('A Storno is not a payment instrument; record payments on the invoice instead.', 409, 'IS_STORNO');
-    }
-    if (invoice.status === 'cancelled') {
-      throw new AppError('Cannot mark a cancelled invoice as paid', 409);
-    }
-    // A running monthly bill still collects items and has not been issued;
-    // it is paid once it went out.
-    if (invoice.is_monthly_draft === true || invoice.is_monthly_draft === 1) {
-      throw new AppError('This is the running monthly bill. Send it before recording a payment.', 409, 'MONTHLY_DRAFT_NOT_PAYABLE');
-    }
-    // Not issued yet, and a paid invoice can no longer be marked delivered,
-    // so it would never reach the customer.
-    if (invoice.status === 'pending_delivery') {
-      throw new AppError('This invoice is awaiting delivery. Mark it delivered before recording a payment.', 409, 'INVOICE_AWAITING_DELIVERY');
-    }
-    if (capToOpen) {
-      const open = ensureInt(invoice.total_amount_minor) - ensureInt(invoice.paid_amount_minor || 0);
-      if (open <= 0 || invoice.status === 'paid') throw new AppError('This invoice is already paid', 409, 'INVOICE_ALREADY_PAID');
-      amount = Math.min(amount, open);
-    }
-    skontoAmountMinor = skontoFlag
-      ? Math.max(0, ensureInt(invoice.total_amount_minor) - amount)
-      : null;
-    await auditedInsert(trx, 'invoice_payment_log', {
-      invoice_id: id,
-      amount_minor: amount,
-      paid_at: paidAt ? new Date(paidAt) : new Date(),
-      payment_method: paymentMethod || null,
-      reference: reference || null,
-      notes: notes || null,
-      recorded_by_admin_id: adminId,
-      skonto_applied: skontoFlag,
-      skonto_amount_minor: skontoAmountMinor,
-      created_at: new Date(),
-    }, { actor, source: 'invoice.markPaid' });
-    const sumRow = await trx('invoice_payment_log').where({ invoice_id: id }).sum('amount_minor as total').first();
-    const total = ensureInt(sumRow?.total || 0);
-    // Consider the invoice paid when the recorded payments cover the
-    // invoice total. The late fee is NOT added to the threshold here
-    // — admins frequently waive it once the customer actually pays
-    // (and chasing the extra 25 CHF after a 1500 CHF invoice clears
-    // makes nobody happy). Admin can record a separate payment_log
-    // row if they did collect the fee; status flips to paid the
-    // moment the principal is covered.
-    //
-    // Skonto path (migration 126): when the admin flagged this
-    // payment as Skonto-applied, the discounted amount equals the
-    // expected payment — flip to 'paid' even though paid_amount_minor
-    // is strictly less than total_amount_minor. Without this branch
-    // the invoice would sit in 'sent' or 'overdue' forever despite
-    // being legitimately settled.
-    const skontoEffectiveTotal = skontoFlag
-      ? ensureInt(invoice.total_amount_minor) - (skontoAmountMinor || 0)
-      : ensureInt(invoice.total_amount_minor);
-    const isFull = total >= skontoEffectiveTotal;
-
-    const update = {
-      paid_amount_minor: total,
-      payment_method: paymentMethod || invoice.payment_method,
-      payment_reference: reference || invoice.payment_reference,
-      updated_at: new Date(),
-    };
+  const update = {
+    paid_amount_minor: total,
+    updated_at: new Date(),
+  };
+  // Preserve the original settling payment metadata when a cross-method
+  // overpayment is appended after the invoice is already paid; both real
+  // transactions remain recorded in invoice_payment_log.
+  if (invoice.status !== 'paid') {
+    update.payment_method = paymentMethod || invoice.payment_method;
+    update.payment_reference = reference || invoice.payment_reference;
     if (isFull) {
       update.status = 'paid';
       update.paid_at = paidAt ? new Date(paidAt) : new Date();
     }
-    await auditedUpdate(trx, 'invoices', { id }, update, { actor, source: 'invoice.markPaid' });
-    // Settled: no outstanding payment-check link may reopen it.
-    if (isFull) await revokePendingPaymentCheckTokens(trx, id, new Date().toISOString(), 'revoked');
+  }
+  await auditedUpdate(trx, 'invoices', { id }, update, { actor, source: 'invoice.markPaid' });
+  // Settled: no outstanding payment-check link may reopen it.
+  if (isFull) await revokePendingPaymentCheckTokens(trx, id, new Date().toISOString(), 'revoked');
 
-    // Pass trx: through the global db this insert waits on the single-
-    // connection SQLite pool for the connection this transaction holds.
-    // The actor is the change-history one (an admin id, or the public
-    // payment-check link, which pays as the invoice's creator: `adminId`).
-    try { await logActivity(isFull ? 'invoice_paid' : 'invoice_partial_payment',
-      { invoiceId: id, amountMinor: amount, totalPaidMinor: total },
-      invoice.event_id || null, normalizeActor(actor), trx); } catch (_) { /* non-fatal */ }
+  // Pass trx: through the global db this insert waits on the single-
+  // connection SQLite pool for the connection this transaction holds.
+  // The actor is the change-history one (an admin id, or the public
+  // payment-check link, which pays as the invoice's creator: `adminId`).
+  try { await logActivity(isFull ? 'invoice_paid' : 'invoice_partial_payment',
+    { invoiceId: id, amountMinor: amount, totalPaidMinor: total },
+    invoice.event_id || null, normalizeActor(actor), trx); } catch (_) { /* non-fatal */ }
 
-    return { paidTotalMinor: total, status: isFull ? 'paid' : invoice.status, bookedMinor: amount };
-  });
+  return {
+    paymentLogId: insertedLog?.id ?? null,
+    invoice,
+    previousStatus: invoice.status,
+    paidTotalMinor: total,
+    status: isFull ? 'paid' : invoice.status,
+    bookedMinor: amount,
+    skontoFlag,
+    skontoAmountMinor,
+  };
+}
+
+async function runPostPaymentSideEffects(markResult, { paymentMethod, reference, paidAt, fromInvoiceStripe = false } = {}) {
+  const { invoice, paidTotalMinor, status, skontoFlag, skontoAmountMinor } = markResult;
+  const id = invoice.id;
 
   // Migration 127 — admin payment-received notification. Fires only
   // on the transition into 'paid' so admins don't get duplicate
@@ -212,11 +226,11 @@ async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference
   // stalled on SQLite's single connection until the notification was
   // dropped. Carried Skonto context lets the template show the
   // discount line conditionally.
-  if (markResult.status === 'paid' && invoice.status !== 'paid') {
+  if (status === 'paid' && invoice.status !== 'paid') {
     try {
       await queueInvoicePaidAdminNotification({
         invoice,
-        paidTotalMinor: markResult.paidTotalMinor,
+        paidTotalMinor,
         paymentMethod: paymentMethod || invoice.payment_method || null,
         paymentReference: reference || invoice.payment_reference || null,
         paidAt: paidAt ? new Date(paidAt) : new Date(),
@@ -233,7 +247,7 @@ async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference
   // Fire invoice.paid for the workflow engine ONLY on the transition into
   // 'paid' (mirrors the admin-notification guard above). After the commit so a
   // workflow side effect can never roll back the recorded payment.
-  if (markResult.status === 'paid' && invoice.status !== 'paid') {
+  if (status === 'paid' && invoice.status !== 'paid') {
     try {
       await require('../workflows').emitWorkflowEvent('invoice.paid', {
         entityType: 'invoice',
@@ -243,7 +257,7 @@ async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference
           invoiceNumber: invoice.invoice_number,
           eventId: invoice.event_id || null,
           customerAccountId: invoice.customer_account_id,
-          paidTotalMinor: markResult.paidTotalMinor,
+          paidTotalMinor,
         },
       });
     } catch (_) { /* non-fatal */ }
@@ -262,7 +276,27 @@ async function recordPayment(id, { amountMinor, paidAt, paymentMethod, reference
       logger.warn('Could not re-check booking gallery locks', { invoiceId: id, error: err.message });
     }
   }
-  return markResult;
+
+  // Expire any open Stripe checkout sessions when a non-invoice-Stripe payment
+  // (manual payment or booking deposit) is recorded so customers cannot pay an
+  // already-settled or changed balance.
+  if (!fromInvoiceStripe) {
+    try {
+      await require('./stripePayments').expireOpenAttemptsForInvoice(id, 'manual_payment_recorded');
+    } catch (err) {
+      logger.warn('Could not expire open Stripe attempts after payment', { invoiceId: id, error: err.message });
+    }
+  }
+}
+
+async function recordPayment(id, payment, adminId, actor) {
+  const markResult = await db.transaction((trx) => recordPaymentInTrx(trx, id, payment, adminId, actor));
+  await runPostPaymentSideEffects(markResult, payment);
+  return {
+    paidTotalMinor: markResult.paidTotalMinor,
+    status: markResult.status,
+    bookedMinor: markResult.bookedMinor,
+  };
 }
 
 /**
@@ -857,6 +891,8 @@ async function applyPaymentCheckAction({ invoice, outstandingMinor, action, amou
 }
 module.exports = {
   markPaid,
+  recordPaymentInTrx,
+  runPostPaymentSideEffects,
   queuePaymentCheckEmail,
   getPaymentCheckByToken,
   recordPaymentCheckAction,

@@ -28,6 +28,7 @@ import { toast } from 'react-toastify';
 import { ScrollText, Plus, Trash2, Save } from 'lucide-react';
 import { Button, Card, Loading, useConfirm } from '../../../components/common';
 import { SUPPORTED_LANGUAGES } from '../../../components/common/LanguageSelector';
+import { displayContractBlockName } from '../../../utils/contractBlockLabel';
 import { useMutationWithToast } from '../../../hooks';
 import {
   contractsService,
@@ -338,9 +339,9 @@ export const BlockLibraryPage: React.FC = () => {
                                   of pushing the badges out of the row. */}
                               <p
                                 className="font-medium text-heading truncate min-w-0"
-                                title={b.name}
+                                title={displayContractBlockName(t, b)}
                               >
-                                {b.name}
+                                {displayContractBlockName(t, b)}
                               </p>
                               <div className="flex items-center gap-1.5 flex-shrink-0">
                                 {b.isSystem && (

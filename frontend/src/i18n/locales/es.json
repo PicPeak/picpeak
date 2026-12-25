@@ -3887,5 +3887,23 @@
         "agreements": "Acuerdos"
       }
     }
+  },
+  "contracts": {
+    "blocks": {
+      "systemNames": {
+        "basics_service": "Objeto del contrato (foto/vídeo)",
+        "image_rights_private": "Derechos de imagen — uso privado",
+        "image_rights_commercial": "Derechos de imagen — uso comercial",
+        "model_release_private": "Cesión de derechos de imagen — privado",
+        "model_release_commercial": "Cesión de derechos de imagen — comercial",
+        "model_release_minors": "Fotografía de menores",
+        "dsgvo_data_protection": "Protección de datos (RGPD)",
+        "payment_terms_reference": "Condiciones de pago (referencia)",
+        "cancellation_tiered": "Política de cancelación (escalonada)",
+        "nda_mutual": "Confidencialidad (mutua)",
+        "closing_jurisdiction_ch": "Disposiciones finales (derecho suizo)",
+        "closing_jurisdiction_de": "Disposiciones finales (derecho alemán)"
+      }
+    }
   }
 }

@@ -12240,6 +12240,20 @@
         "calloutTitle": "Uma tabela gerada automaticamente vem após o corpo",
         "calloutBody": "Quando este bloco é incluído em um contrato criado a partir de um orçamento, o PDF insere uma tabela real com os itens do orçamento de origem (nº, Descrição, Qtd., Unitário, Total) logo após o texto acima. Os subitens aparecem recuados com o marcador ↳. Contratos sem orçamento de origem omitem a tabela e exibem apenas o corpo.",
         "previewExample": "Exemplo do resultado gerado:"
+      },
+      "systemNames": {
+        "basics_service": "Objeto do contrato (foto/vídeo)",
+        "image_rights_private": "Direitos de imagem — uso privado",
+        "image_rights_commercial": "Direitos de imagem — uso comercial",
+        "model_release_private": "Cessão de imagem / direitos de personalidade — privado",
+        "model_release_commercial": "Cessão de imagem — comercial",
+        "model_release_minors": "Fotografia de menores",
+        "dsgvo_data_protection": "Proteção de dados (RGPD)",
+        "payment_terms_reference": "Condições de pagamento (referência)",
+        "cancellation_tiered": "Política de cancelamento (escalonada)",
+        "nda_mutual": "Confidencialidade (mútua)",
+        "closing_jurisdiction_ch": "Disposições finais (direito suíço)",
+        "closing_jurisdiction_de": "Disposições finais (direito alemão)"
       }
     },
     "templates": {

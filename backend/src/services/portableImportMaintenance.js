@@ -135,6 +135,7 @@ async function requiredRepairs() {
   const tables = (await require('./picpeakExportService').listDataTables()).filter(table => !RUNTIME_TABLES.has(table));
   await helpers().resyncSequences(tables, { strict: true });
   require('./contract/defaultTemplate').forgetEnsured();
+  require('./contractBlocksService').forgetSeeded();
   await require('./pdf/uploadedFonts').migrateLegacyFont(logger);
 }
 

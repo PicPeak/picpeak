@@ -36,9 +36,11 @@ router.post('/', webhookLimiter, express.raw({ type: 'application/json', limit: 
       // re-fetches the authoritative session, locks/rechecks order state, and
       // claims email_sent transactionally. Replays and the recovery worker
       // therefore share the same idempotent fulfillment path.
-      // Booking deposits (#2440) carry their own metadata; everything else
-      // is photo sales.
-      if (!(await require('../services/bookingDeposits').reconcileWebhook(event, client))) {
+      // Invoice payments (#2252) and booking deposits (#2440) carry their
+      // own metadata / payment_intent linkage; everything else is photo sales.
+      const handled = (await require('../services/invoice/stripePayments').reconcileWebhook(event, client))
+        || (await require('../services/bookingDeposits').reconcileWebhook(event, client));
+      if (!handled) {
         await reconcileWebhook(event, client);
       }
       // Never return access tokens: providers retain webhook responses.
