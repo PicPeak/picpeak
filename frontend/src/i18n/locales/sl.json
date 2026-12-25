@@ -1317,7 +1317,11 @@
       "send": "Naloži {{count}} datotek",
       "failed": "Nalaganje ni uspelo. Poskusite znova.",
       "send_one": "Naloži {{count}} datotek",
-      "send_other": "Naloži {{count}} datotek"
+      "send_other": "Naloži {{count}} datotek",
+      "chooseFromGallery": "Izberi iz galerije",
+      "takePhoto": "Posnemi fotografijo",
+      "browseFiles": "Prebrskaj datoteke",
+      "pickerGroup": "Izberi vir nalaganja"
     }
   },
   "workflows": {

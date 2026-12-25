@@ -4935,5 +4935,13 @@
         "closing_jurisdiction_de": "Заключительные положения (право Германии)"
       }
     }
+  },
+  "transfers": {
+    "upload": {
+      "chooseFromGallery": "Выбрать из галереи",
+      "takePhoto": "Сделать фото",
+      "browseFiles": "Выбрать файлы",
+      "pickerGroup": "Выбрать источник загрузки"
+    }
   }
 }

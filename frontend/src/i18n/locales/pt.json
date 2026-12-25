@@ -9508,7 +9508,11 @@
       "acceptedTypes": "Aceitos: {{types}}",
       "someFailed": "Não foi possível armazenar estes arquivos. Tente enviá-los novamente: {{names}}",
       "removeFile": "Remover {{name}}",
-      "pacing": "O servidor pediu uma breve pausa. Continuando em {{seconds}} segundos…"
+      "pacing": "O servidor pediu uma breve pausa. Continuando em {{seconds}} segundos…",
+      "chooseFromGallery": "Escolher da galeria",
+      "takePhoto": "Tirar uma foto",
+      "browseFiles": "Procurar arquivos",
+      "pickerGroup": "Escolher origem do envio"
     },
     "newSend": "Enviar arquivos",
     "newRequest": "Solicitar arquivos",

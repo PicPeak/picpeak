@@ -3905,5 +3905,13 @@
         "closing_jurisdiction_de": "Disposiciones finales (derecho alemán)"
       }
     }
+  },
+  "transfers": {
+    "upload": {
+      "chooseFromGallery": "Elegir de la galería",
+      "takePhoto": "Tomar una foto",
+      "browseFiles": "Explorar archivos",
+      "pickerGroup": "Elegir origen de subida"
+    }
   }
 }

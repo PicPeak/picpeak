@@ -4753,5 +4753,13 @@
         "closing_jurisdiction_de": "Slotbepalingen (Duits recht)"
       }
     }
+  },
+  "transfers": {
+    "upload": {
+      "chooseFromGallery": "Kiezen uit galerij",
+      "takePhoto": "Foto maken",
+      "browseFiles": "Bladeren door bestanden",
+      "pickerGroup": "Uploadbron kiezen"
+    }
   }
 }
