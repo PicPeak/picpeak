@@ -6488,6 +6488,7 @@
     "noEventsExpiring": "Keine Galerien laufen in den nächsten 7 Tagen ab",
     "noRecentActivity": "Keine aktuellen Aktivitäten",
     "photos": {
+      "originalFilename": "Ursprünglicher Dateiname",
       "selection": {
         "filterLabel": "Auswahl",
         "all": "Auswahl und Gesamtansicht",

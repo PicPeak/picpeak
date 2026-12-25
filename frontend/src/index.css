@@ -161,7 +161,7 @@
   /* Allow multi-line Arabic labels without changing icon-only controls. */
   :where([dir="rtl"]) .btn:is(.btn-sm, .btn-md, .btn-lg) {
     @apply h-auto max-w-full whitespace-normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   :where([dir="rtl"]) .btn-sm { @apply min-h-9; }

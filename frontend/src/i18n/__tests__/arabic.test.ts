@@ -35,7 +35,14 @@ it('keeps settings, gallery texts and access controls translated', () => {
       }
     }
   }
-  check(en.events.languages, ar.events.languages);
+  check(en.events, ar.events);
+  check(en.photos, ar.photos);
+  check(en.categories, ar.categories);
+  check(en.upload, ar.upload);
+  check(en.admin.photos, ar.admin.photos);
+  check(en.feedback, ar.feedback);
+  check(en.filter, ar.filter);
+  check(en.export, ar.export);
   check(en.settings.general, ar.settings.general);
   check(en.gallery, ar.gallery);
   check(en.adminLogin, ar.adminLogin);

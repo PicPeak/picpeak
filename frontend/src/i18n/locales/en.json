@@ -5837,6 +5837,7 @@
     "noEventsExpiring": "No galleries expiring in the next 7 days",
     "noRecentActivity": "No recent activity",
     "photos": {
+      "originalFilename": "Original filename",
       "selection": {
         "filterLabel": "Selection",
         "all": "Selection and full view",

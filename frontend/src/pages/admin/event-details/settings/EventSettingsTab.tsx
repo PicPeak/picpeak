@@ -272,8 +272,8 @@ export const EventSettingsTab: React.FC<EventSettingsTabProps> = ({
         return (
           <SectionCard>
             {canArchive && (
-              <div className="flex items-start justify-between gap-4">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 flex-[1_1_14rem]">
                   <p className="text-sm font-medium text-heading">{t('events.archiveEvent')}</p>
                   <p className="text-xs text-muted">{t('events.archivingInfo')}</p>
                 </div>
@@ -291,8 +291,8 @@ export const EventSettingsTab: React.FC<EventSettingsTabProps> = ({
               </div>
             )}
             {canDelete && (
-              <div className="flex items-start justify-between gap-4 pt-4 border-t border-line">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-4 pt-4 border-t border-line">
+                <div className="min-w-0 flex-[1_1_14rem]">
                   <p className="text-sm font-medium text-heading">{t('events.settingsTab.deleteTitle', 'Delete gallery')}</p>
                   <p className="text-xs text-muted">{t('events.settingsTab.deleteHelp', 'Removes the gallery and its photos for good. This cannot be undone.')}</p>
                 </div>
