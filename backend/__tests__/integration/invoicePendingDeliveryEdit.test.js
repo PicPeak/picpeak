@@ -121,9 +121,11 @@ test('a delivery invoice refuses a send date instead of dropping it', async () =
 test('a delivery invoice refuses another issue date, since sending sets it', async () => {
   const invoiceId = await makeInvoice('pending_delivery');
   const before = await db('invoices').where({ id: invoiceId }).first();
+  const nextDay = new Date(`${toDateOnly(before.issue_date)}T00:00:00Z`);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
 
   const moved = await request(invoiceApp).put(`/api/admin/invoices/${invoiceId}`).set(auth).send({
-    issueDate: '2026-12-24',
+    issueDate: nextDay.toISOString().slice(0, 10),
   });
   expect(moved.status).toBe(409);
   expect(moved.body.code).toBe('INVOICE_SENDS_ON_DELIVERY');
