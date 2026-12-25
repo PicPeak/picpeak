@@ -5,6 +5,24 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.227.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.226.0-beta.0...v3.227.0-beta.0) (2026-12-25)
+
+
+### Features
+
+* **crm:** add optional Stripe card payments for native invoices ([#2879](https://github.com/PicPeak/picpeak/issues/2879)) ([de11260](https://github.com/PicPeak/picpeak/commit/de11260d13de98d6ec184f66bb96c9f278b26e4e))
+
+
+### Bug Fixes
+
+* **contracts:** localize German system block names and fix IE block section ([#2875](https://github.com/PicPeak/picpeak/issues/2875)) ([828511c](https://github.com/PicPeak/picpeak/commit/828511c33c68f1c76602631d059cf2414a712e50))
+* **usage:** mount productUsageApi once on /api/v1 ([#2884](https://github.com/PicPeak/picpeak/issues/2884)) ([414b29c](https://github.com/PicPeak/picpeak/commit/414b29c5336ba893d2a8e1ff7bc0889dc8dcd705))
+
+
+### Performance Improvements
+
+* **admin:** Arrange photos loads thumbnails only near the view ([#2889](https://github.com/PicPeak/picpeak/issues/2889)) ([7afd1da](https://github.com/PicPeak/picpeak/commit/7afd1da1a336ad393639b0702bba62e9cd538a55))
+
 ## [3.226.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.225.1-beta.0...v3.226.0-beta.0) (2026-12-21)
 
 
