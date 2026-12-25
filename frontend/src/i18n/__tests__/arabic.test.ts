@@ -22,7 +22,7 @@ it('uses the native language detector, Arabic plurals and document direction', a
   }
 });
 
-it('keeps the language editor, general settings and gallery texts translated', () => {
+it('keeps settings, gallery texts and access controls translated', () => {
   function check(source: object, target: object) {
     for (const [key, value] of Object.entries(source)) {
       const translated = target[key as keyof typeof target];
@@ -38,4 +38,9 @@ it('keeps the language editor, general settings and gallery texts translated', (
   check(en.events.languages, ar.events.languages);
   check(en.settings.general, ar.settings.general);
   check(en.gallery, ar.gallery);
+  check(en.adminLogin, ar.adminLogin);
+  check(en.acceptInvitation, ar.acceptInvitation);
+  check(en.userManagement, ar.userManagement);
+  check(en.roleEditor, ar.roleEditor);
+  check(en.clientAccess, ar.clientAccess);
 });
