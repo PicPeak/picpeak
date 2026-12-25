@@ -981,10 +981,15 @@ describe('Phase 3 Print Lab Release & Reconciliation', () => {
     });
     expect(sub.status).toBe('accepted');
 
-    // 1. artworkPush: true -> pushes to fake connector and revokes superseded grants.
-    await db('print_lab_connections').where({ id: connA.id }).update({
-      capabilities_json: JSON.stringify({ artworkPush: true }),
-    });
+    // 1. Run LC.testConnection() against the fake connector so capabilities_json holds the
+    //    real nested CapabilitiesResponse shape ({ ..., capabilities: { artworkPush: true, ... } }).
+    const tested = await LC.testConnection(db, connA.id, { transport: localHttpTransport });
+    expect(tested.ok).toBe(true);
+    expect(tested.capabilities.capabilities.artworkPush).toBe(true);
+    const storedRow = await db('print_lab_connections').where({ id: connA.id }).first();
+    const storedCapabilities = JSON.parse(storedRow.capabilities_json);
+    expect(storedCapabilities.capabilities.artworkPush).toBe(true);
+
     const oldGrants = await db('print_lab_artwork_grants').where({ submission_id: sub.id, revoked_at: null });
     expect(oldGrants.length).toBeGreaterThan(0);
 
@@ -1014,9 +1019,16 @@ describe('Phase 3 Print Lab Release & Reconciliation', () => {
     expect(stillActive.map((g) => g.id).sort()).toEqual(activeAfterPush.map((g) => g.id).sort());
     fakeConnector.setScenario('clean_accept');
 
-    // 3. artworkPush: false -> skips connector push, revokes previous grants, returns links for manual forwarding.
+    // 3. Nested capabilities.artworkPush: false -> skips connector push, revokes previous grants,
+    //    and returns links for manual forwarding.
     await db('print_lab_connections').where({ id: connA.id }).update({
-      capabilities_json: JSON.stringify({ artworkPush: false }),
+      capabilities_json: JSON.stringify({
+        ...storedCapabilities,
+        capabilities: {
+          ...storedCapabilities.capabilities,
+          artworkPush: false,
+        },
+      }),
     });
     const pushCountBeforeFallback = fakeConnector.state.requests.filter(
       (r) => r.method === 'POST' && r.path === `/v1/submissions/${sub.id}/artwork`

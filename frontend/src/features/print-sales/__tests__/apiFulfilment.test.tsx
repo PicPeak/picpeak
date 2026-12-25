@@ -356,4 +356,101 @@ describe('ApiFulfilmentPanel', () => {
     expect(screen.getByRole('button', { name: 'Request Lab Cancellation' })).toBeDisabled();
     expect(screen.getByText(/Cancellation was refused by the lab/i)).toBeInTheDocument();
   });
+
+  it('displays copyable manual artwork links when reissue returns pushedToLab=false and supports super-admin resolve on uncertain submissions', async () => {
+    const onUpdated = vi.fn();
+    vi.mocked(api.post).mockImplementation(async (url: string) => {
+      if (url.endsWith('/lab-artwork-reissue')) {
+        return {
+          data: {
+            submissionId: 'sub-uncertain',
+            artworkVersion: 'a'.repeat(64),
+            expiresAt: '2026-12-26T12:00:00.000Z',
+            pushedToLab: false,
+            grants: [
+              {
+                orderItemIndex: 0,
+                quantity: 2,
+                url: 'https://studio.example/api/print-sales/artwork/tok-manual-1',
+                expiresAt: '2026-12-26T12:00:00.000Z',
+                sha256: 'b'.repeat(64),
+                sizeBytes: 123456,
+                mimeType: 'image/jpeg',
+              },
+            ],
+          },
+        } as any;
+      }
+      if (url.endsWith('/lab-resolve')) {
+        return { data: { id: 'sub-uncertain', status: 'resolved' } } as any;
+      }
+      return { data: {} } as any;
+    });
+
+    const uncertainOrder: Order = {
+      ...baseOrder,
+      needsAttention: true,
+      apiFulfilment: {
+        latestStatus: 'uncertain',
+        mode: 'live',
+        connectionStatus: 'active',
+        needsAttention: true,
+        dispatchCoverage: null,
+        submissions: [
+          {
+            id: 'sub-uncertain',
+            connectionId: 'conn-live',
+            connectionName: 'Studio Live Lab',
+            connectionStatus: 'active',
+            canCancel: false,
+            mode: 'live',
+            status: 'uncertain',
+            quoteCurrency: 'EUR',
+            quoteTotalMinor: 2091,
+            providerSubmissionRef: null,
+            lastError: 'Connector timed out after submit',
+            reconcileAttempts: 8,
+            needsAttention: true,
+            createdAt: '2026-12-25T10:00:00.000Z',
+            submittedAt: '2026-12-25T10:00:00.000Z',
+            acceptedAt: null,
+            closedAt: null,
+          },
+        ],
+        shipments: [],
+      },
+    };
+
+    render(
+      <ApiFulfilmentPanel
+        order={uncertainOrder}
+        connections={[liveConn]}
+        printSalesEnabled
+        printLabApiEnabled
+        canManage
+        isSuperAdmin
+        onUpdated={onUpdated}
+      />,
+    );
+
+    // Manual reissue fallback shows notice + copyable bearer URL
+    fireEvent.click(screen.getByRole('button', { name: 'Re-issue Artwork Links' }));
+    expect(await screen.findByText(/does not support automatic link push/i)).toBeInTheDocument();
+    expect(screen.getByText('https://studio.example/api/print-sales/artwork/tok-manual-1')).toBeInTheDocument();
+
+    // Super-admin resolve dialog requires a note and posts to /lab-resolve
+    fireEvent.click(screen.getByRole('button', { name: /Mark resolved/i }));
+    const confirmBtn = screen.getByRole('button', { name: /Confirm mark resolved/i });
+    expect(confirmBtn).toBeDisabled();
+
+    const noteInput = screen.getByLabelText(/Confirmation note/i);
+    fireEvent.change(noteInput, { target: { value: 'Lab confirmed order was never received.' } });
+    expect(confirmBtn).not.toBeDisabled();
+
+    fireEvent.click(confirmBtn);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(
+      '/admin/print-sales/orders/order-1/lab-resolve',
+      { submissionId: 'sub-uncertain', note: 'Lab confirmed order was never received.' },
+    ));
+  });
 });

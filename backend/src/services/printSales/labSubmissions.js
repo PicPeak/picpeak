@@ -1143,8 +1143,8 @@ function createService({ db, storage, transport, timeoutMs } = {}) {
       throw new ConflictError('Print lab connection is disabled; artwork links cannot be reissued');
     }
 
-    const capabilities = safeJsonParse(connection.capabilities_json, {}) || {};
-    const supportsArtworkPush = capabilities.artworkPush === true;
+    const parsedCapabilities = safeJsonParse(connection.capabilities_json, null);
+    const supportsArtworkPush = parsedCapabilities?.capabilities?.artworkPush === true;
 
     if (!supportsArtworkPush) {
       // Connector does not advertise POST /v1/submissions/:id/artwork; fall back
