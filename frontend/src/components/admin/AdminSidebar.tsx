@@ -548,7 +548,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
       : 'text-body hover:bg-hover-soft hover:text-heading'
   }`;
   const iconClass = (isActive: boolean) => `w-5 h-5 flex-shrink-0 ${
-    collapsed ? 'mr-3 lg:mr-0' : 'mr-3'
+    collapsed ? 'me-3 lg:me-0' : 'me-3'
   } ${
     isActive ? 'text-white' : 'text-faint'
   }`;
@@ -566,8 +566,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
       // leave a visible step in the horizontal divider where the
       // sidebar meets the main column. Shadow uses the same neutral
       // border colors so it looks identical to the previous border.
-      className={`fixed inset-y-0 left-0 z-50 ${widthClasses} bg-shell shadow-[1px_0_0_0_theme(colors.neutral.200)] dark:shadow-[1px_0_0_0_theme(colors.neutral.700)] transform transition-all duration-200 ease-in-out lg:relative lg:translate-x-0 lg:h-full ${
-        isOpen ? 'translate-x-0' : '-translate-x-full'
+      className={`fixed inset-y-0 start-0 z-50 ${widthClasses} bg-shell shadow-[1px_0_0_0_theme(colors.neutral.200)] dark:shadow-[1px_0_0_0_theme(colors.neutral.700)] transform transition-all duration-200 ease-in-out lg:relative lg:translate-x-0 lg:h-full ${
+        isOpen ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full rtl:lg:translate-x-0'
       }`}
     >
       {/* h-full, not h-screen: as a drawer the box is `fixed inset-y-0`, which
@@ -774,7 +774,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
                             className={itemClass(isActive)}
                           >
                             <item.icon className={iconClass(isActive)} />
-                            <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
+                            <span className={`min-w-0 break-words ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
                           </Link>
                         );
                       })}

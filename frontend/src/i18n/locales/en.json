@@ -5841,6 +5841,7 @@
     "noEventsExpiring": "No galleries expiring in the next 7 days",
     "noRecentActivity": "No recent activity",
     "photos": {
+      "originalFilename": "Original filename",
       "selection": {
         "filterLabel": "Selection",
         "all": "Selection and full view",
@@ -6650,6 +6651,8 @@
     "passwordTooSimple": "Password cannot be just numbers. Consider using a date format like \"04.07.2025\""
   },
   "legal": {
+    "missingGallery": "This gallery could not be found. The link may be incorrect, or the gallery may have expired or been archived. Please contact the organiser if you believe this is a mistake.",
+    "missingPage": "The page you are looking for does not exist or has been moved.",
     "impressum": "Legal Notice",
     "agb": "Terms & Conditions",
     "datenschutz": "Privacy Policy",

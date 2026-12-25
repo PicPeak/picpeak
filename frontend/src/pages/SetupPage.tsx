@@ -127,7 +127,7 @@ export const SetupPage: React.FC = () => {
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: '' }));
   };
 
-  const recoveryCommand = 'docker compose exec backend cat /app/data/SETUP_TOKEN';
+  const recoveryCommand = import.meta.env.VITE_SETUP_TOKEN_COMMAND || 'docker compose exec backend cat /app/data/SETUP_TOKEN';
 
   const copyRecoveryCommand = async () => {
     try {

@@ -75,12 +75,12 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         aria-disabled={disabled || isLoading}
       >
         {isLoading ? (
-          <Loader2 className={clsx('h-4 w-4 animate-spin', !iconOnly && 'mr-2')} aria-label={t('common.loading', 'Loading...')} />
+          <Loader2 className={clsx('h-4 w-4 animate-spin', !iconOnly && 'me-2')} aria-label={t('common.loading', 'Loading...')} />
         ) : (
-          leftIcon && <span className="mr-2" aria-hidden="true">{leftIcon}</span>
+          leftIcon && <span className="me-2" aria-hidden="true">{leftIcon}</span>
         )}
         {!(iconOnly && isLoading) && children}
-        {!isLoading && rightIcon && <span className="ml-2" aria-hidden="true">{rightIcon}</span>}
+        {!isLoading && rightIcon && <span className="ms-2" aria-hidden="true">{rightIcon}</span>}
       </button>
     );
   }

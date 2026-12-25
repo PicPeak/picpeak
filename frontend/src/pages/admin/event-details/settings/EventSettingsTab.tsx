@@ -272,8 +272,8 @@ export const EventSettingsTab: React.FC<EventSettingsTabProps> = ({
         return (
           <SectionCard>
             {canArchive && (
-              <div className="flex items-start justify-between gap-4">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 flex-[1_1_14rem]">
                   <p className="text-sm font-medium text-heading">{t('events.archiveEvent')}</p>
                   <p className="text-xs text-muted">{t('events.archivingInfo')}</p>
                 </div>
@@ -291,8 +291,8 @@ export const EventSettingsTab: React.FC<EventSettingsTabProps> = ({
               </div>
             )}
             {canDelete && (
-              <div className="flex items-start justify-between gap-4 pt-4 border-t border-line">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-4 pt-4 border-t border-line">
+                <div className="min-w-0 flex-[1_1_14rem]">
                   <p className="text-sm font-medium text-heading">{t('events.settingsTab.deleteTitle', 'Delete gallery')}</p>
                   <p className="text-xs text-muted">{t('events.settingsTab.deleteHelp', 'Removes the gallery and its photos for good. This cannot be undone.')}</p>
                 </div>
@@ -357,13 +357,13 @@ export const EventSettingsTab: React.FC<EventSettingsTabProps> = ({
               <button
                 type="button"
                 onClick={closeSection}
-                className="lg:hidden -ml-1 p-1 rounded-lg text-soft hover:bg-hover"
+                className="lg:hidden -ms-1 p-1 rounded-lg text-soft hover:bg-hover"
                 aria-label={t('events.settingsTab.backToSections', 'All settings')}
               >
-                <ArrowLeft className="w-5 h-5" />
+                <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
               </button>
               <ActiveIcon className={`w-5 h-5 mt-0.5 shrink-0 ${active === 'danger' ? 'text-danger-text' : 'text-soft'}`} aria-hidden="true" />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-[1_1_10rem] break-words">
                 <h2 className={`text-lg font-semibold ${active === 'danger' ? 'text-danger-text' : 'text-heading'}`}>{activeLabel}</h2>
                 <p className="text-sm text-soft mt-0.5">{about[active]}</p>
               </div>

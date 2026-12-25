@@ -158,6 +158,16 @@
     @apply h-11 px-8 text-lg;
   }
 
+  /* Allow multi-line Arabic labels without changing icon-only controls. */
+  :where([dir="rtl"]) .btn:is(.btn-sm, .btn-md, .btn-lg) {
+    @apply h-auto max-w-full whitespace-normal;
+    overflow-wrap: break-word;
+  }
+
+  :where([dir="rtl"]) .btn-sm { @apply min-h-9; }
+  :where([dir="rtl"]) .btn-md { @apply min-h-10; }
+  :where([dir="rtl"]) .btn-lg { @apply min-h-11; }
+
   /* Icon-only: square, same heights as the text sizes. Needs aria-label. */
   .btn-icon-sm {
     @apply h-9 w-9 p-0;

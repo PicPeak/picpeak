@@ -1,3 +1,4 @@
+import { LanguageSelector } from '../../components/common/LanguageSelector';
 /**
  * Customer password reset (#354 follow-up).
  *
@@ -104,6 +105,7 @@ export const CustomerResetPasswordPage: React.FC = () => {
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-background">
       <div className="w-full max-w-md">
+        <div className="text-end"><LanguageSelector variant="gallery" /></div>
         <div className="text-center mb-8">
           <img
             src={resolvedLogoUrl}
