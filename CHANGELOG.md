@@ -5,6 +5,15 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.228.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.227.0-beta.0...v3.228.0-beta.0) (2026-12-25)
+
+
+### Features
+
+* **albums:** add optional timestamp-first album drafts ([#2880](https://github.com/PicPeak/picpeak/issues/2880)) ([9bd1247](https://github.com/PicPeak/picpeak/commit/9bd1247a77e2f0d87defd9294899d44c044aed28))
+* **print-sales:** add print lab API connector harness ([#2876](https://github.com/PicPeak/picpeak/issues/2876)) ([58b7aca](https://github.com/PicPeak/picpeak/commit/58b7acab0fef3e0519ac688364e0df3f33c4916b))
+* **transfers:** add mobile gallery and camera pickers ([#2881](https://github.com/PicPeak/picpeak/issues/2881)) ([6135216](https://github.com/PicPeak/picpeak/commit/613521697f4d526a195c2d473d2438c63f84287c))
+
 ## [3.227.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.226.0-beta.0...v3.227.0-beta.0) (2026-12-25)
 
 
