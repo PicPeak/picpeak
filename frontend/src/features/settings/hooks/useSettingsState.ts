@@ -179,6 +179,8 @@ export interface EventSettings {
   event_default_allow_decisions: boolean;
   event_default_allow_favorite_lists: boolean;
   event_default_keybind_mode: 'colors' | 'lightroom';
+  event_default_notify_marks_changed: boolean;
+  event_default_notify_marks_delay_seconds: number;
   // Download limit for new events (issue 1560). 0 = unlimited.
   event_default_download_limit: number;
   // Photo order for new galleries.
@@ -322,6 +324,11 @@ const eventFromSettings = (settings: Record<string, any>): EventSettings => ({
   event_default_allow_decisions: toBoolean(settings.event_default_allow_decisions, false),
   event_default_allow_favorite_lists: toBoolean(settings.event_default_allow_favorite_lists, false),
   event_default_keybind_mode: settings.event_default_keybind_mode === 'lightroom' ? 'lightroom' : 'colors',
+  event_default_notify_marks_changed: toBoolean(settings.event_default_notify_marks_changed, false),
+  event_default_notify_marks_delay_seconds: (() => {
+    const val = Number(settings.event_default_notify_marks_delay_seconds);
+    return Number.isInteger(val) && val >= 60 && val <= 3600 ? val : 120;
+  })(),
   event_default_download_limit: Number(settings.event_default_download_limit) > 0
     ? Number(settings.event_default_download_limit)
     : 0,

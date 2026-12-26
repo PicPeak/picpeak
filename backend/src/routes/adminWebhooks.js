@@ -43,10 +43,12 @@ const { validateExternalUrlAsync } = require('../utils/networkValidation');
 const webhookService = require('../services/webhookService');
 const logger = require('../utils/logger');
 const { redactAddresses } = require('../utils/recipientRedaction');
+const { formatBoolean } = require('../utils/dbCompat');
 
 const router = express.Router();
 
 const ALLOW_PRIVATE_URLS = process.env.WEBHOOK_ALLOW_PRIVATE_URLS === 'true';
+const WEBHOOK_PRESETS = ['custom', 'ntfy', 'telegram', 'whatsapp', 'slack', 'discord'];
 
 function publicWebhook(row) {
   if (!row) return null;
@@ -59,6 +61,8 @@ function publicWebhook(row) {
     secret_preview: row.secret_preview,
     filter: typeof row.filter === 'string' ? safeJson(row.filter, {}) : (row.filter || {}),
     template: row.template || null,
+    exclude_pii: row.exclude_pii === true || row.exclude_pii === 1,
+    preset: row.preset || null,
     created_by: row.created_by,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -122,13 +126,15 @@ router.post(
       if (!check.valid) throw new Error(check.error);
       return true;
     }),
+    body('exclude_pii').optional().isBoolean(),
+    body('preset').optional({ nullable: true }).isIn(WEBHOOK_PRESETS),
   ],
   async (req, res) => {
     try {
       const errors = validationResult(req);
       if (!errors.isEmpty()) return res.status(400).json({ errors: safeValidationErrors(errors) });
 
-      const { name, url, events, active = true, filter, template } = req.body;
+      const { name, url, events, active = true, filter, template, exclude_pii = false, preset = null } = req.body;
       const { plaintext, preview } = webhookService.generateSecret();
 
       const insertResult = await db('webhooks').insert({
@@ -140,6 +146,8 @@ router.post(
         active,
         filter: JSON.stringify(filter || {}),
         template: template || null,
+        exclude_pii: formatBoolean(Boolean(exclude_pii)),
+        preset: preset || null,
         created_by: req.admin.id,
       }).returning('id');
       const id = insertResult[0]?.id || insertResult[0];
@@ -204,6 +212,8 @@ router.put(
       if (!check.valid) throw new Error(check.error);
       return true;
     }),
+    body('exclude_pii').optional().isBoolean(),
+    body('preset').optional({ nullable: true }).isIn(WEBHOOK_PRESETS),
   ],
   async (req, res) => {
     try {
@@ -220,6 +230,8 @@ router.put(
       if ('active' in req.body) updates.active = req.body.active;
       if ('filter' in req.body) updates.filter = JSON.stringify(req.body.filter || {});
       if ('template' in req.body) updates.template = req.body.template || null;
+      if ('exclude_pii' in req.body) updates.exclude_pii = formatBoolean(Boolean(req.body.exclude_pii));
+      if ('preset' in req.body) updates.preset = req.body.preset || null;
 
       await db('webhooks').where({ id: req.params.id }).update(updates);
       const updated = await db('webhooks').where({ id: req.params.id }).first();
@@ -384,13 +396,19 @@ router.post(
         .first();
       if (!row) return res.status(404).json({ error: 'Delivery not found' });
 
+      const webhook = await db('webhooks').where({ id: row.webhook_id }).first('exclude_pii');
+      const shouldStripPii = Boolean(
+        webhook && (webhook.exclude_pii === true || webhook.exclude_pii === 1 || webhook.exclude_pii === 'true' || webhook.exclude_pii === '1'),
+      );
+
       // Re-enqueue: copy the original payload + event_type into a new row
       // marked pending. Preserves the audit log of the original attempt.
       const crypto = require('crypto');
       const newPayload = (() => {
         const obj = typeof row.payload === 'string' ? safeJson(row.payload, {}) : row.payload || {};
+        const sanitized = shouldStripPii ? webhookService.stripSensitiveFields(obj) : obj;
         // Replays get a fresh delivery id but keep the event payload data.
-        return JSON.stringify({ ...obj, id: crypto.randomUUID(), replayed_from: row.id });
+        return JSON.stringify({ ...sanitized, id: crypto.randomUUID(), replayed_from: row.id });
       })();
       const insertResult = await db('webhook_deliveries').insert({
         webhook_id: row.webhook_id,

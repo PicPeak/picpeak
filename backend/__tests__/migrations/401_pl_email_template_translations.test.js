@@ -125,6 +125,9 @@ describe('Polish email template content', () => {
 
   it('the migration snapshot matches the seeders\' copy as of migration 401', () => {
     const { PL_EMAIL_TEMPLATES: snapshot } = require('../../migrations/core/snapshots/401_pl_email_templates');
-    expect(Object.keys(snapshot).sort()).toEqual(Object.keys(PL_EMAIL_TEMPLATES).sort());
+    const addedAfter401 = new Set(['marks_changed']);
+    expect(Object.keys(snapshot).sort()).toEqual(
+      Object.keys(PL_EMAIL_TEMPLATES).filter((k) => !addedAfter401.has(k)).sort(),
+    );
   });
 });

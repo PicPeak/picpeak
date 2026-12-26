@@ -51,6 +51,7 @@ async function removeGuest(guest) {
   // Again after the soft delete, for the same reason: a hand-over that got
   // in before it was stored with the guest's name (issue 1733).
   await selectionSubmissions.anonymizeGuest(guestId);
+  await require('./marksDigestService').anonymizeGuest(guestId);
 
   return { feedback, creditsCleared };
 }

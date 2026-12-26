@@ -17,13 +17,47 @@ const EVENT_TYPES = Object.freeze([
   'event.expired',
   'photo.uploaded',
   'photo.deleted',
+  'upload.completed',
+  'upload.failed',
   // A guest finished their selection or approved the edited photos
   // (issue 1733, A1); data.submission.kind says which.
   'selection.submitted',
+  // Debounced guest marks-changed digest (issue 2893).
+  'selection.changed',
   // An external-media scan of a gallery finished and changed something
   // (issue 2357); fired from importExternalFolder.
   'external_scan.completed',
 ]);
+
+const SENSITIVE_PII_KEYS = new Set([
+  'customer_name',
+  'customer_email',
+  'customer_phone',
+  'share_token',
+  'share_url',
+  'share_link',
+  'client_share_token',
+  'guest_email',
+]);
+
+function isPiiExcluded(webhook) {
+  const v = webhook?.exclude_pii;
+  return v === true || v === 1 || v === 'true' || v === '1';
+}
+
+function stripSensitiveFields(value) {
+  if (Array.isArray(value)) return value.map(stripSensitiveFields);
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  for (const [key, inner] of Object.entries(value)) {
+    if (SENSITIVE_PII_KEYS.has(key)) {
+      out[key] = null;
+    } else {
+      out[key] = stripSensitiveFields(inner);
+    }
+  }
+  return out;
+}
 
 function generateSecret() {
   const random = crypto.randomBytes(24).toString('base64url'); // ~32 chars
@@ -81,9 +115,60 @@ function payloadMatchesFilter(filter, payload) {
   return true;
 }
 
+function serializeJsonStringInterior(value) {
+  if (value == null) return '';
+  let str;
+  if (typeof value === 'object') {
+    try { str = JSON.stringify(value); } catch { str = ''; }
+  } else {
+    str = String(value);
+  }
+  return JSON.stringify(str).slice(1, -1);
+}
+
+function serializeJsonLiteral(value) {
+  if (value === undefined || value === null) return 'null';
+  try {
+    const out = JSON.stringify(value);
+    return out === undefined ? 'null' : out;
+  } catch {
+    return 'null';
+  }
+}
+
+function serializeExplicitJsonPlaceholder(value, inJsonString, isJsonTemplate) {
+  if (inJsonString) {
+    return serializeJsonStringInterior(value);
+  }
+  if (isJsonTemplate) {
+    return serializeJsonLiteral(value);
+  }
+  if (typeof value === 'string') {
+    return JSON.stringify(value).slice(1, -1);
+  }
+  if (value == null) {
+    return '';
+  }
+  return serializeJsonLiteral(value);
+}
+
+function serializePlainValue(value) {
+  if (value == null) return '';
+  if (typeof value === 'object') {
+    try { return JSON.stringify(value); } catch { return ''; }
+  }
+  return String(value);
+}
+
 /**
  * Render a webhook template by substituting ${dot.path} expressions with
  * values from the payload. NO eval, NO logic — pure string substitution.
+ *
+ * When the template starts with `{` or `[`, JSON string-literal state is
+ * tracked automatically so values inside double-quoted JSON strings are
+ * JSON-escaped and values outside quotes are JSON-serialized.
+ * Explicit `${json:dot.path}` works in any template.
+ *
  * Caps output at 64KB; bails out and returns null if exceeded so the
  * delivery worker can fall back to the default envelope.
  */
@@ -92,19 +177,91 @@ function renderTemplate(template, payload) {
   if (typeof template !== 'string') return null;
   const MAX_OUTPUT = 64 * 1024;
   const MAX_SUBSTITUTIONS = 64;
+  const isJsonTemplate = /^\s*[[{]/.test(template);
   let count = 0;
-  const rendered = template.replace(/\$\{([^}]+)\}/g, (_match, expr) => {
-    count += 1;
-    if (count > MAX_SUBSTITUTIONS) return '';
-    const value = getByPath(payload, expr.trim());
-    if (value == null) return '';
-    if (typeof value === 'object') {
-      try { return JSON.stringify(value); } catch { return ''; }
+
+  if (!isJsonTemplate) {
+    const rendered = template.replace(/\$\{([^}]+)\}/g, (_match, rawExpr) => {
+      count += 1;
+      if (count > MAX_SUBSTITUTIONS) return '';
+      const trimmed = rawExpr.trim();
+      if (trimmed.startsWith('json:')) {
+        const value = getByPath(payload, trimmed.slice(5).trim());
+        return serializeExplicitJsonPlaceholder(value, false, false);
+      }
+      const value = getByPath(payload, trimmed);
+      return serializePlainValue(value);
+    });
+    if (Buffer.byteLength(rendered, 'utf8') > MAX_OUTPUT) return null;
+    return rendered;
+  }
+
+  let inString = false;
+  let escaped = false;
+  let out = '';
+
+  for (let i = 0; i < template.length; i += 1) {
+    const ch = template[i];
+
+    if (inString) {
+      if (!escaped && ch === '$' && template[i + 1] === '{') {
+        const closeIdx = template.indexOf('}', i + 2);
+        if (closeIdx !== -1) {
+          count += 1;
+          if (count <= MAX_SUBSTITUTIONS) {
+            const expr = template.slice(i + 2, closeIdx).trim();
+            const isExplicitJson = expr.startsWith('json:');
+            const dotPath = isExplicitJson ? expr.slice(5).trim() : expr;
+            const value = getByPath(payload, dotPath);
+            out += serializeJsonStringInterior(value);
+          }
+          i = closeIdx;
+          continue;
+        }
+      }
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      out += ch;
+      continue;
     }
-    return String(value);
-  });
-  if (Buffer.byteLength(rendered, 'utf8') > MAX_OUTPUT) return null;
-  return rendered;
+
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+
+    if (ch === '$' && template[i + 1] === '{') {
+      const closeIdx = template.indexOf('}', i + 2);
+      if (closeIdx !== -1) {
+        count += 1;
+        if (count > MAX_SUBSTITUTIONS) {
+          out += 'null';
+        } else {
+          const expr = template.slice(i + 2, closeIdx).trim();
+          if (expr.startsWith('json:')) {
+            const value = getByPath(payload, expr.slice(5).trim());
+            out += serializeExplicitJsonPlaceholder(value, false, true);
+          } else {
+            const value = getByPath(payload, expr);
+            out += serializeJsonLiteral(value);
+          }
+        }
+        i = closeIdx;
+        continue;
+      }
+    }
+
+    out += ch;
+  }
+
+  if (Buffer.byteLength(out, 'utf8') > MAX_OUTPUT) return null;
+  return out;
 }
 
 /**
@@ -143,6 +300,60 @@ function verifySignature(secret, rawBody, signature) {
 }
 
 /**
+ * Enrich `data.event` with `share_url` and `admin_url` when missing, without
+ * mutating the caller's object or overwriting non-null values.
+ */
+async function enrichPayload(data) {
+  if (!data || typeof data !== 'object' || !data.event || typeof data.event !== 'object') {
+    return data;
+  }
+  const ev = data.event;
+  if (!ev.id && !ev.slug) return data;
+
+  const needsAdminUrl = ev.admin_url == null && ev.id != null;
+  const needsShareUrl = ev.share_url == null;
+  if (!needsAdminUrl && !needsShareUrl) return data;
+
+  const nextEvent = { ...ev };
+
+  try {
+    if (needsAdminUrl) {
+      const { getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
+      const adminBase = await getAbsoluteFrontendUrl(null, { override: process.env.ADMIN_URL });
+      nextEvent.admin_url = `${adminBase}/admin/events/${nextEvent.id}`;
+    }
+
+    if (needsShareUrl) {
+      let slug = nextEvent.slug;
+      let shareToken = nextEvent.share_token;
+      if (!slug || !shareToken) {
+        const query = db('events');
+        const row = await (nextEvent.id != null
+          ? query.where({ id: nextEvent.id })
+          : query.where({ slug }))
+          .first('slug', 'share_token', 'share_link');
+        if (row) {
+          slug = slug || row.slug;
+          if (!shareToken) {
+            const { getEventShareToken } = require('./shareLinkService');
+            shareToken = getEventShareToken(row);
+          }
+        }
+      }
+      if (slug && shareToken) {
+        const { buildShareLinkVariants } = require('./shareLinkService');
+        const { shareUrl } = await buildShareLinkVariants({ slug, shareToken });
+        nextEvent.share_url = shareUrl;
+      }
+    }
+  } catch (err) {
+    logger.debug(`[webhookService.enrichPayload] partial enrichment skipped: ${err.message}`);
+  }
+
+  return { ...data, event: nextEvent };
+}
+
+/**
  * Enqueue a webhook delivery for every active webhook subscribed to
  * `eventType`. NEVER throws — webhook failures must not break the
  * lifecycle handler that emitted the event. Worker handles HTTP delivery.
@@ -172,11 +383,17 @@ async function fire(eventType, data) {
 
     if (subscribed.length === 0) return;
 
+    const enrichedData = await enrichPayload(data);
+    const sanitizedData = subscribed.some(isPiiExcluded)
+      ? stripSensitiveFields(enrichedData)
+      : null;
+
     const nowIso = new Date().toISOString();
 
     const rows = [];
     for (const w of subscribed) {
-      const envelope = buildDeliveryEnvelope(eventType, data, nowIso);
+      const payloadData = isPiiExcluded(w) ? sanitizedData : enrichedData;
+      const envelope = buildDeliveryEnvelope(eventType, payloadData, nowIso);
 
       // Filter (#327 follow-up): per-webhook predicate evaluated against
       // the payload. Skip insertion when it doesn't match.
@@ -234,8 +451,10 @@ async function enqueueForWebhook(webhookId, eventType, data) {
   try {
     const w = await db('webhooks').where({ id: webhookId, active: true }).first();
     if (!w) return { enqueued: false, reason: 'webhook not found or inactive' };
+    const enrichedData = await enrichPayload(data);
+    const payloadData = isPiiExcluded(w) ? stripSensitiveFields(enrichedData) : enrichedData;
     const nowIso = new Date().toISOString();
-    const envelope = buildDeliveryEnvelope(eventType, data, nowIso);
+    const envelope = buildDeliveryEnvelope(eventType, payloadData, nowIso);
     await db('webhook_deliveries').insert(buildPendingDeliveryRow(w.id, eventType, envelope, nowIso));
     return { enqueued: true, webhookId: w.id, deliveryId: envelope.id };
   } catch (err) {
@@ -260,6 +479,7 @@ function buildEventSubject(input = {}) {
     event_type: e.event_type ?? null,
     event_date: e.event_date ?? null,
     share_url: e.share_url ?? null,
+    admin_url: e.admin_url ?? null,
     share_token: e.share_token ?? null,
     customer_name: e.customer_name ?? null,
     customer_email: e.customer_email ?? null,
@@ -276,5 +496,6 @@ module.exports = {
   renderTemplate,
   validateTemplate,
   buildEventSubject,
+  stripSensitiveFields,
   EVENT_TYPES,
 };
