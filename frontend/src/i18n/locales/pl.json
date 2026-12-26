@@ -1113,6 +1113,76 @@
         "backend_port_exposure": "Ekspozycja portu backendu",
         "runtime_and_resources": "Środowisko i zasoby"
       }
+    },
+    "supportBundle": {
+      "title": "Pakiet wsparcia chroniący prywatność",
+      "description": "Wygeneruj tymczasowe, automatycznie zanonimizowane archiwum ZIP z diagnostyką do zgłoszeń błędów lub próśb o wsparcie.",
+      "privacyNotice": "Pakiety są przechowywane lokalnie na Twoim serwerze i nigdy nie są automatycznie przesyłane ani udostępniane. Zbierane są wyłącznie dozwolone podsumowania środowiska, konfiguracji, stanu usług, migracji i ostatnich logów — nigdy zdjęcia, zrzuty bazy danych ani sekrety środowiskowe. Automatyczna anonimizacja nie gwarantuje 100% skuteczności w dowolnym tekście niestandardowych błędów, dlatego zawsze sprawdź zawartość przed udostępnieniem. Archiwa wygasają automatycznie po 24 godzinach.",
+      "timeWindowLabel": "Zakres czasu logów",
+      "timeWindowLogsOnly": "Dotyczy tylko sytuacji, gdy dołączono logi aplikacji.",
+      "componentsLabel": "Dołączone komponenty",
+      "window": {
+        "1h": "1 godz.",
+        "6h": "6 godz.",
+        "24h": "24 godz.",
+        "72h": "3 dni (72 godz.)",
+        "7d": "7 dni"
+      },
+      "component": {
+        "runtime": "Środowisko uruchomieniowe",
+        "config": "Oczyszczona konfiguracja",
+        "health": "Stan i kolejki",
+        "migrations": "Migracje",
+        "logs": "Logi aplikacji"
+      },
+      "componentHelp": {
+        "runtime": "Wersje PicPeak i Node, system/architektura",
+        "config": "Flagi funkcji i bezpieczne ustawienia operacyjne",
+        "health": "Sondy zależności i liczniki kolejek",
+        "migrations": "Historia zastosowanych migracji bazy danych",
+        "logs": "Ostatnie zanonimizowane logi aplikacji"
+      },
+      "selectAtLeastOne": "Wybierz co najmniej jeden komponent.",
+      "generatingNotice": "Trwa generowanie pakietu wsparcia…",
+      "estimating": "Szacowanie rozmiaru…",
+      "estimateUnavailable": "Szacowanie rozmiaru jest niedostępne.",
+      "estimatedSize": "Szacowany rozmiar ZIP: ~{{size}}",
+      "createButton": "Utwórz pakiet wsparcia",
+      "createdToast": "Rozpoczęto generowanie pakietu wsparcia.",
+      "createFailed": "Nie udało się rozpocząć generowania pakietu wsparcia.",
+      "deletedToast": "Pakiet wsparcia został usunięty.",
+      "deleteFailed": "Nie udało się usunąć pakietu wsparcia.",
+      "deleteConfirmTitle": "Usunąć pakiet wsparcia?",
+      "deleteConfirmMessage": "Spowoduje to trwałe usunięcie tymczasowego archiwum ({{id}}) z dysku.",
+      "cannotDeletePending": "Poczekaj na zakończenie generowania przed usunięciem.",
+      "historyTitle": "Ostatnie pakiety",
+      "listError": "Nie udało się załadować pakietów wsparcia.",
+      "noBundles": "Nie utworzono jeszcze żadnych pakietów wsparcia.",
+      "genericFailed": "Generowanie pakietu wsparcia nie powiodło się.",
+      "inspectAndDownload": "Sprawdź i pobierz",
+      "redactionCount": "{{count}} redakcji",
+      "createdAt": "Utworzono {{when}}",
+      "expiresAt": "Wygasa {{when}}",
+      "status": {
+        "ready": "Gotowy",
+        "pending": "Generowanie",
+        "failed": "Błąd"
+      },
+      "modal": {
+        "title": "Sprawdź pakiet wsparcia",
+        "loading": "Ładowanie podglądu pakietu…",
+        "loadError": "Nie udało się załadować podglądu pakietu.",
+        "downloadFailed": "Nie udało się pobrać pakietu wsparcia.",
+        "truncatedWarning": "Co najmniej jeden plik przekracza 64 KB i został skrócony w tym podglądzie. Rozpakuj i sprawdź pełne archiwum lokalnie przed publicznym udostępnieniem.",
+        "filesLabel": "Pliki pakietu",
+        "generatedAt": "Wygenerowano",
+        "fileCount": "Pliki",
+        "redactions": "Zastosowane redakcje",
+        "truncated": "Podgląd skrócony do pierwszych 64 KB",
+        "emptyFile": "(pusty plik)",
+        "confirmCheckbox": "Sprawdziłem zanonimizowane pliki i potwierdzam, że nie zawierają wrażliwych danych studia ani klientów.",
+        "download": "Pobierz ZIP"
+      }
     }
   },
   "common": {

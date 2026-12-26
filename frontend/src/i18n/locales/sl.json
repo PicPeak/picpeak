@@ -1033,6 +1033,76 @@
         "backend_port_exposure": "Izpostavljenost vrat zaledja",
         "runtime_and_resources": "Izvajalno okolje in viri"
       }
+    },
+    "supportBundle": {
+      "title": "Zasebnostno varen paket za podporo",
+      "description": "Ustvarite začasni, samodejno anonimizirani diagnostični arhiv ZIP za poročila o napakah ali zahteve za podporo.",
+      "privacyNotice": "Paketi so shranjeni lokalno na vašem strežniku in se nikoli ne naložijo ali pošljejo samodejno. Zbirajo se samo dovoljeni povzetki izvajalnega okolja, konfiguracije, stanja storitev, migracij in nedavnih dnevnikov — nikoli fotografije, izpisi baze podatkov ali skrivnosti okolja. Samodejno prekrivanje ne more 100 % zagotoviti odstranitve prostega besedila v prilagojenih napakah, zato vsebino vedno preglejte pred deljenjem. Arhivi samodejno potečejo po 24 urah.",
+      "timeWindowLabel": "Časovno obdobje dnevnikov",
+      "timeWindowLogsOnly": "Velja le, kadar so vključeni dnevniki aplikacije.",
+      "componentsLabel": "Vključene komponente",
+      "window": {
+        "1h": "1 h",
+        "6h": "6 h",
+        "24h": "24 h",
+        "72h": "3 d (72 h)",
+        "7d": "7 d"
+      },
+      "component": {
+        "runtime": "Izvajalno okolje",
+        "config": "Prečiščena konfiguracija",
+        "health": "Stanje in čakalne vrste",
+        "migrations": "Migracije",
+        "logs": "Dnevniki aplikacije"
+      },
+      "componentHelp": {
+        "runtime": "Različici PicPeak in Node, OS/arhitektura",
+        "config": "Zastavice funkcij in varne operativne nastavitve",
+        "health": "Preverjanja odvisnosti in števci čakalnih vrst",
+        "migrations": "Zgodovina uveljavljenih migracij baze",
+        "logs": "Nedavni anonimizirani dnevniki aplikacije"
+      },
+      "selectAtLeastOne": "Izberite vsaj eno komponento.",
+      "generatingNotice": "Paket za podporo se trenutno ustvarja…",
+      "estimating": "Ocenjevanje velikosti…",
+      "estimateUnavailable": "Ocena velikosti ni na voljo.",
+      "estimatedSize": "Ocenjena velikost ZIP: ~{{size}}",
+      "createButton": "Ustvari paket za podporo",
+      "createdToast": "Ustvarjanje paketa za podporo se je začelo.",
+      "createFailed": "Ustvarjanja paketa za podporo ni bilo mogoče začeti.",
+      "deletedToast": "Paket za podporo izbrisan.",
+      "deleteFailed": "Paketa za podporo ni bilo mogoče izbrisati.",
+      "deleteConfirmTitle": "Izbrisati paket za podporo?",
+      "deleteConfirmMessage": "S tem trajno izbrišete začasni arhiv ({{id}}) z diska.",
+      "cannotDeletePending": "Pred brisanjem počakajte, da se ustvarjanje zaključi.",
+      "historyTitle": "Nedavni paketi",
+      "listError": "Paketov za podporo ni bilo mogoče naložiti.",
+      "noBundles": "Še ni ustvarjenih paketov za podporo.",
+      "genericFailed": "Ustvarjanje paketa za podporo ni uspelo.",
+      "inspectAndDownload": "Preglej in prenesi",
+      "redactionCount": "{{count}} prekrivanj",
+      "createdAt": "Ustvarjeno {{when}}",
+      "expiresAt": "Poteče {{when}}",
+      "status": {
+        "ready": "Pripravljeno",
+        "pending": "Ustvarjanje",
+        "failed": "Neuspešno"
+      },
+      "modal": {
+        "title": "Pregled paketa za podporo",
+        "loading": "Nalaganje predogleda paketa…",
+        "loadError": "Predogleda paketa ni bilo mogoče naložiti.",
+        "downloadFailed": "Paketa za podporo ni bilo mogoče prenesti.",
+        "truncatedWarning": "Ena ali več datotek presega 64 KB in so v tem predogledu skrajšane. Pred javnim deljenjem arhiv lokalno razpakirajte in preglejte v celoti.",
+        "filesLabel": "Datoteke paketa",
+        "generatedAt": "Ustvarjeno",
+        "fileCount": "Datoteke",
+        "redactions": "Uporabljena prekrivanja",
+        "truncated": "Predogled skrajšan na prvih 64 KB",
+        "emptyFile": "(prazna datoteka)",
+        "confirmCheckbox": "Pregledal sem anonimizirane datoteke in potrjujem, da v njih ni občutljivih podatkov studia ali strank.",
+        "download": "Prenesi ZIP"
+      }
     }
   },
   "common": {

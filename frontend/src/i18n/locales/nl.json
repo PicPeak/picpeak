@@ -76,6 +76,76 @@
         "backend_port_exposure": "Backend-poortblootstelling",
         "runtime_and_resources": "Runtime & bronnen"
       }
+    },
+    "supportBundle": {
+      "title": "Privacyveilig supportpakket",
+      "description": "Genereer een tijdelijk, automatisch geanonimiseerd diagnose-ZIP-bestand voor bugrapporten of supportaanvragen.",
+      "privacyNotice": "Pakketten worden lokaal op uw server opgeslagen en worden nooit automatisch geüpload of verzonden. Alleen toegestane runtime-, configuratie-, status-, migratie- en recente logoverzichten worden verzameld — nooit foto’s, databasedumps of ruwe omgevingsgeheimen. Automatische anonimisering kan geen 100% garantie bieden voor vrije tekst in aangepaste foutmeldingen; controleer de inhoud daarom altijd voor het delen. Archieven vervallen automatisch na 24 uur.",
+      "timeWindowLabel": "Log-tijdvenster",
+      "timeWindowLogsOnly": "Geldt alleen wanneer applicatielogs zijn inbegrepen.",
+      "componentsLabel": "Inbegrepen onderdelen",
+      "window": {
+        "1h": "1u",
+        "6h": "6u",
+        "24h": "24u",
+        "72h": "3d (72u)",
+        "7d": "7d"
+      },
+      "component": {
+        "runtime": "Runtime",
+        "config": "Opgeschoonde config",
+        "health": "Status & wachtrijen",
+        "migrations": "Migraties",
+        "logs": "Applicatielogs"
+      },
+      "componentHelp": {
+        "runtime": "PicPeak- en Node-versies, OS/architectuur",
+        "config": "Feature flags & veilige operationele instellingen",
+        "health": "Afhankelijkheidscontroles & wachtrijtellers",
+        "migrations": "Toegepaste databaseschema-historie",
+        "logs": "Recente geanonimiseerde applicatielogs"
+      },
+      "selectAtLeastOne": "Selecteer minimaal één onderdeel.",
+      "generatingNotice": "Er wordt momenteel een supportpakket gegenereerd…",
+      "estimating": "Grootte schatten…",
+      "estimateUnavailable": "Grootteschatting niet beschikbaar.",
+      "estimatedSize": "Geschatte ZIP-grootte: ~{{size}}",
+      "createButton": "Supportpakket maken",
+      "createdToast": "Genereren van supportpakket gestart.",
+      "createFailed": "Kon het genereren van het supportpakket niet starten.",
+      "deletedToast": "Supportpakket verwijderd.",
+      "deleteFailed": "Kon het supportpakket niet verwijderen.",
+      "deleteConfirmTitle": "Supportpakket verwijderen?",
+      "deleteConfirmMessage": "Hiermee wordt het tijdelijke archief ({{id}}) permanent van de schijf verwijderd.",
+      "cannotDeletePending": "Wacht tot het genereren is voltooid voordat u verwijdert.",
+      "historyTitle": "Recente pakketten",
+      "listError": "Kon supportpakketten niet laden.",
+      "noBundles": "Nog geen supportpakketten aangemaakt.",
+      "genericFailed": "Genereren van supportpakket mislukt.",
+      "inspectAndDownload": "Inspecteren & downloaden",
+      "redactionCount": "{{count}} redacties",
+      "createdAt": "Aangemaakt {{when}}",
+      "expiresAt": "Vervalt {{when}}",
+      "status": {
+        "ready": "Gereed",
+        "pending": "Bezig met genereren",
+        "failed": "Mislukt"
+      },
+      "modal": {
+        "title": "Supportpakket inspecteren",
+        "loading": "Voorbeeld van pakket laden…",
+        "loadError": "Kon voorbeeld van pakket niet laden.",
+        "downloadFailed": "Kon supportpakket niet downloaden.",
+        "truncatedWarning": "Een of meer bestanden zijn groter dan 64 KB en worden in dit voorbeeld afgekapt. Pak het volledige archief lokaal uit en controleer het voordat u het openbaar deelt.",
+        "filesLabel": "Pakketbestanden",
+        "generatedAt": "Gegenereerd",
+        "fileCount": "Bestanden",
+        "redactions": "Toegepaste redacties",
+        "truncated": "Voorbeeld afgekapt tot de eerste 64 KB",
+        "emptyFile": "(leeg bestand)",
+        "confirmCheckbox": "Ik heb de geanonimiseerde bestanden gecontroleerd en bevestig dat er geen gevoelige studio- of klantgegevens meer in staan.",
+        "download": "ZIP downloaden"
+      }
     }
   },
   "userManagement": {

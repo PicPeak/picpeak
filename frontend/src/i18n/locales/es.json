@@ -76,6 +76,76 @@
         "backend_port_exposure": "Exposición del puerto backend",
         "runtime_and_resources": "Entorno y recursos"
       }
+    },
+    "supportBundle": {
+      "title": "Paquete de soporte seguro para la privacidad",
+      "description": "Genere un archivo ZIP de diagnóstico temporal y anonimizado automáticamente para informes de errores o solicitudes de soporte.",
+      "privacyNotice": "Los paquetes se almacenan localmente en su servidor y nunca se suben ni envían automáticamente. Solo se recopilan datos permitidos de ejecución, configuración, estado, migraciones y registros recientes: nunca fotos, volcados de base de datos ni secretos de entorno. La anonimización automática no garantiza el 100 % en texto libre de errores personalizados, así que revise siempre el contenido antes de compartirlo. Los archivos caducan automáticamente tras 24 horas.",
+      "timeWindowLabel": "Ventana de registros",
+      "timeWindowLogsOnly": "Solo se aplica cuando se incluyen registros de la aplicación.",
+      "componentsLabel": "Componentes incluidos",
+      "window": {
+        "1h": "1 h",
+        "6h": "6 h",
+        "24h": "24 h",
+        "72h": "3 d (72 h)",
+        "7d": "7 d"
+      },
+      "component": {
+        "runtime": "Entorno de ejecución",
+        "config": "Configuración saneada",
+        "health": "Estado y colas",
+        "migrations": "Migraciones",
+        "logs": "Registros de la aplicación"
+      },
+      "componentHelp": {
+        "runtime": "Versiones de PicPeak y Node, SO/arquitectura",
+        "config": "Indicadores de funciones y ajustes operativos seguros",
+        "health": "Sondas de dependencias y contadores de colas",
+        "migrations": "Historial de esquema de base de datos aplicado",
+        "logs": "Registros recientes de la aplicación anonimizados"
+      },
+      "selectAtLeastOne": "Seleccione al menos un componente.",
+      "generatingNotice": "Se está generando un paquete de soporte…",
+      "estimating": "Estimando tamaño…",
+      "estimateUnavailable": "Estimación de tamaño no disponible.",
+      "estimatedSize": "Tamaño ZIP estimado: ~{{size}}",
+      "createButton": "Crear paquete de soporte",
+      "createdToast": "Generación del paquete de soporte iniciada.",
+      "createFailed": "No se pudo iniciar la generación del paquete de soporte.",
+      "deletedToast": "Paquete de soporte eliminado.",
+      "deleteFailed": "No se pudo eliminar el paquete de soporte.",
+      "deleteConfirmTitle": "¿Eliminar paquete de soporte?",
+      "deleteConfirmMessage": "Esto eliminará permanentemente del disco el archivo temporal ({{id}}).",
+      "cannotDeletePending": "Espere a que finalice la generación antes de eliminar.",
+      "historyTitle": "Paquetes recientes",
+      "listError": "No se pudieron cargar los paquetes de soporte.",
+      "noBundles": "Todavía no se ha creado ningún paquete de soporte.",
+      "genericFailed": "Error al generar el paquete de soporte.",
+      "inspectAndDownload": "Inspeccionar y descargar",
+      "redactionCount": "{{count}} ocultaciones",
+      "createdAt": "Creado {{when}}",
+      "expiresAt": "Caduca {{when}}",
+      "status": {
+        "ready": "Listo",
+        "pending": "Generando",
+        "failed": "Error"
+      },
+      "modal": {
+        "title": "Inspeccionar paquete de soporte",
+        "loading": "Cargando vista previa del paquete…",
+        "loadError": "No se pudo cargar la vista previa del paquete.",
+        "downloadFailed": "No se pudo descargar el paquete de soporte.",
+        "truncatedWarning": "Uno o más archivos superan los 64 KB y aparecen truncados en esta vista previa. Extraiga y revise el archivo completo localmente antes de compartirlo públicamente.",
+        "filesLabel": "Archivos del paquete",
+        "generatedAt": "Generado",
+        "fileCount": "Archivos",
+        "redactions": "Ocultaciones aplicadas",
+        "truncated": "Vista previa truncada a los primeros 64 KB",
+        "emptyFile": "(archivo vacío)",
+        "confirmCheckbox": "He revisado los archivos anonimizados y confirmo que no quedan datos sensibles del estudio ni de clientes.",
+        "download": "Descargar ZIP"
+      }
     }
   },
   "userManagement": {

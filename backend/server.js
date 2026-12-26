@@ -1345,6 +1345,8 @@ async function startServerInternal() {
     await require('./src/services/downloadJobService').recoverOrphanedJobs()
       .catch((err) => logger.error('Download job recovery failed', { error: err.message }));
     startDownloadJobCleanup();
+    // Privacy-safe support bundles (#1409): expire and remove temporary ZIPs after TTL.
+    require('./src/services/supportBundleService').startCleanupScheduler();
     // Stale feedback_rate_limits rows (#1585): the per-request delete in
     // consumeFeedbackLimit() only ever clears the event/action-type pair it
     // just handled, so a gallery that goes quiet leaves its rows behind —

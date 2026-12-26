@@ -1107,6 +1107,76 @@
         "backend_port_exposure": "Backend-Port-Freigabe",
         "runtime_and_resources": "Laufzeit & Ressourcen"
       }
+    },
+    "supportBundle": {
+      "title": "Datenschutzfreundliches Support-Paket",
+      "description": "Erstellen Sie ein temporäres, automatisch bereinigtes Diagnose-ZIP für Fehlerberichte oder Support-Anfragen.",
+      "privacyNotice": "Pakete werden lokal auf Ihrem Server gespeichert und niemals automatisch hochgeladen oder versendet. Es werden nur freigegebene Laufzeit-, Konfigurations-, Status-, Migrations- und aktuelle Protokolldaten erfasst – niemals Fotos, Datenbank-Dumps oder rohe Umgebungsvariablen. Eine automatische Bereinigung kann Freitext in benutzerdefinierten Fehlermeldungen nicht zu 100 % garantieren; prüfen Sie den Inhalt daher immer vor der Weitergabe. Archive verfallen automatisch nach 24 Stunden.",
+      "timeWindowLabel": "Protokoll-Zeitraum",
+      "timeWindowLogsOnly": "Gilt nur, wenn Anwendungsprotokolle enthalten sind.",
+      "componentsLabel": "Enthaltene Komponenten",
+      "window": {
+        "1h": "1 Std.",
+        "6h": "6 Std.",
+        "24h": "24 Std.",
+        "72h": "3 Tage (72 Std.)",
+        "7d": "7 Tage"
+      },
+      "component": {
+        "runtime": "Laufzeit",
+        "config": "Bereinigte Konfiguration",
+        "health": "Status & Warteschlangen",
+        "migrations": "Migrationen",
+        "logs": "Anwendungsprotokolle"
+      },
+      "componentHelp": {
+        "runtime": "PicPeak- & Node-Versionen, OS/Architektur",
+        "config": "Feature-Flags & sichere Betriebseinstellungen",
+        "health": "Abhängigkeitsprüfungen & Warteschlangenzähler",
+        "migrations": "Angewandte Datenbankschema-Historie",
+        "logs": "Aktuelle bereinigte Anwendungsprotokolle"
+      },
+      "selectAtLeastOne": "Wählen Sie mindestens eine Komponente aus.",
+      "generatingNotice": "Ein Support-Paket wird gerade erstellt…",
+      "estimating": "Größe wird geschätzt…",
+      "estimateUnavailable": "Größenschätzung nicht verfügbar.",
+      "estimatedSize": "Geschätzte ZIP-Größe: ca. {{size}}",
+      "createButton": "Support-Paket erstellen",
+      "createdToast": "Erstellung des Support-Pakets gestartet.",
+      "createFailed": "Erstellung des Support-Pakets konnte nicht gestartet werden.",
+      "deletedToast": "Support-Paket gelöscht.",
+      "deleteFailed": "Support-Paket konnte nicht gelöscht werden.",
+      "deleteConfirmTitle": "Support-Paket löschen?",
+      "deleteConfirmMessage": "Dadurch wird das temporäre Archiv ({{id}}) dauerhaft vom Datenträger gelöscht.",
+      "cannotDeletePending": "Warten Sie, bis die Erstellung abgeschlossen ist, bevor Sie löschen.",
+      "historyTitle": "Aktuelle Pakete",
+      "listError": "Support-Pakete konnten nicht geladen werden.",
+      "noBundles": "Noch keine Support-Pakete erstellt.",
+      "genericFailed": "Erstellung des Support-Pakets fehlgeschlagen.",
+      "inspectAndDownload": "Prüfen & herunterladen",
+      "redactionCount": "{{count}} Schwärzungen",
+      "createdAt": "Erstellt {{when}}",
+      "expiresAt": "Läuft ab {{when}}",
+      "status": {
+        "ready": "Bereit",
+        "pending": "Wird erstellt",
+        "failed": "Fehlgeschlagen"
+      },
+      "modal": {
+        "title": "Support-Paket prüfen",
+        "loading": "Paketvorschau wird geladen…",
+        "loadError": "Paketvorschau konnte nicht geladen werden.",
+        "downloadFailed": "Support-Paket konnte nicht heruntergeladen werden.",
+        "truncatedWarning": "Eine oder mehrere Dateien überschreiten 64 KB und werden in dieser Vorschau gekürzt angezeigt. Entpacken und prüfen Sie das vollständige Archiv lokal vor einer öffentlichen Weitergabe.",
+        "filesLabel": "Paketdateien",
+        "generatedAt": "Erstellt",
+        "fileCount": "Dateien",
+        "redactions": "Angewandte Schwärzungen",
+        "truncated": "Vorschau auf die ersten 64 KB gekürzt",
+        "emptyFile": "(leere Datei)",
+        "confirmCheckbox": "Ich habe die bereinigten Dateien geprüft und bestätigt, dass keine sensiblen Studio- oder Kundendaten enthalten sind.",
+        "download": "ZIP herunterladen"
+      }
     }
   },
   "common": {

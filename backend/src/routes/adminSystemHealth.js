@@ -16,12 +16,17 @@
  * Read-only. Returns a JSON report — never mutates DB or fs.
  */
 
+const fs = require('fs');
 const express = require('express');
-const { body, query } = require('express-validator');
+const rateLimit = require('express-rate-limit');
+const { body, param, query } = require('express-validator');
 const { adminAuth } = require('../middleware/auth');
+const { noStoreCache } = require('../middleware/noStoreCache');
 const { requirePermission, userHasAnyPermission } = require('../middleware/permissions');
 const { isFeatureEnabled } = require('../middleware/requireFeatureFlag');
 const { handleAsync, validateRequest, successResponse } = require('../utils/routeHelpers');
+const { buildContentDisposition } = require('../utils/filenameSanitizer');
+const { rateLimitKey } = require('../utils/rateLimitKey');
 const { verifyDocumentArtefacts } = require('../services/backupIntegrityService');
 const { getCoverageReport } = require('../services/backupCoverageService');
 const { getQueueProcessorStatus } = require('../services/emailProcessor');
@@ -37,9 +42,23 @@ const { parseEmailData } = require('../utils/emailSecretRedaction');
 const { db, logActivity } = require('../database/db');
 const { mayReachQueuedEmail, queuedEmailListScope } = require('../middleware/emailQueueOwnership');
 const { EMAIL_MAX_ATTEMPTS } = require('../utils/emailQueueRetry');
+const supportBundleService = require('../services/supportBundleService');
 
 const router = express.Router();
 const PENDING_EMAIL_STATUSES = ['pending', PROTECTED_PENDING_STATUS];
+const SUPPORT_BUNDLE_PERMISSIONS = ['system.manage', 'settings.edit'];
+
+const supportBundleCreateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.admin?.id ? `admin:${req.admin.id}` : rateLimitKey(req)),
+  message: {
+    error: 'Too many support bundles requested. Please wait before creating another.',
+    code: 'RATE_LIMIT_EXCEEDED',
+  },
+});
 
 router.use(adminAuth);
 
@@ -535,6 +554,155 @@ router.delete(
     if (!(await mayReachQueuedEmail(req.admin, id))) return res.status(404).json({ error: 'Email not found' });
     await db('email_queue').where({ id }).del();
     return successResponse(res, { dismissed: true });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Privacy-safe anonymized support bundles (#1409)
+// ---------------------------------------------------------------------------
+
+const supportBundleOptionsValidation = [
+  body('timeWindowHours')
+    .optional()
+    .isInt()
+    .toInt()
+    .isIn(supportBundleService.ALLOWED_TIME_WINDOWS_HOURS),
+  body('components')
+    .optional()
+    .isArray({ min: 1, max: supportBundleService.ALL_COMPONENTS.length }),
+  body('components.*')
+    .isString()
+    .isIn(supportBundleService.ALL_COMPONENTS),
+];
+
+const supportBundleIdValidation = [
+  param('id').matches(supportBundleService.BUNDLE_ID_RE).withMessage('Invalid support bundle ID'),
+];
+
+function sendServiceError(res, err, next) {
+  if (err && typeof err.status === 'number') {
+    return res.status(err.status).json({
+      error: err.message,
+      ...(err.code ? { code: err.code } : {}),
+    });
+  }
+  return next(err);
+}
+
+router.get(
+  '/support-bundles',
+  noStoreCache,
+  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  handleAsync(async (req, res) => {
+    const bundles = await supportBundleService.listSupportBundles();
+    return successResponse(res, {
+      bundles,
+      metadata: {
+        allowedTimeWindowsHours: supportBundleService.ALLOWED_TIME_WINDOWS_HOURS,
+        allComponents: supportBundleService.ALL_COMPONENTS,
+        defaultTtlHours: supportBundleService.DEFAULT_TTL_HOURS,
+      },
+    });
+  }),
+);
+
+router.post(
+  '/support-bundles/estimate',
+  noStoreCache,
+  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  supportBundleOptionsValidation,
+  handleAsync(async (req, res, next) => {
+    validateRequest(req);
+    try {
+      const estimate = await supportBundleService.estimateBundleSize({
+        timeWindowHours: req.body.timeWindowHours,
+        components: req.body.components,
+      });
+      return successResponse(res, { estimate });
+    } catch (err) {
+      return sendServiceError(res, err, next);
+    }
+  }),
+);
+
+router.post(
+  '/support-bundles',
+  noStoreCache,
+  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  supportBundleCreateLimiter,
+  supportBundleOptionsValidation,
+  handleAsync(async (req, res, next) => {
+    validateRequest(req);
+    try {
+      const { bundle, buildPromise } = await supportBundleService.createSupportBundle({
+        admin: req.admin,
+        timeWindowHours: req.body.timeWindowHours,
+        components: req.body.components,
+      });
+      // Background build handles its own errors; attach a no-op catch to prevent unhandledRejection.
+      buildPromise.catch(() => {});
+      return successResponse(res, { bundle }, 202);
+    } catch (err) {
+      return sendServiceError(res, err, next);
+    }
+  }),
+);
+
+router.get(
+  '/support-bundles/:id/preview',
+  noStoreCache,
+  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  supportBundleIdValidation,
+  handleAsync(async (req, res, next) => {
+    validateRequest(req);
+    try {
+      const preview = await supportBundleService.getSupportBundlePreview(req.params.id);
+      return successResponse(res, preview);
+    } catch (err) {
+      return sendServiceError(res, err, next);
+    }
+  }),
+);
+
+router.get(
+  '/support-bundles/:id/download',
+  noStoreCache,
+  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  supportBundleIdValidation,
+  handleAsync(async (req, res, next) => {
+    validateRequest(req);
+    try {
+      const { filePath, filename } = await supportBundleService.getSupportBundleForDownload(
+        req.params.id,
+        req.admin,
+      );
+      res.set('Content-Type', 'application/zip');
+      res.set('Content-Disposition', buildContentDisposition(filename, 'attachment'));
+      const stream = fs.createReadStream(filePath);
+      stream.on('error', next);
+      res.on('close', () => {
+        if (!res.writableEnded) stream.destroy();
+      });
+      return stream.pipe(res);
+    } catch (err) {
+      return sendServiceError(res, err, next);
+    }
+  }),
+);
+
+router.delete(
+  '/support-bundles/:id',
+  noStoreCache,
+  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  supportBundleIdValidation,
+  handleAsync(async (req, res, next) => {
+    validateRequest(req);
+    try {
+      const result = await supportBundleService.deleteSupportBundle(req.params.id, req.admin);
+      return successResponse(res, result);
+    } catch (err) {
+      return sendServiceError(res, err, next);
+    }
   }),
 );
 
