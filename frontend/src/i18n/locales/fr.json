@@ -5094,5 +5094,49 @@
     },
     "featureTitle": "Licences d’utilisation d’images",
     "featureDescription": "Permettez aux clients professionnels de demander des licences d’utilisation personnalisées depuis les galeries, d’établir des devis, de figer les conditions et de télécharger des confirmations PDF."
+  },
+  "quoteResponse": {
+    "addons": {
+      "revisionSaved": "Votre sélection d’options mise à jour a été enregistrée comme révision #{{number}}. Ce lien est désormais fermé ; votre devis mis à jour a bien été pris en compte."
+    }
+  },
+  "quotes": {
+    "templates": {
+      "previewPdf": "Aperçu PDF",
+      "previewLoading": "Génération de l’aperçu…",
+      "previewEmptyHint": "Ajoutez au moins une ligne pour afficher un aperçu",
+      "filterEventType": "Type d’événement",
+      "allEventTypes": "Tous les types d’événement",
+      "filterContains": "Contient",
+      "filterContainsPlaceholder": "Rechercher un nom ou des éléments…",
+      "filterMinPrice": "Prix min.",
+      "filterMaxPrice": "Prix max.",
+      "filterMinPriceCurrency": "Prix min. ({{currency}})",
+      "filterMaxPriceCurrency": "Prix max. ({{currency}})",
+      "filterMixedCurrenciesHint": "Les modèles utilisent plusieurs devises ; les bornes de prix comparent les montants numériques.",
+      "filterMatchCount": "{{shown}} sur {{total}} affichés",
+      "clearFilters": "Réinitialiser les filtres",
+      "noFilterMatches": "Aucun modèle ne correspond à vos filtres.",
+      "rateBasedPrice": "Au tarif horaire / journalier",
+      "includesRateItems": "Inclut des lignes au tarif",
+      "hasAddOns": "Options supplémentaires disponibles"
+    },
+    "catalog": {
+      "moveUp": "Monter {{name}}",
+      "moveDown": "Descendre {{name}}",
+      "vatCodeBadge": "TVA : {{code}}",
+      "field": {
+        "pricingMode": "Tarification",
+        "fixedPrice": "Prix du forfait",
+        "fixedPriceRequired": "Saisissez un prix de forfait positif ou nul en {{currency}}.",
+        "fixedPriceHint": "Affiché sur la ligne du forfait ; les éléments inclus apparaissent dessous sans prix individuels."
+      },
+      "pricingMode": {
+        "sum": "Somme des éléments",
+        "fixed": "Prix fixe du forfait",
+        "fixedShort": "Fixe"
+      },
+      "packagesIntro": "Ensembles de prestations du catalogue. Tarifez un forfait comme la somme de ses éléments, ou définissez un prix fixe avec les éléments inclus affichés sans prix individuels."
+    }
   }
 }

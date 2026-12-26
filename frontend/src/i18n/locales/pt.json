@@ -11061,7 +11061,11 @@
         "quantityDefault": "Quantidade padrão",
         "unitPrice": "Preço unitário",
         "validFrom": "Válido a partir de",
-        "validUntil": "Válido até"
+        "validUntil": "Válido até",
+        "pricingMode": "Preço",
+        "fixedPrice": "Preço do pacote",
+        "fixedPriceRequired": "Informe um preço de pacote não negativo em {{currency}}.",
+        "fixedPriceHint": "Exibido na linha do pacote; os itens incluídos aparecem abaixo sem preços individuais."
       },
       "newPackage": "Novo pacote",
       "newPromotion": "Nova promoção",
@@ -11069,7 +11073,7 @@
       "newTextBlock": "Novo bloco de texto",
       "packageItem": "Item",
       "packageItems": "Itens",
-      "packagesIntro": "Um pacote com um item mostra o preço na linha do pacote; com vários itens, cada item mantém seu preço e a linha do pacote mostra a soma.",
+      "packagesIntro": "Conjuntos de serviços do catálogo. Defina o preço de um pacote como a soma dos seus itens ou estabeleça um preço fixo onde os itens incluídos são listados sem preços individuais.",
       "perDay": "por dia",
       "perHour": "por hora",
       "placeholdersHint": "Marcadores:",
@@ -11122,7 +11126,15 @@
       "noEndDate": "Sem data final",
       "validFromNoEnd": "A partir de {{date}}, sem data final",
       "validUntilOnly": "Até",
-      "examplesHint": "As entradas arquivadas chamadas \"Exemplo: …\" mostram como cada parte funciona. Edite uma e restaure-a para usá-la."
+      "examplesHint": "As entradas arquivadas chamadas \"Exemplo: …\" mostram como cada parte funciona. Edite uma e restaure-a para usá-la.",
+      "moveUp": "Mover {{name}} para cima",
+      "moveDown": "Mover {{name}} para baixo",
+      "vatCodeBadge": "IVA: {{code}}",
+      "pricingMode": {
+        "sum": "Soma dos itens",
+        "fixed": "Preço fixo do pacote",
+        "fixedShort": "Fixo"
+      }
     },
     "promotions": {
       "panelHint": "Os percentuais são aplicados primeiro, depois os valores fixos — nunca mais do que o subtotal.",
@@ -11174,7 +11186,25 @@
       "versions": "Versões publicadas",
       "contractTemplate": "Modelo de contrato",
       "contractTemplateDefault": "— O modelo de contrato padrão —",
-      "contractTemplateUnavailable": "{{name}} (não está mais disponível)"
+      "contractTemplateUnavailable": "{{name}} (não está mais disponível)",
+      "previewPdf": "Visualizar PDF",
+      "previewLoading": "Gerando visualização…",
+      "previewEmptyHint": "Adicione pelo menos uma linha para visualizar",
+      "filterEventType": "Tipo de evento",
+      "allEventTypes": "Todos os tipos de evento",
+      "filterContains": "Contém",
+      "filterContainsPlaceholder": "Pesquisar nome ou itens…",
+      "filterMinPrice": "Preço mín.",
+      "filterMaxPrice": "Preço máx.",
+      "filterMinPriceCurrency": "Preço mín. ({{currency}})",
+      "filterMaxPriceCurrency": "Preço máx. ({{currency}})",
+      "filterMixedCurrenciesHint": "Os modelos utilizam várias moedas; os limites de preço comparam valores numéricos.",
+      "filterMatchCount": "Mostrando {{shown}} de {{total}}",
+      "clearFilters": "Limpar filtros",
+      "noFilterMatches": "Nenhum modelo corresponde aos filtros.",
+      "rateBasedPrice": "Por tarifa",
+      "includesRateItems": "Inclui itens por tarifa",
+      "hasAddOns": "Extras opcionais disponíveis"
     },
     "textBlocks": {
       "insert": "Inserir bloco de texto…"
@@ -11910,7 +11940,8 @@
       "updating": "Atualizando o total…",
       "totalChanged": "O total agora é {{total}}. Confira-o e aceite novamente.",
       "locked": "Os adicionais foram fixados quando você aceitou. Entre em contato conosco para receber um orçamento revisado.",
-      "changeUntil": "Você pode alterar seus adicionais até {{time}}. Aceite novamente para confirmar uma alteração."
+      "changeUntil": "Você pode alterar seus adicionais até {{time}}. Aceite novamente para confirmar uma alteração.",
+      "revisionSaved": "Sua seleção atualizada de extras foi salva como revisão #{{number}}. Este link foi encerrado; registramos seu orçamento atualizado."
     },
     "message": {
       "label": "Sua mensagem para nós (opcional)",

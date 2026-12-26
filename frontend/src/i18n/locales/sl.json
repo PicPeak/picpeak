@@ -8821,7 +8821,11 @@
         "quantityDefault": "Privzeta količina",
         "unitPrice": "Cena na enoto",
         "validFrom": "Velja od",
-        "validUntil": "Velja do"
+        "validUntil": "Velja do",
+        "pricingMode": "Oblikovanje cene",
+        "fixedPrice": "Cena paketa",
+        "fixedPriceRequired": "Vnesite nenegativno ceno paketa v {{currency}}.",
+        "fixedPriceHint": "Prikazana v vrstici paketa; vključene postavke so navedene spodaj brez posameznih cen."
       },
       "newPackage": "Nov paket",
       "newPromotion": "Nova promocija",
@@ -8829,7 +8833,7 @@
       "newTextBlock": "Nov besedilni blok",
       "packageItem": "Postavka",
       "packageItems": "Postavke",
-      "packagesIntro": "Paket z eno postavko prikaže njeno ceno v vrstici paketa; pri več postavkah vsaka ohrani svojo ceno, vrstica paketa pa prikaže vsoto.",
+      "packagesIntro": "Paketi storitev iz kataloga. Paket lahko obračunate kot vsoto njegovih postavk ali nastavite fiksno ceno paketa, pri kateri so vključene postavke navedene brez posameznih cen.",
       "perDay": "na dan",
       "perHour": "na uro",
       "placeholdersHint": "Ogradna polja:",
@@ -8871,7 +8875,15 @@
       "noEndDate": "Brez končnega datuma",
       "validFromNoEnd": "Od {{date}}, brez končnega datuma",
       "validUntilOnly": "Do",
-      "examplesHint": "Arhivirani vnosi z imenom »Primer: …« prikazujejo, kako posamezen del deluje. Uredite enega in ga obnovite, če ga želite uporabiti."
+      "examplesHint": "Arhivirani vnosi z imenom »Primer: …« prikazujejo, kako posamezen del deluje. Uredite enega in ga obnovite, če ga želite uporabiti.",
+      "moveUp": "Premakni {{name}} navzgor",
+      "moveDown": "Premakni {{name}} navzdol",
+      "vatCodeBadge": "DDV: {{code}}",
+      "pricingMode": {
+        "sum": "Vsota postavk",
+        "fixed": "Fiksna cena paketa",
+        "fixedShort": "Fiksna"
+      }
     },
     "promotions": {
       "panelHint": "Najprej se uporabijo odstotki, nato fiksni zneski — nikoli več kot vmesna vsota.",
@@ -8923,7 +8935,25 @@
       "versions": "Objavljene različice",
       "contractTemplate": "Predloga pogodbe",
       "contractTemplateDefault": "— Privzeta predloga pogodbe —",
-      "contractTemplateUnavailable": "{{name}} (ni več na voljo)"
+      "contractTemplateUnavailable": "{{name}} (ni več na voljo)",
+      "previewPdf": "Predogled PDF",
+      "previewLoading": "Ustvarjanje predogleda…",
+      "previewEmptyHint": "Dodajte vsaj eno postavko za predogled",
+      "filterEventType": "Vrsta dogodka",
+      "allEventTypes": "Vse vrste dogodkov",
+      "filterContains": "Vsebuje",
+      "filterContainsPlaceholder": "Išči po imenu ali postavkah…",
+      "filterMinPrice": "Najnižja cena",
+      "filterMaxPrice": "Najvišja cena",
+      "filterMinPriceCurrency": "Najnižja cena ({{currency}})",
+      "filterMaxPriceCurrency": "Najvišja cena ({{currency}})",
+      "filterMixedCurrenciesHint": "Predloge uporabljajo več valut; cenovne meje primerjajo številske zneske.",
+      "filterMatchCount": "Prikazanih {{shown}} od {{total}}",
+      "clearFilters": "Počisti filtre",
+      "noFilterMatches": "Nobena predloga ne ustreza filtrom.",
+      "rateBasedPrice": "Po urni / dnevni postavki",
+      "includesRateItems": "Vključuje časovne postavke",
+      "hasAddOns": "Na voljo so neobvezni dodatki"
     },
     "textBlocks": {
       "insert": "Vstavi besedilni blok…"
@@ -9583,7 +9613,8 @@
       "updating": "Posodabljanje skupnega zneska…",
       "totalChanged": "Skupni znesek je zdaj {{total}}. Preverite ga in ponudbo znova sprejmite.",
       "locked": "Dodatki so bili potrjeni ob sprejemu ponudbe. Za spremenjeno ponudbo se obrnite na nas.",
-      "changeUntil": "Dodatke lahko spremenite do {{time}}. Za potrditev spremembe ponudbo znova sprejmite."
+      "changeUntil": "Dodatke lahko spremenite do {{time}}. Za potrditev spremembe ponudbo znova sprejmite.",
+      "revisionSaved": "Vaša posodobljena izbira dodatkov je bila shranjena kot revizija #{{number}}. Ta povezava je zdaj zaprta; vašo posodobljeno ponudbo smo zabeležili."
     },
     "message": {
       "label": "Vaše sporočilo za nas (neobvezno)",

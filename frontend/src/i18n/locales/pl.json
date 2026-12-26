@@ -11424,7 +11424,11 @@
         "vatCode": "Kod VAT należnego",
         "vatCodeHint": "Wymagany, gdy ta usługa jest rozliczana przez sprzedaż odbitek lub zamówienia produktów albumowych. Oferty i faktury, które piszesz, używają stawki VAT wybranej w dokumencie.",
         "vatCodeMissing": "{{code}} (nieskonfigurowany)",
-        "vatCodeNone": "Brak"
+        "vatCodeNone": "Brak",
+        "pricingMode": "Wycena",
+        "fixedPrice": "Cena pakietu",
+        "fixedPriceRequired": "Wprowadź nieujemną cenę pakietu w {{currency}}.",
+        "fixedPriceHint": "Wyświetlana w wierszu pakietu; zawarte pozycje pojawiają się poniżej bez cen jednostkowych."
       },
       "newPackage": "Nowy pakiet",
       "newPromotion": "Nowa promocja",
@@ -11432,7 +11436,7 @@
       "newTextBlock": "Nowy blok tekstu",
       "packageItem": "Pozycja",
       "packageItems": "Pozycje",
-      "packagesIntro": "Pakiet z jedną pozycją pokazuje jej cenę w wierszu pakietu; przy kilku pozycjach każda zachowuje swoją cenę, a wiersz pakietu pokazuje sumę.",
+      "packagesIntro": "Zestawy usług z katalogu. Wyceniaj pakiet jako sumę jego pozycji lub ustaw stałą cenę pakietu, przy której zawarte pozycje są wyświetlane bez cen indywidualnych.",
       "perDay": "za dzień",
       "perHour": "za godzinę",
       "placeholdersHint": "Zmienne:",
@@ -11487,7 +11491,15 @@
       "noEndDate": "Bez daty końcowej",
       "validFromNoEnd": "Od {{date}}, bez daty końcowej",
       "validUntilOnly": "Do",
-      "examplesHint": "Zarchiwizowane wpisy o nazwie „Przykład: …” pokazują, jak działa każda część. Edytuj jeden i przywróć go, aby go użyć."
+      "examplesHint": "Zarchiwizowane wpisy o nazwie „Przykład: …” pokazują, jak działa każda część. Edytuj jeden i przywróć go, aby go użyć.",
+      "moveUp": "Przesuń {{name}} w górę",
+      "moveDown": "Przesuń {{name}} w dół",
+      "vatCodeBadge": "VAT: {{code}}",
+      "pricingMode": {
+        "sum": "Suma pozycji",
+        "fixed": "Stała cena pakietu",
+        "fixedShort": "Stała"
+      }
     },
     "promotions": {
       "panelHint": "Najpierw stosowane są procenty, potem kwoty stałe — nigdy więcej niż suma częściowa.",
@@ -11539,7 +11551,25 @@
       "versions": "Opublikowane wersje",
       "contractTemplate": "Szablon umowy",
       "contractTemplateDefault": "— Domyślny szablon umowy —",
-      "contractTemplateUnavailable": "{{name}} (już niedostępny)"
+      "contractTemplateUnavailable": "{{name}} (już niedostępny)",
+      "previewPdf": "Podgląd PDF",
+      "previewLoading": "Generowanie podglądu…",
+      "previewEmptyHint": "Dodaj co najmniej jedną pozycję, aby wyświetlić podgląd",
+      "filterEventType": "Typ wydarzenia",
+      "allEventTypes": "Wszystkie typy wydarzeń",
+      "filterContains": "Zawiera",
+      "filterContainsPlaceholder": "Szukaj nazwy lub pozycji…",
+      "filterMinPrice": "Cena min.",
+      "filterMaxPrice": "Cena maks.",
+      "filterMinPriceCurrency": "Cena min. ({{currency}})",
+      "filterMaxPriceCurrency": "Cena maks. ({{currency}})",
+      "filterMixedCurrenciesHint": "Szablony używają różnych walut; przedziały cenowe porównują wartości liczbowe.",
+      "filterMatchCount": "Wyświetlono {{shown}} z {{total}}",
+      "clearFilters": "Wyczyść filtry",
+      "noFilterMatches": "Żaden szablon nie pasuje do filtrów.",
+      "rateBasedPrice": "Według stawki",
+      "includesRateItems": "Zawiera pozycje wg stawki",
+      "hasAddOns": "Dostępne opcjonalne dodatki"
     },
     "textBlocks": {
       "insert": "Wstaw blok tekstu…"
@@ -12312,7 +12342,8 @@
       "updating": "Aktualizowanie kwoty…",
       "totalChanged": "Łączna kwota wynosi teraz {{total}}. Sprawdź ją i zaakceptuj ponownie.",
       "locked": "Dodatki zostały ustalone w chwili akceptacji. Skontaktuj się z nami, aby otrzymać zmienioną ofertę.",
-      "changeUntil": "Możesz zmieniać dodatki do {{time}}. Zaakceptuj ponownie, aby potwierdzić zmianę."
+      "changeUntil": "Możesz zmieniać dodatki do {{time}}. Zaakceptuj ponownie, aby potwierdzić zmianę.",
+      "revisionSaved": "Zaktualizowany wybór dodatków został zapisany jako wersja #{{number}}. Ten link jest już zamknięty; zaktualizowana oferta została zarejestrowana."
     },
     "message": {
       "label": "Twoja wiadomość do nas (opcjonalnie)",

@@ -4173,5 +4173,49 @@
     },
     "featureTitle": "Licencias de uso de imágenes",
     "featureDescription": "Permite a clientes comerciales solicitar licencias personalizadas de uso de imágenes desde galerías, presupuestarlas, fijar los términos y descargar confirmaciones en PDF."
+  },
+  "quoteResponse": {
+    "addons": {
+      "revisionSaved": "Tu selección actualizada de extras se ha guardado como revisión #{{number}}. Este enlace ya está cerrado; hemos registrado tu presupuesto actualizado."
+    }
+  },
+  "quotes": {
+    "templates": {
+      "previewPdf": "Vista previa PDF",
+      "previewLoading": "Generando vista previa…",
+      "previewEmptyHint": "Añade al menos una línea para ver la vista previa",
+      "filterEventType": "Tipo de evento",
+      "allEventTypes": "Todos los tipos de evento",
+      "filterContains": "Contiene",
+      "filterContainsPlaceholder": "Buscar nombre o conceptos…",
+      "filterMinPrice": "Precio mín.",
+      "filterMaxPrice": "Precio máx.",
+      "filterMinPriceCurrency": "Precio mín. ({{currency}})",
+      "filterMaxPriceCurrency": "Precio máx. ({{currency}})",
+      "filterMixedCurrenciesHint": "Las plantillas usan varias monedas; los límites de precio comparan importes numéricos.",
+      "filterMatchCount": "Mostrando {{shown}} de {{total}}",
+      "clearFilters": "Limpiar filtros",
+      "noFilterMatches": "Ninguna plantilla coincide con tus filtros.",
+      "rateBasedPrice": "Según tarifa",
+      "includesRateItems": "Incluye conceptos por tarifa",
+      "hasAddOns": "Extras opcionales disponibles"
+    },
+    "catalog": {
+      "moveUp": "Subir {{name}}",
+      "moveDown": "Bajar {{name}}",
+      "vatCodeBadge": "IVA: {{code}}",
+      "field": {
+        "pricingMode": "Precio",
+        "fixedPrice": "Precio del paquete",
+        "fixedPriceRequired": "Introduce un precio de paquete no negativo en {{currency}}.",
+        "fixedPriceHint": "Se muestra en la línea del paquete; los artículos incluidos aparecen debajo sin precios individuales."
+      },
+      "pricingMode": {
+        "sum": "Suma de artículos",
+        "fixed": "Precio fijo del paquete",
+        "fixedShort": "Fijo"
+      },
+      "packagesIntro": "Paquetes de servicios del catálogo. Calcula el precio de un paquete como la suma de sus artículos o fija un precio cerrado donde los artículos incluidos aparecen sin precios individuales."
+    }
   }
 }

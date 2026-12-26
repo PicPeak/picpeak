@@ -5021,5 +5021,49 @@
     },
     "featureTitle": "Beeldgebruikslicenties",
     "featureDescription": "Laat zakelijke klanten aangepaste beeldgebruikslicenties aanvragen vanuit galerijen, maak offertes, leg voorwaarden vast en bied PDF-bevestigingen aan."
+  },
+  "quoteResponse": {
+    "addons": {
+      "revisionSaved": "Je bijgewerkte selectie van extra’s is opgeslagen als revisie #{{number}}. Deze link is nu gesloten; we hebben je bijgewerkte offerte vastgelegd."
+    }
+  },
+  "quotes": {
+    "templates": {
+      "previewPdf": "PDF-voorbeeld",
+      "previewLoading": "Voorbeeld genereren…",
+      "previewEmptyHint": "Voeg minstens één regel toe voor een voorbeeld",
+      "filterEventType": "Type evenement",
+      "allEventTypes": "Alle typen evenement",
+      "filterContains": "Bevat",
+      "filterContainsPlaceholder": "Zoek op naam of onderdelen…",
+      "filterMinPrice": "Min. prijs",
+      "filterMaxPrice": "Max. prijs",
+      "filterMinPriceCurrency": "Min. prijs ({{currency}})",
+      "filterMaxPriceCurrency": "Max. prijs ({{currency}})",
+      "filterMixedCurrenciesHint": "Sjablonen gebruiken meerdere valuta’s; prijsgrenzen vergelijken numerieke bedragen.",
+      "filterMatchCount": "{{shown}} van {{total}} weergegeven",
+      "clearFilters": "Filters wissen",
+      "noFilterMatches": "Geen sjablonen komen overeen met je filters.",
+      "rateBasedPrice": "Op uurtarief / dagtarief",
+      "includesRateItems": "Bevat tariefregels",
+      "hasAddOns": "Optionele extra’s beschikbaar"
+    },
+    "catalog": {
+      "moveUp": "{{name}} omhoog verplaatsen",
+      "moveDown": "{{name}} omlaag verplaatsen",
+      "vatCodeBadge": "BTW: {{code}}",
+      "field": {
+        "pricingMode": "Prijsbepaling",
+        "fixedPrice": "Pakketprijs",
+        "fixedPriceRequired": "Voer een niet-negatieve pakketprijs in {{currency}} in.",
+        "fixedPriceHint": "Wordt getoond op de pakketregel; inbegrepen onderdelen staan eronder zonder losse prijzen."
+      },
+      "pricingMode": {
+        "sum": "Som van onderdelen",
+        "fixed": "Vaste pakketprijs",
+        "fixedShort": "Vast"
+      },
+      "packagesIntro": "Bundels van catalogusdiensten. Bereken een pakket als de som van de onderdelen, of stel een vaste pakketprijs in waarbij inbegrepen onderdelen zonder losse prijzen worden vermeld."
+    }
   }
 }
