@@ -34,6 +34,7 @@ import { effectiveDeposit } from '../../../../features/booking/effectiveDeposit'
 import {
   CURRENCIES, LANGUAGES, UNITS, errorText, inputCls, labelCls, selectCls, toMinor,
 } from './shared';
+import { ReorderButtons } from './ReorderButtons';
 
 type Tab = 'services' | 'factors' | 'packages' | 'promotions' | 'textBlocks' | 'templates';
 const TABS: Tab[] = ['services', 'factors', 'packages', 'promotions', 'textBlocks', 'templates'];
@@ -53,6 +54,14 @@ const ArchivedBadge: React.FC = () => {
     </span>
   );
 };
+
+function swappedIds<T extends { id: number }>(rows: T[], idx: number, dir: -1 | 1): number[] | null {
+  const other = idx + dir;
+  if (other < 0 || other >= rows.length) return null;
+  const next = [...rows];
+  [next[idx], next[other]] = [next[other], next[idx]];
+  return next.map((r) => r.id);
+}
 
 const RowActions: React.FC<{ active: boolean; onEdit: () => void; onArchive: () => void; onRestore: () => void }> = ({
   active, onEdit, onArchive, onRestore,
@@ -219,6 +228,7 @@ const ServicesTab: React.FC = () => {
     staleTime: 5 * 60 * 1000,
   });
   const [form, setForm] = useState<ServiceForm | null>(null);
+  const [reordering, setReordering] = useState(false);
   const bookingOn = useFeatureEnabled('calendarBooking');
   // Stripe's smallest charge per currency, for the deposit hint.
   const { data: bookingSettings } = useQuery({
@@ -350,6 +360,20 @@ const ServicesTab: React.FC = () => {
       refresh();
     } catch (err) {
       toast.error(errorText(err));
+    }
+  };
+
+  const reorder = async (idx: number, dir: -1 | 1) => {
+    const ids = swappedIds(presets, idx, dir);
+    if (!ids) return;
+    setReordering(true);
+    try {
+      await quotesService.reorderLineItemPresets(ids);
+      await refresh();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setReordering(false);
     }
   };
 
@@ -569,14 +593,21 @@ const ServicesTab: React.FC = () => {
         {presets.length === 0 ? (
           <p className="text-sm text-muted">{t('quotes.catalog.emptyServices', 'No services yet.')}</p>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <tbody>
-              {presets.map((p) => (
+              {presets.map((p, idx) => (
                 <tr key={p.id} className={`border-b border-line-faint ${p.isActive ? '' : 'opacity-60'}`}>
                   <td className="py-2">
                     <span className="font-medium">{p.name}</span>
                     {!p.isActive && <ArchivedBadge />}
-                    {p.category && <div className="text-xs text-muted">{p.category}</div>}
+                    {(p.category || p.vatCode) && (
+                      <div className="text-xs text-muted">
+                        {p.category}
+                        {p.category && p.vatCode && ' · '}
+                        {p.vatCode && t('quotes.catalog.vatCodeBadge', 'VAT: {{code}}', { code: p.vatCode })}
+                      </div>
+                    )}
                     {(p.factorIds?.length ?? 0) > 0 && (
                       <div className="text-xs text-muted">
                         {t('quotes.factors.attachedCount', '{{count}} pricing factors', { count: p.factorIds!.length })}
@@ -598,13 +629,24 @@ const ServicesTab: React.FC = () => {
                   </td>
                   <td className="py-2 text-right tabular-nums">{priceLabel(p)}</td>
                   <td className="py-2">
-                    <RowActions active={p.isActive} onEdit={() => edit(p)}
-                      onArchive={() => setActive(p, false)} onRestore={() => setActive(p, true)} />
+                    <div className="flex flex-wrap justify-end items-center gap-2">
+                      <ReorderButtons
+                        name={p.name}
+                        canMoveUp={idx > 0}
+                        canMoveDown={idx < presets.length - 1}
+                        disabled={reordering}
+                        onMoveUp={() => reorder(idx, -1)}
+                        onMoveDown={() => reorder(idx, 1)}
+                      />
+                      <RowActions active={p.isActive} onEdit={() => edit(p)}
+                        onArchive={() => setActive(p, false)} onRestore={() => setActive(p, true)} />
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>
@@ -620,6 +662,8 @@ interface PackageForm {
   name: string;
   description: string;
   currency: string;
+  pricingMode: 'sum' | 'fixed';
+  fixedPrice: number;
   items: Array<{ presetId: number; quantity: number; boundTo: BoundTo | '' }>;
 }
 
@@ -636,6 +680,7 @@ const PackagesTab: React.FC = () => {
   });
   const presets = presetData?.presets || [];
   const [form, setForm] = useState<PackageForm | null>(null);
+  const [reordering, setReordering] = useState(false);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['quote-catalog', 'packages'] });
 
@@ -644,6 +689,8 @@ const PackagesTab: React.FC = () => {
     name: p.name,
     description: p.description || '',
     currency: p.currency,
+    pricingMode: p.pricingMode === 'fixed' ? 'fixed' : 'sum',
+    fixedPrice: p.fixedPriceMinor != null ? p.fixedPriceMinor / 100 : NaN,
     items: p.items.map((it) => ({ presetId: it.presetId, quantity: it.quantity ?? NaN, boundTo: it.boundTo || '' })),
   });
 
@@ -660,10 +707,13 @@ const PackagesTab: React.FC = () => {
 
   const save = async () => {
     if (!form || !form.name.trim()) return;
+    if (form.pricingMode === 'fixed' && (!Number.isFinite(form.fixedPrice) || form.fixedPrice < 0)) return;
     const payload = {
       name: form.name.trim(),
       description: form.description || null,
       currency: form.currency,
+      pricingMode: form.pricingMode,
+      fixedPriceMinor: form.pricingMode === 'fixed' ? toMinor(form.fixedPrice) : null,
       items: form.items.map((it) => ({
         presetId: it.presetId,
         quantity: Number.isFinite(it.quantity) ? it.quantity : null,
@@ -691,16 +741,32 @@ const PackagesTab: React.FC = () => {
     }
   };
 
+  const reorder = async (idx: number, dir: -1 | 1) => {
+    const ids = swappedIds(packages, idx, dir);
+    if (!ids) return;
+    setReordering(true);
+    try {
+      await quoteCatalogService.reorderPackages(ids);
+      await refresh();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setReordering(false);
+    }
+  };
+
   if (isLoading) return <Loading />;
+
+  const fixedPriceInvalid = Boolean(form && form.pricingMode === 'fixed' && (!Number.isFinite(form.fixedPrice) || form.fixedPrice < 0));
 
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <p className="text-sm text-soft">
-          {t('quotes.catalog.packagesIntro', 'A package with one item shows its price on the package line; with several items, each item keeps its price and the package line shows the sum.')}
+          {t('quotes.catalog.packagesIntro', 'Bundles of catalogue services. Price a package as the sum of its items, or set a fixed package price where included items are listed without individual prices.')}
         </p>
         <PermissionGate permission="quotes.manage">
-          <Button onClick={() => setForm({ name: '', description: '', currency: 'CHF', items: [] })}>
+          <Button onClick={() => setForm({ name: '', description: '', currency: 'CHF', pricingMode: 'sum', fixedPrice: NaN, items: [] })}>
             <Plus className="w-4 h-4 mr-1" />{t('quotes.catalog.newPackage', 'New package')}
           </Button>
         </PermissionGate>
@@ -718,6 +784,33 @@ const PackagesTab: React.FC = () => {
                 {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
               </select>
             </div>
+            <div>
+              <label htmlFor="package-pricing-mode" className={labelCls}>{t('quotes.catalog.field.pricingMode', 'Pricing')}</label>
+              <select id="package-pricing-mode" className={selectCls} value={form.pricingMode}
+                onChange={(e) => setForm({ ...form, pricingMode: e.target.value as 'sum' | 'fixed' })}>
+                <option value="sum">{t('quotes.catalog.pricingMode.sum', 'Sum of items')}</option>
+                <option value="fixed">{t('quotes.catalog.pricingMode.fixed', 'Fixed package price')}</option>
+              </select>
+            </div>
+            {form.pricingMode === 'fixed' && (
+              <div>
+                <label htmlFor="package-fixed-price" className={labelCls}>{t('quotes.catalog.field.fixedPrice', 'Package price')}</label>
+                <DecimalInput
+                  id="package-fixed-price"
+                  className={inputCls}
+                  value={form.fixedPrice}
+                  fractionDigits={2}
+                  aria-invalid={fixedPriceInvalid}
+                  aria-describedby="package-fixed-price-hint"
+                  onChange={(n) => setForm({ ...form, fixedPrice: n })}
+                />
+                <p id="package-fixed-price-hint" className={`mt-1 text-xs ${fixedPriceInvalid ? 'text-danger-text' : 'text-muted'}`}>
+                  {fixedPriceInvalid
+                    ? t('quotes.catalog.field.fixedPriceRequired', 'Enter a non-negative package price in {{currency}}.', { currency: form.currency })
+                    : t('quotes.catalog.field.fixedPriceHint', 'Shown on the package line; included items appear below without individual prices.')}
+                </p>
+              </div>
+            )}
             <div className="md:col-span-2">
               <label htmlFor="package-description" className={labelCls}>{t('quotes.catalog.field.description', 'Description')}</label>
               <textarea id="package-description" rows={2} className={inputCls} value={form.description}
@@ -764,7 +857,7 @@ const PackagesTab: React.FC = () => {
           </div>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="outline" onClick={() => setForm(null)}>{t('common.cancel', 'Cancel')}</Button>
-            <Button onClick={save} disabled={!form.name.trim() || form.items.length === 0}>{t('common.save', 'Save')}</Button>
+            <Button onClick={save} disabled={!form.name.trim() || form.items.length === 0 || fixedPriceInvalid}>{t('common.save', 'Save')}</Button>
           </div>
         </Card>
       )}
@@ -773,23 +866,47 @@ const PackagesTab: React.FC = () => {
         {packages.length === 0 ? (
           <p className="text-sm text-muted">{t('quotes.catalog.emptyPackages', 'No packages yet.')}</p>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <tbody>
-              {packages.map((p) => (
+              {packages.map((p, idx) => (
                 <tr key={p.id} className={`border-b border-line-faint ${p.isActive ? '' : 'opacity-60'}`}>
                   <td className="py-2">
                     <span className="font-medium">{p.name}</span>
                     {!p.isActive && <ArchivedBadge />}
                     <div className="text-xs text-muted">{p.items.map((it) => it.presetName).join(' · ')}</div>
                   </td>
+                  <td className="py-2 text-right tabular-nums whitespace-nowrap">
+                    {p.pricingMode === 'fixed' && p.fixedPriceMinor != null ? (
+                      <>
+                        <span>{formatMoneyMinor(p.fixedPriceMinor, p.currency)}</span>
+                        <span className="ml-2 rounded bg-fill px-1.5 py-0.5 text-[11px] text-muted">
+                          {t('quotes.catalog.pricingMode.fixedShort', 'Fixed')}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-xs text-muted">{t('quotes.catalog.pricingMode.sum', 'Sum of items')}</span>
+                    )}
+                  </td>
                   <td className="py-2">
-                    <RowActions active={p.isActive} onEdit={() => edit(p)}
-                      onArchive={() => setActive(p, false)} onRestore={() => setActive(p, true)} />
+                    <div className="flex flex-wrap justify-end items-center gap-2">
+                      <ReorderButtons
+                        name={p.name}
+                        canMoveUp={idx > 0}
+                        canMoveDown={idx < packages.length - 1}
+                        disabled={reordering}
+                        onMoveUp={() => reorder(idx, -1)}
+                        onMoveDown={() => reorder(idx, 1)}
+                      />
+                      <RowActions active={p.isActive} onEdit={() => edit(p)}
+                        onArchive={() => setActive(p, false)} onRestore={() => setActive(p, true)} />
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>
@@ -821,6 +938,7 @@ const PromotionsTab: React.FC = () => {
     queryFn: () => quoteCatalogService.listPromotions(),
   });
   const [form, setForm] = useState<PromotionForm | null>(null);
+  const [reordering, setReordering] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ['quote-catalog', 'promotions'] });
 
   const edit = (p: QuotePromotion) => setForm({
@@ -866,6 +984,20 @@ const PromotionsTab: React.FC = () => {
       refresh();
     } catch (err) {
       toast.error(errorText(err));
+    }
+  };
+
+  const reorder = async (idx: number, dir: -1 | 1) => {
+    const ids = swappedIds(promotions, idx, dir);
+    if (!ids) return;
+    setReordering(true);
+    try {
+      await quoteCatalogService.reorderPromotions(ids);
+      await refresh();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setReordering(false);
     }
   };
 
@@ -961,9 +1093,10 @@ const PromotionsTab: React.FC = () => {
         {promotions.length === 0 ? (
           <p className="text-sm text-muted">{t('quotes.catalog.emptyPromotions', 'No promotions yet.')}</p>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <tbody>
-              {promotions.map((p) => (
+              {promotions.map((p, idx) => (
                 <tr key={p.id} className={`border-b border-line-faint ${p.isActive ? '' : 'opacity-60'}`}>
                   <td className="py-2">
                     <span className="font-medium">{p.name}</span>
@@ -978,13 +1111,24 @@ const PromotionsTab: React.FC = () => {
                   </td>
                   <td className="py-2 text-right tabular-nums">{valueLabel(p)}</td>
                   <td className="py-2">
-                    <RowActions active={p.isActive} onEdit={() => edit(p)}
-                      onArchive={() => setActive(p, false)} onRestore={() => setActive(p, true)} />
+                    <div className="flex flex-wrap justify-end items-center gap-2">
+                      <ReorderButtons
+                        name={p.name}
+                        canMoveUp={idx > 0}
+                        canMoveDown={idx < promotions.length - 1}
+                        disabled={reordering}
+                        onMoveUp={() => reorder(idx, -1)}
+                        onMoveDown={() => reorder(idx, 1)}
+                      />
+                      <RowActions active={p.isActive} onEdit={() => edit(p)}
+                        onArchive={() => setActive(p, false)} onRestore={() => setActive(p, true)} />
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>
@@ -1011,6 +1155,7 @@ const TextBlocksTab: React.FC = () => {
     queryFn: () => quoteCatalogService.listTextBlocks(),
   });
   const [form, setForm] = useState<TextBlockForm | null>(null);
+  const [reordering, setReordering] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ['quote-catalog', 'text-blocks'] });
 
   const save = async () => {
@@ -1034,6 +1179,20 @@ const TextBlocksTab: React.FC = () => {
       refresh();
     } catch (err) {
       toast.error(errorText(err));
+    }
+  };
+
+  const reorderWithinKind = async (kindRows: QuoteTextBlock[], kindIdx: number, dir: -1 | 1) => {
+    const ids = swappedIds(kindRows, kindIdx, dir);
+    if (!ids) return;
+    setReordering(true);
+    try {
+      await quoteCatalogService.reorderTextBlocks(ids);
+      await refresh();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setReordering(false);
     }
   };
 
@@ -1092,9 +1251,13 @@ const TextBlocksTab: React.FC = () => {
         {blocks.length === 0 ? (
           <p className="text-sm text-muted">{t('quotes.catalog.emptyTextBlocks', 'No text blocks yet.')}</p>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <tbody>
-              {blocks.map((b) => (
+              {blocks.map((b) => {
+                const kindRows = blocks.filter((row) => row.kind === b.kind);
+                const kindIdx = kindRows.findIndex((row) => row.id === b.id);
+                return (
                 <tr key={b.id} className={`border-b border-line-faint ${b.isActive ? '' : 'opacity-60'}`}>
                   <td className="py-2">
                     <span className="font-medium">{b.name}</span>
@@ -1104,14 +1267,26 @@ const TextBlocksTab: React.FC = () => {
                     </div>
                   </td>
                   <td className="py-2">
-                    <RowActions active={b.isActive}
-                      onEdit={() => setForm({ id: b.id, kind: b.kind, language: b.language, name: b.name, body: b.body })}
-                      onArchive={() => setActive(b, false)} onRestore={() => setActive(b, true)} />
+                    <div className="flex flex-wrap justify-end items-center gap-2">
+                      <ReorderButtons
+                        name={b.name}
+                        canMoveUp={kindIdx > 0}
+                        canMoveDown={kindIdx < kindRows.length - 1}
+                        disabled={reordering}
+                        onMoveUp={() => reorderWithinKind(kindRows, kindIdx, -1)}
+                        onMoveDown={() => reorderWithinKind(kindRows, kindIdx, 1)}
+                      />
+                      <RowActions active={b.isActive}
+                        onEdit={() => setForm({ id: b.id, kind: b.kind, language: b.language, name: b.name, body: b.body })}
+                        onArchive={() => setActive(b, false)} onRestore={() => setActive(b, true)} />
+                    </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>

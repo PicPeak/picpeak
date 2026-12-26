@@ -77,8 +77,8 @@ function packageOffer(pkg) {
   const { packageLine } = require('../quoteTemplateService');
   try {
     const line = packageLine(pkg, false);
-    // One item: the package line carries the price; several: each child does.
-    return { lines: pkg.items.length === 1 ? [line] : line.children, unavailable: null };
+    // Fixed-price or one item: the package line carries the price; several: each child does.
+    return { lines: pkg.pricing_mode === 'fixed' || pkg.items.length === 1 ? [line] : line.children, unavailable: null };
   } catch (err) {
     const reasons = { TEMPLATE_ITEM_ARCHIVED: 'archived_items', TEMPLATE_PACKAGE_EMPTY: 'empty', TEMPLATE_PACKAGE_ARCHIVED: 'archived' };
     if (err instanceof AppError && reasons[err.code]) return { lines: [], unavailable: reasons[err.code] };

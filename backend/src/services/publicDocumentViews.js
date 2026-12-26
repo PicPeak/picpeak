@@ -343,7 +343,7 @@ async function usableQuoteTokens(quoteIds) {
   if (quoteIds.length === 0) return new Map();
   const now = Date.now();
   const rows = (await db('quote_action_tokens').whereIn('quote_id', quoteIds))
-    .filter((row) => notExpired(row, now))
+    .filter((row) => notExpired(row, now) && !['revoked', 'superseded'].includes(row.used_action))
     .sort(newestFirst);
   const byQuote = new Map();
   for (const row of rows) if (!byQuote.has(row.quote_id)) byQuote.set(row.quote_id, row);
@@ -364,7 +364,7 @@ async function readThroughQuoteLink(tokenRow, load) {
   const customerBefore = await customerOf();
   const value = await load();
   const live = await db('quote_action_tokens').where({ id: tokenRow.id }).first();
-  if (!live || live.used_action === 'revoked' || !notExpired(live, Date.now())) return null;
+  if (!live || ['revoked', 'superseded'].includes(live.used_action) || !notExpired(live, Date.now())) return null;
   const customerAfter = await customerOf();
   if (customerBefore == null || customerAfter == null || Number(customerAfter) !== Number(customerBefore)) return null;
   return { value };

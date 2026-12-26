@@ -489,6 +489,10 @@ export const quotesService = {
     await api.delete(`/admin/quotes/presets/line-items/${id}`);
   },
 
+  async reorderLineItemPresets(ids: number[]): Promise<void> {
+    await api.post('/admin/quotes/presets/line-items/reorder', { ids });
+  },
+
   /** Re-apply today's customer / default rates to a draft's rate-priced lines. */
   async recalculateRates(id: number): Promise<{ quote: QuoteDetail; lineItems: QuoteLineItem[] }> {
     const { data } = await api.post(`/admin/quotes/${id}/recalculate-rates`);
@@ -638,7 +642,7 @@ export const publicQuotesService = {
       customerMessage?: string;
     } = {},
     grant?: string | null,
-  ): Promise<{ status: QuoteStatus; lockedAt: string }> {
+  ): Promise<{ status: QuoteStatus; lockedAt: string; revisionQuoteId?: number; revisionNumber?: number }> {
     const { data } = await api.post(`/public/quotes/${token}/respond`, {
       action,
       tosAccepted: options.tosAccepted,

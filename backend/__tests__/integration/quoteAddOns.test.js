@@ -98,7 +98,15 @@ const withAddOns = () => sentQuote([
   { position: 5, quantity: 1, description: 'Verein', unit_price_minor: 0, line_kind: 'discount', promotion_id: promotionId },
 ]);
 
-const respond = async (token, body) => request(app).post(`/api/public/quotes/${token}/respond`).set('X-Document-Access', await quoteGrant(token)).send(body);
+let respondIpCounter = 1;
+const respond = async (token, body) => {
+  respondIpCounter += 1;
+  return request(app)
+    .post(`/api/public/quotes/${token}/respond`)
+    .set('X-Document-Access', await quoteGrant(token))
+    .set('X-Forwarded-For', `198.51.101.${respondIpCounter}`)
+    .send(body);
+};
 
 async function linesByDescription(quoteId) {
   const rows = await db('quote_line_items').where({ quote_id: quoteId });
@@ -174,38 +182,105 @@ test('accepting stores the choice, the recalculated totals and the accepted PDF'
   expect(Number(line('Verein').line_total_minor)).toBe(-13000);
 });
 
-test('the customer can change the add-ons while the response window is open, not after', async () => {
+test('changing add-ons after acceptance creates a new revision and leaves the original intact', async () => {
   const { quoteId, token } = await withAddOns();
   expect((await respond(token, { action: 'accept', selectedOptional: [4], expectedTotalMinor: 116748 })).status).toBe(200);
   // Under Jest a Date written to SQLite can read back as "[object Object]"
   // (see helpers/crmDb createPublicToken); store the lock time as ISO text so
   // the window checks read a real time.
-  const lockIn = (ms) => db('quotes').where({ id: quoteId }).update({ response_locked_at: new Date(Date.now() + ms).toISOString() });
-  await lockIn(10 * 60 * 1000);
+  const lockIn = (id, ms) => db('quotes').where({ id }).update({ response_locked_at: new Date(Date.now() + ms).toISOString() });
+  await lockIn(quoteId, 10 * 60 * 1000);
+  const originalBefore = await db('quotes').where({ id: quoteId }).first();
+  const originalLinesBefore = await db('quote_line_items').where({ quote_id: quoteId }).orderBy('position', 'asc');
   let view = await request(app).get(`/api/public/quotes/${token}`).set('X-Document-Access', await quoteGrant(token));
   expect(view.body.quote.selectionLocked).toBe(false);
 
-  // Accepting again with the same choice changes nothing.
+  // Accepting again with the same choice changes nothing and keeps the same quote.
   expect((await respond(token, { action: 'accept', selectedOptional: [4] })).status).toBe(200);
   let quote = await db('quotes').where({ id: quoteId }).first();
   expect(quote.selection_changes).toBeNull();
+  expect(quote.status).toBe('accepted');
 
-  // Another choice inside the window is recorded as a change by the customer.
+  // Another choice inside the window creates a new accepted revision and supersedes the original.
   const changed = await respond(token, { action: 'accept', selectedOptional: [2, 4], expectedTotalMinor: 145935 });
   expect(changed.status).toBe(200);
-  quote = await db('quotes').where({ id: quoteId }).first();
-  expect(Number(quote.total_amount_minor)).toBe(145935);
-  expect(parsed(quote.optional_selection_snapshot)).toEqual(expect.objectContaining({ by: 'customer', selectedOptional: [2, 4] }));
-  expect(parsed(quote.selection_changes)).toEqual([expect.objectContaining({
+  expect(changed.body.revisionQuoteId).toBeTruthy();
+  expect(changed.body.revisionNumber).toBe(2);
+
+  const originalAfter = await db('quotes').where({ id: quoteId }).first();
+  expect(originalAfter.status).toBe('declined');
+  expect(originalAfter.decline_reason).toBe('Superseded by add-on revision');
+  expect(Number(originalAfter.total_amount_minor)).toBe(116748);
+  expect(parsed(originalAfter.optional_selection_snapshot)).toEqual(parsed(originalBefore.optional_selection_snapshot));
+  expect(String(originalAfter.selection_accepted_at)).toBe(String(originalBefore.selection_accepted_at));
+  expect(originalAfter.pdf_path).toBe(originalBefore.pdf_path);
+  const originalLinesAfter = await db('quote_line_items').where({ quote_id: quoteId }).orderBy('position', 'asc');
+  expect(originalLinesAfter.map((l) => [l.id, l.selected, Number(l.line_total_minor)]))
+    .toEqual(originalLinesBefore.map((l) => [l.id, l.selected, Number(l.line_total_minor)]));
+
+  const revision = await db('quotes').where({ id: changed.body.revisionQuoteId }).first();
+  expect(revision.status).toBe('accepted');
+  expect(Number(revision.replaces_quote_id)).toBe(quoteId);
+  expect(Number(revision.revision_number)).toBe(2);
+  expect(revision.revision_reason).toBe('add_ons');
+  expect(Number(revision.total_amount_minor)).toBe(145935);
+  expect(parsed(revision.optional_selection_snapshot)).toEqual(expect.objectContaining({ by: 'customer', selectedOptional: [2, 4] }));
+  expect(parsed(revision.selection_changes)).toEqual([expect.objectContaining({
     by: 'customer', booked: ['Album'], removed: [], totalBeforeMinor: 116748, totalAfterMinor: 145935,
   })]);
 
-  // Once the window has closed, the choice is fixed for the customer.
-  await lockIn(-1000);
-  view = await request(app).get(`/api/public/quotes/${token}`).set('X-Document-Access', await quoteGrant(token));
+  // The superseded token can no longer be used (neither respond nor read).
+  const reused = await respond(token, { action: 'accept', selectedOptional: [4], expectedTotalMinor: 116748 });
+  expect(reused.status).toBe(410);
+  const readAfter = await request(app).get(`/api/public/quotes/${token}`).set('X-Document-Access', await quoteGrant(token));
+  expect(readAfter.status).toBe(410);
+
+  // The superseded quote has workflow_response_emitted_at stamped so finalizeQuoteResponses
+  // never emits a spurious quote.declined event for it.
+  const supersededRow = await db('quotes').where({ id: quoteId }).first();
+  expect(supersededRow.workflow_response_emitted_at).toBeTruthy();
+  const emitSpy = jest.spyOn(require('../../src/services/workflows'), 'emitWorkflowEvent').mockResolvedValue();
+  try {
+    await quoteService.finalizeQuoteResponses();
+    expect(emitSpy).not.toHaveBeenCalledWith('quote.declined', expect.objectContaining({ entityId: quoteId }));
+  } finally {
+    emitSpy.mockRestore();
+  }
+
+  // Once the window has closed on an accepted quote, changing add-ons is locked (423).
+  const second = await withAddOns();
+  expect((await respond(second.token, { action: 'accept', selectedOptional: [4], expectedTotalMinor: 116748 })).status).toBe(200);
+  await lockIn(second.quoteId, -1000);
+  view = await request(app).get(`/api/public/quotes/${second.token}`).set('X-Document-Access', await quoteGrant(second.token));
   expect(view.body.quote.selectionLocked).toBe(true);
-  const late = await respond(token, { action: 'accept', selectedOptional: [4], expectedTotalMinor: 116748 });
+  const late = await respond(second.token, { action: 'accept', selectedOptional: [2, 4], expectedTotalMinor: 145935 });
   expect(late.status).toBe(423);
+});
+
+test('concurrent add-on revision requests create exactly one revision', async () => {
+  const { quoteId, token } = await withAddOns();
+  expect((await respond(token, { action: 'accept', selectedOptional: [4], expectedTotalMinor: 116748 })).status).toBe(200);
+  await db('quotes').where({ id: quoteId }).update({ response_locked_at: new Date(Date.now() + 10 * 60 * 1000).toISOString() });
+  const grant = await quoteGrant(token);
+
+  const sendChange = (selectedOptional, expectedTotalMinor, ip) => request(app)
+    .post(`/api/public/quotes/${token}/respond`)
+    .set('X-Document-Access', grant)
+    .set('X-Forwarded-For', ip)
+    .send({ action: 'accept', selectedOptional, expectedTotalMinor });
+
+  const [r1, r2] = await Promise.all([
+    sendChange([2], 126477, '203.0.113.10'),
+    sendChange([2, 4], 145935, '203.0.113.11'),
+  ]);
+  const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+  expect(statuses[0]).toBe(200);
+  expect([409, 410]).toContain(statuses[1]);
+
+  const revisions = await db('quotes').where({ replaces_quote_id: quoteId });
+  expect(revisions).toHaveLength(1);
+  expect(Number(revisions[0].revision_number)).toBe(2);
+  expect(revisions[0].revision_reason).toBe('add_ons');
 });
 
 test('an admin acceptance records the choice set in the editor', async () => {

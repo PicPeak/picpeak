@@ -178,7 +178,11 @@ router.post(
         expectedTotalMinor: req.body.expectedTotalMinor,
         customerMessage: req.body.customerMessage,
       });
-      return successResponse(res, { status: result.status, lockedAt: result.lockedAt });
+      return successResponse(res, {
+        status: result.status,
+        lockedAt: result.lockedAt,
+        ...(result.revisionQuoteId ? { revisionQuoteId: result.revisionQuoteId, revisionNumber: result.revisionNumber } : {}),
+      });
     } catch (err) {
       // The add-on choice was priced against a total that has since changed:
       // the page shows the new one and asks the customer to accept again.
