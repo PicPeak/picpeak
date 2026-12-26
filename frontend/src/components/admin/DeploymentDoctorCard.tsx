@@ -93,8 +93,8 @@ export const DeploymentDoctorCard: React.FC = () => {
 
   return (
     <Card padding="lg" className="mb-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0 flex-1">
           <Stethoscope className="w-5 h-5 mt-0.5 text-accent shrink-0" />
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-heading">
@@ -187,7 +187,7 @@ export const DeploymentDoctorCard: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-sm text-soft mt-0.5 break-words">{check.summary}</p>
-                    {check.remediation && (check.status === 'warn' || check.status === 'fail') && (
+                    {check.remediation && (check.status === 'warn' || check.status === 'fail' || check.status === 'skip') && (
                       <p className="text-xs text-muted mt-1 break-words">
                         <span className="font-medium text-body">
                           {t('systemHealth.doctor.remediationLabel', 'Suggested fix:')}
