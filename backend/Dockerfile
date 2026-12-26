@@ -104,8 +104,9 @@ COPY --chown=nodejs:nodejs . .
 COPY --from=builder --chown=nodejs:nodejs /app/bin/media-process-guard ./bin/media-process-guard
 COPY --from=builder --chown=nodejs:nodejs /app/bin/local-process-lease.node ./bin/local-process-lease.node
 
-# Ensure all source files are readable and wait script is executable
-RUN chmod -R a+r /app && chmod +x wait-for-db.sh
+# Ensure all source files are readable and scripts are executable
+RUN chmod -R a+r /app && chmod +x wait-for-db.sh scripts/doctor.js scripts/picpeak-cli.sh && \
+    cp /app/scripts/picpeak-cli.sh /usr/local/bin/picpeak && chmod +x /usr/local/bin/picpeak
 
 # The release channel of the branch or tag this image was built from
 # (.github/scripts/build-channel.sh). Beta-only features follow it
