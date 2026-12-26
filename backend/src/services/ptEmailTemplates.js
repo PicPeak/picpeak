@@ -527,6 +527,18 @@ const PT_EMAIL_TEMPLATES = {
 {{#if valid_until}}<p style="font-size: 13px; color: #666;">Este orçamento é válido até {{valid_until}}.</p>{{/if}}`,
     body_text: 'Orçamento {{quote_number}}\n\nOlá, {{customer_name}},\n\nSegue em anexo o orçamento {{quote_number}}. Total: {{total_amount}}.\n\n{{#if has_add_ons}}Este orçamento inclui adicionais opcionais. Escolha-os on-line antes de aceitar.\n\n{{/if}}Responder: {{response_url}}\nAceitar: {{accept_url}}\nRecusar: {{decline_url}}\n\n{{#if valid_until}}Válido até {{valid_until}}.{{/if}}',
   },
+  marks_changed: {
+    subject: 'Marcações alteradas: {{event_name}} ({{#if guest_name}}{{guest_name}}, {{/if}}{{current_count}} fotos)',
+    body_html: `<h2>Marcações alteradas</h2>
+<p>Galeria: "{{event_name}}"</p>
+{{#if guest_name}}<p>Convidado: {{guest_name}}</p>{{/if}}
+{{#if newly_marked_list}}<p><strong>Recém-marcadas (+{{added_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{newly_marked_list}}</pre>{{/if}}
+{{#if unmarked_list}}<p><strong>Desmarcadas (-{{removed_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{unmarked_list}}</pre>{{/if}}
+{{#if currently_marked_list}}<p><strong>Marcadas atualmente ({{current_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{currently_marked_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Busca no Lightroom: <code>{{lightroom_search}}</code></p>{{/if}}
+<p><a href="{{admin_link}}">Abrir a galeria</a></p>`,
+    body_text: 'Marcações alteradas\n\nGaleria: "{{event_name}}"{{#if guest_name}}\nConvidado: {{guest_name}}{{/if}}{{#if newly_marked_list}}\n\nRecém-marcadas (+{{added_count}}):\n{{newly_marked_list}}{{/if}}{{#if unmarked_list}}\n\nDesmarcadas (-{{removed_count}}):\n{{unmarked_list}}{{/if}}{{#if currently_marked_list}}\n\nMarcadas atualmente ({{current_count}}):\n{{currently_marked_list}}{{/if}}{{#if lightroom_search}}\n\nBusca no Lightroom: {{lightroom_search}}{{/if}}\n\n{{admin_link}}',
+  },
   selection_submitted: {
     subject: '{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}: {{event_name}}',
     body_html: `<h2>{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}</h2>
@@ -537,9 +549,11 @@ const PT_EMAIL_TEMPLATES = {
 {{#if is_approval}}<p>Fotos aprovadas: <strong>{{item_count}}</strong></p>{{/if}}
 {{#if rejected_count}}<p>Fotos rejeitadas: {{rejected_count}}</p>{{/if}}
 {{#if is_approval}}<p>As decisões ficam bloqueadas para este convidado até você reabrir a aprovação.</p>{{/if}}
+{{#if filenames_list}}<p><strong>Arquivos:</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{filenames_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Busca no Lightroom: <code>{{lightroom_search}}</code></p>{{/if}}
 {{#if note}}<p>Observação: {{note}}</p>{{/if}}
 <p><a href="{{admin_link}}">Abrir a galeria</a></p>`,
-    body_text: '{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}\n\nGaleria: "{{event_name}}"{{#if guest_name}}\nConvidado: {{guest_name}}{{/if}}{{#if is_selection}}\nFotos selecionadas: {{item_count}}\n\nAs escolhas ficam bloqueadas para este convidado até você reabrir a seleção.{{/if}}{{#if is_approval}}\nFotos aprovadas: {{item_count}}{{/if}}{{#if rejected_count}}\nFotos rejeitadas: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nAs decisões ficam bloqueadas para este convidado até você reabrir a aprovação.{{/if}}{{#if note}}\n\nObservação: {{note}}{{/if}}\n\n{{admin_link}}',
+    body_text: '{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}\n\nGaleria: "{{event_name}}"{{#if guest_name}}\nConvidado: {{guest_name}}{{/if}}{{#if is_selection}}\nFotos selecionadas: {{item_count}}\n\nAs escolhas ficam bloqueadas para este convidado até você reabrir a seleção.{{/if}}{{#if is_approval}}\nFotos aprovadas: {{item_count}}{{/if}}{{#if rejected_count}}\nFotos rejeitadas: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nAs decisões ficam bloqueadas para este convidado até você reabrir a aprovação.{{/if}}{{#if filenames_list}}\n\nArquivos:\n{{filenames_list}}{{/if}}{{#if lightroom_search}}\n\nBusca no Lightroom: {{lightroom_search}}{{/if}}{{#if note}}\n\nObservação: {{note}}{{/if}}\n\n{{admin_link}}',
   },
   storno_issued: {
     subject: 'Fatura de estorno {{storno_number}} referente à fatura {{original_invoice_number}}',

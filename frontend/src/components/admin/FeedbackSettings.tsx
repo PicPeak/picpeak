@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageSquare, Star, Heart, Bookmark, Shield, Eye, User, Users, Smile, Palette, Keyboard, Tag, ThumbsUp, CheckCircle, Pencil, ListPlus, Download } from 'lucide-react';
+import { MessageSquare, Star, Heart, Bookmark, Shield, Eye, User, Users, Smile, Palette, Keyboard, Tag, ThumbsUp, CheckCircle, Pencil, ListPlus, Download, Mail } from 'lucide-react';
 import { Card } from '../common';
 import { useTranslation } from 'react-i18next';
 import { COLOR_LABELS, COLOR_LABEL_SWATCHES, KEYBIND_SCHEMES, type KeybindMode } from '../../services/feedback.service';
@@ -38,10 +38,57 @@ interface FeedbackSettings {
   // (issue 2503). Optional, as above.
   require_guest_for_download?: boolean;
   guest_privacy_text?: string | null;
+  // Debounced studio notification when guest marks change (issue 2893).
+  notify_marks_changed?: boolean;
+  notify_marks_delay_seconds?: number;
 }
 
 // Mirrors the server's limit (backend utils/feedbackValidation.js).
 const GUEST_PRIVACY_TEXT_MAX = 1000;
+
+function DelayMinutesInput({
+  id,
+  delaySeconds,
+  onCommit,
+  className,
+}: {
+  id: string;
+  delaySeconds: number;
+  onCommit: (seconds: number) => void;
+  className: string;
+}) {
+  const propMinutes = Math.max(1, Math.min(60, Math.round(delaySeconds / 60)));
+  const [draft, setDraft] = React.useState(String(propMinutes));
+  React.useEffect(() => {
+    setDraft(String(propMinutes));
+  }, [propMinutes]);
+
+  return (
+    <input
+      id={id}
+      type="number"
+      min={1}
+      max={60}
+      step={1}
+      value={draft}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const parsed = parseInt(raw, 10);
+        if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 60) {
+          onCommit(parsed * 60);
+        }
+      }}
+      onBlur={() => {
+        const parsed = parseInt(draft, 10);
+        const clamped = Number.isInteger(parsed) ? Math.min(60, Math.max(1, parsed)) : 2;
+        setDraft(String(clamped));
+        onCommit(clamped * 60);
+      }}
+      className={className}
+    />
+  );
+}
 
 export const FeedbackSettings: React.FC<FeedbackSettingsProps> = ({
   settings,
@@ -636,6 +683,52 @@ export const FeedbackSettings: React.FC<FeedbackSettingsProps> = ({
                     </div>
                   </div>
                 </label>
+
+                <div className="pt-2 border-t border-line space-y-3">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!!settings.notify_marks_changed}
+                      onChange={() => handleToggle('notify_marks_changed')}
+                      className="w-4 h-4 text-accent bg-inset border-line-strong rounded focus:ring-accent"
+                    />
+                    <Mail className="w-5 h-5 text-soft" />
+                    <div className="flex-1">
+                      <div className="text-sm font-medium text-heading">
+                        {t('feedback.settings.notifyMarksChanged', 'Email studio when guest marks change')}
+                      </div>
+                      <div className="text-xs text-muted">
+                        {t(
+                          'feedback.settings.notifyMarksChangedDesc',
+                          'Sends a debounced summary email when a guest likes, favorites, or color-labels photos without requiring Finish selection.',
+                        )}
+                      </div>
+                    </div>
+                  </label>
+
+                  {!!settings.notify_marks_changed && (
+                    <div className="ml-8">
+                      <label
+                        htmlFor="notify-marks-delay-minutes"
+                        className="block text-sm font-medium text-heading mb-1"
+                      >
+                        {t('feedback.settings.notifyMarksDelayMinutes', 'Notification delay (minutes)')}
+                      </label>
+                      <DelayMinutesInput
+                        id="notify-marks-delay-minutes"
+                        delaySeconds={settings.notify_marks_delay_seconds ?? 120}
+                        onCommit={(seconds) => onChange({ ...settings, notify_marks_delay_seconds: seconds })}
+                        className="w-28 px-2 py-1 text-sm border border-line-strong rounded bg-shell text-heading"
+                      />
+                      <p className="mt-1 text-xs text-muted">
+                        {t(
+                          'feedback.settings.notifyMarksDelayHint',
+                          'Wait this long after the guest’s last change before sending the summary (1–60 minutes, default 2).',
+                        )}
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 

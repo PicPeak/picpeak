@@ -92,6 +92,10 @@ async function claimNextPhoto() {
   if (!outcome?.exhausted) return outcome;
   // Outside the claim transaction: SQLite has one connection.
   await releasePendingHold(outcome.exhausted);
+  await require('./uploadWebhookNotifier').notifyAsyncPhotoSettled(outcome.exhausted, {
+    failed: true,
+    error: `Image processing did not complete after ${MAX_ATTEMPTS} attempts`,
+  });
   return null;
 }
 
@@ -150,6 +154,7 @@ async function workerLoop(workerIdx) {
         // Pre-generation is an optimisation — never fail photo processing.
         logger.warn(`backgroundProcessor[${workerIdx}]: sales preview queue failed for photo ${claimed.id}: ${salesErr.message}`);
       }
+      await require('./uploadWebhookNotifier').notifyAsyncPhotoSettled(claimed.id, { failed: false });
     } catch (err) {
       // Every write below is fenced on this worker's own attempt: a row that
       // was replaced, retried or recovered meanwhile keeps its new state.
@@ -181,11 +186,18 @@ async function workerLoop(workerIdx) {
         stack: err.stack,
       });
       try {
+        const errorText = String(err.message || err).slice(0, 1000);
         const failed = await db('photos').where(mine).update({
           processing_status: 'failed',
-          processing_error: String(err.message || err).slice(0, 1000),
+          processing_error: errorText,
         });
-        if (failed) await releasePendingHold(claimed.id);
+        if (failed) {
+          await releasePendingHold(claimed.id);
+          await require('./uploadWebhookNotifier').notifyAsyncPhotoSettled(claimed.id, {
+            failed: true,
+            error: errorText,
+          });
+        }
       } catch (updateErr) {
         logger.error(`backgroundProcessor[${workerIdx}]: failed to mark photo ${claimed.id} as failed`, {
           error: updateErr.message,

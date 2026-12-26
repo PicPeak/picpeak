@@ -1651,7 +1651,11 @@
       "defaultWalkthroughEnabled": "Afficher une visite guidée à la première visite par défaut",
       "defaultWalkthroughEnabledHelp": "Les nouvelles galeries démarrent avec la visite guidée activée. Les galeries existantes gardent leur propre réglage.",
       "defaultAllowSharing": "Afficher un bouton Partager dans les nouvelles galeries",
-      "defaultAllowSharingHelp": "Les nouvelles galeries démarrent avec le bouton Partager activé. Les galeries existantes gardent leur propre réglage."
+      "defaultAllowSharingHelp": "Les nouvelles galeries démarrent avec le bouton Partager activé. Les galeries existantes gardent leur propre réglage.",
+      "defaultNotifyMarksChanged": "Avertir le studio par e-mail lorsque les sélections d'un invité changent",
+      "defaultNotifyMarksChangedHelp": "Envoie un e-mail récapitulatif regroupé lorsqu'un invité aime, met en favori ou attribue une étiquette de couleur à des photos, sans exiger « Terminer la sélection ».",
+      "defaultNotifyMarksDelayMinutes": "Délai de notification (minutes)",
+      "defaultNotifyMarksDelayHelp": "Délai d'attente après la dernière modification avant l'envoi (1–60 minutes, par défaut : 2)."
     },
     "imageSecurity": {
       "title": "Protection des images",
@@ -1829,7 +1833,32 @@
       "template": "Modèle (optionnel)",
       "create": "Créer un webhook",
       "existing": "Webhooks existants",
-      "empty": "Aucun webhook pour l'instant. Créez-en un ci-dessus pour commencer à recevoir des notifications d'événements."
+      "empty": "Aucun webhook pour l'instant. Créez-en un ci-dessus pour commencer à recevoir des notifications d'événements.",
+      "templateHelp": "Remplace l'enveloppe JSON par défaut comme corps de requête. Substitution ${dot.path} depuis la charge utile uniquement — les modèles JSON échappent automatiquement les chaînes, ou utilisez ${json:dot.path}.",
+      "presetLabel": "Préréglage",
+      "presetCustom": "Personnalisé",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Préremplit un corps de notification en texte brut pour ntfy.sh ou votre serveur ntfy auto-hébergé. Remplacez le nom du sujet dans l'URL.",
+      "presetTelegramHint": "Préremplit une charge utile JSON pour l'API Bot Telegram. Remplacez <TOKEN> dans l'URL et YOUR_CHAT_ID dans le modèle.",
+      "presetWhatsappHint": "Préremplit une charge utile JSON pour une passerelle webhook WhatsApp (par ex. n8n, Make ou Evolution API). Pour les messages directs aux clients via Meta Cloud API, configurez Paramètres → WhatsApp.",
+      "presetSlackHint": "Préremplit une charge utile JSON pour un Incoming Webhook Slack. Collez votre URL de webhook Slack ci-dessus.",
+      "presetDiscordHint": "Préremplit une charge utile JSON pour un webhook Discord. Collez votre URL de webhook de salon Discord ci-dessus.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/votre-sujet-picpeak",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Exclure les coordonnées du client et le jeton de partage",
+      "excludePiiHelp": "Supprime le nom, l'e-mail, le téléphone du client ainsi que le lien/jeton de partage de la galerie des charges utiles, tout en conservant les identifiants, noms, noms de fichiers et liens d'administration.",
+      "privacyBadge": "Sans PII",
+      "editingNotice": "Modification de « {{name}} »",
+      "saveChanges": "Enregistrer les modifications",
+      "updatedToast": "Webhook mis à jour",
+      "edit": "Modifier"
     },
     "eventTypes": {
       "title": "Types d'événements"
@@ -3790,7 +3819,11 @@
       "requireGuestForDownloadDesc": "Les invités saisissent leur nom avant tout téléchargement. Les visites et téléchargements s'affichent alors par invité sous Invités.",
       "guestPrivacyText": "Note de confidentialité dans la demande de nom",
       "guestPrivacyTextPlaceholder": "p. ex. Nous utilisons votre nom uniquement pour savoir qui a téléchargé quelles photos. Vous pouvez demander sa suppression à tout moment.",
-      "guestPrivacyTextHint": "Facultatif. Affiché aux invités lorsqu'on leur demande leur nom."
+      "guestPrivacyTextHint": "Facultatif. Affiché aux invités lorsqu'on leur demande leur nom.",
+      "notifyMarksChanged": "Avertir le studio par e-mail lorsque les sélections d'un invité changent",
+      "notifyMarksChangedDesc": "Envoie un e-mail récapitulatif regroupé lorsqu'un invité aime, met en favori ou attribue une étiquette de couleur à des photos, sans exiger « Terminer la sélection ».",
+      "notifyMarksDelayMinutes": "Délai de notification (minutes)",
+      "notifyMarksDelayHint": "Délai d'attente après la dernière modification de l'invité avant l'envoi du récapitulatif (1–60 minutes, par défaut : 2)."
     },
     "moderated": "Commentaire modéré",
     "deleted": "Commentaire supprimé",

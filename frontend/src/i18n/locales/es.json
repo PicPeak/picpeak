@@ -1539,7 +1539,11 @@
       "defaultWalkthroughEnabled": "Mostrar un recorrido en la primera visita por defecto",
       "defaultWalkthroughEnabledHelp": "Las galerías nuevas empiezan con la guía activada. Las galerías existentes mantienen su propia configuración.",
       "defaultAllowSharing": "Mostrar un botón Compartir en las galerías nuevas",
-      "defaultAllowSharingHelp": "Las galerías nuevas empiezan con el botón Compartir activado. Las galerías existentes mantienen su propia configuración."
+      "defaultAllowSharingHelp": "Las galerías nuevas empiezan con el botón Compartir activado. Las galerías existentes mantienen su propia configuración.",
+      "defaultNotifyMarksChanged": "Enviar correo al estudio cuando cambien las marcas de un invitado",
+      "defaultNotifyMarksChangedHelp": "Envía un correo resumen agrupado cuando un invitado da «Me gusta», marca favoritos o añade etiquetas de color, sin exigir «Finalizar selección».",
+      "defaultNotifyMarksDelayMinutes": "Retraso de notificación (minutos)",
+      "defaultNotifyMarksDelayHelp": "Tiempo de espera tras el último cambio antes de enviar el resumen (1–60 minutos, predeterminado: 2)."
     },
     "imageSecurity": {
       "title": "Proteger Imagen",
@@ -1803,6 +1807,33 @@
     "briefTemplates": {
       "title": "Plantillas de briefing",
       "description": "Los campos de un briefing de proyecto: para toda ocasión y por tipo de evento."
+    },
+    "webhooks": {
+      "templateHelp": "Sustituye el sobre JSON predeterminado como cuerpo de la solicitud. Solo sustitución ${dot.path} desde el payload — las plantillas JSON escapan cadenas automáticamente, o usa ${json:dot.path}.",
+      "presetLabel": "Preajuste",
+      "presetCustom": "Personalizado",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Rellena previamente un cuerpo de notificación en texto plano para ntfy.sh o tu servidor ntfy propio. Sustituye el nombre del tema en la URL.",
+      "presetTelegramHint": "Rellena previamente un payload JSON para la API de bots de Telegram. Sustituye <TOKEN> en la URL y YOUR_CHAT_ID en la plantilla.",
+      "presetWhatsappHint": "Rellena previamente un payload JSON para un puente de webhook de WhatsApp (p. ej., n8n, Make o Evolution API). Para mensajes directos a clientes mediante Meta Cloud API, configura Ajustes → WhatsApp.",
+      "presetSlackHint": "Rellena previamente un payload JSON para un Incoming Webhook de Slack. Pega arriba tu URL de webhook de Slack.",
+      "presetDiscordHint": "Rellena previamente un payload JSON para un webhook de Discord. Pega arriba tu URL de webhook del canal de Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/tu-tema-picpeak",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Excluir datos de contacto del cliente y token compartido",
+      "excludePiiHelp": "Elimina el nombre, correo, teléfono del cliente y el enlace/token compartido de la galería de los payloads, manteniendo IDs de galería, nombres, nombres de archivo y enlaces de administración.",
+      "privacyBadge": "Sin PII",
+      "editingNotice": "Editando «{{name}}»",
+      "saveChanges": "Guardar cambios",
+      "updatedToast": "Webhook actualizado",
+      "edit": "Editar"
     }
   },
   "analytics": {
@@ -3296,7 +3327,11 @@
       "requireGuestForDownloadDesc": "Los invitados introducen su nombre antes de cualquier descarga. Las visitas y descargas se muestran entonces por invitado en Invitados.",
       "guestPrivacyText": "Aviso de privacidad en la solicitud de nombre",
       "guestPrivacyTextPlaceholder": "p. ej. Solo usamos su nombre para saber quién descargó qué fotos. Puede pedirnos que lo eliminemos en cualquier momento.",
-      "guestPrivacyTextHint": "Opcional. Se muestra a los invitados cuando se les pide su nombre."
+      "guestPrivacyTextHint": "Opcional. Se muestra a los invitados cuando se les pide su nombre.",
+      "notifyMarksChanged": "Enviar correo al estudio cuando cambien las marcas de un invitado",
+      "notifyMarksChangedDesc": "Envía un correo resumen agrupado cuando un invitado da «Me gusta», marca favoritos o añade etiquetas de color, sin exigir «Finalizar selección».",
+      "notifyMarksDelayMinutes": "Retraso de notificación (minutos)",
+      "notifyMarksDelayHint": "Tiempo de espera tras el último cambio del invitado antes de enviar el resumen (1–60 minutos, predeterminado: 2)."
     },
     "colorLabels": {
       "red": "Rojo",

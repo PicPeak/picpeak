@@ -2067,6 +2067,26 @@ async function prepareGeneralSettings(settings, ctx) {
     }
     settings.event_default_delivery_days = days;
   }
+  if (Object.prototype.hasOwnProperty.call(settings, 'event_default_notify_marks_changed')) {
+    settings.event_default_notify_marks_changed = isTrueInput(settings.event_default_notify_marks_changed);
+  }
+  {
+    const {
+      NOTIFY_MARKS_DELAY_SETTING_KEY,
+      MIN_NOTIFY_MARKS_DELAY_SECONDS,
+      MAX_NOTIFY_MARKS_DELAY_SECONDS,
+      parseMarksDelaySetting,
+    } = require('../services/feedbackDefaults');
+    if (Object.prototype.hasOwnProperty.call(settings, NOTIFY_MARKS_DELAY_SETTING_KEY)) {
+      const parsedDelay = parseMarksDelaySetting(settings[NOTIFY_MARKS_DELAY_SETTING_KEY]);
+      if (parsedDelay === undefined) {
+        return {
+          error: `${NOTIFY_MARKS_DELAY_SETTING_KEY} must be an integer between ${MIN_NOTIFY_MARKS_DELAY_SECONDS} and ${MAX_NOTIFY_MARKS_DELAY_SECONDS}`
+        };
+      }
+      settings[NOTIFY_MARKS_DELAY_SETTING_KEY] = parsedDelay;
+    }
+  }
 
   // The single-page landing page, on a build without the website builder
   // (on beta these keys are reserved and never reach this point).

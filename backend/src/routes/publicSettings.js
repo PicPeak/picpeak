@@ -6,6 +6,10 @@ const { normalizeStatusColors } = require('../utils/statusColors');
 const { configuration } = require('../modules/photoSales/providers');
 const { parseLightboxMaxZoomPercent, DEFAULT_LIGHTBOX_ZOOM_PERCENT } = require('../utils/lightboxZoom');
 const { publicWebsiteUrl } = require('../utils/websiteUrl');
+const {
+  DEFAULT_NOTIFY_MARKS_DELAY_SECONDS,
+  parseMarksDelaySetting,
+} = require('../services/feedbackDefaults');
 const router = express.Router();
 
 // nginx uses an internal subrequest so gallery HTML gets exactly one policy.
@@ -61,6 +65,8 @@ router.get('/', async (req, res) => {
               'event_default_allow_decisions',
               'event_default_allow_favorite_lists',
               'event_default_keybind_mode',
+              'event_default_notify_marks_changed',
+              'event_default_notify_marks_delay_seconds',
               // Download limit default (issue 1560) — pre-fills the create form.
               'event_default_download_limit',
               // Uploader names (#1561), for the create form.
@@ -309,6 +315,9 @@ router.get('/', async (req, res) => {
       event_default_allow_decisions: settingsObject.event_default_allow_decisions === true,
       event_default_allow_favorite_lists: settingsObject.event_default_allow_favorite_lists === true,
       event_default_keybind_mode: settingsObject.event_default_keybind_mode === 'lightroom' ? 'lightroom' : 'colors',
+      event_default_notify_marks_changed: settingsObject.event_default_notify_marks_changed === true,
+      event_default_notify_marks_delay_seconds: parseMarksDelaySetting(settingsObject.event_default_notify_marks_delay_seconds)
+        ?? DEFAULT_NOTIFY_MARKS_DELAY_SECONDS,
       // Download limit default (issue 1560). null = unlimited; the backend
       // applies the same value when a create request omits the field.
       event_default_download_limit: normaliseDownloadLimit(settingsObject.event_default_download_limit),

@@ -7,6 +7,7 @@ const applicationWork = require('./activeApplicationWork');
 const resources = [
   ['./printSales/worker', 'stop', 'start'],
   ['./albumDrafts/worker', 'stop', 'start'],
+  ['./marksDigestWorker', 'stop', 'start'],
   ['../middleware/sessionTimeout', 'dispose', 'startSessionCleanup'], ['./chunkedUploadService', 'stop', 'start'],
   ['../utils/cleanupTempUploads', 'stopTempUploadCleanup', 'startTempUploadCleanup'],
   ['./downloadZipService', 'stop'],

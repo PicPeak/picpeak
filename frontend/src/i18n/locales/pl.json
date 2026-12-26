@@ -3724,7 +3724,11 @@
       "deliveryDaysHelp": "Gdy pierwsza porcja startuje bez obiecanej daty, pełna galeria ma termin tyle dni po dacie wydarzenia.",
       "defaultAllowDecisions": "Zatwierdź / odrzuć dla każdego zdjęcia",
       "defaultWalkthroughEnabled": "Domyślnie pokazuj przewodnik przy pierwszej wizycie",
-      "defaultWalkthroughEnabledHelp": "Nowe galerie startują z włączonym krótkim przewodnikiem. Istniejące galerie zachowują własne ustawienie."
+      "defaultWalkthroughEnabledHelp": "Nowe galerie startują z włączonym krótkim przewodnikiem. Istniejące galerie zachowują własne ustawienie.",
+      "defaultNotifyMarksChanged": "Powiadom studio e-mailem o zmianie oznaczeń gościa",
+      "defaultNotifyMarksChangedHelp": "Wysyła zbiorcze podsumowanie e-mailem, gdy gość polubi zdjęcia, doda je do ulubionych lub oznaczy kolorem, bez konieczności klikania «Zakończ wybór».",
+      "defaultNotifyMarksDelayMinutes": "Opóźnienie powiadomienia (minuty)",
+      "defaultNotifyMarksDelayHelp": "Czas oczekiwania po ostatniej zmianie przed wysłaniem podsumowania (1–60 minut, domyślnie: 2)."
     },
     "imageSecurity": {
       "title": "Ochrona zdjęć",
@@ -3957,7 +3961,7 @@
       "filterHelp": "Ścieżka z kropkami → oczekiwana wartość. Wszystkie klucze muszą pasować (AND). Użyj tablicy dla „dowolny z”.",
       "filterError": "Filtr musi być poprawnym JSON-em",
       "templatePlaceholder": "Nowa galeria: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Zastępuje domyślną kopertę JSON jako treść żądania. Tylko podstawienia ${ścieżka.z.kropkami} z danych — bez logiki i wyrażeń.",
+      "templateHelp": "Zastępuje domyślną kopertę JSON jako treść żądania. Tylko podstawianie ${dot.path} z ładunku — szablony JSON automatycznie eskejpują ciągi znaków, lub użyj ${json:dot.path}.",
       "copyButton": "Kopiuj",
       "dismiss": "Zamknij",
       "copied": "Skopiowano",
@@ -4024,7 +4028,31 @@
       "deleteAction": "Usuń webhook",
       "loadFailed": "Nie udało się wczytać webhooków",
       "eventsSubscribed_few": "{{count}} subskrypcje",
-      "eventsSubscribed_many": "{{count}} subskrypcji"
+      "eventsSubscribed_many": "{{count}} subskrypcji",
+      "presetLabel": "Szablon",
+      "presetCustom": "Własny",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Wypełnia treść powiadomienia tekstowego dla ntfy.sh lub własnego serwera ntfy. Zmień nazwę tematu w adresie URL.",
+      "presetTelegramHint": "Wypełnia ładunek JSON dla Telegram Bot API. Zastąp <TOKEN> w adresie URL oraz YOUR_CHAT_ID w szablonie.",
+      "presetWhatsappHint": "Wypełnia ładunek JSON dla mostka webhook WhatsApp (np. n8n, Make lub Evolution API). Aby wysyłać bezpośrednie wiadomości do klientów przez Meta Cloud API, skonfiguruj Ustawienia → WhatsApp.",
+      "presetSlackHint": "Wypełnia ładunek JSON dla Slack Incoming Webhook. Wklej powyżej adres URL webhooka Slack.",
+      "presetDiscordHint": "Wypełnia ładunek JSON dla webhooka Discord. Wklej powyżej adres URL webhooka kanału Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/twoj-temat-picpeak",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Wyklucz dane kontaktowe klienta i token udostępniania",
+      "excludePiiHelp": "Usuwa z ładunków imię i nazwisko klienta, e-mail, telefon oraz link/token udostępniania galerii, zachowując identyfikatory galerii, nazwy, nazwy plików i linki administracyjne.",
+      "privacyBadge": "Bez PII",
+      "editingNotice": "Edycja „{{name}}”",
+      "saveChanges": "Zapisz zmiany",
+      "updatedToast": "Webhook zaktualizowany",
+      "edit": "Edytuj"
     },
     "eventTypes": {
       "title": "Typy wydarzeń"
@@ -8117,7 +8145,11 @@
       "requireGuestForDownloadDesc": "Goście podają imię przed każdym pobraniem. Wyświetlenia i pobrania są wtedy widoczne dla każdego gościa w sekcji Goście.",
       "guestPrivacyText": "Informacja o prywatności w oknie dla gości",
       "guestPrivacyTextPlaceholder": "np. Używamy Twojego imienia tylko po to, by wiedzieć, kto pobrał które zdjęcia. W każdej chwili możesz poprosić o jego usunięcie.",
-      "guestPrivacyTextHint": "Opcjonalne. Wyświetlane gościom, gdy są proszeni o podanie imienia."
+      "guestPrivacyTextHint": "Opcjonalne. Wyświetlane gościom, gdy są proszeni o podanie imienia.",
+      "notifyMarksChanged": "Powiadom studio e-mailem o zmianie oznaczeń gościa",
+      "notifyMarksChangedDesc": "Wysyła zbiorcze podsumowanie e-mailem, gdy gość polubi zdjęcia, doda je do ulubionych lub oznaczy kolorem, bez konieczności klikania «Zakończ wybór».",
+      "notifyMarksDelayMinutes": "Opóźnienie powiadomienia (minuty)",
+      "notifyMarksDelayHint": "Czas oczekiwania po ostatniej zmianie gościa przed wysłaniem podsumowania (1–60 minut, domyślnie: 2)."
     },
     "moderated": "Opinia została zmoderowana",
     "deleted": "Opinia została usunięta",

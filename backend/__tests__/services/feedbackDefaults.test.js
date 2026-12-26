@@ -83,6 +83,8 @@ describe('resolveEventFeedbackDefaults (#1044)', () => {
       allow_decisions: false,
       // Named favourite lists (issue 2303): opt-in for the same reason.
       allow_favorite_lists: false,
+      notify_marks_changed: false,
+      notify_marks_delay_seconds: 120,
       keybind_mode: 'colors',
     });
   });
@@ -124,6 +126,18 @@ describe('resolveEventFeedbackDefaults (#1044)', () => {
 
     await setGlobal('event_default_keybind_mode', JSON.stringify('vim'));
     expect((await resolveEventFeedbackDefaults()).keybind_mode).toBe('colors');
+  });
+
+  it('validates notify_marks_delay_seconds bounds and falls back on out-of-range values', async () => {
+    await setGlobal('event_default_notify_marks_changed', JSON.stringify(true));
+    await setGlobal('event_default_notify_marks_delay_seconds', JSON.stringify(300));
+    let defaults = await resolveEventFeedbackDefaults();
+    expect(defaults.notify_marks_changed).toBe(true);
+    expect(defaults.notify_marks_delay_seconds).toBe(300);
+
+    await setGlobal('event_default_notify_marks_delay_seconds', JSON.stringify(10));
+    defaults = await resolveEventFeedbackDefaults();
+    expect(defaults.notify_marks_delay_seconds).toBe(120);
   });
 });
 

@@ -148,6 +148,8 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
     allow_decisions: allowDecisionsInput,
     allow_favorite_lists: allowFavoriteListsInput,
     keybind_mode: keybindModeInput,
+    notify_marks_changed: notifyMarksChangedInput,
+    notify_marks_delay_seconds: notifyMarksDelayInput,
     // "Finish selection" (issue 1733): off unless the form switches it on.
     allow_selection_submit = false,
     // Drawing on a comment (issue 1733): no global default, off unless sent.
@@ -320,6 +322,8 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
     allow_decisions: allowDecisionsInput,
     allow_favorite_lists: allowFavoriteListsInput,
     keybind_mode: keybindModeInput,
+    notify_marks_changed: notifyMarksChangedInput,
+    notify_marks_delay_seconds: notifyMarksDelayInput,
   }, await resolveEventFeedbackDefaults());
 
   let passwordValidation = null;
@@ -600,6 +604,8 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
         // (issue 2503); validateCreationInput has checked and trimmed both.
         require_guest_for_download: formatBoolean(input.require_guest_for_download === true),
         guest_privacy_text: input.guest_privacy_text || null,
+        notify_marks_changed: formatBoolean(feedbackDefaults.notify_marks_changed),
+        notify_marks_delay_seconds: feedbackDefaults.notify_marks_delay_seconds,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       });
