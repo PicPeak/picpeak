@@ -1320,7 +1320,8 @@
     "sharing": "Sharing",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
-    "website": "Website"
+    "website": "Website",
+    "licences": "Licences"
   },
   "transfers": {
     "title": "PicTransfer",
@@ -3154,7 +3155,9 @@
       "ownerOnly": "Only the gallery owner can put it on the website.",
       "needsCmsEdit": "Changing the website needs the permission to edit it.",
       "openNotice": "This gallery has no password: featured on the website, its card links to it, so every visitor of the website can open the whole gallery."
-    }
+    },
+    "allowLicenceRequests": "Allow image usage licence requests",
+    "allowLicenceRequestsHelp": "Let visitors select photos and request a custom usage licence quote from the studio."
   },
   "settings": {
     "payments": {
@@ -8903,7 +8906,8 @@
       "overview": "Overview",
       "company": "Company",
       "companyById": "Company {{id}}",
-      "switchFailed": "Could not switch company. Please try again."
+      "switchFailed": "Could not switch company. Please try again.",
+      "licences": "Licences"
     },
     "comingSoon": {
       "tag": "Coming soon"
@@ -9200,6 +9204,19 @@
       "sharedAt": "Shared",
       "reviewedAt": "Reviewed",
       "event": "Event"
+    },
+    "licences": {
+      "title": "Image Licences",
+      "subtitle": "Your issued image usage licences and submitted licensing requests.",
+      "disabled": "Galleries and image licences are disabled for this login.",
+      "loadError": "Could not load licences.",
+      "issuedHeading": "Issued Licences",
+      "noIssued": "No issued image licences yet.",
+      "licensedPhotos": "Licensed images",
+      "downloadPdf": "Download confirmation PDF",
+      "requestsHeading": "Licence Requests",
+      "noRequests": "No licence requests submitted.",
+      "requestItem": "Licence request #{{id}}"
     }
   },
   "customers": {
@@ -15369,6 +15386,132 @@
       "approveFailed": "Could not approve draft",
       "loadFailed": "Album drafts are temporarily unavailable.",
       "notesHeading": "Notes on this spread"
+    }
+  },
+  "licences": {
+    "perpetual": "Unlimited / Perpetual",
+    "status": {
+      "all": "All",
+      "pending": "Pending",
+      "quoted": "Quoted",
+      "accepted": "Accepted",
+      "declined": "Declined",
+      "cancelled": "Cancelled"
+    },
+    "licenceStatus": {
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked"
+    },
+    "gallery": {
+      "selectedReady": "{{count}} photo(s) selected for licensing",
+      "selectPrompt": "Need commercial or editorial usage rights? Select photos to request a custom licence quote.",
+      "requestSelected": "Request licence ({{count}})",
+      "requestLicence": "Request licence",
+      "selectForLicence": "Select photos to license"
+    },
+    "creator": {
+      "title": "Request Image Usage Licence",
+      "noPriceNotice": "Select your intended usage below. No price is shown here — the studio will review your request and send a tailored quote.",
+      "loadError": "Could not load licence options for this gallery.",
+      "summaryTitle": "Plain-language summary",
+      "summaryImages": "Images: {{count}} photo(s)",
+      "quotePendingTag": "Price quoted by studio",
+      "noteLabel": "Project details or note (optional)",
+      "notePlaceholder": "Campaign timeline, channels, print run, or any special requirements…",
+      "contactTitle": "Your contact details",
+      "nameLabel": "Full name",
+      "companyLabel": "Company (optional)",
+      "emailLabel": "Email address",
+      "submit": "Request licence quote",
+      "selectPhotosFirst": "Please select at least one photo first.",
+      "missingRequired": "Please choose an option for \"{{label}}\".",
+      "contactRequired": "Please enter your name and email address.",
+      "submitted": "Your licence request has been sent. The studio will review it and send you a custom quote.",
+      "submitError": "Failed to submit licence request."
+    },
+    "admin": {
+      "title": "Image Usage Licences",
+      "subtitle": "Manage licence requests, send CRM quotes, track expiring licences, and configure custom licence criteria.",
+      "addOptionGroup": "Add option group",
+      "editOptionGroup": "Edit option group",
+      "tabs": {
+        "requests": "Requests",
+        "licences": "Licences & Expiry",
+        "options": "Licence Options"
+      },
+      "loadRequestsError": "Could not load licence requests.",
+      "loadLicencesError": "Could not load issued licences.",
+      "loadOptionsError": "Could not load licence option groups.",
+      "noRequests": "No licence requests found.",
+      "noRequestsHelp": "Enable \"Allow image usage licence requests\" on any gallery to let visitors request usage licences.",
+      "guestRequester": "Guest",
+      "quoteBadge": "Quote #{{id}}",
+      "galleryLabel": "Gallery",
+      "photoCount": "{{count}} photo(s)",
+      "customerNote": "Customer note",
+      "declinedReason": "Declined reason",
+      "createQuote": "Create quote",
+      "issueLicence": "Issue licence",
+      "decline": "Decline",
+      "expiryFilter": {
+        "all": "All",
+        "expiring30": "Expiring in 30 days",
+        "expired": "Expired"
+      },
+      "expiryNote": "Expiry never blocks gallery files automatically — use this overview to follow up and offer renewals.",
+      "noLicences": "No issued licences in this view.",
+      "renewalOf": "Renewal of #{{id}}",
+      "validFrom": "Valid from",
+      "validUntil": "Valid until",
+      "fee": "Fee",
+      "downloadPdf": "Download PDF",
+      "offerRenewal": "Offer renewal",
+      "legalNoticeTitle": "Example criteria & legal disclaimer",
+      "legalNoticeBody": "Default groups are example wording only — review with a lawyer. Licences cover copyright usage rights only, not model or property releases. Editing groups never alters already-issued licences.",
+      "noOptionGroups": "No licence option groups configured.",
+      "multiSelect": "Multiple choice",
+      "singleSelect": "Single choice",
+      "disable": "Disable",
+      "enable": "Enable",
+      "deleteGroupTitle": "Delete option group",
+      "confirmDeleteGroup": "Delete this option group? Issued licences will not be affected.",
+      "quoteCreatedLinked": "Quote created and linked to CRM.",
+      "quoteRecorded": "Quote terms recorded on request.",
+      "quoteError": "Failed to create quote for licence request.",
+      "licenceIssued": "Frozen licence {{number}} issued.",
+      "issueError": "Failed to issue licence.",
+      "requestDeclined": "Licence request declined.",
+      "declineError": "Failed to decline licence request.",
+      "licenceRenewed": "Renewal licence {{number}} created.",
+      "renewError": "Failed to create renewal licence.",
+      "optionSaved": "Licence option group saved.",
+      "optionSaveError": "Failed to save licence option group.",
+      "optionDeleted": "Licence option group deleted.",
+      "optionDeleteError": "Failed to delete option group.",
+      "createQuoteTitle": "Create quote for request #{{id}}",
+      "issueLicenceTitle": "Issue frozen licence for request #{{id}}",
+      "priceLabel": "Licence fee",
+      "currencyLabel": "Currency",
+      "startsAt": "Starts on",
+      "expiresAt": "Expires on (blank = perpetual)",
+      "licenceText": "Licence wording / terms",
+      "adminNotes": "Internal notes",
+      "saveQuote": "Save quote",
+      "issueNow": "Issue frozen licence",
+      "declineTitle": "Decline request #{{id}}",
+      "declineReasonLabel": "Reason (optional)",
+      "confirmDecline": "Decline request",
+      "renewTitle": "Renew licence {{number}}",
+      "renewImmutableNote": "Renewing creates a brand-new frozen licence record linked to the original so historical records stay immutable.",
+      "createRenewal": "Create renewal licence",
+      "groupLabel": "Group label",
+      "groupDescription": "Description (optional)",
+      "selectionMode": "Selection mode",
+      "sortOrder": "Sort order",
+      "requireSelection": "Require requester to choose an option",
+      "choicesLabel": "Choices (one per line; optional \"Label | days\" for duration)",
+      "atLeastOneChoice": "Please enter at least one choice (one per line)."
     }
   }
 }

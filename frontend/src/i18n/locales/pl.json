@@ -1360,7 +1360,8 @@
     "sharing": "Udostępnianie",
     "openMenu": "Otwórz menu",
     "closeMenu": "Zamknij menu",
-    "website": "Witryna"
+    "website": "Witryna",
+    "licences": "Licencje"
   },
   "transfers": {
     "title": "PicTransfer",
@@ -3294,7 +3295,9 @@
     "daysLeft_few": "(zostały {{count}} dni)",
     "daysLeft_many": "(zostało {{count}} dni)",
     "eventsSelected_few": "Zaznaczono {{count}} galerie",
-    "eventsSelected_many": "Zaznaczono {{count}} galerii"
+    "eventsSelected_many": "Zaznaczono {{count}} galerii",
+    "allowLicenceRequests": "Zezwalaj na zapytania o licencje na wykorzystanie zdjęć",
+    "allowLicenceRequestsHelp": "Pozwól odwiedzającym wybierać zdjęcia i wysyłać do studia zapytanie o indywidualną wycenę licencji."
   },
   "settings": {
     "payments": {
@@ -9174,7 +9177,8 @@
       "overview": "Przegląd",
       "company": "Firma",
       "companyById": "Firma {{id}}",
-      "switchFailed": "Nie udało się przełączyć firmy. Spróbuj ponownie."
+      "switchFailed": "Nie udało się przełączyć firmy. Spróbuj ponownie.",
+      "licences": "Licencje"
     },
     "comingSoon": {
       "tag": "Wkrótce"
@@ -9455,6 +9459,19 @@
       "sharedAt": "Udostępniono",
       "reviewedAt": "Sprawdzono",
       "event": "Wydarzenie"
+    },
+    "licences": {
+      "title": "Licencje na zdjęcia",
+      "subtitle": "Twoje wydane licencje na wykorzystanie zdjęć oraz złożone zapytania licencyjne.",
+      "disabled": "Galerie i licencje na zdjęcia są wyłączone dla tego konta.",
+      "loadError": "Nie udało się załadować licencji.",
+      "issuedHeading": "Wydane licencje",
+      "noIssued": "Brak wydanych licencji na zdjęcia.",
+      "licensedPhotos": "Licencjonowane zdjęcia",
+      "downloadPdf": "Pobierz potwierdzenie PDF",
+      "requestsHeading": "Zapytania o licencje",
+      "noRequests": "Nie złożono żadnych zapytań o licencje.",
+      "requestItem": "Zapytanie o licencję #{{id}}"
     }
   },
   "customers": {
@@ -15293,6 +15310,132 @@
       "full": "Jedno zdjęcie może mieć najwyżej {{masks}} masek, {{strokes}} pociągnięć na maskę i {{points}} punktów pociągnięć i plam: zmiana nie została wprowadzona.",
       "invalid": "Tak małej maski lub plamy nie można zachować: zmiana nie została wprowadzona.",
       "tooLarge": "Ta plama jest zbyt duża, by obliczyć ją na serwerze ({{need}} MiB z maksymalnie {{budget}} MiB): zmniejsz ją lub podziel na krótsze pociągnięcia. Zmiana nie została wprowadzona."
+    }
+  },
+  "licences": {
+    "perpetual": "Bezterminowa / Wieczysta",
+    "status": {
+      "all": "Wszystkie",
+      "pending": "Oczekujące",
+      "quoted": "Wycenione",
+      "accepted": "Zaakceptowane",
+      "declined": "Odrzucone",
+      "cancelled": "Anulowane"
+    },
+    "licenceStatus": {
+      "active": "Aktywna",
+      "expired": "Wygasła",
+      "revoked": "Cofnięta"
+    },
+    "gallery": {
+      "selectedReady": "Wybrano {{count}} zdjęć do licencjonowania",
+      "selectPrompt": "Potrzebujesz praw do wykorzystania komercyjnego lub redakcyjnego? Wybierz zdjęcia, aby poprosić o indywidualną wycenę licencji.",
+      "requestSelected": "Poproś o licencję ({{count}})",
+      "requestLicence": "Poproś o licencję",
+      "selectForLicence": "Wybierz zdjęcia do licencji"
+    },
+    "creator": {
+      "title": "Zapytanie o licencję na wykorzystanie zdjęć",
+      "noPriceNotice": "Wybierz planowany zakres wykorzystania poniżej. Cena nie jest tutaj wyświetlana — studio sprawdzi zapytanie i wyśle indywidualną wycenę.",
+      "loadError": "Nie udało się wczytać opcji licencji dla tej galerii.",
+      "summaryTitle": "Podsumowanie w prostym języku",
+      "summaryImages": "Zdjęcia: {{count}} szt.",
+      "quotePendingTag": "Wycena przygotowywana przez studio",
+      "noteLabel": "Szczegóły projektu lub uwagi (opcjonalnie)",
+      "notePlaceholder": "Harmonogram kampanii, kanały, nakład druku lub szczególne wymagania…",
+      "contactTitle": "Twoje dane kontaktowe",
+      "nameLabel": "Imię i nazwisko",
+      "companyLabel": "Firma (opcjonalnie)",
+      "emailLabel": "Adres e-mail",
+      "submit": "Wyślij zapytanie o wycenę licencji",
+      "selectPhotosFirst": "Najpierw wybierz co najmniej jedno zdjęcie.",
+      "missingRequired": "Wybierz opcję dla „{{label}}”.",
+      "contactRequired": "Podaj swoje imię i nazwisko oraz adres e-mail.",
+      "submitted": "Twoje zapytanie o licencję zostało wysłane. Studio zapozna się z nim i prześle indywidualną ofertę.",
+      "submitError": "Nie udało się wysłać zapytania o licencję."
+    },
+    "admin": {
+      "title": "Licencje na wykorzystanie zdjęć",
+      "subtitle": "Zarządzaj zapytaniami o licencje, wysyłaj oferty CRM, monitoruj wygasające licencje i konfiguruj własne kryteria.",
+      "addOptionGroup": "Dodaj grupę opcji",
+      "editOptionGroup": "Edytuj grupę opcji",
+      "tabs": {
+        "requests": "Zapytania",
+        "licences": "Licencje i wygasanie",
+        "options": "Opcje licencji"
+      },
+      "loadRequestsError": "Nie udało się załadować zapytań o licencje.",
+      "loadLicencesError": "Nie udało się załadować wydanych licencji.",
+      "loadOptionsError": "Nie udało się załadować grup opcji licencji.",
+      "noRequests": "Nie znaleziono zapytań o licencje.",
+      "noRequestsHelp": "Włącz opcję „Zezwalaj na zapytania o licencje na wykorzystanie zdjęć” w dowolnej galerii, aby umożliwić składanie zapytań.",
+      "guestRequester": "Gość",
+      "quoteBadge": "Oferta #{{id}}",
+      "galleryLabel": "Galeria",
+      "photoCount": "{{count}} zdjęć",
+      "customerNote": "Uwagi klienta",
+      "declinedReason": "Powód odrzucenia",
+      "createQuote": "Utwórz ofertę",
+      "issueLicence": "Wydaj licencję",
+      "decline": "Odrzuć",
+      "expiryFilter": {
+        "all": "Wszystkie",
+        "expiring30": "Wygasają w ciągu 30 dni",
+        "expired": "Wygasłe"
+      },
+      "expiryNote": "Wygaśnięcie nigdy nie blokuje automatycznie plików w galerii — korzystaj z tego widoku, aby przypominać klientom i oferować przedłużenia.",
+      "noLicences": "Brak wydanych licencji w tym widoku.",
+      "renewalOf": "Przedłużenie licencji #{{id}}",
+      "validFrom": "Ważna od",
+      "validUntil": "Ważna do",
+      "fee": "Opłata",
+      "downloadPdf": "Pobierz PDF",
+      "offerRenewal": "Zaproponuj przedłużenie",
+      "legalNoticeTitle": "Przykładowe kryteria i zastrzeżenie prawne",
+      "legalNoticeBody": "Domyślne grupy mają wyłącznie charakter przykładowy — skonsultuj je z prawnikiem. Licencje obejmują jedynie prawa autorskie do wykorzystania zdjęć, bez zgód modeli ani właścicieli obiektów. Edycja grup nigdy nie zmienia już wydanych licencji.",
+      "noOptionGroups": "Brak skonfigurowanych grup opcji licencji.",
+      "multiSelect": "Wielokrotny wybór",
+      "singleSelect": "Pojedynczy wybór",
+      "disable": "Wyłącz",
+      "enable": "Włącz",
+      "deleteGroupTitle": "Usuń grupę opcji",
+      "confirmDeleteGroup": "Usunąć tę grupę opcji? Wydane licencje nie ulegną zmianie.",
+      "quoteCreatedLinked": "Utworzono ofertę i powiązano ją z CRM.",
+      "quoteRecorded": "Zapisano warunki oferty przy zapytaniu.",
+      "quoteError": "Nie udało się utworzyć oferty dla zapytania o licencję.",
+      "licenceIssued": "Wydano niezmienną licencję {{number}}.",
+      "issueError": "Nie udało się wydać licencji.",
+      "requestDeclined": "Zapytanie o licencję zostało odrzucone.",
+      "declineError": "Nie udało się odrzucić zapytania o licencję.",
+      "licenceRenewed": "Utworzono licencję odnowieniową {{number}}.",
+      "renewError": "Nie udało się utworzyć licencji odnowieniowej.",
+      "optionSaved": "Zapisano grupę opcji licencji.",
+      "optionSaveError": "Nie udało się zapisać grupy opcji licencji.",
+      "optionDeleted": "Usunięto grupę opcji licencji.",
+      "optionDeleteError": "Nie udało się usunąć grupy opcji.",
+      "createQuoteTitle": "Utwórz ofertę dla zapytania #{{id}}",
+      "issueLicenceTitle": "Wydaj niezmienną licencję dla zapytania #{{id}}",
+      "priceLabel": "Opłata licencyjna",
+      "currencyLabel": "Waluta",
+      "startsAt": "Data rozpoczęcia",
+      "expiresAt": "Data wygaśnięcia (puste = bezterminowa)",
+      "licenceText": "Treść / warunki licencji",
+      "adminNotes": "Notatki wewnętrzne",
+      "saveQuote": "Zapisz ofertę",
+      "issueNow": "Wydaj niezmienną licencję",
+      "declineTitle": "Odrzuć zapytanie #{{id}}",
+      "declineReasonLabel": "Powód (opcjonalnie)",
+      "confirmDecline": "Odrzuć zapytanie",
+      "renewTitle": "Przedłuż licencję {{number}}",
+      "renewImmutableNote": "Przedłużenie tworzy nowy, niezmienny rekord licencji powiązany z oryginałem, dzięki czemu historia pozostaje nienaruszona.",
+      "createRenewal": "Utwórz licencję odnowieniową",
+      "groupLabel": "Nazwa grupy",
+      "groupDescription": "Opis (opcjonalnie)",
+      "selectionMode": "Tryb wyboru",
+      "sortOrder": "Kolejność sortowania",
+      "requireSelection": "Wymagaj wyboru opcji od pytającego",
+      "choicesLabel": "Opcje (po jednej w linii; opcjonalnie „Etykieta | dni” dla czasu trwania)",
+      "atLeastOneChoice": "Wpisz co najmniej jedną opcję (po jednej w linii)."
     }
   }
 }

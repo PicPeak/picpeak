@@ -259,7 +259,8 @@
     "settings": "Ajustes",
     "users": "Usuarios",
     "automation": "Automatización",
-    "sharing": "Compartir"
+    "sharing": "Compartir",
+    "licences": "Licencias"
   },
   "archives": {
     "title": "Archivos",
@@ -1290,7 +1291,9 @@
       "hiddenRemove": "Eliminar estas traducciones",
       "hiddenRemoveConfirm": "¿Eliminar las {{count}} traducciones escritas en {{language}}? No se puede deshacer.",
       "hiddenRemoveFailed": "No se pudieron eliminar algunas traducciones. Inténtalo de nuevo."
-    }
+    },
+    "allowLicenceRequests": "Permitir solicitudes de licencia de uso de imágenes",
+    "allowLicenceRequestsHelp": "Permite a los visitantes seleccionar fotos y solicitar al estudio un presupuesto personalizado de licencia de uso."
   },
   "settings": {
     "loadingSettings": "Cargando ajustes...",
@@ -3734,7 +3737,8 @@
       "empty": "Todavía no ha pasado nada."
     },
     "nav": {
-      "agreements": "Acuerdos"
+      "agreements": "Acuerdos",
+      "licences": "Licencias"
     },
     "agreements": {
       "title": "Acuerdos",
@@ -3751,6 +3755,19 @@
       "paid": "Pagado",
       "due": "Vence el {{date}}",
       "open": "Pendiente"
+    },
+    "licences": {
+      "title": "Licencias de imágenes",
+      "subtitle": "Sus licencias de uso de imágenes emitidas y solicitudes enviadas.",
+      "disabled": "Las galerías y licencias de imágenes están desactivadas para este acceso.",
+      "loadError": "No se pudieron cargar las licencias.",
+      "issuedHeading": "Licencias emitidas",
+      "noIssued": "Aún no hay licencias de imágenes emitidas.",
+      "licensedPhotos": "Imágenes licenciadas",
+      "downloadPdf": "Descargar confirmación en PDF",
+      "requestsHeading": "Solicitudes de licencia",
+      "noRequests": "No se han enviado solicitudes de licencia.",
+      "requestItem": "Solicitud de licencia #{{id}}"
     }
   },
   "products": {
@@ -3912,6 +3929,132 @@
       "takePhoto": "Tomar una foto",
       "browseFiles": "Explorar archivos",
       "pickerGroup": "Elegir origen de subida"
+    }
+  },
+  "licences": {
+    "perpetual": "Ilimitada / Perpetua",
+    "status": {
+      "all": "Todas",
+      "pending": "Pendiente",
+      "quoted": "Presupuestada",
+      "accepted": "Aceptada",
+      "declined": "Rechazada",
+      "cancelled": "Cancelada"
+    },
+    "licenceStatus": {
+      "active": "Activa",
+      "expired": "Vencida",
+      "revoked": "Revocada"
+    },
+    "gallery": {
+      "selectedReady": "{{count}} foto(s) seleccionada(s) para licencia",
+      "selectPrompt": "¿Necesita derechos de uso comercial o editorial? Seleccione fotos para solicitar un presupuesto de licencia a medida.",
+      "requestSelected": "Solicitar licencia ({{count}})",
+      "requestLicence": "Solicitar licencia",
+      "selectForLicence": "Seleccionar fotos para licenciar"
+    },
+    "creator": {
+      "title": "Solicitar licencia de uso de imágenes",
+      "noPriceNotice": "Seleccione el uso previsto a continuación. Aquí no se muestra ningún precio: el estudio revisará su solicitud y le enviará un presupuesto a medida.",
+      "loadError": "No se pudieron cargar las opciones de licencia de esta galería.",
+      "summaryTitle": "Resumen en lenguaje claro",
+      "summaryImages": "Imágenes: {{count}} foto(s)",
+      "quotePendingTag": "Precio cotizado por el estudio",
+      "noteLabel": "Detalles del proyecto o nota (opcional)",
+      "notePlaceholder": "Calendario de campaña, canales, tirada impresa o cualquier requisito especial…",
+      "contactTitle": "Sus datos de contacto",
+      "nameLabel": "Nombre completo",
+      "companyLabel": "Empresa (opcional)",
+      "emailLabel": "Correo electrónico",
+      "submit": "Solicitar presupuesto de licencia",
+      "selectPhotosFirst": "Por favor, seleccione primero al menos una foto.",
+      "missingRequired": "Por favor, elija una opción para «{{label}}».",
+      "contactRequired": "Por favor, introduzca su nombre y correo electrónico.",
+      "submitted": "Su solicitud de licencia ha sido enviada. El estudio la revisará y le enviará un presupuesto personalizado.",
+      "submitError": "No se pudo enviar la solicitud de licencia."
+    },
+    "admin": {
+      "title": "Licencias de uso de imágenes",
+      "subtitle": "Gestione solicitudes de licencia, envíe presupuestos CRM, controle vencimientos y configure criterios propios.",
+      "addOptionGroup": "Añadir grupo de opciones",
+      "editOptionGroup": "Editar grupo de opciones",
+      "tabs": {
+        "requests": "Solicitudes",
+        "licences": "Licencias y vencimientos",
+        "options": "Opciones de licencia"
+      },
+      "loadRequestsError": "No se pudieron cargar las solicitudes de licencia.",
+      "loadLicencesError": "No se pudieron cargar las licencias emitidas.",
+      "loadOptionsError": "No se pudieron cargar los grupos de opciones de licencia.",
+      "noRequests": "No se encontraron solicitudes de licencia.",
+      "noRequestsHelp": "Active «Permitir solicitudes de licencia de uso de imágenes» en cualquier galería para que los visitantes puedan solicitar licencias.",
+      "guestRequester": "Invitado",
+      "quoteBadge": "Presupuesto #{{id}}",
+      "galleryLabel": "Galería",
+      "photoCount": "{{count}} foto(s)",
+      "customerNote": "Nota del cliente",
+      "declinedReason": "Motivo del rechazo",
+      "createQuote": "Crear presupuesto",
+      "issueLicence": "Emitir licencia",
+      "decline": "Rechazar",
+      "expiryFilter": {
+        "all": "Todas",
+        "expiring30": "Vencen en 30 días",
+        "expired": "Vencidas"
+      },
+      "expiryNote": "El vencimiento nunca bloquea automáticamente los archivos de la galería: use esta vista para hacer seguimiento y ofrecer renovaciones.",
+      "noLicences": "No hay licencias emitidas en esta vista.",
+      "renewalOf": "Renovación de #{{id}}",
+      "validFrom": "Válida desde",
+      "validUntil": "Válida hasta",
+      "fee": "Tarifa",
+      "downloadPdf": "Descargar PDF",
+      "offerRenewal": "Ofrecer renovación",
+      "legalNoticeTitle": "Criterios de ejemplo y aviso legal",
+      "legalNoticeBody": "Los grupos predeterminados son solo texto de ejemplo: revíselos con un abogado. Las licencias cubren únicamente derechos de uso de autor, no cesiones de imagen ni de propiedad. Editar grupos nunca modifica licencias ya emitidas.",
+      "noOptionGroups": "No hay grupos de opciones de licencia configurados.",
+      "multiSelect": "Selección múltiple",
+      "singleSelect": "Selección única",
+      "disable": "Desactivar",
+      "enable": "Activar",
+      "deleteGroupTitle": "Eliminar grupo de opciones",
+      "confirmDeleteGroup": "¿Eliminar este grupo de opciones? Las licencias ya emitidas no se verán afectadas.",
+      "quoteCreatedLinked": "Presupuesto creado y vinculado al CRM.",
+      "quoteRecorded": "Condiciones del presupuesto guardadas en la solicitud.",
+      "quoteError": "No se pudo crear el presupuesto para la solicitud de licencia.",
+      "licenceIssued": "Licencia inmutable {{number}} emitida.",
+      "issueError": "No se pudo emitir la licencia.",
+      "requestDeclined": "Solicitud de licencia rechazada.",
+      "declineError": "No se pudo rechazar la solicitud de licencia.",
+      "licenceRenewed": "Licencia de renovación {{number}} creada.",
+      "renewError": "No se pudo crear la licencia de renovación.",
+      "optionSaved": "Grupo de opciones de licencia guardado.",
+      "optionSaveError": "No se pudo guardar el grupo de opciones de licencia.",
+      "optionDeleted": "Grupo de opciones de licencia eliminado.",
+      "optionDeleteError": "No se pudo eliminar el grupo de opciones.",
+      "createQuoteTitle": "Crear presupuesto para la solicitud #{{id}}",
+      "issueLicenceTitle": "Emitir licencia inmutable para la solicitud #{{id}}",
+      "priceLabel": "Tarifa de licencia",
+      "currencyLabel": "Moneda",
+      "startsAt": "Empieza el",
+      "expiresAt": "Vence el (vacío = perpetua)",
+      "licenceText": "Texto / condiciones de la licencia",
+      "adminNotes": "Notas internas",
+      "saveQuote": "Guardar presupuesto",
+      "issueNow": "Emitir licencia inmutable",
+      "declineTitle": "Rechazar solicitud #{{id}}",
+      "declineReasonLabel": "Motivo (opcional)",
+      "confirmDecline": "Rechazar solicitud",
+      "renewTitle": "Renovar licencia {{number}}",
+      "renewImmutableNote": "La renovación crea un nuevo registro de licencia inmutable vinculado al original para conservar intacto el historial.",
+      "createRenewal": "Crear licencia de renovación",
+      "groupLabel": "Nombre del grupo",
+      "groupDescription": "Descripción (opcional)",
+      "selectionMode": "Modo de selección",
+      "sortOrder": "Orden",
+      "requireSelection": "Requerir que el solicitante elija una opción",
+      "choicesLabel": "Opciones (una por línea; opcional «Etiqueta | días» para duración)",
+      "atLeastOneChoice": "Introduzca al menos una opción (una por línea)."
     }
   }
 }

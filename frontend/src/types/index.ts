@@ -64,6 +64,8 @@ export interface Event {
   walkthrough_enabled?: boolean | number;
   // Share button in the gallery header (default off).
   allow_sharing?: boolean | number;
+  // Image usage licence requests (Issue #2349, default off).
+  allow_licence_requests?: boolean | number;
   // Reveal mode (#838)
   reveal_mode?: boolean;
   reveal_at?: string | null;

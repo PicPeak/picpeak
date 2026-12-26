@@ -787,6 +787,7 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
       // uploads off unless explicitly enabled (#1028).
       allow_downloads: parseBooleanInput(event.allow_downloads, true),
       allow_user_uploads: parseBooleanInput(event.allow_user_uploads, false),
+      allow_licence_requests: parseBooleanInput(event.allow_licence_requests, false),
       // Upload dialog name step (#1561): off | optional | required.
       guest_name_mode: guestNameModeOf(event),
       // Longest edge the upload dialog scales photos to; null sends originals.

@@ -7,6 +7,7 @@ router.use(require('./gallery/photos'));
 router.use(require('./gallery/albumProducts'));
 router.use(require('./gallery/albumDrafts'));
 router.use(require('./gallery/printSales'));
+router.use(require('./gallery/licences'));
 router.use(require('./gallery/downloads'));
 router.use(require('./gallery/purchasedDownloads'));
 router.use(require('./gallery/snipcart'));

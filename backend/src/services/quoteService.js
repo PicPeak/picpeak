@@ -2012,6 +2012,17 @@ async function recordResponse({
   // another "quote accepted" mail saying the same thing.
   if (isAccept) {
     await notifyBusinessOfAcceptance(quote.id, { onlyOnce: !(selectionChanged && Array.isArray(selection.previousChosen)) });
+    try {
+      await require('./licenceService').freezeLicenceForAcceptedQuote(quote.id);
+    } catch (err) {
+      logger.warn('Failed to freeze image licence for accepted quote', { quoteId: quote.id, error: err.message });
+    }
+  } else {
+    try {
+      await require('./licenceService').revokeLicenceForDeclinedQuote(quote.id);
+    } catch (err) {
+      logger.warn('Failed to revoke image licence for declined quote', { quoteId: quote.id, error: err.message });
+    }
   }
 
   try {
@@ -2102,6 +2113,12 @@ async function adminAcceptQuote(id, adminId) {
   try {
     await logActivity('quote_accepted_by_admin', { quoteId: id }, null, adminActivityActor(adminId));
   } catch (_) { /* non-fatal */ }
+
+  try {
+    await require('./licenceService').freezeLicenceForAcceptedQuote(id);
+  } catch (err) {
+    logger.warn('Failed to freeze image licence for admin-accepted quote', { quoteId: id, error: err.message });
+  }
 
   // ---- customer confirmation email -------------------------------
   // Renders the quote PDF + queues a "quote accepted — on your

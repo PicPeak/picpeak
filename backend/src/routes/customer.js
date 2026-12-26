@@ -1606,4 +1606,51 @@ router.get('/documents/:id/download', customerAuth, requireDocumentsFeature, asy
   }
 });
 
+// ---- Image Usage Licences (Issue #2349) --------------------------------
+
+const { noStoreCache } = require('../middleware/noStoreCache');
+const licenceService = require('../services/licenceService');
+const { getAppSetting } = require('../utils/appSettings');
+
+router.get('/licences', customerAuth, noStoreCache, async (req, res) => {
+  try {
+    if (!customerMaySeeGalleries(req, res)) return;
+    const [licences, requests] = await Promise.all([
+      licenceService.listLicences({ customerAccountId: req.customer.id }),
+      licenceService.listLicenceRequests({ customerAccountId: req.customer.id }),
+    ]);
+    res.json({ licences, requests });
+  } catch (error) {
+    errorResponse(res, error, 500, 'Failed to load licences');
+  }
+});
+
+router.get('/licences/:id/pdf', customerAuth, noStoreCache, [
+  param('id').isInt({ min: 1 }),
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: safeValidationErrors(errors) });
+    }
+    if (!customerMaySeeGalleries(req, res)) return undefined;
+
+    const licence = await licenceService.getLicenceById(Number(req.params.id), {
+      customerAccountId: req.customer.id,
+    });
+    const studioName = (await getAppSetting('branding_company_name', null)) || 'Photography Studio';
+    const pdfBuffer = await licenceService.renderLicenceConfirmationPdf(licence, { studioName });
+    const filename = `${licence.licenceNumber || `licence-${licence.id}`}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', buildContentDisposition(filename, 'attachment'));
+    return res.send(pdfBuffer);
+  } catch (error) {
+    if (error && error.statusCode === 404) {
+      return res.status(404).json({ error: 'Licence not found' });
+    }
+    return errorResponse(res, error, 500, 'Failed to generate licence confirmation PDF');
+  }
+});
+
 module.exports = router;
+
