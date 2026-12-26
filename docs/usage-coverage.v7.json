@@ -1532,6 +1532,7 @@
       "route_signatures": [
         "GET /status",
         "GET /doctor",
+        "POST /doctor",
         "POST /status/recheck",
         "PUT /status/settings",
         "GET /backup-integrity",

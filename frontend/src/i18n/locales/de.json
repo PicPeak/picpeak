@@ -1094,7 +1094,7 @@
         "pass": "OK",
         "warn": "WARNUNG",
         "fail": "FEHLER",
-        "skip": "ÜBERSPR."
+        "skip": "Übersprungen"
       }
     }
   },

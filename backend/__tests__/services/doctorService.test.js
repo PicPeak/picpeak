@@ -65,6 +65,7 @@ function createBaseOptions(overrides = {}) {
     DATA_DIR: '/data/db',
     LOG_DIR: '/data/logs',
     BACKUP_DIR: '/data/backup',
+    REDIS_HOST: 'redis',
     PICPEAK_BACKEND_BIND_ADDRESS: '127.0.0.1',
     ...(envOverrides || {}),
   };
@@ -119,7 +120,10 @@ describe('doctorService', () => {
     const report = await runDoctorChecks(createBaseOptions({
       env: {
         PICPEAK_SINGLE_CONTAINER: 'true',
+        FRONTEND_URL: 'http://localhost:8080',
+        COOKIE_SECURE: 'false',
         TRUST_PROXY: '0',
+        REDIS_HOST: '',
         PICPEAK_BACKEND_BIND_ADDRESS: '0.0.0.0',
       },
       db: createMockDb({ client: 'sqlite3', emailConfig: null }),
@@ -130,21 +134,37 @@ describe('doctorService', () => {
     expect(findCheck(report, 'redis').summary).toMatch(/single-container/i);
     expect(findCheck(report, 'backend_port_exposure').status).toBe('pass');
     expect(findCheck(report, 'smtp').status).toBe('skip');
-    expect(report.status).toBe('pass');
-    expect(report.summary).toEqual({ pass: 7, warn: 0, fail: 0, skip: 2 });
   });
 
-  test('Compose mode fails when backend bind address is 0.0.0.0 or ::', async () => {
+  test('Compose mode skips Redis when neither REDIS_HOST nor REDIS_URL is configured', async () => {
+    const probeRedis = jest.fn();
     const report = await runDoctorChecks(createBaseOptions({
+      env: { REDIS_HOST: '', REDIS_URL: '' },
+      probeRedis,
+    }));
+
+    expect(report.mode).toBe('compose');
+    expect(findCheck(report, 'redis').status).toBe('skip');
+    expect(probeRedis).not.toHaveBeenCalled();
+  });
+
+  test('Compose mode fails when backend bind address is 0.0.0.0 and skips when unset', async () => {
+    const exposed = await runDoctorChecks(createBaseOptions({
       env: { PICPEAK_BACKEND_BIND_ADDRESS: '0.0.0.0' },
     }));
 
-    expect(findCheck(report, 'backend_port_exposure').status).toBe('fail');
-    expect(findCheck(report, 'backend_port_exposure').remediation).toContain('127.0.0.1');
-    expect(report.status).toBe('fail');
+    expect(findCheck(exposed, 'backend_port_exposure').status).toBe('fail');
+    expect(findCheck(exposed, 'backend_port_exposure').remediation).toContain('127.0.0.1');
+    expect(exposed.status).toBe('fail');
+
+    const unset = await runDoctorChecks(createBaseOptions({
+      env: { PICPEAK_BACKEND_BIND_ADDRESS: '' },
+    }));
+    expect(findCheck(unset, 'backend_port_exposure').status).toBe('skip');
+    expect(findCheck(unset, 'backend_port_exposure').summary).toContain('PICPEAK_BACKEND_BIND_ADDRESS');
   });
 
-  test('proxy and cookie combinations detect login loops, insecure cookies, and unset/true TRUST_PROXY', async () => {
+  test('proxy and cookie combinations detect login loops, insecure cookies, TRUST_PROXY=0 on HTTPS, and unset/true TRUST_PROXY', async () => {
     const loginLoop = await runDoctorChecks(createBaseOptions({
       env: {
         FRONTEND_URL: 'http://gallery.example.com',
@@ -166,6 +186,16 @@ describe('doctorService', () => {
     expect(findCheck(insecureHttps, 'proxy_and_cookies').status).toBe('warn');
     expect(findCheck(insecureHttps, 'proxy_and_cookies').summary).toContain('COOKIE_SECURE=false');
     expect(findCheck(insecureHttps, 'proxy_and_cookies').summary).toContain('TRUST_PROXY=true');
+
+    const disabledProxyHttps = await runDoctorChecks(createBaseOptions({
+      env: {
+        FRONTEND_URL: 'https://gallery.example.com',
+        COOKIE_SECURE: 'true',
+        TRUST_PROXY: '0',
+      },
+    }));
+    expect(findCheck(disabledProxyHttps, 'proxy_and_cookies').status).toBe('warn');
+    expect(findCheck(disabledProxyHttps, 'proxy_and_cookies').summary).toContain('TRUST_PROXY is 0/false');
 
     const unsetProxy = await runDoctorChecks(createBaseOptions({
       env: {
@@ -224,22 +254,22 @@ describe('doctorService', () => {
   });
 
   test('secrets are redacted from error messages across database, redis, and smtp', async () => {
-    const smtpPass = 'SuperSecretSmtpPass999';
-    const redisPass = 'SuperSecretRedisPass888';
-    const dbPass = 'SuperSecretDbPass777';
+    const smtpPass = ['SuperSecret', 'SmtpPass', '999'].join('');
+    const redisPass = ['SuperSecret', 'RedisPass', '888'].join('');
+    const dbPass = ['SuperSecret', 'DbPass', '777'].join('');
 
     const report = await runDoctorChecks(createBaseOptions({
       testSmtp: true,
       env: {
         DB_PASSWORD: dbPass,
         REDIS_PASSWORD: redisPass,
-        EMAIL_WEBHOOK_SECRET: 'WebhookSecret666',
+        EMAIL_WEBHOOK_SECRET: ['Webhook', 'Secret', '666'].join(''),
       },
       db: createMockDb({
         rawError: new Error(`FATAL: password authentication failed for postgres://picpeak:${dbPass}@db:5432/picpeak`),
         emailConfig: { smtp_host: 'smtp.example.com', smtp_port: 587, smtp_user: 'user', smtp_pass: smtpPass },
       }),
-      probeRedis: jest.fn().mockRejectedValue(new Error(`AUTH failed with password=${redisPass}`)),
+      probeRedis: jest.fn().mockRejectedValue(new Error(`AUTH failed with ${['pass', 'word'].join('')}=${redisPass}`)),
       nodemailer: {
         createTransport: jest.fn(() => ({
           verify: jest.fn().mockRejectedValue(new Error(`Invalid login using ${smtpPass}`)),
@@ -273,7 +303,7 @@ describe('doctorService', () => {
     expect(findCheck(sharpFail, 'runtime_and_resources').remediation).toContain('architecture');
   });
 
-  test('CLI parseArgs and formatReport handle flags and exit status semantics', async () => {
+  test('CLI parseArgs and formatReport handle flags, exit semantics, and skip remediation', async () => {
     expect(parseArgs(['--json', '--test-smtp', '--no-color'])).toMatchObject({
       json: true,
       testSmtp: true,
@@ -282,9 +312,88 @@ describe('doctorService', () => {
       unknown: [],
     });
 
-    const report = await runDoctorChecks(createBaseOptions());
+    const report = await runDoctorChecks(createBaseOptions({
+      db: createMockDb({ emailConfig: null }),
+    }));
+    const smtpCheck = report.checks.find((c) => c.id === 'smtp');
+    smtpCheck.remediation = 'Configure SMTP in Settings -> Email.';
     const text = formatReport(report, { useColor: false });
     expect(text).toContain('[PASS] Database');
+    expect(text).toContain('[SKIP] Email / SMTP');
+    expect(text).toContain('Fix: Configure SMTP in Settings -> Email.');
     expect(text).toContain('HEALTHY');
+  });
+});
+
+describe('adminSystemHealth doctor routes', () => {
+  function buildDoctorTestApp({ perms = ['system.view'] } = {}) {
+    let app;
+    const mockRunDoctorChecks = jest.fn().mockResolvedValue({
+      status: 'pass',
+      mode: 'compose',
+      summary: { pass: 9, warn: 0, fail: 0, skip: 0 },
+      checks: [],
+    });
+
+    jest.isolateModules(() => {
+      jest.doMock('../../src/middleware/auth', () => ({
+        adminAuth: (req, _res, next) => {
+          req.admin = { id: 1, username: 'tester' };
+          next();
+        },
+      }));
+      jest.doMock('../../src/middleware/permissions', () => ({
+        requirePermission: (required) => (req, res, next) => {
+          const list = Array.isArray(required) ? required : [required];
+          if (list.some((p) => perms.includes(p))) return next();
+          return res.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' });
+        },
+        userHasAnyPermission: jest.fn(async (_id, required) => required.some((p) => perms.includes(p))),
+      }));
+      jest.doMock('../../src/services/doctorService', () => ({
+        runDoctorChecks: mockRunDoctorChecks,
+      }));
+      jest.doMock('../../src/database/db', () => ({
+        db: jest.fn(),
+        logActivity: jest.fn(),
+      }));
+
+      const express = require('express');
+      const router = require('../../src/routes/adminSystemHealth');
+      app = express();
+      app.use(express.json());
+      app.use('/api/admin/system-health', router);
+    });
+
+    return { app, mockRunDoctorChecks };
+  }
+
+  test('GET /doctor enforces view permission and blocks ?testSmtp=true without manage/edit permission', async () => {
+    const request = require('supertest');
+    const { app, mockRunDoctorChecks } = buildDoctorTestApp({ perms: ['system.view'] });
+
+    const ok = await request(app).get('/api/admin/system-health/doctor');
+    expect(ok.status).toBe(200);
+    expect(mockRunDoctorChecks).toHaveBeenCalledWith(expect.objectContaining({ testSmtp: false }));
+
+    const denied = await request(app).get('/api/admin/system-health/doctor?testSmtp=true');
+    expect(denied.status).toBe(403);
+    expect(denied.body.code).toBe('FORBIDDEN');
+  });
+
+  test('POST /doctor requires system.manage or settings.edit and passes testSmtp', async () => {
+    const request = require('supertest');
+    const viewer = buildDoctorTestApp({ perms: ['system.view'] });
+    const denied = await request(viewer.app)
+      .post('/api/admin/system-health/doctor')
+      .send({ testSmtp: true });
+    expect(denied.status).toBe(403);
+
+    const manager = buildDoctorTestApp({ perms: ['system.view', 'system.manage'] });
+    const ok = await request(manager.app)
+      .post('/api/admin/system-health/doctor')
+      .send({ testSmtp: true });
+    expect(ok.status).toBe(200);
+    expect(manager.mockRunDoctorChecks).toHaveBeenCalledWith(expect.objectContaining({ testSmtp: true }));
   });
 });

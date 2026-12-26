@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const { isTrustProxyUnset, parseTrustProxy } = require('../config/network');
 const { getStoragePath } = require('../config/storage');
 const { smtpOptionsFromConfig } = require('../utils/mailConnection');
+const { parseCookieSecureMode } = require('../utils/tokenUtils');
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -102,15 +103,6 @@ function redactSecrets(input, env = {}, extraSecrets = []) {
   }
 
   return text;
-}
-
-function parseCookieSecureMode(env) {
-  const raw = typeof env.COOKIE_SECURE === 'string' ? env.COOKIE_SECURE.trim().toLowerCase() : '';
-  if (raw === 'auto') return 'auto';
-  if (['true', '1', 'yes', 'on'].includes(raw)) return true;
-  if (['false', '0', 'no', 'off'].includes(raw)) return false;
-  if (raw !== '') return 'auto';
-  return env.NODE_ENV === 'production' ? 'auto' : false;
 }
 
 function formatBytes(bytes) {
@@ -454,12 +446,14 @@ async function runDoctorChecks(options = {}) {
   // 2. Redis
   const checkRedis = async () => {
     const hasRedisEnv = Boolean((env.REDIS_HOST && env.REDIS_HOST.trim()) || (env.REDIS_URL && env.REDIS_URL.trim()));
-    if (isAio && !hasRedisEnv) {
+    if (!hasRedisEnv) {
       return {
         id: 'redis',
         label: 'Redis',
         status: 'skip',
-        summary: 'Not used in single-container mode',
+        summary: isAio
+          ? 'Not used in single-container mode'
+          : 'Redis is not configured (set REDIS_HOST or REDIS_URL if using Redis)',
       };
     }
 
@@ -484,15 +478,12 @@ async function runDoctorChecks(options = {}) {
       };
     } catch (err) {
       const safeErr = redactSecrets(err?.message || 'connection failed', env, password ? [password] : []);
-      const optionalOutsideDocker = !inContainer && !target.explicit;
       return {
         id: 'redis',
         label: 'Redis',
-        status: optionalOutsideDocker ? 'warn' : 'fail',
+        status: 'fail',
         summary: `Redis unreachable at ${target.host}:${target.port}: ${safeErr}`,
-        remediation: optionalOutsideDocker
-          ? 'Redis is not running locally. Set REDIS_HOST/REDIS_URL if using Redis, or ignore for local development.'
-          : 'Check that the redis service is healthy and REDIS_HOST, REDIS_PORT, and redis_password secret match.',
+        remediation: 'Check that the redis service is healthy and REDIS_HOST, REDIS_PORT, and redis_password secret match.',
         details: { host: target.host, port: target.port, authenticated: Boolean(password) },
       };
     }
@@ -698,6 +689,11 @@ async function runDoctorChecks(options = {}) {
           ? 'TRUST_PROXY is unset (using wide legacy private-range trust)'
           : 'TRUST_PROXY=true trusts every X-Forwarded-For hop',
       );
+    } else if (isHttpsPublic && (trustProxy === false || trustProxy === 0)) {
+      if (status === 'pass') status = 'warn';
+      issues.push(
+        'TRUST_PROXY is 0/false while public URL uses HTTPS (reverse-proxy headers like X-Forwarded-Proto and X-Forwarded-For will be ignored, cookies may lose Secure, and clients may share one rate-limit IP)',
+      );
     }
 
     const hopGuidance = 'Set TRUST_PROXY to the exact proxy hop count: 1 for Compose nginx, 2 for Compose + reverse proxy / Cloudflare Tunnel, 0 for direct AIO, or 1 for AIO + reverse proxy / Cloudflare Tunnel.';
@@ -877,14 +873,22 @@ async function runDoctorChecks(options = {}) {
       };
     }
 
+    if (!bind) {
+      return {
+        id: 'backend_port_exposure',
+        label: 'Backend Port Exposure',
+        status: 'skip',
+        summary: 'PICPEAK_BACKEND_BIND_ADDRESS is not set in this container environment (only inspectable when passed via .env in production Compose)',
+        details: { bindAddress: null },
+      };
+    }
+
     return {
       id: 'backend_port_exposure',
       label: 'Backend Port Exposure',
       status: 'pass',
-      summary: bind
-        ? `Backend bind address restricted (${bind})`
-        : 'Backend port is not exposed on all interfaces',
-      details: { bindAddress: bind || '127.0.0.1 (default)' },
+      summary: `Backend bind address restricted (${bind})`,
+      details: { bindAddress: bind },
     };
   };
 

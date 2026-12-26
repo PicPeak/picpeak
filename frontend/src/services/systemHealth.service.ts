@@ -155,8 +155,11 @@ export const systemHealthService = {
   },
 
   async getDoctorReport(options?: { testSmtp?: boolean }): Promise<DoctorReport> {
-    const params = options?.testSmtp ? { testSmtp: 'true' } : undefined;
-    const { data } = await api.get('/admin/system-health/doctor', { params });
+    if (options?.testSmtp) {
+      const { data } = await api.post('/admin/system-health/doctor', { testSmtp: true });
+      return data.data || data;
+    }
+    const { data } = await api.get('/admin/system-health/doctor');
     return data.data || data;
   },
 

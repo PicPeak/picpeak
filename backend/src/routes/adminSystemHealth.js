@@ -134,6 +134,16 @@ router.get(
   }),
 );
 
+router.post(
+  '/doctor',
+  requirePermission(['system.manage', 'settings.edit']),
+  handleAsync(async (req, res) => {
+    const testSmtp = Boolean(req.body?.testSmtp);
+    const report = await runDoctorChecks({ testSmtp, req });
+    return successResponse(res, report);
+  }),
+);
+
 /**
  * POST /api/admin/system-health/status/recheck
  *

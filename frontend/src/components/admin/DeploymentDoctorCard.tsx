@@ -57,12 +57,12 @@ export const DeploymentDoctorCard: React.FC = () => {
 
   const {
     data: report,
-    isLoading,
     isFetching,
     error: queryError,
   } = useQuery({
     queryKey: DOCTOR_QUERY_KEY,
     queryFn: () => systemHealthService.getDoctorReport({ testSmtp: false }),
+    enabled: false,
     staleTime: 60_000,
     retry: false,
   });
@@ -78,6 +78,7 @@ export const DeploymentDoctorCard: React.FC = () => {
   });
 
   const isRunning = isFetching || runMutation.isPending;
+  const isLoading = isRunning && !report;
   const error = runMutation.error || queryError;
 
   const handleRunDiagnostics = () => {

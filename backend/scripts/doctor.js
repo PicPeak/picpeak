@@ -74,7 +74,7 @@ function formatReport(report, { useColor }) {
 
   for (const check of report.checks) {
     lines.push(`${formatBadge(check.status, useColor)} ${check.label}: ${check.summary}`);
-    if (check.remediation && (check.status === 'warn' || check.status === 'fail')) {
+    if (check.remediation && (check.status === 'warn' || check.status === 'fail' || check.status === 'skip')) {
       lines.push(`       ${colorize('Fix:', '33', useColor)} ${check.remediation}`);
     }
   }
