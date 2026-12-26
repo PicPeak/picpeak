@@ -2100,7 +2100,26 @@
     "noEventsYet": "Nenhuma galeria ainda",
     "noEventsYetHint": "Crie uma galeria para compartilhar fotos com um cliente.",
     "downloadLimitResetAction": "Redefinir downloads",
-    "notFoundHint": "Ela pode ter sido excluída ou o link está errado."
+    "notFoundHint": "Ela pode ter sido excluída ou o link está errado.",
+    "protection": {
+      "sectionTitle": "Downloads e proteção de imagens",
+      "allowDownloads": "Permitir downloads de fotos",
+      "allowDownloadsHelp": "Permite que convidados baixem fotos individuais ou arquivos ZIP da galeria.",
+      "watermarkDownloads": "Aplicar marca d'água nas fotos baixadas",
+      "watermarkDownloadsHelp": "Aplica uma marca d'água de texto nas cópias baixadas (útil para galerias de seleção).",
+      "watermarkText": "Texto da marca d'água",
+      "watermarkTextPlaceholder": "ex.: PROVA ou Nome do estúdio",
+      "levelLabel": "Nível de proteção de imagens",
+      "levelHelp": "Níveis mais altos adicionam proteção mais forte contra extração e proteção de visualização.",
+      "levels": {
+        "basic": "Básico",
+        "standard": "Padrão",
+        "enhanced": "Avançado",
+        "maximum": "Máximo"
+      },
+      "disableRightClick": "Desativar menu de contexto do botão direito",
+      "disableRightClickHelp": "Desencoraja o salvamento casual das imagens de visualização pelo navegador."
+    }
   },
   "settings": {
     "loadingSettings": "Carregando configurações...",
@@ -13578,5 +13597,66 @@
     "reachedOn": "Alcançado em {{date}}",
     "lowStock_one": "{{count}} presente pendente, {{stock}} em estoque.",
     "lowStock_other": "{{count}} presentes pendentes, {{stock}} em estoque."
+  },
+  "photographerPresets": {
+    "title": "Predefinições para fotógrafos",
+    "subtitle": "Comece com padrões prontos de expiração, downloads, marcas d'água, proteção de imagens, seleção, mensagem de boas-vindas e layout. Cada ajuste continua editável abaixo.",
+    "clearPreset": "Desmarcar predefinição",
+    "preservedNotice": "Suas alterações personalizadas foram mantidas para: {{fields}}.",
+    "applyAllDefaults": "Aplicar todos os padrões da predefinição",
+    "badges": {
+      "days": "{{days}}d",
+      "downloadsOn": "Downloads",
+      "noDownloads": "Sem downloads",
+      "downloadCap": "Máx. {{count}} downloads",
+      "watermark": "Marca d'água",
+      "proofing": "Seleção"
+    },
+    "fields": {
+      "eventType": "Tipo de evento",
+      "expiration": "Expiração",
+      "password": "Proteção por senha",
+      "downloads": "Downloads",
+      "downloadLimit": "Limite de downloads",
+      "watermark": "Marca d'água no download",
+      "watermarkText": "Texto da marca d'água",
+      "protectionLevel": "Nível de proteção",
+      "disableRightClick": "Proteção contra botão direito",
+      "welcomeMessage": "Mensagem de boas-vindas",
+      "theme": "Tema da galeria",
+      "proofing": "Seleção e comentários"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Casamento",
+        "description": "Acesso longo de 180 dias, downloads completos, favoritos e comentários de convidados, visual elegante de casamento.",
+        "welcomeMessage": "Boas-vindas à sua galeria de casamento! Navegue pelos seus momentos favoritos, favorite as fotos que ama para o álbum e baixe suas lembranças em alta resolução para compartilhar com familiares e amigos."
+      },
+      "event": {
+        "label": "Evento / Festa",
+        "description": "Galeria masonry de 60 dias com downloads fáceis, curtidas, reações e comentários moderados.",
+        "welcomeMessage": "Obrigado por celebrar conosco! Navegue pelas fotos do evento, reaja aos seus momentos favoritos e baixe cópias para guardar."
+      },
+      "portrait": {
+        "label": "Retrato / Família",
+        "description": "Seleção do cliente com downloads com marca d'água (limite 20), proteção avançada e envio de seleção.",
+        "welcomeMessage": "Suas provas de retrato estão prontas! Marque suas favoritas e envie sua seleção final para tratamento e entrega em alta resolução."
+      },
+      "corporate": {
+        "label": "Corporativo / Comercial",
+        "description": "Entrega de 90 dias com downloads ilimitados, avaliações, anotações e seleção em equipe.",
+        "welcomeMessage": "Sua galeria comercial está pronta para revisão e download. Use favoritos, comentários ou anotações para indicar as fotos selecionadas pela sua equipe."
+      },
+      "school": {
+        "label": "Escola / Creche",
+        "description": "Privacidade em primeiro lugar: senha obrigatória, downloads desativados, proteção máxima e envio de seleção.",
+        "welcomeMessage": "Boas-vindas! Esta galeria privada é protegida por senha para as famílias. Selecione suas fotos favoritas para enviar seu pedido."
+      },
+      "product": {
+        "label": "Produto / Editorial",
+        "description": "Layout Folio com downloads de revisão com marca d'água, proteção avançada, etiquetas de cor e anotações.",
+        "welcomeMessage": "Galeria de revisão para seu ensaio de produto e editorial. Use avaliações, etiquetas de cor e anotações para aprovar a seleção final."
+      }
+    }
   }
 }

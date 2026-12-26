@@ -1290,6 +1290,25 @@
       "hiddenRemove": "Eliminar estas traducciones",
       "hiddenRemoveConfirm": "¿Eliminar las {{count}} traducciones escritas en {{language}}? No se puede deshacer.",
       "hiddenRemoveFailed": "No se pudieron eliminar algunas traducciones. Inténtalo de nuevo."
+    },
+    "protection": {
+      "sectionTitle": "Descargas y protección de imágenes",
+      "allowDownloads": "Permitir descargas de fotos",
+      "allowDownloadsHelp": "Permite a los invitados descargar fotos individuales o archivos ZIP de la galería.",
+      "watermarkDownloads": "Añadir marca de agua a las fotos descargadas",
+      "watermarkDownloadsHelp": "Aplica una marca de agua de texto en las copias descargadas (útil para galerías de selección).",
+      "watermarkText": "Texto de la marca de agua",
+      "watermarkTextPlaceholder": "p. ej. PRUEBA o Nombre del estudio",
+      "levelLabel": "Nivel de protección de imágenes",
+      "levelHelp": "Los niveles más altos añaden mayor protección contra raspado y protección de vista previa.",
+      "levels": {
+        "basic": "Básico",
+        "standard": "Estándar",
+        "enhanced": "Mejorado",
+        "maximum": "Máximo"
+      },
+      "disableRightClick": "Desactivar el menú contextual del clic derecho",
+      "disableRightClickHelp": "Dificulta guardar fácilmente las imágenes de vista previa desde el navegador."
     }
   },
   "settings": {
@@ -3912,6 +3931,67 @@
       "takePhoto": "Tomar una foto",
       "browseFiles": "Explorar archivos",
       "pickerGroup": "Elegir origen de subida"
+    }
+  },
+  "photographerPresets": {
+    "title": "Ajustes predefinidos de fotógrafo",
+    "subtitle": "Empieza con valores recomendados de caducidad, descargas, marcas de agua, protección, selección, mensaje de bienvenida y diseño. Cada ajuste sigue siendo editable abajo.",
+    "clearPreset": "Quitar preajuste",
+    "preservedNotice": "Se mantuvieron tus cambios personalizados en: {{fields}}.",
+    "applyAllDefaults": "Aplicar todos los valores del preajuste",
+    "badges": {
+      "days": "{{days}}d",
+      "downloadsOn": "Descargas",
+      "noDownloads": "Sin descargas",
+      "downloadCap": "Máx. {{count}} descargas",
+      "watermark": "Marca de agua",
+      "proofing": "Selección"
+    },
+    "fields": {
+      "eventType": "Tipo de evento",
+      "expiration": "Caducidad",
+      "password": "Protección con contraseña",
+      "downloads": "Descargas",
+      "downloadLimit": "Límite de descargas",
+      "watermark": "Marca de agua en descargas",
+      "watermarkText": "Texto de marca de agua",
+      "protectionLevel": "Nivel de protección",
+      "disableRightClick": "Protección de clic derecho",
+      "welcomeMessage": "Mensaje de bienvenida",
+      "theme": "Tema de la galería",
+      "proofing": "Selección y comentarios"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Boda",
+        "description": "Acceso de 180 días, descargas completas, favoritos y comentarios de invitados, estilo elegante de boda.",
+        "welcomeMessage": "¡Bienvenidos a vuestra galería de boda! Recorred vuestros momentos favoritos, marcad las fotos que más os gusten para el álbum y descargad los recuerdos en alta resolución para compartir con familiares y amigos."
+      },
+      "event": {
+        "label": "Evento / Fiesta",
+        "description": "Galería masonry de 60 días con descargas sencillas, me gusta, reacciones y comentarios moderados.",
+        "welcomeMessage": "¡Gracias por celebrar con nosotros! Explora las fotos del evento, reacciona a tus momentos favoritos y descarga tus copias."
+      },
+      "portrait": {
+        "label": "Retrato / Familia",
+        "description": "Selección de clientes con descargas con marca de agua (límite 20), protección mejorada y envío de selección.",
+        "welcomeMessage": "¡Tus pruebas de retrato están listas! Marca tus favoritas y envía tu selección final para retoque y entrega en alta resolución."
+      },
+      "corporate": {
+        "label": "Corporativo / Comercial",
+        "description": "Entrega de 90 días con descargas ilimitadas, valoraciones, anotaciones y revisión en equipo.",
+        "welcomeMessage": "Tu galería comercial está lista para revisar y descargar. Usa favoritos, comentarios o anotaciones para señalar la selección de tu equipo."
+      },
+      "school": {
+        "label": "Colegio / Guardería",
+        "description": "Privacidad prioritaria: contraseña obligatoria, descargas desactivadas, máxima protección y envío de selección.",
+        "welcomeMessage": "¡Bienvenidos! Esta galería privada está protegida con contraseña para las familias. Selecciona tus fotos favoritas para enviar tu pedido."
+      },
+      "product": {
+        "label": "Producto / Editorial",
+        "description": "Diseño Folio con descargas de revisión con marca de agua, protección mejorada, etiquetas de color y anotaciones.",
+        "welcomeMessage": "Galería de revisión para tu sesión de producto y editorial. Usa valoraciones, etiquetas de color y anotaciones para aprobar la selección final."
+      }
     }
   }
 }
