@@ -95,7 +95,7 @@ services:
 
 > **Why `TRUST_PROXY=1` for AIO?** Unlike the multi-container Compose stack, the all-in-one container serves the frontend and API directly from Node on port `3000` with no internal Nginx container, so Cloudflare Tunnel (`cloudflared`) is the single proxy hop in front of PicPeak.
 >
-> **Setting the token on a NAS:** Put `CLOUDFLARE_TUNNEL_TOKEN=<your-token>` in a `.env` file alongside the compose file, or enter `TUNNEL_TOKEN` directly in your NAS container manager's environment variables UI.
+> **Setting the token on a NAS:** Put `CLOUDFLARE_TUNNEL_TOKEN=<your-token>` in a `.env` file alongside the compose file (the `.env` value feeds `TUNNEL_TOKEN` via the compose snippet above), or enter `TUNNEL_TOKEN` directly in your NAS container manager's environment variables UI.
 
 ---
 
@@ -107,14 +107,7 @@ services:
    ```
    Look for `Registered tunnel connection` lines (usually 4 connections across Cloudflare edge locations).
 2. **Health check over HTTPS:** Open `https://gallery.example.com/api/health` in a browser — it should return HTTP `200`.
-3. **Deployment diagnostics (`picpeak doctor`):** Run the built-in health check to verify `FRONTEND_URL`, `TRUST_PROXY`, `COOKIE_SECURE`, and `/api/health`:
-   ```bash
-   # Compose:
-   docker exec picpeak-backend picpeak doctor
-   # All-in-One (AIO):
-   docker exec picpeak picpeak doctor
-   ```
-4. **Real client IP:** Log in to PicPeak and check **Admin → Activity** (or backend logs) to confirm your public IP is recorded rather than a `172.x.x.x` Docker IP.
+3. **Real client IP:** Log in to PicPeak and check **Admin → Activity** (or backend logs) to confirm your public IP is recorded rather than a `172.x.x.x` Docker IP.
 
 ---
 
