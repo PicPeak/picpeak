@@ -41,6 +41,30 @@
       "lastPassed": "Laatst geslaagd: {{when}}",
       "neverPassed": "Geen geslaagde hersteltest bekend.",
       "open": "Hersteltest openen"
+    },
+    "doctor": {
+      "title": "Implementatiediagnose",
+      "description": "Controleert database, Redis, opslagpaden, HTTPS, reverse-proxyheaders, cookies, SMTP, poortblootstelling en containerbronnen.",
+      "runDiagnostics": "Diagnose uitvoeren",
+      "includeSmtpTest": "Inclusief SMTP-test",
+      "running": "Implementatiediagnose wordt uitgevoerd…",
+      "loadError": "Kan implementatiediagnose niet laden. Probeer het opnieuw.",
+      "remediationLabel": "Voorgestelde oplossing:",
+      "summaryCounts": "{{pass}} geslaagd, {{warn}} waarschuwing(en), {{fail}} mislukt, {{skip}} overgeslagen",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Enkele container",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Gezond",
+        "warn": "Geslaagd met waarschuwingen",
+        "fail": "Actie vereist"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "WAARSCH.",
+        "fail": "FOUT",
+        "skip": "OVERGESL."
+      }
     }
   },
   "userManagement": {

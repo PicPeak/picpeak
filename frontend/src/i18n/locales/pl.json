@@ -1078,6 +1078,30 @@
       "hint": "Liczone co godzinę bez zapisywania adresów, tokenów ani kodów. Przekroczenie progu powiadamia Cię e-mailem raz na rodzaj i godzinę; progi ustawisz w Ustawienia → CRM.",
       "modeGlobal": "Adresy IP nie są zapisywane, więc nieznane linki są liczone łącznie dla wszystkich odwiedzających.",
       "modePerClient": "Nieznane linki są liczone dla każdego odwiedzającego (jako skrót adresu z kluczem) oraz łącznie dla wszystkich."
+    },
+    "doctor": {
+      "title": "Diagnostyka wdrożenia",
+      "description": "Sprawdza bazę danych, Redis, ścieżki zapisu, HTTPS, nagłówki reverse proxy, pliki cookie, SMTP, wystawienie portów i zasoby kontenera.",
+      "runDiagnostics": "Uruchom diagnostykę",
+      "includeSmtpTest": "Uwzględnij test SMTP",
+      "running": "Uruchamianie diagnostyki wdrożenia…",
+      "loadError": "Nie udało się załadować diagnostyki wdrożenia. Spróbuj ponownie.",
+      "remediationLabel": "Sugerowane rozwiązanie:",
+      "summaryCounts": "{{pass}} zaliczonych, {{warn}} ostrzeżeń, {{fail}} błędów, {{skip}} pominiętych",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Pojedynczy kontener",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Sprawny",
+        "warn": "Zaliczono z ostrzeżeniami",
+        "fail": "Wymagana uwaga"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "OSTRZ.",
+        "fail": "BŁĄD",
+        "skip": "POMINIĘTO"
+      }
     }
   },
   "common": {

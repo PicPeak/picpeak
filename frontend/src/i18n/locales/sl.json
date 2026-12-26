@@ -998,6 +998,30 @@
       "hint": "Šteje se po urah brez shranjevanja naslovov, žetonov ali kod. Ko je prag presežen, prejmete en e-poštni opomnik na vrsto in uro; pragovi so v Nastavitve → CRM.",
       "modeGlobal": "IP-naslovi se ne shranjujejo, zato se neznane povezave štejejo skupaj za vse obiskovalce.",
       "modePerClient": "Neznane povezave se štejejo za posameznega obiskovalca (kot zgoščena vrednost naslova s ključem) in hkrati za vse obiskovalce skupaj."
+    },
+    "doctor": {
+      "title": "Diagnostika namestitve",
+      "description": "Preveri podatkovno bazo, Redis, poti shrambe, HTTPS, glave povratnega posrednika, piškotke, SMTP, izpostavljenost vrat in vire vsebnika.",
+      "runDiagnostics": "Zaženi diagnostiko",
+      "includeSmtpTest": "Vključi test SMTP",
+      "running": "Izvajanje diagnostike namestitve…",
+      "loadError": "Diagnostike namestitve ni bilo mogoče naložiti. Poskusite znova.",
+      "remediationLabel": "Predlagani popravek:",
+      "summaryCounts": "{{pass}} uspešnih, {{warn}} opozoril, {{fail}} neuspešnih, {{skip}} preskočenih",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "En vsebnik",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Zdravo",
+        "warn": "Uspešno z opozorili",
+        "fail": "Potreben ukrep"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "OPOZ.",
+        "fail": "NAPAKA",
+        "skip": "PRESKOČ."
+      }
     }
   },
   "common": {
