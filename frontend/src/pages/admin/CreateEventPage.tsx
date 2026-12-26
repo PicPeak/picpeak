@@ -50,6 +50,15 @@ import { todayIsoDate } from '../../utils/localDate';
 import { radioGroupKeyDown } from '../../utils/ariaKeyboard';
 import { useProjectPrefill } from './projects/useProjectPrefill';
 import { projectsService } from '../../services/projects.service';
+import { PhotographerPresetPicker } from '../../components/admin/PhotographerPresetPicker';
+import {
+  applyPhotographerPreset,
+  VALID_PROTECTION_LEVELS,
+  type PhotographerPreset,
+  type PhotographerPresetFieldKey,
+  type PhotographerPresetId,
+  type ProtectionLevel,
+} from '../../constants/photographerPresets';
 
 interface FormData {
   event_type: string;
@@ -90,6 +99,11 @@ interface FormData {
   photo_cap: number;
   // Download limit (issue 1560). 0 = unlimited.
   download_limit: number;
+  allow_downloads: boolean;
+  watermark_downloads: boolean;
+  watermark_text: string;
+  protection_level: ProtectionLevel;
+  disable_right_click: boolean;
   is_priced: boolean;
   free_photo_count: number;
   photo_price: number;
@@ -192,6 +206,11 @@ export const CreateEventPage: React.FC = () => {
     import_now: true,
     photo_cap: 0,
     download_limit: 0,
+    allow_downloads: true,
+    watermark_downloads: false,
+    watermark_text: '',
+    protection_level: 'standard',
+    disable_right_click: false,
     is_priced: false,
     free_photo_count: 0,
     photo_price: 0,
@@ -220,6 +239,24 @@ export const CreateEventPage: React.FC = () => {
     assigned_admins: [],
     review_contributor_uploads: false,
   });
+
+  const [selectedPresetId, setSelectedPresetId] = useState<PhotographerPresetId | null>(null);
+  const [dirtyPresetFields, setDirtyPresetFields] = useState<Set<PhotographerPresetFieldKey>>(() => new Set());
+  const [preservedPresetFields, setPreservedPresetFields] = useState<PhotographerPresetFieldKey[]>([]);
+  // Refs read by async settings/branding effects so late-arriving queries or
+  // window-focus refetches never overwrite an applied preset or manual edits.
+  const presetAppliedRef = useRef(false);
+  const dirtyPresetFieldsRef = useRef<Set<PhotographerPresetFieldKey>>(new Set());
+
+  const markPresetFieldDirty = (field: PhotographerPresetFieldKey) => {
+    dirtyPresetFieldsRef.current.add(field);
+    setDirtyPresetFields((prev) => {
+      if (prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.add(field);
+      return next;
+    });
+  };
 
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
   const [showPassword, setShowPassword] = useState(false);
@@ -344,7 +381,11 @@ export const CreateEventPage: React.FC = () => {
 
   // Update default expiration days when settings are loaded
   useEffect(() => {
-    if (settings?.general_default_expiration_days) {
+    if (
+      settings?.general_default_expiration_days
+      && !presetAppliedRef.current
+      && !dirtyPresetFieldsRef.current.has('expires_in_days')
+    ) {
       setFormData(prev => ({
         ...prev,
         expires_in_days: settings.general_default_expiration_days
@@ -388,19 +429,21 @@ export const CreateEventPage: React.FC = () => {
     const guestNameMode = take('event_default_guest_name_mode');
     const feedbackEnabled = take('event_default_feedback_enabled');
     if (!requirePassword && !downloadLimit && !guestNameMode && !feedbackEnabled) return;
+    const presetActive = presetAppliedRef.current;
+    const dirty = dirtyPresetFieldsRef.current;
     setFormData(prev => {
       const next = { ...prev };
-      if (requirePassword) {
+      if (requirePassword && !presetActive && !dirty.has('require_password')) {
         next.require_password = publicSettings.event_default_require_password !== false;
       }
-      if (downloadLimit) {
+      if (downloadLimit && !presetActive && !dirty.has('download_limit')) {
         next.download_limit = publicSettings.event_default_download_limit || 0;
       }
       if (guestNameMode) {
         next.guest_name_mode = publicSettings.event_default_guest_name_mode || 'off';
         next.show_credits_to_guests = publicSettings.event_default_show_credits_to_guests === true;
       }
-      if (feedbackEnabled) {
+      if (feedbackEnabled && !presetActive && !dirty.has('feedback_settings')) {
         next.feedback_settings = {
           ...prev.feedback_settings,
           feedback_enabled: publicSettings.event_default_feedback_enabled === true,
@@ -434,6 +477,7 @@ export const CreateEventPage: React.FC = () => {
   // new has arrived.
   const lastAppliedThemeHashRef = useRef<string | null>(null);
   useEffect(() => {
+    if (presetAppliedRef.current || dirtyPresetFieldsRef.current.has('theme_preset')) return;
     const brandingTheme = settings?.theme_config as ThemeConfig | undefined;
     if (!brandingTheme || Object.keys(brandingTheme).length === 0) return;
     const hash = JSON.stringify(brandingTheme);
@@ -661,6 +705,15 @@ export const CreateEventPage: React.FC = () => {
       show_credits_to_guests: formData.show_credits_to_guests,
       photo_cap: formData.photo_cap > 0 ? formData.photo_cap : null,
       download_limit: formData.download_limit > 0 ? formData.download_limit : null,
+      allow_downloads: formData.allow_downloads,
+      watermark_downloads: formData.watermark_downloads,
+      watermark_text: formData.watermark_downloads ? formData.watermark_text.trim() : '',
+      // Only send protection_level when explicitly set by a preset or user edit
+      // so omitting it continues to inherit Settings → Image security (#1296).
+      ...(presetAppliedRef.current || dirtyPresetFields.has('protection_level')
+        ? { protection_level: formData.protection_level }
+        : {}),
+      disable_right_click: formData.disable_right_click,
       is_priced: formData.is_priced,
       free_photo_count: formData.is_priced ? Math.max(0, Number(formData.free_photo_count || 0)) : 0,
       photo_price: formData.is_priced ? Number(formData.photo_price || 0) : null,
@@ -719,6 +772,7 @@ export const CreateEventPage: React.FC = () => {
   };
 
   const handleThemeChange = (newTheme: ThemeConfig) => {
+    markPresetFieldDirty('theme_preset');
     setFormData(prev => ({
       ...prev,
       theme_config: newTheme
@@ -728,12 +782,54 @@ export const CreateEventPage: React.FC = () => {
   const handlePresetChange = (presetName: string) => {
     const preset = GALLERY_THEME_PRESETS[presetName];
     if (preset) {
+      markPresetFieldDirty('theme_preset');
       setFormData(prev => ({
         ...prev,
         theme_preset: presetName,
         theme_config: preset.config
       }));
     }
+  };
+
+  const applySelectedPreset = (preset: PhotographerPreset, forceOverwrite: boolean) => {
+    const { nextForm, preservedFields } = applyPhotographerPreset(
+      formData,
+      preset,
+      dirtyPresetFields,
+      {
+        forceOverwrite,
+        availableEventTypes,
+        resolveWelcomeMessage: (p) => t(p.welcome_message_key, p.default_welcome_message),
+      },
+    );
+    // Keep the event_type -> theme effect from overwriting the preset's theme choice.
+    prevEventTypeRef.current = nextForm.event_type;
+    if (nextForm.custom_theme_enabled !== formData.custom_theme_enabled) {
+      customThemeChosenRef.current = true;
+    }
+    presetAppliedRef.current = true;
+    setSelectedPresetId(preset.id);
+    if (forceOverwrite) {
+      dirtyPresetFieldsRef.current = new Set();
+      setDirtyPresetFields(new Set());
+      setPreservedPresetFields([]);
+    } else {
+      setPreservedPresetFields(preservedFields);
+    }
+    setFormData(nextForm);
+  };
+
+  const handleSelectPhotographerPreset = (preset: PhotographerPreset) => {
+    applySelectedPreset(preset, false);
+  };
+
+  const handleForceApplyPhotographerPreset = (preset: PhotographerPreset) => {
+    applySelectedPreset(preset, true);
+  };
+
+  const handleClearPhotographerPreset = () => {
+    setSelectedPresetId(null);
+    setPreservedPresetFields([]);
   };
 
   const handlePasswordGenerated = (password: string) => {
@@ -770,6 +866,15 @@ export const CreateEventPage: React.FC = () => {
       />
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Photographer Presets */}
+        <PhotographerPresetPicker
+          selectedPresetId={selectedPresetId}
+          preservedFields={preservedPresetFields}
+          onSelectPreset={handleSelectPhotographerPreset}
+          onForceApplyPreset={handleForceApplyPhotographerPreset}
+          onClearPreset={handleClearPhotographerPreset}
+        />
+
         {/* Event Details */}
         <Card>
           <div className="p-6 space-y-6">
@@ -787,7 +892,10 @@ export const CreateEventPage: React.FC = () => {
                   <button
                     key={type.value}
                     type="button"
-                    onClick={() => setFormData({ ...formData, event_type: type.value })}
+                    onClick={() => {
+                      markPresetFieldDirty('event_type');
+                      setFormData({ ...formData, event_type: type.value });
+                    }}
                     className={`p-4 rounded-lg border-2 transition-all ${
                       formData.event_type === type.value
                         ? 'tile-selected'
@@ -857,7 +965,10 @@ export const CreateEventPage: React.FC = () => {
               </label>
               <WelcomeMessageEditor
                 value={formData.welcome_message}
-                onChange={(value) => setFormData(prev => ({ ...prev, welcome_message: value }))}
+                onChange={(value) => {
+                  markPresetFieldDirty('welcome_message');
+                  setFormData(prev => ({ ...prev, welcome_message: value }));
+                }}
                 placeholder={t('events.welcomeMessagePlaceholder')}
                 rows={4}
               />
@@ -1125,6 +1236,7 @@ export const CreateEventPage: React.FC = () => {
                   checked={formData.require_password}
                   onChange={(e) => {
                     const checked = e.target.checked;
+                    markPresetFieldDirty('require_password');
                     setFormData(prev => ({
                       ...prev,
                       require_password: checked,
@@ -1277,7 +1389,10 @@ export const CreateEventPage: React.FC = () => {
                     <Input
                       type="number"
                       value={formData.expires_in_days}
-                      onChange={handleInputChange('expires_in_days')}
+                      onChange={(e) => {
+                        markPresetFieldDirty('expires_in_days');
+                        handleInputChange('expires_in_days')(e);
+                      }}
                       error={errors.expires_in_days}
                       min={1}
                       max={365}
@@ -1291,6 +1406,7 @@ export const CreateEventPage: React.FC = () => {
                     selected={EXPIRY_PRESET_DAYS.find((days) => days === Number(formData.expires_in_days)) ?? null}
                     onSelect={(days) => {
                       if (days === 'never') return;
+                      markPresetFieldDirty('expires_in_days');
                       setFormData(prev => ({ ...prev, expires_in_days: days }));
                       setErrors(prev => ({ ...prev, expires_in_days: undefined }));
                     }}
@@ -1337,30 +1453,6 @@ export const CreateEventPage: React.FC = () => {
                 </div>
                 <span className="text-sm text-soft">
                   {t('events.photoCapHelp', 'Maximum number of photos allowed. 0 = unlimited')}
-                </span>
-              </div>
-            </div>
-
-            {/* Download limit (issue 1560) */}
-            <div className="pt-4 border-t border-line">
-              <label htmlFor="create-download-limit" className="block text-sm font-medium text-body mb-2">
-                {t('events.downloadLimit', 'Download Limit')}
-              </label>
-              <div className="flex items-center gap-2">
-                <div className="w-32">
-                  {/* Same 32-bit ceiling as photo_cap (migration 231). */}
-                  <Input
-                    id="create-download-limit"
-                    type="number"
-                    value={formData.download_limit}
-                    onChange={(e) => setFormData({ ...formData, download_limit: parseInt(e.target.value) || 0 })}
-                    min={0}
-                    max={2147483647}
-                    leftIcon={<Download className="w-5 h-5" />}
-                  />
-                </div>
-                <span className="text-sm text-soft">
-                  {t('events.downloadLimitHelp', 'Maximum number of photos the client can download. 0 = unlimited')}
                 </span>
               </div>
             </div>
@@ -1422,6 +1514,150 @@ export const CreateEventPage: React.FC = () => {
           </div>
         </Card>
 
+        {/* Downloads & Image Protection */}
+        <Card>
+          <div className="p-6 space-y-5">
+            <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
+              <Download className="w-5 h-5" />
+              {t('events.protection.sectionTitle', 'Downloads & Image Protection')}
+            </h2>
+
+            <div className="space-y-4">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={formData.allow_downloads}
+                  onChange={(e) => {
+                    markPresetFieldDirty('allow_downloads');
+                    setFormData(prev => ({ ...prev, allow_downloads: e.target.checked }));
+                  }}
+                  className="w-4 h-4 mt-1 rounded border-line-strong text-accent focus:ring-accent"
+                />
+                <div>
+                  <span className="text-sm font-medium text-body">
+                    {t('events.protection.allowDownloads', 'Allow photo downloads')}
+                  </span>
+                  <p className="text-xs text-muted mt-0.5">
+                    {t('events.protection.allowDownloadsHelp', 'Let guests download individual photos or gallery ZIP archives.')}
+                  </p>
+                </div>
+              </label>
+
+              {formData.allow_downloads && (
+                <div className="ml-7 space-y-4">
+                  <div>
+                    <label htmlFor="create-download-limit" className="block text-sm font-medium text-body mb-2">
+                      {t('events.downloadLimit', 'Download Limit')}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <div className="w-32">
+                        {/* Same 32-bit ceiling as photo_cap (migration 231). */}
+                        <Input
+                          id="create-download-limit"
+                          type="number"
+                          value={formData.download_limit}
+                          onChange={(e) => {
+                            markPresetFieldDirty('download_limit');
+                            setFormData(prev => ({ ...prev, download_limit: parseInt(e.target.value, 10) || 0 }));
+                          }}
+                          min={0}
+                          max={2147483647}
+                          leftIcon={<Download className="w-5 h-5" />}
+                        />
+                      </div>
+                      <span className="text-sm text-soft">
+                        {t('events.downloadLimitHelp', 'Maximum number of photos the client can download. 0 = unlimited')}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={formData.watermark_downloads}
+                        onChange={(e) => {
+                          markPresetFieldDirty('watermark_downloads');
+                          setFormData(prev => ({ ...prev, watermark_downloads: e.target.checked }));
+                        }}
+                        className="w-4 h-4 mt-1 rounded border-line-strong text-accent focus:ring-accent"
+                      />
+                      <div>
+                        <span className="text-sm font-medium text-body">
+                          {t('events.protection.watermarkDownloads', 'Watermark downloaded photos')}
+                        </span>
+                        <p className="text-xs text-muted mt-0.5">
+                          {t('events.protection.watermarkDownloadsHelp', 'Apply a text watermark overlay to downloaded copies (useful for proofing galleries).')}
+                        </p>
+                      </div>
+                    </label>
+
+                    {formData.watermark_downloads && (
+                      <div className="max-w-sm ml-7">
+                        <Input
+                          label={t('events.protection.watermarkText', 'Watermark text')}
+                          placeholder={t('events.protection.watermarkTextPlaceholder', 'e.g. PROOF or Studio Name')}
+                          value={formData.watermark_text}
+                          onChange={(e) => {
+                            markPresetFieldDirty('watermark_text');
+                            setFormData(prev => ({ ...prev, watermark_text: e.target.value }));
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-4 border-t border-line grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <div>
+                  <label htmlFor="create-protection-level" className="block text-sm font-medium text-body mb-2">
+                    {t('events.protection.levelLabel', 'Image protection level')}
+                  </label>
+                  <select
+                    id="create-protection-level"
+                    value={formData.protection_level}
+                    onChange={(e) => {
+                      markPresetFieldDirty('protection_level');
+                      setFormData(prev => ({ ...prev, protection_level: e.target.value as ProtectionLevel }));
+                    }}
+                    className="w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent focus:border-accent-dark"
+                  >
+                    {VALID_PROTECTION_LEVELS.map((level) => (
+                      <option key={level} value={level}>
+                        {t(`events.protection.levels.${level}`, level.charAt(0).toUpperCase() + level.slice(1))}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs text-muted">
+                    {t('events.protection.levelHelp', 'Higher levels add stronger anti-scraping and canvas/preview protections.')}
+                  </p>
+                </div>
+
+                <label className="flex items-start gap-3 md:mt-7">
+                  <input
+                    type="checkbox"
+                    checked={formData.disable_right_click}
+                    onChange={(e) => {
+                      markPresetFieldDirty('disable_right_click');
+                      setFormData(prev => ({ ...prev, disable_right_click: e.target.checked }));
+                    }}
+                    className="w-4 h-4 mt-1 rounded border-line-strong text-accent focus:ring-accent"
+                  />
+                  <div>
+                    <span className="text-sm font-medium text-body">
+                      {t('events.protection.disableRightClick', 'Disable right-click context menu')}
+                    </span>
+                    <p className="text-xs text-muted mt-0.5">
+                      {t('events.protection.disableRightClickHelp', 'Discourages casual saving of preview images from the browser.')}
+                    </p>
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+        </Card>
+
         {/* Photo order: a presentation setting, kept apart from the
             download limits. Pre-filled from Settings > Events. */}
         <Card>
@@ -1469,6 +1705,7 @@ export const CreateEventPage: React.FC = () => {
                   checked={formData.custom_theme_enabled}
                   onChange={(e) => {
                     customThemeChosenRef.current = true;
+                    markPresetFieldDirty('theme_preset');
                     setFormData(prev => ({ ...prev, custom_theme_enabled: e.target.checked }));
                   }}
                   aria-label={t('events.settingsTab.customStyling', 'Custom gallery styling')}
@@ -1632,7 +1869,10 @@ export const CreateEventPage: React.FC = () => {
         {/* Feedback Settings */}
         <FeedbackSettings
           settings={formData.feedback_settings}
-          onChange={(settings) => setFormData(prev => ({ ...prev, feedback_settings: settings }))}
+          onChange={(settings) => {
+            markPresetFieldDirty('feedback_settings');
+            setFormData(prev => ({ ...prev, feedback_settings: settings }));
+          }}
         />
 
         {/* Form Actions */}
