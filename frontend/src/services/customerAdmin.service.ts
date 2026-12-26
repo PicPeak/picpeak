@@ -644,7 +644,32 @@ export const customerAdminService = {
     );
     return unwrap(response.data);
   },
+
+  /** Photo purchase orders linked to this customer account (#2348). */
+  async listPhotoOrders(customerId: number): Promise<CustomerPhotoOrderSummary[]> {
+    const response = await api.get<Enveloped<{ orders: CustomerPhotoOrderSummary[] }>>(
+      `/admin/customers/${customerId}/photo-orders`,
+    );
+    return unwrap(response.data).orders;
+  },
 };
+
+export interface CustomerPhotoOrderSummary {
+  order_id: string;
+  payment_provider: 'snipcart' | 'stripe' | string;
+  needs_attention?: boolean;
+  buyer_email: string;
+  total_cents: number;
+  currency: string;
+  status: string;
+  purchased_at: string | null;
+  expires_at: string | null;
+  photo_count: number;
+  remaining_days: number;
+  gallery_id: number | null;
+  gallery_slug: string | null;
+  gallery_name: string | null;
+}
 
 export interface TriggeredMonthlyBill {
   invoiceId: number;

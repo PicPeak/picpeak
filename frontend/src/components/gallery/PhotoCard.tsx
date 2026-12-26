@@ -218,10 +218,11 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
   laneMarks,
 }) => {
   const guestIdentity = useGuestIdentityOptional();
-  // Photo sales: in a priced gallery every photo is
+  // Photo sales: in a priced gallery every unpurchased photo is
   // delivered through the checkout, so the direct download button is hidden and the price chip is the single
-  // entry point into the cart.
-  const hideDownloadBySales = usePhotoSales().checkoutReady;
+  // entry point into the cart. Purchased photos unlock direct download.
+  const photoSalesCheckoutReady = usePhotoSales().checkoutReady;
+  const hideDownloadBySales = photoSalesCheckoutReady && !photo.is_purchased;
   // Download limit (issue 1560): shown as unavailable once nothing is left.
   // aria-disabled rather than disabled, so the click still reaches the
   // handler (which explains the refusal) instead of falling through to the
@@ -426,7 +427,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
   const remScale = useRootFontScale();
   // The price chip PhotoPurchaseBadge draws in the bottom-left corner: same
   // conditions as the badge itself.
-  const priceChipShown = !lane && hideDownloadBySales && Boolean(photo.sale_token)
+  const priceChipShown = !lane && photoSalesCheckoutReady && Boolean(photo.sale_token || photo.is_purchased)
     && photo.type !== 'video' && photo.media_type !== 'video';
   // A collage's chip sits in the same corner (Masonry's CollageChip, codex
   // review), so it needs the same clearance.
@@ -653,7 +654,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
   const photoLabels = usePhotoLabels();
   const tileAlt = typeof imageProps.alt === 'string' ? photoLabels.of(photo, imageProps.alt) : imageProps.alt;
 
-  const downloadButton = allowDownloads && !hideDownloadBySales ? (
+  const downloadButton = (allowDownloads || Boolean(photo.is_purchased)) && !hideDownloadBySales ? (
     <button
       type={buttonType}
       className={actionButtonClass}
@@ -934,7 +935,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
                 <PhotoPurchaseBadge
                   photo={photo}
                   compact
-                  className={`relative bottom-auto left-auto shrink-0 ${LANE_CONTROL_SKIN} ${LANE_CONTROL_REST} data-[in-cart]:bg-accent-strong data-[in-cart]:text-accent-fg`}
+                  className={`relative bottom-auto left-auto shrink-0 ${LANE_CONTROL_SKIN} ${LANE_CONTROL_REST} data-[in-cart]:bg-accent-strong data-[in-cart]:text-accent-fg data-[photo-purchased]:bg-success-soft data-[photo-purchased]:text-success-text data-[photo-purchased]:border data-[photo-purchased]:border-success-line`}
                 />
                 {checkbox(
                   `${laneShown(isSelected || isSelectionMode || overlayVisible)} ${LANE_CONTROL_BOX} ${LANE_CONTROL_SKIN} ${isSelected ? 'bg-accent-strong text-accent-fg' : LANE_CONTROL_REST}`,

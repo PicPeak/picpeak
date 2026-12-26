@@ -2078,7 +2078,8 @@
       "showCompanyName": "Bedrijfsnaam in klantheader tonen",
       "showCompanyNameHint": "Verberg dit als je logo de bedrijfsnaam al bevat.",
       "saved": "Branding van klantdashboard opgeslagen",
-      "error": "Instellingen konden niet worden opgeslagen"
+      "error": "Instellingen konden niet worden opgeslagen",
+      "save": "Kopregelinstellingen opslaan"
     },
     "creditBackfill": {
       "title": "Fotomakers",
@@ -4376,7 +4377,8 @@
       "quotes": "Offertes",
       "bills": "Facturen",
       "profile": "Profiel",
-      "licences": "Licenties"
+      "licences": "Licenties",
+      "purchases": "Aankopen"
     },
     "comingSoon": {
       "tag": "Binnenkort"
@@ -4497,6 +4499,35 @@
       "requestsHeading": "Licentieaanvragen",
       "noRequests": "Nog geen licentieaanvragen ingediend.",
       "requestItem": "Licentieaanvraag #{{id}}"
+    },
+    "purchases": {
+      "title": "Gekochte foto's",
+      "subtitle": "Download je gekochte foto's in volledige resolutie zonder watermerk zolang de toegang actief is.",
+      "loading": "Aankopen laden…",
+      "emptyTitle": "Nog geen gekochte foto's",
+      "emptyDescription": "Foto's die je koopt terwijl je bent ingelogd verschijnen hier om eenvoudig te downloaden.",
+      "unknownGallery": "Galerij",
+      "purchasedOn": "Gekocht op {{date}}",
+      "photoCount_one": "{{count}} foto",
+      "photoCount_other": "{{count}} foto's",
+      "accessUntil": "Downloaden tot {{date}}",
+      "expiredOn": "Toegang eindigde op {{date}}",
+      "pausedNotice": "Deze galerij is tijdelijk gepauzeerd. Downloads worden automatisch hervat zodra de galerij weer opent.",
+      "refundedNotice": "Deze bestelling is terugbetaald, dus downloads zijn niet meer beschikbaar.",
+      "expiredNotice": "De downloadperiode voor deze bestelling is verlopen. Neem contact op met de studio als je opnieuw toegang nodig hebt.",
+      "photoAlt": "Gekochte foto",
+      "downloadPaused": "Gepauzeerd",
+      "downloadUnavailable": "Download niet beschikbaar",
+      "noPhotosAvailable": "Foto's uit deze bestelling zijn niet meer beschikbaar.",
+      "status": {
+        "active": "Actief",
+        "expired": "Verlopen",
+        "paused": "Gepauzeerd",
+        "refunded": "Terugbetaald",
+        "refundPending": "Terugbetaling in behandeling",
+        "refundFailed": "Terugbetaling mislukt",
+        "chargedBack": "Teruggevorderd"
+      }
     }
   },
   "customers": {
@@ -4629,6 +4660,11 @@
       "area": {
         "agreements": "Afspraken"
       }
+    },
+    "photoOrders": {
+      "title": "Foto-aankopen",
+      "empty": "Nog geen foto-aankopen gekoppeld aan deze klant.",
+      "gallery": "Galerij"
     }
   },
   "clients": {
@@ -5221,5 +5257,9 @@
       },
       "packagesIntro": "Bundels van catalogusdiensten. Bereken een pakket als de som van de onderdelen, of stel een vaste pakketprijs in waarbij inbegrepen onderdelen zonder losse prijzen worden vermeld."
     }
+  },
+  "photoSales": {
+    "purchased": "Gekocht",
+    "linkedCustomer": "Klant #{{id}}"
   }
 }

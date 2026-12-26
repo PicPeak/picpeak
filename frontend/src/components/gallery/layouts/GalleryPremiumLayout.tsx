@@ -1093,7 +1093,7 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
           Thumbnails,
           Zoom,
           Fullscreen,
-          ...(allowDownloads ? [Download] : []),
+          ...(allowDownloads || currentLightboxPhoto?.is_purchased ? [Download] : []),
           ...(showCaptions ? [Captions] : []),
         ]}
         zoom={{ maxZoomPixelRatio: maxZoomPercent / 100 }}

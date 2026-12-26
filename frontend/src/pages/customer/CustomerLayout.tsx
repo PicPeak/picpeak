@@ -31,6 +31,7 @@ import {
   Menu,
   Receipt,
   ScrollText,
+  ShoppingBag,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -61,6 +62,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/customer/dashboard', labelKey: 'customer.nav.galleries', fallback: 'Galleries', icon: ImageIcon },
   { to: '/customer/licences', labelKey: 'customer.nav.licences', fallback: 'Licences', icon: FileCheck2, feature: 'licences' },
+  { to: '/customer/purchases', labelKey: 'customer.nav.purchases', fallback: 'Purchases', icon: ShoppingBag },
   { to: '/customer/calendar', labelKey: 'customer.nav.calendar', fallback: 'Calendar', icon: Calendar, feature: 'calendar' },
   { to: '/customer/agreements', labelKey: 'customer.nav.agreements', fallback: 'Agreements', icon: ClipboardList, feature: 'agreements' },
   { to: '/customer/quotes', labelKey: 'customer.nav.quotes', fallback: 'Quotes', icon: FileText, feature: 'quotes' },

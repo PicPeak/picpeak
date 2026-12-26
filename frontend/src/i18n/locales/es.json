@@ -1791,7 +1791,9 @@
       "privacy": "Privacidad",
       "privacyText": "Las direcciones IP están hasheadas para privacidad. No se almacena datos personales. Los datos de analíticas se conservan durante 90 días."
     },
-    "customerSurface": {},
+    "customerSurface": {
+      "save": "Guardar ajustes del encabezado"
+    },
     "creditBackfill": {
       "title": "Autores de las fotos",
       "description": "Lee el autor (EXIF Artist, XMP Creator o el nombre del Copyright) de las fotos añadidas antes de que se registraran autores. Las subidas de invitados y los nombres fijados a mano nunca se modifican.",
@@ -3896,7 +3898,8 @@
     },
     "nav": {
       "agreements": "Acuerdos",
-      "licences": "Licencias"
+      "licences": "Licencias",
+      "purchases": "Compras"
     },
     "agreements": {
       "title": "Acuerdos",
@@ -3926,6 +3929,35 @@
       "requestsHeading": "Solicitudes de licencia",
       "noRequests": "No se han enviado solicitudes de licencia.",
       "requestItem": "Solicitud de licencia #{{id}}"
+    },
+    "purchases": {
+      "title": "Fotos compradas",
+      "subtitle": "Descarga tus fotos compradas en máxima resolución sin marcas de agua mientras el acceso esté activo.",
+      "loading": "Cargando compras…",
+      "emptyTitle": "Aún no hay fotos compradas",
+      "emptyDescription": "Las fotos que compres con tu sesión iniciada aparecerán aquí para descargarlas fácilmente.",
+      "unknownGallery": "Galería",
+      "purchasedOn": "Comprado el {{date}}",
+      "photoCount_one": "{{count}} foto",
+      "photoCount_other": "{{count}} fotos",
+      "accessUntil": "Descargar hasta el {{date}}",
+      "expiredOn": "El acceso terminó el {{date}}",
+      "pausedNotice": "Esta galería está pausada temporalmente. Las descargas volverán a estar disponibles cuando la galería se reabra.",
+      "refundedNotice": "Este pedido fue reembolsado, por lo que las descargas ya no están disponibles.",
+      "expiredNotice": "El plazo de descarga de este pedido ha finalizado. Contacta con el estudio si necesitas renovar el acceso.",
+      "photoAlt": "Foto comprada",
+      "downloadPaused": "Pausado",
+      "downloadUnavailable": "Descarga no disponible",
+      "noPhotosAvailable": "Las fotos de este pedido ya no están disponibles.",
+      "status": {
+        "active": "Activo",
+        "expired": "Caducado",
+        "paused": "Pausado",
+        "refunded": "Reembolsado",
+        "refundPending": "Reembolso pendiente",
+        "refundFailed": "Reembolso fallido",
+        "chargedBack": "Contracargo"
+      }
     }
   },
   "products": {
@@ -4061,6 +4093,11 @@
       "area": {
         "agreements": "Acuerdos"
       }
+    },
+    "photoOrders": {
+      "title": "Compras de fotos",
+      "empty": "Aún no hay compras de fotos vinculadas a este cliente.",
+      "gallery": "Galería"
     }
   },
   "contracts": {
@@ -4371,5 +4408,9 @@
       },
       "packagesIntro": "Paquetes de servicios del catálogo. Calcula el precio de un paquete como la suma de sus artículos o fija un precio cerrado donde los artículos incluidos aparecen sin precios individuales."
     }
+  },
+  "photoSales": {
+    "purchased": "Comprada",
+    "linkedCustomer": "Cliente #{{id}}"
   }
 }

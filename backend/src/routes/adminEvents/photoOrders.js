@@ -33,17 +33,27 @@ module.exports = (router) => {
       const event = await loadOwnedEvent(req);
       if (!event) return res.status(404).json({ error: 'Event not found' });
 
-      const orders = await db('photo_purchase_orders')
-        .where({ gallery_id: event.id })
-        .modify((q) => { if (req.query.include_abandoned !== 'true') q.whereNotIn('status', ['expired', 'cancelled', 'failed']); })
-        .orderBy('purchased_at', 'desc');
+      const orders = await db('photo_purchase_orders as ppo')
+        .leftJoin('customer_accounts as ca', 'ca.id', 'ppo.customer_account_id')
+        .where({ 'ppo.gallery_id': event.id })
+        .modify((q) => { if (req.query.include_abandoned !== 'true') q.whereNotIn('ppo.status', ['expired', 'cancelled', 'failed']); })
+        .orderBy('ppo.purchased_at', 'desc')
+        .select(
+          'ppo.*',
+          'ca.display_name as ca_display_name',
+          'ca.first_name as ca_first_name',
+          'ca.last_name as ca_last_name',
+          'ca.email as customer_email'
+        );
 
       const summaries = [];
       for (const order of orders) {
         const rows = await db('photo_purchases')
           .where({ order_id: order.order_id })
           .select('*');
-        summaries.push(summarisePurchaseOrder(order, rows, event));
+        const fullName = [order.ca_first_name, order.ca_last_name].filter(Boolean).join(' ').trim();
+        const customerName = order.ca_display_name || fullName || null;
+        summaries.push(summarisePurchaseOrder({ ...order, customer_name: customerName }, rows, event));
       }
 
       res.json({

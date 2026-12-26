@@ -109,6 +109,7 @@ import {
   CustomerDocumentPage,
   CustomerEventPage,
   CustomerLicencesPage,
+  CustomerPurchasesPage,
 } from './pages/customer';
 import { CustomerAuthProvider } from './contexts/CustomerAuthContext';
 import { AdminLayout, AdminAuthWrapper } from './components/admin';
@@ -624,6 +625,7 @@ const router = createBrowserRouter(
             <Route path="documents" element={<CustomerDocumentsPage />} />
             <Route path="documents/:id" element={<CustomerDocumentPage />} />
             <Route path="events/:slug" element={<CustomerEventPage />} />
+            <Route path="purchases" element={<CustomerPurchasesPage />} />
             <Route path="profile" element={<CustomerProfilePage />} />
           </Route>
 

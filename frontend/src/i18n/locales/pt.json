@@ -7492,7 +7492,8 @@
       "company": "Empresa",
       "companyById": "Empresa {{id}}",
       "switchFailed": "Não foi possível trocar de empresa. Tente novamente.",
-      "licences": "Licenças"
+      "licences": "Licenças",
+      "purchases": "Compras"
     },
     "comingSoon": {
       "tag": "Em breve"
@@ -7789,6 +7790,36 @@
       "requestsHeading": "Solicitações de licença",
       "noRequests": "Nenhuma solicitação de licença enviada.",
       "requestItem": "Solicitação de licença #{{id}}"
+    },
+    "purchases": {
+      "title": "Fotos compradas",
+      "subtitle": "Baixe suas fotos compradas em alta resolução sem marca d'água enquanto o acesso estiver ativo.",
+      "loading": "Carregando compras…",
+      "emptyTitle": "Nenhuma foto comprada ainda",
+      "emptyDescription": "As fotos compradas enquanto você estiver conectado à sua conta aparecerão aqui para facilitar o download.",
+      "unknownGallery": "Galeria",
+      "purchasedOn": "Comprado em {{date}}",
+      "photoCount_one": "{{count}} foto",
+      "photoCount_other": "{{count}} fotos",
+      "photoCount_many": "{{count}} fotos",
+      "accessUntil": "Baixar até {{date}}",
+      "expiredOn": "Acesso encerrado em {{date}}",
+      "pausedNotice": "Esta galeria está temporariamente pausada. Os downloads serão retomados automaticamente quando a galeria reabrir.",
+      "refundedNotice": "Este pedido foi reembolsado, portanto os downloads não estão mais disponíveis.",
+      "expiredNotice": "O prazo de download deste pedido terminou. Fale com o estúdio se precisar renovar o acesso.",
+      "photoAlt": "Foto comprada",
+      "downloadPaused": "Pausado",
+      "downloadUnavailable": "Download indisponível",
+      "noPhotosAvailable": "As fotos deste pedido não estão mais disponíveis.",
+      "status": {
+        "active": "Ativo",
+        "expired": "Expirado",
+        "paused": "Pausado",
+        "refunded": "Reembolsado",
+        "refundPending": "Reembolso pendente",
+        "refundFailed": "Falha no reembolso",
+        "chargedBack": "Estornado"
+      }
     }
   },
   "customers": {
@@ -8322,6 +8353,11 @@
     "statusFilter": {
       "label": "Status",
       "all": "Todos os status"
+    },
+    "photoOrders": {
+      "title": "Compras de fotos",
+      "empty": "Nenhuma compra de fotos vinculada a este cliente ainda.",
+      "gallery": "Galeria"
     }
   },
   "clients": {
@@ -10103,7 +10139,9 @@
     "storeChooseProvider": "Os convidados veem prévias com marca d'água. Um super administrador pode configurar o Stripe, o Snipcart ou ambos em Configurações → Pagamentos.",
     "showAbandoned": "Mostrar checkouts expirados, com falha e cancelados",
     "noVisibleOrders": "Nenhum pedido para mostrar. Checkouts expirados, com falha e cancelados ficam ocultos, a menos que selecionados acima.",
-    "statusAttention": "Requer atenção"
+    "statusAttention": "Requer atenção",
+    "purchased": "Comprada",
+    "linkedCustomer": "Cliente #{{id}}"
   },
   "accounting": {
     "empty": {

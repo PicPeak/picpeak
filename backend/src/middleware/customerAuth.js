@@ -101,11 +101,10 @@ async function optionalCustomerAccountId(req) {
     });
     const customer = await sessionAccess.customer(decoded);
     const id = Number(customer?.id);
-    return Number.isInteger(id) && id > 0 ? id : null;
-  } catch (_) {
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  } catch {
     return null;
   }
 }
 
 module.exports = { customerAuth, optionalCustomerAccountId };
-

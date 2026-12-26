@@ -3679,7 +3679,8 @@
       "showCompanyName": "Prikaži ime podjetja v glavi stranke",
       "showCompanyNameHint": "Skrijte, če logotip že vsebuje ime podjetja.",
       "saved": "Blagovna znamka nadzorne plošče stranke je shranjena",
-      "error": "Nastavitev ni bilo mogoče shraniti"
+      "error": "Nastavitev ni bilo mogoče shraniti",
+      "save": "Shrani nastavitve glave"
     },
     "businessProfile": {
       "title": "Poslovni profil"
@@ -5710,7 +5711,8 @@
       "savedToast": "Nabiralnik za stranke shranjen.",
       "requiredFields": "Gostitelj, vrata in uporabniško ime so obvezni.",
       "testOk": "Povezano z {{folder}} — {{messages}} sporočil, {{unseen}} neprebranih.",
-      "testFailed": "Povezava ni uspela."
+      "testFailed": "Povezava ni uspela.",
+      "save": "Shrani nabiralnik za stranke"
     },
     "signatureOn": "Podpis v nogi je vklopljen — vaš poslovni naslov se doda samodejni e-pošti. Odgovori, ki jih napišete v Sporočilih, se pošljejo natanko tako, kot ste jih vnesli.",
     "signatureOff": "Podpis v nogi je izklopljen — e-pošta prikazuje samo logotip in ime podjetja.",
@@ -7359,7 +7361,8 @@
       "profile": "Profil",
       "contracts": "Pogodbe",
       "documents": "Dokumenti",
-      "licences": "Licence"
+      "licences": "Licence",
+      "purchases": "Nakupi"
     },
     "comingSoon": {
       "tag": "Kmalu na voljo"
@@ -7655,6 +7658,35 @@
       "requestsHeading": "Povpraševanja za licence",
       "noRequests": "Ni oddanih povpraševanj za licence.",
       "requestItem": "Povpraševanje za licenco #{{id}}"
+    },
+    "purchases": {
+      "title": "Kupljene fotografije",
+      "subtitle": "Prenesite kupljene fotografije v polni ločljivosti brez vodnih žigov, dokler je dostop aktiven.",
+      "loading": "Nalaganje nakupov…",
+      "emptyTitle": "Še ni kupljenih fotografij",
+      "emptyDescription": "Fotografije, ki jih kupite med prijavo v svoj račun, bodo prikazane tukaj za enostaven prenos.",
+      "unknownGallery": "Galerija",
+      "purchasedOn": "Kupljeno {{date}}",
+      "photoCount_one": "{{count}} fotografija",
+      "photoCount_other": "{{count}} fotografij",
+      "accessUntil": "Prenos do {{date}}",
+      "expiredOn": "Dostop je potekel {{date}}",
+      "pausedNotice": "Ta galerija je začasno zaustavljena. Prenosi bodo samodejno spet na voljo, ko se galerija znova odpre.",
+      "refundedNotice": "To naročilo je bilo povrnjeno, zato prenosi niso več na voljo.",
+      "expiredNotice": "Čas za prenos za to naročilo je potekel. Za obnovitev dostopa se obrnite na studio.",
+      "photoAlt": "Kupljena fotografija",
+      "downloadPaused": "Zaustavljeno",
+      "downloadUnavailable": "Prenos ni na voljo",
+      "noPhotosAvailable": "Fotografije iz tega naročila niso več na voljo.",
+      "status": {
+        "active": "Aktivno",
+        "expired": "Poteklo",
+        "paused": "Zaustavljeno",
+        "refunded": "Povrnjeno",
+        "refundPending": "Vračilo v teku",
+        "refundFailed": "Vračilo neuspešno",
+        "chargedBack": "Povratna bremenitev"
+      }
     }
   },
   "customers": {
@@ -8127,6 +8159,11 @@
       "area": {
         "agreements": "Dogovori"
       }
+    },
+    "photoOrders": {
+      "title": "Nakupi fotografij",
+      "empty": "S to stranko še ni povezan noben nakup fotografij.",
+      "gallery": "Galerija"
     }
   },
   "clients": {
@@ -8702,7 +8739,9 @@
       "format_banana": "Banana — dvostavno",
       "format_banana_ie": "Banana — prihodki in odhodki",
       "format_bexio": "bexio"
-    }
+    },
+    "settingsSaved": "Preslikave shranjene.",
+    "saveDefaults": "Shrani preslikave"
   },
   "taxReport": {
     "title": "Davčno poročilo",
@@ -9510,7 +9549,9 @@
       "contracts": "Pogodbe",
       "quotesTos": "Korak Pogoji uporabe / AGB",
       "documents": "Dokumenti stranke",
-      "documentsHint": "Dokumenti, izmenjani s strankami v njihovem portalu. Dokumenti, ki jih naložijo stranke, jim niso na voljo, dokler jih ne pregledate."
+      "documentsHint": "Dokumenti, izmenjani s strankami v njihovem portalu. Dokumenti, ki jih naložijo stranke, jim niso na voljo, dokler jih ne pregledate.",
+      "dashboardOverview": "Pregled CRM na nadzorni plošči",
+      "dashboardOverviewHint": "Skrij ploščice pregleda CRM na skrbniški nadzorni plošči. Privzeto so prikazane vse; odstranite kljukico, da jih skrijete."
     },
     "paymentDefaults": {
       "help": "Vnaprej izpolnjeno pri vsaki novi ponudbi in računu. V urejevalniku lahko še vedno izberete drugo kombinacijo za posamezen dokument.",
@@ -9686,6 +9727,18 @@
     "customer_documents_allowed_formats": {
       "label": "Vrste datotek, ki jih lahko naložijo stranke",
       "help": "Vsaka datoteka se preveri glede na vsebino. Privzeto je omogočen samo PDF. Preverjanje datotek Word, Excel in OpenDocument je po najboljših močeh: zavrne makre, vdelane predmete in znane načine povezovanja z zunanjo vsebino (vključno s spletnimi povezavami), vendar ne zazna vseh mehanizmov aktivne vsebine teh formatov. Omogočite jih samo za stranke, ki jim zaupate, in take datoteke odpirajte previdno. Datoteke CSV se posredujejo nespremenjene: formula v njih se izvede, ko jo nekdo odpre v preglednici."
+    },
+    "crm_overview_show_revenue": {
+      "label": "Ploščice prihodkov (30 / 90 / 365 dni)"
+    },
+    "crm_overview_show_outstanding": {
+      "label": "Ploščica odprtih plačil"
+    },
+    "crm_overview_show_quotes": {
+      "label": "Tok ponudb (po stanju)"
+    },
+    "crm_overview_show_invoices": {
+      "label": "Tok računov (po stanju)"
     }
   },
   "quoteResponse": {
@@ -10142,7 +10195,8 @@
       },
       "readOnly": "Te bloke lahko vidite, ne morete pa jih spreminjati.",
       "incomplete": "Blok potrebuje ime in angleško besedilo",
-      "deletedElsewhere": "Ta blok je bil izbrisan drugje. Ob shranjevanju bo znova ustvarjen kot nov blok; če spremembe zavržete, se besedilo izgubi."
+      "deletedElsewhere": "Ta blok je bil izbrisan drugje. Ob shranjevanju bo znova ustvarjen kot nov blok; če spremembe zavržete, se besedilo izgubi.",
+      "save": "Shrani"
     },
     "templates": {
       "title": "Predloge pogodb",
@@ -11594,5 +11648,9 @@
     "previousRevenue": "Prihodki {{year}}",
     "compareMonths": "{{months}}: {{change}} v primerjavi z {{year}}",
     "otherCurrencies": "Samo zneski v {{currency}}. Obstajajo tudi prihodki v {{others}}: valuto izberite zgoraj."
+  },
+  "photoSales": {
+    "purchased": "Kupljeno",
+    "linkedCustomer": "Stranka #{{id}}"
   }
 }

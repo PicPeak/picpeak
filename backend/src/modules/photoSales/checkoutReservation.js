@@ -34,12 +34,19 @@ async function frontendOrigin() {
   return base.replace(/\/+$/, '');
 }
 
-function requestMatches(order, gallery, photoIds, promoCode, browserKey, provider, identityHash) {
+function normalizeCustomerAccountId(value) {
+  if (value == null) return null;
+  const num = Number(value);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+function requestMatches(order, gallery, photoIds, promoCode, browserKey, provider, identityHash, customerAccountId = null) {
   const quote = quoteOf(order);
   return order.payment_provider === provider && Number(order.gallery_id) === Number(gallery.id)
     && JSON.stringify(quote.lines.map((line) => line.photoId)) === JSON.stringify(photoIds)
     && quote.promoCode === promoCode && verifyCheckoutBrowser(order, browserKey)
-    && (!promoCode || order.promo_identity_hash === identityHash);
+    && (!promoCode || order.promo_identity_hash === identityHash)
+    && normalizeCustomerAccountId(order.customer_account_id) === normalizeCustomerAccountId(customerAccountId);
 }
 
 function verifyCheckoutBrowser(order, key) {
@@ -47,7 +54,8 @@ function verifyCheckoutBrowser(order, key) {
   return crypto.timingSafeEqual(Buffer.from(order.checkout_browser_hash), Buffer.from(browserHash(key)));
 }
 
-async function reserveCheckout(gallery, body) {
+async function reserveCheckout(gallery, body, { customerAccountId = null } = {}) {
+  const normalizedCustomerAccountId = normalizeCustomerAccountId(customerAccountId);
   const available = await providerConfiguration();
   const provider = body?.provider || available.preferred || 'stripe';
   const configuration = provider === 'stripe' ? await stripeConfiguration() : snipcartSettings.configurationOf(await snipcartSettings.credentials());
@@ -75,7 +83,9 @@ async function reserveCheckout(gallery, body) {
   }
   const existing = await db('photo_purchase_orders').where({ checkout_key: checkoutKey }).first();
   if (existing) {
-    if (!requestMatches(existing, gallery, photoIds, promoCode, browserKey, provider, identityHash)) throw checkoutError('This checkout has changed. Please start again.', 409);
+    if (!requestMatches(existing, gallery, photoIds, promoCode, browserKey, provider, identityHash, normalizedCustomerAccountId)) {
+      throw checkoutError('This checkout has changed. Please start again.', 409);
+    }
     return existing;
   }
   const rows = await sellablePhotos(db, gallery.id).whereIn('photos.id', photoIds)
@@ -137,6 +147,7 @@ async function reserveCheckout(gallery, body) {
     access_token: createPurchaseAccessToken(), email_sent: false, promo_used: false,
     promo_gallery_id: promoApplied ? gallery.id : null,
     promo_identity_hash: identityHash,
+    customer_account_id: normalizedCustomerAccountId,
   };
   try {
     // The unique nullable promo_gallery_id is the cross-process claim. The
@@ -165,7 +176,7 @@ async function reserveCheckout(gallery, body) {
     return { ...order, id: inserted[0]?.id ?? inserted[0] };
   } catch (error) {
     const raced = await db('photo_purchase_orders').where({ checkout_key: checkoutKey }).first();
-    if (raced && requestMatches(raced, gallery, photoIds, promoCode, browserKey, provider, identityHash)) return raced;
+    if (raced && requestMatches(raced, gallery, photoIds, promoCode, browserKey, provider, identityHash, normalizedCustomerAccountId)) return raced;
     if (error.code === 'CHECKOUT_PROMO_BUSY') throw error;
     if (promoApplied && await db('photo_purchase_orders').where({ promo_gallery_id: gallery.id }).first('id')) {
       throw checkoutError('This promo code is already used or reserved by another checkout.', 409, 'PROMO_UNAVAILABLE');

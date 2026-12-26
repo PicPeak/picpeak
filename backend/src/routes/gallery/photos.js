@@ -73,6 +73,19 @@ router.get('/:slug/photos', verifyGalleryAccess, resolveGuest, scopeGuestToFeedb
       notifyGalleryOpened(req.event, req);
     }
     
+    if (parseBooleanInput(req.event.is_priced, false) && Array.isArray(payload?.photos) && payload.photos.length > 0) {
+      const { optionalCustomerAccountId } = require('../../middleware/customerAuth');
+      const { customerPurchasedPhotoIds } = require('../../modules/photoSales/purchaseAccess');
+      const customerAccountId = await optionalCustomerAccountId(req);
+      const ownedIds = customerAccountId
+        ? await customerPurchasedPhotoIds(req.event.id, customerAccountId, req.event)
+        : new Set();
+      payload.photos = payload.photos.map((photo) => ({
+        ...photo,
+        is_purchased: ownedIds.has(Number(photo.id)),
+      }));
+    }
+
     res.json(payload);
   } catch (error) { errorResponse(res, error, 500, 'Failed to fetch photos'); }
 });

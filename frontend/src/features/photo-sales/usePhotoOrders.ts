@@ -9,6 +9,9 @@ export interface PhotoOrderSummary {
   payment_provider: 'snipcart' | 'stripe';
   needs_attention?: boolean;
   buyer_email: string;
+  customer_account_id?: number | null;
+  customer_name?: string | null;
+  customer_email?: string | null;
   total_cents: number;
   currency: string;
   status: PhotoOrderStatus | string;

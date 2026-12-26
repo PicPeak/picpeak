@@ -13,6 +13,7 @@ interface PurchaseBadgePhoto {
   photo_price?: number | null;
   thumbnail_url?: string | null;
   sale_token?: string | null;
+  is_purchased?: boolean;
   type?: string;
   media_type?: string;
 }
@@ -64,6 +65,33 @@ export const PhotoPurchaseBadge: React.FC<{ photo: PurchaseBadgePhoto; className
 
   if (!photoSales.checkoutReady) return null;
   if (photo.type === 'video' || photo.media_type === 'video') return null;
+
+  if (photo.is_purchased) {
+    const purchasedLabel = t('photoSales.purchased', 'Purchased');
+    if (compact) {
+      return (
+        <span
+          role="img"
+          className={twMerge('absolute bottom-2 left-2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full pointer-events-auto [@container_(max-width:8rem)]:h-7 [@container_(max-width:8rem)]:w-7', className)}
+          title={purchasedLabel}
+          aria-label={purchasedLabel}
+          data-photo-purchased="true"
+        >
+          <Check className="w-4 h-4" aria-hidden="true" />
+        </span>
+      );
+    }
+    return (
+      <span
+        className={twMerge('photo-sales-chip absolute bottom-2 left-2 z-10 inline-flex items-center gap-1.5 rounded-full py-1 pl-2 pr-2.5 text-xs font-semibold pointer-events-auto', className)}
+        title={purchasedLabel}
+        data-photo-purchased="true"
+      >
+        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+        {purchasedLabel}
+      </span>
+    );
+  }
 
   const price = effectivePhotoPrice(photoSales.price, photo.photo_price);
   const priceLabel = formatPhotoPrice(price, photoSales.currency || 'EUR');

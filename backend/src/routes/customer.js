@@ -1662,5 +1662,299 @@ router.get('/licences/:id/pdf', customerAuth, noStoreCache, [
   }
 });
 
+// ---- photo purchases (#2348) ------------------------------------------
+
+const PORTAL_VISIBLE_ORDER_STATUSES = [
+  'completed', 'refunded', 'refund_pending', 'refund_failed', 'charged_back',
+];
+
+async function loadOwnedPhotoOrder(req) {
+  const orderId = String(req.params.orderId || '');
+  if (!orderId) return null;
+  return db('photo_purchase_orders')
+    .where({ order_id: orderId, customer_account_id: req.customer.id })
+    .first();
+}
+
+router.get('/photo-orders', customerAuth, async (req, res) => {
+  try {
+    if (!customerMaySeeGalleries(req, res)) return;
+    const { isTrue } = require('../utils/galleryLifecycle');
+    const { sellablePhotos } = require('../modules/photoSales/sellable');
+    const { pauseAdjustedExpiry, verifyPurchaseAccess } = require('../modules/photoSales/purchaseAccess');
+
+    const rows = await db('photo_purchase_orders as ppo')
+      .leftJoin('events as e', 'e.id', 'ppo.gallery_id')
+      .where('ppo.customer_account_id', req.customer.id)
+      .whereIn('ppo.status', PORTAL_VISIBLE_ORDER_STATUSES)
+      .orderBy('ppo.purchased_at', 'desc')
+      .select(
+        'ppo.order_id',
+        'ppo.gallery_id',
+        'ppo.payment_provider',
+        'ppo.status',
+        'ppo.total_cents',
+        'ppo.currency',
+        'ppo.purchased_at',
+        'ppo.expires_at',
+        'e.slug as gallery_slug',
+        'e.event_name as gallery_name',
+        'e.is_active as gallery_is_active',
+        'e.is_archived as gallery_is_archived',
+        'e.temporarily_disabled as gallery_temporarily_disabled',
+        'e.temporarily_disabled_at as gallery_temporarily_disabled_at',
+        'e.expires_at as gallery_expires_at'
+      );
+
+    if (!rows.length) {
+      return res.json({ orders: [] });
+    }
+
+    const orderIds = rows.map((row) => row.order_id);
+    const purchaseRows = await db('photo_purchases')
+      .whereIn('order_id', orderIds)
+      .select('order_id', 'photo_id', 'purchased_at', 'expires_at');
+
+    const galleryIds = [...new Set(rows.map((r) => Number(r.gallery_id)).filter((id) => Number.isInteger(id) && id > 0))];
+    const allPhotoIds = [...new Set(purchaseRows.map((p) => Number(p.photo_id)).filter((id) => Number.isInteger(id) && id > 0))];
+    const photoById = new Map();
+    if (allPhotoIds.length) {
+      for (const galleryId of galleryIds) {
+        // eslint-disable-next-line no-await-in-loop
+        const galleryPhotos = await sellablePhotos(db, galleryId)
+          .whereIn('photos.id', allPhotoIds)
+          .select('photos.id', 'photos.event_id', 'photos.filename', 'photos.original_filename');
+        for (const p of galleryPhotos) {
+          photoById.set(Number(p.id), p);
+        }
+      }
+    }
+
+    const purchasesByOrder = new Map();
+    for (const p of purchaseRows) {
+      if (!purchasesByOrder.has(p.order_id)) purchasesByOrder.set(p.order_id, []);
+      purchasesByOrder.get(p.order_id).push(p);
+    }
+
+    const orders = rows.map((row) => {
+      const gallery = row.gallery_id != null
+        ? {
+          is_active: row.gallery_is_active,
+          is_archived: row.gallery_is_archived,
+          temporarily_disabled: row.gallery_temporarily_disabled,
+          temporarily_disabled_at: row.gallery_temporarily_disabled_at,
+          expires_at: row.gallery_expires_at,
+        }
+        : null;
+      const galleryActive = Boolean(gallery && isTrue(gallery.is_active) && !isTrue(gallery.is_archived));
+      const isPaused = Boolean(gallery && isTrue(gallery.temporarily_disabled));
+      const effectiveExpiresAt = row.status === 'completed'
+        ? pauseAdjustedExpiry(row, gallery)
+        : (row.expires_at || null);
+      const isExpired = row.status === 'completed'
+        ? !verifyPurchaseAccess(row, gallery)
+        : false;
+      const isDownloadable = row.status === 'completed' && !isExpired && !isPaused && galleryActive;
+
+      const orderPurchases = purchasesByOrder.get(row.order_id) || [];
+      const encodedOrderId = encodeURIComponent(row.order_id);
+      const photos = orderPurchases
+        .map((purchase) => {
+          const photo = photoById.get(Number(purchase.photo_id));
+          if (!photo) return null;
+          const rowDownloadable = isDownloadable && verifyPurchaseAccess(purchase, gallery);
+          return {
+            id: Number(photo.id),
+            filename: photo.original_filename || photo.filename || null,
+            thumbnail_url: rowDownloadable
+              ? `/api/customer/photo-orders/${encodedOrderId}/photos/${photo.id}/thumbnail`
+              : null,
+            download_url: rowDownloadable
+              ? `/api/customer/photo-orders/${encodedOrderId}/photos/${photo.id}`
+              : null,
+          };
+        })
+        .filter(Boolean);
+
+      return {
+        order_id: String(row.order_id),
+        gallery_id: row.gallery_id != null ? Number(row.gallery_id) : null,
+        gallery_slug: row.gallery_slug || null,
+        gallery_name: row.gallery_name || null,
+        payment_provider: row.payment_provider,
+        status: String(row.status),
+        total_cents: Number(row.total_cents || 0),
+        currency: String(row.currency || 'EUR'),
+        purchased_at: row.purchased_at || null,
+        expires_at: effectiveExpiresAt,
+        is_expired: isExpired,
+        is_paused: isPaused,
+        is_downloadable: isDownloadable,
+        photo_count: orderPurchases.length,
+        photos,
+      };
+    });
+
+    return res.json({ orders });
+  } catch (error) {
+    return errorResponse(res, error, 500, 'Failed to load photo orders');
+  }
+});
+
+router.get('/photo-orders/:orderId/photos/:photoId', customerAuth, require('../middleware/noStoreCache').noStoreCache, async (req, res) => {
+  try {
+    if (!customerMaySeeGalleries(req, res)) return;
+    const fs = require('fs');
+    const photoEdits = require('../services/photoEdits');
+    const { isTrue } = require('../utils/galleryLifecycle');
+    const { sellablePhotos } = require('../modules/photoSales/sellable');
+    const { verifyPurchaseAccess } = require('../modules/photoSales/purchaseAccess');
+    const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('../services/photoResolver');
+    const { getStorage } = require('../services/storage');
+    const { resolvePhotoContentType } = require('../utils/photoContentType');
+    const { getUseOriginalFilenames, pickRawDownloadName } = require('../services/downloadFilenameService');
+
+    const photoId = Number(req.params.photoId);
+    if (!Number.isInteger(photoId) || photoId <= 0) {
+      return res.status(404).json({ error: 'Photo not found' });
+    }
+
+    const order = await loadOwnedPhotoOrder(req);
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    const event = order.gallery_id
+      ? await db('events').where({ id: order.gallery_id }).first()
+      : null;
+    if (!event || !isTrue(event.is_active) || isTrue(event.is_archived)) {
+      return res.status(403).json({ error: 'Gallery is not available' });
+    }
+    if (isTrue(event.temporarily_disabled)) {
+      return res.status(403).json({ error: 'This gallery is temporarily unavailable.', code: 'GALLERY_TEMPORARILY_DISABLED' });
+    }
+    if (order.status !== 'completed' || !verifyPurchaseAccess(order, event)) {
+      return res.status(403).json({ error: 'Access expired' });
+    }
+
+    const purchaseRow = await db('photo_purchases')
+      .where({ order_id: order.order_id, photo_id: photoId })
+      .first('id', 'photo_id', 'expires_at', 'purchased_at');
+    if (!purchaseRow || !verifyPurchaseAccess(purchaseRow, event)) {
+      return res.status(403).json({ error: 'This order does not include this photo or access has expired' });
+    }
+
+    const photo = await photoEdits.deliveredPhoto(
+      await sellablePhotos(db, event.id).where('photos.id', photoId).first('photos.*'),
+      { headOnly: req.method === 'HEAD' }
+    );
+    if (!photo) return res.status(404).json({ error: 'Photo not found' });
+
+    const headers = {
+      'Content-Type': resolvePhotoContentType(photo),
+      'Content-Disposition': buildContentDisposition(pickRawDownloadName(photo, await getUseOriginalFilenames())),
+      'Cache-Control': 'private, no-store',
+    };
+
+    const storageKey = resolvePhotoStorageKey(event, photo);
+    if (storageKey) {
+      const storage = getStorage();
+      const stat = await storage.stat(storageKey);
+      if (!stat) return res.status(404).json({ error: 'Photo file not found' });
+      const stream = await storage.get(storageKey);
+      res.set({ ...headers, 'Content-Length': stat.size });
+      return pipeStreamToResponse(stream, res, { context: `customer portal download of photo ${photo.id}` });
+    }
+
+    const filePath = resolvePhotoFilePath(event, photo);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Photo file not found' });
+    res.set(headers);
+    return res.sendFile(filePath, (error) => {
+      if (error && !res.headersSent) {
+        logger.warn(`Customer portal download of photo ${photo.id} failed: ${error.message}`);
+        res.status(500).json({ error: 'Failed to download photo' });
+      }
+    });
+  } catch (error) {
+    return errorResponse(res, error, 500, 'Failed to download purchased photo');
+  }
+});
+
+router.get('/photo-orders/:orderId/photos/:photoId/thumbnail', customerAuth, require('../middleware/noStoreCache').noStoreCache, async (req, res) => {
+  try {
+    if (!customerMaySeeGalleries(req, res)) return;
+    const photoEdits = require('../services/photoEdits');
+    const { isTrue } = require('../utils/galleryLifecycle');
+    const { sellablePhotos } = require('../modules/photoSales/sellable');
+    const { verifyPurchaseAccess } = require('../modules/photoSales/purchaseAccess');
+    const { ensureThumbnail } = require('../services/imageProcessor');
+    const { isPresentationRenditionKey } = require('../services/galleryAssetPolicy');
+    const { getStorage } = require('../services/storage');
+
+    const photoId = Number(req.params.photoId);
+    if (!Number.isInteger(photoId) || photoId <= 0) {
+      return res.status(404).json({ error: 'Photo not found' });
+    }
+
+    const order = await loadOwnedPhotoOrder(req);
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    const event = order.gallery_id
+      ? await db('events').where({ id: order.gallery_id }).first()
+      : null;
+    if (!event || !isTrue(event.is_active) || isTrue(event.is_archived)) {
+      return res.status(403).json({ error: 'Gallery is not available' });
+    }
+    if (isTrue(event.temporarily_disabled)) {
+      return res.status(403).json({ error: 'This gallery is temporarily unavailable.', code: 'GALLERY_TEMPORARILY_DISABLED' });
+    }
+    if (order.status !== 'completed' || !verifyPurchaseAccess(order, event)) {
+      return res.status(403).json({ error: 'Access expired' });
+    }
+
+    const purchaseRow = await db('photo_purchases')
+      .where({ order_id: order.order_id, photo_id: photoId })
+      .first('id', 'photo_id', 'expires_at', 'purchased_at');
+    if (!purchaseRow || !verifyPurchaseAccess(purchaseRow, event)) {
+      return res.status(403).json({ error: 'This order does not include this photo or access has expired' });
+    }
+
+    const photo = await sellablePhotos(db, event.id)
+      .where('photos.id', photoId)
+      .first('photos.*');
+    if (!photo) {
+      return res.status(404).json({ error: 'Photo not found' });
+    }
+
+    const storage = getStorage();
+    const forRendition = await photoEdits.renditionRequestRow(photo, req.method);
+    let thumbnailPath = await ensureThumbnail(forRendition);
+    if (thumbnailPath && !isPresentationRenditionKey(thumbnailPath, 'thumbnail')) {
+      thumbnailPath = await ensureThumbnail(forRendition, { force: true, checkSettings: true });
+    }
+
+    if (thumbnailPath && isPresentationRenditionKey(thumbnailPath, 'thumbnail')) {
+      const stat = await storage.stat(thumbnailPath);
+      if (stat) {
+        res.set({
+          'Content-Type': 'image/jpeg',
+          'Content-Length': stat.size,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        const stream = await storage.get(thumbnailPath);
+        return pipeStreamToResponse(stream, res, { context: `customer portal thumbnail of photo ${photo.id}` });
+      }
+    }
+
+    // Never fall back to streaming the unwatermarked full-resolution original.
+    return res.status(404).json({ error: 'Thumbnail not found' });
+  } catch (error) {
+    return errorResponse(res, error, 500, 'Failed to load thumbnail');
+  }
+});
+
 module.exports = router;
 

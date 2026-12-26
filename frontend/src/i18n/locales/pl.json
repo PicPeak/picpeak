@@ -9012,7 +9012,9 @@
     "ordersSummary_few": "{{count}} opłacone zamówienia · przychód {{revenue}}",
     "ordersSummary_many": "{{count}} opłaconych zamówień · przychód {{revenue}}",
     "photoCount_few": "{{count}} zdjęcia",
-    "photoCount_many": "{{count}} zdjęć"
+    "photoCount_many": "{{count}} zdjęć",
+    "purchased": "Kupione",
+    "linkedCustomer": "Klient #{{id}}"
   },
   "photos": {
     "moveToCategory_one": "Przenieś {{count}} zdjęcie do kategorii",
@@ -9344,7 +9346,8 @@
       "company": "Firma",
       "companyById": "Firma {{id}}",
       "switchFailed": "Nie udało się przełączyć firmy. Spróbuj ponownie.",
-      "licences": "Licencje"
+      "licences": "Licencje",
+      "purchases": "Zakupy"
     },
     "comingSoon": {
       "tag": "Wkrótce"
@@ -9638,6 +9641,35 @@
       "requestsHeading": "Zapytania o licencje",
       "noRequests": "Nie złożono żadnych zapytań o licencje.",
       "requestItem": "Zapytanie o licencję #{{id}}"
+    },
+    "purchases": {
+      "title": "Kupione zdjęcia",
+      "subtitle": "Pobieraj kupione zdjęcia w pełnej rozdzielczości bez znaków wodnych, dopóki dostęp jest aktywny.",
+      "loading": "Ładowanie zakupów…",
+      "emptyTitle": "Brak kupionych zdjęć",
+      "emptyDescription": "Zdjęcia kupione po zalogowaniu na konto pojawią się tutaj do łatwego pobrania.",
+      "unknownGallery": "Galeria",
+      "purchasedOn": "Kupiono {{date}}",
+      "photoCount_one": "{{count}} zdjęcie",
+      "photoCount_other": "{{count}} zdjęć",
+      "accessUntil": "Pobieranie do {{date}}",
+      "expiredOn": "Dostęp wygasł {{date}}",
+      "pausedNotice": "Ta galeria jest tymczasowo wstrzymana. Pobieranie zostanie automatycznie wznowione po jej ponownym otwarciu.",
+      "refundedNotice": "To zamówienie zostało zwrócone, więc pobieranie nie jest już dostępne.",
+      "expiredNotice": "Okres pobierania dla tego zamówienia zakończył się. Skontaktuj się ze studiem, aby odnowić dostęp.",
+      "photoAlt": "Kupione zdjęcie",
+      "downloadPaused": "Wstrzymano",
+      "downloadUnavailable": "Pobieranie niedostępne",
+      "noPhotosAvailable": "Zdjęcia z tego zamówienia nie są już dostępne.",
+      "status": {
+        "active": "Aktywne",
+        "expired": "Wygasło",
+        "paused": "Wstrzymane",
+        "refunded": "Zwrócone",
+        "refundPending": "Zwrot w toku",
+        "refundFailed": "Zwrot nieudany",
+        "chargedBack": "Obciążenie zwrotne"
+      }
     }
   },
   "customers": {
@@ -10210,6 +10242,11 @@
         "noLogin": "Bez loginu"
       },
       "signerHint": "Kontakty podpisują umowę tylko wtedy, gdy są w niej wskazane jako sygnatariusze."
+    },
+    "photoOrders": {
+      "title": "Zakupy zdjęć",
+      "empty": "Brak zakupów zdjęć powiązanych z tym klientem.",
+      "gallery": "Galeria"
     }
   },
   "clients": {
