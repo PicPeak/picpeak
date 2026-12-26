@@ -1337,6 +1337,7 @@ async function startServerInternal() {
     require('./src/services/contract/signingSignals').startSigningSignals();
     require('./src/services/printSales/worker').start();
     require('./src/services/albumDrafts/worker').start();
+    require('./src/services/marksDigestWorker').start();
     // Custom-resolution download archives (#858) are disposable renditions —
     // sweep them once their TTL passes so .download-cache doesn't grow forever.
     // Best-effort, as before the scheduler refactor: a transient DB error on

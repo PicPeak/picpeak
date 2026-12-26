@@ -2375,7 +2375,11 @@
       "lightboxMaxZoom": "Zoom máximo do visualizador",
       "lightboxMaxZoomHelp": "Permite que os visitantes ampliem as imagens além do tamanho original em pixels. Um zoom maior amplia os pixels existentes; não acrescenta detalhes à imagem. Intervalo permitido: 100–1000. Padrão: 100. Vale para todas as galerias, inclusive as existentes.",
       "defaultFeedbackEnabled": "Ativar o feedback dos convidados por padrão",
-      "defaultFeedbackEnabledHelp": "Marca previamente \"Feedback dos convidados\" ao criar novos eventos. As opções individuais de feedback (curtidas, avaliações, comentários) ainda podem ser personalizadas por evento."
+      "defaultFeedbackEnabledHelp": "Marca previamente \"Feedback dos convidados\" ao criar novos eventos. As opções individuais de feedback (curtidas, avaliações, comentários) ainda podem ser personalizadas por evento.",
+      "defaultNotifyMarksChanged": "Enviar e-mail ao estúdio quando as marcações de um convidado mudarem",
+      "defaultNotifyMarksChangedHelp": "Envia um e-mail de resumo agrupado quando um convidado curte, favorita ou aplica etiquetas de cor a fotos, sem exigir «Finalizar seleção».",
+      "defaultNotifyMarksDelayMinutes": "Atraso da notificação (minutos)",
+      "defaultNotifyMarksDelayHelp": "Tempo de espera após a última alteração antes do envio (1–60 minutos, padrão: 2)."
     },
     "imageSecurity": {
       "title": "Proteção de Imagem",
@@ -2594,7 +2598,7 @@
       "filterHelp": "Caminho com pontos → valor esperado. Todas as chaves devem corresponder (E). Use um array para \"qualquer um de\".",
       "filterError": "O filtro deve ser um JSON válido",
       "templatePlaceholder": "Nova galeria: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Substitui o envelope JSON padrão como corpo da requisição. Apenas substituição ${dot.path} a partir do payload — sem lógica, sem expressões.",
+      "templateHelp": "Substitui o envelope JSON padrão como corpo da requisição. Apenas substituição ${dot.path} a partir do payload — modelos JSON escapam strings automaticamente, ou use ${json:dot.path}.",
       "copyButton": "Copiar",
       "dismiss": "Dispensar",
       "copied": "Copiado",
@@ -2657,7 +2661,31 @@
         "notFoundHint": "Ele pode ter sido excluído. Configurações › Webhooks lista os existentes."
       },
       "deleteAction": "Excluir webhook",
-      "loadFailed": "Não foi possível carregar os webhooks"
+      "loadFailed": "Não foi possível carregar os webhooks",
+      "presetLabel": "Predefinição",
+      "presetCustom": "Personalizado",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Preenche um corpo de notificação em texto simples para o ntfy.sh ou seu servidor ntfy próprio. Substitua o nome do tópico na URL.",
+      "presetTelegramHint": "Preenche um payload JSON para a API de Bots do Telegram. Substitua <TOKEN> na URL e YOUR_CHAT_ID no modelo.",
+      "presetWhatsappHint": "Preenche um payload JSON para uma ponte de webhook do WhatsApp (ex.: n8n, Make ou Evolution API). Para mensagens diretas a clientes via Meta Cloud API, configure Configurações → WhatsApp.",
+      "presetSlackHint": "Preenche um payload JSON para um Incoming Webhook do Slack. Cole acima a URL do seu webhook do Slack.",
+      "presetDiscordHint": "Preenche um payload JSON para um webhook do Discord. Cole acima a URL do webhook do canal do Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/seu-topico-picpeak",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Excluir dados de contato do cliente e token de compartilhamento",
+      "excludePiiHelp": "Remove nome, e-mail, telefone do cliente e o link/token de compartilhamento da galeria dos payloads, mantendo IDs da galeria, nomes, nomes de arquivos e links administrativos.",
+      "privacyBadge": "Sem PII",
+      "editingNotice": "Editando «{{name}}»",
+      "saveChanges": "Salvar alterações",
+      "updatedToast": "Webhook atualizado",
+      "edit": "Editar"
     },
     "eventTypes": {
       "title": "Tipos de evento"
@@ -6582,7 +6610,11 @@
       "requireGuestForDownloadDesc": "Os convidados informam o nome antes de qualquer download. Visualizações e downloads aparecem então por convidado em Convidados.",
       "guestPrivacyText": "Aviso de privacidade na solicitação de nome",
       "guestPrivacyTextPlaceholder": "ex.: Usamos seu nome apenas para ver quem baixou quais fotos. Peça a remoção a qualquer momento.",
-      "guestPrivacyTextHint": "Opcional. Exibido aos convidados quando o nome é solicitado."
+      "guestPrivacyTextHint": "Opcional. Exibido aos convidados quando o nome é solicitado.",
+      "notifyMarksChanged": "Enviar e-mail ao estúdio quando as marcações de um convidado mudarem",
+      "notifyMarksChangedDesc": "Envia um e-mail de resumo agrupado quando um convidado curte, favorita ou aplica etiquetas de cor a fotos, sem exigir «Finalizar seleção».",
+      "notifyMarksDelayMinutes": "Atraso da notificação (minutos)",
+      "notifyMarksDelayHint": "Tempo de espera após a última alteração do convidado antes de enviar o resumo (1–60 minutos, padrão: 2)."
     },
     "moderated": "Feedback moderado",
     "deleted": "Feedback excluído",

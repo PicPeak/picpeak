@@ -95,7 +95,7 @@ const TEMPLATES = {
   // 1733, A1). To the gallery's admin address; is_selection / is_approval say
   // which, exactly one of them is set.
   selection_submitted: {
-    variables: ['event_name', 'guest_name', 'item_count', 'rejected_count', 'note', 'admin_link', 'is_selection', 'is_approval'],
+    variables: ['event_name', 'guest_name', 'item_count', 'rejected_count', 'note', 'filenames_list', 'lightroom_search', 'admin_link', 'is_selection', 'is_approval'],
     en: {
       subject: '{{#if is_selection}}Selection finished{{/if}}{{#if is_approval}}Edited photos approved{{/if}}: {{event_name}}',
       body_html: `<h2>{{#if is_selection}}Selection finished{{/if}}{{#if is_approval}}Edited photos approved{{/if}}</h2>
@@ -106,9 +106,11 @@ const TEMPLATES = {
 {{#if is_approval}}<p>Approved photos: <strong>{{item_count}}</strong></p>{{/if}}
 {{#if rejected_count}}<p>Rejected photos: {{rejected_count}}</p>{{/if}}
 {{#if is_approval}}<p>The decisions are locked for this guest until you reopen the approval.</p>{{/if}}
+{{#if filenames_list}}<p><strong>Files:</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{filenames_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Lightroom search: <code>{{lightroom_search}}</code></p>{{/if}}
 {{#if note}}<p>Note: {{note}}</p>{{/if}}
 <p><a href="{{admin_link}}">Open the gallery</a></p>`,
-      body_text: '{{#if is_selection}}Selection finished{{/if}}{{#if is_approval}}Edited photos approved{{/if}}\n\nGallery: "{{event_name}}"{{#if guest_name}}\nGuest: {{guest_name}}{{/if}}{{#if is_selection}}\nSelected photos: {{item_count}}\n\nThe picks are locked for this guest until you reopen the selection.{{/if}}{{#if is_approval}}\nApproved photos: {{item_count}}{{/if}}{{#if rejected_count}}\nRejected photos: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nThe decisions are locked for this guest until you reopen the approval.{{/if}}{{#if note}}\n\nNote: {{note}}{{/if}}\n\n{{admin_link}}',
+      body_text: '{{#if is_selection}}Selection finished{{/if}}{{#if is_approval}}Edited photos approved{{/if}}\n\nGallery: "{{event_name}}"{{#if guest_name}}\nGuest: {{guest_name}}{{/if}}{{#if is_selection}}\nSelected photos: {{item_count}}\n\nThe picks are locked for this guest until you reopen the selection.{{/if}}{{#if is_approval}}\nApproved photos: {{item_count}}{{/if}}{{#if rejected_count}}\nRejected photos: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nThe decisions are locked for this guest until you reopen the approval.{{/if}}{{#if filenames_list}}\n\nFiles:\n{{filenames_list}}{{/if}}{{#if lightroom_search}}\n\nLightroom search: {{lightroom_search}}{{/if}}{{#if note}}\n\nNote: {{note}}{{/if}}\n\n{{admin_link}}',
     },
     de: {
       subject: '{{#if is_selection}}Auswahl abgeschlossen{{/if}}{{#if is_approval}}Bearbeitete Fotos freigegeben{{/if}}: {{event_name}}',
@@ -120,9 +122,39 @@ const TEMPLATES = {
 {{#if is_approval}}<p>Freigegebene Fotos: <strong>{{item_count}}</strong></p>{{/if}}
 {{#if rejected_count}}<p>Abgelehnte Fotos: {{rejected_count}}</p>{{/if}}
 {{#if is_approval}}<p>Die Entscheidungen dieses Gastes sind gesperrt, bis Sie die Freigabe wieder öffnen.</p>{{/if}}
+{{#if filenames_list}}<p><strong>Dateien:</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{filenames_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Lightroom-Suche: <code>{{lightroom_search}}</code></p>{{/if}}
 {{#if note}}<p>Anmerkung: {{note}}</p>{{/if}}
 <p><a href="{{admin_link}}">Galerie öffnen</a></p>`,
-      body_text: '{{#if is_selection}}Auswahl abgeschlossen{{/if}}{{#if is_approval}}Bearbeitete Fotos freigegeben{{/if}}\n\nGalerie: „{{event_name}}“{{#if guest_name}}\nGast: {{guest_name}}{{/if}}{{#if is_selection}}\nAusgewählte Fotos: {{item_count}}\n\nDie Auswahl dieses Gastes ist gesperrt, bis Sie sie wieder öffnen.{{/if}}{{#if is_approval}}\nFreigegebene Fotos: {{item_count}}{{/if}}{{#if rejected_count}}\nAbgelehnte Fotos: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nDie Entscheidungen dieses Gastes sind gesperrt, bis Sie die Freigabe wieder öffnen.{{/if}}{{#if note}}\n\nAnmerkung: {{note}}{{/if}}\n\n{{admin_link}}',
+      body_text: '{{#if is_selection}}Auswahl abgeschlossen{{/if}}{{#if is_approval}}Bearbeitete Fotos freigegeben{{/if}}\n\nGalerie: „{{event_name}}“{{#if guest_name}}\nGast: {{guest_name}}{{/if}}{{#if is_selection}}\nAusgewählte Fotos: {{item_count}}\n\nDie Auswahl dieses Gastes ist gesperrt, bis Sie sie wieder öffnen.{{/if}}{{#if is_approval}}\nFreigegebene Fotos: {{item_count}}{{/if}}{{#if rejected_count}}\nAbgelehnte Fotos: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nDie Entscheidungen dieses Gastes sind gesperrt, bis Sie die Freigabe wieder öffnen.{{/if}}{{#if filenames_list}}\n\nDateien:\n{{filenames_list}}{{/if}}{{#if lightroom_search}}\n\nLightroom-Suche: {{lightroom_search}}{{/if}}{{#if note}}\n\nAnmerkung: {{note}}{{/if}}\n\n{{admin_link}}',
+    },
+  },
+  // Debounced guest marks-changed digest email (issue 2893).
+  marks_changed: {
+    variables: ['event_name', 'guest_name', 'current_count', 'added_count', 'removed_count', 'newly_marked_list', 'unmarked_list', 'currently_marked_list', 'lightroom_search', 'admin_link'],
+    en: {
+      subject: 'Marks changed: {{event_name}} ({{#if guest_name}}{{guest_name}}, {{/if}}{{current_count}} photos)',
+      body_html: `<h2>Marks changed</h2>
+<p>Gallery: "{{event_name}}"</p>
+{{#if guest_name}}<p>Guest: {{guest_name}}</p>{{/if}}
+{{#if newly_marked_list}}<p><strong>Newly marked (+{{added_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{newly_marked_list}}</pre>{{/if}}
+{{#if unmarked_list}}<p><strong>Unmarked (-{{removed_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{unmarked_list}}</pre>{{/if}}
+{{#if currently_marked_list}}<p><strong>Currently marked ({{current_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{currently_marked_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Lightroom search: <code>{{lightroom_search}}</code></p>{{/if}}
+<p><a href="{{admin_link}}">Open the gallery</a></p>`,
+      body_text: 'Marks changed\n\nGallery: "{{event_name}}"{{#if guest_name}}\nGuest: {{guest_name}}{{/if}}{{#if newly_marked_list}}\n\nNewly marked (+{{added_count}}):\n{{newly_marked_list}}{{/if}}{{#if unmarked_list}}\n\nUnmarked (-{{removed_count}}):\n{{unmarked_list}}{{/if}}{{#if currently_marked_list}}\n\nCurrently marked ({{current_count}}):\n{{currently_marked_list}}{{/if}}{{#if lightroom_search}}\n\nLightroom search: {{lightroom_search}}{{/if}}\n\n{{admin_link}}',
+    },
+    de: {
+      subject: 'Markierungen geändert: {{event_name}} ({{#if guest_name}}{{guest_name}}, {{/if}}{{current_count}} Fotos)',
+      body_html: `<h2>Markierungen geändert</h2>
+<p>Galerie: „{{event_name}}“</p>
+{{#if guest_name}}<p>Gast: {{guest_name}}</p>{{/if}}
+{{#if newly_marked_list}}<p><strong>Neu markiert (+{{added_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{newly_marked_list}}</pre>{{/if}}
+{{#if unmarked_list}}<p><strong>Markierung entfernt (-{{removed_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{unmarked_list}}</pre>{{/if}}
+{{#if currently_marked_list}}<p><strong>Aktuell markiert ({{current_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{currently_marked_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Lightroom-Suche: <code>{{lightroom_search}}</code></p>{{/if}}
+<p><a href="{{admin_link}}">Galerie öffnen</a></p>`,
+      body_text: 'Markierungen geändert\n\nGalerie: „{{event_name}}“{{#if guest_name}}\nGast: {{guest_name}}{{/if}}{{#if newly_marked_list}}\n\nNeu markiert (+{{added_count}}):\n{{newly_marked_list}}{{/if}}{{#if unmarked_list}}\n\nMarkierung entfernt (-{{removed_count}}):\n{{unmarked_list}}{{/if}}{{#if currently_marked_list}}\n\nAktuell markiert ({{current_count}}):\n{{currently_marked_list}}{{/if}}{{#if lightroom_search}}\n\nLightroom-Suche: {{lightroom_search}}{{/if}}\n\n{{admin_link}}',
     },
   },
 };
@@ -150,6 +182,36 @@ const PREVIOUS_DEFAULTS = {
 <p><a href="{{gallery_link}}">Galerie öffnen</a></p>
 <p>Die Galerie ist bis zum {{expiry_date}} verfügbar.</p>`,
       body_text: 'Ihre vollständige Galerie ist da\n\nGuten Tag {{host_name}},\n\nAlle Fotos von „{{event_name}}“ sind jetzt in Ihrer Galerie: {{photo_count}} Fotos, inklusive der ersten Auswahl, die Sie bereits erhalten haben.\n\nGalerie öffnen: {{gallery_link}}\n\nDie Galerie ist bis zum {{expiry_date}} verfügbar.',
+    },
+  },
+  selection_submitted: {
+    en: {
+      subject: '{{#if is_selection}}Selection finished{{/if}}{{#if is_approval}}Edited photos approved{{/if}}: {{event_name}}',
+      body_html: `<h2>{{#if is_selection}}Selection finished{{/if}}{{#if is_approval}}Edited photos approved{{/if}}</h2>
+<p>Gallery: "{{event_name}}"</p>
+{{#if guest_name}}<p>Guest: {{guest_name}}</p>{{/if}}
+{{#if is_selection}}<p>Selected photos: <strong>{{item_count}}</strong></p>
+<p>The picks are locked for this guest until you reopen the selection.</p>{{/if}}
+{{#if is_approval}}<p>Approved photos: <strong>{{item_count}}</strong></p>{{/if}}
+{{#if rejected_count}}<p>Rejected photos: {{rejected_count}}</p>{{/if}}
+{{#if is_approval}}<p>The decisions are locked for this guest until you reopen the approval.</p>{{/if}}
+{{#if note}}<p>Note: {{note}}</p>{{/if}}
+<p><a href="{{admin_link}}">Open the gallery</a></p>`,
+      body_text: '{{#if is_selection}}Selection finished{{/if}}{{#if is_approval}}Edited photos approved{{/if}}\n\nGallery: "{{event_name}}"{{#if guest_name}}\nGuest: {{guest_name}}{{/if}}{{#if is_selection}}\nSelected photos: {{item_count}}\n\nThe picks are locked for this guest until you reopen the selection.{{/if}}{{#if is_approval}}\nApproved photos: {{item_count}}{{/if}}{{#if rejected_count}}\nRejected photos: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nThe decisions are locked for this guest until you reopen the approval.{{/if}}{{#if note}}\n\nNote: {{note}}{{/if}}\n\n{{admin_link}}',
+    },
+    de: {
+      subject: '{{#if is_selection}}Auswahl abgeschlossen{{/if}}{{#if is_approval}}Bearbeitete Fotos freigegeben{{/if}}: {{event_name}}',
+      body_html: `<h2>{{#if is_selection}}Auswahl abgeschlossen{{/if}}{{#if is_approval}}Bearbeitete Fotos freigegeben{{/if}}</h2>
+<p>Galerie: „{{event_name}}“</p>
+{{#if guest_name}}<p>Gast: {{guest_name}}</p>{{/if}}
+{{#if is_selection}}<p>Ausgewählte Fotos: <strong>{{item_count}}</strong></p>
+<p>Die Auswahl dieses Gastes ist gesperrt, bis Sie sie wieder öffnen.</p>{{/if}}
+{{#if is_approval}}<p>Freigegebene Fotos: <strong>{{item_count}}</strong></p>{{/if}}
+{{#if rejected_count}}<p>Abgelehnte Fotos: {{rejected_count}}</p>{{/if}}
+{{#if is_approval}}<p>Die Entscheidungen dieses Gastes sind gesperrt, bis Sie die Freigabe wieder öffnen.</p>{{/if}}
+{{#if note}}<p>Anmerkung: {{note}}</p>{{/if}}
+<p><a href="{{admin_link}}">Galerie öffnen</a></p>`,
+      body_text: '{{#if is_selection}}Auswahl abgeschlossen{{/if}}{{#if is_approval}}Bearbeitete Fotos freigegeben{{/if}}\n\nGalerie: „{{event_name}}“{{#if guest_name}}\nGast: {{guest_name}}{{/if}}{{#if is_selection}}\nAusgewählte Fotos: {{item_count}}\n\nDie Auswahl dieses Gastes ist gesperrt, bis Sie sie wieder öffnen.{{/if}}{{#if is_approval}}\nFreigegebene Fotos: {{item_count}}{{/if}}{{#if rejected_count}}\nAbgelehnte Fotos: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nDie Entscheidungen dieses Gastes sind gesperrt, bis Sie die Freigabe wieder öffnen.{{/if}}{{#if note}}\n\nAnmerkung: {{note}}{{/if}}\n\n{{admin_link}}',
     },
   },
 };

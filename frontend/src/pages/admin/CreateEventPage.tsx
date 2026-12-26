@@ -116,6 +116,8 @@ interface FormData {
     // Guest identity before downloading (issue 2503).
     require_guest_for_download?: boolean;
     guest_privacy_text?: string | null;
+    notify_marks_changed?: boolean;
+    notify_marks_delay_seconds?: number;
   };
   // Client access (#172)
   client_access_enabled: boolean;
@@ -212,6 +214,8 @@ export const CreateEventPage: React.FC = () => {
       moderate_comments: true,
       show_feedback_to_guests: true,
       identity_mode: 'simple',
+      notify_marks_changed: false,
+      notify_marks_delay_seconds: 120,
     },
     client_access_enabled: false,
     client_password: '',
@@ -387,7 +391,9 @@ export const CreateEventPage: React.FC = () => {
     const downloadLimit = take('event_default_download_limit');
     const guestNameMode = take('event_default_guest_name_mode');
     const feedbackEnabled = take('event_default_feedback_enabled');
-    if (!requirePassword && !downloadLimit && !guestNameMode && !feedbackEnabled) return;
+    const notifyMarksChangedDefault = take('event_default_notify_marks_changed');
+    const notifyMarksDelayDefault = take('event_default_notify_marks_delay_seconds');
+    if (!requirePassword && !downloadLimit && !guestNameMode && !feedbackEnabled && !notifyMarksChangedDefault && !notifyMarksDelayDefault) return;
     setFormData(prev => {
       const next = { ...prev };
       if (requirePassword) {
@@ -400,19 +406,29 @@ export const CreateEventPage: React.FC = () => {
         next.guest_name_mode = publicSettings.event_default_guest_name_mode || 'off';
         next.show_credits_to_guests = publicSettings.event_default_show_credits_to_guests === true;
       }
-      if (feedbackEnabled) {
+      if (feedbackEnabled || notifyMarksChangedDefault || notifyMarksDelayDefault) {
         next.feedback_settings = {
           ...prev.feedback_settings,
-          feedback_enabled: publicSettings.event_default_feedback_enabled === true,
-          allow_ratings: publicSettings.event_default_allow_ratings !== false,
-          allow_likes: publicSettings.event_default_allow_likes !== false,
-          allow_favorites: publicSettings.event_default_allow_favorites !== false,
-          allow_comments: publicSettings.event_default_allow_comments !== false,
-          allow_reactions: publicSettings.event_default_allow_reactions !== false,
-          allow_color_labels: publicSettings.event_default_allow_color_labels === true,
-          allow_decisions: publicSettings.event_default_allow_decisions === true,
-          allow_favorite_lists: publicSettings.event_default_allow_favorite_lists === true,
-          keybind_mode: publicSettings.event_default_keybind_mode === 'lightroom' ? 'lightroom' : 'colors'
+          ...(feedbackEnabled ? {
+            feedback_enabled: publicSettings.event_default_feedback_enabled === true,
+            allow_ratings: publicSettings.event_default_allow_ratings !== false,
+            allow_likes: publicSettings.event_default_allow_likes !== false,
+            allow_favorites: publicSettings.event_default_allow_favorites !== false,
+            allow_comments: publicSettings.event_default_allow_comments !== false,
+            allow_reactions: publicSettings.event_default_allow_reactions !== false,
+            allow_color_labels: publicSettings.event_default_allow_color_labels === true,
+            allow_decisions: publicSettings.event_default_allow_decisions === true,
+            allow_favorite_lists: publicSettings.event_default_allow_favorite_lists === true,
+            keybind_mode: publicSettings.event_default_keybind_mode === 'lightroom' ? 'lightroom' : 'colors',
+          } : {}),
+          ...(notifyMarksChangedDefault ? {
+            notify_marks_changed: publicSettings.event_default_notify_marks_changed === true,
+          } : {}),
+          ...(notifyMarksDelayDefault ? {
+            notify_marks_delay_seconds: typeof publicSettings.event_default_notify_marks_delay_seconds === 'number'
+              ? publicSettings.event_default_notify_marks_delay_seconds
+              : 120,
+          } : {}),
         };
       }
       return next;
@@ -689,6 +705,8 @@ export const CreateEventPage: React.FC = () => {
         require_guest_for_download: !!feedbackSettings.require_guest_for_download,
         guest_privacy_text: feedbackSettings.guest_privacy_text || null,
       } : {}),
+      notify_marks_changed: !!feedbackSettings.notify_marks_changed,
+      notify_marks_delay_seconds: feedbackSettings.notify_marks_delay_seconds ?? 120,
       // Client access (#172)
       client_access_enabled: formData.client_access_enabled,
       client_password: formData.client_access_enabled ? formData.client_password : undefined,

@@ -25,6 +25,7 @@ const {
 const { IDENTITY_PRESERVING_NORMALIZE_EMAIL } = require('../utils/emailNormalization');
 const { normalizeAnnotation } = require('../utils/photoAnnotation');
 const favoriteLists = require('../services/favoriteLists');
+const marksDigestService = require('../services/marksDigestService');
 
 // Most photos one bulk rating request may name (issue 1733).
 const BULK_RATING_MAX_PHOTOS = 200;
@@ -985,6 +986,8 @@ router.post('/:slug/selection/submit',
           guestName,
           guestIdentifier: viewer.guestIdentifier,
           rejected: result.rejected,
+          filenames: result.filenames,
+          lightroomSearch: result.lightroomSearch,
         });
       } catch (notifyError) {
         // Stored already; the guest's submission stands without the notice.
@@ -1108,11 +1111,22 @@ router.delete('/:slug/favorite-lists/:listId',
       const refusal = favoriteListRefusal(req, settings);
       if (refusal) return res.status(refusal.status).json(refusal.body);
       if (await rateLimited(req, res, 'favorite_list')) return;
-      const result = await favoriteLists.remove(req.event.id, await selectionViewer(req), req.params.listId);
+      const viewer = await selectionViewer(req);
+      const baseline = await marksDigestService.captureBaselineIfNeeded(req.event.id, viewer, 'favorite');
+      const result = await favoriteLists.remove(req.event.id, viewer, req.params.listId);
       if (favoriteListWriteError(res, result)) return;
       // After the commit, as for a favourite: favorite_count is per guest.
       for (const photoId of result.photo_ids) {
         await feedbackService.updatePhotoFeedbackStats(photoId);
+      }
+      if (result.removed > 0) {
+        await marksDigestService.recordMarkChange(req.event.id, {
+          guestId: viewer.guestId,
+          guestIdentifier: viewer.guestIdentifier,
+          guestName: req.guest?.name || null,
+          feedbackType: 'favorite',
+          baseline,
+        });
       }
       res.json({ success: true, removed: result.removed });
     } catch (error) {

@@ -774,6 +774,18 @@ Zespół PicPeak</p>`,
 <p><strong>Ważne:</strong> jeśli przed przywracaniem utworzono kopię zapasową, można jej użyć do odzyskania danych.</p>`,
     body_text: 'Przywracanie nie powiodło się\n\nOperacja przywracania nie powiodła się i wymaga uwagi.\n\nSzczegóły:\n- Typ przywracania: {{restore_type}}\n- Błąd: {{error_message}}\n- Czas: {{timestamp}}\n\nSprawdź logi systemowe, aby poznać szczegóły, i podejmij odpowiednie działania.\n\nWażne: jeśli przed przywracaniem utworzono kopię zapasową, można jej użyć do odzyskania danych.',
   },
+  marks_changed: {
+    subject: 'Zmienione oznaczenia: {{event_name}} ({{#if guest_name}}{{guest_name}}, {{/if}}{{current_count}} zdjęć)',
+    body_html: `<h2>Zmienione oznaczenia</h2>
+<p>Galeria: „{{event_name}}”</p>
+{{#if guest_name}}<p>Gość: {{guest_name}}</p>{{/if}}
+{{#if newly_marked_list}}<p><strong>Nowo oznaczone (+{{added_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{newly_marked_list}}</pre>{{/if}}
+{{#if unmarked_list}}<p><strong>Odznaczone (-{{removed_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{unmarked_list}}</pre>{{/if}}
+{{#if currently_marked_list}}<p><strong>Aktualnie oznaczone ({{current_count}}):</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{currently_marked_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Wyszukiwanie w Lightroom: <code>{{lightroom_search}}</code></p>{{/if}}
+<p><a href="{{admin_link}}">Otwórz galerię</a></p>`,
+    body_text: 'Zmienione oznaczenia\n\nGaleria: „{{event_name}}”{{#if guest_name}}\nGość: {{guest_name}}{{/if}}{{#if newly_marked_list}}\n\nNowo oznaczone (+{{added_count}}):\n{{newly_marked_list}}{{/if}}{{#if unmarked_list}}\n\nOdznaczone (-{{removed_count}}):\n{{unmarked_list}}{{/if}}{{#if currently_marked_list}}\n\nAktualnie oznaczone ({{current_count}}):\n{{currently_marked_list}}{{/if}}{{#if lightroom_search}}\n\nWyszukiwanie w Lightroom: {{lightroom_search}}{{/if}}\n\n{{admin_link}}',
+  },
   selection_submitted: {
     subject: '{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}: {{event_name}}',
     body_html: `<h2>{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}</h2>
@@ -784,9 +796,11 @@ Zespół PicPeak</p>`,
 {{#if is_approval}}<p>Zatwierdzone zdjęcia: <strong>{{item_count}}</strong></p>{{/if}}
 {{#if rejected_count}}<p>Odrzucone zdjęcia: {{rejected_count}}</p>{{/if}}
 {{#if is_approval}}<p>Decyzje tego gościa są zablokowane, dopóki ponownie nie otworzysz akceptacji.</p>{{/if}}
+{{#if filenames_list}}<p><strong>Pliki:</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{filenames_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Wyszukiwanie w Lightroom: <code>{{lightroom_search}}</code></p>{{/if}}
 {{#if note}}<p>Uwagi: {{note}}</p>{{/if}}
 <p><a href="{{admin_link}}">Otwórz galerię</a></p>`,
-    body_text: '{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}\n\nGaleria: „{{event_name}}”{{#if guest_name}}\nGość: {{guest_name}}{{/if}}{{#if is_selection}}\nWybrane zdjęcia: {{item_count}}\n\nWybory tego gościa są zablokowane, dopóki ponownie nie otworzysz wyboru.{{/if}}{{#if is_approval}}\nZatwierdzone zdjęcia: {{item_count}}{{/if}}{{#if rejected_count}}\nOdrzucone zdjęcia: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nDecyzje tego gościa są zablokowane, dopóki ponownie nie otworzysz akceptacji.{{/if}}{{#if note}}\n\nUwagi: {{note}}{{/if}}\n\n{{admin_link}}',
+    body_text: '{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}\n\nGaleria: „{{event_name}}”{{#if guest_name}}\nGość: {{guest_name}}{{/if}}{{#if is_selection}}\nWybrane zdjęcia: {{item_count}}\n\nWybory tego gościa są zablokowane, dopóki ponownie nie otworzysz wyboru.{{/if}}{{#if is_approval}}\nZatwierdzone zdjęcia: {{item_count}}{{/if}}{{#if rejected_count}}\nOdrzucone zdjęcia: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nDecyzje tego gościa są zablokowane, dopóki ponownie nie otworzysz akceptacji.{{/if}}{{#if filenames_list}}\n\nPliki:\n{{filenames_list}}{{/if}}{{#if lightroom_search}}\n\nWyszukiwanie w Lightroom: {{lightroom_search}}{{/if}}{{#if note}}\n\nUwagi: {{note}}{{/if}}\n\n{{admin_link}}',
   },
   storno_issued: {
     subject: 'Faktura korygująca {{storno_number}} do faktury {{original_invoice_number}}',

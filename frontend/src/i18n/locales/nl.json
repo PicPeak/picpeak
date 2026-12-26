@@ -1630,7 +1630,11 @@
       "defaultWalkthroughEnabled": "Rondleiding bij het eerste bezoek standaard tonen",
       "defaultWalkthroughEnabledHelp": "Nieuwe galerijen starten met de rondleiding ingeschakeld. Bestaande galerijen houden hun eigen instelling.",
       "defaultAllowSharing": "Deelknop tonen in nieuwe galerijen",
-      "defaultAllowSharingHelp": "Nieuwe galerijen starten met de deelknop ingeschakeld. Bestaande galerijen houden hun eigen instelling."
+      "defaultAllowSharingHelp": "Nieuwe galerijen starten met de deelknop ingeschakeld. Bestaande galerijen houden hun eigen instelling.",
+      "defaultNotifyMarksChanged": "Studio e-mailen wanneer gastmarkeringen wijzigen",
+      "defaultNotifyMarksChangedHelp": "Verstuurt een gebundelde samenvattingsmail wanneer een gast foto's liket, als favoriet markeert of kleurlabels geeft, zonder 'Selectie afronden' te vereisen.",
+      "defaultNotifyMarksDelayMinutes": "Meldingsvertraging (minuten)",
+      "defaultNotifyMarksDelayHelp": "Wacht zo lang na de laatste wijziging voordat het overzicht wordt verzonden (1–60 minuten, standaard: 2)."
     },
     "imageSecurity": {
       "title": "Afbeeldingsbeveiliging",
@@ -1800,7 +1804,32 @@
       "template": "Sjabloon (optioneel)",
       "create": "Webhook aanmaken",
       "existing": "Bestaande webhooks",
-      "empty": "Nog geen webhooks. Maak er een aan hierboven om evenementmeldingen te ontvangen."
+      "empty": "Nog geen webhooks. Maak er een aan hierboven om evenementmeldingen te ontvangen.",
+      "templateHelp": "Vervangt de standaard JSON-envelop als request-body. Alleen ${dot.path}-substitutie uit de payload — JSON-sjablonen escapen strings automatisch, of gebruik ${json:dot.path}.",
+      "presetLabel": "Voorinstelling",
+      "presetCustom": "Aangepast",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Vult een platte-tekstmelding in voor ntfy.sh of je eigen ntfy-server. Vervang de topic-naam in de URL.",
+      "presetTelegramHint": "Vult een JSON-payload voor de Telegram Bot API in. Vervang <TOKEN> in de URL en YOUR_CHAT_ID in het sjabloon.",
+      "presetWhatsappHint": "Vult een JSON-payload in voor een WhatsApp-webhookbridge (bijv. n8n, Make of Evolution API). Configureer Instellingen → WhatsApp voor directe klantberichten via de Meta Cloud API.",
+      "presetSlackHint": "Vult een JSON-payload in voor een Slack Incoming Webhook. Plak hierboven je Slack-webhook-URL.",
+      "presetDiscordHint": "Vult een JSON-payload in voor een Discord-webhook. Plak hierboven je Discord-kanaal-webhook-URL.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/jouw-picpeak-topic",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Klantcontactgegevens en deeltoken uitsluiten",
+      "excludePiiHelp": "Verwijdert klantnaam, e-mailadres, telefoonnummer en de deellink/-token van de galerij uit payloads, terwijl galerij-ID's, namen, bestandsnamen en beheerlinks behouden blijven.",
+      "privacyBadge": "Geen PII",
+      "editingNotice": "\"{{name}}\" bewerken",
+      "saveChanges": "Wijzigingen opslaan",
+      "updatedToast": "Webhook bijgewerkt",
+      "edit": "Bewerken"
     },
     "eventTypes": {
       "title": "Evenementtypes"
@@ -3730,7 +3759,11 @@
       "requireGuestForDownloadDesc": "Gasten vullen hun naam in vóór elke download. Weergaven en downloads verschijnen dan per gast onder Gasten.",
       "guestPrivacyText": "Privacyverklaring in de naamvraag",
       "guestPrivacyTextPlaceholder": "bijv. We gebruiken uw naam alleen om te zien wie welke foto's heeft gedownload. U kunt ons altijd vragen deze te verwijderen.",
-      "guestPrivacyTextHint": "Optioneel. Wordt aan gasten getoond wanneer om hun naam wordt gevraagd."
+      "guestPrivacyTextHint": "Optioneel. Wordt aan gasten getoond wanneer om hun naam wordt gevraagd.",
+      "notifyMarksChanged": "Studio e-mailen wanneer gastmarkeringen wijzigen",
+      "notifyMarksChangedDesc": "Verstuurt een gebundelde samenvattingsmail wanneer een gast foto's liket, als favoriet markeert of kleurlabels geeft, zonder 'Selectie afronden' te vereisen.",
+      "notifyMarksDelayMinutes": "Meldingsvertraging (minuten)",
+      "notifyMarksDelayHint": "Wacht zo lang na de laatste wijziging van de gast voordat het overzicht wordt verzonden (1–60 minuten, standaard: 2)."
     },
     "moderated": "Feedback gemodereerd",
     "deleted": "Feedback verwijderd",

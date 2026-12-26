@@ -3037,7 +3037,11 @@
       "defaultWalkthroughEnabled": "Ob prvem obisku privzeto prikaži predstavitev",
       "defaultWalkthroughEnabledHelp": "Nove galerije se začnejo z vklopljeno predstavitvijo. Obstoječe galerije obdržijo svojo nastavitev.",
       "defaultAllowSharing": "V novih galerijah prikaži gumb Deli",
-      "defaultAllowSharingHelp": "Nove galerije se začnejo z vklopljenim gumbom Deli. Obstoječe galerije obdržijo svojo nastavitev."
+      "defaultAllowSharingHelp": "Nove galerije se začnejo z vklopljenim gumbom Deli. Obstoječe galerije obdržijo svojo nastavitev.",
+      "defaultNotifyMarksChanged": "Obvesti studio po e-pošti, ko gost spremeni oznake",
+      "defaultNotifyMarksChangedHelp": "Pošlje združen povzetek po e-pošti, ko gost všečka fotografije, jih doda med priljubljene ali jim dodeli barvne oznake, brez zahteve po «Zaključi izbor».",
+      "defaultNotifyMarksDelayMinutes": "Zamik obvestila (minute)",
+      "defaultNotifyMarksDelayHelp": "Čas čakanja po zadnji spremembi pred pošiljanjem povzetka (1–60 minut, privzeto: 2)."
     },
     "imageSecurity": {
       "title": "Zaščita slik",
@@ -3253,7 +3257,7 @@
       "filterHelp": "Pot s pikami → pričakovana vrednost. Ujemati se morajo vsi ključi (AND). Za »katerokoli od« uporabite polje.",
       "filterError": "Filter mora biti veljaven JSON",
       "templatePlaceholder": "Nova galerija: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Nadomesti privzeto ovojnico JSON kot telo zahteve. Zamenjava ${dot.path} uporablja samo podatke iz tovora — brez logike in izrazov.",
+      "templateHelp": "Nadomesti privzeto ovojnico JSON kot telo zahteve. Samo zamenjava ${dot.path} iz vsebine — predloge JSON samodejno ubežijo nize, ali pa uporabite ${json:dot.path}.",
       "copyButton": "Kopiraj",
       "dismiss": "Zapri",
       "copied": "Kopirano",
@@ -3310,7 +3314,31 @@
           "success": "uspešno",
           "failed": "neuspešno"
         }
-      }
+      },
+      "presetLabel": "Prednastavitev",
+      "presetCustom": "Po meri",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Vnaprej izpolni besedilno obvestilo za ntfy.sh ali vaš lastni strežnik ntfy. Zamenjajte ime teme v URL-ju.",
+      "presetTelegramHint": "Vnaprej izpolni JSON-vsebino za Telegram Bot API. Zamenjajte <TOKEN> v URL-ju in YOUR_CHAT_ID v predlogi.",
+      "presetWhatsappHint": "Vnaprej izpolni JSON-vsebino za webhook-most WhatsApp (npr. n8n, Make ali Evolution API). Za neposredna sporočila strankam prek Meta Cloud API nastavite Nastavitve → WhatsApp.",
+      "presetSlackHint": "Vnaprej izpolni JSON-vsebino za Slack Incoming Webhook. Zgoraj prilepite URL svojega Slack webhooka.",
+      "presetDiscordHint": "Vnaprej izpolni JSON-vsebino za Discord webhook. Zgoraj prilepite URL webhooka svojega kanala Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/vasa-picpeak-tema",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Izključi kontaktne podatke stranke in žeton za deljenje",
+      "excludePiiHelp": "Odstrani ime, e-pošto, telefon stranke ter povezavo/žeton za deljenje galerije iz vsebine, obdrži pa ID-je galerije, imena, imena datotek in skrbniške povezave.",
+      "privacyBadge": "Brez PII",
+      "editingNotice": "Urejanje »{{name}}«",
+      "saveChanges": "Shrani spremembe",
+      "updatedToast": "Webhook posodobljen",
+      "edit": "Uredi"
     },
     "eventTypes": {
       "title": "Vrste dogodkov"
@@ -6381,7 +6409,11 @@
       "requireGuestForDownloadDesc": "Gostje pred vsakim prenosom vnesejo svoje ime. Ogledi in prenosi so nato prikazani po gostih pod Gostje.",
       "guestPrivacyText": "Obvestilo o zasebnosti v pozivu za ime",
       "guestPrivacyTextPlaceholder": "npr. Vaše ime uporabljamo samo zato, da vidimo, kdo je prenesel katere fotografije. Kadar koli lahko zahtevate izbris.",
-      "guestPrivacyTextHint": "Neobvezno. Prikaže se gostom, ko jih vprašamo za ime."
+      "guestPrivacyTextHint": "Neobvezno. Prikaže se gostom, ko jih vprašamo za ime.",
+      "notifyMarksChanged": "Obvesti studio po e-pošti, ko gost spremeni oznake",
+      "notifyMarksChangedDesc": "Pošlje združen povzetek po e-pošti, ko gost všečka fotografije, jih doda med priljubljene ali jim dodeli barvne oznake, brez zahteve po «Zaključi izbor».",
+      "notifyMarksDelayMinutes": "Zamik obvestila (minute)",
+      "notifyMarksDelayHint": "Čas čakanja po zadnji spremembi gosta pred pošiljanjem povzetka (1–60 minut, privzeto: 2)."
     },
     "moderated": "Povratne informacije moderirane",
     "deleted": "Povratne informacije izbrisane",

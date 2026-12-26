@@ -4,6 +4,7 @@ const { AppError } = require('../utils/errors');
 const { normaliseEventTimeTriple } = require('./eventService');
 const { PROTECTION_LEVELS, HERO_LOGO_SIZES, HERO_LOGO_POSITIONS } = require('./eventSettings');
 const { codePointLength } = require('../utils/textLength');
+const { MIN_NOTIFY_MARKS_DELAY_SECONDS, MAX_NOTIFY_MARKS_DELAY_SECONDS } = require('./feedbackDefaults');
 const optionalText = Joi.string().allow('', null);
 // Same cap as the welcome message's translations (contentTranslations.js);
 // the renderer runs synchronously wherever the message is shown (issue 2701).
@@ -45,9 +46,10 @@ const schema = Joi.object({
     'disable_right_click', 'watermark_downloads', 'enable_devtools_protection', 'use_canvas_rendering',
     'feedback_enabled', 'allow_ratings', 'allow_likes', 'allow_comments', 'allow_favorites',
     'allow_reactions', 'allow_color_labels', 'allow_decisions', 'allow_favorite_lists', 'allow_selection_submit', 'allow_annotations', 'require_name_email', 'moderate_comments',
-    'show_feedback_to_guests', 'client_access_enabled', 'client_pin_entry_enabled', 'og_image_share_enabled', 'show_credits_to_guests', 'walkthrough_enabled', 'allow_sharing',
+    'show_feedback_to_guests', 'notify_marks_changed', 'client_access_enabled', 'client_pin_entry_enabled', 'og_image_share_enabled', 'show_credits_to_guests', 'walkthrough_enabled', 'allow_sharing',
     'custom_theme_enabled', 'external_watch', 'import_now', 'review_contributor_uploads', 'require_guest_for_download']
     .map(key => [key, Joi.boolean().truthy(1, '1').falsy(0, '0')])),
+  notify_marks_delay_seconds: Joi.number().integer().min(MIN_NOTIFY_MARKS_DELAY_SECONDS).max(MAX_NOTIFY_MARKS_DELAY_SECONDS),
   // The guest prompt's privacy note (issue 2503), as feedback settings take it.
   guest_privacy_text: Joi.string().trim().max(1000).allow('', null),
   hero_logo_visible: Joi.boolean().truthy(1, '1').falsy(0, '0').allow(null),

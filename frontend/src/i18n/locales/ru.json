@@ -1693,7 +1693,11 @@
       "defaultWalkthroughEnabled": "Показывать знакомство при первом посещении по умолчанию",
       "defaultWalkthroughEnabledHelp": "Новые галереи создаются с включённым знакомством. Существующие галереи сохраняют свою настройку.",
       "defaultAllowSharing": "Показывать кнопку «Поделиться» в новых галереях",
-      "defaultAllowSharingHelp": "Новые галереи создаются с включённой кнопкой «Поделиться». Существующие галереи сохраняют свою настройку."
+      "defaultAllowSharingHelp": "Новые галереи создаются с включённой кнопкой «Поделиться». Существующие галереи сохраняют свою настройку.",
+      "defaultNotifyMarksChanged": "Уведомлять студию по e-mail при изменении отметок гостя",
+      "defaultNotifyMarksChangedHelp": "Отправляет объединённую сводку по e-mail, когда гость ставит лайки, добавляет фото в избранное или назначает цветовые метки, не требуя нажатия «Завершить выбор».",
+      "defaultNotifyMarksDelayMinutes": "Задержка уведомления (минуты)",
+      "defaultNotifyMarksDelayHelp": "Сколько ждать после последнего изменения перед отправкой сводки (1–60 минут, по умолчанию: 2)."
     },
     "imageSecurity": {
       "title": "Защита изображений",
@@ -1874,7 +1878,32 @@
       "template": "Шаблон (необязательно)",
       "create": "Создать вебхук",
       "existing": "Существующие вебхуки",
-      "empty": "Вебхуков пока нет. Создайте один выше для получения уведомлений."
+      "empty": "Вебхуков пока нет. Создайте один выше для получения уведомлений.",
+      "templateHelp": "Заменяет стандартную JSON-обёртку в теле запроса. Поддерживается только подстановка ${dot.path} из payload — JSON-шаблоны автоматически экранируют строки, либо используйте ${json:dot.path}.",
+      "presetLabel": "Пресет",
+      "presetCustom": "Пользовательский",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Подставляет текстовое уведомление для ntfy.sh или вашего собственного сервера ntfy. Замените название топика в URL.",
+      "presetTelegramHint": "Подставляет JSON-payload для Telegram Bot API. Замените <TOKEN> в URL и YOUR_CHAT_ID в шаблоне.",
+      "presetWhatsappHint": "Подставляет JSON-payload для webhook-моста WhatsApp (например, n8n, Make или Evolution API). Для прямой отправки клиентам через Meta Cloud API настройте Настройки → WhatsApp.",
+      "presetSlackHint": "Подставляет JSON-payload для Slack Incoming Webhook. Вставьте URL вебхука Slack выше.",
+      "presetDiscordHint": "Подставляет JSON-payload для вебхука Discord. Вставьте URL вебхука канала Discord выше.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/your-picpeak-topic",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Исключить контактные данные клиента и токен доступа",
+      "excludePiiHelp": "Удаляет имя, e-mail, телефон клиента и ссылку/токен доступа к галерее из payload, сохраняя ID галереи, названия, имена файлов и ссылки на админ-панель.",
+      "privacyBadge": "Без PII",
+      "editingNotice": "Редактирование «{{name}}»",
+      "saveChanges": "Сохранить изменения",
+      "updatedToast": "Вебхук обновлён",
+      "edit": "Редактировать"
     },
     "eventTypes": {
       "title": "Типы событий"
@@ -3870,7 +3899,11 @@
       "requireGuestForDownloadDesc": "Гости вводят имя перед любым скачиванием. Просмотры и скачивания затем отображаются по каждому гостю в разделе «Гости».",
       "guestPrivacyText": "Примечание о конфиденциальности в запросе имени",
       "guestPrivacyTextPlaceholder": "например: Мы используем ваше имя только чтобы видеть, кто какие фото скачал. Вы в любой момент можете попросить удалить его.",
-      "guestPrivacyTextHint": "Необязательно. Показывается гостям, когда у них спрашивают имя."
+      "guestPrivacyTextHint": "Необязательно. Показывается гостям, когда у них спрашивают имя.",
+      "notifyMarksChanged": "Уведомлять студию по e-mail при изменении отметок гостя",
+      "notifyMarksChangedDesc": "Отправляет объединённую сводку по e-mail, когда гость ставит лайки, добавляет фото в избранное или назначает цветовые метки, не требуя нажатия «Завершить выбор».",
+      "notifyMarksDelayMinutes": "Задержка уведомления (минуты)",
+      "notifyMarksDelayHint": "Сколько ждать после последнего изменения гостя перед отправкой сводки (1–60 минут, по умолчанию: 2)."
     },
     "moderated": "Отзыв прошёл модерацию",
     "deleted": "Отзыв удалён",

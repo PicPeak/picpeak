@@ -59,7 +59,12 @@ const {
   passwordKnownColumns,
 } = require('../../services/galleryNotificationService');
 const downloadZipService = require('../../services/downloadZipService');
-const { KEYBIND_MODES } = require('../../services/feedbackDefaults');
+const {
+  KEYBIND_MODES,
+  DEFAULT_NOTIFY_MARKS_DELAY_SECONDS,
+  MIN_NOTIFY_MARKS_DELAY_SECONDS,
+  MAX_NOTIFY_MARKS_DELAY_SECONDS,
+} = require('../../services/feedbackDefaults');
 const { GUEST_NAME_MODES } = require('../../services/photoCredit');
 const {
   PROTECTION_LEVELS, HERO_LOGO_SIZES, HERO_LOGO_POSITIONS, HEADER_STYLES, HERO_DIVIDER_STYLES,
@@ -336,6 +341,8 @@ module.exports = (router) => {
     body('allow_selection_submit').optional().isBoolean(),
     body('allow_annotations').optional().isBoolean(),
     body('keybind_mode').optional().isIn(KEYBIND_MODES),
+    body('notify_marks_changed').optional().isBoolean(),
+    body('notify_marks_delay_seconds').optional().isInt({ min: MIN_NOTIFY_MARKS_DELAY_SECONDS, max: MAX_NOTIFY_MARKS_DELAY_SECONDS }),
     ...sharedValidators('css_template_id', 'hero_logo_visible', 'hero_logo_size', 'hero_logo_position',
       'header_style', 'hero_divider_style', 'hero_image_anchor',
       'client_access_enabled', 'client_pin_entry_enabled', 'client_password', 'default_photo_sort',
@@ -1146,6 +1153,8 @@ module.exports = (router) => {
           // (issue 2503): a clone that dropped them would download anonymously.
           require_guest_for_download: sourceFeedback.require_guest_for_download ?? false,
           guest_privacy_text: sourceFeedback.guest_privacy_text ?? null,
+          notify_marks_changed: sourceFeedback.notify_marks_changed ?? formatBoolean(false),
+          notify_marks_delay_seconds: sourceFeedback.notify_marks_delay_seconds ?? DEFAULT_NOTIFY_MARKS_DELAY_SECONDS,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         });
