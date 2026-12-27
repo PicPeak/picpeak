@@ -69,29 +69,47 @@ router.get('/:token', handleAsync(async (req, res) => {
     await grants.withConnectorDownloadSlot(async () => {
       const stream = grants.openVerifiedStream(storage, asset, { signal: controller.signal });
       try {
-        // Pull the first chunk before binding res to pipeline() so a pre-stream
-        // storage error returns a clean HTTP error instead of destroying the socket
-        // or leaving artwork headers attached.
+        // Pull the first non-empty chunk before binding res to pipeline() so a
+        // pre-stream storage error returns a clean HTTP error instead of
+        // destroying the socket or leaving artwork headers attached.
+        const toBuffer = (chunk) => (Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
         const iterator = stream[Symbol.asyncIterator]();
-        const first = await iterator.next();
+        let pending = null;
+        let step = await iterator.next();
+        while (!step.done) {
+          const buf = toBuffer(step.value);
+          if (buf.length > 0) {
+            pending = buf;
+            break;
+          }
+          step = await iterator.next();
+        }
         setArtworkHeaders(res, grant);
-        if (first.done) {
+        if (!pending) {
           await grants.recordDownload(db, grant.id);
           res.end();
         } else {
           const remaining = Readable.from((async function* () {
-            yield first.value;
-            while (true) {
-              const next = await iterator.next();
-              if (next.done) break;
-              yield next.value;
+            let next = await iterator.next();
+            while (!next.done) {
+              const nextBuf = toBuffer(next.value);
+              if (nextBuf.length > 0) {
+                yield pending;
+                pending = nextBuf;
+              }
+              next = await iterator.next();
             }
+            // Hold back the final byte until recordDownload commits so
+            // clients tracking Content-Length cannot observe a completed
+            // 200 before download_count is persisted.
+            if (pending.length > 1) {
+              yield pending.subarray(0, pending.length - 1);
+              pending = pending.subarray(pending.length - 1);
+            }
+            await grants.recordDownload(db, grant.id);
+            yield pending;
           })(), { objectMode: false });
-          // Record the download before closing the HTTP response so callers
-          // and tests observing the completed 200 always see the updated count.
-          await pipeline(remaining, res, { signal: controller.signal, end: false });
-          await grants.recordDownload(db, grant.id);
-          res.end();
+          await pipeline(remaining, res, { signal: controller.signal });
         }
       } catch (err) {
         if (res.headersSent) {
