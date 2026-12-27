@@ -15357,9 +15357,9 @@
   },
   "photographerPresets": {
     "title": "Fotografen-Vorlagen",
-    "subtitle": "Starte mit bewährten Voreinstellungen für Ablaufdatum, Downloads, Wasserzeichen, Bildschutz, Auswahl, Begrüßungstext und Layout. Jede Einstellung bleibt unten bearbeitbar.",
+    "subtitle": "Starten Sie mit bewährten Voreinstellungen für Ablaufdatum, Downloads, Wasserzeichen, Bildschutz, Auswahl, Begrüßungstext und Layout. Jede Einstellung bleibt unten bearbeitbar.",
     "clearPreset": "Vorlage abwählen",
-    "preservedNotice": "Deine eigenen Änderungen wurden beibehalten für: {{fields}}.",
+    "preservedNotice": "Ihre eigenen Änderungen wurden beibehalten für: {{fields}}.",
     "applyAllDefaults": "Alle Vorlagenwerte übernehmen",
     "badges": {
       "days": "{{days}} T.",
@@ -15387,17 +15387,17 @@
       "wedding": {
         "label": "Hochzeit",
         "description": "180 Tage Zugriff, volle Downloads, Favoriten & Kommentare für Gäste, elegantes Hochzeits-Design.",
-        "welcomeMessage": "Willkommen in eurer Hochzeitsgalerie! Stöbert durch eure schönsten Momente, markiert eure Favoriten fürs Album und ladet die Erinnerungen in voller Auflösung für Familie und Freunde herunter."
+        "welcomeMessage": "Willkommen in Ihrer Hochzeitsgalerie! Stöbern Sie durch Ihre schönsten Momente, markieren Sie Ihre Favoriten fürs Album und laden Sie die Erinnerungen in voller Auflösung für Familie und Freunde herunter."
       },
       "event": {
         "label": "Event / Party",
         "description": "60-Tage-Masonry-Galerie mit einfachen Downloads, Likes, Reaktionen und moderierten Kommentaren.",
-        "welcomeMessage": "Danke fürs Mitfeiern! Stöbert durch die Eventfotos, reagiert auf eure liebsten Schnappschüsse und ladet euch eure Erinnerungen herunter."
+        "welcomeMessage": "Vielen Dank fürs Mitfeiern! Stöbern Sie durch die Eventfotos, reagieren Sie auf Ihre liebsten Schnappschüsse und laden Sie Ihre Erinnerungen herunter."
       },
       "portrait": {
         "label": "Portrait / Familie",
         "description": "Kundenauswahl mit Wasserzeichen-Downloads (Limit 20), erweitertem Schutz und Auswahl-Übermittlung.",
-        "welcomeMessage": "Eure Portrait-Auswahl ist bereit! Markiert eure Favoriten und sendet eure finale Auswahl für die Retusche und Lieferung in hoher Auflösung ab."
+        "welcomeMessage": "Ihre Portrait-Auswahl ist bereit! Markieren Sie Ihre Favoriten und senden Sie Ihre finale Auswahl für die Retusche und Lieferung in hoher Auflösung ab."
       },
       "corporate": {
         "label": "Business / Corporate",
@@ -15407,11 +15407,11 @@
       "school": {
         "label": "Schule / Kindergarten",
         "description": "Datenschutz zuerst: Passwort erforderlich, Downloads aus, maximaler Schutz, Auswahl-Übermittlung.",
-        "welcomeMessage": "Willkommen! Diese private Galerie ist für Familien passwortgeschützt. Wählt eure Lieblingsfotos aus, um eure Bestellung zu übermitteln."
+        "welcomeMessage": "Willkommen! Diese private Galerie ist für Familien passwortgeschützt. Wählen Sie Ihre Lieblingsfotos aus, um Ihre Bestellung zu übermitteln."
       },
       "product": {
         "label": "Produkt / Editorial",
-        "description": "Folio-Layout mit Wasserzeichen-Prüfdownloads, erweitertem Schutz, Farbmarkierungen & Anmerkungen.",
+        "description": "Dunkles Editorial-Layout mit Wasserzeichen-Prüfdownloads, erweitertem Schutz, Farbmarkierungen & Anmerkungen.",
         "welcomeMessage": "Ansichtsgalerie für Ihr Produkt- und Editorial-Shooting. Nutzen Sie Bewertungen, Farbmarkierungen und Anmerkungen zur Freigabe der finalen Auswahl."
       }
     }

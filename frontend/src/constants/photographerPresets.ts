@@ -160,7 +160,7 @@ export const PHOTOGRAPHER_PRESETS: readonly PhotographerPreset[] = [
     watermark_text: 'PROOF',
     protection_level: 'enhanced',
     disable_right_click: true,
-    theme_preset: 'galleryPremium',
+    theme_preset: 'artisticMosaic',
     welcome_message_key: 'photographerPresets.presets.portrait.welcomeMessage',
     default_welcome_message:
       'Your portrait proofs are ready! Mark your favorites and submit your final selection for retouching and high-resolution delivery.',
@@ -261,7 +261,7 @@ export const PHOTOGRAPHER_PRESETS: readonly PhotographerPreset[] = [
     labelKey: 'photographerPresets.presets.product.label',
     defaultLabel: 'Product / Editorial',
     descriptionKey: 'photographerPresets.presets.product.description',
-    defaultDescription: 'Folio layout with watermarked review downloads, enhanced protection, color labels & annotations.',
+    defaultDescription: 'Clean dark editorial layout with watermarked review downloads, enhanced protection, color labels & annotations.',
     preferred_event_types: ['product', 'editorial', 'commercial', 'studio'],
     expires_in_days: 60,
     require_password: true,
@@ -271,7 +271,7 @@ export const PHOTOGRAPHER_PRESETS: readonly PhotographerPreset[] = [
     watermark_text: 'REVIEW',
     protection_level: 'enhanced',
     disable_right_click: true,
-    theme_preset: 'galleryFolio',
+    theme_preset: 'darkClassic',
     welcome_message_key: 'photographerPresets.presets.product.welcomeMessage',
     default_welcome_message:
       'Review gallery for your product & editorial shoot. Use ratings, color labels, and annotations to approve final selects.',
@@ -344,10 +344,30 @@ export interface PresetApplicableForm {
   };
 }
 
+export type PrePresetSnapshot = Pick<
+  PresetApplicableForm,
+  | 'event_type'
+  | 'expires_in_days'
+  | 'require_password'
+  | 'allow_downloads'
+  | 'download_limit'
+  | 'watermark_downloads'
+  | 'watermark_text'
+  | 'protection_level'
+  | 'disable_right_click'
+  | 'welcome_message'
+  | 'custom_theme_enabled'
+  | 'theme_preset'
+  | 'theme_config'
+  | 'feedback_settings'
+>;
+
 export interface ApplyPresetOptions {
   forceOverwrite?: boolean;
   availableEventTypes?: ReadonlyArray<{ value: string }>;
   resolveWelcomeMessage?: (preset: PhotographerPreset) => string;
+  /** Install-wide `event_default_require_password` setting; when explicitly `false`, presets will not force password protection on unless `forceOverwrite` is true. */
+  installDefaultRequirePassword?: boolean;
 }
 
 export interface ApplyPresetResult<T extends PresetApplicableForm> {
@@ -359,6 +379,65 @@ export interface ApplyPresetResult<T extends PresetApplicableForm> {
 export function getPhotographerPreset(id: PhotographerPresetId | string | null | undefined): PhotographerPreset | undefined {
   if (!id) return undefined;
   return PHOTOGRAPHER_PRESETS.find((preset) => preset.id === id);
+}
+
+/**
+ * Snapshot all preset-controlled fields before the first preset is applied so
+ * deselecting a preset restores the pre-preset form state while keeping any
+ * fields the user edited manually.
+ */
+export function capturePresetSnapshot<T extends PresetApplicableForm>(form: T): PrePresetSnapshot {
+  return {
+    event_type: form.event_type,
+    expires_in_days: form.expires_in_days,
+    require_password: form.require_password,
+    allow_downloads: form.allow_downloads,
+    download_limit: form.download_limit,
+    watermark_downloads: form.watermark_downloads,
+    watermark_text: form.watermark_text,
+    protection_level: form.protection_level,
+    disable_right_click: form.disable_right_click,
+    welcome_message: form.welcome_message,
+    custom_theme_enabled: form.custom_theme_enabled,
+    theme_preset: form.theme_preset,
+    theme_config: { ...form.theme_config },
+    feedback_settings: { ...form.feedback_settings },
+  };
+}
+
+/**
+ * Restore pre-preset values for every field the user has not manually edited.
+ */
+export function restorePresetSnapshot<T extends PresetApplicableForm>(
+  currentForm: T,
+  snapshot: PrePresetSnapshot,
+  dirtyFields: ReadonlySet<PhotographerPresetFieldKey>,
+): T {
+  const nextForm: T = {
+    ...currentForm,
+    feedback_settings: { ...currentForm.feedback_settings },
+  };
+
+  if (!dirtyFields.has('event_type')) nextForm.event_type = snapshot.event_type;
+  if (!dirtyFields.has('expires_in_days')) nextForm.expires_in_days = snapshot.expires_in_days;
+  if (!dirtyFields.has('require_password')) nextForm.require_password = snapshot.require_password;
+  if (!dirtyFields.has('allow_downloads')) nextForm.allow_downloads = snapshot.allow_downloads;
+  if (!dirtyFields.has('download_limit')) nextForm.download_limit = snapshot.download_limit;
+  if (!dirtyFields.has('watermark_downloads')) nextForm.watermark_downloads = snapshot.watermark_downloads;
+  if (!dirtyFields.has('watermark_text')) nextForm.watermark_text = snapshot.watermark_text;
+  if (!dirtyFields.has('protection_level')) nextForm.protection_level = snapshot.protection_level;
+  if (!dirtyFields.has('disable_right_click')) nextForm.disable_right_click = snapshot.disable_right_click;
+  if (!dirtyFields.has('welcome_message')) nextForm.welcome_message = snapshot.welcome_message;
+  if (!dirtyFields.has('theme_preset')) {
+    nextForm.custom_theme_enabled = snapshot.custom_theme_enabled;
+    nextForm.theme_preset = snapshot.theme_preset;
+    nextForm.theme_config = { ...snapshot.theme_config };
+  }
+  if (!dirtyFields.has('feedback_settings')) {
+    nextForm.feedback_settings = { ...snapshot.feedback_settings };
+  }
+
+  return nextForm;
 }
 
 /**
@@ -375,7 +454,12 @@ export function applyPhotographerPreset<T extends PresetApplicableForm>(
   dirtyFields: ReadonlySet<PhotographerPresetFieldKey>,
   options: ApplyPresetOptions = {},
 ): ApplyPresetResult<T> {
-  const { forceOverwrite = false, availableEventTypes = [], resolveWelcomeMessage } = options;
+  const {
+    forceOverwrite = false,
+    availableEventTypes = [],
+    resolveWelcomeMessage,
+    installDefaultRequirePassword,
+  } = options;
   const nextForm: T = {
     ...currentForm,
     feedback_settings: { ...currentForm.feedback_settings },
@@ -405,7 +489,10 @@ export function applyPhotographerPreset<T extends PresetApplicableForm>(
   if (shouldApply('expires_in_days')) {
     nextForm.expires_in_days = preset.expires_in_days;
   }
-  if (shouldApply('require_password')) {
+  if (
+    (forceOverwrite || installDefaultRequirePassword !== false)
+    && shouldApply('require_password')
+  ) {
     nextForm.require_password = preset.require_password;
   }
   if (shouldApply('allow_downloads')) {

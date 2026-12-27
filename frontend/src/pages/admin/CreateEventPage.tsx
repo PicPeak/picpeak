@@ -53,7 +53,10 @@ import { projectsService } from '../../services/projects.service';
 import { PhotographerPresetPicker } from '../../components/admin/PhotographerPresetPicker';
 import {
   applyPhotographerPreset,
+  capturePresetSnapshot,
+  restorePresetSnapshot,
   VALID_PROTECTION_LEVELS,
+  type PrePresetSnapshot,
   type PhotographerPreset,
   type PhotographerPresetFieldKey,
   type PhotographerPresetId,
@@ -246,6 +249,8 @@ export const CreateEventPage: React.FC = () => {
   // Refs read by async settings/branding effects so late-arriving queries or
   // window-focus refetches never overwrite an applied preset or manual edits.
   const presetAppliedRef = useRef(false);
+  const presetOwnsThemeRef = useRef(false);
+  const prePresetSnapshotRef = useRef<PrePresetSnapshot | null>(null);
   const dirtyPresetFieldsRef = useRef<Set<PhotographerPresetFieldKey>>(new Set());
 
   const markPresetFieldDirty = (field: PhotographerPresetFieldKey) => {
@@ -379,18 +384,25 @@ export const CreateEventPage: React.FC = () => {
   const requireEventDate = publicSettings?.event_require_event_date !== false;
   const requireExpiration = publicSettings?.event_require_expiration !== false;
 
-  // Update default expiration days when settings are loaded
+  // Update default expiration days and image protection level when settings are loaded
   useEffect(() => {
-    if (
-      settings?.general_default_expiration_days
-      && !presetAppliedRef.current
-      && !dirtyPresetFieldsRef.current.has('expires_in_days')
-    ) {
-      setFormData(prev => ({
-        ...prev,
-        expires_in_days: settings.general_default_expiration_days
-      }));
-    }
+    if (!settings || presetAppliedRef.current) return;
+    const defaultExp = settings.general_default_expiration_days;
+    const rawProt = settings.default_protection_level;
+    const defaultProt = typeof rawProt === 'string' && VALID_PROTECTION_LEVELS.includes(rawProt as ProtectionLevel)
+      ? (rawProt as ProtectionLevel)
+      : null;
+
+    setFormData(prev => {
+      let next = prev;
+      if (defaultExp && !dirtyPresetFieldsRef.current.has('expires_in_days') && prev.expires_in_days !== defaultExp) {
+        next = { ...next, expires_in_days: defaultExp };
+      }
+      if (defaultProt && !dirtyPresetFieldsRef.current.has('protection_level') && prev.protection_level !== defaultProt) {
+        next = { ...next, protection_level: defaultProt };
+      }
+      return next;
+    });
   }, [settings]);
 
   // Settings defaults for a new gallery, applied once when public settings
@@ -513,6 +525,9 @@ export const CreateEventPage: React.FC = () => {
     // refetch that swaps `availableEventTypes` identity) would
     // overwrite the Branding theme with the wedding preset.
     if (prev === null || prev === formData.event_type) return;
+    // While a photographer preset owns the theme choice, changing event_type
+    // must not silently overwrite the preset's layout/styling.
+    if (presetOwnsThemeRef.current) return;
 
     const selectedType = availableEventTypes.find(t => t.value === formData.event_type);
     const recommendedPreset = selectedType?.theme_preset;
@@ -539,6 +554,9 @@ export const CreateEventPage: React.FC = () => {
   // to the project once it exists (POST /projects/:id/events, which checks
   // ownership and that the customers match).
   const projectId = useProjectPrefill((project) => {
+    if (project.eventType) {
+      markPresetFieldDirty('event_type');
+    }
     setFormData((prev) => ({
       ...prev,
       event_name: prev.event_name || project.name,
@@ -772,6 +790,7 @@ export const CreateEventPage: React.FC = () => {
   };
 
   const handleThemeChange = (newTheme: ThemeConfig) => {
+    presetOwnsThemeRef.current = false;
     markPresetFieldDirty('theme_preset');
     setFormData(prev => ({
       ...prev,
@@ -782,6 +801,7 @@ export const CreateEventPage: React.FC = () => {
   const handlePresetChange = (presetName: string) => {
     const preset = GALLERY_THEME_PRESETS[presetName];
     if (preset) {
+      presetOwnsThemeRef.current = false;
       markPresetFieldDirty('theme_preset');
       setFormData(prev => ({
         ...prev,
@@ -792,7 +812,12 @@ export const CreateEventPage: React.FC = () => {
   };
 
   const applySelectedPreset = (preset: PhotographerPreset, forceOverwrite: boolean) => {
-    const { nextForm, preservedFields } = applyPhotographerPreset(
+    // Capture the untouched pre-preset values once before the first preset is applied
+    // so "Deselect preset" can cleanly restore them.
+    if (!presetAppliedRef.current) {
+      prePresetSnapshotRef.current = capturePresetSnapshot(formData);
+    }
+    const { nextForm, appliedFields, preservedFields } = applyPhotographerPreset(
       formData,
       preset,
       dirtyPresetFields,
@@ -800,10 +825,14 @@ export const CreateEventPage: React.FC = () => {
         forceOverwrite,
         availableEventTypes,
         resolveWelcomeMessage: (p) => t(p.welcome_message_key, p.default_welcome_message),
+        installDefaultRequirePassword: publicSettings?.event_default_require_password,
       },
     );
     // Keep the event_type -> theme effect from overwriting the preset's theme choice.
     prevEventTypeRef.current = nextForm.event_type;
+    if (appliedFields.includes('theme_preset')) {
+      presetOwnsThemeRef.current = true;
+    }
     if (nextForm.custom_theme_enabled !== formData.custom_theme_enabled) {
       customThemeChosenRef.current = true;
     }
@@ -828,8 +857,19 @@ export const CreateEventPage: React.FC = () => {
   };
 
   const handleClearPhotographerPreset = () => {
+    const snapshot = prePresetSnapshotRef.current;
+    presetAppliedRef.current = false;
+    presetOwnsThemeRef.current = false;
+    prePresetSnapshotRef.current = null;
     setSelectedPresetId(null);
     setPreservedPresetFields([]);
+    if (snapshot) {
+      setFormData((prev) => {
+        const restored = restorePresetSnapshot(prev, snapshot, dirtyPresetFieldsRef.current);
+        prevEventTypeRef.current = restored.event_type;
+        return restored;
+      });
+    }
   };
 
   const handlePasswordGenerated = (password: string) => {
@@ -1570,44 +1610,44 @@ export const CreateEventPage: React.FC = () => {
                       </span>
                     </div>
                   </div>
-
-                  <div className="space-y-3">
-                    <label className="flex items-start gap-3">
-                      <input
-                        type="checkbox"
-                        checked={formData.watermark_downloads}
-                        onChange={(e) => {
-                          markPresetFieldDirty('watermark_downloads');
-                          setFormData(prev => ({ ...prev, watermark_downloads: e.target.checked }));
-                        }}
-                        className="w-4 h-4 mt-1 rounded border-line-strong text-accent focus:ring-accent"
-                      />
-                      <div>
-                        <span className="text-sm font-medium text-body">
-                          {t('events.protection.watermarkDownloads', 'Watermark downloaded photos')}
-                        </span>
-                        <p className="text-xs text-muted mt-0.5">
-                          {t('events.protection.watermarkDownloadsHelp', 'Apply a text watermark overlay to downloaded copies (useful for proofing galleries).')}
-                        </p>
-                      </div>
-                    </label>
-
-                    {formData.watermark_downloads && (
-                      <div className="max-w-sm ml-7">
-                        <Input
-                          label={t('events.protection.watermarkText', 'Watermark text')}
-                          placeholder={t('events.protection.watermarkTextPlaceholder', 'e.g. PROOF or Studio Name')}
-                          value={formData.watermark_text}
-                          onChange={(e) => {
-                            markPresetFieldDirty('watermark_text');
-                            setFormData(prev => ({ ...prev, watermark_text: e.target.value }));
-                          }}
-                        />
-                      </div>
-                    )}
-                  </div>
                 </div>
               )}
+
+              <div className="space-y-3 pt-4 border-t border-line">
+                <label className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={formData.watermark_downloads}
+                    onChange={(e) => {
+                      markPresetFieldDirty('watermark_downloads');
+                      setFormData(prev => ({ ...prev, watermark_downloads: e.target.checked }));
+                    }}
+                    className="w-4 h-4 mt-1 rounded border-line-strong text-accent focus:ring-accent"
+                  />
+                  <div>
+                    <span className="text-sm font-medium text-body">
+                      {t('events.protection.watermarkDownloads', 'Watermark downloaded photos')}
+                    </span>
+                    <p className="text-xs text-muted mt-0.5">
+                      {t('events.protection.watermarkDownloadsHelp', 'Apply a text watermark overlay to downloaded copies (useful for proofing galleries).')}
+                    </p>
+                  </div>
+                </label>
+
+                {formData.watermark_downloads && (
+                  <div className="max-w-sm ml-7">
+                    <Input
+                      label={t('events.protection.watermarkText', 'Watermark text')}
+                      placeholder={t('events.protection.watermarkTextPlaceholder', 'e.g. PROOF or Studio Name')}
+                      value={formData.watermark_text}
+                      onChange={(e) => {
+                        markPresetFieldDirty('watermark_text');
+                        setFormData(prev => ({ ...prev, watermark_text: e.target.value }));
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
 
               <div className="pt-4 border-t border-line grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                 <div>
