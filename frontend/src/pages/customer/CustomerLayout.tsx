@@ -55,12 +55,12 @@ interface NavItem {
    * Galleries + Profile are always visible; Calendar/Quotes/Bills are
    * gated.
    */
-  feature?: 'calendar' | 'quotes' | 'bills' | 'contracts' | 'documents' | 'agreements';
+  feature?: 'calendar' | 'quotes' | 'bills' | 'contracts' | 'documents' | 'agreements' | 'licences';
 }
 
 const NAV: NavItem[] = [
   { to: '/customer/dashboard', labelKey: 'customer.nav.galleries', fallback: 'Galleries', icon: ImageIcon },
-  { to: '/customer/licences', labelKey: 'customer.nav.licences', fallback: 'Licences', icon: FileCheck2 },
+  { to: '/customer/licences', labelKey: 'customer.nav.licences', fallback: 'Licences', icon: FileCheck2, feature: 'licences' },
   { to: '/customer/calendar', labelKey: 'customer.nav.calendar', fallback: 'Calendar', icon: Calendar, feature: 'calendar' },
   { to: '/customer/agreements', labelKey: 'customer.nav.agreements', fallback: 'Agreements', icon: ClipboardList, feature: 'agreements' },
   { to: '/customer/quotes', labelKey: 'customer.nav.quotes', fallback: 'Quotes', icon: FileText, feature: 'quotes' },

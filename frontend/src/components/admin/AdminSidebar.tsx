@@ -8,7 +8,6 @@ import {
   Settings,
   X,
   Briefcase,
-  FileCheck2,
   Landmark,
   Mail,
   Share2,
@@ -145,8 +144,6 @@ export const adminNavigation: NavItem[] = [
   // Sharing section — the galleries, the archived ones, PicTransfer, the
   // public website and analytics (sharingNav.ts).
   { nameKey: 'navigation.sharing',   href: '/admin/events',    icon: Share2 },
-  // Image usage licences (Issue #2349).
-  { nameKey: 'navigation.licences',  href: '/admin/licences',  icon: FileCheck2, permission: 'events.view' },
   // Messages is a single page, so it stays a plain entry. It briefly shared a
   // "Communication" section with PicTransfer; sending files is not messaging,
   // and a section wrapping one page is worse than the page itself.

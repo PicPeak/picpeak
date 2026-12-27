@@ -77,6 +77,8 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   // Workflow / automation engine — opt-in; gates the Workflows admin area
   // and the engine runtime (triggers/actions/gates).
   workflows: false,
+  // Image usage licences (issue #2349) — strictly opt-in (default off).
+  licences: false,
   // #1074 — off by default is the whole "zero behaviour change" guarantee.
   faces: false,
   // Automatic scene tags (issue 1733). Off by default.

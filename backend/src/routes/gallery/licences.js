@@ -9,6 +9,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { body } = require('express-validator');
 const { verifyGalleryAccess, denySlideshowToken } = require('../../middleware/gallery');
+const { requireFeatureFlag } = require('../../middleware/requireFeatureFlag');
 const { blockHiddenGallery } = require('../../utils/revealMode');
 const { noStoreCache } = require('../../middleware/noStoreCache');
 const { optionalCustomerAccountId } = require('../../middleware/customerAuth');
@@ -35,6 +36,8 @@ const licenceRequestLimiter = rateLimit({
 
 router.get(
   '/:slug/licence-options',
+  requireFeatureFlag('licences'),
+  noStoreCache,
   verifyGalleryAccess,
   denySlideshowToken,
   blockHiddenGallery,
@@ -52,6 +55,7 @@ router.get(
 
 router.post(
   '/:slug/licence-requests',
+  requireFeatureFlag('licences'),
   noStoreCache,
   licenceRequestLimiter,
   verifyGalleryAccess,

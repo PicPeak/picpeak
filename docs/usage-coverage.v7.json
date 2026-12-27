@@ -263,6 +263,11 @@
         "print_sales"
       ],
       "reason": "usage.v7 reports only whether print sales are switched on with a gallery offering prints and whether an admin acted on an order; no products, prices or buyers."
+    },
+    "licences": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; optional image usage licences configuration and requests are not collected."
     }
   },
   "reviewed_picpeak_base": "bf00bade (3.212.6-beta.0)",
@@ -2738,6 +2743,11 @@
       "signals": [],
       "decision": "excluded",
       "reason": "usage.v7 wire schema is immutable; optional albumDrafts switch is not collected."
+    },
+    "licences": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; optional image usage licences feature flag is not collected."
     },
     "printSales": {
       "signals": [

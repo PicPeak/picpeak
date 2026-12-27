@@ -2013,13 +2013,17 @@ async function recordResponse({
   if (isAccept) {
     await notifyBusinessOfAcceptance(quote.id, { onlyOnce: !(selectionChanged && Array.isArray(selection.previousChosen)) });
     try {
-      await require('./licenceService').freezeLicenceForAcceptedQuote(quote.id);
+      if (await require('../middleware/requireFeatureFlag').isFeatureEnabled('licences')) {
+        await require('./licenceService').freezeLicenceForAcceptedQuote(quote.id);
+      }
     } catch (err) {
       logger.warn('Failed to freeze image licence for accepted quote', { quoteId: quote.id, error: err.message });
     }
   } else {
     try {
-      await require('./licenceService').revokeLicenceForDeclinedQuote(quote.id);
+      if (await require('../middleware/requireFeatureFlag').isFeatureEnabled('licences')) {
+        await require('./licenceService').revokeLicenceForDeclinedQuote(quote.id);
+      }
     } catch (err) {
       logger.warn('Failed to revoke image licence for declined quote', { quoteId: quote.id, error: err.message });
     }
@@ -2115,7 +2119,9 @@ async function adminAcceptQuote(id, adminId) {
   } catch (_) { /* non-fatal */ }
 
   try {
-    await require('./licenceService').freezeLicenceForAcceptedQuote(id);
+    if (await require('../middleware/requireFeatureFlag').isFeatureEnabled('licences')) {
+      await require('./licenceService').freezeLicenceForAcceptedQuote(id);
+    }
   } catch (err) {
     logger.warn('Failed to freeze image licence for admin-accepted quote', { quoteId: id, error: err.message });
   }
@@ -2366,6 +2372,16 @@ async function reissueQuote(id, adminId, reason = null) {
   });
 
   const newId = await duplicateQuote(id, adminId, { replacesQuoteId: id, dealUuid: quote.deal_uuid });
+
+  try {
+    if (await db.schema.hasTable('licence_requests')) {
+      await db('licence_requests')
+        .where({ quote_id: id })
+        .update({ quote_id: newId, updated_at: new Date().toISOString() });
+    }
+  } catch (err) {
+    logger.warn('Failed to repoint licence_requests.quote_id on quote reissue', { quoteId: id, newQuoteId: newId, error: err.message });
+  }
 
   try {
     await logActivity('quote_reissued', { quoteId: id, newQuoteId: newId, reason: cleanReason }, null, adminActivityActor(adminId));

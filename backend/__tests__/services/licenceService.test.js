@@ -10,6 +10,7 @@ const store = {
   licence_option_groups: [],
   licence_requests: [],
   image_licences: [],
+  app_settings: [],
 };
 let seq = 1;
 
@@ -548,6 +549,198 @@ describe('licenceService (Issue #2349)', () => {
       expect(reloaded.status).toBe('revoked');
       const reloadedReq = await licenceService.getLicenceRequestById(req.id);
       expect(reloadedReq.status).toBe('declined');
+    });
+
+    test('deleting all option groups does not re-seed examples on the next list call', async () => {
+      const initial = await licenceService.listOptionGroups();
+      expect(initial.length).toBe(5);
+      for (const group of initial) {
+        await licenceService.deleteOptionGroup(group.id);
+      }
+      const afterDelete = await licenceService.listOptionGroups();
+      expect(afterDelete).toEqual([]);
+    });
+
+    test('shapeCustomerLicenceRequest omits internal adminNotes', () => {
+      const shaped = licenceService.shapeCustomerLicenceRequest({
+        id: 1,
+        gallery_id: 10,
+        status: 'quoted',
+        admin_notes: 'Confidential margin note\n[quoted_terms_b64:e30=]',
+        photo_ids_json: '[1]',
+        selected_options_json: '[]',
+      });
+      expect(shaped).not.toHaveProperty('adminNotes');
+      expect(shaped.status).toBe('quoted');
+    });
+  });
+
+  describe('route-level feature flags, scoping & privacy', () => {
+    test('admin and gallery licence routes return 403 when licences feature flag is off', async () => {
+      const request = require('supertest');
+      let adminApp;
+      let galleryApp;
+
+      jest.isolateModules(() => {
+        jest.doMock('../../src/middleware/auth', () => ({
+          adminAuth: (req, _res, next) => {
+            req.admin = { id: 1, is_super_admin: true, permissions: ['events.view', 'quotes.manage'] };
+            next();
+          },
+        }));
+        jest.doMock('../../src/middleware/permissions', () => ({
+          requirePermission: () => (_req, _res, next) => next(),
+        }));
+        jest.doMock('../../src/middleware/requireFeatureFlag', () => ({
+          requireFeatureFlag: (flag) => (_req, res) => res.status(403).json({ error: `${flag} disabled`, code: 'FEATURE_DISABLED' }),
+          isFeatureEnabled: jest.fn(async () => false),
+        }));
+        jest.doMock('../../src/middleware/gallery', () => ({
+          verifyGalleryAccess: (req, _res, next) => {
+            req.event = { id: 10, slug: 'test', allow_licence_requests: true };
+            next();
+          },
+          denySlideshowToken: (_req, _res, next) => next(),
+        }));
+
+        const express = require('express');
+        adminApp = express();
+        adminApp.use(express.json());
+        adminApp.use('/api/admin/licences', require('../../src/routes/adminLicences'));
+
+        galleryApp = express();
+        galleryApp.use(express.json());
+        galleryApp.use('/api/gallery', require('../../src/routes/gallery/licences'));
+      });
+
+      const adminRes = await request(adminApp).get('/api/admin/licences');
+      expect(adminRes.status).toBe(403);
+      expect(adminRes.body.code).toBe('FEATURE_DISABLED');
+
+      const galleryRes = await request(galleryApp).get('/api/gallery/test/licence-options');
+      expect(galleryRes.status).toBe(403);
+      expect(galleryRes.body.code).toBe('FEATURE_DISABLED');
+    });
+
+    test('admin POST /requests/:id/quote requires quotes.manage permission and quotes feature flag', async () => {
+      const request = require('supertest');
+
+      function buildAdminApp({ perms, quotesEnabled }) {
+        let app;
+        jest.isolateModules(() => {
+          jest.doMock('../../src/middleware/auth', () => ({
+            adminAuth: (req, _res, next) => {
+              req.admin = { id: 1, permissions: perms };
+              next();
+            },
+          }));
+          jest.doMock('../../src/middleware/permissions', () => ({
+            requirePermission: (required) => (_req, res, next) => {
+              const list = Array.isArray(required) ? required : [required];
+              if (list.some((p) => perms.includes(p))) return next();
+              return res.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' });
+            },
+          }));
+          jest.doMock('../../src/middleware/requireFeatureFlag', () => ({
+            requireFeatureFlag: () => (_req, _res, next) => next(),
+            isFeatureEnabled: jest.fn(async (flag) => (flag === 'quotes' ? quotesEnabled : true)),
+          }));
+          jest.doMock('../../src/services/licenceService', () => ({
+            createQuoteForRequest: jest.fn(async () => ({ request: { id: 1, status: 'quoted' }, quoteId: 77, quoteCreated: true })),
+          }));
+
+          const express = require('express');
+          app = express();
+          app.use(express.json());
+          app.use('/api/admin/licences', require('../../src/routes/adminLicences'));
+        });
+        return app;
+      }
+
+      // Missing quotes.manage -> 403
+      const noPermRes = await request(buildAdminApp({ perms: ['events.edit'], quotesEnabled: true }))
+        .post('/api/admin/licences/requests/1/quote')
+        .send({ priceCents: 15000, currency: 'EUR' });
+      expect(noPermRes.status).toBe(403);
+
+      // Has quotes.manage but quotes flag is OFF -> 403 FEATURE_DISABLED
+      const flagOffRes = await request(buildAdminApp({ perms: ['quotes.manage'], quotesEnabled: false }))
+        .post('/api/admin/licences/requests/1/quote')
+        .send({ priceCents: 15000, currency: 'EUR' });
+      expect(flagOffRes.status).toBe(403);
+      expect(flagOffRes.body.code).toBe('FEATURE_DISABLED');
+
+      // Both present -> 200
+      const okRes = await request(buildAdminApp({ perms: ['quotes.manage'], quotesEnabled: true }))
+        .post('/api/admin/licences/requests/1/quote')
+        .send({ priceCents: 15000, currency: 'EUR' });
+      expect(okRes.status).toBe(200);
+      expect(okRes.body.quoteId).toBe(77);
+    });
+
+    test('customer portal GET /api/customer/licences omits adminNotes and GET /:id/pdf returns 404 for wrong owner', async () => {
+      const request = require('supertest');
+      store.licence_requests.push({
+        id: 50,
+        gallery_id: 10,
+        customer_account_id: 42,
+        requester_name: 'Alice',
+        requester_email: 'alice@example.com',
+        photo_ids_json: '[1]',
+        selected_options_json: '[]',
+        summary_text: 'Editorial',
+        status: 'quoted',
+        admin_notes: 'SECRET INTERNAL MARGIN NOTE',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      store.image_licences.push({
+        id: 60,
+        licence_number: 'LIC-2026-0060',
+        gallery_id: 10,
+        customer_account_id: 42,
+        photo_snapshot_json: '[]',
+        scope_snapshot_json: '[]',
+        licence_text: 'Terms',
+        price_cents: 10000,
+        currency: 'EUR',
+        status: 'active',
+        issued_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+
+      function buildCustomerApp(customerId) {
+        let app;
+        jest.isolateModules(() => {
+          jest.dontMock('../../src/services/licenceService');
+          jest.doMock('../../src/middleware/customerAuth', () => ({
+            customerAuth: (req, _res, next) => {
+              req.customer = { id: customerId, rights: { galleries: 'view' } };
+              next();
+            },
+            optionalCustomerAccountId: jest.fn(async () => customerId),
+          }));
+          jest.doMock('../../src/services/customerAccountsService', () => ({
+            getEffectiveFeaturesForSession: jest.fn(async () => ({ licences: true })),
+          }));
+
+          const express = require('express');
+          app = express();
+          app.use(express.json());
+          app.use('/api/customer', require('../../src/routes/customer'));
+        });
+        return app;
+      }
+
+      const listRes = await request(buildCustomerApp(42)).get('/api/customer/licences');
+      expect(listRes.status).toBe(200);
+      expect(listRes.body.requests).toHaveLength(1);
+      expect(listRes.body.requests[0]).not.toHaveProperty('adminNotes');
+      expect(JSON.stringify(listRes.body)).not.toContain('SECRET INTERNAL MARGIN NOTE');
+
+      const wrongOwnerPdf = await request(buildCustomerApp(99)).get('/api/customer/licences/60/pdf');
+      expect(wrongOwnerPdf.status).toBe(404);
     });
   });
 });

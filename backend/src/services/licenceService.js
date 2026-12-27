@@ -7,7 +7,7 @@ const { formatBoolean } = require('../utils/dbCompat');
 const { parseBooleanInput } = require('../utils/parsers');
 const { isUniqueViolation } = require('../utils/dbErrors');
 const { ValidationError, NotFoundError, ForbiddenError, ConflictError } = require('../utils/errors');
-const { seesAllEvents, managesAllEvents, canAccessEvent, scopeEventsListQuery } = require('../middleware/ownership');
+const { seesAllEvents, managesAllEvents, canAccessEvent, canLinkCrmToEvent, scopeEventsListQuery } = require('../middleware/ownership');
 const logger = require('../utils/logger');
 
 const EXAMPLE_LEGAL_DISCLAIMER =
@@ -252,6 +252,16 @@ function shapeLicenceRequest(row) {
   };
 }
 
+/**
+ * Customer-safe projection of a licence request: omits internal adminNotes.
+ */
+function shapeCustomerLicenceRequest(row) {
+  const shaped = shapeLicenceRequest(row);
+  if (!shaped) return null;
+  const { adminNotes: _omit, ...customerSafe } = shaped;
+  return customerSafe;
+}
+
 function computeEffectiveLicenceStatus(row, now = new Date()) {
   const stored = row.status || 'active';
   if (stored !== 'active') return stored;
@@ -305,11 +315,44 @@ async function insertAndGetId(trx, table, row) {
 // Option Groups
 // ---------------------------------------------------------------------------
 
-async function ensureExampleOptionGroups() {
-  const existing = await db('licence_option_groups').first('id');
-  if (existing) return false;
+const EXAMPLE_GROUPS_SEEDED_SETTING_KEY = 'licence_example_groups_seeded';
 
-  const now = new Date();
+async function markExampleGroupsSeeded(nowIso) {
+  try {
+    const existingMarker = await db('app_settings')
+      .where({ setting_key: EXAMPLE_GROUPS_SEEDED_SETTING_KEY })
+      .first('setting_key');
+    if (existingMarker) return;
+    await db('app_settings').insert({
+      setting_key: EXAMPLE_GROUPS_SEEDED_SETTING_KEY,
+      setting_value: JSON.stringify(true),
+      setting_type: 'licences',
+      updated_at: nowIso,
+    });
+  } catch (err) {
+    if (!isUniqueViolation(err)) {
+      logger.warn('Could not persist licence_example_groups_seeded marker', { error: err.message });
+    }
+  }
+}
+
+async function ensureExampleOptionGroups() {
+  try {
+    const marker = await db('app_settings')
+      .where({ setting_key: EXAMPLE_GROUPS_SEEDED_SETTING_KEY })
+      .first('setting_value');
+    if (marker) return false;
+  } catch (_) {
+    // If app_settings is unavailable in a minimal test mock, fall through to row check
+  }
+
+  const nowIso = new Date().toISOString();
+  const existing = await db('licence_option_groups').first('id');
+  if (existing) {
+    await markExampleGroupsSeeded(nowIso);
+    return false;
+  }
+
   for (const group of EXAMPLE_OPTION_GROUPS) {
     try {
       await db('licence_option_groups').insert({
@@ -321,13 +364,14 @@ async function ensureExampleOptionGroups() {
         sort_order: group.sortOrder,
         is_active: formatBoolean(group.isActive),
         options_json: JSON.stringify(group.options),
-        created_at: now,
-        updated_at: now,
+        created_at: nowIso,
+        updated_at: nowIso,
       });
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
     }
   }
+  await markExampleGroupsSeeded(nowIso);
   return true;
 }
 
@@ -355,7 +399,7 @@ async function createOptionGroup(payload = {}) {
     throw new ValidationError('At least one option choice is required');
   }
 
-  const now = new Date();
+  const nowIso = new Date().toISOString();
   try {
     const id = await insertAndGetId(db, 'licence_option_groups', {
       slug,
@@ -366,8 +410,8 @@ async function createOptionGroup(payload = {}) {
       sort_order: Number.isFinite(Number(payload.sortOrder)) ? Math.round(Number(payload.sortOrder)) : 0,
       is_active: formatBoolean(payload.isActive !== false),
       options_json: JSON.stringify(options),
-      created_at: now,
-      updated_at: now,
+      created_at: nowIso,
+      updated_at: nowIso,
     });
     const row = await db('licence_option_groups').where({ id }).first();
     return shapeOptionGroup(row);
@@ -383,7 +427,7 @@ async function updateOptionGroup(id, payload = {}) {
   const existing = await db('licence_option_groups').where({ id }).first();
   if (!existing) throw new NotFoundError('Licence option group', id);
 
-  const updates = { updated_at: new Date() };
+  const updates = { updated_at: new Date().toISOString() };
   if (payload.label !== undefined) {
     const label = String(payload.label || '').trim();
     if (!label) throw new ValidationError('Option group label cannot be empty');
@@ -580,7 +624,7 @@ async function createLicenceRequest({ gallery, viewer = null, customerAccountId 
 
   const summaryText = buildPlainSummary(snapshottedOptions, uniqueIds.length);
   const cleanNote = note ? String(note).trim().slice(0, 2000) : null;
-  const now = new Date();
+  const nowIso = new Date().toISOString();
 
   const id = await insertAndGetId(db, 'licence_requests', {
     gallery_id: gallery.id,
@@ -596,8 +640,8 @@ async function createLicenceRequest({ gallery, viewer = null, customerAccountId 
     quote_id: null,
     admin_notes: null,
     declined_reason: null,
-    created_at: now,
-    updated_at: now,
+    created_at: nowIso,
+    updated_at: nowIso,
   });
 
   try {
@@ -624,10 +668,10 @@ async function createLicenceRequest({ gallery, viewer = null, customerAccountId 
     .where('lr.id', id)
     .first();
 
-  return shapeLicenceRequest(created);
+  return shapeCustomerLicenceRequest(created);
 }
 
-async function listLicenceRequests({ status = null, galleryId = null, customerAccountId = null, admin = null } = {}) {
+async function listLicenceRequests({ status = null, galleryId = null, customerAccountId = null, admin = null, forCustomer = false } = {}) {
   let query = db('licence_requests as lr')
     .leftJoin('events as e', 'lr.gallery_id', 'e.id')
     .select('lr.*', 'e.event_name as gallery_name', 'e.slug as gallery_slug')
@@ -650,7 +694,7 @@ async function listLicenceRequests({ status = null, galleryId = null, customerAc
   }
 
   const rows = await query;
-  return rows.map(shapeLicenceRequest);
+  return rows.map(forCustomer ? shapeCustomerLicenceRequest : shapeLicenceRequest);
 }
 
 async function getLicenceRequestById(id, { admin = null } = {}) {
@@ -680,6 +724,18 @@ function extractDurationDaysFromScope(scope = []) {
   return null;
 }
 
+async function assertAdminCanQuoteForGallery(admin, galleryId) {
+  if (!admin) return;
+  if (managesAllEvents(admin)) return;
+  if (!galleryId) {
+    throw new ForbiddenError('You do not have permission to quote this licence request');
+  }
+  const event = await db('events').where({ id: galleryId }).first('id', 'created_by');
+  if (!event || !canLinkCrmToEvent(admin, event)) {
+    throw new ForbiddenError('You do not have permission to link a quote to this gallery');
+  }
+}
+
 async function createQuoteForRequest(
   requestId,
   { priceCents = 0, currency = 'EUR', startsAt = null, expiresAt = null, licenceText = null, adminNotes = null } = {},
@@ -688,7 +744,7 @@ async function createQuoteForRequest(
   const row = await db('licence_requests').where({ id: requestId }).first();
   if (!row) throw new NotFoundError('Licence request', requestId);
   if (actor) {
-    await assertAdminGalleryAccess(actor, row.gallery_id, { write: true });
+    await assertAdminCanQuoteForGallery(actor, row.gallery_id);
   }
   if (row.status === 'accepted') {
     throw new ConflictError('This licence request has already been accepted');
@@ -768,7 +824,7 @@ async function createQuoteForRequest(
       status: 'quoted',
       quote_id: quoteId,
       admin_notes: notesParts.join('\n'),
-      updated_at: new Date(),
+      updated_at: new Date().toISOString(),
     });
 
   try {
@@ -815,7 +871,7 @@ async function declineLicenceRequest(requestId, reason = null, actor = null) {
     .update({
       status: 'declined',
       declined_reason: reason ? String(reason).trim().slice(0, 1000) : null,
-      updated_at: new Date(),
+      updated_at: new Date().toISOString(),
     });
 
   try {
@@ -837,20 +893,22 @@ async function declineLicenceRequest(requestId, reason = null, actor = null) {
 async function nextLicenceNumber(trx = db) {
   const year = new Date().getUTCFullYear();
   const prefix = `LIC-${year}-`;
-  const latest = await trx('image_licences')
+  const rows = await trx('image_licences')
     .where('licence_number', 'like', `${prefix}%`)
-    .orderBy('licence_number', 'desc')
-    .first('licence_number');
+    .select('licence_number');
 
-  let nextSeq = 1;
-  if (latest?.licence_number) {
-    const parts = String(latest.licence_number).split('-');
-    const parsed = Number(parts[parts.length - 1]);
-    if (Number.isInteger(parsed) && parsed > 0) {
-      nextSeq = parsed + 1;
+  let maxSeq = 0;
+  for (const row of rows) {
+    if (!row?.licence_number) continue;
+    const suffix = String(row.licence_number).slice(prefix.length);
+    if (/^\d+$/.test(suffix)) {
+      const parsed = Number.parseInt(suffix, 10);
+      if (Number.isSafeInteger(parsed) && parsed > maxSeq) {
+        maxSeq = parsed;
+      }
     }
   }
-  return formatLicenceNumber(year, nextSeq);
+  return formatLicenceNumber(year, maxSeq + 1);
 }
 
 async function resolvePhotoSnapshots(photos, galleryId) {
@@ -961,9 +1019,23 @@ async function issueFrozenLicence(
   const licenseeCompany = licensee?.company || requestRow?.requester_company || null;
   const licenseeEmail = licensee?.email || requestRow?.requester_email || null;
 
-  const now = new Date();
+  const nowIso = new Date().toISOString();
+  const startsAtIso = effectiveStartsAt instanceof Date && !Number.isNaN(effectiveStartsAt.getTime())
+    ? effectiveStartsAt.toISOString()
+    : nowIso;
+  const expiresAtIso = effectiveExpiresAt instanceof Date && !Number.isNaN(effectiveExpiresAt.getTime())
+    ? effectiveExpiresAt.toISOString()
+    : null;
+
   let reusedExisting = false;
   const createdId = await db.transaction(async (trx) => {
+    const isPg = trx?.client?.config?.client === 'pg';
+    if (requestRow) {
+      const lockQ = trx('licence_requests').where({ id: requestRow.id });
+      if (isPg && typeof lockQ.forUpdate === 'function') lockQ.forUpdate();
+      await lockQ.first('id');
+    }
+
     if (requestRow || effectiveQuoteId) {
       const existingQuery = trx('image_licences').where(function () {
         if (requestRow) this.where('licence_request_id', requestRow.id);
@@ -980,7 +1052,7 @@ async function issueFrozenLicence(
         if (requestRow && requestRow.status !== 'accepted') {
           await trx('licence_requests')
             .where({ id: requestRow.id })
-            .update({ status: 'accepted', updated_at: now });
+            .update({ status: 'accepted', updated_at: nowIso });
         }
         reusedExisting = true;
         return Number(existing.id);
@@ -991,7 +1063,7 @@ async function issueFrozenLicence(
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const licenceNumber = await nextLicenceNumber(trx);
       try {
-        id = await insertAndGetId(trx, 'image_licences', {
+        const insertRow = {
           licence_number: licenceNumber,
           licence_request_id: requestRow ? requestRow.id : null,
           quote_id: effectiveQuoteId,
@@ -1006,13 +1078,19 @@ async function issueFrozenLicence(
           licence_text: finalLicenceText,
           price_cents: effectivePriceCents,
           currency: effectiveCurrency,
-          starts_at: effectiveStartsAt,
-          expires_at: effectiveExpiresAt,
+          starts_at: startsAtIso,
+          expires_at: expiresAtIso,
           status: 'active',
-          issued_at: now,
-          created_at: now,
-          updated_at: now,
-        });
+          issued_at: nowIso,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        if (typeof trx.transaction === 'function') {
+          // Use a savepoint so a unique-violation retry does not abort the outer PostgreSQL transaction (25P02).
+          id = await trx.transaction(async (sp) => insertAndGetId(sp, 'image_licences', insertRow));
+        } else {
+          id = await insertAndGetId(trx, 'image_licences', insertRow);
+        }
         break;
       } catch (err) {
         if (isUniqueViolation(err) && attempt < 4) {
@@ -1025,7 +1103,7 @@ async function issueFrozenLicence(
     if (requestRow && requestRow.status !== 'accepted') {
       await trx('licence_requests')
         .where({ id: requestRow.id })
-        .update({ status: 'accepted', updated_at: now });
+        .update({ status: 'accepted', updated_at: nowIso });
     }
 
     return id;
@@ -1064,7 +1142,7 @@ async function freezeLicenceForAcceptedQuote(quoteId) {
     .first();
   if (existing) {
     if (requestRow.status !== 'accepted') {
-      await db('licence_requests').where({ id: requestRow.id }).update({ status: 'accepted', updated_at: new Date() });
+      await db('licence_requests').where({ id: requestRow.id }).update({ status: 'accepted', updated_at: new Date().toISOString() });
     }
     return shapeLicence(existing);
   }
@@ -1087,7 +1165,7 @@ async function freezeLicenceForAcceptedQuote(quoteId) {
     licenceText: quotedMeta?.licenceText || quote?.outro_text || null,
     priceCents: quote?.total_amount_minor ?? quotedMeta?.priceCents ?? 0,
     currency: quote?.currency || quotedMeta?.currency || 'EUR',
-    startsAt: quotedMeta?.startsAt || new Date(),
+    startsAt: quotedMeta?.startsAt || new Date().toISOString(),
     expiresAt: quotedMeta?.expiresAt ?? undefined,
     allowExisting: true,
   });
@@ -1095,16 +1173,16 @@ async function freezeLicenceForAcceptedQuote(quoteId) {
 
 async function revokeLicenceForDeclinedQuote(quoteId) {
   if (!quoteId) return null;
-  const now = new Date();
+  const nowIso = new Date().toISOString();
   const revokedCount = await db('image_licences')
     .where({ quote_id: Number(quoteId) })
     .whereNot('status', 'revoked')
-    .update({ status: 'revoked', updated_at: now });
+    .update({ status: 'revoked', updated_at: nowIso });
 
   await db('licence_requests')
     .where({ quote_id: Number(quoteId) })
     .whereNot('status', 'declined')
-    .update({ status: 'declined', updated_at: now });
+    .update({ status: 'declined', updated_at: nowIso });
 
   return { revokedCount };
 }
@@ -1255,6 +1333,18 @@ function renderLicenceConfirmationPdf(licence, { studioName = 'Photography Studi
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
+      // Register Unicode-capable fonts (IBM Plex Sans when non-Latin/Unicode glyphs appear)
+      const { registerFontsFor } = require('./pdf/fonts');
+      const contentSample = [
+        studioName,
+        licence.galleryName,
+        licence.licenseeName,
+        licence.licenseeCompany,
+        licence.licenceText,
+      ].filter(Boolean).join(' ');
+      const fonts = registerFontsFor(doc, {}, contentSample);
+      if (fonts?.regular) doc.font(fonts.regular);
+
       // Header
       doc.fontSize(11).fillColor('#555555').text(String(studioName || 'Photography Studio'));
       doc.moveDown(0.3);
@@ -1368,6 +1458,7 @@ module.exports = {
   buildPlainSummary,
   computeExpiryDate,
   formatLicenceNumber,
+  shapeCustomerLicenceRequest,
   ensureExampleOptionGroups,
   listOptionGroups,
   createOptionGroup,

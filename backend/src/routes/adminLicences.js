@@ -9,6 +9,7 @@ const express = require('express');
 const { body, param } = require('express-validator');
 const { adminAuth } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permissions');
+const { requireFeatureFlag, isFeatureEnabled } = require('../middleware/requireFeatureFlag');
 const { noStoreCache } = require('../middleware/noStoreCache');
 const { handleAsync, validateRequest } = require('../utils/routeHelpers');
 const { buildContentDisposition } = require('../utils/filenameSanitizer');
@@ -16,7 +17,7 @@ const { getAppSetting } = require('../utils/appSettings');
 const licenceService = require('../services/licenceService');
 
 const router = express.Router();
-router.use(adminAuth);
+router.use(adminAuth, requireFeatureFlag('licences'));
 
 async function resolveStudioName() {
   try {
@@ -53,9 +54,9 @@ router.post(
   body('slug').optional({ nullable: true }).isString().trim().isLength({ min: 1, max: 120 }),
   body('description').optional({ nullable: true }).isString().trim().isLength({ max: 1000 }),
   body('selectionMode').optional().isIn(['single', 'multiple']),
-  body('isRequired').optional().isBoolean(),
+  body('isRequired').optional().isBoolean().toBoolean(),
   body('sortOrder').optional().isInt(),
-  body('isActive').optional().isBoolean(),
+  body('isActive').optional().isBoolean().toBoolean(),
   body('options').isArray({ min: 1 }),
   handleAsync(async (req, res) => {
     validateRequest(req);
@@ -72,9 +73,9 @@ router.put(
   body('slug').optional().isString().trim().isLength({ min: 1, max: 120 }),
   body('description').optional({ nullable: true }).isString().trim().isLength({ max: 1000 }),
   body('selectionMode').optional().isIn(['single', 'multiple']),
-  body('isRequired').optional().isBoolean(),
+  body('isRequired').optional().isBoolean().toBoolean(),
   body('sortOrder').optional().isInt(),
-  body('isActive').optional().isBoolean(),
+  body('isActive').optional().isBoolean().toBoolean(),
   body('options').optional().isArray({ min: 1 }),
   handleAsync(async (req, res) => {
     validateRequest(req);
@@ -113,7 +114,7 @@ router.get(
 
 router.post(
   '/requests/:id/quote',
-  requirePermission('events.edit'),
+  requirePermission('quotes.manage'),
   param('id').isInt({ min: 1 }),
   body('priceCents').optional().isInt({ min: 0 }),
   body('currency').optional().isString().trim().isLength({ min: 3, max: 10 }),
@@ -123,12 +124,25 @@ router.post(
   body('adminNotes').optional({ nullable: true }).isString().isLength({ max: 4000 }),
   handleAsync(async (req, res) => {
     validateRequest(req);
+    if (!(await isFeatureEnabled('quotes'))) {
+      return res.status(403).json({
+        error: 'Quotes feature is disabled',
+        code: 'FEATURE_DISABLED',
+      });
+    }
     const result = await licenceService.createQuoteForRequest(
       Number(req.params.id),
-      req.body,
+      {
+        priceCents: req.body.priceCents,
+        currency: req.body.currency,
+        startsAt: req.body.startsAt,
+        expiresAt: req.body.expiresAt,
+        licenceText: req.body.licenceText,
+        adminNotes: req.body.adminNotes,
+      },
       req.admin,
     );
-    res.json(result);
+    return res.json(result);
   }),
 );
 
@@ -225,7 +239,18 @@ router.post(
   body('licenceText').optional({ nullable: true }).isString().isLength({ max: 10000 }),
   handleAsync(async (req, res) => {
     validateRequest(req);
-    const licence = await licenceService.renewLicence(Number(req.params.id), req.body, req.admin);
+    const licence = await licenceService.renewLicence(
+      Number(req.params.id),
+      {
+        priceCents: req.body.priceCents,
+        currency: req.body.currency,
+        startsAt: req.body.startsAt,
+        expiresAt: req.body.expiresAt,
+        durationDays: req.body.durationDays,
+        licenceText: req.body.licenceText,
+      },
+      req.admin,
+    );
     res.status(201).json({ licence });
   }),
 );

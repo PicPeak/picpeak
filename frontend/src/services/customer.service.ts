@@ -50,10 +50,12 @@ export interface CustomerFeatures {
   documents: boolean;
   /** A brief the studio sent (issue 2678). */
   agreements: boolean;
+  /** Image usage licences (issue #2349). */
+  licences: boolean;
 }
 
 export const DEFAULT_CUSTOMER_FEATURES: CustomerFeatures = {
-  calendar: false, quotes: false, bills: false, contracts: false, documents: false, agreements: false,
+  calendar: false, quotes: false, bills: false, contracts: false, documents: false, agreements: false, licences: false,
 };
 
 export interface CustomerBranding {

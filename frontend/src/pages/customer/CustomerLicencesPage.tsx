@@ -1,8 +1,10 @@
 import React from 'react';
+import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Download, FileCheck2, FileText } from 'lucide-react';
 import { Card, EmptyState, Loading } from '../../components/common';
+import { useCustomerAuth } from '../../contexts/CustomerAuthContext';
 import {
   licencesService,
   type ImageLicence,
@@ -49,11 +51,18 @@ function formatPrice(cents: number, currency: string): string {
 
 export const CustomerLicencesPage: React.FC = () => {
   const { t } = useTranslation();
+  const { features, customer } = useCustomerAuth();
+  const enabled = features.licences === true && customer?.rights?.galleries !== 'none';
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['customer-licences'],
     queryFn: () => licencesService.listCustomerLicences(),
+    enabled,
   });
+
+  if (!enabled) {
+    return <Navigate to="/customer/dashboard" replace />;
+  }
 
   if (isLoading) return <Loading />;
   if (isError) {

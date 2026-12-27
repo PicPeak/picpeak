@@ -1614,10 +1614,11 @@ const { getAppSetting } = require('../utils/appSettings');
 
 router.get('/licences', customerAuth, noStoreCache, async (req, res) => {
   try {
+    if (!(await customerFeatureAllowed(req, res, 'licences', 'Licences'))) return;
     if (!customerMaySeeGalleries(req, res)) return;
     const [licences, requests] = await Promise.all([
       licenceService.listLicences({ customerAccountId: req.customer.id }),
-      licenceService.listLicenceRequests({ customerAccountId: req.customer.id }),
+      licenceService.listLicenceRequests({ customerAccountId: req.customer.id, forCustomer: true }),
     ]);
     res.json({ licences, requests });
   } catch (error) {
@@ -1629,6 +1630,7 @@ router.get('/licences/:id/pdf', customerAuth, noStoreCache, [
   param('id').isInt({ min: 1 }),
 ], async (req, res) => {
   try {
+    if (!(await customerFeatureAllowed(req, res, 'licences', 'Licences'))) return undefined;
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({ errors: safeValidationErrors(errors) });
