@@ -935,7 +935,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
                 <PhotoPurchaseBadge
                   photo={photo}
                   compact
-                  className={`relative bottom-auto left-auto shrink-0 ${LANE_CONTROL_SKIN} ${LANE_CONTROL_REST} data-[in-cart]:bg-accent-strong data-[in-cart]:text-accent-fg data-[photo-purchased]:bg-success-soft data-[photo-purchased]:text-success-text data-[photo-purchased]:border data-[photo-purchased]:border-success-line`}
+                  className={`relative bottom-auto left-auto shrink-0 ${LANE_CONTROL_SKIN} ${LANE_CONTROL_REST} data-[in-cart]:bg-accent-strong data-[in-cart]:text-accent-fg data-[photo-purchased]:bg-accent-strong data-[photo-purchased]:text-accent-fg`}
                 />
                 {checkbox(
                   `${laneShown(isSelected || isSelectionMode || overlayVisible)} ${LANE_CONTROL_BOX} ${LANE_CONTROL_SKIN} ${isSelected ? 'bg-accent-strong text-accent-fg' : LANE_CONTROL_REST}`,

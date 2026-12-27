@@ -258,6 +258,9 @@ async function grantOrder(order) {
   const buyerEmail = order.email || order.user?.email || order.billingAddress?.email || '';
   const accessToken = createPurchaseAccessToken();
 
+  const rawCustomerId = Number(order.metadata?.customerAccountId ?? order.metadata?.customer_account_id);
+  const customerAccountId = Number.isSafeInteger(rawCustomerId) && rawCustomerId > 0 ? rawCustomerId : null;
+
   try {
     await grantOrderPurchase({
       galleryId: gallery.id,
@@ -274,6 +277,9 @@ async function grantOrder(order) {
         total_cents: chargedTotalCents,
         promo_used: codeHonored,
         promo_gallery_id: codeHonored ? gallery.id : null,
+        // Direct Snipcart webhooks without a reservation row carry no verified
+        // customer session unless explicitly attached; never match by email.
+        ...(customerAccountId ? { customer_account_id: customerAccountId } : {}),
       },
       onSaleClosed: () => {
         throw Object.assign(new Error('Gallery closed'), { code: 'SALE_CLOSED' });

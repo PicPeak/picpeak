@@ -705,7 +705,9 @@ export const CustomerDetailPage: React.FC = () => {
 
       {/* Photo purchases (#2348) linked to this customer account. */}
       <PermissionGate permission="customers.view">
-        <CustomerPhotoOrdersCard customerId={customer.id} />
+        <PermissionGate permission="events.view">
+          <CustomerPhotoOrdersCard customerId={customer.id} />
+        </PermissionGate>
       </PermissionGate>
 
       {/* The customer's timeline (#1444): documents, account, groups. */}

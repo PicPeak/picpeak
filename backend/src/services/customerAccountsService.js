@@ -1437,6 +1437,7 @@ async function eraseCustomer(id, erasedByAdminId) {
           updated_at: new Date().toISOString(),
         });
     }
+    await trx('photo_purchase_orders').where({ customer_account_id: id }).update({ buyer_email: '' });
     erasedDocuments = await customerDocumentsService.markErasedForCustomer(id, trx);
     erasedContracts = await contractErasure.apply(trx, contractPlan, eraseActor);
 

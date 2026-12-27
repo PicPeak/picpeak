@@ -84,7 +84,14 @@ async function reserveCheckout(gallery, body, { customerAccountId = null } = {})
   const existing = await db('photo_purchase_orders').where({ checkout_key: checkoutKey }).first();
   if (existing) {
     if (!requestMatches(existing, gallery, photoIds, promoCode, browserKey, provider, identityHash, normalizedCustomerAccountId)) {
-      throw checkoutError('This checkout has changed. Please start again.', 409);
+      const onlyAccountChanged = normalizeCustomerAccountId(existing.customer_account_id) !== normalizedCustomerAccountId
+        && requestMatches(existing, gallery, photoIds, promoCode, browserKey, provider, identityHash, normalizeCustomerAccountId(existing.customer_account_id));
+      throw checkoutError(
+        onlyAccountChanged
+          ? 'Your sign-in state changed during checkout. Please start checkout again.'
+          : 'This checkout has changed. Please start again.',
+        409,
+      );
     }
     return existing;
   }

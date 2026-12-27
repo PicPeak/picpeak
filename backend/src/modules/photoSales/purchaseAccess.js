@@ -62,12 +62,38 @@ function isGalleryAvailableForPurchaseAccess(gallery) {
   return active && !isTrue(gallery.is_archived) && !isTrue(gallery.temporarily_disabled);
 }
 
+const PURCHASED_SET_CACHE_TTL_MS = 30 * 1000;
+const PURCHASED_SET_CACHE_MAX = 500;
+const purchasedSetCache = new Map();
+
+function clearPurchaseAccessCache(customerAccountId = null, galleryId = null) {
+  if (customerAccountId == null && galleryId == null) {
+    purchasedSetCache.clear();
+    return;
+  }
+  const exactKey = customerAccountId != null && galleryId != null
+    ? `${customerAccountId}:${galleryId}`
+    : null;
+  if (exactKey) {
+    purchasedSetCache.delete(exactKey);
+    return;
+  }
+  for (const key of purchasedSetCache.keys()) {
+    const [cId, gId] = key.split(':');
+    if ((customerAccountId != null && Number(cId) === Number(customerAccountId))
+      || (galleryId != null && Number(gId) === Number(galleryId))) {
+      purchasedSetCache.delete(key);
+    }
+  }
+}
+
 /**
  * Set of photo IDs actively owned by an authenticated customer account in a
  * given gallery (completed, unexpired orders + unexpired photo_purchases rows,
- * respecting gallery pause/archive/active state).
+ * respecting gallery pause/archive/active state). Cached briefly per
+ * (customerAccountId, galleryId) so 500-photo grids do not re-query per tile.
  */
-async function customerPurchasedPhotoIds(galleryId, customerAccountId, gallery) {
+async function customerPurchasedPhotoIds(galleryId, customerAccountId, gallery, { bypassCache = false } = {}) {
   const gId = Number(galleryId);
   const cId = Number(customerAccountId);
   if (!Number.isSafeInteger(gId) || gId <= 0 || !Number.isSafeInteger(cId) || cId <= 0) {
@@ -76,6 +102,17 @@ async function customerPurchasedPhotoIds(galleryId, customerAccountId, gallery) 
   if (gallery && !isGalleryAvailableForPurchaseAccess(gallery)) {
     return new Set();
   }
+
+  const cacheKey = `${cId}:${gId}`;
+  const now = Date.now();
+  if (!bypassCache) {
+    const cached = purchasedSetCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return new Set(cached.ids);
+    }
+    if (cached) purchasedSetCache.delete(cacheKey);
+  }
+
   const { db } = require('../../database/db');
   const orders = await db('photo_purchase_orders')
     .where({ gallery_id: gId, customer_account_id: cId, status: 'completed' })
@@ -83,19 +120,30 @@ async function customerPurchasedPhotoIds(galleryId, customerAccountId, gallery) 
   const activeOrderIds = orders
     .filter((order) => verifyPurchaseAccess(order, gallery))
     .map((order) => order.order_id);
-  if (!activeOrderIds.length) return new Set();
-
-  const rows = await db('photo_purchases')
-    .where({ gallery_id: gId })
-    .whereIn('order_id', activeOrderIds)
-    .select('photo_id', 'purchased_at', 'expires_at');
 
   const owned = new Set();
-  for (const row of rows) {
-    if (verifyPurchaseAccess(row, gallery)) {
-      owned.add(Number(row.photo_id));
+  if (activeOrderIds.length) {
+    const rows = await db('photo_purchases')
+      .where({ gallery_id: gId })
+      .whereIn('order_id', activeOrderIds)
+      .select('photo_id', 'purchased_at', 'expires_at');
+
+    for (const row of rows) {
+      if (verifyPurchaseAccess(row, gallery)) {
+        owned.add(Number(row.photo_id));
+      }
     }
   }
+
+  if (purchasedSetCache.size >= PURCHASED_SET_CACHE_MAX) {
+    const oldestKey = purchasedSetCache.keys().next().value;
+    if (oldestKey !== undefined) purchasedSetCache.delete(oldestKey);
+  }
+  purchasedSetCache.set(cacheKey, {
+    ids: new Set(owned),
+    expiresAt: now + PURCHASED_SET_CACHE_TTL_MS,
+  });
+
   return owned;
 }
 
@@ -126,32 +174,14 @@ async function requestPhotoPurchaseAccess(req, photo) {
   const customerAccountId = await optionalCustomerAccountId(req);
   if (!customerAccountId) return null;
 
-  const rows = await db('photo_purchases')
-    .join('photo_purchase_orders', 'photo_purchase_orders.order_id', 'photo_purchases.order_id')
-    .where({
-      'photo_purchase_orders.customer_account_id': customerAccountId,
-      'photo_purchase_orders.gallery_id': req.event.id,
-      'photo_purchase_orders.status': 'completed',
-      'photo_purchases.gallery_id': req.event.id,
-      'photo_purchases.photo_id': photo.id,
-    })
-    .select(
-      'photo_purchases.id',
-      'photo_purchases.gallery_id',
-      'photo_purchases.photo_id',
-      'photo_purchases.expires_at',
-      'photo_purchases.purchased_at',
-      'photo_purchase_orders.expires_at as order_expires_at',
-      'photo_purchase_orders.purchased_at as order_purchased_at'
-    );
+  const ownedIds = await customerPurchasedPhotoIds(req.event.id, customerAccountId, req.event);
+  if (!ownedIds.has(Number(photo.id))) return null;
 
-  for (const row of rows) {
-    const orderWindow = { expires_at: row.order_expires_at, purchased_at: row.order_purchased_at };
-    if (verifyPurchaseAccess(orderWindow, req.event) && verifyPurchaseAccess(row, req.event)) {
-      return row;
-    }
-  }
-  return null;
+  return {
+    gallery_id: req.event.id,
+    photo_id: Number(photo.id),
+    customer_account_id: customerAccountId,
+  };
 }
 
 function buildPurchasedDownloadUrl({ baseUrl = '', accessToken } = {}) {
@@ -168,6 +198,7 @@ module.exports = {
   verifyPurchaseAccess,
   findValidPhotoPurchaseAccess,
   customerPurchasedPhotoIds,
+  clearPurchaseAccessCache,
   requestPhotoPurchaseAccess,
   buildPurchasedDownloadUrl,
 };

@@ -116,7 +116,7 @@ async function grantOrderPurchase({
   insertOrder = null,
   onSaleClosed = null,
 }) {
-  return db.transaction(async (trx) => {
+  const result = await db.transaction(async (trx) => {
     // Match #2296's event-first lock order. A purchase committed after a
     // resume starts after that pause, rather than missing its compensation.
     const currentEvent = await lockGallery(trx, galleryId || -1);
@@ -203,6 +203,10 @@ async function grantOrderPurchase({
 
     return { granted: true };
   });
+  if (result?.granted) {
+    require('./purchaseAccess').clearPurchaseAccessCache(null, galleryId);
+  }
+  return result;
 }
 
 module.exports = {

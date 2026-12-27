@@ -46,7 +46,7 @@ const paymentSettings = require('../paymentSettings');
 const sellable = require('../sellable');
 const { optionalCustomerAccountId } = require('../../../middleware/customerAuth');
 const { reserveCheckout } = require('../checkoutReservation');
-const { requestPhotoPurchaseAccess, customerPurchasedPhotoIds } = require('../purchaseAccess');
+const { requestPhotoPurchaseAccess, customerPurchasedPhotoIds, clearPurchaseAccessCache } = require('../purchaseAccess');
 const { summarisePurchaseOrder } = require('../adminOrders');
 
 describe('customer portal photo orders (#2348)', () => {
@@ -62,6 +62,7 @@ describe('customer portal photo orders (#2348)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    clearPurchaseAccessCache();
   });
 
   describe('optionalCustomerAccountId', () => {
@@ -92,6 +93,22 @@ describe('customer portal photo orders (#2348)', () => {
       const id = await optionalCustomerAccountId({ cookies: { customer_token: token }, headers: {} });
       expect(id).toBe(42);
       expect(sessionAccess.customer).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns null for a customer contact whose galleries right is none', async () => {
+      const token = jwt.sign({ sub: 42, type: 'customer', contactId: 9 }, process.env.JWT_SECRET, {
+        algorithm: 'HS256',
+        issuer: 'picpeak-auth',
+        expiresIn: '1h',
+      });
+      sessionAccess.customer.mockResolvedValue({
+        id: 42,
+        email: 'company@example.com',
+        contact: { id: 9, email: 'billing@example.com', rights_json: JSON.stringify({ galleries: 'none', bills: 'view' }) },
+      });
+
+      const id = await optionalCustomerAccountId({ cookies: { customer_token: token }, headers: {} });
+      expect(id).toBeNull();
     });
   });
 
@@ -167,7 +184,7 @@ describe('customer portal photo orders (#2348)', () => {
       expect(orders).toHaveLength(1);
     });
 
-    it('rejects idempotent retry when customer_account_id does not match (tamper protection)', async () => {
+    it('rejects idempotent retry when customer_account_id does not match with a clear sign-in change message', async () => {
       const orders = [];
       setupStripeMocks(orders);
 
@@ -183,7 +200,7 @@ describe('customer portal photo orders (#2348)', () => {
           { photoIds: [101], checkoutKey, browserKey, provider: 'stripe' },
           { customerAccountId: 99 },
         ),
-      ).rejects.toMatchObject({ statusCode: 409 });
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/sign-in state changed/i) });
 
       await expect(
         reserveCheckout(
@@ -191,7 +208,7 @@ describe('customer portal photo orders (#2348)', () => {
           { photoIds: [101], checkoutKey, browserKey, provider: 'stripe' },
           { customerAccountId: null },
         ),
-      ).rejects.toMatchObject({ statusCode: 409 });
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/sign-in state changed/i) });
     });
 
     it('leaves customer_account_id null for guest checkout', async () => {
@@ -230,17 +247,25 @@ describe('customer portal photo orders (#2348)', () => {
       };
     }
 
-    function mockPurchaseJoin(rows) {
+    function mockCustomerOrders(orders, purchases) {
       db.mockImplementation((table) => {
+        if (table === 'photo_purchase_orders') {
+          return {
+            where: (cond) => ({
+              select: async () => orders.filter((o) => (
+                o.customer_account_id === cond.customer_account_id
+                && o.gallery_id === cond.gallery_id
+                && o.status === cond.status
+              )),
+            }),
+          };
+        }
         if (table === 'photo_purchases') {
           return {
-            join: () => ({
-              where: (cond) => ({
-                select: async () => rows.filter((r) => (
-                  r.customer_account_id === cond['photo_purchase_orders.customer_account_id']
-                  && r.gallery_id === cond['photo_purchases.gallery_id']
-                  && r.photo_id === cond['photo_purchases.photo_id']
-                  && r.status === cond['photo_purchase_orders.status']
+            where: (cond) => ({
+              whereIn: (_col, orderIds) => ({
+                select: async () => purchases.filter((p) => (
+                  p.gallery_id === cond.gallery_id && orderIds.includes(p.order_id)
                 )),
               }),
             }),
@@ -250,27 +275,26 @@ describe('customer portal photo orders (#2348)', () => {
       });
     }
 
-    it('grants access for an active completed customer order and denies wrong customer / expired / paused', async () => {
+    it('grants access for an active completed customer order, caches repeated lookups, and denies wrong customer / expired / paused', async () => {
       const activeEvent = { id: 10, is_active: true, is_archived: false, temporarily_disabled: false, expires_at: future };
       const pausedEvent = { ...activeEvent, temporarily_disabled: true, temporarily_disabled_at: nowIso };
       const photo = { id: 55 };
 
-      mockPurchaseJoin([{
-        id: 1,
-        customer_account_id: 42,
-        gallery_id: 10,
-        photo_id: 55,
-        status: 'completed',
-        purchased_at: nowIso,
-        expires_at: future,
-        order_purchased_at: nowIso,
-        order_expires_at: future,
-      }]);
+      mockCustomerOrders(
+        [{ order_id: 'ord-1', customer_account_id: 42, gallery_id: 10, status: 'completed', purchased_at: nowIso, expires_at: future }],
+        [{ order_id: 'ord-1', gallery_id: 10, photo_id: 55, purchased_at: nowIso, expires_at: future }],
+      );
 
       // Active owner -> granted
       const granted = await requestPhotoPurchaseAccess(makeCustomerReq(activeEvent, 42), photo);
       expect(granted).toBeTruthy();
       expect(granted.photo_id).toBe(55);
+
+      // Second lookup hits short-TTL cache without additional DB queries
+      const dbCallsBefore = db.mock.calls.length;
+      const grantedCached = await requestPhotoPurchaseAccess(makeCustomerReq(activeEvent, 42), photo);
+      expect(grantedCached).toBeTruthy();
+      expect(db.mock.calls.length).toBe(dbCallsBefore);
 
       // Different customer -> denied
       const wrongCustomer = await requestPhotoPurchaseAccess(makeCustomerReq(activeEvent, 99), photo);
@@ -280,51 +304,28 @@ describe('customer portal photo orders (#2348)', () => {
       const paused = await requestPhotoPurchaseAccess(makeCustomerReq(pausedEvent, 42), photo);
       expect(paused).toBeNull();
 
-      // Expired order -> denied
-      mockPurchaseJoin([{
-        id: 2,
-        customer_account_id: 42,
-        gallery_id: 10,
-        photo_id: 55,
-        status: 'completed',
-        purchased_at: past,
-        expires_at: past,
-        order_purchased_at: past,
-        order_expires_at: past,
-      }]);
+      // Expired order -> denied (after cache invalidation)
+      clearPurchaseAccessCache();
+      mockCustomerOrders(
+        [{ order_id: 'ord-2', customer_account_id: 42, gallery_id: 10, status: 'completed', purchased_at: past, expires_at: past }],
+        [{ order_id: 'ord-2', gallery_id: 10, photo_id: 55, purchased_at: past, expires_at: past }],
+      );
       const expired = await requestPhotoPurchaseAccess(makeCustomerReq(activeEvent, 42), photo);
       expect(expired).toBeNull();
     });
 
     it('customerPurchasedPhotoIds returns only unexpired completed photo ids', async () => {
       const event = { id: 10, is_active: true, is_archived: false, temporarily_disabled: false, expires_at: future };
-      db.mockImplementation((table) => {
-        if (table === 'photo_purchase_orders') {
-          return {
-            where: () => ({
-              select: async () => [
-                { order_id: 'ord-active', purchased_at: nowIso, expires_at: future },
-                { order_id: 'ord-expired', purchased_at: past, expires_at: past },
-              ],
-            }),
-          };
-        }
-        if (table === 'photo_purchases') {
-          return {
-            where: () => ({
-              whereIn: (_col, orderIds) => ({
-                select: async () => (orderIds.includes('ord-active')
-                  ? [
-                    { photo_id: 101, purchased_at: nowIso, expires_at: future },
-                    { photo_id: 102, purchased_at: past, expires_at: past },
-                  ]
-                  : []),
-              }),
-            }),
-          };
-        }
-        throw new Error(`Unexpected table ${table}`);
-      });
+      mockCustomerOrders(
+        [
+          { order_id: 'ord-active', customer_account_id: 42, gallery_id: 10, status: 'completed', purchased_at: nowIso, expires_at: future },
+          { order_id: 'ord-expired', customer_account_id: 42, gallery_id: 10, status: 'completed', purchased_at: past, expires_at: past },
+        ],
+        [
+          { order_id: 'ord-active', gallery_id: 10, photo_id: 101, purchased_at: nowIso, expires_at: future },
+          { order_id: 'ord-active', gallery_id: 10, photo_id: 102, purchased_at: past, expires_at: past },
+        ],
+      );
 
       const owned = await customerPurchasedPhotoIds(10, 42, event);
       expect([...owned]).toEqual([101]);
@@ -355,6 +356,219 @@ describe('customer portal photo orders (#2348)', () => {
       expect(summary.customer_name).toBe('Alice Example');
       expect(summary.customer_email).toBe('alice@example.com');
       expect(summary).not.toHaveProperty('access_token');
+    });
+  });
+
+  describe('route-level authorization & download policy', () => {
+    const future = new Date(Date.now() + 7 * 864e5).toISOString();
+    const nowIso = new Date().toISOString();
+
+    function buildCustomerApp({ customer, orders = [], events = [], purchases = [] }) {
+      db.mockImplementation((table) => {
+        if (table === 'photo_purchase_orders') {
+          return {
+            where: (cond) => ({
+              first: async () => orders.find((o) => (
+                o.order_id === cond.order_id && o.customer_account_id === cond.customer_account_id
+              )) || null,
+            }),
+          };
+        }
+        if (table === 'events') {
+          return {
+            where: (cond) => ({
+              first: async () => events.find((e) => e.id === cond.id) || null,
+            }),
+          };
+        }
+        if (table === 'photo_purchases') {
+          return {
+            where: (cond) => ({
+              first: async () => purchases.find((p) => (
+                p.order_id === cond.order_id && p.photo_id === cond.photo_id
+              )) || null,
+            }),
+          };
+        }
+        return { where: () => ({ first: async () => null }) };
+      });
+
+      let app;
+      jest.isolateModules(() => {
+        jest.doMock('../../../middleware/customerAuth', () => ({
+          customerAuth: (req, _res, next) => {
+            req.customer = customer;
+            next();
+          },
+          optionalCustomerAccountId: jest.fn(async () => customer?.id ?? null),
+        }));
+
+        const express = require('express');
+        const customerRouter = require('../../../routes/customer');
+        app = express();
+        app.use(express.json());
+        app.use('/api/customer', customerRouter);
+      });
+      return app;
+    }
+
+    it('customer portal photo download rejects wrong owner (404), refunded/archived (403), and galleries:none contact (403)', async () => {
+      const request = require('supertest');
+      const baseOrders = [
+        { order_id: 'ord-42', customer_account_id: 42, gallery_id: 10, status: 'completed', purchased_at: nowIso, expires_at: future },
+        { order_id: 'ord-refunded', customer_account_id: 42, gallery_id: 10, status: 'refunded', purchased_at: nowIso, expires_at: future },
+        { order_id: 'ord-archived', customer_account_id: 42, gallery_id: 11, status: 'completed', purchased_at: nowIso, expires_at: future },
+      ];
+      const baseEvents = [
+        { id: 10, is_active: true, is_archived: false, temporarily_disabled: false, expires_at: future },
+        { id: 11, is_active: true, is_archived: true, temporarily_disabled: false, expires_at: future },
+      ];
+
+      // Wrong owner -> 404
+      const otherOwnerApp = buildCustomerApp({
+        customer: { id: 99, rights: { galleries: 'view' } },
+        orders: baseOrders,
+        events: baseEvents,
+      });
+      const wrongOwner = await request(otherOwnerApp).get('/api/customer/photo-orders/ord-42/photos/101');
+      expect(wrongOwner.status).toBe(404);
+
+      // Refunded order -> 403
+      const ownerApp = buildCustomerApp({
+        customer: { id: 42, rights: { galleries: 'view' } },
+        orders: baseOrders,
+        events: baseEvents,
+      });
+      const refunded = await request(ownerApp).get('/api/customer/photo-orders/ord-refunded/photos/101');
+      expect(refunded.status).toBe(403);
+
+      // Archived gallery -> 403
+      const archived = await request(ownerApp).get('/api/customer/photo-orders/ord-archived/photos/101');
+      expect(archived.status).toBe(403);
+
+      // Contact with galleries: 'none' -> 403
+      const restrictedContactApp = buildCustomerApp({
+        customer: { id: 42, contactId: 9, rights: { galleries: 'none' } },
+        orders: baseOrders,
+        events: baseEvents,
+      });
+      const denied = await request(restrictedContactApp).get('/api/customer/photo-orders/ord-42/photos/101');
+      expect(denied.status).toBe(403);
+    });
+
+    it('admin GET /api/admin/customers/:id/photo-orders scopes orders to events the admin can access', async () => {
+      const request = require('supertest');
+      db.mockImplementation((table) => {
+        if (table === 'photo_purchase_orders as ppo') {
+          return {
+            leftJoin: () => ({
+              where: () => ({
+                whereNotIn: () => ({
+                  orderBy: () => ({
+                    select: async () => [
+                      { order_id: 'ord-own', gallery_id: 1, event_id: 1, event_created_by: 7, status: 'completed', total_cents: 500, currency: 'EUR', purchased_at: nowIso, expires_at: future },
+                      { order_id: 'ord-other', gallery_id: 2, event_id: 2, event_created_by: 99, status: 'completed', total_cents: 500, currency: 'EUR', purchased_at: nowIso, expires_at: future },
+                    ],
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'photo_purchases') {
+          return {
+            whereIn: () => ({
+              select: async () => [{ id: 1, order_id: 'ord-own', photo_id: 101 }],
+            }),
+          };
+        }
+        return { where: () => ({ first: async () => null }) };
+      });
+
+      let app;
+      jest.isolateModules(() => {
+        jest.doMock('../../../middleware/auth', () => ({
+          adminAuth: (req, _res, next) => {
+            req.admin = { id: 7, role: 'contributor', is_super_admin: false, permissions: ['customers.view'] };
+            next();
+          },
+        }));
+        jest.doMock('../../../middleware/permissions', () => ({
+          requirePermission: () => (_req, _res, next) => next(),
+        }));
+        jest.doMock('../../../services/customerAccountsService', () => ({
+          getCustomerById: jest.fn(async (id) => ({ id, email: 'alice@example.com' })),
+        }));
+        jest.doMock('../../../middleware/ownership', () => ({
+          filterOwnedEventIds: (admin, ids) => ids,
+          seesAllEvents: () => false,
+          canAccessEvent: (_admin, ev) => ev.created_by === 7,
+        }));
+
+        const express = require('express');
+        const adminCustomersRouter = require('../../../routes/adminCustomers');
+        app = express();
+        app.use(express.json());
+        app.use('/api/admin/customers', adminCustomersRouter);
+      });
+
+      const res = await request(app).get('/api/admin/customers/42/photo-orders');
+      expect(res.status).toBe(200);
+      expect(res.body.orders).toHaveLength(1);
+      expect(res.body.orders[0].order_id).toBe('ord-own');
+    });
+
+    it('gallery single download lets verified purchasedAccess bypass originalAssetDenial when allow_downloads is false', async () => {
+      const request = require('supertest');
+      const originalAssetDenial = jest.fn(async () => ({ error: 'Downloads are disabled for this gallery' }));
+      let app;
+      jest.isolateModules(() => {
+        jest.doMock('../../../middleware/gallery', () => ({
+          verifyGalleryAccess: (req, _res, next) => {
+            req.event = { id: 10, slug: 'priced-gallery', allow_downloads: false, is_priced: true };
+            next();
+          },
+          denySlideshowToken: (_req, _res, next) => next(),
+          blockHiddenGallery: (_req, _res, next) => next(),
+        }));
+        jest.doMock('../../../middleware/guestAuth', () => ({
+          resolveGuest: (_req, _res, next) => next(),
+          guestDownloadGate: (_req, _res, next) => next(),
+          loggedGuestId: () => null,
+          settleLoggedGuest: jest.fn(),
+        }));
+        jest.doMock('../../../services/galleryAssetPolicy', () => ({
+          originalAssetDenial,
+        }));
+        jest.doMock('../../../modules/photoSales/purchaseAccess', () => ({
+          requestPhotoPurchaseAccess: jest.fn(async () => ({ gallery_id: 10, photo_id: 55, customer_account_id: 42 })),
+        }));
+        jest.doMock('../../../utils/photoVisibility', () => ({
+          livePhotos: () => ({
+            where: () => ({
+              first: async () => ({ id: 55, event_id: 10, filename: 'p55.jpg', media_type: 'photo' }),
+            }),
+          }),
+          wherePhotoProcessed: (q) => q,
+          isPhotoHiddenFromViewer: () => false,
+          viewerOf: () => ({ kind: 'guest' }),
+        }));
+        jest.doMock('../../../utils/downloadResolutions', () => ({
+          resolveEventDownloadPolicy: async () => ({ allowed: ['original'] }),
+          pickRequestedResolution: () => null, // Stop right after the denial/purchase check cleanly
+          parseResolution: () => null,
+        }));
+
+        const express = require('express');
+        const downloadsRouter = require('../../../routes/gallery/downloads');
+        app = express();
+        app.use('/api/gallery', downloadsRouter);
+      });
+
+      const res = await request(app).get('/api/gallery/priced-gallery/download/55');
+      // 400 from pickRequestedResolution === null proves we bypassed originalAssetDenial (which would have returned 403)
+      expect(res.status).toBe(400);
+      expect(originalAssetDenial).not.toHaveBeenCalled();
     });
   });
 });

@@ -1804,15 +1804,11 @@ router.get('/photo-orders', customerAuth, async (req, res) => {
 router.get('/photo-orders/:orderId/photos/:photoId', customerAuth, require('../middleware/noStoreCache').noStoreCache, async (req, res) => {
   try {
     if (!customerMaySeeGalleries(req, res)) return;
-    const fs = require('fs');
     const photoEdits = require('../services/photoEdits');
     const { isTrue } = require('../utils/galleryLifecycle');
     const { sellablePhotos } = require('../modules/photoSales/sellable');
     const { verifyPurchaseAccess } = require('../modules/photoSales/purchaseAccess');
-    const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('../services/photoResolver');
-    const { getStorage } = require('../services/storage');
-    const { resolvePhotoContentType } = require('../utils/photoContentType');
-    const { getUseOriginalFilenames, pickRawDownloadName } = require('../services/downloadFilenameService');
+    const { streamPurchasedPhoto } = require('../modules/photoSales/streamPurchasedPhoto');
 
     const photoId = Number(req.params.photoId);
     if (!Number.isInteger(photoId) || photoId <= 0) {
@@ -1850,30 +1846,8 @@ router.get('/photo-orders/:orderId/photos/:photoId', customerAuth, require('../m
     );
     if (!photo) return res.status(404).json({ error: 'Photo not found' });
 
-    const headers = {
-      'Content-Type': resolvePhotoContentType(photo),
-      'Content-Disposition': buildContentDisposition(pickRawDownloadName(photo, await getUseOriginalFilenames())),
-      'Cache-Control': 'private, no-store',
-    };
-
-    const storageKey = resolvePhotoStorageKey(event, photo);
-    if (storageKey) {
-      const storage = getStorage();
-      const stat = await storage.stat(storageKey);
-      if (!stat) return res.status(404).json({ error: 'Photo file not found' });
-      const stream = await storage.get(storageKey);
-      res.set({ ...headers, 'Content-Length': stat.size });
-      return pipeStreamToResponse(stream, res, { context: `customer portal download of photo ${photo.id}` });
-    }
-
-    const filePath = resolvePhotoFilePath(event, photo);
-    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Photo file not found' });
-    res.set(headers);
-    return res.sendFile(filePath, (error) => {
-      if (error && !res.headersSent) {
-        logger.warn(`Customer portal download of photo ${photo.id} failed: ${error.message}`);
-        res.status(500).json({ error: 'Failed to download photo' });
-      }
+    return streamPurchasedPhoto(res, event, photo, {
+      context: `customer portal download of photo ${photo.id}`,
     });
   } catch (error) {
     return errorResponse(res, error, 500, 'Failed to download purchased photo');

@@ -141,10 +141,14 @@ export const CustomerLayout: React.FC = () => {
   const resolvedLogoUrl = logoUrl || '/picpeak-logo-transparent.png';
 
   // Filter out feature-gated entries the customer can't see. Galleries +
-  // Profile have no feature property, so they're always present.
+  // Profile have no feature property, so they're always present; Licences and
+  // Purchases require gallery access (hidden when contact rights.galleries === 'none').
   const visibleNav = NAV.filter((item) => {
-    if (item.to === '/customer/licences' && customer?.rights?.galleries === 'none') return false;
-    return !item.feature || features[item.feature] === true;
+    if (item.feature && features[item.feature] !== true) return false;
+    if ((item.to === '/customer/licences' || item.to === '/customer/purchases') && customer?.rights?.galleries === 'none') {
+      return false;
+    }
+    return true;
   })
     // The dashboard stays the home page of a login without galleries.
     .map((item) => (item.to === '/customer/dashboard' && customer?.rights?.galleries === 'none'
