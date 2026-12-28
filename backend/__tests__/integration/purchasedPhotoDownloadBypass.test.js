@@ -171,6 +171,9 @@ describe('purchased photo download bypass & erasure (real DB)', () => {
       amount_cents: 1000,
     });
 
+    // Direct DB insert bypasses grantOrderPurchase(), so clear the 30s purchase cache populated by step 2.
+    purchaseAccess.clearPurchaseAccessCache();
+
     // 4. Verified buyer gets the full-resolution original
     const buyerRes = await request(app)
       .get(downloadUrl)
