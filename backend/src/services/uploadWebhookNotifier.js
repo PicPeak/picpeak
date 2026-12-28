@@ -6,18 +6,23 @@ const { isUniqueViolation } = require('../utils/dbErrors');
 const { livePhotos } = require('../utils/photoVisibility');
 const webhookService = require('./webhookService');
 
+const BATCH_NOTIFICATION_RETENTION_DAYS = 30;
+
 /**
  * Called whenever an async-queued photo settles ('complete' or permanently 'failed').
  * Fires `upload.failed` if it failed, and fires `upload.completed` AT MOST ONCE per
  * `upload_id` batch once all live photos in that batch have settled.
+ * Skips editor-origin duplicates (`duplicate_of_photo_id` set) so saving an edited
+ * copy in the photo editor does not emit spurious `upload.completed` webhooks.
  * Best-effort: never throws.
  */
 async function notifyAsyncPhotoSettled(photoId, { failed = false, error = null } = {}) {
   try {
     const photo = await livePhotos(db)
       .where({ id: photoId })
-      .first('id', 'event_id', 'upload_id', 'uploaded_by', 'filename', 'original_filename');
+      .first('id', 'event_id', 'upload_id', 'uploaded_by', 'filename', 'original_filename', 'duplicate_of_photo_id');
     if (!photo) return;
+    if (photo.duplicate_of_photo_id) return;
 
     const event = await db('events').where({ id: photo.event_id }).first();
     if (!event) return;
@@ -89,6 +94,20 @@ async function notifyAsyncPhotoSettled(photoId, { failed = false, error = null }
   }
 }
 
+async function pruneOldBatchNotifications(retentionDays = BATCH_NOTIFICATION_RETENTION_DAYS) {
+  try {
+    const cutoffIso = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+    return await db('upload_batch_notifications')
+      .where('notified_at', '<', cutoffIso)
+      .del();
+  } catch (err) {
+    logger.warn('uploadWebhookNotifier.pruneOldBatchNotifications failed', {
+      error: err.message,
+    });
+    return 0;
+  }
+}
+
 async function notifySyncBatchFailed(event, uploadedBy, errors = []) {
   try {
     if (!event || !Array.isArray(errors) || errors.length === 0) return;
@@ -130,4 +149,5 @@ module.exports = {
   notifyAsyncPhotoSettled,
   notifySyncBatchFailed,
   notifySyncBatchCompleted,
+  pruneOldBatchNotifications,
 };

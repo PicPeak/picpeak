@@ -39,7 +39,7 @@ async function processDueSnapshots({ nowMs = Date.now() } = {}) {
     .select('*');
   if (candidates.length === 0) return 0;
 
-  const hasWebhook = await marksDigestService.hasActiveSelectionChangedWebhook(db);
+  const hasWebhook = await marksDigestService.hasActiveSelectionChangedWebhook(db, { bypassCache: true });
   const eventCache = new Map();
   const settingsCache = new Map();
   let processedCount = 0;
@@ -96,10 +96,14 @@ async function processDueSnapshots({ nowMs = Date.now() } = {}) {
       if (!notifyEmailEnabled && !hasWebhook) {
         await db('guest_mark_snapshots')
           .where({ id: row.id, claim_token: claimToken })
-          .update({ claim_token: null, claimed_at: null });
-        await db('guest_mark_snapshots')
-          .where({ id: row.id, last_changed_at: claimedLastChangedAt })
-          .update({ last_changed_at: null });
+          .update({
+            last_changed_at: db.raw(
+              'CASE WHEN last_changed_at = ? THEN NULL ELSE last_changed_at END',
+              [claimedLastChangedAt],
+            ),
+            claim_token: null,
+            claimed_at: null,
+          });
         continue;
       }
 
@@ -121,10 +125,14 @@ async function processDueSnapshots({ nowMs = Date.now() } = {}) {
       if (addedIds.length === 0 && removedIds.length === 0) {
         await db('guest_mark_snapshots')
           .where({ id: row.id, claim_token: claimToken })
-          .update({ claim_token: null, claimed_at: null });
-        await db('guest_mark_snapshots')
-          .where({ id: row.id, last_changed_at: claimedLastChangedAt })
-          .update({ last_changed_at: null });
+          .update({
+            last_changed_at: db.raw(
+              'CASE WHEN last_changed_at = ? THEN NULL ELSE last_changed_at END',
+              [claimedLastChangedAt],
+            ),
+            claim_token: null,
+            claimed_at: null,
+          });
         continue;
       }
 
@@ -155,13 +163,14 @@ async function processDueSnapshots({ nowMs = Date.now() } = {}) {
           .where({ id: row.id, claim_token: claimToken })
           .update({
             marked_photo_ids: JSON.stringify(currentIds),
+            last_changed_at: db.raw(
+              'CASE WHEN last_changed_at = ? THEN NULL ELSE last_changed_at END',
+              [claimedLastChangedAt],
+            ),
             claim_token: null,
             claimed_at: null,
             updated_at: pruneIso,
           });
-        await db('guest_mark_snapshots')
-          .where({ id: row.id, last_changed_at: claimedLastChangedAt })
-          .update({ last_changed_at: null });
         continue;
       }
 
@@ -180,25 +189,22 @@ async function processDueSnapshots({ nowMs = Date.now() } = {}) {
       const base = await getAbsoluteFrontendUrl(null, { override: process.env.ADMIN_URL });
       const adminLink = `${base}/admin/events/${event.id}?tab=guests`;
 
+      // Do NOT swallow queueEmail errors: if queueing fails, let the outer
+      // catch release the claim without setting last_notified_at so the
+      // digest is retried on the next tick instead of silently lost.
       if (notifyEmailEnabled && event.admin_email) {
-        try {
-          await queueEmail(event.id, event.admin_email, 'marks_changed', {
-            event_name: event.event_name,
-            guest_name: guestName || '',
-            current_count: String(currentFilenames.length),
-            added_count: String(addedFilenames.length),
-            removed_count: String(removedFilenames.length),
-            newly_marked_list: addedFilenames.join('\n'),
-            unmarked_list: removedFilenames.join('\n'),
-            currently_marked_list: currentFilenames.join('\n'),
-            lightroom_search: lightroomSearch,
-            admin_link: adminLink,
-          });
-        } catch (emailErr) {
-          logger.warn('marksDigestWorker: marks_changed email not queued', {
-            eventId: event.id, error: emailErr.message,
-          });
-        }
+        await queueEmail(event.id, event.admin_email, 'marks_changed', {
+          event_name: event.event_name,
+          guest_name: guestName || '',
+          current_count: String(currentFilenames.length),
+          added_count: String(addedFilenames.length),
+          removed_count: String(removedFilenames.length),
+          newly_marked_list: addedFilenames.join('\n'),
+          unmarked_list: removedFilenames.join('\n'),
+          currently_marked_list: currentFilenames.join('\n'),
+          lightroom_search: lightroomSearch,
+          admin_link: adminLink,
+        });
       }
 
       if (hasWebhook) {
@@ -221,13 +227,14 @@ async function processDueSnapshots({ nowMs = Date.now() } = {}) {
         .update({
           marked_photo_ids: JSON.stringify(currentIds),
           last_notified_at: doneIso,
+          last_changed_at: db.raw(
+            'CASE WHEN last_changed_at = ? THEN NULL ELSE last_changed_at END',
+            [claimedLastChangedAt],
+          ),
           claim_token: null,
           claimed_at: null,
           updated_at: doneIso,
         });
-      await db('guest_mark_snapshots')
-        .where({ id: row.id, last_changed_at: claimedLastChangedAt })
-        .update({ last_changed_at: null });
 
       processedCount += 1;
     } catch (err) {
@@ -244,10 +251,22 @@ async function processDueSnapshots({ nowMs = Date.now() } = {}) {
   return processedCount;
 }
 
+const BATCH_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+let lastBatchPruneAt = 0;
+
 const pollingTask = scheduledTask(
-  () => processDueSnapshots().catch((err) => {
-    logger.error('marksDigestWorker tick failed', { error: err.message });
-  }),
+  async () => {
+    try {
+      await processDueSnapshots();
+    } catch (err) {
+      logger.error('marksDigestWorker tick failed', { error: err.message });
+    }
+    const now = Date.now();
+    if (now - lastBatchPruneAt >= BATCH_PRUNE_INTERVAL_MS) {
+      lastBatchPruneAt = now;
+      await require('./uploadWebhookNotifier').pruneOldBatchNotifications();
+    }
+  },
   { interval: POLL_INTERVAL_MS },
 );
 

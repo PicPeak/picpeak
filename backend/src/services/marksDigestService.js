@@ -39,14 +39,30 @@ function parseMarkedIds(raw) {
   }
 }
 
-async function hasActiveSelectionChangedWebhook(executor = db) {
+const WEBHOOK_ACTIVE_CACHE_TTL_MS = 30 * 1000;
+let selectionChangedWebhookCache = null;
+
+function clearSelectionChangedWebhookCache() {
+  selectionChangedWebhookCache = null;
+}
+
+async function hasActiveSelectionChangedWebhook(executor = db, { bypassCache = false } = {}) {
+  const now = Date.now();
+  if (!bypassCache && selectionChangedWebhookCache && selectionChangedWebhookCache.expiresAt > now) {
+    return selectionChangedWebhookCache.active;
+  }
   const candidates = await executor('webhooks').where({ active: formatBoolean(true) }).select('events');
-  return candidates.some((w) => {
+  const active = candidates.some((w) => {
     const evts = Array.isArray(w.events)
       ? w.events
       : (() => { try { return JSON.parse(w.events) || []; } catch { return []; } })();
     return evts.includes('selection.changed');
   });
+  selectionChangedWebhookCache = {
+    active,
+    expiresAt: now + WEBHOOK_ACTIVE_CACHE_TTL_MS,
+  };
+  return active;
 }
 
 async function getTrackingConfig(eventId, executor = db) {
@@ -94,19 +110,23 @@ async function queryViewerMarkedPhotoIds(eventId, viewer, identityMode = 'simple
 /**
  * Capture the viewer's pre-change marked photo IDs BEFORE a mark/unmark mutation
  * if and only if tracking is active for this event AND no snapshot row exists
- * yet. Returns null when tracking is off (zero extra writes/reads for untracked
- * events).
+ * yet. Returns null when tracking is off or on error (zero extra writes/reads
+ * for untracked events).
+ *
+ * When running inside a transaction (`executor.savepoint`), wraps the reads in
+ * a savepoint so any SQL error rolls back only the savepoint and never aborts
+ * the parent PostgreSQL transaction.
  */
 async function captureBaselineIfNeeded(eventId, viewer, feedbackType, executor = db) {
-  try {
+  const run = async (exec) => {
     if (!MARK_FEEDBACK_TYPES.includes(feedbackType)) return { tracked: false };
-    const config = await getTrackingConfig(eventId, executor);
+    const config = await getTrackingConfig(eventId, exec);
     if (!config.enabled) return { tracked: false };
 
     const viewerKey = viewerKeyOf(viewer);
     if (!viewerKey) return { tracked: false };
 
-    const existing = await executor('guest_mark_snapshots')
+    const existing = await exec('guest_mark_snapshots')
       .where({ event_id: eventId, guest_identifier: viewerKey })
       .first('id');
     if (existing) {
@@ -117,9 +137,16 @@ async function captureBaselineIfNeeded(eventId, viewer, feedbackType, executor =
       eventId,
       viewer,
       config.identityMode,
-      executor,
+      exec,
     );
     return { tracked: true, needsSeed: true, preChangePhotoIds };
+  };
+
+  try {
+    if (executor && typeof executor.savepoint === 'function') {
+      return await executor.savepoint(async (sp) => run(sp));
+    }
+    return await run(executor);
   } catch (err) {
     logger.warn('marksDigestService.captureBaselineIfNeeded failed', {
       eventId, error: err.message,
@@ -265,6 +292,7 @@ module.exports = {
   viewerKeyOf,
   parseMarkedIds,
   hasActiveSelectionChangedWebhook,
+  clearSelectionChangedWebhookCache,
   getTrackingConfig,
   queryViewerMarkedPhotoIds,
   captureBaselineIfNeeded,

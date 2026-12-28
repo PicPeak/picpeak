@@ -15,7 +15,7 @@ const SLUG = 'marks-digest-test';
 
 describe('marks digest, selection filenames, guest lifecycle & event cleanup', () => {
   let db; let cleanup; let app; let adminId;
-  let feedbackService; let marksDigestWorker; let guestRemoval; let adminEventHelpers;
+  let feedbackService; let marksDigestService; let marksDigestWorker; let guestRemoval; let adminEventHelpers;
   let eventId; let photoIds;
 
   const galleryToken = () => jwt.sign(
@@ -39,6 +39,7 @@ describe('marks digest, selection filenames, guest lifecycle & event cleanup', (
     await assignAdminRole(db, adminId);
 
     feedbackService = require('../../src/services/feedbackService');
+    marksDigestService = require('../../src/services/marksDigestService');
     marksDigestWorker = require('../../src/services/marksDigestWorker');
     guestRemoval = require('../../src/services/guestRemoval');
     adminEventHelpers = require('../../src/routes/adminEvents/helpers');
@@ -143,6 +144,7 @@ describe('marks digest, selection filenames, guest lifecycle & event cleanup', (
       notify_marks_changed: false,
       notify_marks_delay_seconds: 120,
     });
+    marksDigestService.clearSelectionChangedWebhookCache();
   });
 
   test('marks_changed template exists in EN and DE without nested #if blocks', () => {
@@ -393,5 +395,115 @@ describe('marks digest, selection filenames, guest lifecycle & event cleanup', (
 
     expect(await db('guest_mark_snapshots').where({ event_id: tmpEventId })).toHaveLength(0);
     expect(await db('upload_batch_notifications').where({ event_id: tmpEventId })).toHaveLength(0);
+  });
+
+  test('two concurrent workers claiming the same due snapshot send only one digest', async () => {
+    await db('event_feedback_settings')
+      .where({ event_id: eventId })
+      .update({ notify_marks_changed: true, notify_marks_delay_seconds: 10 });
+    await db('photo_feedback').insert({
+      photo_id: photoIds[0],
+      event_id: eventId,
+      feedback_type: 'like',
+      guest_identifier: 'race-guest',
+      is_hidden: false,
+      created_at: new Date().toISOString(),
+    });
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    await db('guest_mark_snapshots').insert({
+      event_id: eventId,
+      guest_id: null,
+      guest_identifier: 'race-guest',
+      guest_name: 'Race Guest',
+      marked_photo_ids: '[]',
+      last_changed_at: pastIso,
+      last_notified_at: null,
+      claim_token: null,
+      claimed_at: null,
+      created_at: pastIso,
+      updated_at: pastIso,
+    });
+
+    const [a, b] = await Promise.all([
+      marksDigestWorker.processDueSnapshots(),
+      marksDigestWorker.processDueSnapshots(),
+    ]);
+    expect(a + b).toBe(1);
+    const queued = await db('email_queue').where({ event_id: eventId, email_type: 'marks_changed' });
+    expect(queued).toHaveLength(1);
+  });
+
+  test('when queueEmail throws, last_notified_at is not set and the next tick retries cleanly', async () => {
+    await db('event_feedback_settings')
+      .where({ event_id: eventId })
+      .update({ notify_marks_changed: true, notify_marks_delay_seconds: 10 });
+    await db('photo_feedback').insert({
+      photo_id: photoIds[0],
+      event_id: eventId,
+      feedback_type: 'like',
+      guest_identifier: 'retry-guest',
+      is_hidden: false,
+      created_at: new Date().toISOString(),
+    });
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    await db('guest_mark_snapshots').insert({
+      event_id: eventId,
+      guest_id: null,
+      guest_identifier: 'retry-guest',
+      guest_name: 'Retry Guest',
+      marked_photo_ids: '[]',
+      last_changed_at: pastIso,
+      last_notified_at: null,
+      claim_token: null,
+      claimed_at: null,
+      created_at: pastIso,
+      updated_at: pastIso,
+    });
+
+    const emailProcessor = require('../../src/services/emailProcessor');
+    const spy = jest.spyOn(emailProcessor, 'queueEmail').mockRejectedValueOnce(new Error('SMTP queue down'));
+    try {
+      const firstRun = await marksDigestWorker.processDueSnapshots();
+      expect(firstRun).toBe(0);
+
+      const afterFail = await db('guest_mark_snapshots')
+        .where({ event_id: eventId, guest_identifier: 'retry-guest' })
+        .first();
+      expect(afterFail.last_notified_at).toBeNull();
+      expect(afterFail.last_changed_at).toBe(pastIso);
+      expect(afterFail.claim_token).toBeNull();
+
+      const secondRun = await marksDigestWorker.processDueSnapshots();
+      expect(secondRun).toBe(1);
+
+      const afterRetry = await db('guest_mark_snapshots')
+        .where({ event_id: eventId, guest_identifier: 'retry-guest' })
+        .first();
+      expect(afterRetry.last_notified_at).toBeTruthy();
+      expect(afterRetry.last_changed_at).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('captureBaselineIfNeeded wraps reads in a transaction savepoint and leaves the parent transaction healthy', async () => {
+    await db('event_feedback_settings')
+      .where({ event_id: eventId })
+      .update({ notify_marks_changed: true });
+
+    await db.transaction(async (trx) => {
+      const savepointSpy = jest.spyOn(trx, 'savepoint');
+      const result = await marksDigestService.captureBaselineIfNeeded(
+        eventId,
+        { guestIdentifier: 'sp-guest' },
+        'like',
+        trx,
+      );
+      expect(savepointSpy).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({ tracked: true, needsSeed: true });
+      // Subsequent query on the same parent trx still succeeds
+      const check = await trx('events').where({ id: eventId }).first('id');
+      expect(check.id).toBe(eventId);
+    });
   });
 });

@@ -38,6 +38,8 @@ const SENSITIVE_PII_KEYS = new Set([
   'share_link',
   'client_share_token',
   'guest_email',
+  'guest_name',
+  'note',
 ]);
 
 function isPiiExcluded(webhook) {

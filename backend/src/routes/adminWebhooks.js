@@ -151,6 +151,7 @@ router.post(
         created_by: req.admin.id,
       }).returning('id');
       const id = insertResult[0]?.id || insertResult[0];
+      require('../services/marksDigestService').clearSelectionChangedWebhookCache();
 
       await logActivity('webhook_created', { name, events }, null, {
         type: 'admin', id: req.admin.id, name: req.admin.username,
@@ -234,6 +235,7 @@ router.put(
       if ('preset' in req.body) updates.preset = req.body.preset || null;
 
       await db('webhooks').where({ id: req.params.id }).update(updates);
+      require('../services/marksDigestService').clearSelectionChangedWebhookCache();
       const updated = await db('webhooks').where({ id: req.params.id }).first();
 
       await logActivity('webhook_updated', { changes: Object.keys(updates) }, null, {
@@ -254,6 +256,7 @@ router.delete('/:id', adminAuth, requirePermission('settings.integrations'), asy
     const row = await db('webhooks').where({ id: req.params.id }).first();
     if (!row) return res.status(404).json({ error: 'Webhook not found' });
     await db('webhooks').where({ id: req.params.id }).delete();
+    require('../services/marksDigestService').clearSelectionChangedWebhookCache();
     await logActivity('webhook_deleted', { name: row.name }, null, {
       type: 'admin', id: req.admin.id, name: req.admin.username,
     });

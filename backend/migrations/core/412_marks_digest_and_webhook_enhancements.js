@@ -65,6 +65,69 @@ exports.up = async function up(knex) {
       });
     }
   }
+
+  // Upgrade untouched default PL / PT `selection_submitted` translations on
+  // existing installs so they receive `filenames_list` and `lightroom_search`
+  // (emailTemplateUpgrade only refreshes en/de rows). Admin-customized rows
+  // are left untouched.
+  if (
+    await knex.schema.hasTable('email_templates')
+    && await knex.schema.hasTable('email_template_translations')
+  ) {
+    const tpl = await knex('email_templates')
+      .where({ template_key: 'selection_submitted' })
+      .first('id');
+    if (tpl) {
+      const { PL_EMAIL_TEMPLATES } = require('../../src/services/plEmailTemplates');
+      const { PT_EMAIL_TEMPLATES } = require('../../src/services/ptEmailTemplates');
+      const prevDefaults = {
+        pl: {
+          body_html: `<h2>{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}</h2>
+<p>Galeria: „{{event_name}}”</p>
+{{#if guest_name}}<p>Gość: {{guest_name}}</p>{{/if}}
+{{#if is_selection}}<p>Wybrane zdjęcia: <strong>{{item_count}}</strong></p>
+<p>Wybory tego gościa są zablokowane, dopóki ponownie nie otworzysz wyboru.</p>{{/if}}
+{{#if is_approval}}<p>Zatwierdzone zdjęcia: <strong>{{item_count}}</strong></p>{{/if}}
+{{#if rejected_count}}<p>Odrzucone zdjęcia: {{rejected_count}}</p>{{/if}}
+{{#if is_approval}}<p>Decyzje tego gościa są zablokowane, dopóki ponownie nie otworzysz akceptacji.</p>{{/if}}
+{{#if note}}<p>Uwagi: {{note}}</p>{{/if}}
+<p><a href="{{admin_link}}">Otwórz galerię</a></p>`,
+          body_text: '{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}\n\nGaleria: „{{event_name}}”{{#if guest_name}}\nGość: {{guest_name}}{{/if}}{{#if is_selection}}\nWybrane zdjęcia: {{item_count}}\n\nWybory tego gościa są zablokowane, dopóki ponownie nie otworzysz wyboru.{{/if}}{{#if is_approval}}\nZatwierdzone zdjęcia: {{item_count}}{{/if}}{{#if rejected_count}}\nOdrzucone zdjęcia: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nDecyzje tego gościa są zablokowane, dopóki ponownie nie otworzysz akceptacji.{{/if}}{{#if note}}\n\nUwagi: {{note}}{{/if}}\n\n{{admin_link}}',
+          next: PL_EMAIL_TEMPLATES.selection_submitted,
+        },
+        pt: {
+          body_html: `<h2>{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}</h2>
+<p>Galeria: "{{event_name}}"</p>
+{{#if guest_name}}<p>Convidado: {{guest_name}}</p>{{/if}}
+{{#if is_selection}}<p>Fotos selecionadas: <strong>{{item_count}}</strong></p>
+<p>As escolhas ficam bloqueadas para este convidado até você reabrir a seleção.</p>{{/if}}
+{{#if is_approval}}<p>Fotos aprovadas: <strong>{{item_count}}</strong></p>{{/if}}
+{{#if rejected_count}}<p>Fotos rejeitadas: {{rejected_count}}</p>{{/if}}
+{{#if is_approval}}<p>As decisões ficam bloqueadas para este convidado até você reabrir a aprovação.</p>{{/if}}
+{{#if note}}<p>Observação: {{note}}</p>{{/if}}
+<p><a href="{{admin_link}}">Abrir a galeria</a></p>`,
+          body_text: '{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}\n\nGaleria: "{{event_name}}"{{#if guest_name}}\nConvidado: {{guest_name}}{{/if}}{{#if is_selection}}\nFotos selecionadas: {{item_count}}\n\nAs escolhas ficam bloqueadas para este convidado até você reabrir a seleção.{{/if}}{{#if is_approval}}\nFotos aprovadas: {{item_count}}{{/if}}{{#if rejected_count}}\nFotos rejeitadas: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nAs decisões ficam bloqueadas para este convidado até você reabrir a aprovação.{{/if}}{{#if note}}\n\nObservação: {{note}}{{/if}}\n\n{{admin_link}}',
+          next: PT_EMAIL_TEMPLATES.selection_submitted,
+        },
+      };
+      const now = new Date().toISOString();
+      for (const [language, spec] of Object.entries(prevDefaults)) {
+        // eslint-disable-next-line no-await-in-loop
+        await knex('email_template_translations')
+          .where({
+            template_id: tpl.id,
+            language,
+            body_html: spec.body_html,
+            body_text: spec.body_text,
+          })
+          .update({
+            body_html: spec.next.body_html,
+            body_text: spec.next.body_text,
+            updated_at: now,
+          });
+      }
+    }
+  }
 };
 
 exports.down = async function down(knex) {

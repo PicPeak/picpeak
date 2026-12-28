@@ -301,5 +301,73 @@ describe('webhook enhancements: templates, PII exclusion, URL enrichment & uploa
         total_count: 3,
       });
     });
+
+    test('skips editor-origin duplicate photos (duplicate_of_photo_id set) and prunes old batch rows', async () => {
+      await db('webhooks').insert({
+        name: 'Editor Skip Test',
+        url: 'https://example.com/editor-skip',
+        secret: 'whsec_editorskip',
+        secret_preview: 'ed123456',
+        events: JSON.stringify(['upload.completed', 'upload.failed']),
+        active: true,
+        created_by: adminId,
+      });
+
+      const now = new Date().toISOString();
+      const [orig] = await db('photos').insert({
+        event_id: eventId,
+        filename: 'orig.jpg',
+        path: 'events/u/orig.jpg',
+        type: 'individual',
+        uploaded_by: 'admin',
+        processing_status: 'complete',
+        uploaded_at: now,
+      }).returning('id');
+      const origId = typeof orig === 'object' ? orig.id : orig;
+
+      const [dup] = await db('photos').insert({
+        event_id: eventId,
+        filename: 'orig_edit.jpg',
+        path: 'events/u/orig_edit.jpg',
+        type: 'individual',
+        upload_id: 'editor-dup-batch-1',
+        uploaded_by: 'admin',
+        processing_status: 'complete',
+        duplicate_of_photo_id: origId,
+        uploaded_at: now,
+      }).returning('id');
+      const dupId = typeof dup === 'object' ? dup.id : dup;
+
+      await uploadWebhookNotifier.notifyAsyncPhotoSettled(dupId, { failed: false });
+      expect(await db('webhook_deliveries').where({ event_type: 'upload.completed' })).toHaveLength(0);
+      expect(await db('upload_batch_notifications').where({ upload_id: 'editor-dup-batch-1' })).toHaveLength(0);
+
+      // TTL pruning removes old rows and keeps recent ones
+      const oldIso = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
+      await db('upload_batch_notifications').insert([
+        { upload_id: 'batch-old-ttl', event_id: eventId, notified_at: oldIso },
+        { upload_id: 'batch-fresh-ttl', event_id: eventId, notified_at: now },
+      ]);
+      const pruned = await uploadWebhookNotifier.pruneOldBatchNotifications(30);
+      expect(pruned).toBeGreaterThanOrEqual(1);
+      expect(await db('upload_batch_notifications').where({ upload_id: 'batch-old-ttl' })).toHaveLength(0);
+      expect(await db('upload_batch_notifications').where({ upload_id: 'batch-fresh-ttl' })).toHaveLength(1);
+    });
+  });
+
+  describe('exclude_pii covers guest_name and note', () => {
+    test('stripSensitiveFields nulls guest_name and note on selection payloads', () => {
+      const stripped = webhookService.stripSensitiveFields({
+        guest_name: 'Anna Guest',
+        note: 'Please retouch the background',
+        added_count: 2,
+        submission: { kind: 'selection', guest_name: 'Anna Guest', note: 'Private note' },
+      });
+      expect(stripped.guest_name).toBeNull();
+      expect(stripped.note).toBeNull();
+      expect(stripped.added_count).toBe(2);
+      expect(stripped.submission.guest_name).toBeNull();
+      expect(stripped.submission.note).toBeNull();
+    });
   });
 });
