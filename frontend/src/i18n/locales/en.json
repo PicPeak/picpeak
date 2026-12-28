@@ -9477,6 +9477,8 @@
       "featuresSection": "Customer features",
       "featuresHint": "Per-customer overrides for the customer-surface tabs. The global toggles in Settings → Customer Surface are the master switch — when global is OFF nobody sees the tab, regardless of what you set here. Defaults are ON, so flip a switch OFF to hide a tab for this specific customer.",
       "passwordSection": "Account actions",
+      "statusSection": "Account status",
+      "unsavedDiscarded": "Your unsaved changes on this page will be discarded.",
       "passwordHint": "Sends a 7-day single-use reset link to the customer's email. The customer's current password keeps working until they click the link and set a new one.",
       "passwordReset": {
         "button": "Send password reset email",

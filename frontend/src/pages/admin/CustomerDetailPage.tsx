@@ -8,13 +8,13 @@
  * (linked to the event detail page; assignments themselves are managed
  * from the event form, not here).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import {
-  Mail, MapPin, Phone, Building2, Save, Trash2,
+  Mail, MapPin, Phone, Building2, Trash2,
   CheckCircle2, X, FileText, Calendar, KeyRound, ToggleLeft, Settings as SettingsIcon, Megaphone, MailX,
 } from 'lucide-react';
 
@@ -39,6 +39,8 @@ import { HoursSection } from '../../components/admin/HoursSection';
 import { CustomerDocumentsCard } from '../../components/admin/CustomerDocumentsCard';
 import { CustomerActivityCard } from '../../components/admin/CustomerActivityCard';
 import { PermissionGate } from '../../components/admin/PermissionGate';
+import { SettingsSaveBar } from '../../components/admin/SettingsSaveBar';
+import { useLeaveGuard } from '../../contexts/UnsavedChangesContext';
 import { formatMoneyMinor } from '../../utils/money';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { useMutationWithToast, useModal } from '../../hooks';
@@ -64,6 +66,63 @@ type EditableFields =
 //   both settings and locale — two rows on the same customer page
 //   were rendering dates in two different formats.
 
+/**
+ * The editable slice of a customer record, as the form holds it. Used to
+ * hydrate the form, as the saved state the save bar compares against, and
+ * for Discard.
+ */
+const toForm = (customer: CustomerAccountDetail): Partial<Pick<CustomerAccountDetail, EditableFields>> => ({
+  email: customer.email,
+  salutation: customer.salutation,
+  firstName: customer.firstName,
+  lastName: customer.lastName,
+  displayName: customer.displayName,
+  phone: customer.phone,
+  companyName: customer.companyName,
+  billingEmail: customer.billingEmail,
+  vatId: customer.vatId,
+  customerKind: customer.customerKind ?? null,
+  addressLine1: customer.addressLine1,
+  addressLine2: customer.addressLine2,
+  postalCode: customer.postalCode,
+  city: customer.city,
+  state: customer.state,
+  countryCode: customer.countryCode,
+  countryName: customer.countryName,
+  preferredLanguage: customer.preferredLanguage,
+  notes: customer.notes,
+  featureCalendar: customer.featureCalendar ?? false,
+  featureQuotes:   customer.featureQuotes   ?? false,
+  featureBills:    customer.featureBills    ?? false,
+  featureHoursLogging: customer.featureHoursLogging ?? false,
+  // Contracts is opt-OUT (default on) — preserve the tab for customers
+  // saved before the per-customer override existed.
+  featureContracts: customer.featureContracts ?? true,
+  featureDocuments: customer.featureDocuments ?? true,
+  hourlyRateMinor: customer.hourlyRateMinor ?? null,
+  dayRateMinor: customer.dayRateMinor ?? null,
+  billingCadence: customer.billingCadence ?? 'per_event',
+  billingCycleDay: customer.billingCycleDay ?? 1,
+  skontoDisabled: customer.skontoDisabled ?? false,
+  // Tri-state (null = inherit global). Kept as-is so the select can show
+  // "Inherit" distinctly from an explicit on/off (#866).
+  rebillAttachProof: customer.rebillAttachProof ?? null,
+  // Newsletter consent (#1264). Opt-OUT, so the default is false.
+  marketingOptOut: customer.marketingOptOut ?? false,
+  noAdminEmails: customer.noAdminEmails ?? false,
+  // WhatsApp consent (migration 394). Opt-IN, so the default is false.
+  whatsappOptIn: customer.whatsappOptIn ?? false,
+});
+
+/**
+ * Inputs write '' where the record has null, and selects write strings
+ * where it has numbers; neither is an edit.
+ */
+const sameFieldValue = (a: unknown, b: unknown) => {
+  const norm = (v: unknown) => (v === null || v === undefined || v === '' ? '' : String(v));
+  return norm(a) === norm(b);
+};
+
 export const CustomerDetailPage: React.FC = () => {
   const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
@@ -75,6 +134,10 @@ export const CustomerDetailPage: React.FC = () => {
   // HoursSection card never renders, regardless of customer state.
   const { flags } = useFeatureFlags();
   const { hasPermission } = usePermissions();
+  // The routes refuse without these; the controls stay visible but can't
+  // be clicked, instead of answering with a 403 toast.
+  const canEdit = hasPermission('customers.edit');
+  const canChangeStatus = hasPermission('customers.delete');
 
   const { data: customer, isLoading, error, isRefetching, refetch } = useQuery({
     queryKey: ['admin-customer', customerId],
@@ -129,55 +192,50 @@ export const CustomerDetailPage: React.FC = () => {
   // dialog can hard-reset its internal state per open.
   const assignedDialog = useModal();
 
-  // Hydrate the form from the fetched record once. We deliberately do NOT
-  // re-sync on every refetch so an admin's in-progress edits aren't blown
-  // away by a background refresh.
+  // The form follows the record per field (UX.md › Settings vs actions): a
+  // refetch brings in changes made elsewhere, and a field the admin has
+  // edited keeps the edit. Without it such a change would read as an unsaved
+  // edit here, and the next save would undo it. Another customer starts over.
+  const baseRef = useRef<{ id: number; form: ReturnType<typeof toForm> } | null>(null);
   useEffect(() => {
-    if (customer && Object.keys(form).length === 0) {
-      setForm({
-        email: customer.email,
-        salutation: customer.salutation,
-        firstName: customer.firstName,
-        lastName: customer.lastName,
-        displayName: customer.displayName,
-        phone: customer.phone,
-        companyName: customer.companyName,
-        billingEmail: customer.billingEmail,
-        vatId: customer.vatId,
-        customerKind: customer.customerKind ?? null,
-        addressLine1: customer.addressLine1,
-        addressLine2: customer.addressLine2,
-        postalCode: customer.postalCode,
-        city: customer.city,
-        state: customer.state,
-        countryCode: customer.countryCode,
-        countryName: customer.countryName,
-        preferredLanguage: customer.preferredLanguage,
-        notes: customer.notes,
-        featureCalendar: customer.featureCalendar ?? false,
-        featureQuotes:   customer.featureQuotes   ?? false,
-        featureBills:    customer.featureBills    ?? false,
-        featureHoursLogging: customer.featureHoursLogging ?? false,
-        // Contracts is opt-OUT (default on) — preserve the tab for customers
-        // saved before the per-customer override existed.
-        featureContracts: customer.featureContracts ?? true,
-        featureDocuments: customer.featureDocuments ?? true,
-        hourlyRateMinor: customer.hourlyRateMinor ?? null,
-        dayRateMinor: customer.dayRateMinor ?? null,
-        billingCadence: customer.billingCadence ?? 'per_event',
-        billingCycleDay: customer.billingCycleDay ?? 1,
-        skontoDisabled: customer.skontoDisabled ?? false,
-        // Tri-state (null = inherit global). Kept as-is so the select can show
-        // "Inherit" distinctly from an explicit on/off (#866).
-        rebillAttachProof: customer.rebillAttachProof ?? null,
-        // Newsletter consent (#1264). Opt-OUT, so the default is false.
-        marketingOptOut: customer.marketingOptOut ?? false,
-        noAdminEmails: customer.noAdminEmails ?? false,
-        // WhatsApp consent (migration 394). Opt-IN, so the default is false.
-        whatsappOptIn: customer.whatsappOptIn ?? false,
-      } as any);
-    }
-  }, [customer, form]);
+    if (!customer) return;
+    const server = toForm(customer);
+    const prev = baseRef.current?.id === customer.id ? baseRef.current.form : null;
+    baseRef.current = { id: customer.id, form: server };
+    setForm((current) => {
+      if (!prev) return server;
+      const edited = (Object.keys(server) as EditableFields[])
+        .filter((k) => !sameFieldValue(current[k], prev[k]));
+      return { ...server, ...Object.fromEntries(edited.map((k) => [k, current[k]])) };
+    });
+  }, [customer]);
+
+  // The saved state follows the record: a save writes the response into
+  // the query cache and the form, so the bar settles back to clean.
+  const saved = useMemo(() => (customer ? toForm(customer) : null), [customer]);
+  const editedFields = saved && Object.keys(form).length > 0
+    ? (Object.keys(saved) as EditableFields[]).filter((k) => !sameFieldValue(form[k], saved[k]))
+    : [];
+  const isDirty = editedFields.length > 0;
+  const discardEdits = () => { if (customer) setForm(toForm(customer)); };
+  const { isAnyDirty, unguarded } = useLeaveGuard();
+  // Deactivate and erase leave the page on success, taking unsaved edits
+  // with them; their confirm says so instead of a second leave prompt.
+  // isAnyDirty, not isDirty: the brief card holds a draft of its own.
+  const withDiscardNote = (message: string) => (isAnyDirty
+    ? `${message} ${t('customers.detail.unsavedDiscarded', 'Your unsaved changes on this page will be discarded.')}`
+    : message);
+
+  // The confirm already said unsaved edits go; don't ask again. Not when the
+  // admin has moved on meanwhile: the next page may hold edits of its own.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const leaveForList = () => {
+    if (mountedRef.current) unguarded(() => navigate('/admin/clients/accounts'));
+  };
 
   const toggleFeature = (key: 'featureCalendar' | 'featureQuotes' | 'featureBills' | 'featureHoursLogging' | 'featureContracts' | 'featureDocuments') => {
     setForm((prev) => ({ ...prev, [key]: !prev[key] }) as any);
@@ -187,9 +245,27 @@ export const CustomerDetailPage: React.FC = () => {
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
 
   const saveMutation = useMutation({
-    mutationFn: () => customerAdminService.update(customerId, form),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(['admin-customer', customerId], updated);
+    // Only what changed: a full form would write back values that moved in
+    // the meantime, such as a newsletter opt-out the customer just made.
+    mutationFn: (sent: typeof form) => customerAdminService.update(customerId, sent),
+    onSuccess: (updated, sent) => {
+      // The save response carries no groups; keep the loaded ones, or the
+      // groups card would read empty and save that.
+      queryClient.setQueryData<CustomerAccountDetail>(['admin-customer', updated.id], (old) => (
+        { ...updated, groups: updated.groups ?? old?.groups }));
+      if (baseRef.current?.id === updated.id) {
+        // The server normalises some fields (email lowercased, country code
+        // uppercased): take its value, except where the admin typed on
+        // while the save was running.
+        const server = toForm(updated);
+        const base = baseRef.current.form;
+        baseRef.current = { id: updated.id, form: server };
+        setForm((current) => {
+          const typedOn = (Object.keys(server) as EditableFields[])
+            .filter((k) => !sameFieldValue(current[k], k in sent ? sent[k] : base[k]));
+          return { ...server, ...Object.fromEntries(typedOn.map((k) => [k, current[k]])) };
+        });
+      }
       queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
       toast.success(t('customers.detail.saved', 'Customer saved'));
     },
@@ -275,7 +351,7 @@ export const CustomerDetailPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-customer', customerId] });
       queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
       toast.success(t('customers.deactivate.success', 'Customer deactivated'));
-      navigate('/admin/clients/accounts');
+      leaveForList();
     },
     onError: () => toast.error(t('customers.deactivate.error', 'Could not deactivate customer')),
   });
@@ -299,7 +375,7 @@ export const CustomerDetailPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-customer', customerId] });
       queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
       toast.success(t('customers.erase.success', 'Customer erased'));
-      navigate('/admin/clients/accounts');
+      leaveForList();
     },
     onError: () => toast.error(t('customers.erase.error', 'Could not erase customer')),
   });
@@ -1168,72 +1244,80 @@ export const CustomerDetailPage: React.FC = () => {
             )}
           </>
         )}
-      </Card>
 
-      {/* Actions */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          {customer.isActive ? (
-            <Button
-              variant="outline"
-              leftIcon={<Trash2 className="w-4 h-4" />}
-              onClick={async () => {
-                const ok = await confirm({
-                  title: t('customers.deactivate.title', 'Deactivate customer?'),
-                  message: t('customers.deactivate.body',
-                    'They will no longer be able to log in. You can re-invite them later.'),
-                  variant: 'warning',
-                  confirmLabel: t('customers.deactivate.button', 'Deactivate'),
-                });
-                if (ok) deactivateMutation.mutate();
-              }}
-            >
-              {t('customers.deactivate.button', 'Deactivate')}
-            </Button>
-          ) : (
-            <>
+        {/* Account status. Deactivate / reactivate / erase act at once,
+            so they live here rather than next to the save bar's
+            Save and Discard. */}
+        <div className="mt-6 pt-4 border-t border-line">
+          <h3 className="text-sm font-semibold text-heading mb-3">
+            {t('customers.detail.statusSection', 'Account status')}
+          </h3>
+          <div className="flex items-center gap-2 flex-wrap">
+            {customer.isActive ? (
               <Button
                 variant="outline"
-                leftIcon={<CheckCircle2 className="w-4 h-4" />}
-                isLoading={reactivateMutation.isPending}
-                onClick={() => reactivateMutation.mutate()}
-              >
-                {t('customers.reactivate.button', 'Reactivate')}
-              </Button>
-              {/* Erase is only offered when the customer is already
-                  inactive — forces a deliberate two-step (deactivate
-                  → erase) and removes the chance of misclicking through
-                  the deactivate button on a live account. */}
-              <Button
-                variant="danger"
                 leftIcon={<Trash2 className="w-4 h-4" />}
-                isLoading={eraseMutation.isPending}
+                disabled={!canChangeStatus}
                 onClick={async () => {
                   const ok = await confirm({
-                    title: t('customers.erase.title', 'Erase customer data?'),
-                    message: t('customers.erase.body',
-                      'Removes the customer\'s name, email, phone, address, company and credentials. The account row stays so historical gallery-access records and audit logs still reference it. This is irreversible — you cannot restore the data afterwards.'),
-                    variant: 'danger',
-                    confirmLabel: t('customers.erase.confirm', 'Erase permanently'),
+                    title: t('customers.deactivate.title', 'Deactivate customer?'),
+                    message: withDiscardNote(t('customers.deactivate.body',
+                      'They will no longer be able to log in. You can re-invite them later.')),
+                    variant: 'warning',
+                    confirmLabel: t('customers.deactivate.button', 'Deactivate'),
                   });
-                  if (ok) eraseMutation.mutate();
+                  if (ok) deactivateMutation.mutate();
                 }}
               >
-                {t('customers.erase.button', 'Erase customer data')}
+                {t('customers.deactivate.button', 'Deactivate')}
               </Button>
-            </>
-          )}
+            ) : (
+              <>
+                <Button
+                  variant="outline"
+                  leftIcon={<CheckCircle2 className="w-4 h-4" />}
+                  isLoading={reactivateMutation.isPending}
+                  disabled={!canChangeStatus}
+                  onClick={() => reactivateMutation.mutate()}
+                >
+                  {t('customers.reactivate.button', 'Reactivate')}
+                </Button>
+                {/* Erase is only offered when the customer is already
+                    inactive — forces a deliberate two-step (deactivate
+                    → erase) and removes the chance of misclicking through
+                    the deactivate button on a live account. */}
+                <Button
+                  variant="danger"
+                  leftIcon={<Trash2 className="w-4 h-4" />}
+                  isLoading={eraseMutation.isPending}
+                  disabled={!canChangeStatus}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: t('customers.erase.title', 'Erase customer data?'),
+                      message: withDiscardNote(t('customers.erase.body',
+                        'Removes the customer\'s name, email, phone, address, company and credentials. The account row stays so historical gallery-access records and audit logs still reference it. This is irreversible — you cannot restore the data afterwards.')),
+                      variant: 'danger',
+                      confirmLabel: t('customers.erase.confirm', 'Erase permanently'),
+                    });
+                    if (ok) eraseMutation.mutate();
+                  }}
+                >
+                  {t('customers.erase.button', 'Erase customer data')}
+                </Button>
+              </>
+            )}
+          </div>
         </div>
-        <Button
-          variant="primary"
-          leftIcon={<Save className="w-4 h-4" />}
-          isLoading={saveMutation.isPending}
-          onClick={() => saveMutation.mutate()}
-        >
-          {t('customers.detail.save', 'Save changes')}
-        </Button>
-      </div>
+      </Card>
 
+      <SettingsSaveBar
+        isDirty={isDirty}
+        isSaving={saveMutation.isPending}
+        onSave={() => saveMutation.mutate(Object.fromEntries(editedFields.map((k) => [k, form[k]])))}
+        onDiscard={discardEdits}
+        canSave={canEdit}
+        saveLabel={t('customers.detail.save', 'Save changes')}
+      />
     </div>
   );
 };

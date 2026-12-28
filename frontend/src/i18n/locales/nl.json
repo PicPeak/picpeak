@@ -4479,6 +4479,8 @@
       "featuresSection": "Klantfuncties",
       "featuresHint": "Per-klant overrides voor de tabbladen van de klantenomgeving. De globale schakelaars in Instellingen → Functies zijn de hoofdschakelaar — als globaal UIT staat, ziet niemand het tabblad, ongeacht wat je hier instelt. Standaard staat alles AAN; zet een schakelaar UIT om een tabblad voor deze specifieke klant te verbergen.",
       "passwordSection": "Accountacties",
+      "statusSection": "Accountstatus",
+      "unsavedDiscarded": "Je niet-opgeslagen wijzigingen op deze pagina gaan verloren.",
       "passwordHint": "Stuurt een eenmalig te gebruiken resetlink (7 dagen geldig) naar het e-mailadres van de klant. Het huidige wachtwoord blijft werken totdat de klant de link gebruikt en een nieuw wachtwoord instelt.",
       "passwordReset": {
         "button": "Wachtwoord-resetmail versturen",

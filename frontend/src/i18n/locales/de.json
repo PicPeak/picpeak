@@ -9442,6 +9442,8 @@
       "featuresSection": "Kundenfunktionen",
       "featuresHint": "Pro-Kunde-Überschreibungen für die Kundenoberflächen-Tabs. Die globalen Schalter in Einstellungen → Kundenoberfläche sind der Master-Schalter — wenn global AUS, sieht niemand den Tab, unabhängig von der Einstellung hier. Standard ist AN, schalte einen Eintrag AUS, um diesen Tab für diesen Kunden auszublenden.",
       "passwordSection": "Kontoaktionen",
+      "statusSection": "Kontostatus",
+      "unsavedDiscarded": "Ihre ungespeicherten Änderungen auf dieser Seite gehen verloren.",
       "passwordHint": "Sendet einen einmalig nutzbaren Reset-Link (7 Tage gültig) an die E-Mail-Adresse des Kunden. Das aktuelle Passwort bleibt gültig, bis der Kunde den Link öffnet und ein neues setzt.",
       "passwordReset": {
         "button": "Passwort-Reset-E-Mail senden",

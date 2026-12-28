@@ -7770,6 +7770,8 @@
       "featuresSection": "Funções do cliente",
       "featuresHint": "Substituições por cliente para as abas do portal. Os toggles globais em Configurações → Recursos são a chave principal — quando o global está DESLIGADO ninguém vê a aba, independente do que você definir aqui. Os padrões são LIGADOS; desligue um para ocultar uma aba para este cliente específico.",
       "passwordSection": "Ações da conta",
+      "statusSection": "Estado da conta",
+      "unsavedDiscarded": "As alterações não guardadas nesta página serão descartadas.",
       "passwordHint": "Envia um link de redefinição de uso único (7 dias) ao e-mail do cliente. A senha atual continua funcionando até o cliente clicar no link e definir uma nova.",
       "passwordReset": {
         "button": "Enviar e-mail de redefinição",

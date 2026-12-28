@@ -4552,6 +4552,8 @@
       "featuresSection": "Fonctionnalités client",
       "featuresHint": "Remplacements par client pour les onglets de la surface client. Les bascules globales dans Paramètres → Surface client sont le commutateur principal — lorsque le global est désactivé, personne ne voit l'onglet, quel que soit ce que vous définissez ici. Par défaut, tout est activé, donc désactivez un commutateur pour masquer un onglet pour ce client spécifique.",
       "passwordSection": "Actions sur le compte",
+      "statusSection": "Statut du compte",
+      "unsavedDiscarded": "Vos modifications non enregistrées sur cette page seront perdues.",
       "passwordHint": "Envoie un lien de réinitialisation à usage unique valable 7 jours à l'e-mail du client. Le mot de passe actuel du client continue de fonctionner jusqu'à ce qu'il clique sur le lien et définisse un nouveau mot de passe.",
       "passwordReset": {
         "button": "Envoyer un e-mail de réinitialisation du mot de passe",

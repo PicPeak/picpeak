@@ -9734,6 +9734,8 @@
       "featuresSection": "Funkcje klienta",
       "featuresHint": "Ustawienia kart portalu dla konkretnego klienta. Globalne przełączniki w Ustawienia → Portal klienta są nadrzędne — gdy globalnie są WYŁĄCZONE, nikt nie widzi karty, niezależnie od ustawień tutaj. Domyślnie są WŁĄCZONE, więc wyłącz przełącznik, aby ukryć kartę temu klientowi.",
       "passwordSection": "Działania na koncie",
+      "statusSection": "Status konta",
+      "unsavedDiscarded": "Niezapisane zmiany na tej stronie zostaną utracone.",
       "passwordHint": "Wysyła na e-mail klienta jednorazowy link do resetu hasła ważny 7 dni. Obecne hasło klienta działa, dopóki nie kliknie linku i nie ustawi nowego.",
       "passwordReset": {
         "button": "Wyślij e-mail z resetem hasła",

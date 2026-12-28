@@ -7734,6 +7734,8 @@
       "featuresSection": "Funkcije stranke",
       "featuresHint": "Prepisi po stranki za zavihke v površini stranke. Globalna stikala v Nastavitve → Površina stranke so glavno stikalo — ko je globalno IZKLOPLJENO, nihče ne vidi zavihka, ne glede na nastavitev tukaj. Privzeto so VKLOPLJENA, zato izklopite stikalo, da skrijete zavihek za to specifično stranko.",
       "passwordSection": "Dejanja računa",
+      "statusSection": "Stanje računa",
+      "unsavedDiscarded": "Neshranjene spremembe na tej strani bodo zavržene.",
       "passwordHint": "Pošlje 7-dnevno enkratno povezavo za ponastavitev na e-pošto stranke. Trenutno geslo stranke deluje, dokler ne klikne povezave in nastavi novega.",
       "passwordReset": {
         "button": "Pošlji e-pošto za ponastavitev gesla",
