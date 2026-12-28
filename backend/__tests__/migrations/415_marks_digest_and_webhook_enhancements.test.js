@@ -4,9 +4,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const knexFactory = require('knex');
-const migration = require('../../migrations/core/412_marks_digest_and_webhook_enhancements');
+const migration = require('../../migrations/core/415_marks_digest_and_webhook_enhancements');
 
-describe('migration 412_marks_digest_and_webhook_enhancements', () => {
+describe('migration 415_marks_digest_and_webhook_enhancements', () => {
   let db;
   let dbPath;
 

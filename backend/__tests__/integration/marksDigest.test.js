@@ -400,7 +400,7 @@ describe('marks digest, selection filenames, guest lifecycle & event cleanup', (
   test('two concurrent workers claiming the same due snapshot send only one digest', async () => {
     await db('event_feedback_settings')
       .where({ event_id: eventId })
-      .update({ notify_marks_changed: true, notify_marks_delay_seconds: 10 });
+      .update({ notify_marks_changed: true, notify_marks_delay_seconds: 60 });
     await db('photo_feedback').insert({
       photo_id: photoIds[0],
       event_id: eventId,
@@ -409,7 +409,7 @@ describe('marks digest, selection filenames, guest lifecycle & event cleanup', (
       is_hidden: false,
       created_at: new Date().toISOString(),
     });
-    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    const pastIso = new Date(Date.now() - 5 * 60_000).toISOString();
     await db('guest_mark_snapshots').insert({
       event_id: eventId,
       guest_id: null,
@@ -436,7 +436,7 @@ describe('marks digest, selection filenames, guest lifecycle & event cleanup', (
   test('when queueEmail throws, last_notified_at is not set and the next tick retries cleanly', async () => {
     await db('event_feedback_settings')
       .where({ event_id: eventId })
-      .update({ notify_marks_changed: true, notify_marks_delay_seconds: 10 });
+      .update({ notify_marks_changed: true, notify_marks_delay_seconds: 60 });
     await db('photo_feedback').insert({
       photo_id: photoIds[0],
       event_id: eventId,
@@ -445,7 +445,7 @@ describe('marks digest, selection filenames, guest lifecycle & event cleanup', (
       is_hidden: false,
       created_at: new Date().toISOString(),
     });
-    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    const pastIso = new Date(Date.now() - 5 * 60_000).toISOString();
     await db('guest_mark_snapshots').insert({
       event_id: eventId,
       guest_id: null,

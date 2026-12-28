@@ -192,6 +192,9 @@ async function processDueSnapshots({ nowMs = Date.now() } = {}) {
       // Do NOT swallow queueEmail errors: if queueing fails, let the outer
       // catch release the claim without setting last_notified_at so the
       // digest is retried on the next tick instead of silently lost.
+      // Delivery is at-least-once: a rare process crash between queueEmail and
+      // the final snapshot update below allows the row to be reclaimed after
+      // CLAIM_STALE_MS and sent again.
       if (notifyEmailEnabled && event.admin_email) {
         await queueEmail(event.id, event.admin_email, 'marks_changed', {
           event_name: event.event_name,

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Migration 412: Marks-changed debounced digest, upload batch notification dedup,
+ * Migration 415: Marks-changed debounced digest, upload batch notification dedup,
  * and webhook PII exclusion + preset metadata (#2893).
  */
 
@@ -78,8 +78,8 @@ exports.up = async function up(knex) {
       .where({ template_key: 'selection_submitted' })
       .first('id');
     if (tpl) {
-      const { PL_EMAIL_TEMPLATES } = require('../../src/services/plEmailTemplates');
-      const { PT_EMAIL_TEMPLATES } = require('../../src/services/ptEmailTemplates');
+      // Frozen target texts for PL/PT `selection_submitted` so later edits to
+      // the live template modules cannot alter this historical migration.
       const prevDefaults = {
         pl: {
           body_html: `<h2>{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}</h2>
@@ -93,7 +93,21 @@ exports.up = async function up(knex) {
 {{#if note}}<p>Uwagi: {{note}}</p>{{/if}}
 <p><a href="{{admin_link}}">Otwórz galerię</a></p>`,
           body_text: '{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}\n\nGaleria: „{{event_name}}”{{#if guest_name}}\nGość: {{guest_name}}{{/if}}{{#if is_selection}}\nWybrane zdjęcia: {{item_count}}\n\nWybory tego gościa są zablokowane, dopóki ponownie nie otworzysz wyboru.{{/if}}{{#if is_approval}}\nZatwierdzone zdjęcia: {{item_count}}{{/if}}{{#if rejected_count}}\nOdrzucone zdjęcia: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nDecyzje tego gościa są zablokowane, dopóki ponownie nie otworzysz akceptacji.{{/if}}{{#if note}}\n\nUwagi: {{note}}{{/if}}\n\n{{admin_link}}',
-          next: PL_EMAIL_TEMPLATES.selection_submitted,
+          next: {
+            body_html: `<h2>{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}</h2>
+<p>Galeria: „{{event_name}}”</p>
+{{#if guest_name}}<p>Gość: {{guest_name}}</p>{{/if}}
+{{#if is_selection}}<p>Wybrane zdjęcia: <strong>{{item_count}}</strong></p>
+<p>Wybory tego gościa są zablokowane, dopóki ponownie nie otworzysz wyboru.</p>{{/if}}
+{{#if is_approval}}<p>Zatwierdzone zdjęcia: <strong>{{item_count}}</strong></p>{{/if}}
+{{#if rejected_count}}<p>Odrzucone zdjęcia: {{rejected_count}}</p>{{/if}}
+{{#if is_approval}}<p>Decyzje tego gościa są zablokowane, dopóki ponownie nie otworzysz akceptacji.</p>{{/if}}
+{{#if filenames_list}}<p><strong>Pliki:</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{filenames_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Wyszukiwanie w Lightroom: <code>{{lightroom_search}}</code></p>{{/if}}
+{{#if note}}<p>Uwagi: {{note}}</p>{{/if}}
+<p><a href="{{admin_link}}">Otwórz galerię</a></p>`,
+            body_text: '{{#if is_selection}}Wybór zakończony{{/if}}{{#if is_approval}}Obrobione zdjęcia zatwierdzone{{/if}}\n\nGaleria: „{{event_name}}”{{#if guest_name}}\nGość: {{guest_name}}{{/if}}{{#if is_selection}}\nWybrane zdjęcia: {{item_count}}\n\nWybory tego gościa są zablokowane, dopóki ponownie nie otworzysz wyboru.{{/if}}{{#if is_approval}}\nZatwierdzone zdjęcia: {{item_count}}{{/if}}{{#if rejected_count}}\nOdrzucone zdjęcia: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nDecyzje tego gościa są zablokowane, dopóki ponownie nie otworzysz akceptacji.{{/if}}{{#if filenames_list}}\n\nPliki:\n{{filenames_list}}{{/if}}{{#if lightroom_search}}\n\nWyszukiwanie w Lightroom: {{lightroom_search}}{{/if}}{{#if note}}\n\nUwagi: {{note}}{{/if}}\n\n{{admin_link}}',
+          },
         },
         pt: {
           body_html: `<h2>{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}</h2>
@@ -107,7 +121,21 @@ exports.up = async function up(knex) {
 {{#if note}}<p>Observação: {{note}}</p>{{/if}}
 <p><a href="{{admin_link}}">Abrir a galeria</a></p>`,
           body_text: '{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}\n\nGaleria: "{{event_name}}"{{#if guest_name}}\nConvidado: {{guest_name}}{{/if}}{{#if is_selection}}\nFotos selecionadas: {{item_count}}\n\nAs escolhas ficam bloqueadas para este convidado até você reabrir a seleção.{{/if}}{{#if is_approval}}\nFotos aprovadas: {{item_count}}{{/if}}{{#if rejected_count}}\nFotos rejeitadas: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nAs decisões ficam bloqueadas para este convidado até você reabrir a aprovação.{{/if}}{{#if note}}\n\nObservação: {{note}}{{/if}}\n\n{{admin_link}}',
-          next: PT_EMAIL_TEMPLATES.selection_submitted,
+          next: {
+            body_html: `<h2>{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}</h2>
+<p>Galeria: "{{event_name}}"</p>
+{{#if guest_name}}<p>Convidado: {{guest_name}}</p>{{/if}}
+{{#if is_selection}}<p>Fotos selecionadas: <strong>{{item_count}}</strong></p>
+<p>As escolhas ficam bloqueadas para este convidado até você reabrir a seleção.</p>{{/if}}
+{{#if is_approval}}<p>Fotos aprovadas: <strong>{{item_count}}</strong></p>{{/if}}
+{{#if rejected_count}}<p>Fotos rejeitadas: {{rejected_count}}</p>{{/if}}
+{{#if is_approval}}<p>As decisões ficam bloqueadas para este convidado até você reabrir a aprovação.</p>{{/if}}
+{{#if filenames_list}}<p><strong>Arquivos:</strong></p><pre style="margin:4px 0 12px;white-space:pre-wrap;font-family:monospace;">{{filenames_list}}</pre>{{/if}}
+{{#if lightroom_search}}<p>Busca no Lightroom: <code>{{lightroom_search}}</code></p>{{/if}}
+{{#if note}}<p>Observação: {{note}}</p>{{/if}}
+<p><a href="{{admin_link}}">Abrir a galeria</a></p>`,
+            body_text: '{{#if is_selection}}Seleção concluída{{/if}}{{#if is_approval}}Fotos editadas aprovadas{{/if}}\n\nGaleria: "{{event_name}}"{{#if guest_name}}\nConvidado: {{guest_name}}{{/if}}{{#if is_selection}}\nFotos selecionadas: {{item_count}}\n\nAs escolhas ficam bloqueadas para este convidado até você reabrir a seleção.{{/if}}{{#if is_approval}}\nFotos aprovadas: {{item_count}}{{/if}}{{#if rejected_count}}\nFotos rejeitadas: {{rejected_count}}{{/if}}{{#if is_approval}}\n\nAs decisões ficam bloqueadas para este convidado até você reabrir a aprovação.{{/if}}{{#if filenames_list}}\n\nArquivos:\n{{filenames_list}}{{/if}}{{#if lightroom_search}}\n\nBusca no Lightroom: {{lightroom_search}}{{/if}}{{#if note}}\n\nObservação: {{note}}{{/if}}\n\n{{admin_link}}',
+          },
         },
       };
       const now = new Date().toISOString();

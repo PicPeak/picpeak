@@ -39,6 +39,9 @@ function parseMarkedIds(raw) {
   }
 }
 
+// Short per-replica cache so every like/favourite/label does not scan `webhooks`.
+// Cache invalidation runs only on the replica handling the webhook mutation, so
+// other replicas in a multi-replica deployment can miss baselines for up to 30 s.
 const WEBHOOK_ACTIVE_CACHE_TTL_MS = 30 * 1000;
 let selectionChangedWebhookCache = null;
 
