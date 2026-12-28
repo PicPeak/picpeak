@@ -386,12 +386,30 @@ export const CreateEventPage: React.FC = () => {
 
   // Update default expiration days and image protection level when settings are loaded
   useEffect(() => {
-    if (!settings || presetAppliedRef.current) return;
+    if (!settings) return;
     const defaultExp = settings.general_default_expiration_days;
     const rawProt = settings.default_protection_level;
     const defaultProt = typeof rawProt === 'string' && VALID_PROTECTION_LEVELS.includes(rawProt as ProtectionLevel)
       ? (rawProt as ProtectionLevel)
       : null;
+
+    if (presetAppliedRef.current) {
+      if (prePresetSnapshotRef.current) {
+        if (defaultExp && !dirtyPresetFieldsRef.current.has('expires_in_days')) {
+          prePresetSnapshotRef.current = {
+            ...prePresetSnapshotRef.current,
+            expires_in_days: defaultExp,
+          };
+        }
+        if (defaultProt && !dirtyPresetFieldsRef.current.has('protection_level')) {
+          prePresetSnapshotRef.current = {
+            ...prePresetSnapshotRef.current,
+            protection_level: defaultProt,
+          };
+        }
+      }
+      return;
+    }
 
     setFormData(prev => {
       let next = prev;
@@ -443,6 +461,31 @@ export const CreateEventPage: React.FC = () => {
     if (!requirePassword && !downloadLimit && !guestNameMode && !feedbackEnabled) return;
     const presetActive = presetAppliedRef.current;
     const dirty = dirtyPresetFieldsRef.current;
+    if (presetActive && prePresetSnapshotRef.current) {
+      const snap = { ...prePresetSnapshotRef.current };
+      if (requirePassword && !dirty.has('require_password')) {
+        snap.require_password = publicSettings.event_default_require_password !== false;
+      }
+      if (downloadLimit && !dirty.has('download_limit')) {
+        snap.download_limit = publicSettings.event_default_download_limit || 0;
+      }
+      if (feedbackEnabled && !dirty.has('feedback_settings')) {
+        snap.feedback_settings = {
+          ...snap.feedback_settings,
+          feedback_enabled: publicSettings.event_default_feedback_enabled === true,
+          allow_ratings: publicSettings.event_default_allow_ratings !== false,
+          allow_likes: publicSettings.event_default_allow_likes !== false,
+          allow_favorites: publicSettings.event_default_allow_favorites !== false,
+          allow_comments: publicSettings.event_default_allow_comments !== false,
+          allow_reactions: publicSettings.event_default_allow_reactions !== false,
+          allow_color_labels: publicSettings.event_default_allow_color_labels === true,
+          allow_decisions: publicSettings.event_default_allow_decisions === true,
+          allow_favorite_lists: publicSettings.event_default_allow_favorite_lists === true,
+          keybind_mode: publicSettings.event_default_keybind_mode === 'lightroom' ? 'lightroom' : 'colors',
+        };
+      }
+      prePresetSnapshotRef.current = snap;
+    }
     setFormData(prev => {
       const next = { ...prev };
       if (requirePassword && !presetActive && !dirty.has('require_password')) {
@@ -489,7 +532,7 @@ export const CreateEventPage: React.FC = () => {
   // new has arrived.
   const lastAppliedThemeHashRef = useRef<string | null>(null);
   useEffect(() => {
-    if (presetAppliedRef.current || dirtyPresetFieldsRef.current.has('theme_preset')) return;
+    if (dirtyPresetFieldsRef.current.has('theme_preset')) return;
     const brandingTheme = settings?.theme_config as ThemeConfig | undefined;
     if (!brandingTheme || Object.keys(brandingTheme).length === 0) return;
     const hash = JSON.stringify(brandingTheme);
@@ -498,6 +541,17 @@ export const CreateEventPage: React.FC = () => {
 
     // Identify which preset (if any) the Branding theme matches.
     const matchedPreset = matchThemePreset(brandingTheme) ?? 'custom';
+
+    if (presetAppliedRef.current) {
+      if (prePresetSnapshotRef.current) {
+        prePresetSnapshotRef.current = {
+          ...prePresetSnapshotRef.current,
+          theme_preset: matchedPreset,
+          theme_config: { ...brandingTheme },
+        };
+      }
+      return;
+    }
 
     setFormData(prev => ({
       ...prev,

@@ -91,7 +91,7 @@ export const PhotographerPresetPicker: React.FC<PhotographerPresetPickerProps> =
             const isSelected = selectedPresetId === preset.id;
             const layoutName = GALLERY_THEME_PRESETS[preset.theme_preset]?.config.galleryLayout || 'grid';
             const pillClass = isSelected
-              ? 'inline-flex items-center rounded bg-accent-fg/15 px-2 py-0.5 text-[11px] font-medium'
+              ? 'inline-flex items-center rounded bg-accent-fg-soft px-2 py-0.5 text-[11px] font-medium'
               : 'inline-flex items-center rounded border border-line bg-subtle px-2 py-0.5 text-[11px] font-medium text-body';
             return (
               <button
@@ -116,7 +116,7 @@ export const PhotographerPresetPicker: React.FC<PhotographerPresetPickerProps> =
                       {t(preset.labelKey, preset.defaultLabel)}
                     </span>
                     {isSelected && (
-                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-accent-fg/20 shrink-0">
+                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-accent-fg-soft shrink-0">
                         <Check className="w-3 h-3" />
                       </span>
                     )}
@@ -126,7 +126,7 @@ export const PhotographerPresetPicker: React.FC<PhotographerPresetPickerProps> =
                   </p>
                 </div>
 
-                <div className={`flex flex-wrap gap-1.5 pt-2 border-t ${isSelected ? 'border-accent-fg/25' : 'border-line'}`}>
+                <div className={`flex flex-wrap gap-1.5 pt-2 border-t ${isSelected ? 'border-accent-fg-line' : 'border-line'}`}>
                   <span className={pillClass}>
                     {t('photographerPresets.badges.days', '{{days}}d', { days: preset.expires_in_days })}
                   </span>
