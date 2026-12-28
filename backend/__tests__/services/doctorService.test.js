@@ -120,9 +120,6 @@ describe('doctorService', () => {
     const report = await runDoctorChecks(createBaseOptions({
       env: {
         PICPEAK_SINGLE_CONTAINER: 'true',
-        FRONTEND_URL: 'http://localhost:8080',
-        COOKIE_SECURE: 'false',
-        TRUST_PROXY: '0',
         REDIS_HOST: '',
         PICPEAK_BACKEND_BIND_ADDRESS: '0.0.0.0',
       },
@@ -130,6 +127,8 @@ describe('doctorService', () => {
     }));
 
     expect(report.mode).toBe('aio');
+    expect(report.status).toBe('pass');
+    expect(report.summary).toEqual({ pass: 7, warn: 0, fail: 0, skip: 2 });
     expect(findCheck(report, 'redis').status).toBe('skip');
     expect(findCheck(report, 'redis').summary).toMatch(/single-container/i);
     expect(findCheck(report, 'backend_port_exposure').status).toBe('pass');
@@ -368,20 +367,25 @@ describe('adminSystemHealth doctor routes', () => {
     return { app, mockRunDoctorChecks };
   }
 
-  test('GET /doctor enforces view permission and blocks ?testSmtp=true without manage/edit permission', async () => {
+  test('GET /doctor enforces view permission and stays read-only even with ?testSmtp=true', async () => {
     const request = require('supertest');
+    const forbidden = buildDoctorTestApp({ perms: [] });
+    const denied = await request(forbidden.app).get('/api/admin/system-health/doctor');
+    expect(denied.status).toBe(403);
+
     const { app, mockRunDoctorChecks } = buildDoctorTestApp({ perms: ['system.view'] });
 
     const ok = await request(app).get('/api/admin/system-health/doctor');
     expect(ok.status).toBe(200);
     expect(mockRunDoctorChecks).toHaveBeenCalledWith(expect.objectContaining({ testSmtp: false }));
 
-    const denied = await request(app).get('/api/admin/system-health/doctor?testSmtp=true');
-    expect(denied.status).toBe(403);
-    expect(denied.body.code).toBe('FORBIDDEN');
+    mockRunDoctorChecks.mockClear();
+    const withQuery = await request(app).get('/api/admin/system-health/doctor?testSmtp=true');
+    expect(withQuery.status).toBe(200);
+    expect(mockRunDoctorChecks).toHaveBeenCalledWith(expect.objectContaining({ testSmtp: false }));
   });
 
-  test('POST /doctor requires system.manage or settings.edit and passes testSmtp', async () => {
+  test('POST /doctor requires system.manage or settings.edit and only enables testSmtp for strict boolean true', async () => {
     const request = require('supertest');
     const viewer = buildDoctorTestApp({ perms: ['system.view'] });
     const denied = await request(viewer.app)
@@ -395,5 +399,12 @@ describe('adminSystemHealth doctor routes', () => {
       .send({ testSmtp: true });
     expect(ok.status).toBe(200);
     expect(manager.mockRunDoctorChecks).toHaveBeenCalledWith(expect.objectContaining({ testSmtp: true }));
+
+    manager.mockRunDoctorChecks.mockClear();
+    const stringFalse = await request(manager.app)
+      .post('/api/admin/system-health/doctor')
+      .send({ testSmtp: 'false' });
+    expect(stringFalse.status).toBe(200);
+    expect(manager.mockRunDoctorChecks).toHaveBeenCalledWith(expect.objectContaining({ testSmtp: false }));
   });
 });

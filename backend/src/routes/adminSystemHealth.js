@@ -114,22 +114,14 @@ router.get(
 /**
  * GET /api/admin/system-health/doctor
  *
- * Deployment health diagnostics (equivalent to `picpeak doctor`).
- * Active SMTP verification (?testSmtp=true) initiates an outbound connection,
- * so it requires system.manage or settings.edit.
+ * Read-only deployment health diagnostics (equivalent to `picpeak doctor`).
+ * Active SMTP verification is only available via POST /doctor.
  */
 router.get(
   '/doctor',
   requirePermission(['settings.view', 'system.view']),
   handleAsync(async (req, res) => {
-    const testSmtp = req.query.testSmtp === 'true';
-    if (testSmtp && !(await userHasAnyPermission(req.admin.id, ['system.manage', 'settings.edit']))) {
-      return res.status(403).json({
-        error: 'The system.manage or settings.edit permission is required to test SMTP connectivity',
-        code: 'FORBIDDEN',
-      });
-    }
-    const report = await runDoctorChecks({ testSmtp, req });
+    const report = await runDoctorChecks({ testSmtp: false, req });
     return successResponse(res, report);
   }),
 );
@@ -138,7 +130,7 @@ router.post(
   '/doctor',
   requirePermission(['system.manage', 'settings.edit']),
   handleAsync(async (req, res) => {
-    const testSmtp = Boolean(req.body?.testSmtp);
+    const testSmtp = req.body?.testSmtp === true;
     const report = await runDoctorChecks({ testSmtp, req });
     return successResponse(res, report);
   }),
