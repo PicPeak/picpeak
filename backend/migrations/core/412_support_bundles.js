@@ -26,6 +26,10 @@ exports.up = async function (knex) {
       t.index(['created_at']);
     });
   }
+
+  await knex.raw(
+    'CREATE UNIQUE INDEX IF NOT EXISTS support_bundles_single_pending_idx ON support_bundles (status) WHERE status = \'pending\'',
+  );
 };
 
 exports.down = async function (knex) {

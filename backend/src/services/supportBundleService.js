@@ -21,6 +21,8 @@ const { REDACTION_RULES, isSensitiveKey, createRedactor } = require('./supportBu
 const SCHEMA_VERSION = '1.0';
 const DEFAULT_TTL_HOURS = 24;
 const STALE_PENDING_MINUTES = 15;
+const BUILD_TIMEOUT_MS = 10 * 60 * 1000;
+const LOG_YIELD_INTERVAL = 200;
 const MAX_RETAINED_BUNDLES = 10;
 const ALLOWED_TIME_WINDOWS_HOURS = [1, 6, 24, 72, 168];
 const ALL_COMPONENTS = ['runtime', 'config', 'health', 'migrations', 'logs'];
@@ -32,10 +34,7 @@ const BUNDLE_ID_RE = /^sb_[a-f0-9]{16,32}$/;
 const LOG_FILES = ['error.log', 'combined.log', 'security.log'];
 
 const ALLOWLISTED_APP_SETTINGS = [
-  'general_default_expiration_days',
   'general_enable_analytics',
-  'general_enable_sitemap',
-  'general_enable_registration',
   'security_enable_recaptcha',
   'security_session_timeout_minutes',
   'security_max_login_attempts',
@@ -43,7 +42,6 @@ const ALLOWLISTED_APP_SETTINGS = [
   'backup_retention_days',
   'backup_schedule',
   'maintenance_mode',
-  'email_queue_enabled',
 ];
 
 let cleanupTimer = null;
@@ -215,17 +213,27 @@ async function collectDynamicSensitiveTerms() {
     }
   }
 
-  // Up to 200 recent events
+  // All events (no 200-row cap) so older slugs, customer/host names, and external folders are redacted
   const eventRows = await safeQuery(
     () => db('events')
       .orderBy('id', 'desc')
-      .limit(200)
-      .select('event_name', 'slug'),
+      .select('event_name', 'slug', 'customer_name', 'host_name', 'external_path'),
     [],
   );
   for (const row of eventRows) {
     if (row.event_name) terms.push(row.event_name);
     if (row.slug) terms.push(row.slug);
+    if (row.customer_name) terms.push(row.customer_name);
+    if (row.host_name) terms.push(row.host_name);
+    if (row.external_path && typeof row.external_path === 'string') {
+      const cleaned = row.external_path.trim();
+      if (cleaned) {
+        terms.push(cleaned);
+        for (const seg of cleaned.split(/[\\/]+/)) {
+          if (seg && seg.length >= 3) terms.push(seg);
+        }
+      }
+    }
   }
 
   // Up to 50 admin users
@@ -240,18 +248,35 @@ async function collectDynamicSensitiveTerms() {
     if (row.email) terms.push(row.email);
   }
 
-  // Up to 200 customer accounts
+  // Customer accounts (including first/last names)
   const customerRows = await safeQuery(
     () => db('customer_accounts')
       .orderBy('id', 'desc')
-      .limit(200)
-      .select('email', 'company_name', 'display_name'),
+      .limit(2000)
+      .select('email', 'company_name', 'display_name', 'first_name', 'last_name'),
     [],
   );
   for (const row of customerRows) {
     if (row.email) terms.push(row.email);
     if (row.company_name) terms.push(row.company_name);
     if (row.display_name) terms.push(row.display_name);
+    if (row.first_name) terms.push(row.first_name);
+    if (row.last_name) terms.push(row.last_name);
+  }
+
+  // Customer contacts
+  const contactRows = await safeQuery(
+    () => db('customer_contacts')
+      .orderBy('id', 'desc')
+      .limit(2000)
+      .select('email', 'display_name', 'first_name', 'last_name'),
+    [],
+  );
+  for (const row of contactRows) {
+    if (row.email) terms.push(row.email);
+    if (row.display_name) terms.push(row.display_name);
+    if (row.first_name) terms.push(row.first_name);
+    if (row.last_name) terms.push(row.last_name);
   }
 
   return terms;
@@ -295,15 +320,19 @@ async function collectRuntime(redactor) {
   return redactor.redactValue(payload);
 }
 
+function isTruthyDbFlag(value) {
+  return value === true || value === 1 || value === '1' || value === 'true' || value === 't';
+}
+
 async function collectConfig(redactor) {
   const flagRows = await safeQuery(
-    () => db('feature_flags').select('flag_key', 'enabled'),
+    () => db('feature_flags').select('key', 'value'),
     [],
   );
   const featureFlags = {};
   for (const row of flagRows) {
-    if (row.flag_key) {
-      featureFlags[row.flag_key] = Boolean(row.enabled);
+    if (row.key) {
+      featureFlags[row.key] = isTruthyDbFlag(row.value);
     }
   }
 
@@ -376,9 +405,9 @@ async function collectHealth(redactor) {
 
 async function collectMigrations(redactor) {
   const rows = await safeQuery(
-    () => db('knex_migrations')
+    () => db('migrations')
       .orderBy('id', 'asc')
-      .select('name', 'batch', 'migration_time'),
+      .select('filename', 'applied_at'),
     [],
   );
   return redactor.redactValue({
@@ -389,9 +418,9 @@ async function collectMigrations(redactor) {
 
 function readTailUtf8(filePath, maxBytes) {
   const lstat = fs.lstatSync(filePath);
-  if (!lstat.isFile()) return { text: '', truncatedBytes: false };
+  if (!lstat.isFile()) return { text: '', truncatedBytes: 0, sourceSizeBytes: 0 };
   const size = lstat.size;
-  if (size === 0) return { text: '', truncatedBytes: false };
+  if (size === 0) return { text: '', truncatedBytes: 0, sourceSizeBytes: 0 };
   const start = Math.max(0, size - maxBytes);
   const length = size - start;
   const fd = fs.openSync(filePath, 'r');
@@ -404,7 +433,7 @@ function readTailUtf8(filePath, maxBytes) {
       const nlIdx = text.indexOf('\n');
       if (nlIdx !== -1) text = text.slice(nlIdx + 1);
     }
-    return { text, truncatedBytes: start > 0 };
+    return { text, truncatedBytes: start, sourceSizeBytes: size };
   } finally {
     fs.closeSync(fd);
   }
@@ -427,10 +456,15 @@ function parseLogLineTimestamp(line, parsedObj) {
   return null;
 }
 
-function collectLogs(redactor, timeWindowHours) {
+function yieldEventLoop() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+async function collectLogs(redactor, timeWindowHours, { deadlineMs = null } = {}) {
   const logDir = getLogDir();
   const cutoffMs = Date.now() - timeWindowHours * 60 * 60 * 1000;
   const entries = {};
+  const logMetadata = [];
 
   for (const filename of LOG_FILES) {
     const fullPath = path.join(logDir, filename);
@@ -447,7 +481,16 @@ function collectLogs(redactor, timeWindowHours) {
     const kept = [];
     let lastIncluded = false;
 
-    for (const rawLine of rawLines) {
+    for (let i = 0; i < rawLines.length; i += 1) {
+      if (i > 0 && i % LOG_YIELD_INTERVAL === 0) {
+        // eslint-disable-next-line no-await-in-loop
+        await yieldEventLoop();
+        if (deadlineMs && Date.now() > deadlineMs) {
+          throw makeHttpError(504, 'Support bundle generation timed out', 'BUILD_TIMEOUT');
+        }
+      }
+
+      const rawLine = rawLines[i];
       if (!rawLine.trim()) continue;
       let parsed = null;
       if (rawLine.trimStart().startsWith('{')) {
@@ -476,33 +519,64 @@ function collectLogs(redactor, timeWindowHours) {
       }
     }
 
-    const capped = kept.length > MAX_LOG_LINES_PER_FILE
+    const truncatedLines = kept.length > MAX_LOG_LINES_PER_FILE
+      ? kept.length - MAX_LOG_LINES_PER_FILE
+      : 0;
+    const capped = truncatedLines > 0
       ? kept.slice(kept.length - MAX_LOG_LINES_PER_FILE)
       : kept;
 
     entries[`logs/${filename}`] = `${capped.join('\n')}${capped.length > 0 ? '\n' : ''}`;
+    logMetadata.push({
+      file: `logs/${filename}`,
+      sourceSizeBytes: tail.sourceSizeBytes,
+      maxReadBytes: MAX_LOG_READ_BYTES,
+      truncatedBytes: tail.truncatedBytes,
+      truncatedLines,
+      includedLines: capped.length,
+    });
   }
 
-  return entries;
+  return { entries, logMetadata };
 }
 
-function writeZipArchive(tmpPath, filesMap) {
+function writeZipArchive(tmpPath, filesMap, { signal = null } = {}) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const output = fs.createWriteStream(tmpPath, { mode: 0o600 });
     const archive = archiver('zip', { zlib: { level: 9 } });
 
+    const cleanupAbort = () => {
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+      }
+    };
+
     const fail = (err) => {
       if (settled) return;
       settled = true;
+      cleanupAbort();
       try { archive.abort(); } catch (_) { /* ignore */ }
       try { output.destroy(); } catch (_) { /* ignore */ }
       reject(err);
     };
 
+    const onAbort = () => {
+      fail(makeHttpError(504, 'Support bundle generation timed out', 'BUILD_TIMEOUT'));
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
     output.on('close', () => {
       if (settled) return;
       settled = true;
+      cleanupAbort();
       resolve(archive.pointer());
     });
     output.on('error', fail);
@@ -598,11 +672,12 @@ async function estimateBundleSize({ timeWindowHours = 24, components = ALL_COMPO
   };
 }
 
-async function buildBundleFiles(id, options, { redactorHook } = {}) {
+async function buildBundleFiles(id, options, { redactorHook, deadlineMs = null } = {}) {
   const extraTerms = await collectDynamicSensitiveTerms();
   const extraSecretValues = collectEnvSecretValues();
   const redactor = createRedactor({ extraSensitiveTerms: extraTerms, extraSecretValues });
   const files = {};
+  let logMetadata = [];
 
   if (options.components.includes('runtime')) {
     const data = await collectRuntime(redactor);
@@ -621,8 +696,9 @@ async function buildBundleFiles(id, options, { redactorHook } = {}) {
     files['migrations.json'] = `${JSON.stringify(data, null, 2)}\n`;
   }
   if (options.components.includes('logs')) {
-    const logFiles = collectLogs(redactor, options.timeWindowHours);
-    Object.assign(files, logFiles);
+    const collected = await collectLogs(redactor, options.timeWindowHours, { deadlineMs });
+    Object.assign(files, collected.entries);
+    logMetadata = collected.logMetadata;
   }
 
   if (typeof redactorHook === 'function') {
@@ -655,6 +731,7 @@ async function buildBundleFiles(id, options, { redactorHook } = {}) {
     generatedAt: new Date().toISOString(),
     options,
     files: fileInventory,
+    ...(logMetadata.length > 0 ? { logs: logMetadata } : {}),
     redaction: {
       totalRedactions: stats.totalRedactions,
       byRule: stats.byRule,
@@ -664,7 +741,7 @@ async function buildBundleFiles(id, options, { redactorHook } = {}) {
   };
 
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
-  const manifestViolations = redactor.scanForResidualSecrets(manifestText);
+  const manifestViolations = redactor.scanForResidualSecrets(manifestText, { allowManifestSha256: true });
   if (manifestViolations.length > 0) {
     throw makeHttpError(
       500,
@@ -677,15 +754,51 @@ async function buildBundleFiles(id, options, { redactorHook } = {}) {
   return { files, manifest, stats };
 }
 
+function isUniqueConstraintError(err) {
+  if (!err) return false;
+  if (err.code === '23505' || err.code === 'SQLITE_CONSTRAINT' || err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    return true;
+  }
+  return /unique constraint|duplicate key/i.test(String(err.message || ''));
+}
+
 async function runBundleBuild(id, options, admin, hooks = {}) {
   const dir = ensureBundlesDir();
   const tmpPath = path.join(dir, `${id}.zip.tmp`);
   const finalPath = path.join(dir, `${id}.zip`);
   const actor = admin ? { type: 'admin', id: admin.id, name: admin.username } : null;
+  const timeoutMs = Number.isFinite(hooks.timeoutMs) && hooks.timeoutMs > 0 ? hooks.timeoutMs : BUILD_TIMEOUT_MS;
+  const deadlineMs = Date.now() + timeoutMs;
+  const controller = new AbortController();
+  let timeoutHandle = null;
 
   try {
-    const { files, manifest, stats } = await buildBundleFiles(id, options, hooks);
-    await writeZipArchive(tmpPath, files);
+    const buildWork = async () => {
+      const { files, manifest, stats } = await buildBundleFiles(id, options, { ...hooks, deadlineMs });
+      if (controller.signal.aborted) {
+        throw makeHttpError(504, 'Support bundle generation timed out', 'BUILD_TIMEOUT');
+      }
+      await writeZipArchive(tmpPath, files, { signal: controller.signal });
+      if (controller.signal.aborted) {
+        safeUnlinkInsideBundlesDir(tmpPath);
+        throw makeHttpError(504, 'Support bundle generation timed out', 'BUILD_TIMEOUT');
+      }
+      return { manifest, stats };
+    };
+    const buildWorkPromise = buildWork();
+    // Prevent unhandledRejection and remove any late tmp file if timeout wins Promise.race.
+    buildWorkPromise.catch(() => {
+      if (controller.signal.aborted) safeUnlinkInsideBundlesDir(tmpPath);
+    });
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutHandle = setTimeout(() => {
+        controller.abort();
+        reject(makeHttpError(504, 'Support bundle generation timed out', 'BUILD_TIMEOUT'));
+      }, timeoutMs);
+      if (typeof timeoutHandle.unref === 'function') timeoutHandle.unref();
+    });
+
+    const { manifest, stats } = await Promise.race([buildWorkPromise, timeoutPromise]);
     fs.renameSync(tmpPath, finalPath);
     const stat = fs.statSync(finalPath);
 
@@ -713,7 +826,9 @@ async function runBundleBuild(id, options, admin, hooks = {}) {
 
     const safeMessage = err.code === 'RESIDUAL_SECRET_DETECTED'
       ? 'Bundle aborted: automated safety check detected unredacted sensitive data.'
-      : 'Support bundle generation failed. Check server logs for details.';
+      : err.code === 'BUILD_TIMEOUT'
+        ? 'Support bundle generation timed out.'
+        : 'Support bundle generation failed. Check server logs for details.';
 
     logger.error('Support bundle generation failed', {
       bundleId: id,
@@ -738,14 +853,19 @@ async function runBundleBuild(id, options, admin, hooks = {}) {
       code: err.code || 'BUILD_ERROR',
     }, null, actor);
   } finally {
+    if (timeoutHandle) clearTimeout(timeoutHandle);
     buildInFlight = false;
   }
 }
 
 async function recoverOrphanedBundles() {
+  // Only fail pending rows past the stale lease window so a booting replica
+  // never kills another replica's live in-flight build or deletes its .tmp file.
+  const staleCutoffIso = new Date(Date.now() - STALE_PENDING_MINUTES * 60 * 1000).toISOString();
   const staleRows = await safeQuery(
     () => db('support_bundles')
       .where({ status: 'pending' })
+      .where('created_at', '<=', staleCutoffIso)
       .select('id', 'file_path'),
     [],
   );
@@ -926,7 +1046,18 @@ async function createSupportBundle({ admin = null, timeWindowHours = 24, compone
       deleted_at: null,
     };
 
-    await db('support_bundles').insert(row);
+    try {
+      await db('support_bundles').insert(row);
+    } catch (insertErr) {
+      if (isUniqueConstraintError(insertErr)) {
+        throw makeHttpError(
+          409,
+          'A support bundle is already being generated. Please wait for it to finish.',
+          'SUPPORT_BUNDLE_IN_PROGRESS',
+        );
+      }
+      throw insertErr;
+    }
 
     const buildPromise = runBundleBuild(id, options, admin, _hooks);
     return {

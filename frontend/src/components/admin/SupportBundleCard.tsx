@@ -177,7 +177,7 @@ const SupportBundleInspectModal: React.FC<InspectModalProps> = ({ bundleId, onCl
             <ErrorState
               size="inline"
               title={t('systemHealth.supportBundle.modal.loadError', 'Could not load bundle preview.')}
-              description={previewErrorMsg}
+              message={previewErrorMsg}
               onRetry={() => void previewQuery.refetch()}
             />
           </div>
@@ -304,14 +304,14 @@ const SupportBundleInspectModal: React.FC<InspectModalProps> = ({ bundleId, onCl
 
 export const SupportBundleCard: React.FC = () => {
   const { t } = useTranslation();
-  const { hasPermission } = usePermissions();
+  const { isSuperAdmin } = usePermissions();
   const { formatDateTime: fmtDateTime } = useLocalizedDate();
   const confirm = useConfirm();
   const queryClient = useQueryClient();
   const windowGroupLabelId = useId();
   const componentIdPrefix = useId();
 
-  const canManage = hasPermission('system.manage') || hasPermission('settings.edit');
+  const canManage = isSuperAdmin;
 
   const [timeWindowHours, setTimeWindowHours] = useState<number>(24);
   const [selectedComponents, setSelectedComponents] = useState<SupportBundleComponent[]>(DEFAULT_COMPONENTS);
@@ -391,7 +391,7 @@ export const SupportBundleCard: React.FC = () => {
         'This permanently deletes the temporary archive ({{id}}) from disk.',
         { id: bundle.id },
       ),
-      confirmText: t('common.delete', 'Delete'),
+      confirmLabel: t('common.delete', 'Delete'),
       variant: 'danger',
     });
     if (ok) {

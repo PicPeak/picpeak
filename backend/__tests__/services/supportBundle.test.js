@@ -10,18 +10,25 @@ const path = require('path');
 const tables = {
   support_bundles: [],
   feature_flags: [
-    { flag_key: 'contracts', enabled: 1 },
-    { flag_key: 'documents', enabled: 0 },
+    { key: 'contracts', value: 1 },
+    { key: 'documents', value: 0 },
   ],
   app_settings: [
     { setting_key: 'general_site_url', setting_value: '"https://studio.acmegalleries.example"' },
     { setting_key: 'branding_company_name', setting_value: '"Acme Studio Photography"' },
-    { setting_key: 'general_default_expiration_days', setting_value: '30' },
+    { setting_key: 'security_session_timeout_minutes', setting_value: '120' },
     { setting_key: 'backup_enabled', setting_value: 'true' },
     { setting_key: 'smtp_password', setting_value: '"TopSecretSmtpPass!"' },
   ],
   events: [
-    { id: 1, event_name: 'Alice & Bob Wedding', slug: 'alice-bob-wedding-2026' },
+    {
+      id: 1,
+      event_name: 'Alice & Bob Wedding',
+      slug: 'alice-bob-wedding-2026',
+      customer_name: 'Clara Bride',
+      host_name: 'Bob Groom',
+      external_path: 'external_shoots/alice-bob',
+    },
   ],
   photos: [
     { id: 1, deleted_at: null },
@@ -33,15 +40,31 @@ const tables = {
     { id: 7, username: 'studioowner', email: 'owner@acmegalleries.example' },
   ],
   customer_accounts: [
-    { id: 11, email: 'bride@clientmail.example', company_name: 'ClientCo Events', display_name: 'Clara Bride' },
+    {
+      id: 11,
+      email: 'bride@clientmail.example',
+      company_name: 'ClientCo Events',
+      display_name: 'Clara Bride',
+      first_name: 'Clara',
+      last_name: 'Bride',
+    },
+  ],
+  customer_contacts: [
+    {
+      id: 21,
+      email: 'planner@clientmail.example',
+      display_name: 'Lukas Planner',
+      first_name: 'Lukas',
+      last_name: 'Planner',
+    },
   ],
   email_queue: [
     { id: 1, status: 'pending' },
     { id: 2, status: 'failed' },
   ],
-  knex_migrations: [
-    { id: 1, name: '411_print_lab_tracking_and_events.js', batch: 1, migration_time: '2026-12-01T00:00:00.000Z' },
-    { id: 2, name: '412_support_bundles.js', batch: 2, migration_time: '2026-12-26T00:00:00.000Z' },
+  migrations: [
+    { id: 1, filename: '411_print_lab_tracking_and_events.js', applied_at: '2026-12-01T00:00:00.000Z' },
+    { id: 2, filename: '412_support_bundles.js', applied_at: '2026-12-26T00:00:00.000Z' },
   ],
 };
 
@@ -570,19 +593,67 @@ describe('supportBundleService lifecycle & fail-closed safety', () => {
     expect(serialized).not.toContain('10.0.0.5');
   });
 
-  test('recoverOrphanedBundles marks stuck pending rows as failed so future generation is never wedged', async () => {
-    tables.support_bundles.push({
-      id: 'sb_deadbeef12345678',
-      status: 'pending',
-      options_json: '{}',
-      file_path: null,
-      created_at: new Date().toISOString(),
-      expires_at: new Date(Date.now() + 3600000).toISOString(),
-    });
+  test('recoverOrphanedBundles leaves fresh pending builds intact and recovers stale pending rows', async () => {
+    const freshId = 'sb_1111111122222222';
+    const staleId = 'sb_deadbeef12345678';
+    tables.support_bundles.push(
+      {
+        id: freshId,
+        status: 'pending',
+        options_json: '{}',
+        file_path: null,
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 3600000).toISOString(),
+      },
+      {
+        id: staleId,
+        status: 'pending',
+        options_json: '{}',
+        file_path: null,
+        created_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+        expires_at: new Date(Date.now() + 3600000).toISOString(),
+      },
+    );
 
     const recovered = await supportBundleService.recoverOrphanedBundles();
     expect(recovered).toBe(1);
-    expect(tables.support_bundles[0].status).toBe('failed');
-    expect(tables.support_bundles[0].error_message).toMatch(/interrupted/i);
+    expect(tables.support_bundles.find((b) => b.id === freshId).status).toBe('pending');
+    const staleRow = tables.support_bundles.find((b) => b.id === staleId);
+    expect(staleRow.status).toBe('failed');
+    expect(staleRow.error_message).toMatch(/interrupted/i);
+  });
+
+  test('redacts PicPeak pp_live_ keys, 32+ hex tokens, code= query params, relative gallery paths, RAW/XMP, and preserves security_session_timeout_minutes', () => {
+    const redactor = createRedactor({ extraSensitiveTerms: ['mueller-hochzeit'] });
+    const ppKey = ['pp_live_', 'AbCdEf1234567890XyZ'].join('');
+    const hexShare = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const resetCode = 'abcdef0123456789abcdef';
+    const line = [
+      `X-Api-Key ${ppKey}`,
+      `GET /gallery/mueller-hochzeit/${hexShare}`,
+      `https://studio.example/reset?code=${resetCode}`,
+      'file=events/active/mueller-hochzeit/IMG_001.orf',
+      'sidecar=IMG_001.xmp raw=DSC01.raf raw2=P100.rw2',
+    ].join(' | ');
+
+    const redacted = redactor.redactString(line);
+    expect(redacted).not.toContain(ppKey);
+    expect(redacted).not.toContain(hexShare);
+    expect(redacted).not.toContain(resetCode);
+    expect(redacted).not.toContain('mueller-hochzeit');
+    expect(redacted).not.toContain('IMG_001.orf');
+    expect(redacted).not.toContain('IMG_001.xmp');
+    expect(redacted).not.toContain('DSC01.raf');
+    expect(redacted).not.toContain('P100.rw2');
+    expect(scanForResidualSecrets(redacted)).toEqual([]);
+
+    // scanForResidualSecrets catches each unredacted PicPeak credential shape
+    expect(scanForResidualSecrets(`key ${ppKey}`)).toContain('api_key_prefix');
+    expect(scanForResidualSecrets(`GET /gallery/x/${hexShare}`)).toContain('hex_token');
+    expect(scanForResidualSecrets(`/reset?code=${resetCode}`)).toContain('secret_assignment');
+
+    // security_session_timeout_minutes is not over-redacted
+    const cfg = redactor.redactValue({ appSettings: { security_session_timeout_minutes: 120 } });
+    expect(cfg.appSettings.security_session_timeout_minutes).toBe(120);
   });
 });

@@ -22,7 +22,7 @@ const rateLimit = require('express-rate-limit');
 const { body, param, query } = require('express-validator');
 const { adminAuth } = require('../middleware/auth');
 const { noStoreCache } = require('../middleware/noStoreCache');
-const { requirePermission, userHasAnyPermission } = require('../middleware/permissions');
+const { requirePermission, requireSuperAdmin, userHasAnyPermission } = require('../middleware/permissions');
 const { isFeatureEnabled } = require('../middleware/requireFeatureFlag');
 const { handleAsync, validateRequest, successResponse } = require('../utils/routeHelpers');
 const { buildContentDisposition } = require('../utils/filenameSanitizer');
@@ -46,7 +46,6 @@ const supportBundleService = require('../services/supportBundleService');
 
 const router = express.Router();
 const PENDING_EMAIL_STATUSES = ['pending', PROTECTED_PENDING_STATUS];
-const SUPPORT_BUNDLE_PERMISSIONS = ['system.manage', 'settings.edit'];
 
 const supportBundleCreateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -592,7 +591,7 @@ function sendServiceError(res, err, next) {
 router.get(
   '/support-bundles',
   noStoreCache,
-  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  requireSuperAdmin(),
   handleAsync(async (req, res) => {
     const bundles = await supportBundleService.listSupportBundles();
     return successResponse(res, {
@@ -609,7 +608,7 @@ router.get(
 router.post(
   '/support-bundles/estimate',
   noStoreCache,
-  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  requireSuperAdmin(),
   supportBundleOptionsValidation,
   handleAsync(async (req, res, next) => {
     validateRequest(req);
@@ -628,7 +627,7 @@ router.post(
 router.post(
   '/support-bundles',
   noStoreCache,
-  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  requireSuperAdmin(),
   supportBundleCreateLimiter,
   supportBundleOptionsValidation,
   handleAsync(async (req, res, next) => {
@@ -651,7 +650,7 @@ router.post(
 router.get(
   '/support-bundles/:id/preview',
   noStoreCache,
-  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  requireSuperAdmin(),
   supportBundleIdValidation,
   handleAsync(async (req, res, next) => {
     validateRequest(req);
@@ -667,7 +666,7 @@ router.get(
 router.get(
   '/support-bundles/:id/download',
   noStoreCache,
-  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  requireSuperAdmin(),
   supportBundleIdValidation,
   handleAsync(async (req, res, next) => {
     validateRequest(req);
@@ -693,7 +692,7 @@ router.get(
 router.delete(
   '/support-bundles/:id',
   noStoreCache,
-  requirePermission(SUPPORT_BUNDLE_PERMISSIONS),
+  requireSuperAdmin(),
   supportBundleIdValidation,
   handleAsync(async (req, res, next) => {
     validateRequest(req);
