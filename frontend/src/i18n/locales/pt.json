@@ -180,6 +180,41 @@
       "hint": "Contado por hora sem armazenar nenhum endereço, token ou código. Um limite ultrapassado envia um e-mail a você uma vez por tipo e hora; os limites ficam em Configurações → CRM.",
       "modeGlobal": "Os endereços IP não são armazenados, então os links desconhecidos são contados para todos os visitantes em conjunto.",
       "modePerClient": "Os links desconhecidos são contados por visitante (como um hash com chave do endereço) e para todos os visitantes em conjunto."
+    },
+    "doctor": {
+      "title": "Diagnóstico da implantação",
+      "description": "Verifica banco de dados, Redis, diretórios de armazenamento, HTTPS, cabeçalhos de proxy reverso, cookies, SMTP, exposição de portas e recursos do contêiner.",
+      "runDiagnostics": "Executar diagnóstico",
+      "includeSmtpTest": "Incluir teste SMTP",
+      "running": "Executando diagnóstico da implantação…",
+      "loadError": "Não foi possível carregar o diagnóstico da implantação. Tente novamente.",
+      "remediationLabel": "Correção sugerida:",
+      "summaryCounts": "{{pass}} aprovado(s), {{warn}} aviso(s), {{fail}} falha(s), {{skip}} ignorado(s)",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Contêiner único",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Saudável",
+        "warn": "Aprovado com avisos",
+        "fail": "Ação necessária"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "AVISO",
+        "fail": "FALHA",
+        "skip": "IGNORADO"
+      },
+      "checks": {
+        "database": "Banco de dados",
+        "redis": "Redis",
+        "paths_and_disk": "Caminhos de armazenamento e disco",
+        "public_url_https": "URL público e HTTPS",
+        "proxy_and_cookies": "Proxy reverso e cookies",
+        "health_endpoint": "Endpoint de estado",
+        "smtp": "E-mail / SMTP",
+        "backend_port_exposure": "Exposição da porta do backend",
+        "runtime_and_resources": "Runtime e recursos"
+      }
     }
   },
   "userManagement": {

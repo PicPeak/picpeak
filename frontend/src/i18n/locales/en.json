@@ -1072,6 +1072,41 @@
       "hint": "Counted per hour without storing any address, token or code. A threshold crossed mails you once per kind and hour; thresholds are in Settings → CRM.",
       "modeGlobal": "IP addresses are not stored, so unknown links are counted across all visitors together.",
       "modePerClient": "Unknown links are counted per visitor (as a keyed hash of the address) and across all visitors together."
+    },
+    "doctor": {
+      "title": "Deployment Diagnostics",
+      "description": "Checks database, Redis, storage paths, HTTPS, reverse-proxy headers, cookies, SMTP, port exposure, and container resources.",
+      "runDiagnostics": "Run diagnostics",
+      "includeSmtpTest": "Include SMTP test",
+      "running": "Running deployment diagnostics…",
+      "loadError": "Could not load deployment diagnostics. Try running again.",
+      "remediationLabel": "Suggested fix:",
+      "summaryCounts": "{{pass}} passed, {{warn}} warning(s), {{fail}} failed, {{skip}} skipped",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Single-container",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Healthy",
+        "warn": "Passed with warnings",
+        "fail": "Action required"
+      },
+      "status": {
+        "pass": "PASS",
+        "warn": "WARN",
+        "fail": "FAIL",
+        "skip": "SKIP"
+      },
+      "checks": {
+        "database": "Database",
+        "redis": "Redis",
+        "paths_and_disk": "Storage Paths & Disk",
+        "public_url_https": "Public URL & HTTPS",
+        "proxy_and_cookies": "Reverse Proxy & Cookies",
+        "health_endpoint": "Health Endpoint",
+        "smtp": "Email / SMTP",
+        "backend_port_exposure": "Backend Port Exposure",
+        "runtime_and_resources": "Runtime & Resources"
+      }
     }
   },
   "common": {

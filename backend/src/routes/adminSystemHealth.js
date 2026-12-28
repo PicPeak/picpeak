@@ -26,6 +26,7 @@ const { verifyDocumentArtefacts } = require('../services/backupIntegrityService'
 const { getCoverageReport } = require('../services/backupCoverageService');
 const { getQueueProcessorStatus } = require('../services/emailProcessor');
 const dependencyHealth = require('../services/dependencyHealth');
+const { runDoctorChecks } = require('../services/doctorService');
 const { CAPABILITIES, isCapability } = require('../services/capabilities');
 const { toMillis } = require('../utils/queueTimestamps');
 const { redactAddresses } = require('../utils/recipientRedaction');
@@ -108,6 +109,31 @@ router.get(
   '/status',
   requirePermission(['settings.view', 'system.view']),
   handleAsync(async (req, res) => successResponse(res, dependencyHealth.snapshot())),
+);
+
+/**
+ * GET /api/admin/system-health/doctor
+ *
+ * Read-only deployment health diagnostics (equivalent to `picpeak doctor`).
+ * Active SMTP verification is only available via POST /doctor.
+ */
+router.get(
+  '/doctor',
+  requirePermission(['settings.view', 'system.view']),
+  handleAsync(async (req, res) => {
+    const report = await runDoctorChecks({ testSmtp: false, req });
+    return successResponse(res, report);
+  }),
+);
+
+router.post(
+  '/doctor',
+  requirePermission(['system.manage', 'settings.edit']),
+  handleAsync(async (req, res) => {
+    const testSmtp = req.body?.testSmtp === true;
+    const report = await runDoctorChecks({ testSmtp, req });
+    return successResponse(res, report);
+  }),
 );
 
 /**

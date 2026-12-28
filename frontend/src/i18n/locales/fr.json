@@ -41,6 +41,41 @@
       "lastPassed": "Dernière réussite : {{when}}",
       "neverPassed": "Aucun test de restauration réussi enregistré.",
       "open": "Ouvrir le test de restauration"
+    },
+    "doctor": {
+      "title": "Diagnostic du déploiement",
+      "description": "Vérifie la base de données, Redis, les chemins de stockage, HTTPS, les en-têtes de proxy inverse, les cookies, SMTP, l'exposition des ports et les ressources du conteneur.",
+      "runDiagnostics": "Lancer le diagnostic",
+      "includeSmtpTest": "Inclure le test SMTP",
+      "running": "Exécution du diagnostic de déploiement…",
+      "loadError": "Impossible de charger le diagnostic de déploiement. Veuillez réessayer.",
+      "remediationLabel": "Correction suggérée :",
+      "summaryCounts": "{{pass}} réussi(s), {{warn}} avertissement(s), {{fail}} échec(s), {{skip}} ignoré(s)",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Conteneur unique",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Sain",
+        "warn": "Réussi avec avertissements",
+        "fail": "Action requise"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "AVERT.",
+        "fail": "ÉCHEC",
+        "skip": "IGNORÉ"
+      },
+      "checks": {
+        "database": "Base de données",
+        "redis": "Redis",
+        "paths_and_disk": "Chemins de stockage et disque",
+        "public_url_https": "URL publique et HTTPS",
+        "proxy_and_cookies": "Proxy inverse et cookies",
+        "health_endpoint": "Point de contrôle de santé",
+        "smtp": "E-mail / SMTP",
+        "backend_port_exposure": "Exposition du port backend",
+        "runtime_and_resources": "Exécution et ressources"
+      }
     }
   },
   "userManagement": {

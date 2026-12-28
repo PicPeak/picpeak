@@ -17,6 +17,7 @@ import { Link } from 'react-router-dom';
 import { AlertCircle, RefreshCw, Trash2, CheckCircle, Clock, DatabaseBackup, FileCheck, KeyRound, Loader2, Mail, MailX, ShieldAlert } from 'lucide-react';
 import { Button, Card, Loading } from '../../components/common';
 import { DependencyStatusCard } from '../../components/admin/DependencyStatusCard';
+import { DeploymentDoctorCard } from '../../components/admin/DeploymentDoctorCard';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import { usePermissions } from '../../contexts/PermissionsContext';
 import { useMutationWithToast } from '../../hooks';
@@ -161,6 +162,7 @@ export const SystemHealthPage: React.FC = () => {
   return (
     <div>
       <DependencyStatusCard />
+      <DeploymentDoctorCard />
 
       {/* Queue processor. Listed first because when this is stopped, every
           other count on the page is explained by it — and a stopped processor

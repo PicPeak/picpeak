@@ -41,6 +41,41 @@
       "lastPassed": "Última superada: {{when}}",
       "neverPassed": "No consta ninguna prueba de restauración superada.",
       "open": "Abrir prueba de restauración"
+    },
+    "doctor": {
+      "title": "Diagnóstico de despliegue",
+      "description": "Comprueba la base de datos, Redis, rutas de almacenamiento, HTTPS, cabeceras de proxy inverso, cookies, SMTP, exposición de puertos y recursos del contenedor.",
+      "runDiagnostics": "Ejecutar diagnóstico",
+      "includeSmtpTest": "Incluir prueba SMTP",
+      "running": "Ejecutando diagnóstico de despliegue…",
+      "loadError": "No se pudo cargar el diagnóstico de despliegue. Inténtalo de nuevo.",
+      "remediationLabel": "Solución sugerida:",
+      "summaryCounts": "{{pass}} correctas, {{warn}} advertencia(s), {{fail}} fallidas, {{skip}} omitidas",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Contenedor único",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Correcto",
+        "warn": "Correcto con advertencias",
+        "fail": "Requiere atención"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "AVISO",
+        "fail": "ERROR",
+        "skip": "OMITIDO"
+      },
+      "checks": {
+        "database": "Base de datos",
+        "redis": "Redis",
+        "paths_and_disk": "Rutas de almacenamiento y disco",
+        "public_url_https": "URL pública y HTTPS",
+        "proxy_and_cookies": "Proxy inverso y cookies",
+        "health_endpoint": "Punto de comprobación",
+        "smtp": "Correo / SMTP",
+        "backend_port_exposure": "Exposición del puerto backend",
+        "runtime_and_resources": "Entorno y recursos"
+      }
     }
   },
   "userManagement": {

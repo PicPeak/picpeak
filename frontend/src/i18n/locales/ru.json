@@ -41,6 +41,41 @@
       "lastPassed": "Последняя успешная: {{when}}",
       "neverPassed": "Успешных проверок восстановления нет.",
       "open": "Открыть проверку восстановления"
+    },
+    "doctor": {
+      "title": "Диагностика развертывания",
+      "description": "Проверяет базу данных, Redis, пути хранения, HTTPS, заголовки обратного прокси, cookie, SMTP, открытость портов и ресурсы контейнера.",
+      "runDiagnostics": "Запустить диагностику",
+      "includeSmtpTest": "Включить тест SMTP",
+      "running": "Выполняется диагностика развертывания…",
+      "loadError": "Не удалось загрузить диагностику развертывания. Попробуйте еще раз.",
+      "remediationLabel": "Рекомендуемое решение:",
+      "summaryCounts": "{{pass}} пройдено, {{warn}} предупреждений, {{fail}} ошибок, {{skip}} пропущено",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Один контейнер",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Исправно",
+        "warn": "Пройдено с предупреждениями",
+        "fail": "Требуется действие"
+      },
+      "status": {
+        "pass": "ОК",
+        "warn": "ПРЕДУПР.",
+        "fail": "ОШИБКА",
+        "skip": "ПРОПУЩ."
+      },
+      "checks": {
+        "database": "База данных",
+        "redis": "Redis",
+        "paths_and_disk": "Пути хранения и диск",
+        "public_url_https": "Публичный URL и HTTPS",
+        "proxy_and_cookies": "Обратный прокси и cookie",
+        "health_endpoint": "Эндпоинт состояния",
+        "smtp": "Почта / SMTP",
+        "backend_port_exposure": "Доступность порта бэкенда",
+        "runtime_and_resources": "Среда и ресурсы"
+      }
     }
   },
   "userManagement": {

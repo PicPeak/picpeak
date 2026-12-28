@@ -21,6 +21,7 @@ vi.mock('../../../hooks/useLocalizedDate', () => ({ useLocalizedDate: () => ({ f
 vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureFlags: () => ({ flags: {} }) }));
 vi.mock('../../../contexts/PermissionsContext', () => ({ usePermissions: () => ({ hasPermission: () => true }) }));
 vi.mock('../../../components/admin/DependencyStatusCard', () => ({ DependencyStatusCard: () => null }));
+vi.mock('../../../components/admin/DeploymentDoctorCard', () => ({ DeploymentDoctorCard: () => null }));
 vi.mock('../../../services/systemHealth.service', () => ({ systemHealthService: {} }));
 
 import { SystemHealthPage } from '../SystemHealthPage';

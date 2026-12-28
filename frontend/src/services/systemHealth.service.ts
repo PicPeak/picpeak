@@ -119,10 +119,48 @@ export interface DegradationStatus {
   load: { level: number; applied: boolean; throttlePercent: number; resumePercent: number };
 }
 
+export type DoctorCheckStatus = 'pass' | 'warn' | 'fail' | 'skip';
+
+export interface DoctorCheck {
+  id: string;
+  label: string;
+  status: DoctorCheckStatus;
+  summary: string;
+  remediation?: string;
+  details?: Record<string, unknown>;
+}
+
+export interface DoctorReport {
+  status: 'pass' | 'warn' | 'fail';
+  timestamp: string;
+  mode: 'aio' | 'compose';
+  runtime: {
+    arch: string;
+    platform: string;
+    nodeVersion: string;
+  };
+  summary: {
+    pass: number;
+    warn: number;
+    fail: number;
+    skip: number;
+  };
+  checks: DoctorCheck[];
+}
+
 export const systemHealthService = {
   async getStatus(): Promise<DegradationStatus> {
     const { data } = await api.get('/admin/system-health/status');
     return data;
+  },
+
+  async getDoctorReport(options?: { testSmtp?: boolean }): Promise<DoctorReport> {
+    if (options?.testSmtp) {
+      const { data } = await api.post('/admin/system-health/doctor', { testSmtp: true });
+      return data.data || data;
+    }
+    const { data } = await api.get('/admin/system-health/doctor');
+    return data.data || data;
   },
 
   async getFailures(): Promise<SystemHealthFailures> {
