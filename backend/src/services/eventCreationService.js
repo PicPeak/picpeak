@@ -122,6 +122,7 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
     walkthrough_enabled: walkthroughInput,
     // Share button in the gallery header. undefined = take the Event Defaults value.
     allow_sharing: allowSharingInput,
+    allow_licence_requests = false,
     allow_downloads = true,
     disable_right_click = false,
     enable_devtools_protection: enableDevtoolsProtectionInput,
@@ -515,6 +516,7 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
     show_credits_to_guests: formatBoolean(show_credits_to_guests),
     walkthrough_enabled: formatBoolean(walkthrough_enabled),
     allow_sharing: formatBoolean(allow_sharing),
+    allow_licence_requests: formatBoolean(Boolean(allow_licence_requests)),
     allow_downloads: formatBoolean(allow_downloads !== undefined ? allow_downloads : true),
     disable_right_click: formatBoolean(disable_right_click !== undefined ? disable_right_click : false),
     enable_devtools_protection: formatBoolean(effectiveEnableDevtoolsProtection),

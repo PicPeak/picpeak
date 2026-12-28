@@ -316,7 +316,8 @@
     "users": "Utilisateurs",
     "clients": "Clients",
     "automation": "Automatisation",
-    "sharing": "Partage"
+    "sharing": "Partage",
+    "licences": "Licences"
   },
   "archives": {
     "title": "Archives",
@@ -1450,7 +1451,9 @@
       },
       "disableRightClick": "Désactiver le menu contextuel du clic droit",
       "disableRightClickHelp": "Décourage l'enregistrement rapide des images d'aperçu depuis le navigateur."
-    }
+    },
+    "allowLicenceRequests": "Autoriser les demandes de licence d’utilisation d’images",
+    "allowLicenceRequestsHelp": "Permet aux visiteurs de sélectionner des photos et de demander un devis de licence d’utilisation sur mesure au studio."
   },
   "settings": {
     "loadingSettings": "Chargement des paramètres...",
@@ -4342,7 +4345,8 @@
       "agreements": "Accords",
       "quotes": "Devis",
       "bills": "Factures",
-      "profile": "Profil"
+      "profile": "Profil",
+      "licences": "Licences"
     },
     "comingSoon": {
       "tag": "Bientôt disponible"
@@ -4450,6 +4454,19 @@
       "paid": "Payé",
       "due": "À payer le {{date}}",
       "open": "En attente"
+    },
+    "licences": {
+      "title": "Licences d’images",
+      "subtitle": "Vos licences d’utilisation d’images émises et vos demandes envoyées.",
+      "disabled": "Les galeries et licences d’images sont désactivées pour cet accès.",
+      "loadError": "Impossible de charger les licences.",
+      "issuedHeading": "Licences émises",
+      "noIssued": "Aucune licence d’image émise pour le moment.",
+      "licensedPhotos": "Images sous licence",
+      "downloadPdf": "Télécharger l’attestation PDF",
+      "requestsHeading": "Demandes de licence",
+      "noRequests": "Aucune demande de licence envoyée.",
+      "requestItem": "Demande de licence #{{id}}"
     }
   },
   "customers": {
@@ -4949,5 +4966,133 @@
         "welcomeMessage": "Galerie de revue pour votre shooting produit et éditorial. Utilisez les notes, étiquettes de couleur et annotations pour valider la sélection finale."
       }
     }
+  },
+  "licences": {
+    "perpetual": "Illimitée / Perpétuelle",
+    "status": {
+      "all": "Toutes",
+      "pending": "En attente",
+      "quoted": "Devis envoyé",
+      "accepted": "Acceptée",
+      "declined": "Refusée",
+      "cancelled": "Annulée"
+    },
+    "licenceStatus": {
+      "active": "Active",
+      "expired": "Expirée",
+      "revoked": "Révoquée"
+    },
+    "gallery": {
+      "selectedReady": "{{count}} photo(s) sélectionnée(s) pour une licence",
+      "selectPrompt": "Besoin de droits d’utilisation commerciaux ou éditoriaux ? Sélectionnez des photos pour demander un devis sur mesure.",
+      "requestSelected": "Demander une licence ({{count}})",
+      "requestLicence": "Demander une licence",
+      "selectForLicence": "Sélectionner des photos à licencier"
+    },
+    "creator": {
+      "title": "Demander une licence d’utilisation d’images",
+      "noPriceNotice": "Sélectionnez l’usage prévu ci-dessous. Aucun tarif n’est affiché ici : le studio examinera votre demande et vous enverra un devis personnalisé.",
+      "loadError": "Impossible de charger les options de licence de cette galerie.",
+      "summaryTitle": "Résumé en langage clair",
+      "summaryImages": "Images : {{count}} photo(s)",
+      "quotePendingTag": "Tarif établi par le studio",
+      "noteLabel": "Détails du projet ou remarque (facultatif)",
+      "notePlaceholder": "Calendrier de campagne, supports, tirage ou toute exigence particulière…",
+      "contactTitle": "Vos coordonnées",
+      "nameLabel": "Nom complet",
+      "companyLabel": "Entreprise (facultatif)",
+      "emailLabel": "Adresse e-mail",
+      "submit": "Demander un devis de licence",
+      "selectPhotosFirst": "Veuillez d’abord sélectionner au moins une photo.",
+      "missingRequired": "Veuillez choisir une option pour « {{label}} ».",
+      "contactRequired": "Veuillez indiquer votre nom et votre adresse e-mail.",
+      "submitted": "Votre demande de licence a été envoyée. Le studio l’examinera et vous transmettra un devis personnalisé.",
+      "submitError": "Impossible d’envoyer la demande de licence."
+    },
+    "admin": {
+      "title": "Licences d’utilisation d’images",
+      "subtitle": "Gérez les demandes de licence, envoyez des devis CRM, suivez les expirations et configurez vos critères.",
+      "addOptionGroup": "Ajouter un groupe d’options",
+      "editOptionGroup": "Modifier le groupe d’options",
+      "tabs": {
+        "requests": "Demandes",
+        "licences": "Licences et expiration",
+        "options": "Options de licence"
+      },
+      "loadRequestsError": "Impossible de charger les demandes de licence.",
+      "loadLicencesError": "Impossible de charger les licences émises.",
+      "loadOptionsError": "Impossible de charger les groupes d’options de licence.",
+      "noRequests": "Aucune demande de licence trouvée.",
+      "noRequestsHelp": "Activez « Autoriser les demandes de licence d’utilisation d’images » dans une galerie pour permettre aux visiteurs de faire une demande.",
+      "guestRequester": "Invité",
+      "quoteBadge": "Devis #{{id}}",
+      "galleryLabel": "Galerie",
+      "photoCount": "{{count}} photo(s)",
+      "customerNote": "Note du client",
+      "declinedReason": "Motif du refus",
+      "createQuote": "Créer un devis",
+      "issueLicence": "Émettre la licence",
+      "decline": "Refuser",
+      "expiryFilter": {
+        "all": "Toutes",
+        "expiring30": "Expire dans 30 jours",
+        "expired": "Expirées"
+      },
+      "expiryNote": "L’expiration ne bloque jamais automatiquement les fichiers de la galerie : utilisez cette vue pour relancer et proposer un renouvellement.",
+      "noLicences": "Aucune licence émise dans cette vue.",
+      "renewalOf": "Renouvellement de #{{id}}",
+      "validFrom": "Valide du",
+      "validUntil": "Valide jusqu’au",
+      "fee": "Montant",
+      "downloadPdf": "Télécharger le PDF",
+      "offerRenewal": "Proposer un renouvellement",
+      "legalNoticeTitle": "Critères d’exemple et avertissement juridique",
+      "legalNoticeBody": "Les groupes par défaut sont fournis à titre d’exemple uniquement — faites-les valider par un juriste. Les licences couvrent uniquement les droits d’auteur, et non les autorisations de droit à l’image ou de propriété. La modification des groupes n’affecte jamais les licences déjà émises.",
+      "noOptionGroups": "Aucun groupe d’options de licence configuré.",
+      "multiSelect": "Choix multiple",
+      "singleSelect": "Choix unique",
+      "disable": "Désactiver",
+      "enable": "Activer",
+      "deleteGroupTitle": "Supprimer le groupe d’options",
+      "confirmDeleteGroup": "Supprimer ce groupe d’options ? Les licences déjà émises ne seront pas affectées.",
+      "quoteCreatedLinked": "Devis créé et lié au CRM.",
+      "quoteRecorded": "Conditions du devis enregistrées sur la demande.",
+      "quoteError": "Impossible de créer le devis pour la demande de licence.",
+      "licenceIssued": "Licence figée {{number}} émise.",
+      "issueError": "Impossible d’émettre la licence.",
+      "requestDeclined": "Demande de licence refusée.",
+      "declineError": "Impossible de refuser la demande de licence.",
+      "licenceRenewed": "Licence de renouvellement {{number}} créée.",
+      "renewError": "Impossible de créer la licence de renouvellement.",
+      "optionSaved": "Groupe d’options de licence enregistré.",
+      "optionSaveError": "Impossible d’enregistrer le groupe d’options de licence.",
+      "optionDeleted": "Groupe d’options de licence supprimé.",
+      "optionDeleteError": "Impossible de supprimer le groupe d’options.",
+      "createQuoteTitle": "Créer un devis pour la demande #{{id}}",
+      "issueLicenceTitle": "Émettre une licence figée pour la demande #{{id}}",
+      "priceLabel": "Montant de la licence",
+      "currencyLabel": "Devise",
+      "startsAt": "Débute le",
+      "expiresAt": "Expire le (vide = perpétuelle)",
+      "licenceText": "Texte / conditions de la licence",
+      "adminNotes": "Notes internes",
+      "saveQuote": "Enregistrer le devis",
+      "issueNow": "Émettre la licence figée",
+      "declineTitle": "Refuser la demande #{{id}}",
+      "declineReasonLabel": "Motif (facultatif)",
+      "confirmDecline": "Refuser la demande",
+      "renewTitle": "Renouveler la licence {{number}}",
+      "renewImmutableNote": "Le renouvellement crée un nouvel enregistrement figé lié à l’original afin de préserver l’historique immuable.",
+      "createRenewal": "Créer la licence de renouvellement",
+      "groupLabel": "Nom du groupe",
+      "groupDescription": "Description (facultatif)",
+      "selectionMode": "Mode de sélection",
+      "sortOrder": "Ordre d’affichage",
+      "requireSelection": "Exiger un choix de la part du demandeur",
+      "choicesLabel": "Choix (un par ligne ; « Libellé | jours » facultatif pour la durée)",
+      "atLeastOneChoice": "Veuillez saisir au moins un choix (un par ligne)."
+    },
+    "featureTitle": "Licences d’utilisation d’images",
+    "featureDescription": "Permettez aux clients professionnels de demander des licences d’utilisation personnalisées depuis les galeries, d’établir des devis, de figer les conditions et de télécharger des confirmations PDF."
   }
 }

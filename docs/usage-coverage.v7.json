@@ -263,6 +263,11 @@
         "print_sales"
       ],
       "reason": "usage.v7 reports only whether print sales are switched on with a gallery offering prints and whether an admin acted on an order; no products, prices or buyers."
+    },
+    "licences": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; optional image usage licences configuration and requests are not collected."
     }
   },
   "reviewed_picpeak_base": "bf00bade (3.212.6-beta.0)",
@@ -1769,7 +1774,9 @@
         "GET /document-requests",
         "GET /documents/:id",
         "DELETE /documents/:id",
-        "GET /documents/:id/download"
+        "GET /documents/:id/download",
+        "GET /licences",
+        "GET /licences/:id/pdf"
       ]
     },
     "customerAuth.js": {
@@ -2361,6 +2368,33 @@
         "POST /:slug/print-sales/orders/:id/accept"
       ]
     },
+    "adminLicences.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Image usage licence management handles private licensee details, custom legal wording, pricing, and commercial terms; no usage telemetry is collected.",
+      "route_signatures": [
+        "GET /options",
+        "POST /options",
+        "PUT /options/:id",
+        "DELETE /options/:id",
+        "GET /requests",
+        "POST /requests/:id/quote",
+        "POST /requests/:id/decline",
+        "POST /requests/:id/issue",
+        "GET /",
+        "GET /:id/pdf",
+        "POST /:id/renew"
+      ]
+    },
+    "gallery/licences.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Gallery image usage licence creator and request submission carry private visitor contact details and licensing requests; no usage telemetry is collected.",
+      "route_signatures": [
+        "GET /:slug/licence-options",
+        "POST /:slug/licence-requests"
+      ]
+    },
     "adminGifts.js": {
       "decision": "excluded",
       "signals": [
@@ -2711,6 +2745,11 @@
       "signals": [],
       "decision": "excluded",
       "reason": "usage.v7 wire schema is immutable; optional albumDrafts switch is not collected."
+    },
+    "licences": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; optional image usage licences feature flag is not collected."
     },
     "printSales": {
       "signals": [

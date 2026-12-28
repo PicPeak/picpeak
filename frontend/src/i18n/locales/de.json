@@ -1355,7 +1355,8 @@
     "sharing": "Teilen",
     "openMenu": "Menü öffnen",
     "closeMenu": "Menü schliessen",
-    "website": "Website"
+    "website": "Website",
+    "licences": "Lizenzen"
   },
   "transfers": {
     "title": "PicTransfer",
@@ -3941,7 +3942,9 @@
       },
       "disableRightClick": "Rechtsklick-Kontextmenü deaktivieren",
       "disableRightClickHelp": "Erschwert das einfache Speichern von Vorschaubildern im Browser."
-    }
+    },
+    "allowLicenceRequests": "Anfragen für Bildnutzungsrechte erlauben",
+    "allowLicenceRequestsHelp": "Besucher können Fotos auswählen und ein individuelles Angebot für Nutzungsrechte beim Studio anfragen."
   },
   "settings": {
     "payments": {
@@ -8922,7 +8925,8 @@
       "overview": "Übersicht",
       "company": "Firma",
       "companyById": "Firma {{id}}",
-      "switchFailed": "Die Firma konnte nicht gewechselt werden. Bitte versuchen Sie es erneut."
+      "switchFailed": "Die Firma konnte nicht gewechselt werden. Bitte versuchen Sie es erneut.",
+      "licences": "Lizenzen"
     },
     "comingSoon": {
       "tag": "Demnächst"
@@ -9219,6 +9223,19 @@
       "sharedAt": "Freigegeben",
       "reviewedAt": "Geprüft",
       "event": "Event"
+    },
+    "licences": {
+      "title": "Bildlizenzen",
+      "subtitle": "Ihre ausgestellten Bildnutzungsrechte und eingereichten Lizenzanfragen.",
+      "disabled": "Galerien und Bildlizenzen sind für diesen Zugang deaktiviert.",
+      "loadError": "Lizenzen konnten nicht geladen werden.",
+      "issuedHeading": "Ausgestellte Lizenzen",
+      "noIssued": "Noch keine ausgestellten Bildlizenzen.",
+      "licensedPhotos": "Lizenzierte Bilder",
+      "downloadPdf": "Bestätigung als PDF herunterladen",
+      "requestsHeading": "Lizenzanfragen",
+      "noRequests": "Noch keine Lizenzanfragen eingereicht.",
+      "requestItem": "Lizenzanfrage #{{id}}"
     }
   },
   "customers": {
@@ -15450,5 +15467,133 @@
         "welcomeMessage": "Ansichtsgalerie für Ihr Produkt- und Editorial-Shooting. Nutzen Sie Bewertungen, Farbmarkierungen und Anmerkungen zur Freigabe der finalen Auswahl."
       }
     }
+  },
+  "licences": {
+    "perpetual": "Unbefristet / Zeitlich unbegrenzt",
+    "status": {
+      "all": "Alle",
+      "pending": "Offen",
+      "quoted": "Angebot erstellt",
+      "accepted": "Angenommen",
+      "declined": "Abgelehnt",
+      "cancelled": "Storniert"
+    },
+    "licenceStatus": {
+      "active": "Aktiv",
+      "expired": "Abgelaufen",
+      "revoked": "Widerrufen"
+    },
+    "gallery": {
+      "selectedReady": "{{count}} Foto(s) für Lizenzanfrage ausgewählt",
+      "selectPrompt": "Benötigen Sie kommerzielle oder redaktionelle Nutzungsrechte? Wählen Sie Fotos aus, um ein individuelles Lizenzangebot anzufragen.",
+      "requestSelected": "Lizenz anfragen ({{count}})",
+      "requestLicence": "Lizenz anfragen",
+      "selectForLicence": "Fotos zum Lizenzieren auswählen"
+    },
+    "creator": {
+      "title": "Bildnutzungsrechte anfragen",
+      "noPriceNotice": "Wählen Sie unten die geplante Nutzung aus. Hier wird kein Preis angezeigt – das Studio prüft Ihre Anfrage und sendet Ihnen ein individuelles Angebot.",
+      "loadError": "Lizenzoptionen für diese Galerie konnten nicht geladen werden.",
+      "summaryTitle": "Verständliche Zusammenfassung",
+      "summaryImages": "Bilder: {{count}} Foto(s)",
+      "quotePendingTag": "Preis auf Anfrage durch das Studio",
+      "noteLabel": "Projektdetails oder Hinweis (optional)",
+      "notePlaceholder": "Kampagnenzeitraum, Kanäle, Auflage oder besondere Anforderungen…",
+      "contactTitle": "Ihre Kontaktdaten",
+      "nameLabel": "Vollständiger Name",
+      "companyLabel": "Unternehmen (optional)",
+      "emailLabel": "E-Mail-Adresse",
+      "submit": "Lizenzangebot anfragen",
+      "selectPhotosFirst": "Bitte wählen Sie zuerst mindestens ein Foto aus.",
+      "missingRequired": "Bitte wählen Sie eine Option für „{{label}}“.",
+      "contactRequired": "Bitte geben Sie Ihren Namen und Ihre E-Mail-Adresse an.",
+      "submitted": "Ihre Lizenzanfrage wurde gesendet. Das Studio prüft sie und sendet Ihnen ein individuelles Angebot.",
+      "submitError": "Lizenzanfrage konnte nicht gesendet werden."
+    },
+    "admin": {
+      "title": "Bildnutzungsrechte",
+      "subtitle": "Lizenzanfragen verwalten, CRM-Angebote erstellen, ablaufende Lizenzen verfolgen und eigene Lizenzkriterien konfigurieren.",
+      "addOptionGroup": "Optionsgruppe hinzufügen",
+      "editOptionGroup": "Optionsgruppe bearbeiten",
+      "tabs": {
+        "requests": "Anfragen",
+        "licences": "Lizenzen & Ablauf",
+        "options": "Lizenzoptionen"
+      },
+      "loadRequestsError": "Lizenzanfragen konnten nicht geladen werden.",
+      "loadLicencesError": "Ausgestellte Lizenzen konnten nicht geladen werden.",
+      "loadOptionsError": "Lizenzoptionsgruppen konnten nicht geladen werden.",
+      "noRequests": "Keine Lizenzanfragen gefunden.",
+      "noRequestsHelp": "Aktivieren Sie „Anfragen für Bildnutzungsrechte erlauben“ in einer Galerie, damit Besucher Nutzungsrechte anfragen können.",
+      "guestRequester": "Gast",
+      "quoteBadge": "Angebot #{{id}}",
+      "galleryLabel": "Galerie",
+      "photoCount": "{{count}} Foto(s)",
+      "customerNote": "Kundennotiz",
+      "declinedReason": "Ablehnungsgrund",
+      "createQuote": "Angebot erstellen",
+      "issueLicence": "Lizenz ausstellen",
+      "decline": "Ablehnen",
+      "expiryFilter": {
+        "all": "Alle",
+        "expiring30": "Läuft in 30 Tagen ab",
+        "expired": "Abgelaufen"
+      },
+      "expiryNote": "Ein Ablauf sperrt Galeriedateien niemals automatisch – nutzen Sie diese Übersicht zur Nachverfolgung und für Verlängerungsangebote.",
+      "noLicences": "Keine ausgestellten Lizenzen in dieser Ansicht.",
+      "renewalOf": "Verlängerung von #{{id}}",
+      "validFrom": "Gültig ab",
+      "validUntil": "Gültig bis",
+      "fee": "Honorar",
+      "downloadPdf": "PDF herunterladen",
+      "offerRenewal": "Verlängerung anbieten",
+      "legalNoticeTitle": "Beispielkriterien & rechtlicher Hinweis",
+      "legalNoticeBody": "Standardgruppen enthalten nur Beispielformulierungen – bitte juristisch prüfen lassen. Lizenzen decken ausschließlich Urheberrechts-Nutzungsrechte ab, keine Model- oder Property-Releases. Änderungen an Gruppen beeinflussen bereits ausgestellte Lizenzen niemals.",
+      "noOptionGroups": "Keine Lizenzoptionsgruppen konfiguriert.",
+      "multiSelect": "Mehrfachauswahl",
+      "singleSelect": "Einzelauswahl",
+      "disable": "Deaktivieren",
+      "enable": "Aktivieren",
+      "deleteGroupTitle": "Optionsgruppe löschen",
+      "confirmDeleteGroup": "Diese Optionsgruppe löschen? Bereits ausgestellte Lizenzen bleiben unberührt.",
+      "quoteCreatedLinked": "Angebot erstellt und mit dem CRM verknüpft.",
+      "quoteRecorded": "Angebotskonditionen an der Anfrage gespeichert.",
+      "quoteError": "Angebot für die Lizenzanfrage konnte nicht erstellt werden.",
+      "licenceIssued": "Unveränderliche Lizenz {{number}} ausgestellt.",
+      "issueError": "Lizenz konnte nicht ausgestellt werden.",
+      "requestDeclined": "Lizenzanfrage abgelehnt.",
+      "declineError": "Lizenzanfrage konnte nicht abgelehnt werden.",
+      "licenceRenewed": "Verlängerungslizenz {{number}} erstellt.",
+      "renewError": "Verlängerungslizenz konnte nicht erstellt werden.",
+      "optionSaved": "Lizenzoptionsgruppe gespeichert.",
+      "optionSaveError": "Lizenzoptionsgruppe konnte nicht gespeichert werden.",
+      "optionDeleted": "Lizenzoptionsgruppe gelöscht.",
+      "optionDeleteError": "Optionsgruppe konnte nicht gelöscht werden.",
+      "createQuoteTitle": "Angebot für Anfrage #{{id}} erstellen",
+      "issueLicenceTitle": "Unveränderliche Lizenz für Anfrage #{{id}} ausstellen",
+      "priceLabel": "Lizenzgebühr",
+      "currencyLabel": "Währung",
+      "startsAt": "Beginnt am",
+      "expiresAt": "Endet am (leer = unbefristet)",
+      "licenceText": "Lizenztext / Bedingungen",
+      "adminNotes": "Interne Notizen",
+      "saveQuote": "Angebot speichern",
+      "issueNow": "Lizenz jetzt ausstellen",
+      "declineTitle": "Anfrage #{{id}} ablehnen",
+      "declineReasonLabel": "Grund (optional)",
+      "confirmDecline": "Anfrage ablehnen",
+      "renewTitle": "Lizenz {{number}} verlängern",
+      "renewImmutableNote": "Bei einer Verlängerung wird ein neuer, unveränderlicher Lizenzdatensatz mit Verweis auf das Original angelegt, sodass historische Nachweise erhalten bleiben.",
+      "createRenewal": "Verlängerungslizenz erstellen",
+      "groupLabel": "Gruppenbezeichnung",
+      "groupDescription": "Beschreibung (optional)",
+      "selectionMode": "Auswahlmodus",
+      "sortOrder": "Sortierreihenfolge",
+      "requireSelection": "Auswahl durch Anfragenden erforderlich",
+      "choicesLabel": "Optionen (eine pro Zeile; optional „Bezeichnung | Tage“ für Laufzeit)",
+      "atLeastOneChoice": "Bitte geben Sie mindestens eine Option an (eine pro Zeile)."
+    },
+    "featureTitle": "Bildnutzungslizenzen",
+    "featureDescription": "Ermöglichen Sie Geschäftskunden, individuelle Bildnutzungslizenzen direkt aus Galerien anzufragen, erstellen Sie Angebote, frieren Sie Lizenzbedingungen ein und stellen Sie PDF-Bestätigungen bereit."
   }
 }

@@ -309,7 +309,8 @@
     "users": "Gebruikers",
     "clients": "Klanten",
     "automation": "Automatisering",
-    "sharing": "Delen"
+    "sharing": "Delen",
+    "licences": "Licenties"
   },
   "archives": {
     "title": "Archieven",
@@ -1433,7 +1434,9 @@
       },
       "disableRightClick": "Rechtermuisknop-contextmenu uitschakelen",
       "disableRightClickHelp": "Ontmoedigt het eenvoudig opslaan van voorbeeldafbeeldingen vanuit de browser."
-    }
+    },
+    "allowLicenceRequests": "Aanvragen voor beeldgebruikslicenties toestaan",
+    "allowLicenceRequestsHelp": "Laat bezoekers foto’s selecteren en een offerte op maat voor gebruiksrechten aanvragen bij de studio."
   },
   "settings": {
     "loadingSettings": "Instellingen laden...",
@@ -4269,7 +4272,8 @@
       "agreements": "Afspraken",
       "quotes": "Offertes",
       "bills": "Facturen",
-      "profile": "Profiel"
+      "profile": "Profiel",
+      "licences": "Licenties"
     },
     "comingSoon": {
       "tag": "Binnenkort"
@@ -4377,6 +4381,19 @@
       "paid": "Betaald",
       "due": "Te betalen op {{date}}",
       "open": "Open"
+    },
+    "licences": {
+      "title": "Beeldlicenties",
+      "subtitle": "Uw uitgegeven beeldgebruikslicenties en ingediende licentieaanvragen.",
+      "disabled": "Galerijen en beeldlicenties zijn uitgeschakeld voor dit account.",
+      "loadError": "Kon licenties niet laden.",
+      "issuedHeading": "Uitgegeven licenties",
+      "noIssued": "Nog geen uitgegeven beeldlicenties.",
+      "licensedPhotos": "Gelicentieerde afbeeldingen",
+      "downloadPdf": "Bevestiging als PDF downloaden",
+      "requestsHeading": "Licentieaanvragen",
+      "noRequests": "Nog geen licentieaanvragen ingediend.",
+      "requestItem": "Licentieaanvraag #{{id}}"
     }
   },
   "customers": {
@@ -4876,5 +4893,133 @@
         "welcomeMessage": "Beoordelingsgalerij voor je product- en redactionele shoot. Gebruik beoordelingen, kleurlabels en aantekeningen om de definitieve selectie goed te keuren."
       }
     }
+  },
+  "licences": {
+    "perpetual": "Onbeperkt / Eeuwigdurend",
+    "status": {
+      "all": "Alle",
+      "pending": "In afwachting",
+      "quoted": "Offerte gemaakt",
+      "accepted": "Geaccepteerd",
+      "declined": "Afgewezen",
+      "cancelled": "Geannuleerd"
+    },
+    "licenceStatus": {
+      "active": "Actief",
+      "expired": "Verlopen",
+      "revoked": "Ingetrokken"
+    },
+    "gallery": {
+      "selectedReady": "{{count}} foto(’s) geselecteerd voor licentie",
+      "selectPrompt": "Commerciële of redactionele gebruiksrechten nodig? Selecteer foto’s om een offerte op maat aan te vragen.",
+      "requestSelected": "Licentie aanvragen ({{count}})",
+      "requestLicence": "Licentie aanvragen",
+      "selectForLicence": "Foto’s selecteren voor licentie"
+    },
+    "creator": {
+      "title": "Beeldgebruikslicentie aanvragen",
+      "noPriceNotice": "Selecteer hieronder het beoogde gebruik. Er wordt hier geen prijs getoond — de studio bekijkt uw aanvraag en stuurt een offerte op maat.",
+      "loadError": "Kon licentieopties voor deze galerij niet laden.",
+      "summaryTitle": "Samenvatting in gewone taal",
+      "summaryImages": "Afbeeldingen: {{count}} foto(’s)",
+      "quotePendingTag": "Prijs op offerte door studio",
+      "noteLabel": "Projectdetails of opmerking (optioneel)",
+      "notePlaceholder": "Campagneperiode, kanalen, oplage of bijzondere wensen…",
+      "contactTitle": "Uw contactgegevens",
+      "nameLabel": "Volledige naam",
+      "companyLabel": "Bedrijf (optioneel)",
+      "emailLabel": "E-mailadres",
+      "submit": "Licentieofferte aanvragen",
+      "selectPhotosFirst": "Selecteer eerst minimaal één foto.",
+      "missingRequired": "Kies een optie voor “{{label}}”.",
+      "contactRequired": "Vul uw naam en e-mailadres in.",
+      "submitted": "Uw licentieaanvraag is verzonden. De studio bekijkt deze en stuurt u een offerte op maat.",
+      "submitError": "Kon de licentieaanvraag niet verzenden."
+    },
+    "admin": {
+      "title": "Beeldgebruikslicenties",
+      "subtitle": "Beheer licentieaanvragen, stuur CRM-offertes, volg verlopende licenties en stel eigen licentiecriteria in.",
+      "addOptionGroup": "Optiegroep toevoegen",
+      "editOptionGroup": "Optiegroep bewerken",
+      "tabs": {
+        "requests": "Aanvragen",
+        "licences": "Licenties & verloop",
+        "options": "Licentieopties"
+      },
+      "loadRequestsError": "Kon licentieaanvragen niet laden.",
+      "loadLicencesError": "Kon uitgegeven licenties niet laden.",
+      "loadOptionsError": "Kon licentieoptiegroepen niet laden.",
+      "noRequests": "Geen licentieaanvragen gevonden.",
+      "noRequestsHelp": "Schakel “Aanvragen voor beeldgebruikslicenties toestaan” in op een galerij zodat bezoekers licenties kunnen aanvragen.",
+      "guestRequester": "Gast",
+      "quoteBadge": "Offerte #{{id}}",
+      "galleryLabel": "Galerij",
+      "photoCount": "{{count}} foto(’s)",
+      "customerNote": "Opmerking van klant",
+      "declinedReason": "Reden van afwijzing",
+      "createQuote": "Offerte maken",
+      "issueLicence": "Licentie uitgeven",
+      "decline": "Afwijzen",
+      "expiryFilter": {
+        "all": "Alle",
+        "expiring30": "Verloopt binnen 30 dagen",
+        "expired": "Verlopen"
+      },
+      "expiryNote": "Verlopen blokkeert nooit automatisch galerijbestanden — gebruik dit overzicht om op te volgen en verlengingen aan te bieden.",
+      "noLicences": "Geen uitgegeven licenties in deze weergave.",
+      "renewalOf": "Verlenging van #{{id}}",
+      "validFrom": "Geldig vanaf",
+      "validUntil": "Geldig tot",
+      "fee": "Vergoeding",
+      "downloadPdf": "PDF downloaden",
+      "offerRenewal": "Verlenging aanbieden",
+      "legalNoticeTitle": "Voorbeeldcriteria & juridische disclaimer",
+      "legalNoticeBody": "Standaardgroepen zijn slechts voorbeeldteksten — laat deze juridisch toetsen. Licenties dekken alleen auteursrechtelijke gebruiksrechten, geen model- of eigendomsverklaringen. Het bewerken van groepen wijzigt nooit reeds uitgegeven licenties.",
+      "noOptionGroups": "Geen licentieoptiegroepen geconfigureerd.",
+      "multiSelect": "Meerkeuze",
+      "singleSelect": "Enkele keuze",
+      "disable": "Uitschakelen",
+      "enable": "Inschakelen",
+      "deleteGroupTitle": "Optiegroep verwijderen",
+      "confirmDeleteGroup": "Deze optiegroep verwijderen? Uitgegeven licenties worden niet beïnvloed.",
+      "quoteCreatedLinked": "Offerte aangemaakt en gekoppeld aan CRM.",
+      "quoteRecorded": "Offertevoorwaarden opgeslagen bij de aanvraag.",
+      "quoteError": "Kon geen offerte maken voor de licentieaanvraag.",
+      "licenceIssued": "Vastgelegde licentie {{number}} uitgegeven.",
+      "issueError": "Kon licentie niet uitgeven.",
+      "requestDeclined": "Licentieaanvraag afgewezen.",
+      "declineError": "Kon licentieaanvraag niet afwijzen.",
+      "licenceRenewed": "Verlengingslicentie {{number}} aangemaakt.",
+      "renewError": "Kon verlengingslicentie niet aanmaken.",
+      "optionSaved": "Licentieoptiegroep opgeslagen.",
+      "optionSaveError": "Kon licentieoptiegroep niet opslaan.",
+      "optionDeleted": "Licentieoptiegroep verwijderd.",
+      "optionDeleteError": "Kon optiegroep niet verwijderen.",
+      "createQuoteTitle": "Offerte maken voor aanvraag #{{id}}",
+      "issueLicenceTitle": "Vastgelegde licentie uitgeven voor aanvraag #{{id}}",
+      "priceLabel": "Licentievergoeding",
+      "currencyLabel": "Valuta",
+      "startsAt": "Startdatum",
+      "expiresAt": "Einddatum (leeg = onbeperkt)",
+      "licenceText": "Licentietekst / voorwaarden",
+      "adminNotes": "Interne notities",
+      "saveQuote": "Offerte opslaan",
+      "issueNow": "Vastgelegde licentie uitgeven",
+      "declineTitle": "Aanvraag #{{id}} afwijzen",
+      "declineReasonLabel": "Reden (optioneel)",
+      "confirmDecline": "Aanvraag afwijzen",
+      "renewTitle": "Licentie {{number}} verlengen",
+      "renewImmutableNote": "Verlengen maakt een nieuw, onveranderlijk licentierecord gekoppeld aan het origineel zodat de historie intact blijft.",
+      "createRenewal": "Verlengingslicentie aanmaken",
+      "groupLabel": "Groepsnaam",
+      "groupDescription": "Beschrijving (optioneel)",
+      "selectionMode": "Selectiemodus",
+      "sortOrder": "Sorteervolgorde",
+      "requireSelection": "Keuze verplicht stellen voor aanvrager",
+      "choicesLabel": "Keuzes (één per regel; optioneel “Label | dagen” voor duur)",
+      "atLeastOneChoice": "Voer minimaal één keuze in (één per regel)."
+    },
+    "featureTitle": "Beeldgebruikslicenties",
+    "featureDescription": "Laat zakelijke klanten aangepaste beeldgebruikslicenties aanvragen vanuit galerijen, maak offertes, leg voorwaarden vast en bied PDF-bevestigingen aan."
   }
 }

@@ -1247,7 +1247,8 @@
     "accounting": "Računovodstvo",
     "workflows": "Delovni tokovi",
     "automation": "Avtomatizacija",
-    "sharing": "Deljenje"
+    "sharing": "Deljenje",
+    "licences": "Licence"
   },
   "transfers": {
     "title": "PicTransfer",
@@ -2801,7 +2802,9 @@
       },
       "disableRightClick": "Onemogoči kontekstni meni desnega klika",
       "disableRightClickHelp": "Oteži hitro shranjevanje predoglednih slik iz brskalnika."
-    }
+    },
+    "allowLicenceRequests": "Dovoli povpraševanja za licence za uporabo slik",
+    "allowLicenceRequestsHelp": "Obiskovalcem omogoči izbiro fotografij in pošiljanje povpraševanja studiu za ponudbo licence po meri."
   },
   "settings": {
     "loadingSettings": "Nalaganje nastavitev...",
@@ -7242,7 +7245,8 @@
       "bills": "Računi",
       "profile": "Profil",
       "contracts": "Pogodbe",
-      "documents": "Dokumenti"
+      "documents": "Dokumenti",
+      "licences": "Licence"
     },
     "comingSoon": {
       "tag": "Kmalu na voljo"
@@ -7525,6 +7529,19 @@
       "title": "Dejavnost",
       "loadError": "Dejavnosti ni bilo mogoče naložiti. Poskusite znova.",
       "empty": "Zaenkrat se še ni nič zgodilo."
+    },
+    "licences": {
+      "title": "Licence za slike",
+      "subtitle": "Vaše izdane licence za uporabo slik in oddana povpraševanja.",
+      "disabled": "Galerije in licence za slike so za to prijavo onemogočene.",
+      "loadError": "Licenc ni bilo mogoče naložiti.",
+      "issuedHeading": "Izdane licence",
+      "noIssued": "Še ni izdanih licenc za slike.",
+      "licensedPhotos": "Licencirane slike",
+      "downloadPdf": "Prenesi potrdilo PDF",
+      "requestsHeading": "Povpraševanja za licence",
+      "noRequests": "Ni oddanih povpraševanj za licence.",
+      "requestItem": "Povpraševanje za licenco #{{id}}"
     }
   },
   "customers": {
@@ -11162,5 +11179,133 @@
         "welcomeMessage": "Pregledna galerija za vaše produktno in uredniško fotografiranje. Uporabite ocene, barvne oznake in opombe za potrditev končnega izbora."
       }
     }
+  },
+  "licences": {
+    "perpetual": "Neomejeno / Trajno",
+    "status": {
+      "all": "Vse",
+      "pending": "V čakanju",
+      "quoted": "Ponudba poslana",
+      "accepted": "Sprejeto",
+      "declined": "Zavrnjeno",
+      "cancelled": "Preklicano"
+    },
+    "licenceStatus": {
+      "active": "Aktivna",
+      "expired": "Potekla",
+      "revoked": "Preklicana"
+    },
+    "gallery": {
+      "selectedReady": "Izbranih fotografij za licenco: {{count}}",
+      "selectPrompt": "Potrebujete pravice za komercialno ali uredniško uporabo? Izberite fotografije in zaprosite za ponudbo licence po meri.",
+      "requestSelected": "Zaprosi za licenco ({{count}})",
+      "requestLicence": "Zaprosi za licenco",
+      "selectForLicence": "Izberi fotografije za licenco"
+    },
+    "creator": {
+      "title": "Povpraševanje za licenco za uporabo slik",
+      "noPriceNotice": "Spodaj izberite predvideno uporabo. Cena tukaj ni prikazana — studio bo pregledal vaše povpraševanje in vam poslal prilagojeno ponudbo.",
+      "loadError": "Možnosti licenc za to galerijo ni bilo mogoče naložiti.",
+      "summaryTitle": "Povzetek v preprostem jeziku",
+      "summaryImages": "Slike: {{count}} fotografij",
+      "quotePendingTag": "Ceno pripravi studio",
+      "noteLabel": "Podrobnosti projekta ali opomba (neobvezno)",
+      "notePlaceholder": "Časovnica kampanje, kanali, naklada tiska ali posebne zahteve…",
+      "contactTitle": "Vaši kontaktni podatki",
+      "nameLabel": "Polno ime",
+      "companyLabel": "Podjetje (neobvezno)",
+      "emailLabel": "E-poštni naslov",
+      "submit": "Zaprosi za ponudbo licence",
+      "selectPhotosFirst": "Najprej izberite vsaj eno fotografijo.",
+      "missingRequired": "Izberite možnost za »{{label}}«.",
+      "contactRequired": "Vnesite svoje ime in e-poštni naslov.",
+      "submitted": "Vaše povpraševanje za licenco je bilo poslano. Studio ga bo pregledal in vam poslal prilagojeno ponudbo.",
+      "submitError": "Povpraševanja za licenco ni bilo mogoče poslati."
+    },
+    "admin": {
+      "title": "Licence za uporabo slik",
+      "subtitle": "Upravljajte povpraševanja za licence, pošiljajte ponudbe CRM, spremljajte poteke in nastavite lastna merila.",
+      "addOptionGroup": "Dodaj skupino možnosti",
+      "editOptionGroup": "Uredi skupino možnosti",
+      "tabs": {
+        "requests": "Povpraševanja",
+        "licences": "Licence in potek",
+        "options": "Možnosti licenc"
+      },
+      "loadRequestsError": "Povpraševanj za licence ni bilo mogoče naložiti.",
+      "loadLicencesError": "Izdanih licenc ni bilo mogoče naložiti.",
+      "loadOptionsError": "Skupin možnosti licenc ni bilo mogoče naložiti.",
+      "noRequests": "Ni najdenih povpraševanj za licence.",
+      "noRequestsHelp": "Omogočite »Dovoli povpraševanja za licence za uporabo slik« v kateri koli galeriji, da lahko obiskovalci pošljejo povpraševanje.",
+      "guestRequester": "Gost",
+      "quoteBadge": "Ponudba #{{id}}",
+      "galleryLabel": "Galerija",
+      "photoCount": "{{count}} fotografij",
+      "customerNote": "Opomba stranke",
+      "declinedReason": "Razlog zavrnitve",
+      "createQuote": "Ustvari ponudbo",
+      "issueLicence": "Izdaj licenco",
+      "decline": "Zavrni",
+      "expiryFilter": {
+        "all": "Vse",
+        "expiring30": "Poteče v 30 dneh",
+        "expired": "Potekle"
+      },
+      "expiryNote": "Potek nikoli samodejno ne blokira datotek v galeriji — ta pregled uporabite za spremljanje in ponudbo podaljšanj.",
+      "noLicences": "V tem pogledu ni izdanih licenc.",
+      "renewalOf": "Podaljšanje #{{id}}",
+      "validFrom": "Veljavno od",
+      "validUntil": "Veljavno do",
+      "fee": "Cena",
+      "downloadPdf": "Prenesi PDF",
+      "offerRenewal": "Ponudi podaljšanje",
+      "legalNoticeTitle": "Primeri meril in pravno obvestilo",
+      "legalNoticeBody": "Privzete skupine so le primer besedila — preverite jih s pravnikom. Licence zajemajo samo avtorske pravice uporabe, ne pa soglasij modelov ali lastnikov nepremičnin. Urejanje skupin nikoli ne spremeni že izdanih licenc.",
+      "noOptionGroups": "Ni nastavljenih skupin možnosti licenc.",
+      "multiSelect": "Večkratna izbira",
+      "singleSelect": "Enojna izbira",
+      "disable": "Onemogoči",
+      "enable": "Omogoči",
+      "deleteGroupTitle": "Izbriši skupino možnosti",
+      "confirmDeleteGroup": "Izbrisati to skupino možnosti? Že izdane licence ne bodo prizadete.",
+      "quoteCreatedLinked": "Ponudba ustvarjena in povezana s CRM.",
+      "quoteRecorded": "Pogoji ponudbe shranjeni na povpraševanju.",
+      "quoteError": "Ponudbe za povpraševanje licence ni bilo mogoče ustvariti.",
+      "licenceIssued": "Nespremenljiva licenca {{number}} je izdana.",
+      "issueError": "Licence ni bilo mogoče izdati.",
+      "requestDeclined": "Povpraševanje za licenco zavrnjeno.",
+      "declineError": "Povpraševanja za licenco ni bilo mogoče zavrniti.",
+      "licenceRenewed": "Podaljšana licenca {{number}} je ustvarjena.",
+      "renewError": "Podaljšane licence ni bilo mogoče ustvariti.",
+      "optionSaved": "Skupina možnosti licenc shranjena.",
+      "optionSaveError": "Skupine možnosti licenc ni bilo mogoče shraniti.",
+      "optionDeleted": "Skupina možnosti licenc izbrisana.",
+      "optionDeleteError": "Skupine možnosti ni bilo mogoče izbrisati.",
+      "createQuoteTitle": "Ustvari ponudbo za povpraševanje #{{id}}",
+      "issueLicenceTitle": "Izdaj nespremenljivo licenco za povpraševanje #{{id}}",
+      "priceLabel": "Licenčnina",
+      "currencyLabel": "Valuta",
+      "startsAt": "Začetek",
+      "expiresAt": "Konec (prazno = trajno)",
+      "licenceText": "Besedilo / pogoji licence",
+      "adminNotes": "Interne opombe",
+      "saveQuote": "Shrani ponudbo",
+      "issueNow": "Izdaj nespremenljivo licenco",
+      "declineTitle": "Zavrni povpraševanje #{{id}}",
+      "declineReasonLabel": "Razlog (neobvezno)",
+      "confirmDecline": "Zavrni povpraševanje",
+      "renewTitle": "Podaljšaj licenco {{number}}",
+      "renewImmutableNote": "Podaljšanje ustvari nov nespremenljiv zapis licence, povezan z izvirnikom, da zgodovina ostane nedotaknjena.",
+      "createRenewal": "Ustvari podaljšano licenco",
+      "groupLabel": "Naziv skupine",
+      "groupDescription": "Opis (neobvezno)",
+      "selectionMode": "Način izbire",
+      "sortOrder": "Vrstni red",
+      "requireSelection": "Zahtevaj izbiro možnosti od prosilca",
+      "choicesLabel": "Možnosti (ena na vrstico; neobvezno »Naziv | dni« za trajanje)",
+      "atLeastOneChoice": "Vnesite vsaj eno možnost (eno na vrstico)."
+    },
+    "featureTitle": "Licence za uporabo slik",
+    "featureDescription": "Omogočite poslovnim strankam, da iz galerij zahtevajo prilagojene licence za uporabo slik, pripravite ponudbe, zamrznite pogoje in ponudite PDF-potrdila."
   }
 }

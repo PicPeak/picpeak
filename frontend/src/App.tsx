@@ -106,6 +106,7 @@ import {
   CustomerDocumentsPage,
   CustomerDocumentPage,
   CustomerEventPage,
+  CustomerLicencesPage,
 } from './pages/customer';
 import { CustomerAuthProvider } from './contexts/CustomerAuthContext';
 import { AdminLayout, AdminAuthWrapper } from './components/admin';
@@ -290,6 +291,7 @@ const router = createBrowserRouter(
             an archived event is still an event. Static segment,
             so it outranks events/:id. */}
         <Route path="events/archives" element={<ArchivesPage />} />
+        <Route path="licences" element={<Navigate to="/admin/settings?tab=licences" replace />} />
 
         {/* PicTransfer (#997) — cross-event file transfers.
             Gated by the `transfers` flag (strictly opt-in). It
@@ -598,6 +600,7 @@ const router = createBrowserRouter(
               unauthenticated visitors to /customer/login. */}
           <Route element={<CustomerLayout />}>
             <Route path="dashboard" element={<CustomerDashboardPage />} />
+            <Route path="licences" element={<CustomerLicencesPage />} />
             <Route path="activity" element={<CustomerActivityPage />} />
             <Route path="calendar" element={<CustomerCalendarPage />} />
             <Route path="agreements" element={<CustomerAgreementsPage />} />

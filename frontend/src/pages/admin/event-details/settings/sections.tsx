@@ -17,6 +17,7 @@ import { ExpiryPresets, EXPIRY_PRESET_DAYS } from '../../../../components/admin/
 import { UploaderNameSettings } from '../../../../components/admin/UploaderNameSettings';
 import { useLocalizedDate } from '../../../../hooks/useLocalizedDate';
 import { usePermission } from '../../../../hooks/usePermission';
+import { useFeatureEnabled } from '../../../../contexts/FeatureFlagsContext';
 import type { FeedbackSettings as FeedbackSettingsType } from '../../../../services/feedback.service';
 import { ExternalFolderPicker } from '../ExternalFolderPicker';
 import { SelectionPanel } from './SelectionPanel';
@@ -377,6 +378,7 @@ export const GuestsSection: React.FC<FieldsProps & {
   setFeedback: (next: FeedbackSettingsType) => void;
 }> = ({ f, set, categories, feedback, setFeedback }) => {
   const { t } = useTranslation();
+  const licencesEnabled = useFeatureEnabled('licences');
   return (
     <SectionCard>
       <div>
@@ -559,6 +561,28 @@ export const GuestsSection: React.FC<FieldsProps & {
         </label>
         <p className="text-xs text-muted mt-1 ml-6">{t('events.allowSharingHelp')}</p>
       </div>
+      {/* Image usage licence requests (Issue #2349). */}
+      {licencesEnabled && (
+        <div>
+          <label className="flex items-center">
+            <input
+              type="checkbox"
+              checked={f.allow_licence_requests}
+              onChange={(e) => set({ allow_licence_requests: e.target.checked })}
+              className={checkboxClass}
+            />
+            <span className="ml-2 text-sm text-body">
+              {t('events.allowLicenceRequests', 'Allow image usage licence requests')}
+            </span>
+          </label>
+          <p className="text-xs text-muted mt-1 ml-6">
+            {t(
+              'events.allowLicenceRequestsHelp',
+              'Let visitors select photos and request a custom usage licence quote from the studio.',
+            )}
+          </p>
+        </div>
+      )}
       {feedback && (
         <div className="pt-4 border-t border-line">
           <h4 className="text-sm font-semibold text-heading mb-3">{t('feedback.settings.title', 'Guest Feedback Settings')}</h4>

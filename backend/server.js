@@ -951,6 +951,7 @@ app.use('/api/admin/quotes',     require('./src/routes/adminQuotes'));
 app.use('/api/admin/album-products', require('./src/routes/adminAlbumProducts'));
 app.use('/api/admin/album-drafts', require('./src/routes/adminAlbumDrafts'));
 app.use('/api/admin/print-sales', require('./src/routes/adminPrintSales'));
+app.use('/api/admin/licences', require('./src/routes/adminLicences'));
 app.use('/api/print-sales/artwork', require('./src/routes/publicPrintArtwork'));
 app.use('/api/admin/quote-catalog', require('./src/routes/adminQuoteCatalog'));
 app.use('/api/admin/invoices',   require('./src/routes/adminInvoices'));
