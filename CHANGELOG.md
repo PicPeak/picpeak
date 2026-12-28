@@ -5,6 +5,14 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.229.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.228.1-beta.0...v3.229.0-beta.0) (2026-12-28)
+
+
+### Features
+
+* **events:** add photographer gallery presets to event creation ([#2900](https://github.com/PicPeak/picpeak/issues/2900)) ([0112386](https://github.com/PicPeak/picpeak/commit/01123866055ba1cc09da19a7b486a1eb893b51fc))
+* **ops:** add picpeak doctor CLI and admin deployment diagnostics ([#2898](https://github.com/PicPeak/picpeak/issues/2898)) ([81d2d85](https://github.com/PicPeak/picpeak/commit/81d2d852b3b88896108320005e68ffd0030ff3ab))
+
 ## [3.228.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.228.0-beta.0...v3.228.1-beta.0) (2026-12-27)
 
 
