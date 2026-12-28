@@ -65,7 +65,14 @@ export const CustomerPurchasesPage: React.FC = () => {
   if (isError) {
     return (
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <PortalLoadError error={error} onRetry={() => { void refetch(); }} isFetching={isFetching} />
+        <PortalLoadError
+          error={error}
+          title={t('customer.purchases.title', 'Purchased photos')}
+          disabledText={t('customer.purchases.disabled', 'Purchased photos are not available for this login.')}
+          loadErrorTitle={t('customer.purchases.loadError', 'Could not load your purchased photos.')}
+          onRetry={() => { void refetch(); }}
+          retrying={isFetching}
+        />
       </div>
     );
   }
@@ -105,7 +112,9 @@ export const CustomerPurchasesPage: React.FC = () => {
         <div className="space-y-6">
           {list.map((order) => {
             const badge = resolveOrderBadge(order, t);
-            const totalLabel = formatPhotoPrice((Number(order.total_cents) || 0) / 100, order.currency || 'EUR');
+            const totalLabel = order.total_cents != null
+              ? formatPhotoPrice(order.total_cents / 100, order.currency || 'EUR')
+              : null;
             const purchasedDate = order.purchased_at ? format(new Date(order.purchased_at), 'PPp') : null;
             const expiryDate = order.expires_at ? format(new Date(order.expires_at), 'PP') : null;
 
@@ -161,9 +170,11 @@ export const CustomerPurchasesPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="text-sm font-semibold text-heading tabular-nums whitespace-nowrap">
-                    {totalLabel}
-                  </div>
+                  {totalLabel && (
+                    <div className="text-sm font-semibold text-heading tabular-nums whitespace-nowrap">
+                      {totalLabel}
+                    </div>
+                  )}
                 </div>
 
                 {orderNotice && (

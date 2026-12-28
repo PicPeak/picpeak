@@ -683,7 +683,7 @@ export interface CustomerPhotoOrder {
   gallery_name: string | null;
   payment_provider: 'stripe' | 'snipcart' | string;
   status: string;
-  total_cents: number;
+  total_cents: number | null;
   currency: string;
   purchased_at: string | null;
   expires_at: string | null;

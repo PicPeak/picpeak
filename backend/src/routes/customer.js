@@ -1736,6 +1736,7 @@ router.get('/photo-orders', customerAuth, async (req, res) => {
       purchasesByOrder.get(p.order_id).push(p);
     }
 
+    const canSeeBills = customerContactsService.hasRight(req.customer.rights, 'bills');
     const orders = rows.map((row) => {
       const gallery = row.gallery_id != null
         ? {
@@ -1783,7 +1784,7 @@ router.get('/photo-orders', customerAuth, async (req, res) => {
         gallery_name: row.gallery_name || null,
         payment_provider: row.payment_provider,
         status: String(row.status),
-        total_cents: Number(row.total_cents || 0),
+        total_cents: canSeeBills ? Number(row.total_cents || 0) : null,
         currency: String(row.currency || 'EUR'),
         purchased_at: row.purchased_at || null,
         expires_at: effectiveExpiresAt,

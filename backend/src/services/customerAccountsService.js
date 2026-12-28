@@ -1437,7 +1437,14 @@ async function eraseCustomer(id, erasedByAdminId) {
           updated_at: new Date().toISOString(),
         });
     }
+    await trx('photo_purchases')
+      .whereIn(
+        'order_id',
+        trx('photo_purchase_orders').where({ customer_account_id: id }).select('order_id'),
+      )
+      .update({ buyer_email: '' });
     await trx('photo_purchase_orders').where({ customer_account_id: id }).update({ buyer_email: '' });
+    require('../modules/photoSales/purchaseAccess').clearPurchaseAccessCache();
     erasedDocuments = await customerDocumentsService.markErasedForCustomer(id, trx);
     erasedContracts = await contractErasure.apply(trx, contractPlan, eraseActor);
 
