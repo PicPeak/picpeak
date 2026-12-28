@@ -64,7 +64,7 @@ const tables = {
   ],
   migrations: [
     { id: 1, filename: '411_print_lab_tracking_and_events.js', applied_at: '2026-12-01T00:00:00.000Z' },
-    { id: 2, filename: '412_support_bundles.js', applied_at: '2026-12-26T00:00:00.000Z' },
+    { id: 2, filename: '413_support_bundles.js', applied_at: '2026-12-26T00:00:00.000Z' },
   ],
 };
 
@@ -352,6 +352,23 @@ describe('supportBundleRedactor', () => {
     const emailTags2 = out2.match(/\[REDACTED_EMAIL:[a-f0-9]{6}\]/g) || [];
     expect(emailTags2).toHaveLength(2);
     expect(emailTags1[0]).not.toBe(emailTags2[0]);
+  });
+
+  test('enforces Unicode word boundaries on dynamic terms so short names and slugs do not mangle unrelated log words', () => {
+    const redactor = createRedactor({
+      extraSensitiveTerms: ['Max', 'Tim', 'Eva', 'Ben', 'event-slug-36', 'Müller'],
+    });
+
+    const technicalLine = 'maximum timeout Timer.listOnTimeout benchmark Evaluation event-slug-367 Müllerin';
+    expect(redactor.redactString(technicalLine)).toBe(technicalLine);
+
+    const sensitiveLine = 'Customer Max and Tim (Eva / Ben) in event-slug-36/photo with Müller';
+    const redacted = redactor.redactString(sensitiveLine);
+    for (const term of ['Max', 'Tim', 'Eva', 'Ben', 'event-slug-36', 'Müller']) {
+      expect(redacted).not.toContain(term);
+    }
+    expect(redacted).toContain('Customer [REDACTED_ENTITY:');
+    expect(redacted).toContain('/photo');
   });
 
   test('scanForResidualSecrets catches raw JWT, PEM, credentialed URI, and Bearer tokens', () => {

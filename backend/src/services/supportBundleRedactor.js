@@ -159,12 +159,17 @@ function scanForResidualSecrets(text, { allowManifestSha256 = false } = {}) {
   return [...new Set(violations)];
 }
 
-function compileAlternationChunks(items, flags) {
+function compileAlternationChunks(items, flags, { wordBoundary = false } = {}) {
   const regexes = [];
+  const effectiveFlags = wordBoundary && !flags.includes('u') ? `${flags}u` : flags;
   for (let i = 0; i < items.length; i += TERM_CHUNK_SIZE) {
     const chunk = items.slice(i, i + TERM_CHUNK_SIZE).map(escapeRegExp);
     if (chunk.length > 0) {
-      regexes.push(new RegExp(chunk.join('|'), flags));
+      const alternation = chunk.join('|');
+      const pattern = wordBoundary
+        ? `(?<![\\p{L}\\p{N}])(?:${alternation})(?![\\p{L}\\p{N}])`
+        : alternation;
+      regexes.push(new RegExp(pattern, effectiveFlags));
     }
   }
   return regexes;
@@ -223,7 +228,7 @@ function createRedactor({ extraSensitiveTerms = [], extraSecretValues = [], salt
     compiledTerms.push(trimmed);
   }
   compiledTerms.sort((a, b) => b.length - a.length);
-  const termChunkRegexes = compileAlternationChunks(compiledTerms, 'gi');
+  const termChunkRegexes = compileAlternationChunks(compiledTerms, 'gi', { wordBoundary: true });
 
   function redactString(input) {
     if (typeof input !== 'string' || input.length === 0) return input;

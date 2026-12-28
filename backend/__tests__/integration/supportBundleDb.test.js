@@ -61,7 +61,7 @@ describe('support bundle real-DB collection & multi-replica uniqueness', () => {
 
       const migrationsJson = JSON.parse((await zip.entryData('migrations.json')).toString('utf8'));
       expect(migrationsJson.count).toBeGreaterThan(0);
-      expect(migrationsJson.migrations.some((m) => m.filename === '412_support_bundles.js')).toBe(true);
+      expect(migrationsJson.migrations.some((m) => m.filename === '413_support_bundles.js')).toBe(true);
     } finally {
       await zip.close();
     }
