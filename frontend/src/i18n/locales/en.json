@@ -1095,6 +1095,17 @@
         "warn": "WARN",
         "fail": "FAIL",
         "skip": "SKIP"
+      },
+      "checks": {
+        "database": "Database",
+        "redis": "Redis",
+        "paths_and_disk": "Storage Paths & Disk",
+        "public_url_https": "Public URL & HTTPS",
+        "proxy_and_cookies": "Reverse Proxy & Cookies",
+        "health_endpoint": "Health Endpoint",
+        "smtp": "Email / SMTP",
+        "backend_port_exposure": "Backend Port Exposure",
+        "runtime_and_resources": "Runtime & Resources"
       }
     }
   },

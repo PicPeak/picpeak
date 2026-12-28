@@ -203,6 +203,17 @@
         "warn": "AVISO",
         "fail": "FALHA",
         "skip": "IGNORADO"
+      },
+      "checks": {
+        "database": "Banco de dados",
+        "redis": "Redis",
+        "paths_and_disk": "Caminhos de armazenamento e disco",
+        "public_url_https": "URL público e HTTPS",
+        "proxy_and_cookies": "Proxy reverso e cookies",
+        "health_endpoint": "Endpoint de estado",
+        "smtp": "E-mail / SMTP",
+        "backend_port_exposure": "Exposição da porta do backend",
+        "runtime_and_resources": "Runtime e recursos"
       }
     }
   },

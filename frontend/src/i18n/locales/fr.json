@@ -64,6 +64,17 @@
         "warn": "AVERT.",
         "fail": "ÉCHEC",
         "skip": "IGNORÉ"
+      },
+      "checks": {
+        "database": "Base de données",
+        "redis": "Redis",
+        "paths_and_disk": "Chemins de stockage et disque",
+        "public_url_https": "URL publique et HTTPS",
+        "proxy_and_cookies": "Proxy inverse et cookies",
+        "health_endpoint": "Point de contrôle de santé",
+        "smtp": "E-mail / SMTP",
+        "backend_port_exposure": "Exposition du port backend",
+        "runtime_and_resources": "Exécution et ressources"
       }
     }
   },

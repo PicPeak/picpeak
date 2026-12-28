@@ -64,6 +64,17 @@
         "warn": "WAARSCH.",
         "fail": "FOUT",
         "skip": "OVERGESL."
+      },
+      "checks": {
+        "database": "Database",
+        "redis": "Redis",
+        "paths_and_disk": "Opslagpaden & schijf",
+        "public_url_https": "Publieke URL & HTTPS",
+        "proxy_and_cookies": "Reverse proxy & cookies",
+        "health_endpoint": "Health-eindpunt",
+        "smtp": "E-mail / SMTP",
+        "backend_port_exposure": "Backend-poortblootstelling",
+        "runtime_and_resources": "Runtime & bronnen"
       }
     }
   },

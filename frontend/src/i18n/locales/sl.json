@@ -1021,6 +1021,17 @@
         "warn": "OPOZ.",
         "fail": "NAPAKA",
         "skip": "PRESKOČ."
+      },
+      "checks": {
+        "database": "Podatkovna baza",
+        "redis": "Redis",
+        "paths_and_disk": "Poti shranjevanja in disk",
+        "public_url_https": "Javni URL in HTTPS",
+        "proxy_and_cookies": "Povratni posrednik in piškotki",
+        "health_endpoint": "Končna točka stanja",
+        "smtp": "E-pošta / SMTP",
+        "backend_port_exposure": "Izpostavljenost vrat zaledja",
+        "runtime_and_resources": "Izvajalno okolje in viri"
       }
     }
   },

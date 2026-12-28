@@ -179,7 +179,9 @@ export const DeploymentDoctorCard: React.FC = () => {
                 <li key={check.id} className="py-2.5 flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-heading">{check.label}</span>
+                      <span className="text-sm font-medium text-heading">
+                        {t(`systemHealth.doctor.checks.${check.id}`, check.label)}
+                      </span>
                       <span
                         className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}
                       >

@@ -64,6 +64,17 @@
         "warn": "ПРЕДУПР.",
         "fail": "ОШИБКА",
         "skip": "ПРОПУЩ."
+      },
+      "checks": {
+        "database": "База данных",
+        "redis": "Redis",
+        "paths_and_disk": "Пути хранения и диск",
+        "public_url_https": "Публичный URL и HTTPS",
+        "proxy_and_cookies": "Обратный прокси и cookie",
+        "health_endpoint": "Эндпоинт состояния",
+        "smtp": "Почта / SMTP",
+        "backend_port_exposure": "Доступность порта бэкенда",
+        "runtime_and_resources": "Среда и ресурсы"
       }
     }
   },
