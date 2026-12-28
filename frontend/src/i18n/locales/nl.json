@@ -1414,6 +1414,25 @@
       "hiddenRemove": "Deze vertalingen verwijderen",
       "hiddenRemoveConfirm": "De {{count}} vertalingen in het {{language}} verwijderen? Dit kan niet ongedaan worden gemaakt.",
       "hiddenRemoveFailed": "Sommige vertalingen konden niet worden verwijderd. Probeer het opnieuw."
+    },
+    "protection": {
+      "sectionTitle": "Downloads en afbeeldingsbeveiliging",
+      "allowDownloads": "Fotodownloads toestaan",
+      "allowDownloadsHelp": "Laat gasten losse foto's of ZIP-archieven van de galerij downloaden.",
+      "watermarkDownloads": "Watermerk op gedownloade foto's",
+      "watermarkDownloadsHelp": "Plaats een tekstwatermerk op gedownloade kopieën (handig voor proefgalerijen).",
+      "watermarkText": "Watermerktekst",
+      "watermarkTextPlaceholder": "bijv. PROEF of Studionaam",
+      "levelLabel": "Beveiligingsniveau voor afbeeldingen",
+      "levelHelp": "Hogere niveaus bieden sterkere anti-scraping- en canvas-/voorbeeldbeveiliging.",
+      "levels": {
+        "basic": "Basis",
+        "standard": "Standaard",
+        "enhanced": "Uitgebreid",
+        "maximum": "Maximaal"
+      },
+      "disableRightClick": "Rechtermuisknop-contextmenu uitschakelen",
+      "disableRightClickHelp": "Ontmoedigt het eenvoudig opslaan van voorbeeldafbeeldingen vanuit de browser."
     }
   },
   "settings": {
@@ -4795,6 +4814,67 @@
       "takePhoto": "Foto maken",
       "browseFiles": "Bladeren door bestanden",
       "pickerGroup": "Uploadbron kiezen"
+    }
+  },
+  "photographerPresets": {
+    "title": "Fotograaf-voorinstellingen",
+    "subtitle": "Begin met aanbevolen standaardwaarden voor vervaldatum, downloads, watermerken, beeldbeveiliging, selectie, welkomstbericht en lay-out. Elke instelling blijft hieronder aanpasbaar.",
+    "clearPreset": "Voorinstelling deselecteren",
+    "preservedNotice": "Je eigen wijzigingen zijn behouden voor: {{fields}}.",
+    "applyAllDefaults": "Alle standaardwaarden van voorinstelling toepassen",
+    "badges": {
+      "days": "{{days}}d",
+      "downloadsOn": "Downloads",
+      "noDownloads": "Geen downloads",
+      "downloadCap": "Max. {{count}} downloads",
+      "watermark": "Watermerk",
+      "proofing": "Selectie"
+    },
+    "fields": {
+      "eventType": "Evenementtype",
+      "expiration": "Vervaldatum",
+      "password": "Wachtwoordbeveiliging",
+      "downloads": "Downloads",
+      "downloadLimit": "Downloadlimiet",
+      "watermark": "Downloadwatermerk",
+      "watermarkText": "Watermerktekst",
+      "protectionLevel": "Beveiligingsniveau",
+      "disableRightClick": "Rechtermuisknop-beveiliging",
+      "welcomeMessage": "Welkomstbericht",
+      "theme": "Galerijthema",
+      "proofing": "Selectie & feedback"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Bruiloft",
+        "description": "Lange toegang van 180 dagen, volledige downloads, favorieten en reacties voor gasten, elegante bruiloftsstijl.",
+        "welcomeMessage": "Welkom in jullie trouwgalerij! Bekijk jullie mooiste momenten, markeer favorieten voor het album en download herinneringen in volledige resolutie om te delen met familie en vrienden."
+      },
+      "event": {
+        "label": "Evenement / Feest",
+        "description": "Masonry-galerij van 60 dagen met eenvoudige downloads, likes, reacties en gemodereerde opmerkingen.",
+        "welcomeMessage": "Bedankt voor het meevieren! Bekijk de foto's van het evenement, reageer op je favoriete momenten en download kopieën om te bewaren."
+      },
+      "portrait": {
+        "label": "Portret / Familie",
+        "description": "Klantselectie met downloads met watermerk (limiet 20), uitgebreide beveiliging en selectie indienen.",
+        "welcomeMessage": "Je portretproeven staan klaar! Markeer je favorieten en dien je definitieve selectie in voor nabewerking en levering in hoge resolutie."
+      },
+      "corporate": {
+        "label": "Zakelijk / Commercieel",
+        "description": "Strakke levering van 90 dagen met onbeperkte downloads, beoordelingen, aantekeningen en teamselectie.",
+        "welcomeMessage": "Je zakelijke fotogalerij staat klaar voor beoordeling en download. Gebruik favorieten, opmerkingen of aantekeningen om keuzes voor je team te markeren."
+      },
+      "school": {
+        "label": "School / Kinderopvang",
+        "description": "Privacy voorop: wachtwoord vereist, downloads uit, maximale beveiliging, selectie indienen.",
+        "welcomeMessage": "Welkom! Deze privégalerij is met een wachtwoord beveiligd voor gezinnen. Selecteer je favoriete foto's om je bestelling in te dienen."
+      },
+      "product": {
+        "label": "Product / Redactioneel",
+        "description": "Folio-indeling met proefdownloads met watermerk, uitgebreide beveiliging, kleurlabels en aantekeningen.",
+        "welcomeMessage": "Beoordelingsgalerij voor je product- en redactionele shoot. Gebruik beoordelingen, kleurlabels en aantekeningen om de definitieve selectie goed te keuren."
+      }
     }
   }
 }

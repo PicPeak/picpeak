@@ -170,6 +170,8 @@
   --ui-accent: var(--color-accent);
   --ui-accent-strong: var(--color-accent-dark);
   --ui-accent-fg: var(--color-accent-dark-fg, #ffffff);
+  --ui-accent-fg-soft: color-mix(in srgb, var(--ui-accent-fg) 18%, transparent);
+  --ui-accent-fg-line: color-mix(in srgb, var(--ui-accent-fg) 25%, transparent);
   --ui-accent-soft: color-mix(in srgb, var(--color-accent-dark) 18%, transparent);  /* .bg-accent-soft */
   --ui-accent-line: color-mix(in srgb, var(--color-accent-dark) 45%, transparent);  /* .border-accent-soft */
   --ui-accent-on-soft: var(--color-accent-dark);                                     /* .text-on-accent-soft */

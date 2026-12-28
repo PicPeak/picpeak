@@ -3329,7 +3329,26 @@
     "daysLeft_few": "(zostały {{count}} dni)",
     "daysLeft_many": "(zostało {{count}} dni)",
     "eventsSelected_few": "Zaznaczono {{count}} galerie",
-    "eventsSelected_many": "Zaznaczono {{count}} galerii"
+    "eventsSelected_many": "Zaznaczono {{count}} galerii",
+    "protection": {
+      "sectionTitle": "Pobieranie i ochrona zdjęć",
+      "allowDownloads": "Zezwól na pobieranie zdjęć",
+      "allowDownloadsHelp": "Pozwól gościom pobierać pojedyncze zdjęcia lub archiwa ZIP galerii.",
+      "watermarkDownloads": "Znak wodny na pobieranych zdjęciach",
+      "watermarkDownloadsHelp": "Nakłada tekstowy znak wodny na pobierane kopie (przydatne w galeriach selekcyjnych).",
+      "watermarkText": "Tekst znaku wodnego",
+      "watermarkTextPlaceholder": "np. PODGLĄD lub Nazwa studia",
+      "levelLabel": "Poziom ochrony zdjęć",
+      "levelHelp": "Wyższe poziomy zapewniają silniejszą ochronę przed kopiowaniem i podglądem na canvasie.",
+      "levels": {
+        "basic": "Podstawowy",
+        "standard": "Standardowy",
+        "enhanced": "Rozszerzony",
+        "maximum": "Maksymalny"
+      },
+      "disableRightClick": "Wyłącz menu kontekstowe prawego przycisku myszy",
+      "disableRightClickHelp": "Utrudnia szybkie zapisywanie podglądów zdjęć z poziomu przeglądarki."
+    }
   },
   "settings": {
     "payments": {
@@ -15328,6 +15347,67 @@
       "full": "Jedno zdjęcie może mieć najwyżej {{masks}} masek, {{strokes}} pociągnięć na maskę i {{points}} punktów pociągnięć i plam: zmiana nie została wprowadzona.",
       "invalid": "Tak małej maski lub plamy nie można zachować: zmiana nie została wprowadzona.",
       "tooLarge": "Ta plama jest zbyt duża, by obliczyć ją na serwerze ({{need}} MiB z maksymalnie {{budget}} MiB): zmniejsz ją lub podziel na krótsze pociągnięcia. Zmiana nie została wprowadzona."
+    }
+  },
+  "photographerPresets": {
+    "title": "Presety fotografa",
+    "subtitle": "Zacznij od gotowych ustawień czasu wygaśnięcia, pobierania, znaków wodnych, ochrony zdjęć, selekcji, powitania i układu. Każde ustawienie możesz później zmienić poniżej.",
+    "clearPreset": "Odznacz preset",
+    "preservedNotice": "Zachowano Twoje własne zmiany dla: {{fields}}.",
+    "applyAllDefaults": "Zastosuj wszystkie wartości presetu",
+    "badges": {
+      "days": "{{days}} dni",
+      "downloadsOn": "Pobieranie",
+      "noDownloads": "Bez pobierania",
+      "downloadCap": "Maks. {{count}} pobrań",
+      "watermark": "Znak wodny",
+      "proofing": "Selekcja"
+    },
+    "fields": {
+      "eventType": "Typ wydarzenia",
+      "expiration": "Wygaśnięcie",
+      "password": "Ochrona hasłem",
+      "downloads": "Pobieranie",
+      "downloadLimit": "Limit pobrań",
+      "watermark": "Znak wodny przy pobieraniu",
+      "watermarkText": "Tekst znaku wodnego",
+      "protectionLevel": "Poziom ochrony",
+      "disableRightClick": "Blokada prawego przycisku",
+      "welcomeMessage": "Wiadomość powitalna",
+      "theme": "Motyw galerii",
+      "proofing": "Selekcja i opinie"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Ślub",
+        "description": "Długi 180-dniowy dostęp, pełne pobieranie, ulubione i komentarze gości, elegancki styl ślubny.",
+        "welcomeMessage": "Witamy w Waszej galerii ślubnej! Przeglądajcie ulubione chwile, oznaczajcie zdjęcia do albumu i pobierajcie wspomnienia w pełnej rozdzielczości dla rodziny i znajomych."
+      },
+      "event": {
+        "label": "Wydarzenie / Impreza",
+        "description": "60-dniowa galeria masonry z łatwym pobieraniem, polubieniami, reakcjami i moderowanymi komentarzami.",
+        "welcomeMessage": "Dziękujemy za wspólne świętowanie! Przeglądaj zdjęcia z wydarzenia, reaguj na ulubione kadry i pobieraj kopie na pamiątkę."
+      },
+      "portrait": {
+        "label": "Portret / Rodzina",
+        "description": "Selekcja klienta z pobieraniem ze znakiem wodnym (limit 20), rozszerzoną ochroną i wysyłką wyboru.",
+        "welcomeMessage": "Twoje zdjęcia portretowe do wyboru są gotowe! Oznacz ulubione ujęcia i prześlij ostateczną selekcję do retuszu oraz dostarczenia w wysokiej rozdzielczości."
+      },
+      "corporate": {
+        "label": "Biznes / Komercja",
+        "description": "90-dniowe udostępnienie z nielimitowanym pobieraniem, ocenami, adnotacjami i selekcją zespołową.",
+        "welcomeMessage": "Twoja komercyjna galeria zdjęć jest gotowa do przeglądu i pobrania. Użyj ulubionych, komentarzy lub adnotacji, aby wskazać ujęcia dla zespołu."
+      },
+      "school": {
+        "label": "Szkoła / Przedszkole",
+        "description": "Prywatność przede wszystkim: wymagane hasło, pobieranie wyłączone, maksymalna ochrona, wysyłka wyboru.",
+        "welcomeMessage": "Witamy! Ta prywatna galeria jest zabezpieczona hasłem dla rodzin. Wybierz ulubione zdjęcia, aby przesłać swoje zamówienie."
+      },
+      "product": {
+        "label": "Produkt / Editorial",
+        "description": "Układ Folio z podglądowym pobieraniem ze znakiem wodnym, rozszerzoną ochroną, etykietami kolorów i adnotacjami.",
+        "welcomeMessage": "Galeria robocza dla sesji produktowej i editorial. Użyj ocen, etykiet kolorów oraz adnotacji, aby zatwierdzić finalny wybór."
+      }
     }
   }
 }

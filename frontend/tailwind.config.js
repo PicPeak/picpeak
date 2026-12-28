@@ -47,7 +47,11 @@ export default {
         rating: 'var(--color-rating)',
         // Admin accent (tokens.css › Accent).
         'accent-strong': 'var(--ui-accent-strong)',
-        'accent-fg': 'var(--ui-accent-fg)',
+        'accent-fg': {
+          DEFAULT: 'var(--ui-accent-fg)',
+          soft: 'var(--ui-accent-fg-soft)',
+          line: 'var(--ui-accent-fg-line)',
+        },
         line: { DEFAULT: 'var(--ui-line)', strong: 'var(--ui-line-strong)', faint: 'var(--ui-line-faint)' },
         // Theme tokens — operator-themed surfaces (gallery, portal, public pages).
         background: 'var(--color-background)',
