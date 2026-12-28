@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.230.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.229.0-beta.0...v3.230.0-beta.0) (2026-12-28)
+
+
+### Features
+
+* **licences:** add image usage licences workflow, CRM quotes, PDF confirmation, and customer portal view ([#2902](https://github.com/PicPeak/picpeak/issues/2902)) ([06ca17b](https://github.com/PicPeak/picpeak/commit/06ca17b1c740650506a398ecdc170d4e65f123fb))
+
 ## [3.229.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.228.1-beta.0...v3.229.0-beta.0) (2026-12-28)
 
 
