@@ -4176,7 +4176,9 @@
   },
   "quoteResponse": {
     "addons": {
-      "revisionSaved": "Tu selección actualizada de extras se ha guardado como revisión #{{number}}. Este enlace ya está cerrado; hemos registrado tu presupuesto actualizado."
+      "revisionSaved": "Tu selección de complementos actualizada se ha guardado como revisión #{{number}}. Este enlace está ahora cerrado; hemos registrado tu presupuesto actualizado y te hemos enviado una copia por correo.",
+      "changeUntil": "Puedes cambiar tus complementos hasta las {{time}}. Confirmar un cambio crea una nueva revisión y cierra este enlace.",
+      "openRevision": "Abrir revisión #{{number}}"
     }
   },
   "quotes": {
@@ -4198,7 +4200,8 @@
       "noFilterMatches": "Ninguna plantilla coincide con tus filtros.",
       "rateBasedPrice": "Según tarifa",
       "includesRateItems": "Incluye conceptos por tarifa",
-      "hasAddOns": "Extras opcionales disponibles"
+      "hasAddOns": "Extras opcionales disponibles",
+      "netEstimate": "{{amount}} (neto, estimado)"
     },
     "catalog": {
       "moveUp": "Subir {{name}}",

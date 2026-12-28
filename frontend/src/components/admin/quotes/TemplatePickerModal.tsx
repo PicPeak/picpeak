@@ -15,7 +15,7 @@ import { CustomerPicker } from '../CustomerPicker';
 import { PermissionGate } from '../PermissionGate';
 import { quoteCatalogService, type QuoteTemplate } from '../../../services/quoteCatalog.service';
 import { eventTypesService } from '../../../services/eventTypes.service';
-import { formatMoneyMinor } from '../../../utils/money';
+import { formatMoneyMinor, toMinor } from '../../../utils/money';
 import { quoteErrorText } from '../../../utils/quoteErrors';
 
 interface Props {
@@ -87,8 +87,8 @@ export const TemplatePickerModal: React.FC<Props> = ({ open, onClose }) => {
   );
 
   const filteredTemplates = useMemo(() => {
-    const minMinor = Number.isFinite(minPrice) ? Math.round(minPrice * 100) : null;
-    const maxMinor = Number.isFinite(maxPrice) ? Math.round(maxPrice * 100) : null;
+    const minMinor = Number.isFinite(minPrice) ? toMinor(minPrice) : null;
+    const maxMinor = Number.isFinite(maxPrice) ? toMinor(maxPrice) : null;
     const needle = containsFilter.trim().toLowerCase();
 
     return templates.filter((tpl) => {
@@ -150,7 +150,8 @@ export const TemplatePickerModal: React.FC<Props> = ({ open, onClose }) => {
       return null;
     }
     const base = formatMoneyMinor(summary.estimatedTotalMinor, tpl.currency || 'CHF');
-    return summary.hasAddOns ? `${base}+` : base;
+    const amount = summary.hasAddOns ? `${base}+` : base;
+    return t('quotes.templates.netEstimate', '{{amount}} (net, estimate)', { amount });
   };
 
   const create = async () => {

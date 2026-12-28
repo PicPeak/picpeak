@@ -487,9 +487,22 @@ async function reorderCatalogRows(table, ids) {
   }
   const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).map((x) => ensureInt(x)).filter((x) => x > 0))];
   if (cleanIds.length === 0) return;
+  const nowIso = new Date().toISOString();
   await db.transaction(async (trx) => {
-    for (let i = 0; i < cleanIds.length; i += 1) {
-      await trx(table).where({ id: cleanIds[i] }).update({ display_order: i, updated_at: new Date() });
+    const existingRows = await trx(table)
+      .select('id')
+      .orderBy('display_order', 'asc')
+      .orderBy('id', 'asc');
+    const existingSet = new Set(existingRows.map((r) => ensureInt(r.id)));
+    const ordered = cleanIds.filter((id) => existingSet.has(id));
+    const orderedSet = new Set(ordered);
+    for (const r of existingRows) {
+      const id = ensureInt(r.id);
+      if (!orderedSet.has(id)) ordered.push(id);
+    }
+    for (let i = 0; i < ordered.length; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await trx(table).where({ id: ordered[i] }).update({ display_order: i, updated_at: nowIso });
     }
   });
 }

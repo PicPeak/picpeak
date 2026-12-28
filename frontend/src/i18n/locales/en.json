@@ -11315,7 +11315,8 @@
       "noFilterMatches": "No templates match your filters.",
       "rateBasedPrice": "Rate-based",
       "includesRateItems": "Includes rate-based items",
-      "hasAddOns": "Optional add-ons available"
+      "hasAddOns": "Optional add-ons available",
+      "netEstimate": "{{amount}} (net, estimate)"
     },
     "textBlocks": {
       "insert": "Insert text block…"
@@ -12120,8 +12121,9 @@
       "updating": "Updating the total…",
       "totalChanged": "The total is now {{total}}. Please check it and accept again.",
       "locked": "The add-ons were fixed when you accepted. Please contact us for a revised quote.",
-      "changeUntil": "You can change your add-ons until {{time}}. Accept again to confirm a change.",
-      "revisionSaved": "Your updated add-on selection has been saved as revision #{{number}}. This link is now closed; we have recorded your updated quote."
+      "changeUntil": "You can change your add-ons until {{time}}. Confirming a change creates a new revision and closes this link.",
+      "revisionSaved": "Your updated add-on selection has been saved as revision #{{number}}. This link is now closed; we have recorded your updated quote and emailed you a copy.",
+      "openRevision": "Open revision #{{number}}"
     },
     "message": {
       "label": "Your message to us (optional)",

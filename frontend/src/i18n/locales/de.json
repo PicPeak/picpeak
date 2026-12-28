@@ -11280,7 +11280,8 @@
       "noFilterMatches": "Keine Vorlagen entsprechen Ihren Filtern.",
       "rateBasedPrice": "Nach Stundensatz / Tagessatz",
       "includesRateItems": "Enthält zeitbasierte Positionen",
-      "hasAddOns": "Optionale Zusatzleistungen verfügbar"
+      "hasAddOns": "Optionale Zusatzleistungen verfügbar",
+      "netEstimate": "{{amount}} (netto, Schätzung)"
     },
     "textBlocks": {
       "insert": "Textbaustein einfügen…"
@@ -12085,8 +12086,9 @@
       "updating": "Gesamtbetrag wird aktualisiert…",
       "totalChanged": "Der Gesamtbetrag beträgt jetzt {{total}}. Bitte prüfen Sie ihn und nehmen Sie das Angebot erneut an.",
       "locked": "Die Zusatzleistungen wurden bei der Annahme festgelegt. Bitte kontaktieren Sie uns für ein angepasstes Angebot.",
-      "changeUntil": "Sie können Ihre Zusatzleistungen bis {{time}} ändern. Nehmen Sie das Angebot erneut an, um eine Änderung zu bestätigen.",
-      "revisionSaved": "Ihre aktualisierte Auswahl an Zusatzleistungen wurde als Revision #{{number}} gespeichert. Dieser Link ist nun geschlossen; Ihr aktualisiertes Angebot wurde erfasst."
+      "changeUntil": "Sie können Ihre Zusatzleistungen bis {{time}} ändern. Mit der Bestätigung wird eine neue Revision erstellt und dieser Link geschlossen.",
+      "revisionSaved": "Ihre geänderte Auswahl wurde als Revision #{{number}} gespeichert. Dieser Link ist nun geschlossen; wir haben Ihr aktualisiertes Angebot erfasst und Ihnen eine Kopie per E-Mail gesendet.",
+      "openRevision": "Revision #{{number}} öffnen"
     },
     "message": {
       "label": "Ihre Nachricht an uns (optional)",

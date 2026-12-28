@@ -235,6 +235,20 @@ test('changing add-ons after acceptance creates a new revision and leaves the or
   const readAfter = await request(app).get(`/api/public/quotes/${token}`).set('X-Document-Access', await quoteGrant(token));
   expect(readAfter.status).toBe(410);
 
+  // The revision receives a fresh token so the customer can view/download it
+  // and still decline within the remaining response window.
+  expect(changed.body.revisionToken).toBeTruthy();
+  const revView = await request(app)
+    .get(`/api/public/quotes/${changed.body.revisionToken}`)
+    .set('X-Document-Access', await quoteGrant(changed.body.revisionToken));
+  expect(revView.status).toBe(200);
+  expect(Number(revView.body.quote.totalAmountMinor)).toBe(145935);
+  await lockIn(changed.body.revisionQuoteId, 10 * 60 * 1000);
+  const revDecline = await respond(changed.body.revisionToken, { action: 'decline' });
+  expect(revDecline.status).toBe(200);
+  const revAfterDecline = await db('quotes').where({ id: changed.body.revisionQuoteId }).first();
+  expect(revAfterDecline.status).toBe('declined');
+
   // The superseded quote has workflow_response_emitted_at stamped so finalizeQuoteResponses
   // never emits a spurious quote.declined event for it.
   const supersededRow = await db('quotes').where({ id: quoteId }).first();

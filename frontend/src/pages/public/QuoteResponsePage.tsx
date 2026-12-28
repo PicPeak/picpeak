@@ -115,7 +115,7 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
   // Optional message to the business, sent with the acceptance (#1451).
   const [message, setMessage] = useState('');
   // Set when changing add-ons after acceptance creates a new quote revision.
-  const [savedRevision, setSavedRevision] = useState<number | null>(null);
+  const [savedRevision, setSavedRevision] = useState<{ number: number; token?: string | null } | null>(null);
   // Apply dark mode per the branding settings (forced dark/light)
   // or fall back to the OS preference. Without this the public
   // quote page renders in light mode regardless of admin settings.
@@ -245,12 +245,16 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
           ...(action === 'accept' && customerMessage
             ? { customerMessage }
             : {}),
-        })) as { revisionNumber?: number } | undefined;
+        })) as { revisionNumber?: number; revisionToken?: string } | undefined;
         // The sent message is shown back from the server ("Your message").
         if (action === 'accept') setMessage('');
         if (res && typeof res.revisionNumber === 'number') {
-          // The old token is now superseded; show confirmation instead of refetching into 410.
-          setSavedRevision(res.revisionNumber);
+          // The old token is now superseded; show confirmation (with a link to
+          // the fresh revision token) instead of refetching into 410.
+          setSavedRevision({
+            number: res.revisionNumber,
+            token: res.revisionToken || null,
+          });
           return;
         }
         await refetch();
@@ -518,7 +522,7 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
               {changeAddOnsUntil
                 ? t(
                     'quoteResponse.addons.changeUntil',
-                    'You can change your add-ons until {{time}}. Accept again to confirm a change.',
+                    'You can change your add-ons until {{time}}. Confirming a change creates a new revision and closes this link.',
                     { time: changeAddOnsUntil },
                   )
                 : t(
@@ -832,12 +836,28 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
             {savedRevision != null ? (
               <div
                 role="status"
-                className="rounded-md border border-success-line bg-success-soft p-4 text-sm text-success-text max-w-prose mx-auto"
+                className="rounded-md border border-success-line bg-success-soft p-4 text-sm text-success-text max-w-prose mx-auto space-y-2"
               >
-                {t(
-                  'quoteResponse.addons.revisionSaved',
-                  'Your updated add-on selection has been saved as revision #{{number}}. This link is now closed; we have recorded your updated quote.',
-                  { number: savedRevision },
+                <p>
+                  {t(
+                    'quoteResponse.addons.revisionSaved',
+                    'Your updated add-on selection has been saved as revision #{{number}}. This link is now closed; we have recorded your updated quote and emailed you a copy.',
+                    { number: savedRevision.number },
+                  )}
+                </p>
+                {savedRevision.token && (
+                  <p>
+                    <a
+                      href={`/quote/${savedRevision.token}`}
+                      className="font-medium underline"
+                    >
+                      {t(
+                        'quoteResponse.addons.openRevision',
+                        'Open revision #{{number}}',
+                        { number: savedRevision.number },
+                      )}
+                    </a>
+                  </p>
                 )}
               </div>
             ) : locked ? (

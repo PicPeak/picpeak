@@ -8953,7 +8953,8 @@
       "noFilterMatches": "Nobena predloga ne ustreza filtrom.",
       "rateBasedPrice": "Po urni / dnevni postavki",
       "includesRateItems": "Vključuje časovne postavke",
-      "hasAddOns": "Na voljo so neobvezni dodatki"
+      "hasAddOns": "Na voljo so neobvezni dodatki",
+      "netEstimate": "{{amount}} (neto, ocena)"
     },
     "textBlocks": {
       "insert": "Vstavi besedilni blok…"
@@ -9613,8 +9614,9 @@
       "updating": "Posodabljanje skupnega zneska…",
       "totalChanged": "Skupni znesek je zdaj {{total}}. Preverite ga in ponudbo znova sprejmite.",
       "locked": "Dodatki so bili potrjeni ob sprejemu ponudbe. Za spremenjeno ponudbo se obrnite na nas.",
-      "changeUntil": "Dodatke lahko spremenite do {{time}}. Za potrditev spremembe ponudbo znova sprejmite.",
-      "revisionSaved": "Vaša posodobljena izbira dodatkov je bila shranjena kot revizija #{{number}}. Ta povezava je zdaj zaprta; vašo posodobljeno ponudbo smo zabeležili."
+      "changeUntil": "Dodatke lahko spremenite do {{time}}. Potrditev spremembe ustvari novo revizijo in zapre to povezavo.",
+      "revisionSaved": "Vaš posodobljen izbor dodatkov je bil shranjen kot revizija #{{number}}. Ta povezava je zdaj zaprta; vašo posodobljeno ponudbo smo zabeležili in vam po e-pošti poslali kopijo.",
+      "openRevision": "Odpri revizijo #{{number}}"
     },
     "message": {
       "label": "Vaše sporočilo za nas (neobvezno)",

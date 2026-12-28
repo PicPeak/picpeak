@@ -11204,7 +11204,8 @@
       "noFilterMatches": "Nenhum modelo corresponde aos filtros.",
       "rateBasedPrice": "Por tarifa",
       "includesRateItems": "Inclui itens por tarifa",
-      "hasAddOns": "Extras opcionais disponíveis"
+      "hasAddOns": "Extras opcionais disponíveis",
+      "netEstimate": "{{amount}} (líquido, estimativa)"
     },
     "textBlocks": {
       "insert": "Inserir bloco de texto…"
@@ -11940,8 +11941,9 @@
       "updating": "Atualizando o total…",
       "totalChanged": "O total agora é {{total}}. Confira-o e aceite novamente.",
       "locked": "Os adicionais foram fixados quando você aceitou. Entre em contato conosco para receber um orçamento revisado.",
-      "changeUntil": "Você pode alterar seus adicionais até {{time}}. Aceite novamente para confirmar uma alteração.",
-      "revisionSaved": "Sua seleção atualizada de extras foi salva como revisão #{{number}}. Este link foi encerrado; registramos seu orçamento atualizado."
+      "changeUntil": "Você pode alterar seus adicionais até {{time}}. Confirmar uma alteração cria uma nova revisão e encerra este link.",
+      "revisionSaved": "Sua seleção de adicionais atualizada foi salva como revisão #{{number}}. Este link está encerrado; registramos seu orçamento atualizado e enviamos uma cópia por e-mail.",
+      "openRevision": "Abrir revisão #{{number}}"
     },
     "message": {
       "label": "Sua mensagem para nós (opcional)",

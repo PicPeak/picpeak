@@ -11569,7 +11569,8 @@
       "noFilterMatches": "Żaden szablon nie pasuje do filtrów.",
       "rateBasedPrice": "Według stawki",
       "includesRateItems": "Zawiera pozycje wg stawki",
-      "hasAddOns": "Dostępne opcjonalne dodatki"
+      "hasAddOns": "Dostępne opcjonalne dodatki",
+      "netEstimate": "{{amount}} (netto, szacunek)"
     },
     "textBlocks": {
       "insert": "Wstaw blok tekstu…"
@@ -12342,8 +12343,9 @@
       "updating": "Aktualizowanie kwoty…",
       "totalChanged": "Łączna kwota wynosi teraz {{total}}. Sprawdź ją i zaakceptuj ponownie.",
       "locked": "Dodatki zostały ustalone w chwili akceptacji. Skontaktuj się z nami, aby otrzymać zmienioną ofertę.",
-      "changeUntil": "Możesz zmieniać dodatki do {{time}}. Zaakceptuj ponownie, aby potwierdzić zmianę.",
-      "revisionSaved": "Zaktualizowany wybór dodatków został zapisany jako wersja #{{number}}. Ten link jest już zamknięty; zaktualizowana oferta została zarejestrowana."
+      "changeUntil": "Możesz zmienić dodatki do {{time}}. Potwierdzenie zmiany tworzy nową wersję oferty i zamyka ten link.",
+      "revisionSaved": "Zaktualizowany wybór dodatków został zapisany jako wersja #{{number}}. Ten link jest już zamknięty; zapisaliśmy zaktualizowaną ofertę i wysłaliśmy jej kopię na Twój e-mail.",
+      "openRevision": "Otwórz wersję #{{number}}"
     },
     "message": {
       "label": "Twoja wiadomość do nas (opcjonalnie)",

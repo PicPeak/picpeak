@@ -275,12 +275,15 @@ async function listTemplates({
   const publishedRows = rows.filter((t) => t.current_version != null);
   let summariesById = new Map();
   if (publishedRows.length > 0) {
-    const versionRows = await db('quote_template_versions')
-      .whereIn('template_id', publishedRows.map((t) => t.id))
-      .orderBy('version', 'desc');
+    const versionRows = await db('quote_template_versions as v')
+      .join('quote_templates as t', function joinCurrentVersion() {
+        this.on('v.template_id', '=', 't.id').andOn('v.version', '=', 't.current_version');
+      })
+      .whereIn('v.template_id', publishedRows.map((t) => t.id))
+      .select('v.template_id', 'v.version', 'v.snapshot');
     const latestByTemplate = new Map();
     for (const v of versionRows) {
-      if (!latestByTemplate.has(v.template_id)) latestByTemplate.set(v.template_id, v);
+      latestByTemplate.set(v.template_id, v);
     }
     const rates = await rateResolver.loadRates(null);
     for (const t of publishedRows) {

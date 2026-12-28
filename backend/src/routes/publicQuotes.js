@@ -181,7 +181,11 @@ router.post(
       return successResponse(res, {
         status: result.status,
         lockedAt: result.lockedAt,
-        ...(result.revisionQuoteId ? { revisionQuoteId: result.revisionQuoteId, revisionNumber: result.revisionNumber } : {}),
+        ...(result.revisionQuoteId ? {
+          revisionQuoteId: result.revisionQuoteId,
+          revisionNumber: result.revisionNumber,
+          ...(result.revisionToken ? { revisionToken: result.revisionToken } : {}),
+        } : {}),
       });
     } catch (err) {
       // The add-on choice was priced against a total that has since changed:

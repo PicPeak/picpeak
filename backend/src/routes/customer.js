@@ -1281,6 +1281,7 @@ router.post(
         ...(result.revisionQuoteId ? {
           revisionQuoteId: result.revisionQuoteId,
           revisionNumber: result.revisionNumber,
+          ...(result.revisionToken ? { revisionToken: result.revisionToken } : {}),
         } : {}),
       });
     } catch (error) {

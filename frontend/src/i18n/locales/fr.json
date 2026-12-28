@@ -5097,7 +5097,9 @@
   },
   "quoteResponse": {
     "addons": {
-      "revisionSaved": "Votre sélection d’options mise à jour a été enregistrée comme révision #{{number}}. Ce lien est désormais fermé ; votre devis mis à jour a bien été pris en compte."
+      "revisionSaved": "Votre sélection d’options mise à jour a été enregistrée en tant que révision #{{number}}. Ce lien est désormais fermé ; nous avons enregistré votre devis mis à jour et vous en avons envoyé une copie par e-mail.",
+      "changeUntil": "Vous pouvez modifier vos options jusqu’à {{time}}. Confirmer une modification crée une nouvelle révision et ferme ce lien.",
+      "openRevision": "Ouvrir la révision #{{number}}"
     }
   },
   "quotes": {
@@ -5119,7 +5121,8 @@
       "noFilterMatches": "Aucun modèle ne correspond à vos filtres.",
       "rateBasedPrice": "Au tarif horaire / journalier",
       "includesRateItems": "Inclut des lignes au tarif",
-      "hasAddOns": "Options supplémentaires disponibles"
+      "hasAddOns": "Options supplémentaires disponibles",
+      "netEstimate": "{{amount}} (HT, estimation)"
     },
     "catalog": {
       "moveUp": "Monter {{name}}",

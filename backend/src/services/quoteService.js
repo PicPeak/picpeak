@@ -1693,7 +1693,7 @@ async function notifyBusinessOfAcceptance(quoteId, { onlyOnce = false } = {}) {
 }
 
 /** Email the customer the quote after their add-ons were changed (#1451). */
-async function emailAddOnChange(quoteId, change) {
+async function emailAddOnChange(quoteId, change, { responseUrl = null } = {}) {
   try {
     const quote = await db('quotes').where({ id: quoteId }).first();
     const customer = await db('customer_accounts').where({ id: quote.customer_account_id }).first();
@@ -1706,6 +1706,7 @@ async function emailAddOnChange(quoteId, change) {
       total_amount: formatMajor(quote.total_amount_minor, quote.currency, quote.language || 'de', (profile && profile.country_code) || null),
       booked_list: change.booked.join(', '),
       removed_list: change.removed.join(', '),
+      ...(responseUrl ? { response_url: responseUrl } : {}),
       // Storing the PDF is best effort; only claim it when it is there.
       has_pdf: Boolean(quote.pdf_path),
       cc: quote.cc_pdf_email || undefined,
@@ -1988,13 +1989,59 @@ async function recordResponse({
       ? selection.previousChosen
       : currentOptionalSelection(selection.lineItems);
     const revisionNumber = ensureInt(quote.revision_number, 1) + 1;
-    let revisionQuoteId;
-    let revisionQuote;
+    const nextSnapshot = selectionSnapshot(selection.lineItems, selection.chosen, selection.totals, 'customer');
+    const changeEntry = selectionChange(
+      selection.lineItems, before, selection.chosen, quote.total_amount_minor, selection.totals, 'customer', null, now,
+    );
+    const normalizeConfigSnaps = (lines) => lines
+      .map((li) => ({
+        position: ensureInt(li.position),
+        selected: isTruthyFlag(li.selected),
+        unit: ensureInt(li.unit_price_minor),
+        total: ensureInt(li.line_total_minor),
+        cfg: typeof li.configuration_snapshot === 'string'
+          ? li.configuration_snapshot
+          : (li.configuration_snapshot ? JSON.stringify(li.configuration_snapshot) : null),
+      }))
+      .sort((a, b) => a.position - b.position);
+    const expectedLineSig = JSON.stringify(normalizeConfigSnaps(revisionLines));
+
+    const findIdempotentRevision = async (executor) => {
+      const existing = await executor('quotes')
+        .where({ replaces_quote_id: quote.id, revision_reason: 'add_ons' })
+        .first();
+      if (!existing) return null;
+      const stored = storedJson(existing.optional_selection_snapshot, null);
+      if (!stored) return null;
+      const sameChosen = JSON.stringify(stored.selectedOptional || []) === JSON.stringify(nextSnapshot.selectedOptional || []);
+      const sameTotal = ensureInt(stored.totalAmountMinor) === ensureInt(nextSnapshot.totalAmountMinor);
+      if (!sameChosen || !sameTotal) return null;
+      const existingLines = await executor('quote_line_items').where({ quote_id: existing.id });
+      if (JSON.stringify(normalizeConfigSnaps(existingLines)) !== expectedLineSig) return null;
+      const revTokenRow = await executor('quote_action_tokens')
+        .where({ quote_id: existing.id })
+        .orderBy('id', 'desc')
+        .first('token');
+      return {
+        status: existing.status,
+        lockedAt: existing.response_locked_at,
+        revisionQuoteId: existing.id,
+        revisionNumber: ensureInt(existing.revision_number, revisionNumber),
+        revisionToken: revTokenRow?.token || null,
+      };
+    };
+
+    let txResult;
     try {
-      revisionQuote = await db.transaction(async (trx) => {
+      txResult = await db.transaction(async (trx) => {
         const liveToken = await trx('quote_action_tokens').where({ id: tokenRow.id }).first();
         const liveExpires = toMillis(liveToken?.expires_at);
-        if (!liveToken || ['revoked', 'superseded'].includes(liveToken.used_action) || liveExpires == null || liveExpires < Date.now()) {
+        if (liveToken && liveToken.used_action === 'superseded') {
+          const idempotent = await findIdempotentRevision(trx);
+          if (idempotent) return { idempotent: true, result: idempotent };
+          throw new AppError('Token expired', 410);
+        }
+        if (!liveToken || liveToken.used_action === 'revoked' || liveExpires == null || liveExpires < Date.now()) {
           throw new AppError('Token expired', 410);
         }
         assertQuoteTransition(quote.status, 'declined');
@@ -2009,6 +2056,8 @@ async function recordResponse({
           updated_at: now,
         }, history);
         if (!superseded) {
+          const idempotent = await findIdempotentRevision(trx);
+          if (idempotent) return { idempotent: true, result: idempotent };
           throw new AppError('This quote changed while you were answering it. Reload the page.', 409, 'QUOTE_CHANGED');
         }
         await trx('quote_action_tokens').where({ quote_id: quote.id }).update({
@@ -2065,33 +2114,66 @@ async function recordResponse({
           tos_accepted_at: quote.tos_accepted_at || (tosAccepted ? stamp(now) : null),
           tos_text_snapshot: quote.tos_text_snapshot || (tosAccepted ? (tosText || null) : null),
           customer_message: message || quote.customer_message || null,
-          optional_selection_snapshot: JSON.stringify(selectionSnapshot(selection.lineItems, selection.chosen, selection.totals, 'customer')),
+          optional_selection_snapshot: JSON.stringify(nextSnapshot),
           selection_changes: JSON.stringify([
             ...storedJson(quote.selection_changes, []),
-            selectionChange(selection.lineItems, before, selection.chosen, quote.total_amount_minor, selection.totals, 'customer', null, now),
+            changeEntry,
           ]),
           created_by_admin_id: quote.created_by_admin_id,
           created_at: now,
           updated_at: now,
         };
         const inserted = await auditedInsert(trx, 'quotes', revRow, history);
-        revisionQuoteId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+        const revisionQuoteId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
         if (revisionLines.length > 0) {
           const rows = toQuoteLineRows(revisionLines);
           validateLineItemHierarchy(rows);
           await insertLineItemsHierarchical(trx, 'quote_line_items', 'quote_id', revisionQuoteId, rows, history);
         }
-        return { ...revRow, id: revisionQuoteId };
+        // Issue a fresh public token for the revision so the customer can still
+        // view/download the accepted revision and toggle/decline inside the window.
+        const revisionToken = crypto.randomBytes(32).toString('hex');
+        const revisionExpiryMs = Math.max(
+          toMillis(tokenRow.expires_at) || 0,
+          responseLockedAt.getTime() + 7 * 24 * 60 * 60 * 1000,
+        );
+        await trx('quote_action_tokens').insert({
+          quote_id: revisionQuoteId,
+          token: revisionToken,
+          expires_at: stamp(new Date(revisionExpiryMs)),
+          created_at: stamp(now),
+        });
+        return {
+          idempotent: false,
+          revisionQuote: { ...revRow, id: revisionQuoteId },
+          revisionQuoteId,
+          revisionToken,
+        };
       });
     } catch (err) {
       if (isUniqueViolation(err)) {
+        const idempotent = await findIdempotentRevision(db);
+        if (idempotent) return idempotent;
         throw new AppError('This quote was already revised. Reload the page.', 409, 'QUOTE_CHANGED');
       }
       throw err;
     }
 
-    await storeAcceptedQuotePdf(revisionQuoteId);
+    if (txResult.idempotent) {
+      return txResult.result;
+    }
+
+    const { revisionQuote, revisionQuoteId, revisionToken } = txResult;
+    try {
+      await storeAcceptedQuotePdf(revisionQuoteId);
+    } catch (err) {
+      logger.warn('Could not render accepted quote PDF for add-on revision', { revisionQuoteId, error: err?.message });
+    }
     await notifyBusinessOfAcceptance(revisionQuoteId, { onlyOnce: false });
+    const frontendUrl = await getFrontendBaseUrl() || 'http://localhost:3000';
+    await emailAddOnChange(revisionQuoteId, changeEntry, {
+      responseUrl: `${frontendUrl}/quote/${revisionToken}`,
+    });
     try {
       await logActivity('quote_add_on_revision_created', {
         quoteId: quote.id,
@@ -2100,7 +2182,7 @@ async function recordResponse({
       }, null, actor);
     } catch (_) { /* non-fatal */ }
     await maybeEmitQuoteResponse(revisionQuote, 'accepted', responseLockedAt, history);
-    return { status: 'accepted', lockedAt: responseLockedAt, revisionQuoteId, revisionNumber };
+    return { status: 'accepted', lockedAt: responseLockedAt, revisionQuoteId, revisionNumber, revisionToken };
   }
 
   await db.transaction(async (trx) => {
@@ -3339,9 +3421,22 @@ async function updateLineItemPreset(id, payload, adminId = null) {
 async function reorderLineItemPresets(ids) {
   const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).map((x) => ensureInt(x)).filter((x) => x > 0))];
   if (cleanIds.length === 0) return;
+  const nowIso = new Date().toISOString();
   await db.transaction(async (trx) => {
-    for (let i = 0; i < cleanIds.length; i += 1) {
-      await trx('quote_line_item_presets').where({ id: cleanIds[i] }).update({ display_order: i, updated_at: new Date() });
+    const existingRows = await trx('quote_line_item_presets')
+      .select('id')
+      .orderBy('display_order', 'asc')
+      .orderBy('id', 'asc');
+    const existingSet = new Set(existingRows.map((r) => ensureInt(r.id)));
+    const ordered = cleanIds.filter((id) => existingSet.has(id));
+    const orderedSet = new Set(ordered);
+    for (const r of existingRows) {
+      const id = ensureInt(r.id);
+      if (!orderedSet.has(id)) ordered.push(id);
+    }
+    for (let i = 0; i < ordered.length; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await trx('quote_line_item_presets').where({ id: ordered[i] }).update({ display_order: i, updated_at: nowIso });
     }
   });
 }

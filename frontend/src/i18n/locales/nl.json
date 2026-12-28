@@ -5024,7 +5024,9 @@
   },
   "quoteResponse": {
     "addons": {
-      "revisionSaved": "Je bijgewerkte selectie van extra’s is opgeslagen als revisie #{{number}}. Deze link is nu gesloten; we hebben je bijgewerkte offerte vastgelegd."
+      "revisionSaved": "Uw bijgewerkte selectie is opgeslagen als revisie #{{number}}. Deze link is nu gesloten; we hebben uw bijgewerkte offerte vastgelegd en u een kopie per e-mail gestuurd.",
+      "changeUntil": "U kunt uw extra’s wijzigen tot {{time}}. Het bevestigen van een wijziging maakt een nieuwe revisie aan en sluit deze link.",
+      "openRevision": "Revisie #{{number}} openen"
     }
   },
   "quotes": {
@@ -5046,7 +5048,8 @@
       "noFilterMatches": "Geen sjablonen komen overeen met je filters.",
       "rateBasedPrice": "Op uurtarief / dagtarief",
       "includesRateItems": "Bevat tariefregels",
-      "hasAddOns": "Optionele extra’s beschikbaar"
+      "hasAddOns": "Optionele extra’s beschikbaar",
+      "netEstimate": "{{amount}} (netto, schatting)"
     },
     "catalog": {
       "moveUp": "{{name}} omhoog verplaatsen",

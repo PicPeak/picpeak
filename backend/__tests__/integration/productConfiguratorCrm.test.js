@@ -469,8 +469,14 @@ test.each(['customer', 'admin'])('concurrent identical %s amendments create one 
     : quotes.adminChangeAddOns(f.quoteId, { selectedOptional: [2], configurations }, adminId);
   try {
     await Promise.all([change(), change()]);
-    const result = await quotes.getQuoteById(f.quoteId);
-    expect(parsed(result.quote.selection_changes)).toHaveLength(1);
+    if (actor === 'customer') {
+      const revisions = await db('quotes').where({ replaces_quote_id: f.quoteId, revision_reason: 'add_ons' });
+      expect(revisions).toHaveLength(1);
+      expect(parsed(revisions[0].selection_changes)).toHaveLength(1);
+    } else {
+      const result = await quotes.getQuoteById(f.quoteId);
+      expect(parsed(result.quote.selection_changes)).toHaveLength(1);
+    }
     expect(pdf).toHaveBeenCalledTimes(1);
     const template = actor === 'customer' ? 'quote_accepted_admin' : 'quote_addons_updated';
     expect(email.mock.calls.filter((args) => args[2] === template)).toHaveLength(1);
