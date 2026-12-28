@@ -9379,7 +9379,9 @@
         "refundPending": "Erstattung ausstehend",
         "refundFailed": "Erstattung fehlgeschlagen",
         "chargedBack": "Rückgebucht"
-      }
+      },
+      "disabled": "Gekaufte Fotos sind für diese Anmeldung nicht verfügbar.",
+      "loadError": "Ihre gekauften Fotos konnten nicht geladen werden."
     }
   },
   "customers": {

@@ -9669,7 +9669,9 @@
         "refundPending": "Zwrot w toku",
         "refundFailed": "Zwrot nieudany",
         "chargedBack": "Obciążenie zwrotne"
-      }
+      },
+      "disabled": "Kupione zdjęcia nie są dostępne dla tego logowania.",
+      "loadError": "Nie udało się wczytać Twoich kupionych zdjęć."
     }
   },
   "customers": {

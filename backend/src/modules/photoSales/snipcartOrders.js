@@ -1,6 +1,6 @@
 'use strict';
 const { db } = require('../../database/db');
-const { createPurchaseAccessToken } = require('./purchaseAccess');
+const { createPurchaseAccessToken, clearPurchaseAccessCache } = require('./purchaseAccess');
 const logger = require('../../utils/logger');
 const { grantOrderPurchase, sendPurchaseEmail } = require('./fulfilment');
 const { allocateFreeLines, toMinorUnits } = require('./priceRules');
@@ -115,6 +115,7 @@ async function revokeOrder(orderToken, status, { fullRefund = false, refundedCen
     return updated;
   });
   if (!changed) return false;
+  clearPurchaseAccessCache(null, order.gallery_id);
   logger.info(`Snipcart order ${orderToken} revoked (${status})`);
   return true;
 }
@@ -343,4 +344,4 @@ async function reconcileOrder(order) {
   }
 
 }
-module.exports = { fetchSnipcartOrder, reconcileOrder };
+module.exports = { fetchSnipcartOrder, reconcileOrder, revokeOrder };

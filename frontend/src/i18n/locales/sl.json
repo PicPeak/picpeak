@@ -7686,7 +7686,9 @@
         "refundPending": "Vračilo v teku",
         "refundFailed": "Vračilo neuspešno",
         "chargedBack": "Povratna bremenitev"
-      }
+      },
+      "disabled": "Kupljene fotografije niso na voljo za to prijavo.",
+      "loadError": "Vaših kupljenih fotografij ni bilo mogoče naložiti."
     }
   },
   "customers": {

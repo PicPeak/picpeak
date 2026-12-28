@@ -7819,7 +7819,9 @@
         "refundPending": "Reembolso pendente",
         "refundFailed": "Falha no reembolso",
         "chargedBack": "Estornado"
-      }
+      },
+      "disabled": "As fotos compradas não estão disponíveis para este login.",
+      "loadError": "Não foi possível carregar suas fotos compradas."
     }
   },
   "customers": {

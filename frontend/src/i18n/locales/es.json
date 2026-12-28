@@ -3957,7 +3957,9 @@
         "refundPending": "Reembolso pendiente",
         "refundFailed": "Reembolso fallido",
         "chargedBack": "Contracargo"
-      }
+      },
+      "disabled": "Las fotos compradas no están disponibles para este inicio de sesión.",
+      "loadError": "No se pudieron cargar tus fotos compradas."
     }
   },
   "products": {

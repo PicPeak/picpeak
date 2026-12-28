@@ -9105,7 +9105,9 @@
         "refundFailed": "Refund failed"
       },
       "refundedNotice": "This order was refunded, so downloads are no longer available.",
-      "expiredNotice": "The download window for this order has ended. Contact the studio if you need renewed access."
+      "expiredNotice": "The download window for this order has ended. Contact the studio if you need renewed access.",
+      "disabled": "Purchased photos are not available for this login.",
+      "loadError": "Could not load your purchased photos."
     },
     "comingSoon": {
       "tag": "Coming soon"

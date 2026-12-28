@@ -4527,7 +4527,9 @@
         "refundPending": "Terugbetaling in behandeling",
         "refundFailed": "Terugbetaling mislukt",
         "chargedBack": "Teruggevorderd"
-      }
+      },
+      "disabled": "Gekochte foto’s zijn niet beschikbaar voor deze aanmelding.",
+      "loadError": "Uw gekochte foto’s konden niet worden geladen."
     }
   },
   "customers": {

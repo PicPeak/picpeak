@@ -4600,7 +4600,9 @@
         "refundPending": "Remboursement en cours",
         "refundFailed": "Échec du remboursement",
         "chargedBack": "Rétrofacturé"
-      }
+      },
+      "disabled": "Les photos achetées ne sont pas disponibles pour cette connexion.",
+      "loadError": "Impossible de charger vos photos achetées."
     }
   },
   "customers": {
