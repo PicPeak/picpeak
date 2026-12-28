@@ -11189,6 +11189,8 @@
       "requireSelection": "Zahtevaj izbiro možnosti od prosilca",
       "choicesLabel": "Možnosti (ena na vrstico; neobvezno »Naziv | dni« za trajanje)",
       "atLeastOneChoice": "Vnesite vsaj eno možnost (eno na vrstico)."
-    }
+    },
+    "featureTitle": "Licence za uporabo slik",
+    "featureDescription": "Omogočite poslovnim strankam, da iz galerij zahtevajo prilagojene licence za uporabo slik, pripravite ponudbe, zamrznite pogoje in ponudite PDF-potrdila."
   }
 }

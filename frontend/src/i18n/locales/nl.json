@@ -4903,6 +4903,8 @@
       "requireSelection": "Keuze verplicht stellen voor aanvrager",
       "choicesLabel": "Keuzes (één per regel; optioneel “Label | dagen” voor duur)",
       "atLeastOneChoice": "Voer minimaal één keuze in (één per regel)."
-    }
+    },
+    "featureTitle": "Beeldgebruikslicenties",
+    "featureDescription": "Laat zakelijke klanten aangepaste beeldgebruikslicenties aanvragen vanuit galerijen, maak offertes, leg voorwaarden vast en bied PDF-bevestigingen aan."
   }
 }

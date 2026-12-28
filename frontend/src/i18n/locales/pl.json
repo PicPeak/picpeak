@@ -15436,6 +15436,8 @@
       "requireSelection": "Wymagaj wyboru opcji od pytającego",
       "choicesLabel": "Opcje (po jednej w linii; opcjonalnie „Etykieta | dni” dla czasu trwania)",
       "atLeastOneChoice": "Wpisz co najmniej jedną opcję (po jednej w linii)."
-    }
+    },
+    "featureTitle": "Licencje na wykorzystanie zdjęć",
+    "featureDescription": "Pozwól klientom komercyjnym składać wnioski o indywidualne licencje na wykorzystanie zdjęć z galerii, wyceniaj je, utrwalaj warunki i udostępniaj potwierdzenia PDF."
   }
 }

@@ -15477,6 +15477,8 @@
       "requireSelection": "Auswahl durch Anfragenden erforderlich",
       "choicesLabel": "Optionen (eine pro Zeile; optional „Bezeichnung | Tage“ für Laufzeit)",
       "atLeastOneChoice": "Bitte geben Sie mindestens eine Option an (eine pro Zeile)."
-    }
+    },
+    "featureTitle": "Bildnutzungslizenzen",
+    "featureDescription": "Ermöglichen Sie Geschäftskunden, individuelle Bildnutzungslizenzen direkt aus Galerien anzufragen, erstellen Sie Angebote, frieren Sie Lizenzbedingungen ein und stellen Sie PDF-Bestätigungen bereit."
   }
 }

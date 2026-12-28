@@ -15512,6 +15512,8 @@
       "requireSelection": "Require requester to choose an option",
       "choicesLabel": "Choices (one per line; optional \"Label | days\" for duration)",
       "atLeastOneChoice": "Please enter at least one choice (one per line)."
-    }
+    },
+    "featureTitle": "Image usage licences",
+    "featureDescription": "Let commercial clients request custom image usage licences from galleries, quote them, freeze terms, and download PDF confirmations."
   }
 }

@@ -4976,6 +4976,8 @@
       "requireSelection": "Exiger un choix de la part du demandeur",
       "choicesLabel": "Choix (un par ligne ; « Libellé | jours » facultatif pour la durée)",
       "atLeastOneChoice": "Veuillez saisir au moins un choix (un par ligne)."
-    }
+    },
+    "featureTitle": "Licences d’utilisation d’images",
+    "featureDescription": "Permettez aux clients professionnels de demander des licences d’utilisation personnalisées depuis les galeries, d’établir des devis, de figer les conditions et de télécharger des confirmations PDF."
   }
 }

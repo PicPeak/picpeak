@@ -4055,6 +4055,8 @@
       "requireSelection": "Requerir que el solicitante elija una opción",
       "choicesLabel": "Opciones (una por línea; opcional «Etiqueta | días» para duración)",
       "atLeastOneChoice": "Introduzca al menos una opción (una por línea)."
-    }
+    },
+    "featureTitle": "Licencias de uso de imágenes",
+    "featureDescription": "Permite a clientes comerciales solicitar licencias personalizadas de uso de imágenes desde galerías, presupuestarlas, fijar los términos y descargar confirmaciones en PDF."
   }
 }

@@ -1423,6 +1423,7 @@ async function eraseCustomer(id, erasedByAdminId) {
           requester_name: null,
           requester_company: null,
           requester_email: null,
+          customer_note: null,
           updated_at: new Date().toISOString(),
         });
     }

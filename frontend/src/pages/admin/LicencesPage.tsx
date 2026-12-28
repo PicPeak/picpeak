@@ -669,7 +669,7 @@ export const LicencesPage: React.FC = () => {
                                   'licences.admin.confirmDeleteGroup',
                                   'Delete this option group? Issued licences will not be affected.',
                                 ),
-                                confirmText: t('common.delete', 'Delete'),
+                                confirmLabel: t('common.delete', 'Delete'),
                                 variant: 'danger',
                               });
                               if (ok) {

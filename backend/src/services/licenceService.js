@@ -726,7 +726,6 @@ function extractDurationDaysFromScope(scope = []) {
 
 async function assertAdminCanQuoteForGallery(admin, galleryId) {
   if (!admin) return;
-  if (managesAllEvents(admin)) return;
   if (!galleryId) {
     throw new ForbiddenError('You do not have permission to quote this licence request');
   }
