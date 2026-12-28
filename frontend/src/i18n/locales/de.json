@@ -1072,6 +1072,41 @@
       "hint": "Pro Stunde gezählt, ohne Adresse, Link oder Code zu speichern. Eine überschrittene Schwelle meldet sich einmal pro Art und Stunde; die Schwellen finden Sie unter Einstellungen → CRM.",
       "modeGlobal": "IP-Adressen werden nicht gespeichert, daher werden unbekannte Links über alle Besucher zusammen gezählt.",
       "modePerClient": "Unbekannte Links werden pro Besucher (als verschlüsselter Hash der Adresse) und über alle Besucher zusammen gezählt."
+    },
+    "doctor": {
+      "title": "Deployment-Diagnose",
+      "description": "Prüft Datenbank, Redis, Speicherpfade, HTTPS, Reverse-Proxy-Header, Cookies, SMTP, Port-Freigabe und Container-Ressourcen.",
+      "runDiagnostics": "Diagnose ausführen",
+      "includeSmtpTest": "Mit SMTP-Test",
+      "running": "Deployment-Diagnose wird ausgeführt…",
+      "loadError": "Deployment-Diagnose konnte nicht geladen werden. Bitte erneut versuchen.",
+      "remediationLabel": "Empfohlene Lösung:",
+      "summaryCounts": "{{pass}} bestanden, {{warn}} Warnung(en), {{fail}} fehlgeschlagen, {{skip}} übersprungen",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Einzelcontainer",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Gesund",
+        "warn": "Mit Warnungen bestanden",
+        "fail": "Handlungsbedarf"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "WARNUNG",
+        "fail": "FEHLER",
+        "skip": "Übersprungen"
+      },
+      "checks": {
+        "database": "Datenbank",
+        "redis": "Redis",
+        "paths_and_disk": "Speicherpfade & Festplatte",
+        "public_url_https": "Öffentliche URL & HTTPS",
+        "proxy_and_cookies": "Reverse-Proxy & Cookies",
+        "health_endpoint": "Health-Endpunkt",
+        "smtp": "E-Mail / SMTP",
+        "backend_port_exposure": "Backend-Port-Freigabe",
+        "runtime_and_resources": "Laufzeit & Ressourcen"
+      }
     }
   },
   "common": {
@@ -3888,6 +3923,25 @@
       "ownerOnly": "Nur die Eigentümerin oder der Eigentümer der Galerie kann sie auf die Website stellen.",
       "needsCmsEdit": "Um die Website zu ändern, braucht es die Berechtigung, sie zu bearbeiten.",
       "openNotice": "Diese Galerie hat kein Passwort: Als Galerie auf der Website verlinkt ihre Karte sie, also kann jede Besucherin und jeder Besucher der Website die ganze Galerie öffnen."
+    },
+    "protection": {
+      "sectionTitle": "Downloads & Bildschutz",
+      "allowDownloads": "Foto-Downloads erlauben",
+      "allowDownloadsHelp": "Gästen das Herunterladen einzelner Fotos oder von Galerie-ZIP-Archiven erlauben.",
+      "watermarkDownloads": "Heruntergeladene Fotos mit Wasserzeichen versehen",
+      "watermarkDownloadsHelp": "Text-Wasserzeichen auf heruntergeladene Kopien anwenden (nützlich für Auswahl-Galerien).",
+      "watermarkText": "Wasserzeichen-Text",
+      "watermarkTextPlaceholder": "z. B. VORSCHAU oder Studioname",
+      "levelLabel": "Bildschutzstufe",
+      "levelHelp": "Höhere Stufen bieten stärkeren Schutz gegen Scraping sowie Canvas-/Vorschauschutz.",
+      "levels": {
+        "basic": "Basis",
+        "standard": "Standard",
+        "enhanced": "Erweitert",
+        "maximum": "Maximal"
+      },
+      "disableRightClick": "Rechtsklick-Kontextmenü deaktivieren",
+      "disableRightClickHelp": "Erschwert das einfache Speichern von Vorschaubildern im Browser."
     },
     "allowLicenceRequests": "Anfragen für Bildnutzungsrechte erlauben",
     "allowLicenceRequestsHelp": "Besucher können Fotos auswählen und ein individuelles Angebot für Nutzungsrechte beim Studio anfragen."
@@ -15351,6 +15405,67 @@
       "approveFailed": "Entwurf konnte nicht freigegeben werden",
       "loadFailed": "Albumentwürfe sind vorübergehend nicht verfügbar.",
       "notesHeading": "Hinweise zu dieser Doppelseite"
+    }
+  },
+  "photographerPresets": {
+    "title": "Fotografen-Vorlagen",
+    "subtitle": "Starten Sie mit bewährten Voreinstellungen für Ablaufdatum, Downloads, Wasserzeichen, Bildschutz, Auswahl, Begrüßungstext und Layout. Jede Einstellung bleibt unten bearbeitbar.",
+    "clearPreset": "Vorlage abwählen",
+    "preservedNotice": "Ihre eigenen Änderungen wurden beibehalten für: {{fields}}.",
+    "applyAllDefaults": "Alle Vorlagenwerte übernehmen",
+    "badges": {
+      "days": "{{days}} T.",
+      "downloadsOn": "Downloads",
+      "noDownloads": "Keine Downloads",
+      "downloadCap": "Max. {{count}} Downloads",
+      "watermark": "Wasserzeichen",
+      "proofing": "Auswahl"
+    },
+    "fields": {
+      "eventType": "Event-Typ",
+      "expiration": "Ablaufdatum",
+      "password": "Passwortschutz",
+      "downloads": "Downloads",
+      "downloadLimit": "Download-Limit",
+      "watermark": "Download-Wasserzeichen",
+      "watermarkText": "Wasserzeichen-Text",
+      "protectionLevel": "Schutzstufe",
+      "disableRightClick": "Rechtsklick-Schutz",
+      "welcomeMessage": "Begrüßungsnachricht",
+      "theme": "Galerie-Design",
+      "proofing": "Auswahl & Feedback"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Hochzeit",
+        "description": "180 Tage Zugriff, volle Downloads, Favoriten & Kommentare für Gäste, elegantes Hochzeits-Design.",
+        "welcomeMessage": "Willkommen in Ihrer Hochzeitsgalerie! Stöbern Sie durch Ihre schönsten Momente, markieren Sie Ihre Favoriten fürs Album und laden Sie die Erinnerungen in voller Auflösung für Familie und Freunde herunter."
+      },
+      "event": {
+        "label": "Event / Party",
+        "description": "60-Tage-Masonry-Galerie mit einfachen Downloads, Likes, Reaktionen und moderierten Kommentaren.",
+        "welcomeMessage": "Vielen Dank fürs Mitfeiern! Stöbern Sie durch die Eventfotos, reagieren Sie auf Ihre liebsten Schnappschüsse und laden Sie Ihre Erinnerungen herunter."
+      },
+      "portrait": {
+        "label": "Portrait / Familie",
+        "description": "Kundenauswahl mit Wasserzeichen-Downloads (Limit 20), erweitertem Schutz und Auswahl-Übermittlung.",
+        "welcomeMessage": "Ihre Portrait-Auswahl ist bereit! Markieren Sie Ihre Favoriten und senden Sie Ihre finale Auswahl für die Retusche und Lieferung in hoher Auflösung ab."
+      },
+      "corporate": {
+        "label": "Business / Corporate",
+        "description": "90-Tage-Lieferung mit unbegrenzten Downloads, Bewertungen, Anmerkungen und Team-Abstimmung.",
+        "welcomeMessage": "Ihre Business-Fotogalerie steht zur Ansicht und zum Download bereit. Nutzen Sie Favoriten, Kommentare oder Anmerkungen, um Ihre Auswahl fürs Team zu markieren."
+      },
+      "school": {
+        "label": "Schule / Kindergarten",
+        "description": "Datenschutz zuerst: Passwort erforderlich, Downloads aus, maximaler Schutz, Auswahl-Übermittlung.",
+        "welcomeMessage": "Willkommen! Diese private Galerie ist für Familien passwortgeschützt. Wählen Sie Ihre Lieblingsfotos aus, um Ihre Bestellung zu übermitteln."
+      },
+      "product": {
+        "label": "Produkt / Editorial",
+        "description": "Dunkles Editorial-Layout mit Wasserzeichen-Prüfdownloads, erweitertem Schutz, Farbmarkierungen & Anmerkungen.",
+        "welcomeMessage": "Ansichtsgalerie für Ihr Produkt- und Editorial-Shooting. Nutzen Sie Bewertungen, Farbmarkierungen und Anmerkungen zur Freigabe der finalen Auswahl."
+      }
     }
   },
   "licences": {

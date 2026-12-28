@@ -661,4 +661,42 @@ describe('printLabArtworkGrants', () => {
     }
     expect(capturedBindings).not.toContain(closedSubId);
   });
+
+  test('commits download_count before final Content-Length byte is flushed even when recordDownload is slow', async () => {
+    const issued = await db.transaction((tx) =>
+      grants.issueGrantsInTx(tx, {
+        orderId,
+        submissionId,
+        connectionId,
+        artworkVersion,
+        items: [{ orderItemIndex: 0, quantity: 1, asset: artworkAsset, mimeType: 'image/jpeg' }],
+        baseApiUrl: 'https://studio.example.test/api',
+      })
+    );
+    const { token, grantId } = issued.grants[0];
+
+    const origRecordDownload = grants.recordDownload;
+    const spy = jest.spyOn(grants, 'recordDownload').mockImplementation(async (knex, id) => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      return origRecordDownload(knex, id);
+    });
+    try {
+      const getRes = await request(publicApp)
+        .get(`/api/print-sales/artwork/${token}`)
+        .buffer(true)
+        .parse((res, cb) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect(getRes.body.equals(artworkBytes)).toBe(true);
+
+      const afterGet = await db('print_lab_artwork_grants').where({ id: grantId }).first();
+      expect(afterGet.download_count).toBe(1);
+      expect(afterGet.last_downloaded_at).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

@@ -5,6 +5,27 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.228.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.228.0-beta.0...v3.228.1-beta.0) (2026-12-27)
+
+
+### Bug Fixes
+
+* **print-sales:** commit artwork download_count before final byte ([#2896](https://github.com/PicPeak/picpeak/issues/2896)) ([f38ffd4](https://github.com/PicPeak/picpeak/commit/f38ffd40de0f363887ec67258adcfc619ed55a35))
+
+
+### Documentation
+
+* **deploy:** fix AIO image, port, TRUST_PROXY, and cloudflared tag in Cloudflare Tunnel guide ([#2899](https://github.com/PicPeak/picpeak/issues/2899)) ([9052950](https://github.com/PicPeak/picpeak/commit/90529508c7892e07a325221f23b86ccac0369039))
+
+## [3.228.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.227.0-beta.0...v3.228.0-beta.0) (2026-12-25)
+
+
+### Features
+
+* **albums:** add optional timestamp-first album drafts ([#2880](https://github.com/PicPeak/picpeak/issues/2880)) ([9bd1247](https://github.com/PicPeak/picpeak/commit/9bd1247a77e2f0d87defd9294899d44c044aed28))
+* **print-sales:** add print lab API connector harness ([#2876](https://github.com/PicPeak/picpeak/issues/2876)) ([58b7aca](https://github.com/PicPeak/picpeak/commit/58b7acab0fef3e0519ac688364e0df3f33c4916b))
+* **transfers:** add mobile gallery and camera pickers ([#2881](https://github.com/PicPeak/picpeak/issues/2881)) ([6135216](https://github.com/PicPeak/picpeak/commit/613521697f4d526a195c2d473d2438c63f84287c))
+
 ## [3.227.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.226.0-beta.0...v3.227.0-beta.0) (2026-12-25)
 
 

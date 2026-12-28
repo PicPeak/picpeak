@@ -50,6 +50,11 @@ interface CreateEventData {
   show_feedback_to_guests?: boolean;
   photo_cap?: number | null;
   download_limit?: number | null;
+  allow_downloads?: boolean;
+  watermark_downloads?: boolean;
+  watermark_text?: string;
+  protection_level?: 'basic' | 'standard' | 'enhanced' | 'maximum';
+  disable_right_click?: boolean;
   default_photo_sort?: string;
   // Customer accounts assigned to this event (#354). Optional array of
   // customer_accounts.id; backend service diffs against the existing

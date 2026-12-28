@@ -49,19 +49,23 @@ const REMEMBER_ME_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
  * An unrecognised value also means 'auto', with one warning at load: a typo
  * must neither lock an HTTP install out nor silently drop Secure on HTTPS.
  */
-const secureCookieMode = (() => {
-  const raw = typeof process.env.COOKIE_SECURE === 'string'
-    ? process.env.COOKIE_SECURE.trim().toLowerCase()
+function parseCookieSecureMode(env = process.env, { warn = false } = {}) {
+  const raw = typeof env.COOKIE_SECURE === 'string'
+    ? env.COOKIE_SECURE.trim().toLowerCase()
     : '';
   if (raw === 'auto') return 'auto';
   if (['true', '1', 'yes', 'on'].includes(raw)) return true;
   if (['false', '0', 'no', 'off'].includes(raw)) return false;
   if (raw !== '') {
-    logger.warn(`COOKIE_SECURE="${process.env.COOKIE_SECURE}" is not one of true, false or auto; using auto.`);
+    if (warn) {
+      logger.warn(`COOKIE_SECURE="${env.COOKIE_SECURE}" is not one of true, false or auto; using auto.`);
+    }
     return 'auto';
   }
-  return process.env.NODE_ENV === 'production' ? 'auto' : false;
-})();
+  return env.NODE_ENV === 'production' ? 'auto' : false;
+}
+
+const secureCookieMode = parseCookieSecureMode(process.env, { warn: true });
 const sameSiteDefault = process.env.COOKIE_SAMESITE || 'Lax';
 const cookieDomain = process.env.COOKIE_DOMAIN;
 
@@ -301,4 +305,5 @@ module.exports = {
   getCustomerTokenFromRequest,
   getGalleryTokenFromRequest,
   getGuestTokenFromRequest,
+  parseCookieSecureMode,
 };

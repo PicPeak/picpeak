@@ -998,6 +998,41 @@
       "hint": "Šteje se po urah brez shranjevanja naslovov, žetonov ali kod. Ko je prag presežen, prejmete en e-poštni opomnik na vrsto in uro; pragovi so v Nastavitve → CRM.",
       "modeGlobal": "IP-naslovi se ne shranjujejo, zato se neznane povezave štejejo skupaj za vse obiskovalce.",
       "modePerClient": "Neznane povezave se štejejo za posameznega obiskovalca (kot zgoščena vrednost naslova s ključem) in hkrati za vse obiskovalce skupaj."
+    },
+    "doctor": {
+      "title": "Diagnostika namestitve",
+      "description": "Preveri podatkovno bazo, Redis, poti shrambe, HTTPS, glave povratnega posrednika, piškotke, SMTP, izpostavljenost vrat in vire vsebnika.",
+      "runDiagnostics": "Zaženi diagnostiko",
+      "includeSmtpTest": "Vključi test SMTP",
+      "running": "Izvajanje diagnostike namestitve…",
+      "loadError": "Diagnostike namestitve ni bilo mogoče naložiti. Poskusite znova.",
+      "remediationLabel": "Predlagani popravek:",
+      "summaryCounts": "{{pass}} uspešnih, {{warn}} opozoril, {{fail}} neuspešnih, {{skip}} preskočenih",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "En vsebnik",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Zdravo",
+        "warn": "Uspešno z opozorili",
+        "fail": "Potreben ukrep"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "OPOZ.",
+        "fail": "NAPAKA",
+        "skip": "PRESKOČ."
+      },
+      "checks": {
+        "database": "Podatkovna baza",
+        "redis": "Redis",
+        "paths_and_disk": "Poti shranjevanja in disk",
+        "public_url_https": "Javni URL in HTTPS",
+        "proxy_and_cookies": "Povratni posrednik in piškotki",
+        "health_endpoint": "Končna točka stanja",
+        "smtp": "E-pošta / SMTP",
+        "backend_port_exposure": "Izpostavljenost vrat zaledja",
+        "runtime_and_resources": "Izvajalno okolje in viri"
+      }
     }
   },
   "common": {
@@ -2748,6 +2783,25 @@
       "hiddenRemove": "Odstrani te prevode",
       "hiddenRemoveConfirm": "Odstranim {{count}} prevodov v jeziku {{language}}? Tega ni mogoče razveljaviti.",
       "hiddenRemoveFailed": "Nekaterih prevodov ni bilo mogoče odstraniti. Poskusite znova."
+    },
+    "protection": {
+      "sectionTitle": "Prenosi in zaščita slik",
+      "allowDownloads": "Dovoli prenos fotografij",
+      "allowDownloadsHelp": "Gostje lahko prenesejo posamezne fotografije ali ZIP-arhive galerije.",
+      "watermarkDownloads": "Vodni žig na prenesenih fotografijah",
+      "watermarkDownloadsHelp": "Na prenesene kopije doda besedilni vodni žig (uporabno za izbirne galerije).",
+      "watermarkText": "Besedilo vodnega žiga",
+      "watermarkTextPlaceholder": "npr. PREDOGLED ali Ime studia",
+      "levelLabel": "Raven zaščite slik",
+      "levelHelp": "Višje ravni dodajo močnejšo zaščito pred zajemanjem in zaščito predogledov.",
+      "levels": {
+        "basic": "Osnovna",
+        "standard": "Standardna",
+        "enhanced": "Napredna",
+        "maximum": "Najvišja"
+      },
+      "disableRightClick": "Onemogoči kontekstni meni desnega klika",
+      "disableRightClickHelp": "Oteži hitro shranjevanje predoglednih slik iz brskalnika."
     },
     "allowLicenceRequests": "Dovoli povpraševanja za licence za uporabo slik",
     "allowLicenceRequestsHelp": "Obiskovalcem omogoči izbiro fotografij in pošiljanje povpraševanja studiu za ponudbo licence po meri."
@@ -11063,6 +11117,67 @@
       "slate": "Skrilasta",
       "square": "Kvadratno",
       "type": "Album"
+    }
+  },
+  "photographerPresets": {
+    "title": "Prednastavitve za fotografe",
+    "subtitle": "Začnite s preverjenimi privzetimi nastavitvami za potek, prenose, vodne žige, zaščito slik, izbor, pozdravno sporočilo in postavitev. Vse nastavitve ostanejo uredljive spodaj.",
+    "clearPreset": "Prekliči prednastavitev",
+    "preservedNotice": "Vaše spremembe po meri so bile ohranjene za: {{fields}}.",
+    "applyAllDefaults": "Uporabi vse privzete vrednosti prednastavitve",
+    "badges": {
+      "days": "{{days}} d",
+      "downloadsOn": "Prenosi",
+      "noDownloads": "Brez prenosov",
+      "downloadCap": "Največ {{count}} prenosov",
+      "watermark": "Vodni žig",
+      "proofing": "Izbor"
+    },
+    "fields": {
+      "eventType": "Vrsta dogodka",
+      "expiration": "Potek",
+      "password": "Zaščita z geslom",
+      "downloads": "Prenosi",
+      "downloadLimit": "Omejitev prenosov",
+      "watermark": "Vodni žig pri prenosu",
+      "watermarkText": "Besedilo vodnega žiga",
+      "protectionLevel": "Raven zaščite",
+      "disableRightClick": "Zaščita pred desnim klikom",
+      "welcomeMessage": "Pozdravno sporočilo",
+      "theme": "Tema galerije",
+      "proofing": "Izbor in odzivi"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Poroka",
+        "description": "Dolg 180-dnevni dostop, polni prenosi, priljubljene in komentarji gostov, eleganten poročni slog.",
+        "welcomeMessage": "Dobrodošli v vajini poročni galeriji! Preglejta najlepše trenutke, označita priljubljene fotografije za album in prenesita spomine v polni ločljivosti za družino in prijatelje."
+      },
+      "event": {
+        "label": "Dogodek / Zabava",
+        "description": "60-dnevna masonry galerija s preprostimi prenosi, všečki, odzivi in moderiranimi komentarji.",
+        "welcomeMessage": "Hvala, ker ste praznovali z nami! Preglejte fotografije z dogodka, odzovite se na najljubše trenutke in prenesite kopije za spomin."
+      },
+      "portrait": {
+        "label": "Portret / Družina",
+        "description": "Izbor stranke s prenosi z vodnim žigom (omejitev 20), napredno zaščito in oddajo izbora.",
+        "welcomeMessage": "Vaši portretni predogledi so pripravljeni! Označite priljubljene fotografije in oddajte končni izbor za obdelavo in dostavo v visoki ločljivosti."
+      },
+      "corporate": {
+        "label": "Poslovno / Komercialno",
+        "description": "90-dnevna dostava z neomejenimi prenosi, ocenami, opombami in ekipnim izborom.",
+        "welcomeMessage": "Vaša poslovna fotogalerija je pripravljena za pregled in prenos. Uporabite priljubljene, komentarje ali opombe za označevanje izbora za vašo ekipo."
+      },
+      "school": {
+        "label": "Šola / Vrtec",
+        "description": "Zasebnost na prvem mestu: zahtevano geslo, prenosi izklopljeni, najvišja zaščita, oddaja izbora.",
+        "welcomeMessage": "Dobrodošli! Ta zasebna galerija je za družine zaščitena z geslom. Izberite priljubljene fotografije in oddajte svoje naročilo."
+      },
+      "product": {
+        "label": "Izdelek / Uredniško",
+        "description": "Postavitev Folio s preglednimi prenosi z vodnim žigom, napredno zaščito, barvnimi oznakami in opombami.",
+        "welcomeMessage": "Pregledna galerija za vaše produktno in uredniško fotografiranje. Uporabite ocene, barvne oznake in opombe za potrditev končnega izbora."
+      }
     }
   },
   "licences": {

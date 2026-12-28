@@ -41,6 +41,41 @@
       "lastPassed": "Dernière réussite : {{when}}",
       "neverPassed": "Aucun test de restauration réussi enregistré.",
       "open": "Ouvrir le test de restauration"
+    },
+    "doctor": {
+      "title": "Diagnostic du déploiement",
+      "description": "Vérifie la base de données, Redis, les chemins de stockage, HTTPS, les en-têtes de proxy inverse, les cookies, SMTP, l'exposition des ports et les ressources du conteneur.",
+      "runDiagnostics": "Lancer le diagnostic",
+      "includeSmtpTest": "Inclure le test SMTP",
+      "running": "Exécution du diagnostic de déploiement…",
+      "loadError": "Impossible de charger le diagnostic de déploiement. Veuillez réessayer.",
+      "remediationLabel": "Correction suggérée :",
+      "summaryCounts": "{{pass}} réussi(s), {{warn}} avertissement(s), {{fail}} échec(s), {{skip}} ignoré(s)",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Conteneur unique",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Sain",
+        "warn": "Réussi avec avertissements",
+        "fail": "Action requise"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "AVERT.",
+        "fail": "ÉCHEC",
+        "skip": "IGNORÉ"
+      },
+      "checks": {
+        "database": "Base de données",
+        "redis": "Redis",
+        "paths_and_disk": "Chemins de stockage et disque",
+        "public_url_https": "URL publique et HTTPS",
+        "proxy_and_cookies": "Proxy inverse et cookies",
+        "health_endpoint": "Point de contrôle de santé",
+        "smtp": "E-mail / SMTP",
+        "backend_port_exposure": "Exposition du port backend",
+        "runtime_and_resources": "Exécution et ressources"
+      }
     }
   },
   "userManagement": {
@@ -1397,6 +1432,25 @@
       "hiddenRemove": "Supprimer ces traductions",
       "hiddenRemoveConfirm": "Supprimer les {{count}} traductions rédigées en {{language}} ? Cette action est irréversible.",
       "hiddenRemoveFailed": "Certaines traductions n’ont pas pu être supprimées. Réessayez."
+    },
+    "protection": {
+      "sectionTitle": "Téléchargements et protection des images",
+      "allowDownloads": "Autoriser le téléchargement des photos",
+      "allowDownloadsHelp": "Permet aux invités de télécharger des photos individuelles ou des archives ZIP de la galerie.",
+      "watermarkDownloads": "Filigraner les photos téléchargées",
+      "watermarkDownloadsHelp": "Applique un filigrane texte sur les copies téléchargées (utile pour les galeries de sélection).",
+      "watermarkText": "Texte du filigrane",
+      "watermarkTextPlaceholder": "ex. ÉPREUVE ou Nom du studio",
+      "levelLabel": "Niveau de protection des images",
+      "levelHelp": "Les niveaux supérieurs renforcent la protection anti-scraping et la protection des aperçus.",
+      "levels": {
+        "basic": "Basique",
+        "standard": "Standard",
+        "enhanced": "Renforcé",
+        "maximum": "Maximum"
+      },
+      "disableRightClick": "Désactiver le menu contextuel du clic droit",
+      "disableRightClickHelp": "Décourage l'enregistrement rapide des images d'aperçu depuis le navigateur."
     },
     "allowLicenceRequests": "Autoriser les demandes de licence d’utilisation d’images",
     "allowLicenceRequestsHelp": "Permet aux visiteurs de sélectionner des photos et de demander un devis de licence d’utilisation sur mesure au studio."
@@ -4850,6 +4904,67 @@
       "takePhoto": "Prendre une photo",
       "browseFiles": "Parcourir les fichiers",
       "pickerGroup": "Choisir la source de téléversement"
+    }
+  },
+  "photographerPresets": {
+    "title": "Préréglages photographe",
+    "subtitle": "Démarrez avec des réglages adaptés pour l'expiration, les téléchargements, les filigranes, la protection, la sélection, le message d'accueil et la mise en page. Tout reste modifiable ci-dessous.",
+    "clearPreset": "Désélectionner le préréglage",
+    "preservedNotice": "Vos modifications personnalisées ont été conservées pour : {{fields}}.",
+    "applyAllDefaults": "Appliquer tous les réglages du préréglage",
+    "badges": {
+      "days": "{{days}} j",
+      "downloadsOn": "Téléchargements",
+      "noDownloads": "Sans téléchargement",
+      "downloadCap": "Max {{count}} téléchargements",
+      "watermark": "Filigrane",
+      "proofing": "Sélection"
+    },
+    "fields": {
+      "eventType": "Type d'événement",
+      "expiration": "Expiration",
+      "password": "Protection par mot de passe",
+      "downloads": "Téléchargements",
+      "downloadLimit": "Limite de téléchargements",
+      "watermark": "Filigrane au téléchargement",
+      "watermarkText": "Texte du filigrane",
+      "protectionLevel": "Niveau de protection",
+      "disableRightClick": "Protection clic droit",
+      "welcomeMessage": "Message d'accueil",
+      "theme": "Thème de la galerie",
+      "proofing": "Sélection et retours"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Mariage",
+        "description": "Accès longue durée (180 j), téléchargements complets, favoris et commentaires des invités, style mariage élégant.",
+        "welcomeMessage": "Bienvenue dans votre galerie de mariage ! Parcourez vos plus beaux moments, ajoutez vos photos préférées en favoris pour votre album et téléchargez vos souvenirs en haute résolution."
+      },
+      "event": {
+        "label": "Événement / Soirée",
+        "description": "Galerie masonry de 60 jours avec téléchargements faciles, mentions J'aime, réactions et commentaires modérés.",
+        "welcomeMessage": "Merci d'avoir célébré avec nous ! Parcourez les photos de l'événement, réagissez à vos instants favoris et téléchargez vos souvenirs."
+      },
+      "portrait": {
+        "label": "Portrait / Famille",
+        "description": "Sélection client avec téléchargements filigranés (limite 20), protection renforcée et envoi de sélection.",
+        "welcomeMessage": "Vos épreuves portrait sont prêtes ! Sélectionnez vos favoris et envoyez votre choix final pour la retouche et la livraison en haute résolution."
+      },
+      "corporate": {
+        "label": "Entreprise / Commercial",
+        "description": "Livraison de 90 jours avec téléchargements illimités, notes, annotations et validation en équipe.",
+        "welcomeMessage": "Votre galerie professionnelle est prête pour validation et téléchargement. Utilisez les favoris, commentaires ou annotations pour indiquer vos choix."
+      },
+      "school": {
+        "label": "École / Crèche",
+        "description": "Confidentialité prioritaire : mot de passe requis, téléchargements désactivés, protection maximale, envoi de sélection.",
+        "welcomeMessage": "Bienvenue ! Cette galerie privée est protégée par mot de passe pour les familles. Sélectionnez vos photos préférées pour transmettre votre commande."
+      },
+      "product": {
+        "label": "Produit / Éditorial",
+        "description": "Mise en page Folio avec téléchargements de revue filigranés, protection renforcée, étiquettes de couleur et annotations.",
+        "welcomeMessage": "Galerie de revue pour votre shooting produit et éditorial. Utilisez les notes, étiquettes de couleur et annotations pour valider la sélection finale."
+      }
     }
   },
   "licences": {

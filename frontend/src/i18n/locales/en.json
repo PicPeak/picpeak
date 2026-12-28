@@ -1072,6 +1072,41 @@
       "hint": "Counted per hour without storing any address, token or code. A threshold crossed mails you once per kind and hour; thresholds are in Settings → CRM.",
       "modeGlobal": "IP addresses are not stored, so unknown links are counted across all visitors together.",
       "modePerClient": "Unknown links are counted per visitor (as a keyed hash of the address) and across all visitors together."
+    },
+    "doctor": {
+      "title": "Deployment Diagnostics",
+      "description": "Checks database, Redis, storage paths, HTTPS, reverse-proxy headers, cookies, SMTP, port exposure, and container resources.",
+      "runDiagnostics": "Run diagnostics",
+      "includeSmtpTest": "Include SMTP test",
+      "running": "Running deployment diagnostics…",
+      "loadError": "Could not load deployment diagnostics. Try running again.",
+      "remediationLabel": "Suggested fix:",
+      "summaryCounts": "{{pass}} passed, {{warn}} warning(s), {{fail}} failed, {{skip}} skipped",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Single-container",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Healthy",
+        "warn": "Passed with warnings",
+        "fail": "Action required"
+      },
+      "status": {
+        "pass": "PASS",
+        "warn": "WARN",
+        "fail": "FAIL",
+        "skip": "SKIP"
+      },
+      "checks": {
+        "database": "Database",
+        "redis": "Redis",
+        "paths_and_disk": "Storage Paths & Disk",
+        "public_url_https": "Public URL & HTTPS",
+        "proxy_and_cookies": "Reverse Proxy & Cookies",
+        "health_endpoint": "Health Endpoint",
+        "smtp": "Email / SMTP",
+        "backend_port_exposure": "Backend Port Exposure",
+        "runtime_and_resources": "Runtime & Resources"
+      }
     }
   },
   "common": {
@@ -3155,6 +3190,25 @@
       "ownerOnly": "Only the gallery owner can put it on the website.",
       "needsCmsEdit": "Changing the website needs the permission to edit it.",
       "openNotice": "This gallery has no password: featured on the website, its card links to it, so every visitor of the website can open the whole gallery."
+    },
+    "protection": {
+      "sectionTitle": "Downloads & Image Protection",
+      "allowDownloads": "Allow photo downloads",
+      "allowDownloadsHelp": "Let guests download individual photos or gallery ZIP archives.",
+      "watermarkDownloads": "Watermark downloaded photos",
+      "watermarkDownloadsHelp": "Apply a text watermark overlay to downloaded copies (useful for proofing galleries).",
+      "watermarkText": "Watermark text",
+      "watermarkTextPlaceholder": "e.g. PROOF or Studio Name",
+      "levelLabel": "Image protection level",
+      "levelHelp": "Higher levels add stronger anti-scraping and canvas/preview protections.",
+      "levels": {
+        "basic": "Basic",
+        "standard": "Standard",
+        "enhanced": "Enhanced",
+        "maximum": "Maximum"
+      },
+      "disableRightClick": "Disable right-click context menu",
+      "disableRightClickHelp": "Discourages casual saving of preview images from the browser."
     },
     "allowLicenceRequests": "Allow image usage licence requests",
     "allowLicenceRequestsHelp": "Let visitors select photos and request a custom usage licence quote from the studio."
@@ -15386,6 +15440,67 @@
       "approveFailed": "Could not approve draft",
       "loadFailed": "Album drafts are temporarily unavailable.",
       "notesHeading": "Notes on this spread"
+    }
+  },
+  "photographerPresets": {
+    "title": "Photographer Presets",
+    "subtitle": "Start with curated defaults for expiration, downloads, watermarks, image protection, proofing, welcome text, and layout. Every setting stays editable below.",
+    "clearPreset": "Deselect preset",
+    "preservedNotice": "Kept your custom edits for: {{fields}}.",
+    "applyAllDefaults": "Apply all preset defaults",
+    "badges": {
+      "days": "{{days}}d",
+      "downloadsOn": "Downloads",
+      "noDownloads": "No downloads",
+      "downloadCap": "Max {{count}} downloads",
+      "watermark": "Watermark",
+      "proofing": "Proofing"
+    },
+    "fields": {
+      "eventType": "Event type",
+      "expiration": "Expiration",
+      "password": "Password protection",
+      "downloads": "Downloads",
+      "downloadLimit": "Download limit",
+      "watermark": "Download watermark",
+      "watermarkText": "Watermark text",
+      "protectionLevel": "Protection level",
+      "disableRightClick": "Right-click protection",
+      "welcomeMessage": "Welcome message",
+      "theme": "Gallery theme",
+      "proofing": "Proofing & feedback"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Wedding",
+        "description": "Long 180-day access, full downloads, guest favorites & comments, elegant wedding styling.",
+        "welcomeMessage": "Welcome to your wedding gallery! Browse your favorite moments, heart the photos you love for your album, and download full-resolution memories to share with family and friends."
+      },
+      "event": {
+        "label": "Event / Party",
+        "description": "60-day masonry gallery with easy downloads, likes, reactions, and moderated comments.",
+        "welcomeMessage": "Thanks for celebrating with us! Browse the event photos, react to your favorite candid moments, and download copies to keep."
+      },
+      "portrait": {
+        "label": "Portrait / Family",
+        "description": "Client proofing with watermarked downloads (limit 20), enhanced protection, and selection submit.",
+        "welcomeMessage": "Your portrait proofs are ready! Mark your favorites and submit your final selection for retouching and high-resolution delivery."
+      },
+      "corporate": {
+        "label": "Corporate / Commercial",
+        "description": "Clean 90-day delivery with unlimited downloads, ratings, annotations, and team proofing.",
+        "welcomeMessage": "Your commercial photo gallery is ready for review and download. Use favorites, comments, or annotations to flag selects for your team."
+      },
+      "school": {
+        "label": "School / Kindergarten",
+        "description": "Privacy-first proofing: password required, downloads off, maximum protection, selection submit.",
+        "welcomeMessage": "Welcome! This private gallery is password-protected for families. Select your favorite photos to submit your order."
+      },
+      "product": {
+        "label": "Product / Editorial",
+        "description": "Clean dark editorial layout with watermarked review downloads, enhanced protection, color labels & annotations.",
+        "welcomeMessage": "Review gallery for your product & editorial shoot. Use ratings, color labels, and annotations to approve final selects."
+      }
     }
   },
   "licences": {
