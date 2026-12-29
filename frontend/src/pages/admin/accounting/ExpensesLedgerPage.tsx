@@ -19,6 +19,7 @@ import { CustomerAccountPicker, type SelectedCustomer } from '../../../component
 import { formatMoneyMinor } from '../../../utils/money';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
 import { useMutationWithToast, useModal } from '../../../hooks';
+import { todayIsoDate } from '../../../utils/localDate';
 import {
   accountingService, categoryLabel,
   type Expense, type ExpenseKind, type ExpenseCategory, type MarkupType, type PaymentMethod,
@@ -39,6 +40,9 @@ const ExpenseFormModal: React.FC<{ categories: ExpenseCategory[]; expense?: Expe
   const [supplier, setSupplier] = useState(expense?.supplierName ?? '');
   const [description, setDescription] = useState(expense?.description ?? '');
   const [amountMajor, setAmountMajor] = useState<number>(expense && expense.kind === 'amount' && expense.chfAmountMinor != null ? expense.chfAmountMinor / 100 : NaN);
+  // A new expense starts on today; one entered before dates existed shows none
+  // and keeps counting on the day it was entered.
+  const [expenseDate, setExpenseDate] = useState(expense ? expense.expenseDate ?? '' : todayIsoDate());
   const [quantity, setQuantity] = useState<number>(expense?.quantity != null ? expense.quantity : NaN);
   const [rateMajor, setRateMajor] = useState<number>(expense?.rateMinor != null ? expense.rateMinor / 100 : NaN); // per-entry override (major units)
   const [categoryId, setCategoryId] = useState<number | undefined>(expense?.categoryId ?? undefined);
@@ -65,6 +69,7 @@ const ExpenseFormModal: React.FC<{ categories: ExpenseCategory[]; expense?: Expe
     categoryId: categoryId ?? null,
     supplierName: supplier || null,
     description: description || null,
+    expenseDate,
   });
 
   const save = useMutationWithToast({
@@ -113,6 +118,13 @@ const ExpenseFormModal: React.FC<{ categories: ExpenseCategory[]; expense?: Expe
         )}
 
         {computedMinor != null && <p className="text-sm text-body">{t('accounting.expense.computed', 'Amount')}: <span className="font-semibold">{formatMoneyMinor(computedMinor, 'CHF')}</span></p>}
+
+        <LocalizedDateInput
+          label={t('accounting.expense.date', 'Date')}
+          value={expenseDate}
+          onChange={setExpenseDate}
+          helperText={expense && !expenseDate ? t('accounting.expense.dateFallback', 'Without a date it counts on the day it was entered.') : undefined}
+        />
 
         <div><label className={labelCls}>{t('accounting.expense.who', 'Paid by / vendor')}</label><Input value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder={t('accounting.expense.whoHint', 'e.g. coworker name or shop')} /></div>
         <div><label className={labelCls}>{t('accounting.ledger.description', 'Description')}</label><Input value={description} onChange={(e) => setDescription(e.target.value)} /></div>
@@ -320,7 +332,7 @@ export const ExpensesLedgerPage: React.FC = () => {
                   <div className="text-xs text-muted">
                     {ex.eventId != null ? `${t('accounting.booking.event', 'Gallery')} #${ex.eventId}` : t('accounting.booking.company', 'Company')}
                     {cat && <>{' · '}{categoryLabel(cat, t)}</>}
-                    {' · '}{format(ex.createdAt)}
+                    {' · '}{format(ex.expenseDate ?? ex.createdAt)}
                   </div>
                 </div>
                 {ex.hasProof && <button onClick={() => openProof(ex.id)} className="inline-flex items-center gap-1 text-xs text-accent hover:underline"><Paperclip className="w-3.5 h-3.5" /> {t('accounting.expense.viewProof', 'Proof')}</button>}

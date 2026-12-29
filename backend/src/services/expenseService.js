@@ -21,6 +21,7 @@ const { AppError } = require('../utils/errors');
 const logger = require('../utils/logger');
 const { toStoredPath } = require('../utils/storedPath');
 const { validatePdf } = require('../utils/pdfValidation');
+const { toDateOnly } = require('../utils/dateOnly');
 const invoiceService = require('./invoiceService');
 const { auditedInsert, auditedUpdate, auditedDelete } = require('./accountingHistory');
 const { isOpenForLineChanges, retotalUnissuedInvoice } = require('./invoice/drafts');
@@ -597,8 +598,9 @@ async function rebillInbound(id, payload, adminId, trx0) {
  * that carries categorised-but-unbilled rebill/passthrough documents, with the
  * count + open amount (base + markup). In practice only per-event customers
  * surface here — monthly/manual cadences bill immediately on categorise.
+ * `currency` limits it to documents in that currency or without one.
  */
-async function listPendingRebillSummary() {
+async function listPendingRebillSummary({ currency } = {}) {
   const rows = await db('inbound_documents as d')
     .join('customer_accounts as c', 'd.customer_account_id', 'c.id')
     .modify(ownedBy('d'))
@@ -606,6 +608,7 @@ async function listPendingRebillSummary() {
     .whereNull('d.billed_invoice_id')
     .whereIn('d.disposition', CUSTOMER_DISPOSITIONS)
     .where('d.status', 'categorized')
+    .modify((q) => { if (currency) q.where((c) => c.where('d.currency', currency).orWhereNull('d.currency')); })
     .select(
       'd.customer_account_id', 'd.total_amount_minor', 'd.net_amount_minor',
       'd.markup_type', 'd.markup_percent', 'd.markup_flat_minor',
@@ -881,6 +884,8 @@ function transformExpense(row) {
     eventId: row.event_id, // null = company
     supplierName: row.supplier_name,
     description: row.description,
+    // The day it was incurred; null = the day it was entered (createdAt).
+    expenseDate: toDateOnly(row.expense_date),
     chfAmountMinor: row.chf_amount_minor,
     categoryId: row.category_id,
     receiptPath: row.receipt_path,
@@ -924,6 +929,7 @@ function buildExpenseInsert(payload, adminId, opts = {}) {
     event_id: payload.eventId || null, // null = company
     supplier_name: payload.supplierName || null,
     description: payload.description || null,
+    expense_date: payload.expenseDate || null,
     kind,
     quantity,
     rate_minor: rateMinor,
@@ -979,7 +985,7 @@ async function listExpenses({ kind, eventId, categoryId, page, pageSize } = {}) 
 
 const EXPENSE_EDITABLE = {
   supplierName: 'supplier_name', description: 'description', taxTreatment: 'tax_treatment',
-  eventId: 'event_id', categoryId: 'category_id',
+  eventId: 'event_id', categoryId: 'category_id', expenseDate: 'expense_date',
 };
 
 async function updateExpense(id, payload, adminId, { receiptPath } = {}) {
@@ -987,6 +993,7 @@ async function updateExpense(id, payload, adminId, { receiptPath } = {}) {
   for (const [camel, snake] of Object.entries(EXPENSE_EDITABLE)) {
     if (payload[camel] !== undefined) patch[snake] = payload[camel] === '' ? null : payload[camel];
   }
+  if (patch.expense_date !== undefined) patch.expense_date = patch.expense_date || null;
   if (receiptPath) patch.receipt_path = receiptPath;
   await db.transaction(async (trx) => {
     const row = await lockOwned(trx, 'expenses', id);
@@ -1142,7 +1149,37 @@ async function followReplacedLines(trx, invoiceId, previousLineIds, idMap, audit
   }
 }
 
+/** What is re-billed on an invoice: { table, id, lineId } per document or expense. */
+async function rebillLinksOf(conn, invoiceId) {
+  const links = [];
+  for (const table of ['inbound_documents', 'expenses']) {
+    const rows = await conn(table).where({ billed_invoice_id: invoiceId })
+      .whereNotNull('billed_invoice_line_item_id').select('id', 'billed_invoice_line_item_id');
+    links.push(...rows.map((r) => ({ table, id: r.id, lineId: Number(r.billed_invoice_line_item_id) })));
+  }
+  return links;
+}
+
+/**
+ * Cancel & reissue copies the lines to a new invoice. The Storno releases the
+ * re-billed documents to the pending pool, so without this a cost that is on
+ * the replacement would be offered for billing again, and its line would count
+ * as earned revenue. `links` were read before the Storno. One that was billed
+ * elsewhere since is left alone.
+ */
+async function moveRebillsToReissue(trx, links, fromInvoiceId, toInvoiceId, idMap, audit) {
+  for (const { table, id, lineId } of links) {
+    const next = idMap.get(lineId);
+    const row = next == null ? null : await trx(table).where({ id }).first('billed_invoice_id');
+    if (!row || (row.billed_invoice_id != null && Number(row.billed_invoice_id) !== Number(fromInvoiceId))) continue;
+    await auditedUpdate(trx, table, { id, billed_invoice_id: row.billed_invoice_id },
+      { billed_invoice_id: toInvoiceId, billed_invoice_line_item_id: next, updated_at: new Date() }, audit);
+  }
+}
+
 module.exports = {
+  rebillLinksOf,
+  moveRebillsToReissue,
   rebillExpense,
   markExpensePaid,
   // incoming invoices

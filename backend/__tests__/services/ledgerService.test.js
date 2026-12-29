@@ -26,6 +26,7 @@ function makeChain(rows) {
     whereNotIn() { return this; },
     whereBetween() { return this; },
     whereRaw() { return this; },
+    andWhere() { return this; },
     orderBy() { return this; },
     orderByRaw() { return this; },
     modify(cb) { if (typeof cb === 'function') cb(this); return this; },

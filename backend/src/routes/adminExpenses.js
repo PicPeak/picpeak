@@ -64,6 +64,10 @@ const requireAccounting = requireFeatureFlag('accounting', 'ACCOUNTING_DISABLED'
 
 router.use(adminAuth);
 
+// A real calendar day, yyyy-mm-dd. Empty clears it: the entry day counts again.
+const expenseDateRule = body('expenseDate').optional({ values: 'falsy' })
+  .matches(/^\d{4}-\d{2}-\d{2}$/).bail().isISO8601({ strict: true });
+
 const toInt = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : undefined; };
 
 // ── Expense categories (accounting master) ──────────────────────────────────
@@ -212,7 +216,7 @@ router.get('/', requireExpenses, requirePermission('accounting.view'),
 
 router.post('/', requireExpenses, requirePermission('accounting.manage'),
   proofUpload.single('proof'),
-  [body('kind').optional().isIn(expenseService.EXPENSE_KINDS)],
+  [body('kind').optional().isIn(expenseService.EXPENSE_KINDS), expenseDateRule],
   handleAsync(async (req, res) => {
     validateRequest(req);
     const b = req.body;
@@ -225,6 +229,7 @@ router.post('/', requireExpenses, requirePermission('accounting.manage'),
       categoryId: toInt(b.categoryId) || null,
       supplierName: b.supplierName || null,
       description: b.description || null,
+      expenseDate: b.expenseDate || null,
       taxTreatment: b.taxTreatment,
     };
     const expense = await expenseService.createExpense(payload, req.admin.id, { receiptPath: req.file ? toStoredPath(req.file.path) : null });
@@ -263,7 +268,7 @@ router.get('/:id', requireExpenses, requirePermission('accounting.view'),
 
 router.patch('/:id', requireExpenses, requirePermission('accounting.manage'),
   proofUpload.single('proof'),
-  [param('id').isInt({ min: 1 })],
+  [param('id').isInt({ min: 1 }), expenseDateRule],
   handleAsync(async (req, res) => {
     validateRequest(req);
     const expense = await expenseService.updateExpense(toInt(req.params.id), req.body, req.admin.id, { receiptPath: req.file ? toStoredPath(req.file.path) : null });

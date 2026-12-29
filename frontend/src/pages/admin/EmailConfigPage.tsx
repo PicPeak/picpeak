@@ -192,6 +192,7 @@ const TEMPLATE_DISPLAY_NAMES: Record<string, string> = {
   invoice_reminder_second: 'Invoice Reminder (2nd)',
   invoice_paid_receipt: 'Invoice Paid — Receipt',
   invoice_paid_admin_notification: 'Invoice Paid (Admin)',
+  goal_reminder: 'Goal Reminder (Admin)',
   invoice_cancelled: 'Invoice Cancelled',
   invoice_payment_check: 'Payment Check (Admin)',
   invoice_collections_handoff: 'Collections Handoff',

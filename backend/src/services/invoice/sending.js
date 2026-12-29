@@ -619,6 +619,9 @@ async function reissueInvoice(id, adminId) {
   // status='scheduled' and the cron picks it up. Same resiliency
   // contract as cancelInvoice.
   let stornoId = null;
+  const { rebillLinksOf, moveRebillsToReissue } = require('../expenseService');
+  // Before the Storno, which releases them.
+  const rebillLinks = await rebillLinksOf(db, id);
   if (original.status !== 'cancelled') {
     stornoId = await db.transaction(async (trx) => createStorno(id, adminId, trx));
     try {
@@ -717,6 +720,12 @@ async function reissueInvoice(id, adminId) {
       replaces_invoice_id: id,
       updated_at: new Date(),
     }, { actor: adminId, source: 'invoice.reissue' });
+
+    if (rebillLinks.length) {
+      const byPosition = new Map((await loadInvoiceLines(trx, newId)).map((li) => [Number(li.position), li.id]));
+      const idMap = new Map(lineItems.map((li) => [Number(li.id), byPosition.get(Number(li.position))]));
+      await moveRebillsToReissue(trx, rebillLinks, id, newId, idMap, { actor: adminId, source: 'invoice.reissue' });
+    }
 
     try {
       // Pass `trx` so the audit insert rides the transaction's connection.

@@ -31,6 +31,7 @@ export { MarkdownContent } from './MarkdownContent';
 export { PoweredBy } from './PoweredBy';
 export { ConfirmDialogProvider, useConfirm, type ConfirmOptions, type ConfirmVariant } from './ConfirmDialog';
 export { Badge, type BadgeTone } from './Badge';
+export { InfoHint } from './InfoHint';
 export { Notice, type NoticeTone } from './Notice';
 export { Modal } from './Modal';
 export { Tabs, type TabItem } from './Tabs';

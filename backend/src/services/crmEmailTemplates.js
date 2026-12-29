@@ -684,6 +684,31 @@ Zur Weiterleitung an das Inkasso / für die Betreibung.`,
       body_text: 'Vor einiger Zeit haben wir Sie eingeladen, ein Kundenkonto anzulegen, in dem Sie alle Ihre Eventgalerien an einem Ort einsehen können. Das Konto ist noch nicht eingerichtet.\n\nKonto einrichten: {{invite_link}}\n\nDiese Einladung ist gültig bis {{expires_at}}. Bitte verwenden Sie den Link in dieser E-Mail: Der Link aus der ersten Einladung funktioniert nicht mehr.\n\nFalls Sie diese E-Mail nicht erwartet haben, können Sie sie einfach ignorieren.{{#if business_name}}\n\n{{business_name}}{{/if}}',
     },
   },
+  // Yearly goals (migration 418): to the admins chosen under Accounting →
+  // Statistics, a week before a month ends short of its target. An amount
+  // that is not missing is empty.
+  goal_reminder: {
+    category: 'billing', feature_flag: 'financialStatistics',
+    variables: ['month_name', 'year', 'missing_revenue', 'missing_profit', 'statistics_link'],
+    en: {
+      subject: 'Your goal for {{month_name}}: what is still missing',
+      body_html: `<h2>Your goal for {{month_name}} {{year}}</h2>
+{{#if missing_revenue}}<p><strong>{{missing_revenue}}</strong> of revenue is still missing in {{month_name}} to stay on track for your yearly goal.</p>{{/if}}
+{{#if missing_profit}}<p><strong>{{missing_profit}}</strong> of profit is still missing in {{month_name}} to stay on track for your yearly goal.</p>{{/if}}
+<p style="font-size: 13px; color: #666;">Based on the invoices issued, card sales and costs recorded so far. Amounts in other currencies are not included.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{statistics_link}}" class="button">Open statistics</a></p>`,
+      body_text: 'Your goal for {{month_name}} {{year}}{{#if missing_revenue}}\n\n{{missing_revenue}} of revenue is still missing in {{month_name}} to stay on track for your yearly goal.{{/if}}{{#if missing_profit}}\n\n{{missing_profit}} of profit is still missing in {{month_name}} to stay on track for your yearly goal.{{/if}}\n\nBased on the invoices issued, card sales and costs recorded so far. Amounts in other currencies are not included.\n\nOpen statistics: {{statistics_link}}',
+    },
+    de: {
+      subject: 'Dein Ziel für {{month_name}}: das fehlt noch',
+      body_html: `<h2>Dein Ziel für {{month_name}} {{year}}</h2>
+{{#if missing_revenue}}<p>Im {{month_name}} fehlen noch <strong>{{missing_revenue}}</strong> Umsatz, damit du für dein Jahresziel auf Kurs bleibst.</p>{{/if}}
+{{#if missing_profit}}<p>Im {{month_name}} fehlen noch <strong>{{missing_profit}}</strong> Gewinn, damit du für dein Jahresziel auf Kurs bleibst.</p>{{/if}}
+<p style="font-size: 13px; color: #666;">Berechnet aus den bisher gestellten Rechnungen, Kartenverkäufen und erfassten Kosten. Beträge in anderen Währungen sind nicht enthalten.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{statistics_link}}" class="button">Statistik öffnen</a></p>`,
+      body_text: 'Dein Ziel für {{month_name}} {{year}}{{#if missing_revenue}}\n\nIm {{month_name}} fehlen noch {{missing_revenue}} Umsatz, damit du für dein Jahresziel auf Kurs bleibst.{{/if}}{{#if missing_profit}}\n\nIm {{month_name}} fehlen noch {{missing_profit}} Gewinn, damit du für dein Jahresziel auf Kurs bleibst.{{/if}}\n\nBerechnet aus den bisher gestellten Rechnungen, Kartenverkäufen und erfassten Kosten. Beträge in anderen Währungen sind nicht enthalten.\n\nStatistik öffnen: {{statistics_link}}',
+    },
+  },
   // Album shipment (issue 2422): the customer of an album order, when the
   // studio records a parcel. portal_link is empty for a customer without a
   // portal login.

@@ -15,6 +15,9 @@
  *   5. Portal-invitation reminders (migration 394) —
  *      `portalInvitationReminderService.runPortalInvitationReminderPass()`,
  *      idempotent via `customer_invitations.reminder_sent_at`.
+ *   6. Goal reminder (migration 418) —
+ *      `goalReminderService.runGoalReminderPass()`, once per month via
+ *      `financial_goals.reminder_month`.
  *
  * Jobs 1+2 delegate to `invoiceService.runScheduledTasks()`; job 3
  * to `eventReminderService.runEventReminderPass()`. The two service
@@ -66,6 +69,13 @@ async function runTickInternal() {
     await require('./deliveryService').runDeliveryReminderPass();
   } catch (err) {
     logger.error('Delivery reminder pass failed', { err: err.message });
+  }
+  try {
+    // Yearly goals: a week before month end, tell the chosen admins what is
+    // still missing. Off unless switched on under Accounting → Statistics.
+    await require('./goalReminderService').runGoalReminderPass();
+  } catch (err) {
+    logger.error('Goal reminder pass failed', { err: err.message });
   }
   try {
     // Fire workflow events for quote responses whose 15-min toggle window has

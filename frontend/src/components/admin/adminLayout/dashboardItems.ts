@@ -11,7 +11,7 @@
  * is not available is not offered and never rendered.
  */
 import {
-  AlertTriangle, Archive, Calendar, Clock, Download, Eye, FileText, FolderKanban, HardDrive, Heart, Image, Inbox,
+  AlertTriangle, Archive, BarChart3, Calendar, Clock, Download, Eye, FileText, FolderKanban, HardDrive, Heart, Image, Inbox,
   Receipt, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { useFeatureFlags, type FeatureFlags } from '../../../contexts/FeatureFlagsContext';
@@ -31,6 +31,7 @@ export type DashboardLane = 'stat' | 'wide' | 'main' | 'side' | 'crm-tile' | 'cr
 interface Access {
   flags: FeatureFlags;
   can: (permission: string) => boolean;
+  isSuperAdmin: boolean;
 }
 
 export interface DashboardItem {
@@ -67,9 +68,15 @@ export const DASHBOARD_ITEMS: DashboardItem[] = [
     available: ({ flags, can }) => flags.workflows && can('workflows.view'),
   },
   { id: 'activity', labelKey: 'admin.recentActivity', label: 'Recent Activity', icon: Clock, lane: 'side', available: analytics },
-  { id: 'crm-revenue-month', labelKey: 'crmOverview.revenue.month', label: 'Revenue · last 30 days', icon: TrendingUp, lane: 'crm-tile', available: invoices },
-  { id: 'crm-revenue-quarter', labelKey: 'crmOverview.revenue.quarter', label: 'Revenue · last 90 days', icon: TrendingUp, lane: 'crm-tile', available: invoices },
-  { id: 'crm-revenue-year', labelKey: 'crmOverview.revenue.year', label: 'Revenue · last 365 days', icon: TrendingUp, lane: 'crm-tile', available: invoices },
+  {
+    // The endpoint also asks for the complete CRM view, which only a super
+    // admin has (and with it bills.view and accounting.view).
+    id: 'statistics', labelKey: 'accounting.subnav.statistics', label: 'Statistics', icon: BarChart3, lane: 'wide',
+    available: ({ flags, isSuperAdmin }) => flags.accounting && flags.financialStatistics && isSuperAdmin,
+  },
+  { id: 'crm-revenue-month', labelKey: 'crmOverview.revenue.month', label: 'Paid revenue · last 30 days', icon: TrendingUp, lane: 'crm-tile', available: invoices },
+  { id: 'crm-revenue-quarter', labelKey: 'crmOverview.revenue.quarter', label: 'Paid revenue · last 90 days', icon: TrendingUp, lane: 'crm-tile', available: invoices },
+  { id: 'crm-revenue-year', labelKey: 'crmOverview.revenue.year', label: 'Paid revenue · last 365 days', icon: TrendingUp, lane: 'crm-tile', available: invoices },
   { id: 'crm-outstanding', labelKey: 'crmOverview.outstanding', label: 'Outstanding payments', icon: Wallet, lane: 'crm-tile', available: invoices },
   {
     id: 'crm-quotes', labelKey: 'crmOverview.quotes.title', label: 'Quotes', icon: FileText, lane: 'crm-block',
@@ -81,8 +88,8 @@ export const DASHBOARD_ITEMS: DashboardItem[] = [
 /** The items this admin's features and permissions allow, in built-in order. */
 export function useAvailableDashboardItems(): DashboardItem[] {
   const { flags } = useFeatureFlags();
-  const { hasPermission } = usePermissions();
-  return DASHBOARD_ITEMS.filter((item) => item.available({ flags, can: hasPermission }));
+  const { hasPermission, isSuperAdmin } = usePermissions();
+  return DASHBOARD_ITEMS.filter((item) => item.available({ flags, can: hasPermission, isSuperAdmin }));
 }
 
 /** The items on this admin's dashboard, in their order. */

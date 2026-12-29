@@ -34,6 +34,7 @@ import { UpdateNotification } from '../../components/admin/UpdateNotification';
 import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
 import { WhatsNewBanner } from '../../components/admin/WhatsNewBanner';
 import { CrmOverviewSection } from '../../components/admin/CrmOverviewSection';
+import { StatisticsDashboardSection } from '../../components/admin/StatisticsDashboardSection';
 import { ProjectsDashboardCard } from '../../components/admin/ProjectsDashboardCard';
 import { useQuery } from '@tanstack/react-query';
 import { eventsService } from '../../services/events.service';
@@ -336,6 +337,8 @@ export const AdminDashboard: React.FC = () => {
     switch (item.id) {
       case 'projects':
         return <ProjectsDashboardCard />;
+      case 'statistics':
+        return <StatisticsDashboardSection />;
       case 'expiring':
         return (
           <Card padding="md">

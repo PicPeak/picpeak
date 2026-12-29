@@ -5008,6 +5008,12 @@
         "title": "Mehrere Kategorien pro Foto",
         "description": "Ein Foto kann in mehreren Kategorien sein, zum Beispiel Gruppenfotos und Party. Gäste können mehrere Kategorie-Filter wählen und sehen die Fotos, die in allen davon sind. Schalten Sie dies aus, behält jedes Foto eine Kategorie, die erste; die anderen bleiben gespeichert.",
         "requires": "Benötigt „Ordner getrennt von Kategorien“."
+      },
+      "financialStatistics": {
+        "title": "Statistik und Ziele",
+        "description": "Umsatz nach Quelle, Kosten und Gewinn pro Monat und Jahr, mit Jahreszielen, die Ihre Ferien berücksichtigen, und optionaler Erinnerungsmail. Umfasst das ganze Studio, daher sehen nur Super-Admins die Zahlen.",
+        "sidebar": "Statistik",
+        "requiresAccounting": "Bitte zuerst Buchhaltung aktivieren — die Statistik liegt im Buchhaltungsbereich."
       }
     },
     "customerSurface": {
@@ -9910,7 +9916,8 @@
     "subnav": {
       "incomingInvoices": "Eingangsrechnungen",
       "expenses": "Aufwände",
-      "taxReport": "Steuer"
+      "taxReport": "Steuer",
+      "statistics": "Statistik"
     },
     "taxTreatment": {
       "domestic": "Inland (mit MWST)",
@@ -10037,7 +10044,9 @@
       "proof": "Beleg",
       "proofRequired": "Ein Beleg ist erforderlich.",
       "proofExisting": "Es ist bereits ein Beleg angehängt — neuen hochladen, um ihn zu ersetzen.",
-      "viewProof": "Beleg"
+      "viewProof": "Beleg",
+      "date": "Datum",
+      "dateFallback": "Ohne Datum zählt der Aufwand am Tag der Erfassung."
     },
     "expenseKind": {
       "amount": "Betrag",
@@ -10776,7 +10785,11 @@
     },
     "cancelledFootnote_one": "{{count}} stornierte Rechnung — Betrag nicht in den Summen enthalten (für lückenlose Nummernfolge dargestellt).",
     "cancelledFootnote_other": "{{count}} stornierte Rechnungen — Beträge nicht in den Summen enthalten (für lückenlose Nummernfolge dargestellt).",
-    "costsErrorTitle": "Kosten konnten nicht geladen werden"
+    "costsErrorTitle": "Kosten konnten nicht geladen werden",
+    "photoSales": {
+      "title": "Fotoverkäufe per Karte: {{amount}}",
+      "body": "{{orders}} Bestellung(en), brutto. Sie haben keine Rechnung und keine erfasste MWST und sind deshalb weder in den Summen hier noch im Treuhänder-Export enthalten. Klären Sie mit Ihrem Treuhänder, wie sie zu deklarieren sind."
+    }
   },
   "booking": {
     "status": {
@@ -13241,10 +13254,10 @@
     "title": "CRM-Übersicht",
     "loadError": "CRM-Kennzahlen konnten nicht geladen werden. Prüfen Sie, ob Sie die Berechtigung bills.view oder quotes.view besitzen und ob das Backend auf dem aktuellen Stand ist.",
     "revenue": {
-      "month": "Umsatz · letzte 30 Tage",
-      "quarter": "Umsatz · letzte 90 Tage",
-      "yearCalendar": "Umsatz · dieses Jahr",
-      "year": "Umsatz · letzte 365 Tage",
+      "month": "Bezahlter Umsatz · letzte 30 Tage",
+      "quarter": "Bezahlter Umsatz · letzte 90 Tage",
+      "yearCalendar": "Bezahlter Umsatz · dieses Jahr",
+      "year": "Bezahlter Umsatz · letzte 365 Tage",
       "toggleHint": "Tippen, um den Zeitraum zu wechseln"
     },
     "outstanding": "Offene Zahlungen",
@@ -15734,5 +15747,103 @@
       "dropped": "„{{name}}“ an Position {{position}} von {{total}} abgelegt.",
       "cancelled": "Verschieben abgebrochen, „{{name}}“ ist wieder an seinem Platz."
     }
+  },
+  "statistics": {
+    "title": "Statistik",
+    "intro": "Umsatz, Kosten und Gewinn pro Monat und Jahr. Rechnungen zählen am Rechnungsdatum, ohne MWST. Ein Richtwert, kein Steuerdokument.",
+    "tab": {
+      "year": "Jahr",
+      "years": "Alle Jahre",
+      "goals": "Ziele"
+    },
+    "previousYear": "Vorheriges Jahr",
+    "nextYear": "Nächstes Jahr",
+    "currency": "Währung",
+    "revenue": "Umsatz",
+    "costs": "Kosten",
+    "profit": "Gewinn",
+    "total": "Total",
+    "month": "Monat",
+    "year": "Jahr",
+    "compare": "{{change}} gegenüber {{year}}",
+    "empty": "Noch kein Umsatz und keine Kosten im Jahr {{year}}.",
+    "emptyYears": "Noch kein Umsatz und keine Kosten.",
+    "loadFailed": "Die Statistik konnte nicht geladen werden.",
+    "completeViewRequired": "Die Statistik umfasst das ganze Studio. Ihr Konto sieht nur die eigenen Dokumente, deshalb ist sie für Sie nicht verfügbar. Fragen Sie einen Super-Admin.",
+    "openDeposits": "Erhaltene Anzahlungen, noch nicht verrechnet: {{amount}}. Sie zählen, sobald sie auf einer Rechnung stehen.",
+    "pendingRebill": "Noch an Kunden weiterzuverrechnende Kosten: {{amount}}",
+    "chfExpenses": "Eigene Aufwände werden in CHF geführt und sind in den Zahlen in {{currency}} nicht enthalten.",
+    "source": {
+      "services": "Dienstleistungen",
+      "prints": "Printverkäufe",
+      "photoSales": "Fotoverkäufe per Karte (brutto)",
+      "rebillMarkup": "Aufschlag auf weiterverrechnete Kosten",
+      "rebilledCosts": "Weiterverrechnete Kosten",
+      "incoming": "Eingangsrechnungen",
+      "expenses": "Eigene Aufwände"
+    },
+    "chart": {
+      "revenue": "Umsatz pro Monat",
+      "revenueHint": "Weiterverrechnete Kosten zählen nicht zum Ziel.",
+      "profit": "Kosten und Gewinn pro Monat",
+      "revenueYear": "Umsatzziel im Jahresverlauf",
+      "profitYear": "Gewinnziel im Jahresverlauf",
+      "revenuePerYear": "Umsatz pro Jahr",
+      "profitPerYear": "Kosten und Gewinn pro Jahr"
+    },
+    "goal": {
+      "revenue": "Umsatzziel",
+      "profit": "Gewinnziel",
+      "of": "von {{goal}}",
+      "reached": "Jahresziel erreicht",
+      "monthTarget": "Ziel diesen Monat",
+      "monthActual": "Bisher diesen Monat",
+      "monthMissing": "Fehlt diesen Monat noch",
+      "catchUp": "Nötig, um diesen Monat aufzuholen",
+      "target": "Monatsziel",
+      "profitTarget": "Gewinnziel pro Monat",
+      "plan": "Plan",
+      "actual": "Bisher erreicht",
+      "ahead": "Frühere Monate lagen über dem Plan, daher fehlt weniger, als dieser Monat allein vermuten lässt.",
+      "otherCurrency": "Das Ziel für {{year}} ist in {{currency}} festgelegt und wird hier nicht angezeigt."
+    },
+    "goals": {
+      "title": "Ziele für {{year}}",
+      "hint": "Das Ziel wird auf die Monate verteilt, in denen Sie arbeiten. Lassen Sie ein Feld leer, wenn Sie kein Ziel möchten.",
+      "revenueHint": "Kosten, die Sie an Kunden weiterverrechnen, zählen nicht, nur Ihr Aufschlag darauf.",
+      "profitHint": "Umsatz minus alle erfassten Kosten.",
+      "saved": "Ziele gespeichert.",
+      "saveFailed": "Die Ziele konnten nicht gespeichert werden.",
+      "readOnly": "Sie können die Ziele sehen, Ihre Rolle darf sie aber nicht ändern.",
+      "currencyChanged": "Die Ziele wurden in {{old}} festgelegt ({{amounts}}). Geben Sie sie in {{currency}} neu ein; bis dahin gibt es kein Ziel und keine Erinnerung."
+    },
+    "holidays": {
+      "title": "Ferien",
+      "hint": "Freie Tage senken das Ziel ihres Monats, die anderen Monate tragen etwas mehr. Ein ganz freier Monat hat kein Ziel.",
+      "from": "Erster Tag",
+      "to": "Letzter Tag",
+      "label": "Name (optional)",
+      "outside": "Nicht im Jahr {{year}}",
+      "order": "Endet vor dem Beginn",
+      "remove": "Ferien entfernen",
+      "add": "Ferien hinzufügen",
+      "addMonth": "Ganzen Monat hinzufügen…",
+      "days": "Freie Tage: {{days}}",
+      "missing": "Geben Sie für alle Ferien den ersten und den letzten Tag ein."
+    },
+    "reminder": {
+      "title": "Erinnerung",
+      "enable": "Eine Woche vor Monatsende eine E-Mail senden, wenn noch etwas fehlt",
+      "hint": "Höchstens eine E-Mail pro Monat und keine, wenn Sie auf Kurs sind. Nur Super-Admins können sie erhalten, weil sie Zahlen des ganzen Studios zeigt.",
+      "recipients": "Senden an",
+      "recipientMissing": "Wählen Sie, wer die Erinnerung erhält."
+    },
+    "dashboard": {
+      "title": "Dieser Monat",
+      "open": "Statistik öffnen"
+    },
+    "previousRevenue": "Umsatz {{year}}",
+    "compareMonths": "{{months}}: {{change}} gegenüber {{year}}",
+    "otherCurrencies": "Nur Zahlen in {{currency}}. Es gibt auch Umsatz in {{others}}: Wählen Sie oben die Währung."
   }
 }

@@ -9,7 +9,7 @@
 import React from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Landmark, Calculator, Inbox, Wallet } from 'lucide-react';
+import { Landmark, Calculator, Inbox, Wallet, BarChart3 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useFeatureFlags, type FeatureKey } from '../../contexts/FeatureFlagsContext';
 import { useSectionLanding } from './adminLayout/useSectionLanding';
@@ -51,6 +51,13 @@ export function useAccountingNavItems(): AccountingNavItem[] {
       label: t('accounting.subnav.taxReport', 'Tax'),
       icon: Calculator,
       featureFlag: 'taxReport',
+    },
+    {
+      key: 'statistics',
+      to: '/admin/accounting/statistics',
+      label: t('accounting.subnav.statistics', 'Statistics'),
+      icon: BarChart3,
+      featureFlag: 'financialStatistics',
     },
     // Chart of accounts moved to Settings → Accounting (all accounting config
     // lives there now); this section keeps only the operational pages.

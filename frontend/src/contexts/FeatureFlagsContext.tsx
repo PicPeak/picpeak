@@ -46,6 +46,7 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   // Tax / Steuer report sub-tab. Independent toggle; forced off when
   // `bills` is off (no invoices → nothing to report).
   taxReport: false,
+  financialStatistics: false,
   // Hours logging master (migration 129). Off by default — admin
   // enables in Settings → Features once they're ready to surface the
   // per-customer Hours card.
@@ -154,6 +155,7 @@ function applyDependencyRules(flags: FeatureFlags): FeatureFlags {
   // independent of Bills now — it relocated permanently into Accounting.
   if (out.accounting === false) {
     out.taxReport = false;
+    out.financialStatistics = false;
     out.incomingInvoices = false;
     out.expenses = false;
   }

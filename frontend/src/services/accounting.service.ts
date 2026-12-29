@@ -77,6 +77,8 @@ export interface Expense {
   paidAt: string | null;
   paymentMethod: PaymentMethod | null;
   status: string;
+  /** The day it was incurred; null = the day it was entered. */
+  expenseDate: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -181,6 +183,7 @@ export interface ExpensePayload {
   categoryId?: number | null;
   supplierName?: string | null;
   description?: string | null;
+  expenseDate?: string;      // yyyy-mm-dd, '' = the day it was entered
   taxTreatment?: TaxTreatment;
 }
 
@@ -194,6 +197,7 @@ function expenseFormData(payload: ExpensePayload, file?: File | null): FormData 
   if (payload.categoryId != null) fd.append('categoryId', String(payload.categoryId));
   if (payload.supplierName) fd.append('supplierName', payload.supplierName);
   if (payload.description) fd.append('description', payload.description);
+  if (payload.expenseDate != null) fd.append('expenseDate', payload.expenseDate);
   if (payload.taxTreatment) fd.append('taxTreatment', payload.taxTreatment);
   if (file) fd.append('proof', file);
   return fd;

@@ -44,6 +44,8 @@ const { getAppSetting } = require('../utils/appSettings');
 const { getVatRegisteredSetting } = require('../utils/vatRegistration');
 const { t } = require('./pdf-i18n');
 const { orPaidAwaitingDelivery } = require('./invoice/helpers');
+const { whereExpenseDate } = require('../utils/expenseDate');
+const { listCardPhotoSales } = require('./cardPhotoSales');
 const { formatMinor, formatDate } = pdfService._internal;
 
 // Rows we WANT to surface in the tax report. `cancelled` is included
@@ -185,8 +187,8 @@ function byDate(a, b) {
  *      payables. Accrual date = invoice_date, falling back to created_at.
  *      Excludes declined + duplicate rows (not real costs).
  *   2. expenses (`expenses`) — internal own-costs (mileage / per-diem /
- *      amount). Accrual date = created_at (no separate invoice date on
- *      internal expenses). Excludes declined status + duplikat/abgelehnt
+ *      amount). Accrual date = expense_date, falling back to
+ *      created_at. Excludes declined status + duplikat/abgelehnt
  *      disposition.
  *
  * Both book to an event OR the company (event_id NULL = company); the
@@ -297,7 +299,7 @@ async function loadCosts({ from, to, cur }) {
   const isChf = cur === 'CHF';
   const q = db('expenses')
     .leftJoin('events', 'expenses.event_id', 'events.id')
-    .whereRaw('expenses.created_at >= ? AND expenses.created_at < ?', [from, beforeEnd])
+    .modify(whereExpenseDate, from, to, beforeEnd)
     .whereNot('expenses.status', 'declined')
     .whereNotIn('expenses.disposition', ['duplikat', 'abgelehnt']);
   // CHF report includes every expense (all carry a CHF base). A
@@ -307,6 +309,7 @@ async function loadCosts({ from, to, cur }) {
     .orderBy('expenses.created_at', 'asc')
     .select(
       'expenses.id',
+      'expenses.expense_date',
       'expenses.created_at',
       'expenses.supplier_name',
       'expenses.description',
@@ -335,7 +338,7 @@ async function loadCosts({ from, to, cur }) {
     push({
       id: r.id,
       source: 'expense',
-      date: r.created_at,
+      date: r.expense_date || r.created_at,
       supplierLabel: (r.supplier_name && String(r.supplier_name).trim()) || '',
       description: r.description || '',
       eventName: r.event_id ? (r.event_name || '') : '',
@@ -591,8 +594,18 @@ async function getTaxReport({ from, to, currency, includeCosts = true } = {}) {
     ];
     ledger.sort(byDate);
 
+    // Photo sales paid by card have no invoice and no recorded VAT. They stand
+    // on their own beside the report and are in none of its totals. Null when
+    // there are none in the period.
+    const cardSales = await listCardPhotoSales({ from, to, currency: cur });
+    const photoSales = cardSales.length ? {
+      count: cardSales.length,
+      totalMinor: cardSales.reduce((sum, o) => sum + o.amountMinor, 0),
+    } : null;
+
     return {
       rows,
+      photoSales,
       totalsByVatRate,
       grandTotalNet,
       grandTotalVat,
@@ -995,6 +1008,18 @@ async function renderTaxReportPdf({ from, to, currency, locale, scope } = {}) {
             { width: page.contentWidth - totalsBoxWidth - 20, align: 'left' }
           );
       }
+      // Card photo sales, below the footnote: in none of the totals.
+      if (showIncome && report.photoSales) {
+        doc.font(fonts.body).fontSize(8).fillColor('#555')
+          .text(
+            t(useLocale, 'tax_photo_sales_note', {
+              count: report.photoSales.count,
+              total: formatMinor(report.photoSales.totalMinor, report.currency, intlLocale),
+            }),
+            leftMargin, report.cancelledCount > 0 ? totalsTop + 26 : totalsTop,
+            { width: page.contentWidth - totalsBoxWidth - 20, align: 'left' }
+          );
+      }
 
       // Page x of N footer (bottom-right). Done after all body
       // rendering via PDFKit's bufferPages so we know the final count
@@ -1123,6 +1148,13 @@ async function renderTaxReportCsv({ from, to, currency, locale, scope } = {}) {
     if (xScope !== 'cost') sline('tax_summary_income', summary.incomeNetMinor, summary.incomeVatMinor, summary.incomeGrossMinor);
     if (xScope !== 'income') sline('tax_summary_costs', summary.costNetMinor, summary.costVatMinor, summary.costGrossMinor);
     if (xScope === 'all') sline('tax_summary_result', summary.resultNetMinor, summary.vatPayableMinor, summary.resultGrossMinor);
+  }
+  if (xScope !== 'cost' && report.photoSales) {
+    lines.push('');
+    lines.push(escape(t(useLocale, 'tax_photo_sales_note', {
+      count: report.photoSales.count,
+      total: `${minorToDotDecimal(report.photoSales.totalMinor)} ${report.currency}`,
+    })));
   }
 
   const content = lines.join('\r\n') + '\r\n';

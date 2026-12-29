@@ -4275,6 +4275,12 @@
         "title": "Several categories per photo",
         "description": "A photo can be in more than one category, for example Group photos and Party. Guests can pick several category filters and see the photos that are in all of them. Turning this off keeps one category per photo, the first one; the others stay stored.",
         "requires": "Needs Folders separate from categories."
+      },
+      "financialStatistics": {
+        "title": "Statistics and goals",
+        "description": "Revenue by source, costs and profit per month and year, with yearly goals that take your holidays into account and an optional reminder email. Covers the whole studio, so only super admins see the figures.",
+        "sidebar": "Statistics",
+        "requiresAccounting": "Enable Accounting first — Statistics live in the Accounting section."
       }
     },
     "customerSurface": {
@@ -9945,7 +9951,8 @@
     "subnav": {
       "incomingInvoices": "Incoming invoices",
       "expenses": "Expenses",
-      "taxReport": "Tax"
+      "taxReport": "Tax",
+      "statistics": "Statistics"
     },
     "taxTreatment": {
       "domestic": "Domestic (with VAT)",
@@ -10072,7 +10079,9 @@
       "proof": "Proof",
       "proofRequired": "A proof file is required.",
       "proofExisting": "A proof file is already attached — upload a new one to replace it.",
-      "viewProof": "Proof"
+      "viewProof": "Proof",
+      "date": "Date",
+      "dateFallback": "Without a date it counts on the day it was entered."
     },
     "expenseKind": {
       "amount": "Amount",
@@ -10811,7 +10820,11 @@
     },
     "cancelledFootnote_one": "{{count}} cancelled invoice(s) — amounts excluded from totals (shown for audit-trail continuity).",
     "cancelledFootnote_other": "{{count}} cancelled invoice(s) — amounts excluded from totals (shown for audit-trail continuity).",
-    "costsErrorTitle": "Costs could not be loaded"
+    "costsErrorTitle": "Costs could not be loaded",
+    "photoSales": {
+      "title": "Photo sales by card: {{amount}}",
+      "body": "{{orders}} order(s), gross. They have no invoice and no recorded VAT, so they are not part of the totals here or of the accountant export. Check with your accountant how to declare them."
+    }
   },
   "booking": {
     "status": {
@@ -13276,10 +13289,10 @@
     "title": "CRM overview",
     "loadError": "Could not load CRM stats. Check that you have bills.view or quotes.view permission and that the backend is on the latest build.",
     "revenue": {
-      "month": "Revenue · last 30 days",
-      "quarter": "Revenue · last 90 days",
-      "yearCalendar": "Revenue · this year",
-      "year": "Revenue · last 365 days",
+      "month": "Paid revenue · last 30 days",
+      "quarter": "Paid revenue · last 90 days",
+      "yearCalendar": "Paid revenue · this year",
+      "year": "Paid revenue · last 365 days",
       "toggleHint": "Tap to switch window"
     },
     "outstanding": "Outstanding payments",
@@ -15769,5 +15782,103 @@
       "dropped": "“{{name}}” dropped at position {{position}} of {{total}}.",
       "cancelled": "Move cancelled, “{{name}}” is back in its place."
     }
+  },
+  "statistics": {
+    "title": "Statistics",
+    "intro": "Revenue, costs and profit by month and year. Invoices count on their issue date, without VAT. A guideline, not a tax document.",
+    "tab": {
+      "year": "Year",
+      "years": "All years",
+      "goals": "Goals"
+    },
+    "previousYear": "Previous year",
+    "nextYear": "Next year",
+    "currency": "Currency",
+    "revenue": "Revenue",
+    "costs": "Costs",
+    "profit": "Profit",
+    "total": "Total",
+    "month": "Month",
+    "year": "Year",
+    "compare": "{{change}} compared with {{year}}",
+    "empty": "No revenue or costs in {{year}} yet.",
+    "emptyYears": "No revenue or costs yet.",
+    "loadFailed": "Could not load the statistics.",
+    "completeViewRequired": "The statistics cover the whole studio. Your account only sees its own documents, so they are not available to you. Ask a super admin.",
+    "openDeposits": "Deposits received, not invoiced yet: {{amount}}. They count once they are on an invoice.",
+    "pendingRebill": "Costs still to pass on to clients: {{amount}}",
+    "chfExpenses": "Own expenses are kept in CHF and are not part of the figures in {{currency}}.",
+    "source": {
+      "services": "Services",
+      "prints": "Print sales",
+      "photoSales": "Photo sales by card (gross)",
+      "rebillMarkup": "Markup on passed-on costs",
+      "rebilledCosts": "Passed-on costs",
+      "incoming": "Incoming invoices",
+      "expenses": "Own expenses"
+    },
+    "chart": {
+      "revenue": "Revenue by month",
+      "revenueHint": "Passed-on costs do not count towards the target.",
+      "profit": "Costs and profit by month",
+      "revenueYear": "Revenue goal over the year",
+      "profitYear": "Profit goal over the year",
+      "revenuePerYear": "Revenue by year",
+      "profitPerYear": "Costs and profit by year"
+    },
+    "goal": {
+      "revenue": "Revenue goal",
+      "profit": "Profit goal",
+      "of": "of {{goal}}",
+      "reached": "Yearly goal reached",
+      "monthTarget": "Target this month",
+      "monthActual": "So far this month",
+      "monthMissing": "Still missing this month",
+      "catchUp": "Needed this month to catch up",
+      "target": "Monthly target",
+      "profitTarget": "Profit target",
+      "plan": "Plan",
+      "actual": "Reached so far",
+      "ahead": "Earlier months were ahead of plan, so less is missing than this month alone suggests.",
+      "otherCurrency": "The goal for {{year}} is set in {{currency}} and is not shown here."
+    },
+    "goals": {
+      "title": "Goals for {{year}}",
+      "hint": "The goal is spread over the months you work. Leave a field empty for no goal.",
+      "revenueHint": "Costs you pass on to a client do not count, only your markup on them.",
+      "profitHint": "Revenue minus all recorded costs.",
+      "saved": "Goals saved.",
+      "saveFailed": "Could not save the goals.",
+      "readOnly": "You can see the goals, but your role cannot change them.",
+      "currencyChanged": "The goals were set in {{old}} ({{amounts}}). Enter them again in {{currency}}; until then there is no goal and no reminder."
+    },
+    "holidays": {
+      "title": "Holidays",
+      "hint": "Days off lower the target of their month, and the other months carry a little more. A month that is off completely has no target.",
+      "from": "First day",
+      "to": "Last day",
+      "label": "Name (optional)",
+      "outside": "Not in {{year}}",
+      "order": "Ends before it starts",
+      "remove": "Remove holiday",
+      "add": "Add holiday",
+      "addMonth": "Add a whole month…",
+      "days": "Days off: {{days}}",
+      "missing": "Enter the first and the last day of every holiday."
+    },
+    "reminder": {
+      "title": "Reminder",
+      "enable": "Send an email a week before the month ends when something is still missing",
+      "hint": "At most one email a month, and none when you are on track. Only super admins can get it, because it shows figures of the whole studio.",
+      "recipients": "Send to",
+      "recipientMissing": "Choose who gets the reminder."
+    },
+    "dashboard": {
+      "title": "This month",
+      "open": "Open statistics"
+    },
+    "previousRevenue": "Revenue {{year}}",
+    "compareMonths": "{{months}}: {{change}} compared with {{year}}",
+    "otherCurrencies": "Only figures in {{currency}}. There is also revenue in {{others}}: choose the currency above."
   }
 }

@@ -3663,6 +3663,12 @@
         "title": "Več kategorij na fotografijo",
         "description": "Fotografija je lahko v več kategorijah, na primer Skupinske fotografije in Zabava. Gostje lahko izberejo več filtrov kategorij in vidijo fotografije, ki so v vseh. Če to izklopite, ima vsaka fotografija eno kategorijo, prvo; ostale ostanejo shranjene.",
         "requires": "Potrebuje Mape ločene od kategorij."
+      },
+      "financialStatistics": {
+        "title": "Statistika in cilji",
+        "description": "Prihodki po viru, stroški in dobiček po mesecih in letih, z letnimi cilji, ki upoštevajo dopust, in izbirnim opomnikom po e-pošti. Zajema ves studio, zato podatke vidijo samo super skrbniki.",
+        "sidebar": "Statistika",
+        "requiresAccounting": "Najprej omogočite Računovodstvo — statistika je v razdelku Računovodstvo."
       }
     },
     "customerSurface": {
@@ -8149,7 +8155,8 @@
     "subnav": {
       "incomingInvoices": "Prejeti računi",
       "expenses": "Stroški",
-      "taxReport": "Davek"
+      "taxReport": "Davek",
+      "statistics": "Statistika"
     },
     "taxTreatment": {
       "domestic": "Domače (z DDV)",
@@ -8272,7 +8279,9 @@
       "proof": "Dokazilo",
       "proofRequired": "Datoteka dokazila je obvezna.",
       "proofExisting": "Dokazilo je že priloženo — naložite novo, če ga želite zamenjati.",
-      "viewProof": "Dokazilo"
+      "viewProof": "Dokazilo",
+      "date": "Datum",
+      "dateFallback": "Brez datuma se šteje na dan vnosa."
     },
     "expenseKind": {
       "amount": "Znesek",
@@ -8772,7 +8781,11 @@
     },
     "cancelledFootnote_one": "{{count}} preklican račun — znesek ni vključen v vsote (prikazano zaradi neprekinjene revizijske sledi).",
     "cancelledFootnote_other": "{{count}} preklicanih računov — zneski niso vključeni v vsote (prikazani zaradi neprekinjene revizijske sledi).",
-    "costsErrorTitle": "Stroškov ni bilo mogoče naložiti"
+    "costsErrorTitle": "Stroškov ni bilo mogoče naložiti",
+    "photoSales": {
+      "title": "Prodaja fotografij s kartico: {{amount}}",
+      "body": "Naročila: {{orders}}, bruto. Nimajo računa in zabeleženega DDV, zato niso del vsot tukaj niti izvoza za računovodjo. Pri računovodji preverite, kako jih prijaviti."
+    }
   },
   "quotes": {
     "errors": {
@@ -10759,10 +10772,10 @@
     "title": "Pregled CRM",
     "loadError": "Statistike CRM ni bilo mogoče naložiti. Preverite, ali imate dovoljenje bills.view ali quotes.view in ali je backend posodobljen na najnovejšo različico.",
     "revenue": {
-      "month": "Prihodki · zadnjih 30 dni",
-      "quarter": "Prihodki · zadnjih 90 dni",
-      "yearCalendar": "Prihodki · letos",
-      "year": "Prihodki · zadnjih 365 dni",
+      "month": "Plačani prihodki · zadnjih 30 dni",
+      "quarter": "Plačani prihodki · zadnjih 90 dni",
+      "yearCalendar": "Plačani prihodki · letos",
+      "year": "Plačani prihodki · zadnjih 365 dni",
       "toggleHint": "Tapnite za spremembo obdobja"
     },
     "outstanding": "Neplačane obveznosti",
@@ -11446,5 +11459,103 @@
       "dropped": "»{{name}}« spuščen na položaj {{position}} od {{total}}.",
       "cancelled": "Premik preklican, »{{name}}« je spet na svojem mestu."
     }
+  },
+  "statistics": {
+    "title": "Statistika",
+    "intro": "Prihodki, stroški in dobiček po mesecih in letih. Računi se štejejo na datum izdaje, brez DDV. Okvirne vrednosti, ne davčni dokument.",
+    "tab": {
+      "year": "Leto",
+      "years": "Vsa leta",
+      "goals": "Cilji"
+    },
+    "previousYear": "Prejšnje leto",
+    "nextYear": "Naslednje leto",
+    "currency": "Valuta",
+    "revenue": "Prihodki",
+    "costs": "Stroški",
+    "profit": "Dobiček",
+    "total": "Skupaj",
+    "month": "Mesec",
+    "year": "Leto",
+    "compare": "{{change}} v primerjavi z {{year}}",
+    "empty": "V letu {{year}} še ni prihodkov ali stroškov.",
+    "emptyYears": "Prihodkov ali stroškov še ni.",
+    "loadFailed": "Statistike ni bilo mogoče naložiti.",
+    "completeViewRequired": "Statistika zajema ves studio. Vaš račun vidi samo svoje dokumente, zato vam ni na voljo. Obrnite se na super skrbnika.",
+    "openDeposits": "Prejeti polozi, še brez računa: {{amount}}. Štejejo, ko so na računu.",
+    "pendingRebill": "Stroški, ki jih je še treba zaračunati strankam: {{amount}}",
+    "chfExpenses": "Lastni stroški se vodijo v CHF in niso del zneskov v {{currency}}.",
+    "source": {
+      "services": "Storitve",
+      "prints": "Prodaja odtisov",
+      "photoSales": "Prodaja fotografij s kartico (bruto)",
+      "rebillMarkup": "Pribitek na prenesene stroške",
+      "rebilledCosts": "Preneseni stroški",
+      "incoming": "Prejeti računi",
+      "expenses": "Lastni stroški"
+    },
+    "chart": {
+      "revenue": "Prihodki po mesecih",
+      "revenueHint": "Preneseni stroški se ne štejejo v cilj.",
+      "profit": "Stroški in dobiček po mesecih",
+      "revenueYear": "Cilj prihodkov skozi leto",
+      "profitYear": "Cilj dobička skozi leto",
+      "revenuePerYear": "Prihodki po letih",
+      "profitPerYear": "Stroški in dobiček po letih"
+    },
+    "goal": {
+      "revenue": "Cilj prihodkov",
+      "profit": "Cilj dobička",
+      "of": "od {{goal}}",
+      "reached": "Letni cilj dosežen",
+      "monthTarget": "Cilj ta mesec",
+      "monthActual": "Doslej ta mesec",
+      "monthMissing": "Še manjka ta mesec",
+      "catchUp": "Potrebno ta mesec za nadoknaditev",
+      "target": "Mesečni cilj",
+      "profitTarget": "Mesečni cilj dobička",
+      "plan": "Načrt",
+      "actual": "Doseženo doslej",
+      "ahead": "Prejšnji meseci so bili pred načrtom, zato manjka manj, kot kaže samo ta mesec.",
+      "otherCurrency": "Cilj za {{year}} je določen v {{currency}} in tukaj ni prikazan."
+    },
+    "goals": {
+      "title": "Cilji za {{year}}",
+      "hint": "Cilj se porazdeli na mesece, ko delate. Polje pustite prazno, če cilja ne želite.",
+      "revenueHint": "Stroški, ki jih prenesete na stranko, se ne štejejo, le vaš pribitek.",
+      "profitHint": "Prihodki minus vsi zabeleženi stroški.",
+      "saved": "Cilji shranjeni.",
+      "saveFailed": "Ciljev ni bilo mogoče shraniti.",
+      "readOnly": "Cilje lahko vidite, vaša vloga pa jih ne more spreminjati.",
+      "currencyChanged": "Cilji so bili določeni v {{old}} ({{amounts}}). Vnesite jih znova v {{currency}}; do takrat ni cilja ne opomnika."
+    },
+    "holidays": {
+      "title": "Dopust",
+      "hint": "Prosti dnevi znižajo cilj svojega meseca, drugi meseci prevzamejo nekaj več. Povsem prost mesec nima cilja.",
+      "from": "Prvi dan",
+      "to": "Zadnji dan",
+      "label": "Ime (neobvezno)",
+      "outside": "Ni v letu {{year}}",
+      "order": "Konča se pred začetkom",
+      "remove": "Odstrani dopust",
+      "add": "Dodaj dopust",
+      "addMonth": "Dodaj cel mesec…",
+      "days": "Prosti dnevi: {{days}}",
+      "missing": "Vnesite prvi in zadnji dan vsakega dopusta."
+    },
+    "reminder": {
+      "title": "Opomnik",
+      "enable": "Pošlji e-pošto teden dni pred koncem meseca, če še kaj manjka",
+      "hint": "Največ eno sporočilo na mesec in nobeno, če ste na dobri poti. Prejmejo ga lahko samo super skrbniki, ker prikazuje podatke celotnega studia.",
+      "recipients": "Pošlji na",
+      "recipientMissing": "Izberite, kdo prejme opomnik."
+    },
+    "dashboard": {
+      "title": "Ta mesec",
+      "open": "Odpri statistiko"
+    },
+    "previousRevenue": "Prihodki {{year}}",
+    "compareMonths": "{{months}}: {{change}} v primerjavi z {{year}}",
+    "otherCurrencies": "Samo zneski v {{currency}}. Obstajajo tudi prihodki v {{others}}: valuto izberite zgoraj."
   }
 }
