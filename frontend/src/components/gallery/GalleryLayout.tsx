@@ -854,7 +854,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                     </BrandLink>
                   </>
                 )}
-                . All rights reserved.
+                . {t('gallery.allRightsReserved', 'All rights reserved')}.
               </>
             )}
             <PoweredBy inline />

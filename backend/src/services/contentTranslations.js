@@ -14,7 +14,7 @@ const { hasColumnCached } = require('../utils/schemaCache');
 const { parseBooleanInput } = require('../utils/parsers');
 
 /** The UI locales; a gallery text can only be in one the visitor can choose. */
-const TEXT_LANGUAGES = ['en', 'de', 'es', 'fr', 'nl', 'pt', 'ru', 'sl', 'pl'];
+const TEXT_LANGUAGES = ['en', 'de', 'es', 'fr', 'nl', 'pt', 'ru', 'sl', 'pl', 'ar'];
 const TEXT_LANGUAGE_MODES = ['off', 'visitor', 'bilingual'];
 
 /**

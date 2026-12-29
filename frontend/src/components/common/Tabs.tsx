@@ -44,7 +44,7 @@ export function Tabs<T extends string>({ items, value, onChange, className, ...r
 
   return (
     <div className={clsx('shrink-0 shadow-[inset_0_-1px_0_var(--ui-line)] overflow-x-auto overflow-y-hidden', className)}>
-      <div className="flex gap-8" role="tablist" aria-label={rest['aria-label']}>
+      <div className="flex gap-2 sm:gap-8" role="tablist" aria-label={rest['aria-label']}>
         {items.map((item, index) => {
           const active = item.id === value;
           return (
@@ -58,14 +58,14 @@ export function Tabs<T extends string>({ items, value, onChange, className, ...r
               onClick={() => onChange(item.id)}
               onKeyDown={(e) => onKeyDown(e, index)}
               className={clsx(
-                'py-2 px-1 border-b-2 font-medium text-sm flex items-center gap-2 whitespace-nowrap',
+                'py-2 px-1 border-b-2 font-medium text-sm flex items-center gap-1 sm:gap-2 whitespace-nowrap',
                 active ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-body hover:border-line-strong',
               )}
             >
               {item.icon && <span className="[&>svg]:w-4 [&>svg]:h-4" aria-hidden="true">{item.icon}</span>}
               <span>{item.label}</span>
               {item.count !== undefined && item.count > 0 && (
-                <span className="ml-1 px-2 py-0.5 text-xs font-medium bg-inset text-body rounded-full">{item.count}</span>
+                <span className="sm:ms-1 px-2 py-0.5 text-xs font-medium bg-inset text-body rounded-full">{item.count}</span>
               )}
               {item.dirty && (
                 <span className="w-2 h-2 rounded-full bg-warning" role="img" aria-label={item.dirtyLabel} />

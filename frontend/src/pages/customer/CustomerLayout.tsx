@@ -18,6 +18,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, NavLink, Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { LanguageSelector } from '../../components/common/LanguageSelector';
 import { toast } from 'react-toastify';
 import { customerService } from '../../services/customer.service';
 import {
@@ -192,8 +193,8 @@ export const CustomerLayout: React.FC = () => {
       {/* Sidebar */}
       <aside
         ref={sidebarRef}
-        className={`fixed inset-y-0 left-0 z-50 w-64 border-r bg-surface border-border-token transform transition-transform duration-200 ease-in-out lg:relative lg:translate-x-0 lg:h-screen ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed inset-y-0 start-0 z-50 w-64 border-e bg-surface border-border-token transform transition-transform duration-200 ease-in-out lg:relative lg:translate-x-0 lg:h-screen ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full rtl:lg:translate-x-0'
         }`}
         // Off screen is not out of reach: below lg the closed drawer leaves
         // the tab order and the accessibility tree. Spread, as React 18 does
@@ -254,13 +255,14 @@ export const CustomerLayout: React.FC = () => {
                     isActive ? 'bg-accent-strong text-accent-fg' : 'text-theme hover:bg-elevated'
                   }`}
                 >
-                  <Icon className="w-5 h-5 mr-3" />
+                  <Icon className="w-5 h-5 me-3" />
                   {t(item.labelKey, item.fallback)}
                 </NavLink>
               );
             })}
           </nav>
 
+          <LanguageSelector variant="gallery" className="px-3 [&>div]:bottom-full [&>div]:mb-2" />
           {/* Footer (logout + greeting on a single line, mirrors admin) */}
           <div className="border-t border-border-token px-4 py-3 flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -304,7 +306,7 @@ export const CustomerLayout: React.FC = () => {
             ref={menuButtonRef}
             type="button"
             onClick={() => setSidebarOpen(true)}
-            className="p-2 -ml-2 rounded hover-surface text-theme"
+            className="p-2 -ms-2 rounded hover-surface text-theme"
             aria-label={t('common.menu', 'Menu')}
           >
             <Menu className="w-6 h-6" />
@@ -320,7 +322,7 @@ export const CustomerLayout: React.FC = () => {
         <footer className="py-4 px-4 text-center text-xs text-muted-theme">
           <p>
             {settingsData?.branding_footer_text
-              || `© ${new Date().getFullYear()} ${companyName}. All rights reserved.`}
+              || (<>© {new Date().getFullYear()} <bdi>{companyName}</bdi>. {t('gallery.allRightsReserved', 'All rights reserved')}.</>)}
           </p>
         </footer>
       </div>

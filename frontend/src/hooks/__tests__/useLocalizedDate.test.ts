@@ -31,6 +31,7 @@ describe('useLocalizedDate locale resolution', () => {
     ['pt', 'março', 'quarta-feira'],
     ['ru', 'марта', 'среда'],
     ['sl', 'marec', 'sreda'],
+    ['ar-PS', 'مارس', 'الأربعاء'],
     ['pl', 'marca', 'środa'],
     ['de-DE', 'März', 'Mittwoch'],
     ['pt-BR', 'março', 'quarta-feira'],
@@ -39,6 +40,12 @@ describe('useLocalizedDate locale resolution', () => {
     const { result } = renderHook(() => useLocalizedDate());
     expect(result.current.format(date, 'd MMMM yyyy')).toContain(month);
     expect(result.current.format(date, 'EEEE')).toBe(weekday);
+  });
+
+  it('keeps Latin digits with Arabic month names and times', () => {
+    language = 'ar-EG';
+    const { result } = renderHook(() => useLocalizedDate());
+    expect(result.current.formatDateTime(date, 'd MMMM yyyy')).toBe('4 مارس 2026 12:00');
   });
 
   it('falls back to English for an unknown language', () => {

@@ -1833,7 +1833,9 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
               </div>
             ) : (
               <div
-                className="absolute inset-0 flex items-stretch"
+                // Swipe transforms use physical offsets from the left in every locale.
+                dir="ltr"
+                className="absolute inset-y-0 left-0 flex items-stretch"
                 style={{
                   width: '300%',
                   transform: trackTransform,

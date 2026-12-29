@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { format as dateFnsFormat, formatDistanceToNow as dateFnsFormatDistanceToNow, isValid } from 'date-fns';
-import { de, enUS, es, fr, nl, pl, ptBR, ru, sl } from 'date-fns/locale';
+import { arEG, de, enUS, es, fr, nl, pl, ptBR, ru, sl } from 'date-fns/locale';
 import type { Locale } from 'date-fns';
 import { usePublicSettings } from './usePublicSettings';
 import { expiryDay } from '../utils/expiryDay';
@@ -9,6 +9,7 @@ import { parseCalendarDay } from '../utils/calendarDay';
 // One entry per shipped UI locale (src/i18n/locales). Keyed by base
 // language so a regional tag like `de-DE` or `fr-CH` resolves too.
 const DATE_LOCALES: Record<string, Locale> = {
+  ar: arEG,
   de,
   en: enUS,
   es,

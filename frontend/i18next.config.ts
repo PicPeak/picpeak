@@ -4,7 +4,7 @@ import { typescriptPlugin } from "./scripts/i18nextExtractionHelper";
 
 export default defineConfig({
   // Only the locales that are kept at full key parity are managed by the extractor.
-  // nl/pt/ru/fr/sl/es are deliberately partial and rely on `fallbackLng: 'en'`; letting
+  // ar/nl/pt/ru/fr/sl/es are deliberately partial and rely on `fallbackLng: 'en'`; letting
   // the extractor own them would fill each file with ~2700 empty-string values, and
   // i18next's default `returnEmptyString: true` renders those as blank UI instead of
   // falling back to English.

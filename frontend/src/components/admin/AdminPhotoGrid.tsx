@@ -856,8 +856,9 @@ export const AdminPhotoGrid: React.FC<AdminPhotoGridProps> = ({
                   {photo.filename}
                 </p>
                 {photo.original_filename && photo.original_filename !== photo.filename && (
-                  <p className="text-white/60 text-[10px] truncate mb-1">
-                    Original: {photo.original_filename}
+                  <p className="text-white/60 text-[10px] mb-1" title={photo.original_filename}>
+                    {t('admin.photos.originalFilename', 'Original filename')}
+                    <bdi className="block truncate">{photo.original_filename}</bdi>
                   </p>
                 )}
                 {photo.credit_name && (

@@ -41,6 +41,21 @@ const render = (ui: React.ReactElement) => rtlRender(
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('LanguagesSection', () => {
+  it('offers Arabic both as the original language and as a translated title', () => {
+    const set = vi.fn();
+    const setTexts = vi.fn();
+    const f: EventFields = { ...eventFieldsFromEvent(event, null), text_language_mode: 'visitor', text_primary_language: 'en' };
+    render(<LanguagesSection f={f} set={set} event={event} texts={{}} setTexts={setTexts} />);
+    expect(screen.getByRole('option', { name: 'العربية' })).toHaveValue('ar');
+    fireEvent.click(screen.getByTitle('العربية'));
+    const title = screen.getByLabelText('Gallery title');
+    expect(title).toHaveAttribute('dir', 'rtl');
+    fireEvent.change(title, { target: { value: 'صيف على الساحل' } });
+    expect(setTexts).toHaveBeenCalledWith({ 'event_name:ar': 'صيف على الساحل' });
+    fireEvent.change(screen.getByLabelText('Language of your texts'), { target: { value: 'ar' } });
+    expect(set).toHaveBeenCalledWith({ text_primary_language: 'ar' });
+  });
+
   it('starts off, without tabs', () => {
     render(<LanguagesSection f={eventFieldsFromEvent(event, null)} set={vi.fn()} event={event} texts={{}} setTexts={vi.fn()} />);
     expect((screen.getByLabelText('One language') as HTMLInputElement).checked).toBe(true);

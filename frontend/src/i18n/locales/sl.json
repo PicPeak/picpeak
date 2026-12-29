@@ -1584,6 +1584,15 @@
     }
   },
   "gallery": {
+    "preview": {
+      "eventName": "Predogled poročne galerije",
+      "ceremony": "Obred",
+      "reception": "Sprejem",
+      "portraits": "Portreti",
+      "party": "Zabava",
+      "title": "Predogled teme",
+      "description": "Tako bodo videti vaše galerije s trenutnimi nastavitvami teme."
+    },
     "studioWebsite": "Spletna stran studia",
     "selfie": {
       "open": "Poišči moje fotografije s selfijem",

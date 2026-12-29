@@ -44,6 +44,7 @@ export function languageToLocale(language?: string): string {
     case 'fr': return 'fr-CH';
     case 'nl': return 'nl-NL';
     case 'pl': return 'pl-PL';
+    case 'ar': return 'ar-EG-u-nu-latn';
     case 'pt': return 'pt-BR';
     case 'ru': return 'ru-RU';
     default:   return language;

@@ -46,6 +46,9 @@ interface FeedbackSettings {
 // Mirrors the server's limit (backend utils/feedbackValidation.js).
 const GUEST_PRIVACY_TEXT_MAX = 1000;
 
+// Fit one or two columns to the settings panel, which can be narrow even on desktop.
+const optionGrid = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(14rem,45%)),1fr))]';
+
 function DelayMinutesInput({
   id,
   delaySeconds,
@@ -105,10 +108,10 @@ export const FeedbackSettings: React.FC<FeedbackSettingsProps> = ({
   };
 
   return (
-    <Card className={className}>
-      <div className="p-6 space-y-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-heading flex items-center gap-2">
+    <Card padding="none" className={className}>
+      <div className="p-3 sm:p-6 space-y-6 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-heading flex flex-wrap items-center gap-2">
             <MessageSquare className="w-5 h-5" />
             {t('feedback.settings.title', 'Guest Feedback Settings')}
           </h2>
@@ -132,7 +135,7 @@ export const FeedbackSettings: React.FC<FeedbackSettingsProps> = ({
               <h3 className="text-sm font-medium text-body">
                 {t('feedback.settings.identityMode', 'Identity Mode')}
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className={`${optionGrid} gap-3`}>
                 <label
                   className={`flex items-start gap-3 p-3 rounded-lg cursor-pointer border transition ${
                     (settings.identity_mode || 'simple') === 'simple'
@@ -243,7 +246,7 @@ export const FeedbackSettings: React.FC<FeedbackSettingsProps> = ({
               <h3 className="text-sm font-medium text-body">
                 {t('feedback.settings.feedbackTypes', 'Feedback Types')}
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className={`${optionGrid} gap-4`}>
                 <label className="flex items-center gap-3 p-3 bg-subtle rounded-lg cursor-pointer hover:bg-hover">
                   <input
                     type="checkbox"
@@ -364,7 +367,7 @@ export const FeedbackSettings: React.FC<FeedbackSettingsProps> = ({
                   />
                   <Palette className="w-5 h-5 text-soft" />
                   <div className="flex-1">
-                    <div className="text-sm font-medium text-heading flex items-center gap-2">
+                    <div className="text-sm font-medium text-heading flex flex-wrap items-center gap-2">
                       {t('feedback.settings.colorLabels', 'Color Labels')}
                       <span className="flex items-center gap-1" aria-hidden="true">
                         {COLOR_LABELS.map((color) => (
@@ -453,7 +456,7 @@ export const FeedbackSettings: React.FC<FeedbackSettingsProps> = ({
                   <Keyboard className="w-4 h-4" />
                   {t('feedback.settings.keybindMode', 'Keyboard shortcuts')}
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className={`${optionGrid} gap-3`}>
                   {(['colors', 'lightroom'] as KeybindMode[]).map((mode) => (
                     <label
                       key={mode}
@@ -524,7 +527,7 @@ export const FeedbackSettings: React.FC<FeedbackSettingsProps> = ({
                     'Cap how many photos each guest can favorite or like — useful for "pick your top N for the album" workflows. Leave at 0 for no limit. Lowering a cap below an existing guest\'s count keeps their existing rows; only new adds are blocked until they remove some.',
                   )}
                 </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className={`${optionGrid} gap-3`}>
                   {settings.allow_favorites && (
                     <div className="p-3 bg-subtle rounded-lg">
                       <label className="block text-sm font-medium text-heading mb-1">

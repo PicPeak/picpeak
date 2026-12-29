@@ -2088,6 +2088,11 @@
       "progressLabel": "Photos delivered so far"
     },
     "preview": {
+      "eventName": "Preview Wedding Gallery",
+      "ceremony": "Ceremony",
+      "reception": "Reception",
+      "portraits": "Portraits",
+      "party": "Party",
       "title": "Theme preview",
       "description": "This is how your galleries will look with the current theme settings."
     },
@@ -6004,6 +6009,7 @@
     "noEventsExpiring": "No galleries expiring in the next 7 days",
     "noRecentActivity": "No recent activity",
     "photos": {
+      "originalFilename": "Original filename",
       "selection": {
         "filterLabel": "Selection",
         "all": "Selection and full view",

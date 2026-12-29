@@ -56,7 +56,7 @@ function state(mode: 'off' | 'visitor' | 'bilingual') {
   return {
     text_language_mode: mode, text_primary_language: mode === 'off' ? null : 'de',
     text_secondary_language: mode === 'bilingual' ? 'en' : null,
-    languages: ['en', 'de', 'es', 'fr', 'nl', 'pt', 'ru', 'sl', 'pl'],
+    languages: ['en', 'de', 'es', 'fr', 'nl', 'pt', 'ru', 'sl', 'pl', 'ar'],
     translations: [
       { entity_type: 'category', entity_id: 9, field: 'name', language: 'en', text: 'Ceremony' },
       { entity_type: 'chapter', entity_id: 9, field: 'heading', language: 'en', text: 'Wedding ceremony' },
@@ -92,7 +92,7 @@ describe('EventCategoryManager translations', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Name in other languages' }));
     const tabs = screen.getAllByRole('tab');
     // The default tab first, then every other UI language.
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['de', 'en', 'ru', 'pt', 'nl', 'fr', 'es', 'sl', 'pl']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['de', 'en', 'ru', 'pt', 'nl', 'fr', 'es', 'sl', 'pl', 'ar']);
     const tab = (code: string) => tabs.find((el) => el.textContent === code)!;
     const input = screen.getByLabelText('Category name') as HTMLInputElement;
     // The default tab is the stored name, read-only here.
@@ -100,6 +100,9 @@ describe('EventCategoryManager translations', () => {
     expect(input.readOnly).toBe(true);
     fireEvent.click(tab('en'));
     expect(input.value).toBe('Ceremony');
+    fireEvent.click(tab('ar'));
+    expect(input.lang).toBe('ar');
+    expect(input.dir).toBe('rtl');
     fireEvent.click(tab('fr'));
     fireEvent.change(input, { target: { value: 'Cérémonie' } });
     fireEvent.click(screen.getByRole('button', { name: 'common.save' }));

@@ -115,7 +115,7 @@ describe('multilingual gallery texts (issue 2550)', () => {
     ]);
     expect(res.status).toBe(200);
     expect(res.body.text_language_mode).toBe('off');
-    expect(res.body.languages).toEqual(['en', 'de', 'es', 'fr', 'nl', 'pt', 'ru', 'sl', 'pl']);
+    expect(res.body.languages).toEqual(['en', 'de', 'es', 'fr', 'nl', 'pt', 'ru', 'sl', 'pl', 'ar']);
     const byKey = Object.fromEntries(res.body.translations.map((r) => [`${r.entity_type}:${r.field}`, r.text]));
     expect(byKey).toEqual({
       'event:event_name': 'Wedding',
@@ -195,6 +195,19 @@ describe('multilingual gallery texts (issue 2550)', () => {
     const read = await admin(request(app).get(`/api/admin/events/${event.id}/translations`), otherToken);
     expect([403, 404]).toContain(read.status);
     expect(await rowsOf({ event_id: event.id })).toHaveLength(0);
+  });
+
+  it('saves Arabic as the primary or secondary language and returns Arabic titles after reload', async () => {
+    const event = await makeEvent();
+    const update = (body) => admin(request(app).put(`/api/admin/events/${event.id}`)).send(body);
+    const read = async () => (await admin(request(app).get(`/api/admin/events/${event.id}/translations`)).expect(200)).body;
+    await update({ text_language_mode: 'visitor', text_primary_language: 'ar' }).expect(200);
+    expect((await read()).text_primary_language).toBe('ar');
+    await update({ text_language_mode: 'bilingual', text_primary_language: 'en', text_secondary_language: 'ar' }).expect(200);
+    await put(event.id, [item('event', event.id, 'event_name', 'ar', 'صيف على الساحل')]).expect(200);
+    const saved = await read();
+    expect(saved.text_secondary_language).toBe('ar');
+    expect(saved.translations).toContainEqual(expect.objectContaining({ language: 'ar', text: 'صيف على الساحل' }));
   });
 
   it('validates the mode and the languages on the event', async () => {

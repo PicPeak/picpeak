@@ -585,7 +585,6 @@ export const GuestsSection: React.FC<FieldsProps & {
       )}
       {feedback && (
         <div className="pt-4 border-t border-line">
-          <h4 className="text-sm font-semibold text-heading mb-3">{t('feedback.settings.title', 'Guest Feedback Settings')}</h4>
           <FeedbackSettings settings={feedback} onChange={setFeedback} />
         </div>
       )}

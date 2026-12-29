@@ -20,6 +20,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Lock, MapPin, Phone, User as UserIcon, CheckCircle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
+import { LanguageSelector } from '../../components/common/LanguageSelector';
 
 import { Button, Input, Card, Loading, CountrySelect, Notice } from '../../components/common';
 import {
@@ -181,6 +182,7 @@ export const CustomerAcceptInvitePage: React.FC = () => {
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-background">
       <div className="w-full max-w-2xl">
+        <div className="text-end"><LanguageSelector variant="gallery" /></div>
         <div className="text-center mb-8">
           <img
             src={resolvedLogoUrl}
