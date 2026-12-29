@@ -83,9 +83,10 @@ async function capToBox(localPath, box, sourceName) {
  * @param {object}  photo
  * @param {object?} box                {width,height} or null for original size
  * @param {object?} watermarkSettings  effective settings, or null to skip
+ * @param {object?} options            { keepMetadata = true }
  * @returns {Promise<Buffer|null>}     null = serve the stored bytes unchanged
  */
-async function renderPhotoForDownload(event, photo, box, watermarkSettings) {
+async function renderPhotoForDownload(event, photo, box, watermarkSettings, options = {}) {
   // A video ships as stored: neither the cap nor the image watermark applies,
   // and the fail-closed mark would refuse every video of a watermarked gallery.
   if (isVideo(photo)) return null;
@@ -93,13 +94,15 @@ async function renderPhotoForDownload(event, photo, box, watermarkSettings) {
   const wantsWatermark = !!(watermarkSettings && watermarkSettings.enabled);
   if (!wantsResize && !wantsWatermark) return null;
 
+  // Guest downloads preserve EXIF/XMP/IPTC by default (issue #1649).
+  const keepMetadata = options.keepMetadata !== false;
   const storageKey = resolvePhotoStorageKey(event, photo);
 
   const sourceName = photo.original_filename || photo.filename;
   // failClosed: a mark that cannot be applied refuses the download. The
   // caller skips the photo or answers 500; the clean original never goes out
   // in its place.
-  const mark = (input) => watermarkService.applyWatermark(input, watermarkSettings, { keepMetadata: true, failClosed: true });
+  const mark = (input, extra = {}) => watermarkService.applyWatermark(input, watermarkSettings, { keepMetadata, failClosed: true, ...extra });
 
   const render = async (localPath) => {
     if (!wantsResize) {
@@ -120,6 +123,13 @@ async function renderPhotoForDownload(event, photo, box, watermarkSettings) {
       // keepMetadata: a download carries the photo's EXIF/XMP/IPTC (issue
       // 1649); the gallery-view rendition the same function makes does not.
       return mark(localPath);
+    }
+    // Single-decode fused resize + watermark inside isolatedSharp (works even
+    // when keepMetadata is true, avoiding a double JPEG decode+encode). Only
+    // take this path when there is actually a mark to draw so an empty label
+    // with no logo never bypasses capToBox.
+    if (wantsWatermark && !isRawFilename(sourceName) && (watermarkSettings.logoPath || watermarkService.watermarkLabel(watermarkSettings))) {
+      return mark(localPath, { resizeBox: box });
     }
     const buffer = await capToBox(localPath, box, sourceName);
     return wantsWatermark ? mark(buffer) : buffer;

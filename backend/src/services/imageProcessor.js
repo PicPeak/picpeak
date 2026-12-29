@@ -1019,6 +1019,8 @@ async function generateThumbnail(imagePath, options = {}) {
     // first and the resize below then only scales it (as generateHeroImage
     // does). No point — every photo from before 348 — keeps the centre crop,
     // byte for byte. Oriented dimensions: .rotate() above runs first.
+    // Precompute focal window early so the isolated multiTier fast path
+    // applies the exact same crop/ICC/format semantics as the fallback path.
     let focal = options.focal;
     if (focal === undefined && options.meta) {
       focal = await detectFocalPoint(imagePath, { interactive: options.interactive });
@@ -1030,33 +1032,74 @@ async function generateThumbnail(imagePath, options = {}) {
     const focalWindow = settings.fit === 'cover'
       ? focalCoverWindow(orientedWidth, orientedHeight, boxWidth, boxHeight, focal)
       : null;
-    if (focalWindow) sharpInstance = sharpInstance.extract(focalWindow);
-    sharpInstance = sharpInstance.resize(boxWidth, boxHeight, {
-      withoutEnlargement: true,
-      fit: settings.fit,
-      position: 'center'
-    });
 
-    if (settings.format === 'jpeg') {
-      sharpInstance = sharpInstance.jpeg({
-        quality: settings.quality,
-        progressive: true,
-        mozjpeg: true
-      });
-    } else if (settings.format === 'png') {
-      sharpInstance = sharpInstance.png({
-        quality: settings.quality,
-        compressionLevel: 9,
-        progressive: true
-      });
-    } else if (settings.format === 'webp') {
-      sharpInstance = sharpInstance.webp({
-        quality: settings.quality,
-        effort: 4
-      });
+    let buffer = null;
+    let fusedThumbHash = null;
+    if (
+      options.meta
+      && typeof sharp.multiTier === 'function'
+      && (settings.fit === 'inside' || settings.fit === 'cover')
+      && ['jpeg', 'png', 'webp'].includes(settings.format)
+    ) {
+      try {
+        const res = await sharp.multiTier(imagePath, {
+          options: {
+            limitInputPixels: 268402689,
+            sequentialRead: true,
+            failOn: 'none',
+          },
+          tiers: [{
+            width: boxWidth,
+            height: boxHeight,
+            fit: settings.fit,
+            format: settings.format,
+            quality: Math.max(1, Math.min(100, settings.quality || DEFAULT_THUMBNAIL_QUALITY)),
+          }],
+          focalWindow,
+          includeThumbHash: true,
+          interactive: options.interactive,
+        });
+        buffer = res.tiers?.[0]?.data || null;
+        if (buffer && buffer.length > 0 && res.thumbHash) {
+          fusedThumbHash = res.thumbHash;
+        }
+      } catch (multiErr) {
+        if (isResourceError(multiErr)) throw multiErr;
+        logger.debug(`Isolated multiTier thumbnail failed for ${sourceBasename}, falling back to single sharp pipeline: ${multiErr.message}`);
+        buffer = null;
+        fusedThumbHash = null;
+      }
     }
 
-    const buffer = await sharpInstance.toBuffer();
+    if (!buffer) {
+      if (focalWindow) sharpInstance = sharpInstance.extract(focalWindow);
+      sharpInstance = sharpInstance.resize(boxWidth, boxHeight, {
+        withoutEnlargement: true,
+        fit: settings.fit,
+        position: 'center'
+      });
+
+      if (settings.format === 'jpeg') {
+        sharpInstance = sharpInstance.jpeg({
+          quality: settings.quality,
+          progressive: true,
+          mozjpeg: true
+        });
+      } else if (settings.format === 'png') {
+        sharpInstance = sharpInstance.png({
+          quality: settings.quality,
+          compressionLevel: 9,
+          progressive: true
+        });
+      } else if (settings.format === 'webp') {
+        sharpInstance = sharpInstance.webp({
+          quality: settings.quality,
+          effort: 4
+        });
+      }
+
+      buffer = await sharpInstance.toBuffer();
+    }
     if (!buffer || buffer.length === 0) {
       throw new Error('Generated thumbnail is empty');
     }
@@ -1065,8 +1108,11 @@ async function generateThumbnail(imagePath, options = {}) {
     if (options.stillCurrent && !(await options.stillCurrent())) return null;
 
     await publishDerivative(() => storage.put(thumbnailRelKey, buffer, { contentType: contentTypeFor(settings.format) }), thumbnailRelKey);
-    // Tile placeholder (issue 1733): for a caller that writes the photo row.
-    if (options.meta) options.meta.thumbHash = await require('./thumbHash').computeThumbHash(buffer);
+    // Tile placeholder (issue 1733): reuse the fused ThumbHash from the
+    // isolated worker so we skip an extra sharp decode of the thumbnail buffer.
+    if (options.meta) {
+      options.meta.thumbHash = fusedThumbHash || await require('./thumbHash').computeThumbHash(buffer);
+    }
 
     return thumbnailRelKey;
   } catch (error) {
@@ -2996,6 +3042,89 @@ async function resizeToBox(inputBuffer, box, options = {}) {
   }
 }
 
+/**
+ * Decode once and generate multiple responsive thumbnail tiers (plus optional
+ * fused ThumbHash) inside the isolated `sharpWorker` process, falling back to
+ * sequential `generateThumbnail` per width if `sharp.multiTier` is unavailable.
+ */
+async function generateThumbnailTiers(imagePath, widths = THUMBNAIL_WIDTHS, options = {}) {
+  const uniqueWidths = [...new Set(widths.filter((w) => Number.isInteger(w) && w > 0))];
+  if (!uniqueWidths.length) return [];
+  const storage = getStorage();
+  const sourceBasename = path.basename(imagePath);
+  const outputBasename = options.outputBasename || sourceBasename;
+  const settings = options.settings || await getThumbnailSettings();
+  const canonicalWidth = settings.width || DEFAULT_THUMBNAIL_WIDTH;
+  const tierKey = (w) => path.posix.join('thumbnails', `thumb_${w !== canonicalWidth ? `w${w}_` : ''}${outputBasename}`);
+
+  let focal = options.focal;
+  if (
+    typeof sharp.multiTier === 'function'
+    && (settings.fit === 'inside' || settings.fit === 'cover')
+    && ['jpeg', 'png', 'webp'].includes(settings.format)
+  ) {
+    let multiRes = null;
+    try {
+      if (focal === undefined && options.meta) {
+        focal = await detectFocalPoint(imagePath, { interactive: options.interactive });
+        options.meta.focal = focal;
+      }
+      let focalWindow = null;
+      if (settings.fit === 'cover' && focal) {
+        const metadata = await sharp(imagePath, { interactive: options.interactive }).metadata();
+        const { width: orientedWidth, height: orientedHeight } = orientedDimensions(metadata);
+        focalWindow = focalCoverWindow(orientedWidth, orientedHeight, canonicalWidth, settings.height, focal);
+      }
+      const tiers = uniqueWidths.map((w) => ({
+        width: w,
+        height: Math.round(w * (settings.height / canonicalWidth)),
+        fit: settings.fit,
+        format: settings.format,
+        quality: Math.max(1, Math.min(100, settings.quality || DEFAULT_THUMBNAIL_QUALITY)),
+      }));
+      multiRes = await sharp.multiTier(imagePath, {
+        options: {
+          limitInputPixels: 268402689,
+          sequentialRead: true,
+          failOn: 'none',
+        },
+        tiers,
+        focalWindow,
+        includeThumbHash: Boolean(options.meta),
+        interactive: options.interactive,
+      });
+    } catch (multiErr) {
+      if (isResourceError(multiErr)) throw multiErr;
+      logger.debug(`Isolated multiTier failed for ${sourceBasename}, falling back to sequential sharp: ${multiErr.message}`);
+      multiRes = null;
+    }
+
+    if (multiRes && Array.isArray(multiRes.tiers) && multiRes.tiers.length === uniqueWidths.length) {
+      const keys = [];
+      for (let i = 0; i < uniqueWidths.length; i += 1) {
+        const buf = multiRes.tiers[i]?.data;
+        if (!buf || buf.length === 0) throw new Error(`Empty thumbnail tier for width ${uniqueWidths[i]}`);
+        const relKey = tierKey(uniqueWidths[i]);
+        if (options.stillCurrent && !(await options.stillCurrent())) return keys;
+        await publishDerivative(() => storage.put(relKey, buf, { contentType: contentTypeFor(settings.format) }), relKey);
+        keys.push(relKey);
+      }
+      if (options.meta) {
+        options.meta.thumbHash = multiRes.thumbHash
+          || (multiRes.tiers[0]?.data ? await require('./thumbHash').computeThumbHash(multiRes.tiers[0].data) : null);
+      }
+      return keys;
+    }
+  }
+
+  const keys = [];
+  for (const width of uniqueWidths) {
+    const height = Math.round(width * (settings.height / canonicalWidth));
+    keys.push(await generateThumbnail(imagePath, { ...options, ...(focal !== undefined ? { focal } : {}), width, height, settings }));
+  }
+  return keys;
+}
+
 module.exports = {
   getThumbnailSettings,
   orientedDimensions,
@@ -3013,6 +3142,7 @@ module.exports = {
   resizeToBox,
   RESIZE_PRESERVES_FORMAT,
   generateThumbnail,
+  generateThumbnailTiers,
   detectFocalPoint,
   isThumbnailValid: isRenditionValid,
   ensureThumbnail,

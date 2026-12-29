@@ -37,6 +37,8 @@ const SALES_TILE_VERSION = 2;
 // The least recently used entries go first.
 const CACHE_MAX_ENTRIES = 256;
 const CACHE_MAX_BYTES = 256 * 1024 * 1024;
+const LOGO_CACHE_MAX_ENTRIES = 32;
+const LOGO_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 
 class WatermarkService {
   constructor() {
@@ -46,6 +48,8 @@ class WatermarkService {
     this.cacheMaxEntries = CACHE_MAX_ENTRIES;
     this.cacheMaxBytes = CACHE_MAX_BYTES;
     this.cacheBytes = 0;
+    this.logoCache = new Map();
+    this.logoCacheBytes = 0;
   }
 
   _cacheDelete(key) {
@@ -239,7 +243,7 @@ class WatermarkService {
    * file that cannot be decoded cannot be marked, and the original must not go
    * out in its place.
    */
-  async applyWatermark(imagePath, settings, { keepMetadata = false, failClosed = false } = {}) {
+  async applyWatermark(imagePath, settings, { keepMetadata = false, failClosed = false, resizeBox = null } = {}) {
     const isBuffer = Buffer.isBuffer(imagePath);
     let standIn = null;
     let decoding = false;
@@ -261,9 +265,10 @@ class WatermarkService {
       // A copy withLocalCopy made (object storage) has a fresh random path
       // on every call and is gone afterwards, so it is never cached either.
       let cacheKey = null;
+      const boxKey = resizeBox ? `${resizeBox.width}x${resizeBox.height}` : 'orig';
       if (!isBuffer && !isLocalCopyPath(imagePath)) {
         const st = await fs.stat(imagePath).catch(() => null);
-        if (st) cacheKey = `${imagePath}_${st.size}:${st.mtimeMs}_${JSON.stringify(settings)}_${keepMetadata ? 'meta' : 'stripped'}`;
+        if (st) cacheKey = `${imagePath}_${st.size}:${st.mtimeMs}_${boxKey}_${JSON.stringify(settings)}_${keepMetadata ? 'meta' : 'stripped'}`;
       }
       if (cacheKey) {
         const cached = this.cache.get(cacheKey);
@@ -285,7 +290,7 @@ class WatermarkService {
       standIn = await heifStandIn(imagePath);
       decoding = false;
       const source = standIn ? standIn.path : imagePath;
-      const image = sharp(source).rotate();
+      let image = sharp(source, { failOn: 'none' }).rotate();
 
       // Deliberately NOT `await image.metadata()`: .rotate() does not change
       // what metadata() reports — a 400x200 source tagged orientation 6 still
@@ -293,9 +298,24 @@ class WatermarkService {
       // use below is positioning (watermark scale, font size, composite
       // extent), so it has to be the DISPLAYED size or the mark lands against
       // the wrong axis.
-      const rawMetadata = await sharp(source).metadata();
+      const rawMetadata = await sharp(source, { failOn: 'none' }).metadata();
       const oriented = orientedDimensions(rawMetadata);
-      const metadata = { ...rawMetadata, width: oriented.width, height: oriented.height };
+      let targetMainWidth = oriented.width;
+      let targetMainHeight = oriented.height;
+      let didResize = false;
+      if (resizeBox && resizeBox.width > 0 && resizeBox.height > 0 && oriented.width > 0 && oriented.height > 0) {
+        const scale = Math.min(1, resizeBox.width / oriented.width, resizeBox.height / oriented.height);
+        if (scale < 1) {
+          targetMainWidth = Math.max(1, Math.round(oriented.width * scale));
+          targetMainHeight = Math.max(1, Math.round(oriented.height * scale));
+          // Use explicit target dimensions with fit: 'fill' so libvips's
+          // output matches targetMainWidth x targetMainHeight exactly (no
+          // 1px ULP rounding mismatch that could fail sharp.composite).
+          image = image.resize(targetMainWidth, targetMainHeight, { fit: 'fill' });
+          didResize = true;
+        }
+      }
+      const metadata = { ...rawMetadata, width: targetMainWidth, height: targetMainHeight };
 
       let watermarkBuffer;
       let watermarkMetadata;
@@ -303,30 +323,61 @@ class WatermarkService {
       // Try to use logo watermark first
       if (settings.logoPath) {
         try {
-          const watermarkImage = sharp(settings.logoPath);
-          watermarkMetadata = await watermarkImage.metadata();
-          
-          // Calculate watermark size based on percentage of main image
-          const scaleFactor = settings.size / 100;
-          const targetWidth = Math.floor(metadata.width * scaleFactor);
-          const targetHeight = Math.floor(watermarkMetadata.height * (targetWidth / watermarkMetadata.width));
+          const logoStat = await fs.stat(settings.logoPath).catch(() => null);
+          const rawSize = Number(settings.size);
+          const safeSize = Number.isFinite(rawSize) && rawSize > 0 ? Math.min(100, rawSize) : 15;
+          const rawOpacity = Number(settings.opacity);
+          const safeOpacity = Number.isFinite(rawOpacity) ? Math.max(0, Math.min(100, rawOpacity)) : 50;
+          const targetWidth = Math.max(1, Math.floor(metadata.width * (safeSize / 100)));
+          const logoCacheKey = logoStat
+            ? `${settings.logoPath}:${logoStat.size}:${logoStat.mtimeMs}:${targetWidth}:${safeOpacity}`
+            : null;
+          const cachedLogo = logoCacheKey ? this.logoCache.get(logoCacheKey) : null;
+          if (cachedLogo) {
+            this.logoCache.delete(logoCacheKey);
+            this.logoCache.set(logoCacheKey, cachedLogo);
+            watermarkBuffer = cachedLogo.buffer;
+            watermarkMetadata = cachedLogo.metadata;
+          } else {
+            const watermarkImage = sharp(settings.logoPath);
+            watermarkMetadata = await watermarkImage.metadata();
+            if (!watermarkMetadata.width || !watermarkMetadata.height) {
+              throw new Error('Invalid watermark logo dimensions');
+            }
+            const targetHeight = Math.max(1, Math.floor(watermarkMetadata.height * (targetWidth / watermarkMetadata.width)));
 
-          // Resize watermark and apply opacity
-          watermarkBuffer = await watermarkImage
-            .resize(targetWidth, targetHeight, { fit: 'inside' })
-            .composite([{
-              input: Buffer.from([255, 255, 255, Math.floor(255 * (settings.opacity / 100))]),
-              raw: {
-                width: 1,
-                height: 1,
-                channels: 4
-              },
-              tile: true,
-              blend: 'dest-in'
-            }])
-            .toBuffer();
+            // Resize watermark and apply opacity
+            watermarkBuffer = await watermarkImage
+              .resize(targetWidth, targetHeight, { fit: 'inside' })
+              .composite([{
+                input: Buffer.from([255, 255, 255, Math.floor(255 * (safeOpacity / 100))]),
+                raw: {
+                  width: 1,
+                  height: 1,
+                  channels: 4
+                },
+                tile: true,
+                blend: 'dest-in'
+              }])
+              .toBuffer();
 
-          watermarkMetadata = { width: targetWidth, height: targetHeight };
+            watermarkMetadata = { width: targetWidth, height: targetHeight };
+            if (logoCacheKey && watermarkBuffer.length <= LOGO_CACHE_MAX_BYTES) {
+              const prevLogo = this.logoCache.get(logoCacheKey);
+              if (prevLogo) {
+                this.logoCache.delete(logoCacheKey);
+                this.logoCacheBytes -= prevLogo.buffer.length;
+              }
+              this.logoCache.set(logoCacheKey, { buffer: watermarkBuffer, metadata: watermarkMetadata });
+              this.logoCacheBytes += watermarkBuffer.length;
+              while (this.logoCache.size > LOGO_CACHE_MAX_ENTRIES || this.logoCacheBytes > LOGO_CACHE_MAX_BYTES) {
+                const oldestKey = this.logoCache.keys().next().value;
+                const oldest = this.logoCache.get(oldestKey);
+                this.logoCache.delete(oldestKey);
+                this.logoCacheBytes -= oldest ? oldest.buffer.length : 0;
+              }
+            }
+          }
         } catch (error) {
           logger.error('Error processing watermark logo:', error);
           if (isResourceError(error)) throw error;
@@ -343,6 +394,10 @@ class WatermarkService {
       // but cannot be drawn is one.
       if (!watermarkBuffer && !label) {
         if (failClosed && settings.logoPath) throw new Error('The watermark logo could not be applied');
+        if (didResize) {
+          if (keepMetadata) image = image.keepMetadata();
+          return await image.jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+        }
         return isBuffer ? imagePath : await fs.readFile(imagePath);
       }
 
@@ -491,6 +546,8 @@ class WatermarkService {
   clearCache() {
     this.cache.clear();
     this.cacheBytes = 0;
+    this.logoCache.clear();
+    this.logoCacheBytes = 0;
   }
 
   /**
