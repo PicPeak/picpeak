@@ -1,6 +1,6 @@
 /**
  * The brief of a customer without a project (issue 2678), on the customer
- * page. The page saves its form with its own button and its other records
+ * page. The page saves its form with the save bar and its other records
  * (contacts, groups, documents) from their cards, so the brief does too; its
  * draft arms the leave guard like any other.
  */

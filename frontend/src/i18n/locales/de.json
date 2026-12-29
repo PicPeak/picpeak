@@ -1704,7 +1704,10 @@
       "groupsHint": "Wird geprüft, wenn dieser Schritt läuft. Braucht einen Kunden im Ablauf: Kunden-, Angebots-, Vertrags- und Rechnungs-Auslöser haben einen; bei Galerie- und Event-Auslösern ist das Ergebnis immer „nein“.",
       "whatsappTemplate": "WhatsApp-Vorlage",
       "whatsappTemplateNone": "— Vorlage wählen —",
-      "whatsappHint": "Geht an den Kunden des Laufs (oder das Kundenkonto des Events), nur wenn er WhatsApp-Nachrichten zugestimmt hat und eine Telefonnummer hinterlegt ist. Richten Sie die Vorlage unter Einstellungen → WhatsApp ein; sonst wird der Schritt übersprungen."
+      "whatsappHint": "Geht an den Kunden des Laufs (oder das Kundenkonto des Events), nur wenn er WhatsApp-Nachrichten zugestimmt hat und eine Telefonnummer hinterlegt ist. Richten Sie die Vorlage unter Einstellungen → WhatsApp ein; sonst wird der Schritt übersprungen.",
+      "readOnly": "Sie können diesen Workflow sehen, aber nicht ändern.",
+      "textPending": "Laden Sie den Text vor dem Speichern in den Editor",
+      "textDiscard": "Ihre Änderungen am Text wurden nicht in den Editor geladen. Beim Wechsel zur Zeichenfläche gehen sie verloren."
     },
     "confirmDeleteNamed": "„{{name}}“ löschen? Laufende Durchläufe werden beendet und der Ablauf kann nicht wiederhergestellt werden.",
     "deleteAction": "Workflow löschen",
@@ -5014,7 +5017,6 @@
       "showLogoHint": "Verwendet das oben konfigurierte Branding-Logo.",
       "showCompanyName": "Firmennamen in der Kundenkopfzeile anzeigen",
       "showCompanyNameHint": "Ausblenden, wenn Ihr Logo den Firmennamen bereits enthält.",
-      "save": "Kopfzeilen-Einstellungen speichern",
       "saved": "Branding des Kundendashboards gespeichert",
       "error": "Einstellungen konnten nicht gespeichert werden"
     },
@@ -7721,7 +7723,6 @@
       "smtpPass": "SMTP-Passwort",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Kunden-Postfach speichern",
       "savedToast": "Kunden-Postfach gespeichert.",
       "requiredFields": "Host, Port und Benutzername sind erforderlich.",
       "testOk": "Verbunden mit {{folder}} — {{messages}} Nachrichten, {{unseen}} ungelesen.",
@@ -9544,6 +9545,8 @@
       "featuresSection": "Kundenfunktionen",
       "featuresHint": "Pro-Kunde-Überschreibungen für die Kundenoberflächen-Tabs. Die globalen Schalter in Einstellungen → Kundenoberfläche sind der Master-Schalter — wenn global AUS, sieht niemand den Tab, unabhängig von der Einstellung hier. Standard ist AN, schalte einen Eintrag AUS, um diesen Tab für diesen Kunden auszublenden.",
       "passwordSection": "Kontoaktionen",
+      "statusSection": "Kontostatus",
+      "unsavedDiscarded": "Ihre ungespeicherten Änderungen auf dieser Seite gehen verloren.",
       "passwordHint": "Sendet einen einmalig nutzbaren Reset-Link (7 Tage gültig) an die E-Mail-Adresse des Kunden. Das aktuelle Passwort bleibt gültig, bis der Kunde den Link öffnet und ein neues setzt.",
       "passwordReset": {
         "button": "Passwort-Reset-E-Mail senden",
@@ -9563,7 +9566,8 @@
       "companyName": "Firmenname",
       "marketingSection": "Newsletter-Einwilligung",
       "groupsSection": "Gruppen",
-      "whatsappSection": "WhatsApp-Nachrichten"
+      "whatsappSection": "WhatsApp-Nachrichten",
+      "readOnly": "Sie können diesen Kunden sehen, aber die Angaben nicht ändern."
     },
     "billing": {
       "section": "Abrechnungsrhythmus",
@@ -10614,8 +10618,6 @@
   },
   "ledger": {
     "intro": "Dient nur dem Treuhänder-Export — picpeak führt keine doppelte Buchhaltung. Der vorbelegte Kontenplan + die MWST-Codes folgen dem Schweizer/LI KMU-Kontenrahmen; passen Sie sie an das Setup Ihres Treuhänders an.",
-    "settingsSaved": "Zuordnungen gespeichert.",
-    "saveDefaults": "Zuordnungen speichern",
     "accountType": {
       "asset": "Aktiven",
       "liability": "Passiven",
@@ -11352,7 +11354,9 @@
       "versions": "Veröffentlichte Versionen",
       "contractTemplate": "Vertragsvorlage",
       "contractTemplateDefault": "— Die Standard-Vertragsvorlage —",
-      "contractTemplateUnavailable": "{{name}} (nicht mehr verfügbar)"
+      "contractTemplateUnavailable": "{{name}} (nicht mehr verfügbar)",
+      "readOnly": "Sie können diese Vorlage sehen, aber nicht ändern.",
+      "readOnlyArchived": "Diese Vorlage ist archiviert. Sie kann nicht mehr geändert werden."
     },
     "textBlocks": {
       "insert": "Textbaustein einfügen…"
@@ -12543,7 +12547,6 @@
       "inactive": "Inaktiv",
       "delete": "Löschen",
       "deleteConfirm": "Diesen Baustein löschen?",
-      "save": "Speichern",
       "noTranslation": "Noch keine Übersetzung",
       "createdToast": "Baustein erstellt.",
       "createError": "Erstellen fehlgeschlagen",
@@ -12578,7 +12581,10 @@
         "nda_mutual": "Vertraulichkeit (beidseitig)",
         "closing_jurisdiction_ch": "Schlussbestimmungen (Schweizer Recht)",
         "closing_jurisdiction_de": "Schlussbestimmungen (Deutsches Recht)"
-      }
+      },
+      "readOnly": "Sie können diese Bausteine sehen, aber nicht ändern.",
+      "incomplete": "Ein Baustein braucht einen Namen und einen englischen Text",
+      "deletedElsewhere": "Dieser Baustein wurde an anderer Stelle gelöscht. Beim Speichern wird er als neuer Baustein angelegt; beim Verwerfen geht Ihr Text verloren."
     },
     "templates": {
       "title": "Vertragsvorlagen",
@@ -14386,7 +14392,8 @@
       "rhythmMarginMonths": "Spielraum beim Buchungsrhythmus (Monate)",
       "graceDays": "Nachfrist (Tage)",
       "saved": "Regeln gespeichert",
-      "activityMinBookings": "Aktiv: Mindestanzahl bezahlter Buchungen"
+      "activityMinBookings": "Aktiv: Mindestanzahl bezahlter Buchungen",
+      "milestonesInvalid": "Jubiläen als ganze Jahre von 1 bis 100 eingeben"
     },
     "customer": {
       "title": "Geschenke",

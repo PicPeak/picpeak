@@ -1704,7 +1704,10 @@
       "groupsHint": "Checked when this step runs. Needs a customer on the run: customer, quote, contract and invoice triggers have one; on gallery and event triggers this is always “no”.",
       "whatsappTemplate": "WhatsApp template",
       "whatsappTemplateNone": "— Select a template —",
-      "whatsappHint": "Goes to the run’s customer (or the event’s customer account) only if they agreed to WhatsApp messages and have a phone number. Set up the template in Settings → WhatsApp; otherwise the step is skipped."
+      "whatsappHint": "Goes to the run’s customer (or the event’s customer account) only if they agreed to WhatsApp messages and have a phone number. Set up the template in Settings → WhatsApp; otherwise the step is skipped.",
+      "readOnly": "You can see this workflow but not change it.",
+      "textPending": "Load the text into the editor before saving",
+      "textDiscard": "Your changes to the text have not been loaded into the editor. Going back to the canvas discards them."
     },
     "confirmDeleteNamed": "Delete \"{{name}}\"? Runs in progress stop and the flow cannot be restored.",
     "deleteAction": "Delete workflow",
@@ -4281,7 +4284,6 @@
       "showLogoHint": "Uses the same branding logo configured above.",
       "showCompanyName": "Show company name in customer header",
       "showCompanyNameHint": "Hide if your logo already includes the company name.",
-      "save": "Save header settings",
       "saved": "Customer dashboard branding saved",
       "error": "Could not save settings"
     },
@@ -7038,7 +7040,6 @@
       "smtpPass": "SMTP Password",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Save Customer Mailbox",
       "savedToast": "Customer mailbox saved.",
       "requiredFields": "Host, port and username are required.",
       "testOk": "Connected to {{folder}} — {{messages}} messages, {{unseen}} unread.",
@@ -9579,6 +9580,8 @@
       "featuresSection": "Customer features",
       "featuresHint": "Per-customer overrides for the customer-surface tabs. The global toggles in Settings → Customer Surface are the master switch — when global is OFF nobody sees the tab, regardless of what you set here. Defaults are ON, so flip a switch OFF to hide a tab for this specific customer.",
       "passwordSection": "Account actions",
+      "statusSection": "Account status",
+      "unsavedDiscarded": "Your unsaved changes on this page will be discarded.",
       "passwordHint": "Sends a 7-day single-use reset link to the customer's email. The customer's current password keeps working until they click the link and set a new one.",
       "passwordReset": {
         "button": "Send password reset email",
@@ -9598,7 +9601,8 @@
       "companyName": "Company name",
       "marketingSection": "Newsletter consent",
       "groupsSection": "Groups",
-      "whatsappSection": "WhatsApp messages"
+      "whatsappSection": "WhatsApp messages",
+      "readOnly": "You can see this customer but not change the details."
     },
     "billing": {
       "section": "Billing cadence",
@@ -10649,8 +10653,6 @@
   },
   "ledger": {
     "intro": "Used only to produce the Treuhänder export — picpeak does not keep double-entry books. The seeded chart + VAT codes follow the Swiss/LI KMU-Kontenrahmen; adjust them to match your Treuhänder’s setup.",
-    "settingsSaved": "Mappings saved.",
-    "saveDefaults": "Save mappings",
     "accountType": {
       "asset": "Asset",
       "liability": "Liability",
@@ -11387,7 +11389,9 @@
       "versions": "Published versions",
       "contractTemplate": "Contract template",
       "contractTemplateDefault": "— The default contract template —",
-      "contractTemplateUnavailable": "{{name}} (no longer available)"
+      "contractTemplateUnavailable": "{{name}} (no longer available)",
+      "readOnly": "You can see this template but not change it.",
+      "readOnlyArchived": "This template is archived. It can no longer be changed."
     },
     "textBlocks": {
       "insert": "Insert text block…"
@@ -12578,7 +12582,6 @@
       "inactive": "Inactive",
       "delete": "Delete",
       "deleteConfirm": "Delete this block?",
-      "save": "Save",
       "noTranslation": "No translation yet",
       "createdToast": "Block created.",
       "createError": "Create failed",
@@ -12613,7 +12616,10 @@
         "nda_mutual": "Confidentiality (mutual)",
         "closing_jurisdiction_ch": "Closing provisions (Swiss law)",
         "closing_jurisdiction_de": "Closing provisions (German law)"
-      }
+      },
+      "readOnly": "You can see these blocks but not change them.",
+      "incomplete": "A block needs a name and an English text",
+      "deletedElsewhere": "This block was deleted elsewhere. Saving creates it again as a new block; Discard drops your text."
     },
     "templates": {
       "title": "Contract templates",
@@ -14421,7 +14427,8 @@
       "rhythmMarginMonths": "Booking rhythm margin (months)",
       "graceDays": "Grace period (days)",
       "saved": "Rules saved",
-      "activityMinBookings": "Active: minimum paid bookings"
+      "activityMinBookings": "Active: minimum paid bookings",
+      "milestonesInvalid": "Enter the milestones as whole years from 1 to 100"
     },
     "customer": {
       "title": "Gifts",

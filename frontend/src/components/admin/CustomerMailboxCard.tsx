@@ -3,38 +3,53 @@
  * the accounting rechnungen@ one, stored in `mail_accounts` under the fixed
  * account_key 'customers'. Its mail feeds Messages → Customers ▸ Inbox (body
  * captured, attachments NOT routed to accounting). Shown when the `messaging`
- * feature flag is on. Styled to match the Incoming Mail card.
+ * feature flag is on. Styled to match the Incoming Mail card, and like it part
+ * of the page's draft: the page's save bar saves it (see saveCard.ts).
  */
-import React, { useEffect, useState } from 'react';
+import { forwardRef, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Save, Server, User, Lock, Eye, EyeOff, PlugZap, Inbox } from 'lucide-react';
-import { Button, Card, Input, Loading } from '../common';
+import { Server, User, Lock, Eye, EyeOff, PlugZap, Inbox } from 'lucide-react';
+import { Button, Card, ErrorState, Input, Loading } from '../common';
 import { emailService, type MailAccount } from '../../services/email.service';
 import { useMutationWithToast, useModal } from '../../hooks';
+import { useSaveDraft } from '../../hooks/useSaveDraft';
 import { mailPolicyError } from '../../utils/mailErrors';
+import { useSaveCard, type SaveCardHandle, type SaveCardProps } from './saveCard';
 
 const labelCls = 'block text-sm font-medium text-body mb-1';
 const selectCls = 'w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent focus:border-accent-dark';
 
 const ACCOUNT_KEY = 'customers';
 
-export const CustomerMailboxCard: React.FC = () => {
+const EMPTY: MailAccount = { account_key: ACCOUNT_KEY, imap_host: '', imap_port: 993, imap_secure: true, imap_user: '', imap_pass: '', imap_folder: 'INBOX', smtp_port: 587, smtp_secure: false, enabled: false };
+
+/** SQLite answers 0/1 for the flags; the fields hold real booleans. */
+const on = (v: unknown) => v === true || Number(v) === 1;
+const toDraft = (row: MailAccount | undefined): MailAccount => (row
+  ? {
+    ...row,
+    imap_port: row.imap_port ?? 993,
+    imap_secure: on(row.imap_secure ?? true),
+    imap_pass: row.imap_pass || '',
+    imap_folder: row.imap_folder || 'INBOX',
+    smtp_port: row.smtp_port ?? 587,
+    smtp_secure: on(row.smtp_secure),
+    enabled: on(row.enabled),
+  }
+  : EMPTY);
+
+export const CustomerMailboxCard = forwardRef<SaveCardHandle, SaveCardProps>(({ onStateChange }, ref) => {
   const { t } = useTranslation();
-  const { data, isLoading } = useQuery({ queryKey: ['mail-accounts'], queryFn: () => emailService.listMailAccounts() });
-  const [cfg, setCfg] = useState<MailAccount>({ account_key: ACCOUNT_KEY, imap_host: '', imap_port: 993, imap_secure: true, imap_user: '', imap_pass: '', imap_folder: 'INBOX', enabled: false });
+  const { data, isLoading, isRefetching, refetch } = useQuery({ queryKey: ['mail-accounts'], queryFn: () => emailService.listMailAccounts() });
+  const server = useMemo(() => (data ? toDraft(data.find((a) => a.account_key === ACCOUNT_KEY)) : null), [data]);
+  const { draft: cfg, setDraft, isDirty, discard, markSaved } = useSaveDraft(server);
   const passwordVisibility = useModal();
 
-  useEffect(() => {
-    if (!data) return;
-    const row = data.find((a) => a.account_key === ACCOUNT_KEY);
-    if (row) setCfg({ ...row, imap_pass: row.imap_pass || '' });
-  }, [data]);
-
-  const set = (k: keyof MailAccount, v: any) => setCfg((c) => ({ ...c, [k]: v }));
+  const set = (k: keyof MailAccount, v: any) => setDraft({ [k]: v });
 
   const save = useMutationWithToast({
-    mutationFn: () => {
+    mutationFn: (cfg: MailAccount) => {
       if (!cfg.imap_host || !cfg.imap_port || !cfg.imap_user) {
         return Promise.reject(new Error(t('email.customerMailbox.requiredFields', 'Host, port and username are required.')));
       }
@@ -42,7 +57,15 @@ export const CustomerMailboxCard: React.FC = () => {
     },
     successMessage: t('email.customerMailbox.savedToast', 'Customer mailbox saved.'),
     invalidateKeys: [['mail-accounts']],
-    errorMessage: (e: any) => mailPolicyError(e, t) || e?.response?.data?.error || e.message || 'Failed',
+    onSuccess: (_res, sent) => markSaved(sent),
+    // Named, because it can fail next to an SMTP save that went through.
+    errorMessage: (e: any) => `${t('email.customerMailbox.title', 'Customer mailbox (hello@)')}: ${mailPolicyError(e, t) || e?.response?.data?.error || e.message || 'Failed'}`,
+  });
+  useSaveCard(ref, onStateChange, {
+    dirty: isDirty,
+    saving: save.isPending,
+    save: async () => { if (cfg) await save.mutateAsync(cfg); },
+    discard,
   });
 
   const test = useMutationWithToast({
@@ -52,6 +75,9 @@ export const CustomerMailboxCard: React.FC = () => {
   });
 
   if (isLoading) return <Loading />;
+  if (!cfg) {
+    return <Card padding="md" className="mt-6"><ErrorState size="inline" onRetry={() => refetch()} retrying={isRefetching} /></Card>;
+  }
 
   return (
     <Card padding="md" className="mt-6">
@@ -152,13 +178,12 @@ export const CustomerMailboxCard: React.FC = () => {
           <Button variant="outline" onClick={() => test.mutate()} isLoading={test.isPending} disabled={!cfg.imap_host || !cfg.imap_user} leftIcon={<PlugZap className="w-5 h-5" />} className="whitespace-nowrap">
             {t('email.incoming.test', 'Test connection')}
           </Button>
-          <Button variant="primary" onClick={() => save.mutate()} isLoading={save.isPending} leftIcon={<Save className="w-5 h-5" />} className="flex-1 min-w-[12rem]">
-            {t('email.customerMailbox.save', 'Save Customer Mailbox')}
-          </Button>
         </div>
       </div>
     </Card>
   );
-};
+});
+
+CustomerMailboxCard.displayName = 'CustomerMailboxCard';
 
 export default CustomerMailboxCard;

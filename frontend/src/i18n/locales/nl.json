@@ -1343,7 +1343,8 @@
       "passwordOwnerOnly": "Alleen de eigenaar van de galerij kan het wachtwoord wijzigen of uitschakelen.",
       "recipientsOwnerOnly": "Alleen de eigenaar van de galerij kan wijzigen wie de galerij-e-mail ontvangt.",
       "tags": "Tags",
-      "languages": "Talen"
+      "languages": "Talen",
+      "readOnly": "U kunt deze instellingen bekijken, maar niet wijzigen."
     },
     "folders": {
       "sectionTitle": "Mappen",
@@ -2076,7 +2077,6 @@
       "showLogoHint": "Gebruikt hetzelfde brandinglogo dat hierboven is geconfigureerd.",
       "showCompanyName": "Bedrijfsnaam in klantheader tonen",
       "showCompanyNameHint": "Verberg dit als je logo de bedrijfsnaam al bevat.",
-      "save": "Kopregelinstellingen opslaan",
       "saved": "Branding van klantdashboard opgeslagen",
       "error": "Instellingen konden niet worden opgeslagen"
     },
@@ -4582,6 +4582,8 @@
       "featuresSection": "Klantfuncties",
       "featuresHint": "Per-klant overrides voor de tabbladen van de klantenomgeving. De globale schakelaars in Instellingen → Functies zijn de hoofdschakelaar — als globaal UIT staat, ziet niemand het tabblad, ongeacht wat je hier instelt. Standaard staat alles AAN; zet een schakelaar UIT om een tabblad voor deze specifieke klant te verbergen.",
       "passwordSection": "Accountacties",
+      "statusSection": "Accountstatus",
+      "unsavedDiscarded": "Je niet-opgeslagen wijzigingen op deze pagina gaan verloren.",
       "passwordHint": "Stuurt een eenmalig te gebruiken resetlink (7 dagen geldig) naar het e-mailadres van de klant. Het huidige wachtwoord blijft werken totdat de klant de link gebruikt en een nieuw wachtwoord instelt.",
       "passwordReset": {
         "button": "Wachtwoord-resetmail versturen",
@@ -4589,7 +4591,8 @@
         "error": "Wachtwoordreset kon niet worden verzonden",
         "inactive": "Reactiveer de klant voordat je een reset verstuurt."
       },
-      "manageEvents": "Galerijen beheren"
+      "manageEvents": "Galerijen beheren",
+      "readOnly": "Je kunt deze klant bekijken, maar de gegevens niet wijzigen."
     },
     "reactivate": {
       "button": "Heractiveren",
@@ -4925,7 +4928,10 @@
         "nda_mutual": "Geheimhouding (wederzijds)",
         "closing_jurisdiction_ch": "Slotbepalingen (Zwitsers recht)",
         "closing_jurisdiction_de": "Slotbepalingen (Duits recht)"
-      }
+      },
+      "readOnly": "Je kunt deze blokken bekijken, maar niet wijzigen.",
+      "incomplete": "Een blok heeft een naam en een Engelse tekst nodig",
+      "deletedElsewhere": "Dit blok is elders verwijderd. Bij opslaan wordt het opnieuw aangemaakt als nieuw blok; bij verwerpen gaat je tekst verloren."
     }
   },
   "transfers": {

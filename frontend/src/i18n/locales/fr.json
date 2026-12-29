@@ -1358,7 +1358,8 @@
       "passwordOwnerOnly": "Seul le propriétaire de la galerie peut modifier le mot de passe ou le désactiver.",
       "recipientsOwnerOnly": "Seul le propriétaire de la galerie peut modifier qui reçoit l’e-mail de la galerie.",
       "tags": "Tags",
-      "languages": "Langues"
+      "languages": "Langues",
+      "readOnly": "Vous pouvez voir ces réglages, mais pas les modifier."
     },
     "folders": {
       "sectionTitle": "Dossiers",
@@ -2105,7 +2106,6 @@
       "showLogoHint": "Utilise le même logo de marque configuré ci-dessus.",
       "showCompanyName": "Afficher le nom de l'entreprise dans l'en-tête client",
       "showCompanyNameHint": "Masquez si votre logo inclut déjà le nom de l'entreprise.",
-      "save": "Enregistrer les paramètres de l'en-tête",
       "saved": "Marque du tableau de bord client enregistrée",
       "error": "Impossible d'enregistrer les paramètres"
     },
@@ -4655,6 +4655,8 @@
       "featuresSection": "Fonctionnalités client",
       "featuresHint": "Remplacements par client pour les onglets de la surface client. Les bascules globales dans Paramètres → Surface client sont le commutateur principal — lorsque le global est désactivé, personne ne voit l'onglet, quel que soit ce que vous définissez ici. Par défaut, tout est activé, donc désactivez un commutateur pour masquer un onglet pour ce client spécifique.",
       "passwordSection": "Actions sur le compte",
+      "statusSection": "Statut du compte",
+      "unsavedDiscarded": "Vos modifications non enregistrées sur cette page seront perdues.",
       "passwordHint": "Envoie un lien de réinitialisation à usage unique valable 7 jours à l'e-mail du client. Le mot de passe actuel du client continue de fonctionner jusqu'à ce qu'il clique sur le lien et définisse un nouveau mot de passe.",
       "passwordReset": {
         "button": "Envoyer un e-mail de réinitialisation du mot de passe",
@@ -4662,7 +4664,8 @@
         "error": "Impossible d'envoyer la réinitialisation du mot de passe",
         "inactive": "Réactivez le client avant d'envoyer une réinitialisation."
       },
-      "manageEvents": "Gérer les galeries"
+      "manageEvents": "Gérer les galeries",
+      "readOnly": "Vous pouvez voir ce client, mais pas modifier ses informations."
     },
     "reactivate": {
       "button": "Réactiver",
@@ -4998,7 +5001,10 @@
         "nda_mutual": "Confidentialité (mutuelle)",
         "closing_jurisdiction_ch": "Dispositions finales (droit suisse)",
         "closing_jurisdiction_de": "Dispositions finales (droit allemand)"
-      }
+      },
+      "readOnly": "Vous pouvez voir ces blocs, mais pas les modifier.",
+      "incomplete": "Un bloc a besoin d’un nom et d’un texte en anglais",
+      "deletedElsewhere": "Ce bloc a été supprimé ailleurs. L’enregistrement le recrée comme nouveau bloc ; l’abandon des modifications supprime votre texte."
     }
   },
   "transfers": {

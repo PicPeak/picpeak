@@ -1253,7 +1253,8 @@
       "passwordOwnerOnly": "Solo el propietario de la galería puede cambiar la contraseña o desactivarla.",
       "recipientsOwnerOnly": "Solo el propietario de la galería puede cambiar quién recibe el correo de la galería.",
       "tags": "Etiquetas",
-      "languages": "Idiomas"
+      "languages": "Idiomas",
+      "readOnly": "Puedes ver estos ajustes, pero no cambiarlos."
     },
     "folders": {
       "sectionTitle": "Carpetas",
@@ -1790,9 +1791,7 @@
       "privacy": "Privacidad",
       "privacyText": "Las direcciones IP están hasheadas para privacidad. No se almacena datos personales. Los datos de analíticas se conservan durante 90 días."
     },
-    "customerSurface": {
-      "save": "Guardar ajustes del encabezado"
-    },
+    "customerSurface": {},
     "creditBackfill": {
       "title": "Autores de las fotos",
       "description": "Lee el autor (EXIF Artist, XMP Creator o el nombre del Copyright) de las fotos añadidas antes de que se registraran autores. Las subidas de invitados y los nombres fijados a mano nunca se modifican.",
@@ -4079,7 +4078,10 @@
         "nda_mutual": "Confidencialidad (mutua)",
         "closing_jurisdiction_ch": "Disposiciones finales (derecho suizo)",
         "closing_jurisdiction_de": "Disposiciones finales (derecho alemán)"
-      }
+      },
+      "readOnly": "Puede ver estos bloques, pero no cambiarlos.",
+      "incomplete": "Un bloque necesita un nombre y un texto en inglés",
+      "deletedElsewhere": "Este bloque se eliminó en otro lugar. Al guardar se vuelve a crear como un bloque nuevo; al descartar se pierde su texto."
     }
   },
   "transfers": {

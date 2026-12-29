@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { buildResourceUrl, isAbsoluteHttpUrl } from '../../utils/url';
 import { useFeatureEnabled, useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import { CustomerDashboardBrandingCard } from '../../components/admin/CustomerDashboardBrandingCard';
+import { useSaveCardHost } from '../../components/admin/saveCard';
 import { PdfTypographyCard } from '../../components/admin/PdfTypographyCard';
 import { PdfThemeCard, usePdfThemeDrafts } from '../../components/admin/PdfThemeCard';
 import { PdfFontsCard } from '../../components/admin/PdfFontsCard';
@@ -398,7 +399,29 @@ export const BrandingPage: React.FC = () => {
   const websiteUrlInvalid = !!brandingSettings.website_url?.trim()
     && !isAbsoluteHttpUrl(brandingSettings.website_url);
 
+  // The customer dashboard header card stores its two switches itself.
+  const customerPortalEnabled = useFeatureEnabled('customerPortal');
+  const customerHeader = useSaveCardHost();
+
+  // Everything saveBranding writes. The upload endpoints store their URL on
+  // the spot, so the upload handlers move the snapshot along with the draft
+  // and an upload alone does not read as dirty.
+  const brandingDirty = pdfTheme.isDirty
+    || JSON.stringify([brandingSettings, currentTheme, currentThemeName, pdfFontFamily])
+      !== JSON.stringify([loadedBranding, loadedTheme, loadedThemeName, loadedPdfFontFamily]);
+  const isDirty = brandingDirty || customerHeader.dirty;
+
   const handleSave = async () => {
+    // Each on its own: an invalid field in the branding form is no reason to
+    // hold back the card's switches, and neither waits for the other. Safe in
+    // parallel: the endpoints upsert app_settings by key, and share no key.
+    await Promise.all([
+      customerHeader.dirty ? customerHeader.save() : undefined,
+      brandingDirty ? saveBranding() : undefined,
+    ]);
+  };
+
+  const saveBranding = async () => {
     if (websiteUrlInvalid) {
       toast.error(t('branding.websiteUrlInvalid'));
       return;
@@ -463,19 +486,13 @@ export const BrandingPage: React.FC = () => {
     }
   };
 
-  // Everything handleSave writes. The upload endpoints store their URL on
-  // the spot, so the upload handlers move the snapshot along with the draft
-  // and an upload alone does not read as dirty.
-  const isDirty = pdfTheme.isDirty
-    || JSON.stringify([brandingSettings, currentTheme, currentThemeName, pdfFontFamily])
-      !== JSON.stringify([loadedBranding, loadedTheme, loadedThemeName, loadedPdfFontFamily]);
-
   const handleDiscard = () => {
     setBrandingSettings(loadedBranding);
     setCurrentTheme(loadedTheme);
     setCurrentThemeName(loadedThemeName);
     setPdfFontFamily(loadedPdfFontFamily);
     pdfTheme.discard();
+    customerHeader.discard();
     if (isPreviewMode) {
       setTheme(loadedTheme);
     }
@@ -1248,7 +1265,7 @@ export const BrandingPage: React.FC = () => {
             other brand-visibility controls. Self-hides when the
             customerPortal feature flag is off. */}
         <div className="mb-6">
-          <CustomerDashboardBrandingSection />
+          {customerPortalEnabled && <CustomerDashboardBrandingCard {...customerHeader.card} />}
         </div>
 
         {/* Theme Customization */}
@@ -1356,22 +1373,11 @@ export const BrandingPage: React.FC = () => {
 
         <SettingsSaveBar
           isDirty={isDirty}
-          isSaving={isSaving}
+          isSaving={isSaving || customerHeader.saving}
           onSave={() => { void handleSave(); }}
           onDiscard={handleDiscard}
         />
       </div>
     </ErrorBoundary>
   );
-};
-
-/**
- * Customer-dashboard branding card. Pulled out so the BrandingPage
- * stays readable and the feature-flag gate is local — no conditional
- * hooks in the parent.
- */
-const CustomerDashboardBrandingSection: React.FC = () => {
-  const customerPortalEnabled = useFeatureEnabled('customerPortal');
-  if (!customerPortalEnabled) return null;
-  return <CustomerDashboardBrandingCard />;
 };

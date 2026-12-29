@@ -19,8 +19,9 @@ import { EmailPreviewModal } from '../../components/admin/EmailPreviewModal';
 import { EmailTemplateEditor } from '../../components/admin/EmailTemplateEditor';
 import { SentEmailsPanel } from '../../components/admin/SentEmailsPanel';
 import { ReceivedEmailsPanel } from '../../components/admin/ReceivedEmailsPanel';
-import { IncomingMailConfigCard, type IncomingMailConfigHandle } from '../../components/admin/IncomingMailConfigCard';
+import { IncomingMailConfigCard } from '../../components/admin/IncomingMailConfigCard';
 import { CustomerMailboxCard } from '../../components/admin/CustomerMailboxCard';
+import { useSaveCardHost } from '../../components/admin/saveCard';
 import { Palette, RefreshCw, Info, AlertTriangle } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -482,14 +483,15 @@ export const EmailConfigPage: React.FC = () => {
   const smtpDirty = !!loadedSmtp && JSON.stringify(smtpConfig) !== JSON.stringify(loadedSmtp);
   const colorsDirty = !!loadedColors && JSON.stringify(colorsDraft) !== JSON.stringify(loadedColors);
   const templateDirty = JSON.stringify(editedTemplate.translations ?? null) !== JSON.stringify(loadedTemplate.translations ?? null);
-  const incomingRef = useRef<IncomingMailConfigHandle>(null);
-  const [incoming, setIncoming] = useState({ dirty: false, saving: false });
-  const isDirty = activeTab === 'smtp' ? (smtpDirty || colorsDirty || incoming.dirty) : activeTab === 'templates' ? templateDirty : false;
+  const incoming = useSaveCardHost();
+  const customerMailbox = useSaveCardHost();
+  const isDirty = activeTab === 'smtp' ? (smtpDirty || colorsDirty || incoming.dirty || customerMailbox.dirty) : activeTab === 'templates' ? templateDirty : false;
   const discardActive = () => {
     if (activeTab === 'smtp') {
       if (loadedSmtp) setSmtpConfig(loadedSmtp);
       if (loadedColors) applyColors(loadedColors);
-      incomingRef.current?.discard();
+      incoming.discard();
+      customerMailbox.discard();
     } else if (activeTab === 'templates') {
       setEditedTemplate(loadedTemplate);
     }
@@ -986,8 +988,8 @@ export const EmailConfigPage: React.FC = () => {
 
       {/* Email Templates Tab */}
       {/* Incoming mail (IMAP) — a second block under SMTP, flag-gated. */}
-      {activeTab === 'smtp' && featureFlags.incomingMail && <IncomingMailConfigCard ref={incomingRef} onStateChange={setIncoming} />}
-      {activeTab === 'smtp' && featureFlags.messaging && <CustomerMailboxCard />}
+      {activeTab === 'smtp' && featureFlags.incomingMail && <IncomingMailConfigCard {...incoming.card} />}
+      {activeTab === 'smtp' && featureFlags.messaging && <CustomerMailboxCard {...customerMailbox.card} />}
 
       {activeTab === 'templates' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -1215,12 +1217,13 @@ export const EmailConfigPage: React.FC = () => {
       {(activeTab === 'smtp' || activeTab === 'templates') && (
         <SettingsSaveBar
           isDirty={isDirty}
-          isSaving={saveConfigMutation.isPending || saveEmailColorsMutation.isPending || saveTemplateMutation.isPending || incoming.saving}
+          isSaving={saveConfigMutation.isPending || saveEmailColorsMutation.isPending || saveTemplateMutation.isPending || incoming.saving || customerMailbox.saving}
           onSave={() => {
             if (activeTab === 'smtp') {
               if (smtpDirty) handleSaveSmtp();
               if (colorsDirty) handleSaveEmailColors();
-              if (incoming.dirty) void incomingRef.current?.save();
+              if (incoming.dirty) void incoming.save();
+              if (customerMailbox.dirty) void customerMailbox.save();
             } else {
               handleSaveTemplate();
             }

@@ -3027,7 +3027,6 @@
       "showLogoHint": "Usa o mesmo logo de branding configurado acima.",
       "showCompanyName": "Mostrar nome da empresa no cabeçalho do cliente",
       "showCompanyNameHint": "Oculte se seu logo já inclui o nome da empresa.",
-      "save": "Salvar configurações do cabeçalho",
       "saved": "Branding do painel do cliente salvo",
       "error": "Não foi possível salvar as configurações"
     },
@@ -5724,7 +5723,6 @@
       "smtpPass": "Senha SMTP",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Salvar caixa de correio de clientes",
       "savedToast": "Caixa de correio de clientes salva.",
       "requiredFields": "Servidor, porta e nome de usuário são obrigatórios.",
       "testOk": "Conectado a {{folder}} — {{messages}} mensagens, {{unseen}} não lidas.",
@@ -7872,6 +7870,8 @@
       "featuresSection": "Funções do cliente",
       "featuresHint": "Substituições por cliente para as abas do portal. Os toggles globais em Configurações → Recursos são a chave principal — quando o global está DESLIGADO ninguém vê a aba, independente do que você definir aqui. Os padrões são LIGADOS; desligue um para ocultar uma aba para este cliente específico.",
       "passwordSection": "Ações da conta",
+      "statusSection": "Estado da conta",
+      "unsavedDiscarded": "As alterações não guardadas nesta página serão descartadas.",
       "passwordHint": "Envia um link de redefinição de uso único (7 dias) ao e-mail do cliente. A senha atual continua funcionando até o cliente clicar no link e definir uma nova.",
       "passwordReset": {
         "button": "Enviar e-mail de redefinição",
@@ -7898,7 +7898,8 @@
       "noRebills": "Nenhuma fatura de fornecedor repassada a este cliente ainda.",
       "companyName": "Nome da empresa",
       "marketingSection": "Consentimento para newsletter",
-      "groupsSection": "Grupos"
+      "groupsSection": "Grupos",
+      "readOnly": "Você pode ver este cliente, mas não alterar os dados."
     },
     "reactivate": {
       "button": "Reativar",
@@ -9825,7 +9826,10 @@
       "gateHint": "Envia ao administrador um link de confirmar/negar por e-mail; segue pela saída “confirmar” ou “negar”.",
       "groups": "Grupos de clientes",
       "groupsNoPermission": "Listar grupos de clientes requer a permissão customers.view.",
-      "groupsHint": "Verificado quando esta etapa é executada. Requer um cliente na execução: os gatilhos de cliente, orçamento, contrato e fatura têm um; nos gatilhos de galeria e evento, o resultado é sempre “não”."
+      "groupsHint": "Verificado quando esta etapa é executada. Requer um cliente na execução: os gatilhos de cliente, orçamento, contrato e fatura têm um; nos gatilhos de galeria e evento, o resultado é sempre “não”.",
+      "readOnly": "Você pode ver este fluxo de trabalho, mas não alterá-lo.",
+      "textPending": "Carregue o texto no editor antes de salvar",
+      "textDiscard": "Suas alterações no texto não foram carregadas no editor. Voltar para a tela as descarta."
     },
     "confirmDeleteNamed": "Excluir \"{{name}}\"? As execuções em andamento são interrompidas e o fluxo não pode ser restaurado.",
     "deleteAction": "Excluir fluxo de trabalho",
@@ -10717,8 +10721,6 @@
   },
   "ledger": {
     "intro": "Usado apenas para gerar a exportação para o contador — o PicPeak não mantém escrituração por partidas dobradas. O plano de contas e os códigos de IVA pré-cadastrados seguem o plano de contas suíço/liechtensteinense para PMEs (KMU-Kontenrahmen); ajuste-os conforme a configuração do seu contador.",
-    "settingsSaved": "Mapeamentos salvos.",
-    "saveDefaults": "Salvar mapeamentos",
     "accountType": {
       "asset": "Ativo",
       "liability": "Passivo",
@@ -11276,7 +11278,9 @@
       "versions": "Versões publicadas",
       "contractTemplate": "Modelo de contrato",
       "contractTemplateDefault": "— O modelo de contrato padrão —",
-      "contractTemplateUnavailable": "{{name}} (não está mais disponível)"
+      "contractTemplateUnavailable": "{{name}} (não está mais disponível)",
+      "readOnly": "Você pode ver este modelo, mas não alterá-lo.",
+      "readOnlyArchived": "Este modelo está arquivado. Não pode mais ser alterado."
     },
     "textBlocks": {
       "insert": "Inserir bloco de texto…"
@@ -12396,7 +12400,6 @@
       "inactive": "Inativo",
       "delete": "Excluir",
       "deleteConfirm": "Excluir este bloco?",
-      "save": "Salvar",
       "noTranslation": "Ainda sem tradução",
       "createdToast": "Bloco criado.",
       "createError": "Falha ao criar",
@@ -12431,7 +12434,10 @@
         "nda_mutual": "Confidencialidade (mútua)",
         "closing_jurisdiction_ch": "Disposições finais (direito suíço)",
         "closing_jurisdiction_de": "Disposições finais (direito alemão)"
-      }
+      },
+      "readOnly": "Você pode ver estes blocos, mas não alterá-los.",
+      "incomplete": "Um bloco precisa de um nome e de um texto em inglês",
+      "deletedElsewhere": "Este bloco foi excluído em outro lugar. Ao salvar, ele é criado novamente como um novo bloco; ao descartar, seu texto é perdido."
     },
     "templates": {
       "title": "Modelos de contrato",
@@ -13729,7 +13735,8 @@
       "rhythmMarginMonths": "Margem do ritmo de agendamentos (meses)",
       "graceDays": "Período de tolerância (dias)",
       "saved": "Regras salvas",
-      "activityMinBookings": "Ativo: mínimo de agendamentos pagos"
+      "activityMinBookings": "Ativo: mínimo de agendamentos pagos",
+      "milestonesInvalid": "Introduza os aniversários em anos inteiros de 1 a 100"
     },
     "customer": {
       "title": "Presentes",

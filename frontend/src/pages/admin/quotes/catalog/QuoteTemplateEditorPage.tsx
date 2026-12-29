@@ -4,27 +4,30 @@
  * an immutable version. Quotes are created from the latest version (or a
  * pinned one), so editing here never changes a quote that already exists.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { Button, Card, Input, Loading } from '../../../../components/common';
+import { Button, Card, Input, Loading, useConfirm } from '../../../../components/common';
 import { DecimalInput } from '../../../../components/common/DecimalInput';
 import { VatRateSelect } from '../../../../components/admin/VatRateSelect';
-import { PermissionGate } from '../../../../components/admin/PermissionGate';
+import { ReadOnlyNotice } from '../../../../components/admin/ReadOnlyNotice';
+import { SettingsSaveBar } from '../../../../components/admin/SettingsSaveBar';
 import { quotesService } from '../../../../services/quotes.service';
 import {
   quoteCatalogService,
-  type TemplateDraft, type TemplateLine, type TemplateSection,
+  type QuoteTemplate, type TemplateDraft, type TemplateLine, type TemplateSavePayload, type TemplateSection,
 } from '../../../../services/quoteCatalog.service';
 import { eventTypesService } from '../../../../services/eventTypes.service';
 import { workflowsService } from '../../../../services/workflows.service';
 import { useFeatureFlags } from '../../../../contexts/FeatureFlagsContext';
 import { contractTemplatesService } from '../../../../services/contractTemplates.service';
 import { usePermissions } from '../../../../contexts/PermissionsContext';
+import { useLeaveGuard } from '../../../../contexts/UnsavedChangesContext';
 import { useLocalizedDate } from '../../../../hooks/useLocalizedDate';
+import { useSaveDraft } from '../../../../hooks/useSaveDraft';
 import type { BoundTo, LineUnit } from '../../../../utils/lineItemTotals';
 import { CURRENCIES, LANGUAGES, UNITS, errorText, inputCls, labelCls, selectCls } from './shared';
 
@@ -38,11 +41,23 @@ interface Meta {
   name: string;
   description: string;
   eventType: string;
+  /** '' = the customer's language, as the quote picks it. */
   language: string;
+  /** '' = the business profile's currency. */
   currency: string;
   /** '' = the default contract template. */
   contractTemplateId: string;
 }
+
+const toMeta = (tpl: QuoteTemplate): Meta => ({
+  name: tpl.name,
+  description: tpl.description || '',
+  eventType: tpl.eventType || '',
+  language: tpl.language || '',
+  currency: tpl.currency || '',
+  contractTemplateId: tpl.defaultContractTemplateId ? String(tpl.defaultContractTemplateId) : '',
+});
+const EMPTY_META: Meta = { name: '', description: '', eventType: '', language: '', currency: '', contractTemplateId: '' };
 
 /** Editor for one free line (and, for the top level, its sub-items). */
 const LineFields: React.FC<{ line: TemplateLine; onChange: (line: TemplateLine) => void; idPrefix: string }> = ({ line, onChange, idPrefix }) => {
@@ -105,7 +120,17 @@ export const QuoteTemplateEditorPage: React.FC = () => {
   const bookingWorkflows = useMemo(() => workflows.filter((w) => w.trigger_type === 'quote.accepted'), [workflows]);
   const presets = presetData?.presets || [];
 
-  const [meta, setMeta] = useState<Meta>({ name: '', description: '', eventType: '', language: 'de', currency: 'CHF', contractTemplateId: '' });
+  const serverMeta = useMemo(() => (data ? toMeta(data.template) : null), [data]);
+  const metaDraft = useSaveDraft<Meta>(serverMeta, templateId);
+  const content = useSaveDraft<TemplateDraft>(data?.template.draft, templateId);
+  const meta = metaDraft.draft ?? EMPTY_META;
+  const setMeta = metaDraft.setDraft;
+  const draft = content.draft;
+  const setDraft = content.setDraft;
+  const isDirty = metaDraft.isDirty || content.isDirty;
+  const discard = () => { metaDraft.discard(); content.discard(); };
+  const confirm = useConfirm();
+  const { unguarded } = useLeaveGuard();
   // The contract templates a quote made from this template can become (#1445).
   const { data: contractTemplates } = useQuery({
     queryKey: ['contract-templates'],
@@ -120,32 +145,16 @@ export const QuoteTemplateEditorPage: React.FC = () => {
     ? ((contractTemplates?.templates || []).find((ct) => String(ct.id) === meta.contractTemplateId)
       || { name: `#${meta.contractTemplateId}` })
     : null;
-  const [draft, setDraft] = useState<TemplateDraft | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!data) return;
-    const tpl = data.template;
-    setMeta({
-      name: tpl.name,
-      description: tpl.description || '',
-      eventType: tpl.eventType || '',
-      language: tpl.language || 'de',
-      currency: tpl.currency || 'CHF',
-      contractTemplateId: tpl.defaultContractTemplateId ? String(tpl.defaultContractTemplateId) : '',
-    });
-    setDraft(tpl.draft);
-  }, [data]);
 
   if (isLoading || !data || !draft) return <Loading />;
   const template = data.template;
   const archived = template.status === 'archived';
-  // With quotes.view, or on an archived template, there is nothing to
-  // cancel — the same reason the contract template editor says
-  // "Back to templates" rather than pretending to discard.
+  // Writes need quotes.manage; with quotes.view, or on an archived template,
+  // the editor is read-only.
   const canEdit = !archived && hasPermission('quotes.manage');
 
-  const setSections = (sections: TemplateSection[]) => setDraft({ ...draft, sections });
+  const setSections = (sections: TemplateSection[]) => setDraft({ sections });
   const updateSection = (idx: number, section: TemplateSection) => setSections(draft.sections.map((s, i) => (i === idx ? section : s)));
   const moveSection = (idx: number, dir: -1 | 1) => {
     const other = idx + dir;
@@ -158,15 +167,22 @@ export const QuoteTemplateEditorPage: React.FC = () => {
   const save = async (quiet = false) => {
     setBusy(true);
     try {
-      await quoteCatalogService.updateTemplate(templateId, {
-        name: meta.name.trim() || template.name,
-        description: meta.description || null,
-        eventType: meta.eventType || null,
-        language: meta.language || null,
-        currency: meta.currency || null,
-        ...(contractTemplates ? { defaultContractTemplateId: meta.contractTemplateId ? Number(meta.contractTemplateId) : null } : {}),
-        draft,
-      });
+      const sentMeta = metaDraft.edited;
+      const sentContent = content.edited;
+      // Only what changed; the draft is one stored value and goes whole.
+      const payload: TemplateSavePayload = {
+        ...('name' in sentMeta ? { name: meta.name.trim() || template.name } : {}),
+        ...('description' in sentMeta ? { description: meta.description || null } : {}),
+        ...('eventType' in sentMeta ? { eventType: meta.eventType || null } : {}),
+        ...('language' in sentMeta ? { language: meta.language || null } : {}),
+        ...('currency' in sentMeta ? { currency: meta.currency || null } : {}),
+        ...('contractTemplateId' in sentMeta
+          ? { defaultContractTemplateId: meta.contractTemplateId ? Number(meta.contractTemplateId) : null } : {}),
+        ...(content.isDirty ? { draft } : {}),
+      };
+      await quoteCatalogService.updateTemplate(templateId, payload);
+      metaDraft.markSaved(sentMeta, { ...meta, name: payload.name ?? meta.name });
+      content.markSaved(sentContent);
       await qc.invalidateQueries({ queryKey: ['quote-template', templateId] });
       qc.invalidateQueries({ queryKey: ['quote-catalog', 'templates'] });
       if (!quiet) toast.success(t('quotes.templates.savedToast', 'Template saved.'));
@@ -180,7 +196,7 @@ export const QuoteTemplateEditorPage: React.FC = () => {
   };
 
   const publish = async () => {
-    if (!(await save(true))) return;
+    if (isDirty && !(await save(true))) return;
     setBusy(true);
     try {
       const result = await quoteCatalogService.publishTemplate(templateId);
@@ -195,18 +211,25 @@ export const QuoteTemplateEditorPage: React.FC = () => {
   };
 
   const archive = async () => {
-    if (!window.confirm(t('quotes.templates.archiveConfirm', 'Archive this template? Existing quotes are not affected.'))) return;
+    const question = t('quotes.templates.archiveConfirm', 'Archive this template? Existing quotes are not affected.');
+    if (!(await confirm({
+      message: isDirty
+        ? `${question} ${t('customers.detail.unsavedDiscarded', 'Your unsaved changes on this page will be discarded.')}`
+        : question,
+      variant: 'warning',
+      confirmLabel: t('quotes.catalog.archive', 'Archive'),
+    }))) return;
     try {
       await quoteCatalogService.archiveTemplate(templateId);
       qc.invalidateQueries({ queryKey: ['quote-catalog', 'templates'] });
-      navigate('/admin/clients/quotes/catalog?tab=templates');
+      // The confirm already said unsaved edits go.
+      unguarded(() => navigate('/admin/clients/quotes/catalog?tab=templates'));
     } catch (err) {
       toast.error(errorText(err));
     }
   };
 
   const togglePromotion = (promotionId: number, on: boolean) => setDraft({
-    ...draft,
     promotionIds: on ? [...draft.promotionIds, promotionId] : draft.promotionIds.filter((pid) => pid !== promotionId),
   });
 
@@ -236,8 +259,8 @@ export const QuoteTemplateEditorPage: React.FC = () => {
           </h2>
         </div>
         <div className="flex flex-wrap gap-2">
-          {/* The exit sits in the action group so it lands next to Save rather
-              than mid-row, but outside the permission gate and the archived
+          {/* The exit asks when there are unsaved edits (the save bar's leave
+              guard). It sits in the action group, but outside the permission gate and the archived
               check: a read-only viewer still needs it, and the catalogue is
               not a sidebar entry to fall back on. */}
           <Button
@@ -248,28 +271,33 @@ export const QuoteTemplateEditorPage: React.FC = () => {
               ? t('common.cancel', 'Cancel')
               : t('quotes.catalog.backToTemplates', 'Back to templates')}
           </Button>
-          {/* Writes need quotes.manage; with quotes.view the editor is read-only. */}
-          {!archived && (
-            <PermissionGate permission="quotes.manage">
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={archive} disabled={busy}>{t('quotes.catalog.archive', 'Archive')}</Button>
-                <Button variant="outline" onClick={() => save()} disabled={busy}>{t('quotes.templates.saveDraft', 'Save draft')}</Button>
-                <Button onClick={publish} disabled={busy || draft.sections.length === 0}>{t('quotes.templates.publish', 'Publish')}</Button>
-              </div>
-            </PermissionGate>
+          {canEdit && (
+            <>
+              <Button variant="outline" onClick={archive} disabled={busy}>{t('quotes.catalog.archive', 'Archive')}</Button>
+              <Button onClick={publish} disabled={busy || draft.sections.length === 0}>{t('quotes.templates.publish', 'Publish')}</Button>
+            </>
           )}
         </div>
       </div>
+
+      {!canEdit && (
+        <ReadOnlyNotice>
+          {archived
+            ? t('quotes.templates.readOnlyArchived', 'This template is archived. It can no longer be changed.')
+            : t('quotes.templates.readOnly', 'You can see this template but not change it.')}
+        </ReadOnlyNotice>
+      )}
+      <fieldset disabled={!canEdit} className="space-y-4 min-w-0">
 
       <Card padding="lg">
         <h3 className="font-semibold mb-3">{t('quotes.templates.details', 'Details')}</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <Input label={t('quotes.catalog.field.name', 'Name') as string} value={meta.name}
-            onChange={(e) => setMeta({ ...meta, name: e.target.value })} />
+            onChange={(e) => setMeta({ name: e.target.value })} />
           <div>
             <label htmlFor="template-event-type" className={labelCls}>{t('quotes.field.eventType', 'Event type')}</label>
             <select id="template-event-type" className={selectCls} value={meta.eventType}
-              onChange={(e) => setMeta({ ...meta, eventType: e.target.value })}>
+              onChange={(e) => setMeta({ eventType: e.target.value })}>
               <option value="">{t('quotes.field.eventTypeNone', '— Use default —')}</option>
               {eventTypes.map((et) => <option key={et.id} value={et.slug_prefix}>{et.name}</option>)}
             </select>
@@ -277,14 +305,16 @@ export const QuoteTemplateEditorPage: React.FC = () => {
           <div>
             <label htmlFor="template-language" className={labelCls}>{t('quotes.catalog.field.language', 'Language')}</label>
             <select id="template-language" className={selectCls} value={meta.language}
-              onChange={(e) => setMeta({ ...meta, language: e.target.value })}>
+              onChange={(e) => setMeta({ language: e.target.value })}>
+              <option value="">{t('quotes.field.eventTypeNone', '— Use default —')}</option>
               {LANGUAGES.map((l) => <option key={l} value={l}>{l.toUpperCase()}</option>)}
             </select>
           </div>
           <div>
             <label htmlFor="template-currency" className={labelCls}>{t('quotes.field.currency', 'Currency')}</label>
             <select id="template-currency" className={selectCls} value={meta.currency}
-              onChange={(e) => setMeta({ ...meta, currency: e.target.value })}>
+              onChange={(e) => setMeta({ currency: e.target.value })}>
+              <option value="">{t('quotes.field.eventTypeNone', '— Use default —')}</option>
               {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
             </select>
           </div>
@@ -294,7 +324,7 @@ export const QuoteTemplateEditorPage: React.FC = () => {
                 {t('quotes.templates.contractTemplate', 'Contract template')}
               </label>
               <select id="template-contract-template" className={selectCls} value={meta.contractTemplateId}
-                onChange={(e) => setMeta({ ...meta, contractTemplateId: e.target.value })}>
+                onChange={(e) => setMeta({ contractTemplateId: e.target.value })}>
                 <option value="">{t('quotes.templates.contractTemplateDefault', '— The default contract template —')}</option>
                 {usableContractTemplates.map((ct) => <option key={ct.id} value={ct.id}>{ct.name}</option>)}
                 {staleContractTemplate && (
@@ -308,7 +338,7 @@ export const QuoteTemplateEditorPage: React.FC = () => {
           <div className="md:col-span-2">
             <label htmlFor="template-description" className={labelCls}>{t('quotes.catalog.field.description', 'Description')}</label>
             <textarea id="template-description" rows={2} className={inputCls} value={meta.description}
-              onChange={(e) => setMeta({ ...meta, description: e.target.value })} />
+              onChange={(e) => setMeta({ description: e.target.value })} />
           </div>
         </div>
       </Card>
@@ -425,9 +455,9 @@ export const QuoteTemplateEditorPage: React.FC = () => {
               <select id={`template-${which}-source`} className={`${selectCls} mb-2`} value={source}
                 onChange={(e) => {
                   const next = e.target.value;
-                  if (next === 'block') setDraft({ ...draft, [blockKey]: textBlocks[0]?.id ?? null, [textKey]: null });
-                  else if (next === 'text') setDraft({ ...draft, [blockKey]: null, [textKey]: draft[textKey] ?? '' });
-                  else setDraft({ ...draft, [blockKey]: null, [textKey]: null });
+                  if (next === 'block') setDraft({ [blockKey]: textBlocks[0]?.id ?? null, [textKey]: null });
+                  else if (next === 'text') setDraft({ [blockKey]: null, [textKey]: draft[textKey] ?? '' });
+                  else setDraft({ [blockKey]: null, [textKey]: null });
                 }}>
                 <option value="none">{t('quotes.templates.textNone', 'None')}</option>
                 {textBlocks.length > 0 && <option value="block">{t('quotes.templates.textFromBlock', 'Text block')}</option>}
@@ -436,13 +466,13 @@ export const QuoteTemplateEditorPage: React.FC = () => {
               {source === 'block' && (
                 <select aria-label={t('quotes.textBlocks.insert', 'Insert text block…') as string} className={selectCls}
                   value={draft[blockKey] ?? ''}
-                  onChange={(e) => setDraft({ ...draft, [blockKey]: Number(e.target.value) })}>
+                  onChange={(e) => setDraft({ [blockKey]: Number(e.target.value) })}>
                   {textBlocks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               )}
               {source === 'text' && (
                 <textarea aria-label={which} rows={3} className={inputCls} value={draft[textKey] ?? ''}
-                  onChange={(e) => setDraft({ ...draft, [textKey]: e.target.value })} />
+                  onChange={(e) => setDraft({ [textKey]: e.target.value })} />
               )}
             </div>
           );
@@ -470,22 +500,22 @@ export const QuoteTemplateEditorPage: React.FC = () => {
           <div>
             <label htmlFor="template-hours" className={labelCls}>{t('quotes.field.hours', 'Hours')}</label>
             <DecimalInput id="template-hours" className={inputCls} value={draft.hours ?? NaN} fractionDigits={2}
-              onChange={(n) => setDraft({ ...draft, hours: Number.isFinite(n) ? n : null })} />
+              onChange={(n) => setDraft({ hours: Number.isFinite(n) ? n : null })} />
           </div>
           <div>
             <label htmlFor="template-days" className={labelCls}>{t('quotes.field.days', 'Days')}</label>
             <DecimalInput id="template-days" className={inputCls} value={draft.days ?? NaN} fractionDigits={2}
-              onChange={(n) => setDraft({ ...draft, days: Number.isFinite(n) ? n : null })} />
+              onChange={(n) => setDraft({ days: Number.isFinite(n) ? n : null })} />
           </div>
           <div>
             <label htmlFor="template-validity" className={labelCls}>{t('quotes.templates.validityDays', 'Valid for (days)')}</label>
             <DecimalInput id="template-validity" className={inputCls} value={draft.validityDays ?? NaN}
-              onChange={(n) => setDraft({ ...draft, validityDays: Number.isFinite(n) ? Math.round(n) : null })} />
+              onChange={(n) => setDraft({ validityDays: Number.isFinite(n) ? Math.round(n) : null })} />
           </div>
           <div>
             <label htmlFor="template-net-days" className={labelCls}>{t('quotes.field.paymentNetDays', 'Net days')}</label>
             <select id="template-net-days" className={selectCls} value={draft.paymentNetDaysTemplateId ?? ''}
-              onChange={(e) => setDraft({ ...draft, paymentNetDaysTemplateId: e.target.value ? Number(e.target.value) : null })}>
+              onChange={(e) => setDraft({ paymentNetDaysTemplateId: e.target.value ? Number(e.target.value) : null })}>
               <option value="">{t('quotes.field.selectNetDays', '— Select net days —')}</option>
               {netDays?.templates.map((tpl) => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}
             </select>
@@ -493,7 +523,7 @@ export const QuoteTemplateEditorPage: React.FC = () => {
           <div>
             <label htmlFor="template-timing" className={labelCls}>{t('quotes.field.paymentTiming', 'Payment schedule')}</label>
             <select id="template-timing" className={selectCls} value={draft.paymentTimingTemplateId ?? ''}
-              onChange={(e) => setDraft({ ...draft, paymentTimingTemplateId: e.target.value ? Number(e.target.value) : null })}>
+              onChange={(e) => setDraft({ paymentTimingTemplateId: e.target.value ? Number(e.target.value) : null })}>
               <option value="">{t('quotes.field.selectTiming', '— Select schedule —')}</option>
               {timing?.templates.map((tpl) => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}
             </select>
@@ -502,7 +532,7 @@ export const QuoteTemplateEditorPage: React.FC = () => {
             <div>
               <label htmlFor="template-workflow" className={labelCls}>{t('quotes.field.bookingWorkflow', 'Booking workflow (on acceptance)')}</label>
               <select id="template-workflow" className={selectCls} value={draft.bookingWorkflowId ?? ''}
-                onChange={(e) => setDraft({ ...draft, bookingWorkflowId: e.target.value ? Number(e.target.value) : null })}>
+                onChange={(e) => setDraft({ bookingWorkflowId: e.target.value ? Number(e.target.value) : null })}>
                 <option value="">{t('quotes.field.bookingWorkflowNone', '— None —')}</option>
                 {bookingWorkflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
@@ -511,10 +541,12 @@ export const QuoteTemplateEditorPage: React.FC = () => {
           <div>
             <VatRateSelect label={t('quotes.field.vatRate', 'VAT rate %') as string}
               rate={draft.vatRate ?? 0} code={draft.vatCode}
-              onChange={(rate, code) => setDraft({ ...draft, vatRate: rate, vatCode: code })} />
+              onChange={(rate, code) => setDraft({ vatRate: rate, vatCode: code })} />
           </div>
         </div>
       </Card>
+
+      </fieldset>
 
       {data.versions.length > 0 && (
         <Card padding="lg">
@@ -525,6 +557,16 @@ export const QuoteTemplateEditorPage: React.FC = () => {
             ))}
           </ul>
         </Card>
+      )}
+
+      {canEdit && (
+        <SettingsSaveBar
+          isDirty={isDirty}
+          isSaving={busy}
+          onSave={() => { void save(); }}
+          onDiscard={discard}
+          saveLabel={t('quotes.templates.saveDraft', 'Save draft')}
+        />
       )}
     </div>
   );

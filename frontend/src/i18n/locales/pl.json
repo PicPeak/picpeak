@@ -1750,7 +1750,10 @@
       "groupsHint": "Sprawdzane, gdy ten krok się wykonuje. Wymaga klienta w przebiegu: wyzwalacze klienta, oferty, umowy i faktury go mają; przy wyzwalaczach galerii i wydarzeń wynik zawsze brzmi „nie”.",
       "whatsappTemplate": "Szablon WhatsApp",
       "whatsappTemplateNone": "— Wybierz szablon —",
-      "whatsappHint": "Trafia do klienta przebiegu (lub konta klienta wydarzenia) tylko wtedy, gdy zgodził się na wiadomości WhatsApp i ma numer telefonu. Skonfiguruj szablon w Ustawienia → WhatsApp; w przeciwnym razie krok jest pomijany."
+      "whatsappHint": "Trafia do klienta przebiegu (lub konta klienta wydarzenia) tylko wtedy, gdy zgodził się na wiadomości WhatsApp i ma numer telefonu. Skonfiguruj szablon w Ustawienia → WhatsApp; w przeciwnym razie krok jest pomijany.",
+      "readOnly": "Możesz oglądać ten przepływ pracy, ale nie możesz go zmieniać.",
+      "textPending": "Przed zapisaniem wczytaj tekst do edytora",
+      "textDiscard": "Zmiany w tekście nie zostały wczytane do edytora. Powrót do obszaru roboczego je odrzuci."
     },
     "confirmDeleteNamed": "Usunąć „{{name}}”? Trwające przebiegi zostaną zatrzymane, a przepływu nie da się przywrócić.",
     "deleteAction": "Usuń przepływ",
@@ -4402,7 +4405,6 @@
       "showLogoHint": "Używa tego samego logo marki skonfigurowanego powyżej.",
       "showCompanyName": "Pokazuj nazwę firmy w nagłówku klienta",
       "showCompanyNameHint": "Ukryj, jeśli logo zawiera już nazwę firmy.",
-      "save": "Zapisz ustawienia nagłówka",
       "saved": "Wygląd panelu klienta zapisany",
       "error": "Nie udało się zapisać ustawień"
     },
@@ -7243,7 +7245,6 @@
       "smtpPass": "Hasło SMTP",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Zapisz skrzynkę dla klientów",
       "savedToast": "Skrzynka dla klientów zapisana.",
       "requiredFields": "Host, port i nazwa użytkownika są wymagane.",
       "testOk": "Połączono z {{folder}} — wiadomości: {{messages}}, nieprzeczytane: {{unseen}}.",
@@ -9836,6 +9837,8 @@
       "featuresSection": "Funkcje klienta",
       "featuresHint": "Ustawienia kart portalu dla konkretnego klienta. Globalne przełączniki w Ustawienia → Portal klienta są nadrzędne — gdy globalnie są WYŁĄCZONE, nikt nie widzi karty, niezależnie od ustawień tutaj. Domyślnie są WŁĄCZONE, więc wyłącz przełącznik, aby ukryć kartę temu klientowi.",
       "passwordSection": "Działania na koncie",
+      "statusSection": "Status konta",
+      "unsavedDiscarded": "Niezapisane zmiany na tej stronie zostaną utracone.",
       "passwordHint": "Wysyła na e-mail klienta jednorazowy link do resetu hasła ważny 7 dni. Obecne hasło klienta działa, dopóki nie kliknie linku i nie ustawi nowego.",
       "passwordReset": {
         "button": "Wyślij e-mail z resetem hasła",
@@ -9855,7 +9858,8 @@
       "companyName": "Nazwa firmy",
       "marketingSection": "Zgoda na newsletter",
       "groupsSection": "Grupy",
-      "whatsappSection": "Wiadomości WhatsApp"
+      "whatsappSection": "Wiadomości WhatsApp",
+      "readOnly": "Możesz oglądać tego klienta, ale nie możesz zmieniać jego danych."
     },
     "billing": {
       "section": "Częstotliwość rozliczeń",
@@ -10944,8 +10948,6 @@
   },
   "ledger": {
     "intro": "Używane wyłącznie do eksportu dla biura rachunkowego — PicPeak nie prowadzi ksiąg w systemie podwójnego zapisu. Domyślny plan kont i kody VAT odpowiadają szwajcarskiemu/liechtensteińskiemu planowi KMU; dostosuj je do ustawień swojego księgowego.",
-    "settingsSaved": "Mapowania zapisane.",
-    "saveDefaults": "Zapisz mapowania",
     "accountType": {
       "asset": "Aktywa",
       "liability": "Zobowiązania",
@@ -11641,7 +11643,9 @@
       "versions": "Opublikowane wersje",
       "contractTemplate": "Szablon umowy",
       "contractTemplateDefault": "— Domyślny szablon umowy —",
-      "contractTemplateUnavailable": "{{name}} (już niedostępny)"
+      "contractTemplateUnavailable": "{{name}} (już niedostępny)",
+      "readOnly": "Możesz oglądać ten szablon, ale nie możesz go zmieniać.",
+      "readOnlyArchived": "Ten szablon jest zarchiwizowany. Nie można go już zmieniać."
     },
     "textBlocks": {
       "insert": "Wstaw blok tekstu…"
@@ -12808,7 +12812,6 @@
       "inactive": "Nieaktywny",
       "delete": "Usuń",
       "deleteConfirm": "Usunąć ten blok?",
-      "save": "Zapisz",
       "noTranslation": "Brak tłumaczenia",
       "createdToast": "Blok utworzony.",
       "createError": "Nie udało się utworzyć",
@@ -12843,7 +12846,10 @@
         "nda_mutual": "Poufność (wzajemna)",
         "closing_jurisdiction_ch": "Postanowienia końcowe (prawo szwajcarskie)",
         "closing_jurisdiction_de": "Postanowienia końcowe (prawo niemieckie)"
-      }
+      },
+      "readOnly": "Możesz oglądać te bloki, ale nie możesz ich zmieniać.",
+      "incomplete": "Blok wymaga nazwy i tekstu w języku angielskim",
+      "deletedElsewhere": "Ten blok został usunięty w innym miejscu. Zapisanie utworzy go ponownie jako nowy blok, a odrzucenie usunie wpisany tekst."
     },
     "templates": {
       "title": "Szablony umów",
@@ -14420,7 +14426,8 @@
       "rhythmMarginMonths": "Margines rytmu rezerwacji (miesiące)",
       "graceDays": "Okres karencji (dni)",
       "saved": "Zasady zapisane",
-      "activityMinBookings": "Aktywny: minimalna liczba opłaconych rezerwacji"
+      "activityMinBookings": "Aktywny: minimalna liczba opłaconych rezerwacji",
+      "milestonesInvalid": "Podaj jubileusze jako pełne lata od 1 do 100"
     },
     "customer": {
       "title": "Prezenty",

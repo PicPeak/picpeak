@@ -2,15 +2,14 @@
  * Incoming mail (IMAP) configuration — a second block under the outgoing SMTP
  * settings, styled to match the SMTP card (icon inputs, password eye toggle).
  * Shown only when the `incomingMail` feature flag is on. Its fields are part of
- * the page's draft: the page's save bar saves them (`save` / `discard` on the
- * handle, `onStateChange` reports dirty and saving); the buttons in the card
- * are actions and run at once.
+ * the page's draft: the page's save bar saves them (see saveCard.ts); the
+ * buttons in the card are actions and run at once.
  *
  * The Folder field auto-detects: "Detect folders" lists the mailboxes on the
  * server and offers them as a dropdown (auto-selecting the inbox), instead of
  * making the admin type a path.
  */
-import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
@@ -19,21 +18,12 @@ import { Button, Card, Input, Loading } from '../common';
 import { emailService, type IncomingMailConfig, type ImapFolder } from '../../services/email.service';
 import { useMutationWithToast, useModal } from '../../hooks';
 import { mailPolicyError } from '../../utils/mailErrors';
+import { useSaveCard, type SaveCardHandle, type SaveCardProps } from './saveCard';
 
 const labelCls = 'block text-sm font-medium text-body mb-1';
 const selectCls = 'w-full px-3 py-2 border border-line-strong bg-panel text-heading rounded-lg focus:ring-2 focus:ring-accent focus:border-accent-dark';
 
-export interface IncomingMailConfigHandle {
-  /** Saves the fields when they changed; resolves false when the save failed. */
-  save: () => Promise<boolean>;
-  discard: () => void;
-}
-
-interface IncomingMailConfigCardProps {
-  onStateChange?: (state: { dirty: boolean; saving: boolean }) => void;
-}
-
-export const IncomingMailConfigCard = forwardRef<IncomingMailConfigHandle, IncomingMailConfigCardProps>(({ onStateChange }, ref) => {
+export const IncomingMailConfigCard = forwardRef<SaveCardHandle, SaveCardProps>(({ onStateChange }, ref) => {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ['incoming-mail-config'], queryFn: () => emailService.getIncomingConfig() });
@@ -62,17 +52,12 @@ export const IncomingMailConfigCard = forwardRef<IncomingMailConfigHandle, Incom
     errorMessage: (e: any) => `${t('email.incoming.title', 'Incoming mail (IMAP)')}: ${mailPolicyError(e, t) || e?.response?.data?.error || e?.response?.data?.errors?.[0]?.msg || e.message || 'Failed'}`,
   });
 
-  useEffect(() => {
-    onStateChange?.({ dirty, saving: save.isPending });
-  }, [dirty, save.isPending, onStateChange]);
-
-  useImperativeHandle(ref, () => ({
-    save: async () => {
-      if (!dirty) return true;
-      try { await save.mutateAsync(); return true; } catch { return false; }
-    },
+  useSaveCard(ref, onStateChange, {
+    dirty,
+    saving: save.isPending,
+    save: () => save.mutateAsync(),
     discard: () => { if (data) setCfg(data); },
-  }));
+  });
 
   const test = useMutationWithToast({
     mutationFn: () => emailService.testIncoming(cfg),
