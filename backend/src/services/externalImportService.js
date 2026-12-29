@@ -31,13 +31,12 @@ const {
   videoMimeType,
   importableExtensions,
 } = require('./externalMediaTypes');
-const { generateThumbnail, extractCaptureDate, extractCapture, captureWallColumn, orientedDimensions } = require('./imageProcessor');
-const { exifColumn } = require('./photoExif');
+const { generateThumbnail, extractCaptureDate, captureWallColumn, orientedDimensions } = require('./imageProcessor');
+const { readIngestMetadata } = require('../utils/ingestMetadata');
 const { sha256File } = require('./photoDuplicates');
 const { processUploadedVideo, posterFrameError, extractVideoMetadata } = require('./videoProcessor');
 const { isInterruption: isResourceError } = require('./mediaProcessPolicy');
 const { isUniqueViolation } = require('../utils/dbErrors');
-const { resolveCredit } = require('./photoCredit');
 const { photoCapOf, insertPhotoWithinCap } = require('./photoCap');
 const jobState = require('./maintenanceJobState');
 const externalAccess = require('./externalMediaAccess');
@@ -412,18 +411,22 @@ async function refreshChangedFile(row, f, { automatic, settleMs }) {
       logger.warn(`Could not read changed external file ${f.rel}: ${dimErr.message}`);
       return 'skipped';
     }
-    try {
-      // With the camera's own clock (issue 2305).
-      const capture = await extractCapture(f.full);
-      capturedAt = capture ? capture.capturedAt : null;
-      captureWall = captureWallColumn(capture);
-    } catch (dateErr) {
-      logger.warn(`Could not extract capture date for ${f.rel}: ${dateErr.message}`);
-    }
-    exif = await exifColumn(f.full);
     // The credit read from the file follows the file; a manual one stays.
     const creditFromFile = !row.credit_source || row.credit_source === 'exif';
-    credit = creditFromFile ? await resolveCredit({ localPath: f.full, isVideo: false }) : null;
+    try {
+      const meta = await readIngestMetadata(f.full, {
+        isVideo: false,
+        readCredit: creditFromFile,
+        readExif: true,
+        readCapture: true,
+      });
+      capturedAt = meta.capture ? meta.capture.capturedAt : null;
+      captureWall = captureWallColumn(meta.capture);
+      exif = meta.exif;
+      credit = creditFromFile ? meta.credit : null;
+    } catch (dateErr) {
+      logger.warn(`Could not extract metadata for ${f.rel}: ${dateErr.message}`);
+    }
   }
   // The content hash (issue 2194) follows the bytes too: the old one would
   // match a duplicate the file no longer is. Read in place, streamed, for an
@@ -1160,23 +1163,21 @@ async function importExternalFolder({
         // falls back to uploaded_at as before.
         let capturedAt = null;
         let captureWall = {};
+        let exif = {};
+        let credit = {};
         if (!isVideo) {
           try {
-            // With the camera's own clock (issue 2305).
-            const capture = await extractCapture(f.full);
-            capturedAt = capture ? capture.capturedAt : null;
-            captureWall = captureWallColumn(capture);
+            // Capture date/wall clock (#2305), camera EXIF (#1733), and credit
+            // (#1561) in one pass.
+            const meta = await readIngestMetadata(f.full, { isVideo: false });
+            capturedAt = meta.capture ? meta.capture.capturedAt : null;
+            captureWall = captureWallColumn(meta.capture);
+            exif = meta.exif;
+            credit = meta.credit;
           } catch (dateErr) {
-            logger.warn(`Could not extract capture date for ${f.rel}: ${dateErr.message}`);
+            logger.warn(`Could not extract metadata for ${f.rel}: ${dateErr.message}`);
           }
         }
-
-        // Camera details (issue 1733, D1), same best-effort read.
-        const exif = isVideo ? {} : await exifColumn(f.full);
-
-        // Credit from EXIF (#1561), same best-effort read as the date above.
-        // Videos carry none, as on every other ingest path.
-        const credit = await resolveCredit({ localPath: f.full, isVideo });
 
         // Content hash (issue 2194), as the upload paths store it, of the
         // file in place on the share, streamed. Images only: a second full

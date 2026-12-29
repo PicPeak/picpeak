@@ -4,14 +4,13 @@ const crypto = require('crypto');
 const fs = require('fs').promises;
 const sharp = require('./isolatedSharp');
 const { retryTransient } = require('./imageResourcePolicy');
-const { resolveCredit } = require('./photoCredit');
-const { exifColumn } = require('./photoExif');
+const { readIngestMetadata } = require('../utils/ingestMetadata');
 const { sha256File } = require('./photoDuplicates');
 const pLimit = require('p-limit');
 const { db } = require('../database/db');
 const { formatBoolean } = require('../utils/dbCompat');
 const { getAppSetting, upsertAppSetting } = require('../utils/appSettings');
-const { generateThumbnail, generateVideoPlaceholder, withProcessableImage, extractCapture, captureWallColumn, prefixedBasename } = require('./imageProcessor');
+const { generateThumbnail, generateVideoPlaceholder, withProcessableImage, captureWallColumn, prefixedBasename } = require('./imageProcessor');
 const logger = require('../utils/logger');
 const { isVideoMimeType } = require('./videoProcessor');
 const mime = require('mime-types');
@@ -417,15 +416,9 @@ async function processNewPhoto(filePath) {
     ? (normalizeUploadMimeType(filename, '') || 'application/octet-stream')
     : (detectedMime || (isVideo ? 'video/mp4' : 'image/jpeg'));
 
-  // Credit from the file's EXIF (#1561). Only for a row about to be created,
-  // so a re-sweep of an imported folder reads nothing.
-  const credit = await resolveCredit({ localPath: filePath, isVideo });
-  // Camera details (issue 1733, D1), under the same condition.
-  const exif = isVideo ? {} : await exifColumn(filePath);
-  // Capture date, likewise: the row is complete, so the worker that reads it
-  // for an upload never runs, and the timeline sorted it by import time.
-  // With the camera's own clock (issue 2305).
-  const capture = isVideo ? null : await extractCapture(filePath);
+  // Credit (#1561), camera details (#1733), and capture date/wall clock (#2305)
+  // read in a single pass (only for a row about to be created).
+  const { credit, exif, capture } = await readIngestMetadata(filePath, { isVideo });
   const capturedAt = capture ? capture.capturedAt : null;
   // Browser-playable copy (issue 1430): a video the watcher picks up is
   // queued like an uploaded one while the setting is on; otherwise it would
