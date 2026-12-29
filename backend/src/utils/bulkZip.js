@@ -60,6 +60,10 @@ const DEFLATE_OVERHEAD_MARGIN = 16 * 1024 * 1024;
 
 const DEFAULT_STREAM_CHUNK_SIZE = 65536;
 const DEFAULT_MAX_PENDING_BUFFER_BYTES = 2 * 1024 * 1024;
+// Per-write idle timeout for stalled HTTP clients. Keep this at tens of seconds
+// or higher (default 10 min): on steady slow readers (~64 KB/s), OS TCP buffers
+// free space in ~256 KB steps, so write callbacks can legitimately be several
+// seconds apart.
 const DEFAULT_IDLE_TIMEOUT_MS = (() => {
   const n = Number.parseInt(process.env.ZIP_STREAM_IDLE_TIMEOUT_MS, 10);
   return Number.isFinite(n) && n > 0 ? n : 10 * 60 * 1000;
@@ -554,9 +558,18 @@ async function buildZipFile(outputPath, entries, options = {}) {
 
   let offset = 0;
   let succeeded = false;
+  let activeInHandle = null;
   const records = [];
   const skipped = [];
   const seenNames = new Map();
+  const onAbort = () => {
+    if (activeInHandle) {
+      const h = activeInHandle;
+      activeInHandle = null;
+      h.close().catch(() => {});
+    }
+  };
+  config.signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
     for (let idx = 0; idx < entries.length; idx += 1) {
@@ -624,6 +637,8 @@ async function buildZipFile(outputPath, entries, options = {}) {
       let st;
       try {
         inHandle = await fsp.open(rawEntry.path, 'r');
+        activeInHandle = inHandle;
+        config.signal?.throwIfAborted();
         st = await inHandle.stat();
         if (!st.isFile()) {
           const err = new Error(`ZIP entry source is not a regular file: ${rawEntry.path}`);
@@ -632,6 +647,7 @@ async function buildZipFile(outputPath, entries, options = {}) {
         }
       } catch (err) {
         if (inHandle) {
+          if (activeInHandle === inHandle) activeInHandle = null;
           try { await inHandle.close(); } catch { /* ignore */ }
         }
         if (config.skipMissing && err && err.code === 'ENOENT') {
@@ -736,7 +752,10 @@ async function buildZipFile(outputPath, entries, options = {}) {
           photoId: rawEntry.photoId,
         });
       } finally {
-        await inHandle.close();
+        if (activeInHandle === inHandle) {
+          activeInHandle = null;
+          await inHandle.close().catch(() => {});
+        }
       }
     }
 
@@ -763,7 +782,8 @@ async function buildZipFile(outputPath, entries, options = {}) {
       skipped,
     };
   } finally {
-    await outHandle.close();
+    config.signal?.removeEventListener('abort', onAbort);
+    await outHandle.close().catch(() => {});
     if (!succeeded) {
       await fsp.unlink(outputPath).catch(() => {});
     }

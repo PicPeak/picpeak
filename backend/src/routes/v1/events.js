@@ -2030,14 +2030,19 @@ router.get(
           const entryDate = await zipEntryDateFor(photos[i], timeZone);
           if (zipStream) {
             if (cancelled || zipStream.isStopped()) break;
-            zipStream.addBuffer(entryNames[i], rendered, entryDate);
+            try {
+              zipStream.addBuffer(entryNames[i], rendered, entryDate);
+              appended += 1;
+            } catch {
+              missingIds.push(photo.id);
+            }
           } else {
             // Tracked like a storage read, so destroyAll() reclaims it on an
             // abort instead of leaving archiver holding the buffer. The pacer
             // above, not the guard, is what keeps renders behind the client.
             pacer.append(guard.track(Readable.from([rendered])), { name: entryNames[i], date: entryDate });
+            appended += 1;
           }
-          appended += 1;
           continue;
         }
 

@@ -131,7 +131,7 @@ function defineReplicaSuite(title, boot) {
 
     test('invalidate() on A while B is still reading photos: B publishes nothing', async () => {
       const { id, slug, photoIds } = await makeEvent(3);
-      const read = parkNext('get');
+      const read = parkNext('stat');
       const build = replicaB.generateZip(id);
       await read.reached;
 
