@@ -5,6 +5,29 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.231.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.230.0-beta.0...v3.231.0-beta.0) (2026-12-29)
+
+
+### Features
+
+* **accounting:** add statistics, yearly goals and expense dates ([#2918](https://github.com/PicPeak/picpeak/issues/2918)) ([9430073](https://github.com/PicPeak/picpeak/commit/9430073d4e2f566fd5aad688c34a8404f68f7c93))
+* add debounced guest marks digest emails and webhook enhancements ([#2895](https://github.com/PicPeak/picpeak/issues/2895)) ([ad3371b](https://github.com/PicPeak/picpeak/commit/ad3371ba4fd7c7157f3734308c9dff19d426078b))
+* **admin:** let each admin arrange the side menu and dashboard ([#2920](https://github.com/PicPeak/picpeak/issues/2920)) ([348c497](https://github.com/PicPeak/picpeak/commit/348c497fe7c4c8ddce30d227ad5cbcf234cf9f6d))
+* **quotes:** finish quote template catalog gaps ([#2897](https://github.com/PicPeak/picpeak/issues/2897)) ([5d0791e](https://github.com/PicPeak/picpeak/commit/5d0791ede274a375a9705bd8058e969b415a6bc3))
+* **system-health:** add privacy-safe anonymized support bundle generator ([#2903](https://github.com/PicPeak/picpeak/issues/2903)) ([bd8fd7e](https://github.com/PicPeak/picpeak/commit/bd8fd7e5bf548b8b657360f87ba9645575404f3b))
+
+
+### Bug Fixes
+
+* **admin:** save every admin form through the standard save bar ([#2913](https://github.com/PicPeak/picpeak/issues/2913)) ([ce54e8b](https://github.com/PicPeak/picpeak/commit/ce54e8bf7327db7555ff91ecbbe6bb1ae18f06a9))
+* **photo-sales:** let the tiled watermark pad its logo tile ([#2906](https://github.com/PicPeak/picpeak/issues/2906)) ([9e3a4fe](https://github.com/PicPeak/picpeak/commit/9e3a4fe4b4d20cb7e85dc483ae61ae30aed81128))
+
+
+### Performance Improvements
+
+* **media:** fuse thumbnail and ThumbHash resize into one worker ([#2917](https://github.com/PicPeak/picpeak/issues/2917)) ([9dcea15](https://github.com/PicPeak/picpeak/commit/9dcea15dce11d799628b3e7d727126acabc4bfb8))
+* **zip:** add pure-JS streaming ZIP64 engine with STORE for media ([#2916](https://github.com/PicPeak/picpeak/issues/2916)) ([2e561d7](https://github.com/PicPeak/picpeak/commit/2e561d77559601ab8fcbac58e7b19da4d353a88e))
+
 ## [3.230.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.229.0-beta.0...v3.230.0-beta.0) (2026-12-28)
 
 
