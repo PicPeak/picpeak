@@ -16,6 +16,7 @@
  * write path, so the caller passes the event's feedback settings in.
  */
 
+const path = require('path');
 const { db, logActivity } = require('../database/db');
 const logger = require('../utils/logger');
 const { isUniqueViolation } = require('../utils/dbErrors');
@@ -229,6 +230,28 @@ async function submit(eventId, settings, viewer, { kind, note, guestName }) {
       const itemCount = kind === 'selection' ? state.selection.used : state.approval.approved;
       if (kind === 'selection' && itemCount === 0) return { empty: true };
 
+      const { cameraFilenameOrStored } = require('./photoExportService');
+      let photoRows = [];
+      if (kind === 'selection') {
+        if (state.selection.pick_types.length > 0) {
+          photoRows = await visibleFeedback(eventId, viewer, trx)
+            .whereIn('photo_feedback.feedback_type', state.selection.pick_types)
+            .select('photos.id', 'photos.filename', 'photos.original_filename', 'photos.source_filename');
+        }
+      } else {
+        photoRows = await visibleFeedback(eventId, viewer, trx)
+          .where('photo_feedback.feedback_type', 'decision')
+          .where('photo_feedback.decision', 'approved')
+          .select('photos.id', 'photos.filename', 'photos.original_filename', 'photos.source_filename');
+      }
+      const nameById = new Map();
+      for (const photoRow of photoRows) {
+        const pid = Number(photoRow.id);
+        if (!nameById.has(pid)) nameById.set(pid, cameraFilenameOrStored(photoRow));
+      }
+      const filenames = Array.from(nameById.values()).sort((a, b) => a.localeCompare(b));
+      const lightroomSearch = [...new Set(filenames.map((name) => path.parse(name).name))].join(', ');
+
       const inserted = await trx('selection_submissions').insert({
         event_id: eventId,
         guest_id: viewer.guestId || null,
@@ -243,6 +266,8 @@ async function submit(eventId, settings, viewer, { kind, note, guestName }) {
       const row = await trx('selection_submissions').where({ id }).first();
       return {
         submission: present(row),
+        filenames,
+        lightroomSearch,
         ...(kind === 'approval' ? { rejected: state.approval.rejected } : {}),
       };
     });
@@ -351,8 +376,14 @@ async function feedbackName(eventId, viewer, { requireEmail = false } = {}) {
  * already stored, and a notification that failed must not undo that for the
  * guest.
  */
-async function notifySubmitted(event, submission, { guestName, guestIdentifier, rejected }) {
+async function notifySubmitted(
+  event,
+  submission,
+  { guestName, guestIdentifier, rejected, filenames = [], lightroomSearch = '' },
+) {
   const isApproval = submission.kind === 'approval';
+  const normalizedFilenames = Array.isArray(filenames) ? filenames : [];
+  const normalizedSearch = lightroomSearch || '';
   await logActivity(isApproval ? 'approval_submitted' : 'selection_submitted', {
     kind: submission.kind,
     guestName: guestName || 'Anonymous',
@@ -372,6 +403,8 @@ async function notifySubmitted(event, submission, { guestName, guestIdentifier, 
       ...(isApproval ? { rejected_count: rejected || 0 } : {}),
       note: submission.note,
       submitted_at: submission.submitted_at,
+      filenames: normalizedFilenames,
+      lightroom_search: normalizedSearch,
     },
   });
 
@@ -389,6 +422,8 @@ async function notifySubmitted(event, submission, { guestName, guestIdentifier, 
       note: submission.note || '',
       is_selection: isApproval ? '' : 'yes',
       is_approval: isApproval ? 'yes' : '',
+      filenames_list: normalizedFilenames.join('\n'),
+      lightroom_search: normalizedSearch,
       admin_link: `${base}/admin/events/${event.id}?tab=guests`,
     });
   } catch (error) {

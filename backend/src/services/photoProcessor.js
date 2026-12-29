@@ -32,6 +32,7 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
   // extraCategoryIds: the extra categories each photo carries on top of
   // placement.category_id (issue 2742), written with the row.
   const uploadedPhotos = [];
+  const syncFailures = [];
   const fileList = normalizeFiles(files);
 
   if (fileList.length === 0) {
@@ -413,6 +414,10 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
         size: file.size,
         tempPath: file?.path
       });
+      syncFailures.push({
+        filename: file?.originalname || 'unknown',
+        error: error.message,
+      });
 
       // Continue with other files
       // Note: Individual file failures don't stop the entire upload batch
@@ -420,7 +425,19 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
       releaseClaim?.();
     }
   }
-  
+
+  const uploadWebhookNotifier = require('./uploadWebhookNotifier');
+  if (syncFailures.length > 0) {
+    await uploadWebhookNotifier.notifySyncBatchFailed(event, uploadedBy, syncFailures);
+  }
+  if (uploadedPhotos.length > 0) {
+    await uploadWebhookNotifier.notifySyncBatchCompleted(event, uploadedBy, {
+      count: uploadedPhotos.length,
+      failedCount: syncFailures.length,
+      totalCount: fileList.length,
+    });
+  }
+
   return uploadedPhotos;
 }
 

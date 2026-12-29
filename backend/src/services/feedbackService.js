@@ -5,9 +5,16 @@ const { isUniqueViolation } = require('../utils/dbErrors');
 const { REACTION_EMOJIS } = require('../constants/reactions');
 const { isValidColorLabel, SHARED_COLOR_LABEL_IDENTITY } = require('../constants/colorLabels');
 const { isValidDecision } = require('../constants/photoDecisions');
-const { resolveEventFeedbackDefaults, DEFAULT_KEYBIND_MODE, KEYBIND_MODES } = require('./feedbackDefaults');
+const {
+  resolveEventFeedbackDefaults,
+  DEFAULT_KEYBIND_MODE,
+  KEYBIND_MODES,
+  DEFAULT_NOTIFY_MARKS_DELAY_SECONDS,
+  parseMarksDelaySetting,
+} = require('./feedbackDefaults');
 const { applyPhotoVisibilityFilter, joinLivePhotos, livePhotos, wherePhotoLive, wherePhotoProcessed, wherePhotoProcessedById } = require('../utils/photoVisibility');
 const selectionSubmissions = require('./selectionSubmissions');
+const marksDigestService = require('./marksDigestService');
 const { scopeToViewer } = selectionSubmissions;
 const favoriteLists = require('./favoriteLists');
 const { serializeAnnotation, withParsedAnnotation, annotationGeometry } = require('../utils/photoAnnotation');
@@ -77,7 +84,10 @@ const FEEDBACK_SETTINGS_COLUMNS = [
   'max_likes_per_guest',
   // Who viewed and downloaded what (issue 2503, migration 368).
   'require_guest_for_download',
-  'guest_privacy_text'
+  'guest_privacy_text',
+  // Debounced marks-changed studio notification (issue 2893, migration 412).
+  'notify_marks_changed',
+  'notify_marks_delay_seconds',
 ];
 
 /**
@@ -184,6 +194,8 @@ class FeedbackService {
       // layer treats null/0/missing identically.
       settings.max_favorites_per_guest = settings.max_favorites_per_guest ?? null;
       settings.max_likes_per_guest = settings.max_likes_per_guest ?? null;
+      settings.notify_marks_delay_seconds = parseMarksDelaySetting(settings.notify_marks_delay_seconds)
+        ?? DEFAULT_NOTIFY_MARKS_DELAY_SECONDS;
       return settings;
     } catch (error) {
       logger.error('Error getting feedback settings:', error);
@@ -201,6 +213,9 @@ class FeedbackService {
         .first();
 
       const writable = pickSettingsColumns(settings);
+      if (Object.prototype.hasOwnProperty.call(writable, 'notify_marks_changed')) {
+        writable.notify_marks_changed = formatBoolean(Boolean(writable.notify_marks_changed));
+      }
 
       // Changing identity_mode changes which colour labels are live, and
       // photos.color_label_count is denormalized — recomputed on a feedback
@@ -304,6 +319,7 @@ class FeedbackService {
   async submitSharedColorLabel(photoId, eventId, colorLabel, { ip_address, user_agent } = {}) {
     const nowIso = () => new Date().toISOString();
     let outcome;
+    let baseline = null;
 
     await db.transaction(async (trx) => {
       // The event before the photo on PostgreSQL (issue 2108): a new tag row
@@ -314,6 +330,13 @@ class FeedbackService {
         await trx('events').where({ id: eventId }).forKeyShare().first('id');
       }
       await trx('photos').where({ id: photoId }).forUpdate().first();
+
+      baseline = await marksDigestService.captureBaselineIfNeeded(
+        eventId,
+        { guestId: null, guestIdentifier: SHARED_COLOR_LABEL_IDENTITY },
+        'color_label',
+        trx,
+      );
 
       // Visible rows only, like every other single-value path (#1150): a
       // hidden tag is the admin's moderation record, and a guest writing over
@@ -371,6 +394,16 @@ class FeedbackService {
       // also let two concurrent writers race their aggregate updates.
       await this.updatePhotoFeedbackStats(photoId, trx);
     });
+
+    if (outcome && (outcome.created || outcome.updated || outcome.removed)) {
+      await marksDigestService.recordMarkChange(eventId, {
+        guestId: null,
+        guestIdentifier: SHARED_COLOR_LABEL_IDENTITY,
+        guestName: null,
+        feedbackType: 'color_label',
+        baseline,
+      });
+    }
 
     return outcome;
   }
@@ -542,7 +575,22 @@ class FeedbackService {
     }
 
     if (!lockable) {
-      return this.writeGuestFeedback(photoId, eventId, feedbackData, guestIdentifier, db);
+      const baseline = await marksDigestService.captureBaselineIfNeeded(
+        eventId,
+        { guestId: guest_id, guestIdentifier },
+        feedback_type,
+      );
+      const written = await this.writeGuestFeedback(photoId, eventId, feedbackData, guestIdentifier, db);
+      if (written && (written.created || written.updated || written.removed)) {
+        await marksDigestService.recordMarkChange(eventId, {
+          guestId: guest_id,
+          guestIdentifier,
+          guestName: feedbackData.guest_name,
+          feedbackType: feedback_type,
+          baseline,
+        });
+      }
+      return written;
     }
 
     // Handed in (issue 1733, A1): once a guest finished their selection,
@@ -553,6 +601,7 @@ class FeedbackService {
     // the hand-over takes: a like that overlaps "Finish selection" lands
     // before the count is taken or is refused, never after it.
     const viewer = { guestId: guest_id, guestIdentifier };
+    let baseline = null;
     const result = await selectionSubmissions.withViewerLock(eventId, viewer, async (trx) => {
       // Before the lock check: a guest merge can hand this guest another
       // guest's finished selection, and must not do so between the check and
@@ -569,6 +618,7 @@ class FeedbackService {
       if (listId && !(await favoriteLists.findOwnList(eventId, viewer, listId, trx))) {
         return { list_missing: true };
       }
+      baseline = await marksDigestService.captureBaselineIfNeeded(eventId, viewer, feedback_type, trx);
       const written = await this.writeGuestFeedback(photoId, eventId, feedbackData, guestIdentifier, trx, cap);
       if (listId && !written.limit_reached && !written.guest_missing) await favoriteLists.touch(listId, trx);
       return written;
@@ -579,6 +629,15 @@ class FeedbackService {
     // lock is per guest), and the two would each store a count of one.
     if (!result.locked && !result.guest_missing && !result.limit_reached && !result.list_missing && !result.image_changed) {
       await this.updatePhotoFeedbackStats(photoId);
+      if (result.created || result.updated || result.removed) {
+        await marksDigestService.recordMarkChange(eventId, {
+          guestId: guest_id,
+          guestIdentifier,
+          guestName: feedbackData.guest_name,
+          feedbackType: feedback_type,
+          baseline,
+        });
+      }
     }
     return result;
   }
@@ -915,10 +974,13 @@ class FeedbackService {
    */
   async clearOwnLikes(eventId, { guestId, guestIdentifier, accessLevel, fullView }) {
     const viewer = { guestId, guestIdentifier };
+    let baseline = null;
     const result = await selectionSubmissions.withViewerLock(eventId, viewer, async (trx) => {
       if (await selectionSubmissions.guestGone(trx, guestId)) return { guest_missing: true };
       const lock = await selectionSubmissions.lockFor(eventId, 'like', viewer, trx);
       if (lock) return { locked: true, kind: lock.kind, submitted_at: lock.submitted_at };
+
+      baseline = await marksDigestService.captureBaselineIfNeeded(eventId, viewer, 'like', trx);
 
       const own = applyPhotoVisibilityFilter(
         wherePhotoProcessed(trx('photo_feedback'))
@@ -954,6 +1016,14 @@ class FeedbackService {
     // transaction another guest's uncommitted like would be missed.
     for (const photoId of result.photo_ids || []) {
       await this.updatePhotoFeedbackStats(photoId);
+    }
+    if (result.removed > 0) {
+      await marksDigestService.recordMarkChange(eventId, {
+        guestId,
+        guestIdentifier,
+        feedbackType: 'like',
+        baseline,
+      });
     }
     return result;
   }
@@ -1660,6 +1730,7 @@ class FeedbackService {
         // Their views and downloads (issue 2503) the same way: the rows stay,
         // so the gallery's totals do not drop, but no longer name the guest.
         await trx('access_logs').where('guest_id', guestId).update({ guest_id: null });
+        await marksDigestService.anonymizeGuest(guestId, trx);
       });
 
       for (const pid of photoIds) {
@@ -1739,6 +1810,7 @@ class FeedbackService {
         }
         // A finished selection or approval moves with the guest's picks.
         await selectionSubmissions.mergeGuests(trx, survivor, sources);
+        await marksDigestService.mergeGuests(trx, survivor, sources);
         return { merged, photos: photoIds.length };
       };
       return await (executor ? merge(executor) : db.transaction(merge));

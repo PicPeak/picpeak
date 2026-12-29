@@ -47,6 +47,8 @@ const FEEDBACK_TOGGLES = [
   { column: 'allow_decisions', settingKey: 'event_default_allow_decisions', fallback: false },
   // Named favourite lists (issue 2303): opt-in for the same reason.
   { column: 'allow_favorite_lists', settingKey: 'event_default_allow_favorite_lists', fallback: false },
+  // Debounced marks-changed studio notification (issue 2893): opt-in.
+  { column: 'notify_marks_changed', settingKey: 'event_default_notify_marks_changed', fallback: false },
 ];
 
 /** Non-boolean feedback defaults that follow the same global -> event flow. */
@@ -54,10 +56,16 @@ const KEYBIND_MODES = ['colors', 'lightroom'];
 const DEFAULT_KEYBIND_MODE = 'colors';
 const KEYBIND_MODE_SETTING_KEY = 'event_default_keybind_mode';
 
+const NOTIFY_MARKS_DELAY_SETTING_KEY = 'event_default_notify_marks_delay_seconds';
+const DEFAULT_NOTIFY_MARKS_DELAY_SECONDS = 120;
+const MIN_NOTIFY_MARKS_DELAY_SECONDS = 60;
+const MAX_NOTIFY_MARKS_DELAY_SECONDS = 3600;
+
 /** Every app_settings key this module owns — for the settings API surface. */
 const FEEDBACK_DEFAULT_SETTING_KEYS = [
   ...FEEDBACK_TOGGLES.map((t) => t.settingKey),
   KEYBIND_MODE_SETTING_KEY,
+  NOTIFY_MARKS_DELAY_SETTING_KEY,
 ];
 
 /**
@@ -98,6 +106,24 @@ function parseKeybindModeSetting(rawValue) {
   return KEYBIND_MODES.includes(value) ? value : undefined;
 }
 
+function parseMarksDelaySetting(rawValue) {
+  let value = rawValue;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    try {
+      value = JSON.parse(trimmed);
+    } catch {
+      value = Number(trimmed);
+    }
+  }
+  if (typeof value === 'boolean' || value === null || value === '') return undefined;
+  const num = Number(value);
+  if (!Number.isInteger(num)) return undefined;
+  if (num < MIN_NOTIFY_MARKS_DELAY_SECONDS || num > MAX_NOTIFY_MARKS_DELAY_SECONDS) return undefined;
+  return num;
+}
+
 /**
  * Resolve the global feedback defaults in ONE batched whereIn query rather
  * than firing seven `.first()` calls on every event creation.
@@ -108,7 +134,8 @@ function parseKeybindModeSetting(rawValue) {
  * @returns {Promise<{allow_ratings: boolean, allow_likes: boolean,
  *   allow_favorites: boolean, allow_comments: boolean, allow_reactions: boolean,
  *   allow_color_labels: boolean, allow_decisions: boolean,
- *   allow_favorite_lists: boolean, keybind_mode: string}>}
+ *   allow_favorite_lists: boolean, notify_marks_changed: boolean,
+ *   notify_marks_delay_seconds: number, keybind_mode: string}>}
  */
 async function resolveEventFeedbackDefaults() {
   const defaults = {};
@@ -116,6 +143,7 @@ async function resolveEventFeedbackDefaults() {
     defaults[toggle.column] = toggle.fallback;
   }
   defaults.keybind_mode = DEFAULT_KEYBIND_MODE;
+  defaults.notify_marks_delay_seconds = DEFAULT_NOTIFY_MARKS_DELAY_SECONDS;
 
   try {
     const rows = await db('app_settings')
@@ -133,6 +161,11 @@ async function resolveEventFeedbackDefaults() {
     if (bySettingKey.has(KEYBIND_MODE_SETTING_KEY)) {
       const parsed = parseKeybindModeSetting(bySettingKey.get(KEYBIND_MODE_SETTING_KEY));
       if (parsed !== undefined) defaults.keybind_mode = parsed;
+    }
+
+    if (bySettingKey.has(NOTIFY_MARKS_DELAY_SETTING_KEY)) {
+      const parsed = parseMarksDelaySetting(bySettingKey.get(NOTIFY_MARKS_DELAY_SETTING_KEY));
+      if (parsed !== undefined) defaults.notify_marks_delay_seconds = parsed;
     }
   } catch (error) {
     logger.error('Failed to read global feedback defaults, using built-ins', {
@@ -160,6 +193,10 @@ function applyFeedbackDefaults(body = {}, globals) {
   if (KEYBIND_MODES.includes(body.keybind_mode)) {
     resolved.keybind_mode = body.keybind_mode;
   }
+  if (body.notify_marks_delay_seconds !== undefined) {
+    const parsedDelay = parseMarksDelaySetting(body.notify_marks_delay_seconds);
+    if (parsedDelay !== undefined) resolved.notify_marks_delay_seconds = parsedDelay;
+  }
   return resolved;
 }
 
@@ -169,6 +206,11 @@ module.exports = {
   KEYBIND_MODES,
   KEYBIND_MODE_SETTING_KEY,
   DEFAULT_KEYBIND_MODE,
+  NOTIFY_MARKS_DELAY_SETTING_KEY,
+  DEFAULT_NOTIFY_MARKS_DELAY_SECONDS,
+  MIN_NOTIFY_MARKS_DELAY_SECONDS,
+  MAX_NOTIFY_MARKS_DELAY_SECONDS,
+  parseMarksDelaySetting,
   resolveEventFeedbackDefaults,
   applyFeedbackDefaults,
 };

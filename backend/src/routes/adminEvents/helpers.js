@@ -415,6 +415,9 @@ async function deleteEventRows(trx, eventId, { notificationDismissals = false, s
   await trx('feedback_rate_limits').where('event_id', eventId).del();
   // Finished selections and approvals (migration 291): the same reason.
   await trx('selection_submissions').where('event_id', eventId).del();
+  // Marks-changed snapshots and upload batch notifications (migration 412).
+  await trx('guest_mark_snapshots').where('event_id', eventId).del();
+  await trx('upload_batch_notifications').where('event_id', eventId).del();
   // Branded short URLs (issue 2708): the same inert-cascade reason. Left in
   // place they keep the slug taken with no admin screen that lists them.
   await require('../../services/galleryShortUrlService').releaseForEvent(trx, eventId);
