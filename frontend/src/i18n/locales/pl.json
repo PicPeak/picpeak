@@ -12746,7 +12746,8 @@
         "closing_jurisdiction_de": "Postanowienia końcowe (prawo niemieckie)"
       },
       "readOnly": "Możesz oglądać te bloki, ale nie możesz ich zmieniać.",
-      "incomplete": "Blok wymaga nazwy i tekstu w języku angielskim"
+      "incomplete": "Blok wymaga nazwy i tekstu w języku angielskim",
+      "deletedElsewhere": "Ten blok został usunięty w innym miejscu. Zapisanie utworzy go ponownie jako nowy blok, a odrzucenie usunie wpisany tekst."
     },
     "templates": {
       "title": "Szablony umów",

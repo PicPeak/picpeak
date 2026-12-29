@@ -12516,7 +12516,8 @@
         "closing_jurisdiction_de": "Closing provisions (German law)"
       },
       "readOnly": "You can see these blocks but not change them.",
-      "incomplete": "A block needs a name and an English text"
+      "incomplete": "A block needs a name and an English text",
+      "deletedElsewhere": "This block was deleted elsewhere. Saving creates it again as a new block; Discard drops your text."
     },
     "templates": {
       "title": "Contract templates",

@@ -246,6 +246,47 @@ describe('Contract block library', () => {
     expect(save()).toBeEnabled();
   });
 
+  const GONE = /This block was deleted elsewhere/;
+
+  it('keeps unsaved text of a block deleted elsewhere, and saves it as a new block', async () => {
+    m.blocks.createBlock.mockResolvedValue({ block: block(3, { name: 'Block 1', bodyText: 'Text new' }) });
+    const { qc } = openPage();
+    type(await screen.findByDisplayValue('Text 1'), 'Text new');
+    m.blocks.listBlocks.mockResolvedValue({ blocks: [block(2)] });
+    await act(() => qc.invalidateQueries());
+    expect(await screen.findByText(GONE)).toBeInTheDocument();
+    expect(body()).toHaveValue('Text new');
+    m.blocks.listBlocks.mockResolvedValue({ blocks: [block(2), block(3, { name: 'Block 1', bodyText: 'Text new' })] });
+    fireEvent.click(save());
+    await waitFor(() => expect(m.blocks.createBlock).toHaveBeenCalledWith(expect.objectContaining({ name: 'Block 1', bodyText: 'Text new', bodyTextDe: 'Deutsch 1' })));
+    await waitFor(() => expect(screen.queryByText(GONE)).toBeNull());
+    expect(body()).toHaveValue('Text new');
+    expect(save()).toBeDisabled();
+    expect(m.blocks.updateBlock).not.toHaveBeenCalled();
+  });
+
+  it('finds out on save that the block is gone, and Discard goes on with the first one', async () => {
+    openPage();
+    type(await screen.findByDisplayValue('Text 1'), 'Text new');
+    m.blocks.updateBlock.mockRejectedValue({ response: { status: 404, data: { error: 'Block not found' } } });
+    m.blocks.listBlocks.mockResolvedValue({ blocks: [block(2)] });
+    fireEvent.click(save());
+    expect(await screen.findByText(GONE)).toBeInTheDocument();
+    expect(body()).toHaveValue('Text new');
+    fireEvent.click(discard());
+    expect(await screen.findByDisplayValue('Text 2')).toBeInTheDocument();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it('moves on without a word when a block without edits is deleted elsewhere', async () => {
+    const { qc } = openPage();
+    await screen.findByDisplayValue('Text 1');
+    m.blocks.listBlocks.mockResolvedValue({ blocks: [block(2)] });
+    await act(() => qc.invalidateQueries());
+    expect(await screen.findByDisplayValue('Text 2')).toBeInTheDocument();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
   it('creates a block and goes on with the stored one', async () => {
     m.blocks.createBlock.mockResolvedValue({ block: block(3) });
     openPage();

@@ -413,7 +413,8 @@ export const BrandingPage: React.FC = () => {
 
   const handleSave = async () => {
     // Each on its own: an invalid field in the branding form is no reason to
-    // hold back the card's switches, and neither waits for the other.
+    // hold back the card's switches, and neither waits for the other. Safe in
+    // parallel: the endpoints upsert app_settings by key, and share no key.
     await Promise.all([
       customerHeader.dirty ? customerHeader.save() : undefined,
       brandingDirty ? saveBranding() : undefined,

@@ -1273,7 +1273,8 @@
       "passwordOwnerOnly": "Alleen de eigenaar van de galerij kan het wachtwoord wijzigen of uitschakelen.",
       "recipientsOwnerOnly": "Alleen de eigenaar van de galerij kan wijzigen wie de galerij-e-mail ontvangt.",
       "tags": "Tags",
-      "languages": "Talen"
+      "languages": "Talen",
+      "readOnly": "U kunt deze instellingen bekijken, maar niet wijzigen."
     },
     "folders": {
       "sectionTitle": "Mappen",
@@ -4826,7 +4827,8 @@
         "closing_jurisdiction_de": "Slotbepalingen (Duits recht)"
       },
       "readOnly": "Je kunt deze blokken bekijken, maar niet wijzigen.",
-      "incomplete": "Een blok heeft een naam en een Engelse tekst nodig"
+      "incomplete": "Een blok heeft een naam en een Engelse tekst nodig",
+      "deletedElsewhere": "Dit blok is elders verwijderd. Bij opslaan wordt het opnieuw aangemaakt als nieuw blok; bij verwerpen gaat je tekst verloren."
     }
   },
   "transfers": {

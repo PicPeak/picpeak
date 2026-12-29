@@ -27,7 +27,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { ScrollText, Plus, Trash2 } from 'lucide-react';
-import { Button, Card, Loading, useConfirm } from '../../../components/common';
+import { Button, Card, Loading, Notice, useConfirm } from '../../../components/common';
 import { SUPPORTED_LANGUAGES } from '../../../components/common/LanguageSelector';
 import { displayContractBlockName } from '../../../utils/contractBlockLabel';
 import { useMutationWithToast } from '../../../hooks';
@@ -117,15 +117,6 @@ export const BlockLibraryPage: React.FC = () => {
 
   const block = selection?.mode === 'edit' ? blocks.find((b) => b.id === selection.id) ?? null : null;
 
-  // Auto-select the first block on initial load so the right panel
-  // isn't empty by default — matches the email templates UX. Also when the
-  // selected one is gone.
-  useEffect(() => {
-    if (blocks.length > 0 && (selection === null || (selection.mode === 'edit' && !block))) {
-      setSelection({ mode: 'edit', id: blocks[0].id });
-    }
-  }, [blocks, selection, block]);
-
   const selectionKey = selection?.mode === 'edit' ? selection.id : selection?.mode ?? null;
   const server = useMemo(
     () => (selection?.mode === 'new' ? NEW_BLOCK : block && toForm(block)),
@@ -133,6 +124,19 @@ export const BlockLibraryPage: React.FC = () => {
   );
   const { draft: form, setDraft, edited, isDirty, discard, markSaved } = useSaveDraft<BlockForm>(server, selectionKey);
   useEffect(() => { setEditingLang('en'); }, [selectionKey]);
+
+  // Deleted elsewhere while it was being edited: the draft is all that is left
+  // of it, so it stays on screen until it is saved (as a new block) or discarded.
+  const orphaned = selection?.mode === 'edit' && !block && isDirty;
+
+  // Auto-select the first block on initial load so the right panel
+  // isn't empty by default — matches the email templates UX. Also when the
+  // selected one is gone.
+  useEffect(() => {
+    if (blocks.length > 0 && !orphaned && (selection === null || (selection.mode === 'edit' && !block))) {
+      setSelection({ mode: 'edit', id: blocks[0].id });
+    }
+  }, [blocks, selection, block, orphaned]);
 
   // The form belongs to one block, so moving to another asks first.
   const { confirmLeave } = useLeaveGuard();
@@ -170,7 +174,11 @@ export const BlockLibraryPage: React.FC = () => {
       if (id === block?.id) markSaved(sent, toForm(res.block));
       storeBlock(res.block);
     },
-    onError: (err: any) => toast.error(err?.response?.data?.error || t('contracts.blocks.updateError', 'Update failed') as string),
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.error || t('contracts.blocks.updateError', 'Update failed') as string);
+      // Deleted meanwhile: the reloaded list says so (see `orphaned`).
+      if (err?.response?.status === 404) queryClient.invalidateQueries({ queryKey: BLOCKS_KEY });
+    },
   });
 
   // Acts at once, like Delete; unsaved edits in the fields stay unsaved edits.
@@ -379,7 +387,7 @@ export const BlockLibraryPage: React.FC = () => {
 
           {/* Right panel — edit / create form. */}
           <div className="lg:col-span-3">
-            {!form || (selection?.mode === 'edit' && !block) ? (
+            {!form || (selection?.mode === 'edit' && !block && !orphaned) ? (
               <Card padding="md">
                 <p className="text-center text-muted py-8">
                   {t('contracts.blocks.selectPrompt', 'Select a block on the left or create a new one to start editing.')}
@@ -387,6 +395,11 @@ export const BlockLibraryPage: React.FC = () => {
               </Card>
             ) : (
               <Card padding="md">
+                {orphaned && (
+                  <Notice tone="warning" className="mb-4">
+                    {t('contracts.blocks.deletedElsewhere', 'This block was deleted elsewhere. Saving creates it again as a new block; Discard drops your text.')}
+                  </Notice>
+                )}
                 <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
                   <h3 className="text-lg font-semibold text-heading">
                     {!block

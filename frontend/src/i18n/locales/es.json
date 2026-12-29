@@ -1183,7 +1183,8 @@
       "passwordOwnerOnly": "Solo el propietario de la galería puede cambiar la contraseña o desactivarla.",
       "recipientsOwnerOnly": "Solo el propietario de la galería puede cambiar quién recibe el correo de la galería.",
       "tags": "Etiquetas",
-      "languages": "Idiomas"
+      "languages": "Idiomas",
+      "readOnly": "Puedes ver estos ajustes, pero no cambiarlos."
     },
     "folders": {
       "sectionTitle": "Carpetas",
@@ -3974,7 +3975,8 @@
         "closing_jurisdiction_de": "Disposiciones finales (derecho alemán)"
       },
       "readOnly": "Puede ver estos bloques, pero no cambiarlos.",
-      "incomplete": "Un bloque necesita un nombre y un texto en inglés"
+      "incomplete": "Un bloque necesita un nombre y un texto en inglés",
+      "deletedElsewhere": "Este bloque se eliminó en otro lugar. Al guardar se vuelve a crear como un bloque nuevo; al descartar se pierde su texto."
     }
   },
   "transfers": {

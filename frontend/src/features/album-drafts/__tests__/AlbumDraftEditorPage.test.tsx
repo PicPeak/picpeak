@@ -218,6 +218,22 @@ describe('AlbumDraftEditorPage (#2251)', () => {
       expect(photoOrder()).toEqual(edited);
     });
 
+    it('is clean as soon as the save is through, before the refetch is', async () => {
+      const user = await openEditor();
+      await user.click(screen.getByRole('button', { name: 'Swap first two photos' }));
+      const edited = photoOrder();
+      vi.mocked(albumDraftsApi.saveRevision).mockImplementation(async (_e, _d, sent) => ({
+        revision: { ...fixture.currentRevision!, id: 'rev-3', revisionNumber: 3, spreads: sent.spreads },
+        idempotentReplay: false,
+      }));
+      vi.mocked(albumDraftsApi.get).mockReturnValue(new Promise(() => {}));
+      await user.click(screen.getByRole('button', { name: 'Save revision' }));
+      expect(await screen.findByText('Rev #3')).toBeInTheDocument();
+      expect(photoOrder()).toEqual(edited);
+      await user.click(screen.getByRole('link', { name: 'Back to gallery' }));
+      expect(await screen.findByText('elsewhere')).toBeInTheDocument();
+    });
+
     it('keeps an edit made while the save runs', async () => {
       let done!: (v: unknown) => void;
       vi.mocked(albumDraftsApi.saveRevision).mockReturnValue(new Promise((r) => { done = r; }) as never);

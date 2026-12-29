@@ -2622,7 +2622,8 @@
       "passwordOwnerOnly": "Samo lastnik galerije lahko spremeni geslo ali ga izklopi.",
       "recipientsOwnerOnly": "Samo lastnik galerije lahko spremeni, kdo prejme e-pošto galerije.",
       "tags": "Oznake",
-      "languages": "Jeziki"
+      "languages": "Jeziki",
+      "readOnly": "Te nastavitve si lahko ogledate, ne morete pa jih spremeniti."
     },
     "folders": {
       "sectionTitle": "Mape",
@@ -10003,7 +10004,8 @@
         "closing_jurisdiction_de": "Končne določbe (nemško pravo)"
       },
       "readOnly": "Te bloke lahko vidite, ne morete pa jih spreminjati.",
-      "incomplete": "Blok potrebuje ime in angleško besedilo"
+      "incomplete": "Blok potrebuje ime in angleško besedilo",
+      "deletedElsewhere": "Ta blok je bil izbrisan drugje. Ob shranjevanju bo znova ustvarjen kot nov blok; če spremembe zavržete, se besedilo izgubi."
     },
     "templates": {
       "title": "Predloge pogodb",

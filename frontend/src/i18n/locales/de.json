@@ -12481,7 +12481,8 @@
         "closing_jurisdiction_de": "Schlussbestimmungen (Deutsches Recht)"
       },
       "readOnly": "Sie können diese Bausteine sehen, aber nicht ändern.",
-      "incomplete": "Ein Baustein braucht einen Namen und einen englischen Text"
+      "incomplete": "Ein Baustein braucht einen Namen und einen englischen Text",
+      "deletedElsewhere": "Dieser Baustein wurde an anderer Stelle gelöscht. Beim Speichern wird er als neuer Baustein angelegt; beim Verwerfen geht Ihr Text verloren."
     },
     "templates": {
       "title": "Vertragsvorlagen",

@@ -24,6 +24,7 @@ import { reorderSpreads, replaceSlotPhoto, swapSlots } from './editing';
 import { FORMAT_PRESETS, rectToPercentStyle } from './layoutGeometry';
 import {
   albumDraftsApi,
+  type AlbumDraftDetailResponse,
   type AlbumDraftFormatShape,
   type AlbumDraftSpread,
 } from './model';
@@ -135,12 +136,17 @@ export const AlbumDraftEditorPage: React.FC = () => {
       coverCrop: currentRev?.coverCrop,
       formatSpec: currentRev?.formatSpec,
     }),
-    onSuccess: async (res, sent) => {
+    onSuccess: (res, sent) => {
       toast.success(t('albumDrafts.savedRevision', 'Saved as revision #{{num}}', { num: res.revision.revisionNumber }));
-      // Clean once the new revision is loaded, unless the spreads were edited
-      // on while the save ran.
-      await invalidate();
+      // The saved revision at once, so that the page is clean without waiting
+      // for the refetch; not clean if the spreads were edited on meanwhile.
+      qc.setQueryData<AlbumDraftDetailResponse>(['admin-album-draft', eventId, draftId], (old) => old && ({
+        ...old,
+        draft: { ...old.draft, currentRevisionId: res.revision.id },
+        currentRevision: res.revision,
+      }));
       if (spreadsRef.current === sent) setDirty(false);
+      void invalidate();
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.error || err?.message || t('albumDrafts.saveFailed', 'Could not save revision'));

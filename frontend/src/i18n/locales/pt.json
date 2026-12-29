@@ -12334,7 +12334,8 @@
         "closing_jurisdiction_de": "Disposições finais (direito alemão)"
       },
       "readOnly": "Você pode ver estes blocos, mas não alterá-los.",
-      "incomplete": "Um bloco precisa de um nome e de um texto em inglês"
+      "incomplete": "Um bloco precisa de um nome e de um texto em inglês",
+      "deletedElsewhere": "Este bloco foi excluído em outro lugar. Ao salvar, ele é criado novamente como um novo bloco; ao descartar, seu texto é perdido."
     },
     "templates": {
       "title": "Modelos de contrato",

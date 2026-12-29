@@ -1288,7 +1288,8 @@
       "passwordOwnerOnly": "Seul le propriétaire de la galerie peut modifier le mot de passe ou le désactiver.",
       "recipientsOwnerOnly": "Seul le propriétaire de la galerie peut modifier qui reçoit l’e-mail de la galerie.",
       "tags": "Tags",
-      "languages": "Langues"
+      "languages": "Langues",
+      "readOnly": "Vous pouvez voir ces réglages, mais pas les modifier."
     },
     "folders": {
       "sectionTitle": "Dossiers",
@@ -4899,7 +4900,8 @@
         "closing_jurisdiction_de": "Dispositions finales (droit allemand)"
       },
       "readOnly": "Vous pouvez voir ces blocs, mais pas les modifier.",
-      "incomplete": "Un bloc a besoin d’un nom et d’un texte en anglais"
+      "incomplete": "Un bloc a besoin d’un nom et d’un texte en anglais",
+      "deletedElsewhere": "Ce bloc a été supprimé ailleurs. L’enregistrement le recrée comme nouveau bloc ; l’abandon des modifications supprime votre texte."
     }
   },
   "transfers": {
