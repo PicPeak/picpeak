@@ -59,7 +59,12 @@ const {
   passwordKnownColumns,
 } = require('../../services/galleryNotificationService');
 const downloadZipService = require('../../services/downloadZipService');
-const { KEYBIND_MODES } = require('../../services/feedbackDefaults');
+const {
+  KEYBIND_MODES,
+  DEFAULT_NOTIFY_MARKS_DELAY_SECONDS,
+  MIN_NOTIFY_MARKS_DELAY_SECONDS,
+  MAX_NOTIFY_MARKS_DELAY_SECONDS,
+} = require('../../services/feedbackDefaults');
 const { GUEST_NAME_MODES } = require('../../services/photoCredit');
 const {
   PROTECTION_LEVELS, HERO_LOGO_SIZES, HERO_LOGO_POSITIONS, HEADER_STYLES, HERO_DIVIDER_STYLES,
@@ -310,6 +315,8 @@ module.exports = (router) => {
     body('walkthrough_enabled').optional().isBoolean().toBoolean(),
     // Share button in the gallery header.
     body('allow_sharing').optional().isBoolean().toBoolean(),
+    // Image usage licence requests (Issue #2349).
+    body('allow_licence_requests').optional().isBoolean().toBoolean(),
     ...sharedValidators('allow_downloads', 'disable_right_click', 'enable_devtools_protection', 'is_priced'),
     body('free_photo_count').optional().isInt({ min: 0, max: 2147483647 }).toInt(),
     ...sharedValidators('photo_price'),
@@ -336,6 +343,8 @@ module.exports = (router) => {
     body('allow_selection_submit').optional().isBoolean(),
     body('allow_annotations').optional().isBoolean(),
     body('keybind_mode').optional().isIn(KEYBIND_MODES),
+    body('notify_marks_changed').optional().isBoolean(),
+    body('notify_marks_delay_seconds').optional().isInt({ min: MIN_NOTIFY_MARKS_DELAY_SECONDS, max: MAX_NOTIFY_MARKS_DELAY_SECONDS }),
     ...sharedValidators('css_template_id', 'hero_logo_visible', 'hero_logo_size', 'hero_logo_position',
       'header_style', 'hero_divider_style', 'hero_image_anchor',
       'client_access_enabled', 'client_pin_entry_enabled', 'client_password', 'default_photo_sort',
@@ -1050,6 +1059,7 @@ module.exports = (router) => {
         walkthrough_enabled: formatBoolean(parseBooleanInput(source.walkthrough_enabled, false)),
         // So is the Share button.
         allow_sharing: formatBoolean(parseBooleanInput(source.allow_sharing, false)),
+        allow_licence_requests: formatBoolean(parseBooleanInput(source.allow_licence_requests, false)),
         allow_downloads: source.allow_downloads,
         disable_right_click: source.disable_right_click,
         enable_devtools_protection: source.enable_devtools_protection,
@@ -1146,6 +1156,8 @@ module.exports = (router) => {
           // (issue 2503): a clone that dropped them would download anonymously.
           require_guest_for_download: sourceFeedback.require_guest_for_download ?? false,
           guest_privacy_text: sourceFeedback.guest_privacy_text ?? null,
+          notify_marks_changed: sourceFeedback.notify_marks_changed ?? formatBoolean(false),
+          notify_marks_delay_seconds: sourceFeedback.notify_marks_delay_seconds ?? DEFAULT_NOTIFY_MARKS_DELAY_SECONDS,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         });
@@ -1290,6 +1302,8 @@ module.exports = (router) => {
     body('walkthrough_enabled').optional().isBoolean(),
     // Share button in the gallery header.
     body('allow_sharing').optional().isBoolean(),
+    // Image usage licence requests (Issue #2349).
+    body('allow_licence_requests').optional().isBoolean(),
     // Reveal mode (#838): hide the gallery from guests until reveal.
     body('reveal_mode').optional().isBoolean(),
     body('reveal_at').optional({ nullable: true, checkFalsy: true }).isISO8601(),
@@ -2094,7 +2108,7 @@ module.exports = (router) => {
       // imports mirror subfolders.
       for (const flag of ['custom_theme_enabled', 'moderate_guest_uploads', 'show_credits_to_guests',
         'live_refresh', 'show_exif_to_guests', 'neutral_photo_labels', 'walkthrough_enabled', 'videos_first',
-        'folder_structure', 'allow_sharing']) {
+        'folder_structure', 'allow_sharing', 'allow_licence_requests']) {
         if (Object.prototype.hasOwnProperty.call(updates, flag)) {
           updates[flag] = formatBoolean(parseBooleanInput(updates[flag], false));
         }

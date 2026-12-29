@@ -2,7 +2,9 @@ import { api } from '../config/api';
 
 export type FeatureKey =
   | 'albumProducts'
+  | 'albumDrafts'
   | 'printSales'
+  | 'printLabApi'
   | 'galleries'
   | 'reminderEmails'
   | 'calendar'
@@ -123,7 +125,10 @@ export type FeatureKey =
   | 'separateFolders'
   // Several filter categories per photo (migration 396, issue 2742) - needs
   // separateFolders. On by default.
-  | 'multiCategory';
+  | 'multiCategory'
+  // Image usage licences (issue #2349) - commercial licence requests, quotes,
+  // frozen licence records, and confirmation PDFs. Strictly opt-in (default off).
+  | 'licences';
 
 export type FeatureFlags = Record<FeatureKey, boolean>;
 

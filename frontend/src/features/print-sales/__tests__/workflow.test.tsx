@@ -18,10 +18,10 @@ function render(ui: ReactElement) {
   const result = renderUi(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
   return { ...result, rerender: (next: ReactElement) => result.rerender(<QueryClientProvider client={client}>{next}</QueryClientProvider>) };
 }
-const permissions = vi.hoisted(() => ({ enabled: true, manage: true, denied: new Set<string>() }));
+const permissions = vi.hoisted(() => ({ enabled: true, printLabApi: false, manage: true, isSuperAdmin: false, denied: new Set<string>() }));
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t: (_key: string, fallback: string | { defaultValue: string }) => typeof fallback === 'string' ? fallback : fallback.defaultValue }) }));
-vi.mock('../../../contexts/PermissionsContext', () => ({ usePermissions: () => ({ hasPermission: (p: string) => !permissions.denied.has(p) && (permissions.manage || !['products.manage', 'products.configure', 'bills.manage', 'customers.edit'].includes(p)) }) }));
-vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: () => permissions.enabled }));
+vi.mock('../../../contexts/PermissionsContext', () => ({ usePermissions: () => ({ isSuperAdmin: permissions.isSuperAdmin, hasPermission: (p: string) => !permissions.denied.has(p) && (permissions.manage || !['products.manage', 'products.configure', 'bills.manage', 'customers.edit'].includes(p)) }) }));
+vi.mock('../../../contexts/FeatureFlagsContext', () => ({ useFeatureEnabled: (key?: string) => key === 'printLabApi' ? permissions.printLabApi : permissions.enabled }));
 vi.mock('../../../hooks/useLocalizedDate', () => ({ useLocalizedDate: () => ({ formatDateTime: (date: string) => `formatted ${date}` }) }));
 vi.mock('../../../components/common/AuthenticatedImage', () => ({ AuthenticatedImage: ({ onLoad, onUnavailable, isGallery: _gallery, slug: _slug, ...props }: any) =>
   <img {...props} onError={() => onUnavailable?.(true)} onLoad={() => onLoad?.(props.src?.includes('landscape') ? { width: 800, height: 400 } : { width: 400, height: 600 })} /> }));

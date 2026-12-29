@@ -33,7 +33,9 @@ const logger = require('../utils/logger');
 // `FeatureKey` union in frontend/src/contexts/FeatureFlagsContext.tsx.
 const KNOWN_FLAGS = [
   'albumProducts',
+  'albumDrafts',
   'printSales',
+  'printLabApi',
   'galleries',
   'reminderEmails',
   // Incoming mail (migration 128) — IMAP polling of a dedicated mailbox into
@@ -162,12 +164,17 @@ const KNOWN_FLAGS = [
   // default; needs separateFolders. Off, every reader sees the primary
   // category only and the extra categories stay stored.
   'multiCategory',
+  // Image usage licences (issue #2349) — commercial licence requests, quotes,
+  // frozen licence records, and confirmation PDFs. Strictly opt-in (default off).
+  'licences',
 ];
 
 // Spec defaults for any flag that has no row in feature_flags.
 const DEFAULT_FLAGS = {
   albumProducts: false,
+  albumDrafts: false,
   printSales: false,
+  printLabApi: false,
   galleries: true,
   incomingMail: false,
   // F.3 — reminderEmails is a placeholder card in the Features tab
@@ -194,6 +201,7 @@ const DEFAULT_FLAGS = {
   slideshow: false,
   transfers: false,
   workflows: false,
+  licences: false,
   // #1074 — off by default is the whole "zero behaviour change" guarantee.
   faces: false,
   autoTagging: false,

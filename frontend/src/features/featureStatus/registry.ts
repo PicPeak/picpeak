@@ -31,7 +31,9 @@ export const FEATURE_STATUS: Record<FeatureKey | PortalFeatureKey, FeatureStatus
   // Core
   galleries: { maturity: 'stable' },
   albumProducts: { maturity: 'experimental' },
+  albumDrafts: { maturity: 'experimental' },
   printSales: { maturity: 'experimental' },
+  printLabApi: { maturity: 'experimental' },
   slideshow: { maturity: 'beta' },
   transfers: { maturity: 'beta' },
   faces: { maturity: 'beta' },
@@ -42,6 +44,7 @@ export const FEATURE_STATUS: Record<FeatureKey | PortalFeatureKey, FeatureStatus
   websiteBuilder: { maturity: 'beta' },
   separateFolders: { maturity: 'beta' },
   multiCategory: { maturity: 'beta' },
+  licences: { maturity: 'beta' },
   // Automation
   workflows: { maturity: 'beta' },
   // CRM

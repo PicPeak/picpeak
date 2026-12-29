@@ -22,6 +22,7 @@ const { retryTransient, isResourceError, LIBRARY_UNAVAILABLE } = require('./imag
 const { resolveCredit } = require('./photoCredit');
 const { exifColumn } = require('./photoExif');
 const { sha256File } = require('./photoDuplicates');
+const { buildPhotoRow, insertPhotoRow } = require('./photoRow');
 const { db } = require('../database/db');
 const { formatBoolean } = require('../utils/dbCompat');
 const { getStorage } = require('./storage');
@@ -225,25 +226,25 @@ async function processEvent(event, storage) {
       }
 
       try {
-        const insertResult = await db('photos').insert({
-          event_id: event.id,
+        const photoId = await insertPhotoRow(db, buildPhotoRow({
+          eventId: event.id,
           filename,
-          original_filename: filename,
-          path: relativePath,
-          type: 'individual',
-          size_bytes: entry.size,
-          content_sha256: contentSha256,
-          media_type: isVideo ? 'video' : 'image',
-          mime_type: mimeType,
-          source_origin: 'managed',
-          uploaded_at: new Date().toISOString(),
-          captured_at: capturedAt ? capturedAt.toISOString() : null,
-          ...captureWall,
-          ...(dimensions && { width: dimensions.width, height: dimensions.height }),
-          ...credit,
-          ...exif,
-        }).returning('id');
-        const photoId = insertResult[0]?.id || insertResult[0];
+          originalFilename: filename,
+          relativePath,
+          sizeBytes: entry.size,
+          contentSha256,
+          mediaType: isVideo ? 'video' : 'image',
+          mimeType,
+          capturedAt: capturedAt ? capturedAt.toISOString() : null,
+          extra: {
+            source_origin: 'managed',
+            uploaded_at: new Date().toISOString(),
+            ...captureWall,
+            ...(dimensions && { width: dimensions.width, height: dimensions.height }),
+            ...credit,
+            ...exif,
+          },
+        }));
 
         logger.info(`[s3AutoImporter] imported s3://.../${entry.key} → photo #${photoId} for event ${event.slug}`);
 

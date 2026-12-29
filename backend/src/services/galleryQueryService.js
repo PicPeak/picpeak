@@ -787,6 +787,7 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
       // uploads off unless explicitly enabled (#1028).
       allow_downloads: parseBooleanInput(event.allow_downloads, true),
       allow_user_uploads: parseBooleanInput(event.allow_user_uploads, false),
+      allow_licence_requests: parseBooleanInput(event.allow_licence_requests, false) && await require('../middleware/requireFeatureFlag').isFeatureEnabled('licences'),
       // Upload dialog name step (#1561): off | optional | required.
       guest_name_mode: guestNameModeOf(event),
       // Longest edge the upload dialog scales photos to; null sends originals.
@@ -882,6 +883,9 @@ async function getGalleryPhotos({ event, query = {}, identity, accessLevel, viaC
       // First-visit walkthrough (issue 2551). The client never shows it in
       // an admin preview.
       walkthrough_enabled: parseBooleanInput(event.walkthrough_enabled, false),
+      // Optional timestamp-first album drafts (#2251): lets the gallery view
+      // skip fetching /album-drafts (and avoid a 403) when the flag is off.
+      album_drafts_enabled: Boolean(await require('../middleware/requireFeatureFlag').isFeatureEnabled('albumDrafts')),
       // Share button: the gallery's own share link, as the admin hands it out
       // (public site URL, short form when that setting is on). It opens the
       // gallery no further than it already is: a password gallery still asks.

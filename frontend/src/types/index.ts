@@ -64,6 +64,8 @@ export interface Event {
   walkthrough_enabled?: boolean | number;
   // Share button in the gallery header (default off).
   allow_sharing?: boolean | number;
+  // Image usage licence requests (Issue #2349, default off).
+  allow_licence_requests?: boolean | number;
   // Reveal mode (#838)
   reveal_mode?: boolean;
   reveal_at?: string | null;
@@ -601,6 +603,7 @@ export interface GalleryData {
     neutral_photo_labels?: boolean;
     // First-visit walkthrough (issue 2551): shown once, reopenable.
     walkthrough_enabled?: boolean;
+    album_drafts_enabled?: boolean;
     // The gallery's share link for the header Share button; null when the
     // photographer switched sharing off.
     share_url?: string | null;

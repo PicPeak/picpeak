@@ -5,6 +5,60 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.230.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.229.0-beta.0...v3.230.0-beta.0) (2026-12-28)
+
+
+### Features
+
+* **licences:** add image usage licences workflow, CRM quotes, PDF confirmation, and customer portal view ([#2902](https://github.com/PicPeak/picpeak/issues/2902)) ([06ca17b](https://github.com/PicPeak/picpeak/commit/06ca17b1c740650506a398ecdc170d4e65f123fb))
+
+## [3.229.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.228.1-beta.0...v3.229.0-beta.0) (2026-12-28)
+
+
+### Features
+
+* **events:** add photographer gallery presets to event creation ([#2900](https://github.com/PicPeak/picpeak/issues/2900)) ([0112386](https://github.com/PicPeak/picpeak/commit/01123866055ba1cc09da19a7b486a1eb893b51fc))
+* **ops:** add picpeak doctor CLI and admin deployment diagnostics ([#2898](https://github.com/PicPeak/picpeak/issues/2898)) ([81d2d85](https://github.com/PicPeak/picpeak/commit/81d2d852b3b88896108320005e68ffd0030ff3ab))
+
+## [3.228.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.228.0-beta.0...v3.228.1-beta.0) (2026-12-27)
+
+
+### Bug Fixes
+
+* **print-sales:** commit artwork download_count before final byte ([#2896](https://github.com/PicPeak/picpeak/issues/2896)) ([f38ffd4](https://github.com/PicPeak/picpeak/commit/f38ffd40de0f363887ec67258adcfc619ed55a35))
+
+
+### Documentation
+
+* **deploy:** fix AIO image, port, TRUST_PROXY, and cloudflared tag in Cloudflare Tunnel guide ([#2899](https://github.com/PicPeak/picpeak/issues/2899)) ([9052950](https://github.com/PicPeak/picpeak/commit/90529508c7892e07a325221f23b86ccac0369039))
+
+## [3.228.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.227.0-beta.0...v3.228.0-beta.0) (2026-12-25)
+
+
+### Features
+
+* **albums:** add optional timestamp-first album drafts ([#2880](https://github.com/PicPeak/picpeak/issues/2880)) ([9bd1247](https://github.com/PicPeak/picpeak/commit/9bd1247a77e2f0d87defd9294899d44c044aed28))
+* **print-sales:** add print lab API connector harness ([#2876](https://github.com/PicPeak/picpeak/issues/2876)) ([58b7aca](https://github.com/PicPeak/picpeak/commit/58b7acab0fef3e0519ac688364e0df3f33c4916b))
+* **transfers:** add mobile gallery and camera pickers ([#2881](https://github.com/PicPeak/picpeak/issues/2881)) ([6135216](https://github.com/PicPeak/picpeak/commit/613521697f4d526a195c2d473d2438c63f84287c))
+
+## [3.227.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.226.0-beta.0...v3.227.0-beta.0) (2026-12-25)
+
+
+### Features
+
+* **crm:** add optional Stripe card payments for native invoices ([#2879](https://github.com/PicPeak/picpeak/issues/2879)) ([de11260](https://github.com/PicPeak/picpeak/commit/de11260d13de98d6ec184f66bb96c9f278b26e4e))
+
+
+### Bug Fixes
+
+* **contracts:** localize German system block names and fix IE block section ([#2875](https://github.com/PicPeak/picpeak/issues/2875)) ([828511c](https://github.com/PicPeak/picpeak/commit/828511c33c68f1c76602631d059cf2414a712e50))
+* **usage:** mount productUsageApi once on /api/v1 ([#2884](https://github.com/PicPeak/picpeak/issues/2884)) ([414b29c](https://github.com/PicPeak/picpeak/commit/414b29c5336ba893d2a8e1ff7bc0889dc8dcd705))
+
+
+### Performance Improvements
+
+* **admin:** Arrange photos loads thumbnails only near the view ([#2889](https://github.com/PicPeak/picpeak/issues/2889)) ([7afd1da](https://github.com/PicPeak/picpeak/commit/7afd1da1a336ad393639b0702bba62e9cd538a55))
+
 ## [3.226.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.225.1-beta.0...v3.226.0-beta.0) (2026-12-21)
 
 

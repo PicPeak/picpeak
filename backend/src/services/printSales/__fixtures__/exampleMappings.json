@@ -1,0 +1,62 @@
+{
+  "$comment": "Provider-neutral illustrative mapping fixtures for PicPeak print-lab-connector/v1 (issue #2341). No real lab APIs, SDKs, or credentials.",
+  "contractVersion": "1.0",
+  "connectionExample": {
+    "name": "Studio Reference Connector (Sandbox)",
+    "mode": "test",
+    "contractVersion": "1.0",
+    "baseUrl": "https://connector.studio.example",
+    "secretSource": "env_ref",
+    "secretEnvName": "PICPEAK_PRINT_LAB_REFERENCE_TEST",
+    "capabilities": {
+      "quote": true,
+      "cancel": true,
+      "statusPoll": true,
+      "requireSignedArtworkFetch": false
+    }
+  },
+  "profileMappings": [
+    {
+      "label": "10x15 cm Lustre Photographic Print (EU Standard)",
+      "picpeakProfileId": "a1000000-0000-4000-8000-000000000001",
+      "picpeakProfileRevision": 1,
+      "picpeakProfileVersionHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "externalProductCode": "PRINT-10X15-LUSTRE",
+      "externalOptions": {
+        "paperFinish": "lustre",
+        "colorCorrection": false,
+        "borderMm": 0
+      },
+      "shippingZoneKey": "eu-standard",
+      "shippingServiceCode": "SHIP-EU-TRACKED"
+    },
+    {
+      "label": "20x30 cm Matte Photographic Print (EU Standard)",
+      "picpeakProfileId": "a1000000-0000-4000-8000-000000000002",
+      "picpeakProfileRevision": 2,
+      "picpeakProfileVersionHash": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "externalProductCode": "PRINT-20X30-MATTE",
+      "externalOptions": {
+        "paperFinish": "matte",
+        "colorCorrection": false,
+        "mounting": "none"
+      },
+      "shippingZoneKey": "eu-standard",
+      "shippingServiceCode": "SHIP-EU-TRACKED"
+    },
+    {
+      "label": "30x40 cm Framed Oak Print (Express Courier)",
+      "picpeakProfileId": "a1000000-0000-4000-8000-000000000003",
+      "picpeakProfileRevision": 1,
+      "picpeakProfileVersionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "externalProductCode": "FRAME-30X40-OAK",
+      "externalOptions": {
+        "frameMaterial": "oak",
+        "glazing": "anti-reflective",
+        "mountColour": "warm-white"
+      },
+      "shippingZoneKey": "eu-express",
+      "shippingServiceCode": "SHIP-EU-COURIER"
+    }
+  ]
+}

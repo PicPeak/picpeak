@@ -33,6 +33,7 @@ import {
   CreditCard,
   ClipboardList,
   SlidersHorizontal,
+  FileCheck2,
   type LucideIcon,
 } from 'lucide-react';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
@@ -50,6 +51,7 @@ import { usePermissions } from '../../contexts/PermissionsContext';
 export type SettingsTab =
   | 'albumProducts'
   | 'printSales'
+  | 'licences'
   | 'usage'
   | 'features'
   | 'general'
@@ -117,7 +119,7 @@ export interface SettingsNavGroup {
 }
 
 export const ALL_SETTINGS_TABS: SettingsTab[] = [
-  'usage', 'albumProducts', 'printSales',
+  'usage', 'albumProducts', 'printSales', 'licences',
   'features', 'general', 'events', 'eventTypes',
   'users',
   'branding', 'watermark', 'categories', 'thumbnails', 'editor', 'downloads', 'styling', 'cms',
@@ -151,6 +153,7 @@ export function settingsTabHref(tab: SettingsTab): string {
 export const SETTINGS_TAB_PERMISSIONS: Record<SettingsTab, string[]> = {
   albumProducts: ['products.view'],
   printSales: ['products.view'],
+  licences:          ['settings.view', 'events.view'],
   usage:            ['settings.edit'],
   features:          ['settings.view', 'settings.features'],
   general:           ['settings.view', 'settings.domains'],
@@ -231,6 +234,7 @@ export function settingsTabGatedOff(flags: Flags): Partial<Record<SettingsTab, b
   return {
     albumProducts: !flags.albumProducts,
     printSales: !flags.printSales,
+    licences: !flags.licences,
     crm: !(flags.quotes || flags.bills || flags.contracts || flags.documents || flags.customerPortal),
     briefTemplates: !flags.projects,
     contracts: !flags.contracts,
@@ -262,6 +266,7 @@ export function useSettingsNavGroups(): SettingsNavGroup[] {
       items: [
         { key: 'printSales',    label: t('printSales.adminTitle', 'Print sales'),          icon: ImageIcon },
         { key: 'albumProducts', label: t('albumProducts.catalogue', 'Product catalogue'),  icon: ImageIcon },
+        { key: 'licences',      label: t('navigation.licences', 'Licences'),               icon: FileCheck2 },
         { key: 'features',   label: t('settings.features.title',   'Features'),       icon: ToggleRight },
         { key: 'general',    label: t('settings.general.title'),                       icon: Sliders },
         { key: 'events',     label: t('settings.events.title',     'Event Creation'),  icon: CalendarPlus },

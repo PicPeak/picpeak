@@ -84,6 +84,13 @@ const RESTORE_REWRITES = {
       'processing_status', 'web_attempt_id', 'web_attempts', 'web_retry_at', 'web_started_at', 'web_error', 'web_status',
       'hls_path', 'hls_status', 'hls_attempt_id', 'hls_attempts', 'hls_retry_at', 'hls_started_at', 'hls_error'],
   },
+  // picpeakImportService.replaceAllTables forces restored print lab connectors
+  // to disabled (and stamps disabled_at when unset) so restored or staging
+  // instances cannot accidentally hit live labs. Secrets are already stripped
+  // to null by picpeakExportService.writeTableNdjson, so they remain compared.
+  print_lab_connections: {
+    ignoreColumns: ['status', 'disabled_at'],
+  },
 };
 
 let workRoot;

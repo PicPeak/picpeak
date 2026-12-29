@@ -1416,6 +1416,27 @@ async function eraseCustomer(id, erasedByAdminId) {
     }
 
     await require('./printSales/fulfilment').eraseCustomer(trx, id);
+    if (await trx.schema.hasTable('licence_requests')) {
+      await trx('licence_requests')
+        .where({ customer_account_id: id })
+        .update({
+          requester_name: null,
+          requester_company: null,
+          requester_email: null,
+          customer_note: null,
+          updated_at: new Date().toISOString(),
+        });
+    }
+    if (await trx.schema.hasTable('image_licences')) {
+      await trx('image_licences')
+        .where({ customer_account_id: id })
+        .update({
+          licensee_name: null,
+          licensee_company: null,
+          licensee_email: null,
+          updated_at: new Date().toISOString(),
+        });
+    }
     erasedDocuments = await customerDocumentsService.markErasedForCustomer(id, trx);
     erasedContracts = await contractErasure.apply(trx, contractPlan, eraseActor);
 
@@ -1613,6 +1634,16 @@ async function eraseCustomer(id, erasedByAdminId) {
     }, { actor: erasedByAdminId || null, source: 'customer.erase' });
     // After the erasure's own entry, which still holds the erased values.
     await redactCustomerHistory(trx, id);
+    if (await trx.schema.hasTable('album_draft_approvals')) {
+      await trx('album_draft_approvals')
+        .where({ customer_account_id: id })
+        .update({ actor_name: null, notes: null, session_digest: null, customer_account_id: null });
+    }
+    if (await trx.schema.hasTable('album_draft_comments')) {
+      await trx('album_draft_comments')
+        .where({ customer_account_id: id })
+        .update({ author_name: null, body: '[removed]', customer_account_id: null });
+    }
     if (await trx.schema.hasTable('invoice_stripe_payments')) {
       await trx('invoice_stripe_payments')
         .where({ customer_account_id: id })
@@ -2212,7 +2243,7 @@ async function getEffectiveFeaturesForCustomer(customerOrId) {
     ? await db('customer_accounts').where('id', customerOrId).first()
     : customerOrId;
   if (!customer) {
-    return { calendar: false, quotes: false, bills: false, hoursLogging: false, contracts: false, documents: false, agreements: false };
+    return { calendar: false, quotes: false, bills: false, hoursLogging: false, contracts: false, documents: false, agreements: false, licences: false };
   }
   const globals = await getCustomerSurfaceGlobals();
   // SQLite returns booleans as 0/1; Postgres returns true/false. The
@@ -2223,7 +2254,7 @@ async function getEffectiveFeaturesForCustomer(customerOrId) {
   const truthy = (v) => v === true || v === 1 || v === '1' || v === 't';
   // One read of the master rows; a missing row reads as undefined.
   const masterRows = await db('feature_flags')
-    .whereIn('key', ['hoursLogging', 'contracts', 'documents', 'quotes', 'bills', 'projects'])
+    .whereIn('key', ['hoursLogging', 'contracts', 'documents', 'quotes', 'bills', 'projects', 'licences'])
     .select('key', 'value');
   const master = Object.fromEntries(masterRows.map((row) => [row.key, row]));
   // Hours logging gates on the master feature_flags row (Settings →
@@ -2256,6 +2287,8 @@ async function getEffectiveFeaturesForCustomer(customerOrId) {
     // projects flag, and only once there is one to show.
     agreements: !!master.projects && truthy(master.projects.value)
       && await require('./briefService').customerHasAgreements(customer.id),
+    // Image usage licences (issue #2349): strictly opt-in global flag.
+    licences: !!master.licences && truthy(master.licences.value),
   };
 }
 

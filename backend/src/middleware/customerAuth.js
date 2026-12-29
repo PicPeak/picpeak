@@ -82,4 +82,30 @@ async function customerAuth(req, res, next) {
   }
 }
 
-module.exports = { customerAuth };
+/**
+ * Optional server-side customer identity lookup for public/gallery routes.
+ * Reads the signed HttpOnly customer JWT cookie (never req.body or email),
+ * verifies HS256 + issuer + live session access, and returns the numeric
+ * customer_account_id or null.
+ *
+ * @param {import('express').Request} req
+ * @returns {Promise<number|null>}
+ */
+async function optionalCustomerAccountId(req) {
+  try {
+    const token = getCustomerTokenFromRequest(req);
+    if (!token) return null;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ['HS256'],
+      issuer: 'picpeak-auth',
+    });
+    const customer = await sessionAccess.customer(decoded);
+    const id = Number(customer?.id);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+module.exports = { customerAuth, optionalCustomerAccountId };
+

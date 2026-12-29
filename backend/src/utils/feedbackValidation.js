@@ -4,7 +4,11 @@ const validator = require('validator');
 const { REACTION_EMOJIS } = require('../constants/reactions');
 const { COLOR_LABELS } = require('../constants/colorLabels');
 const { PHOTO_DECISIONS, DECISION_REASON_MAX_LENGTH } = require('../constants/photoDecisions');
-const { KEYBIND_MODES } = require('../services/feedbackDefaults');
+const {
+  KEYBIND_MODES,
+  MIN_NOTIFY_MARKS_DELAY_SECONDS,
+  MAX_NOTIFY_MARKS_DELAY_SECONDS,
+} = require('../services/feedbackDefaults');
 
 /**
  * Runs before checkGuestName wherever it runs. One stored form per name:
@@ -198,6 +202,12 @@ const validateFeedbackSettings = [
     .custom((v) => v === null || (typeof v === 'string' && v.trim().length <= GUEST_PRIVACY_TEXT_MAX))
     .withMessage(`guest_privacy_text must be at most ${GUEST_PRIVACY_TEXT_MAX} characters`)
     .customSanitizer((v) => (typeof v === 'string' ? v.trim() || null : v)),
+  body('notify_marks_changed').optional().isBoolean(),
+  body('notify_marks_delay_seconds')
+    .optional()
+    .isInt({ min: MIN_NOTIFY_MARKS_DELAY_SECONDS, max: MAX_NOTIFY_MARKS_DELAY_SECONDS })
+    .withMessage(`notify_marks_delay_seconds must be an integer between ${MIN_NOTIFY_MARKS_DELAY_SECONDS} and ${MAX_NOTIFY_MARKS_DELAY_SECONDS}`)
+    .toInt(),
 ];
 
 /**

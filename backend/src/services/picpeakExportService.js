@@ -46,6 +46,7 @@ const PICPEAK_FORMAT_VERSION = 1;
 // event_people. That is accepted — see ml/README.md and the #1074 thread.
 const EXCLUDED_TABLES = new Set([
   'print_sales_downloads', // Ephemeral browser delivery status, not retained orders.
+  'print_lab_artwork_grants', // Ephemeral capability tokens; quotes and submissions stay for audit.
   // The runner's own ledger, `migrations`, is exported on purpose: restoring
   // it makes the next start re-run the migrations an older archive predates
   // (see replaceAllTables in picpeakImportService, issue 2458).
@@ -72,6 +73,9 @@ const EXCLUDED_TABLES = new Set([
   // POSTs, with no runner anywhere that could release it. The table is seeded
   // by its migration, so the target already has the rows it needs.
   'maintenance_jobs',
+  // Ephemeral diagnostic bundles point at local .support-bundles/*.zip files
+  // that are not part of portable exports.
+  'support_bundles',
   // Physical primary-S3 generations belong to THIS target's object store.
   // Portable archives carry logical files, never runtime read redirections.
   ...require('../utils/restoreRuntimeTables'),
@@ -176,11 +180,15 @@ async function writeTableNdjson(table, dataDir, pathMap = null, onRows, dateColu
     //
     // Reset the derived state so the target simply re-scans once the operator
     // enables the feature there.
-    const line = JSON.stringify(
+    const sanitized =
       table === 'photos' && (row.face_status !== null && row.face_status !== undefined)
         ? { ...row, face_status: null, face_count: null, face_started_at: null, face_error: null }
-        : row
-    );
+        : table === 'print_lab_connections'
+          // Strip encrypted connector secrets so portable exports never carry
+          // lab credentials into staging or cross-instance restores.
+          ? { ...row, outbound_secret_enc: null, webhook_secret_enc: null }
+          : row;
+    const line = JSON.stringify(sanitized);
     hash.update(`${line}\n`);
     largestRowBytes = Math.max(largestRowBytes, Buffer.byteLength(line));
     return line;

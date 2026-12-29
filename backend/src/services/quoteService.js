@@ -2012,6 +2012,21 @@ async function recordResponse({
   // another "quote accepted" mail saying the same thing.
   if (isAccept) {
     await notifyBusinessOfAcceptance(quote.id, { onlyOnce: !(selectionChanged && Array.isArray(selection.previousChosen)) });
+    try {
+      if (await require('../middleware/requireFeatureFlag').isFeatureEnabled('licences')) {
+        await require('./licenceService').freezeLicenceForAcceptedQuote(quote.id);
+      }
+    } catch (err) {
+      logger.warn('Failed to freeze image licence for accepted quote', { quoteId: quote.id, error: err.message });
+    }
+  } else {
+    try {
+      if (await require('../middleware/requireFeatureFlag').isFeatureEnabled('licences')) {
+        await require('./licenceService').revokeLicenceForDeclinedQuote(quote.id);
+      }
+    } catch (err) {
+      logger.warn('Failed to revoke image licence for declined quote', { quoteId: quote.id, error: err.message });
+    }
   }
 
   try {
@@ -2102,6 +2117,14 @@ async function adminAcceptQuote(id, adminId) {
   try {
     await logActivity('quote_accepted_by_admin', { quoteId: id }, null, adminActivityActor(adminId));
   } catch (_) { /* non-fatal */ }
+
+  try {
+    if (await require('../middleware/requireFeatureFlag').isFeatureEnabled('licences')) {
+      await require('./licenceService').freezeLicenceForAcceptedQuote(id);
+    }
+  } catch (err) {
+    logger.warn('Failed to freeze image licence for admin-accepted quote', { quoteId: id, error: err.message });
+  }
 
   // ---- customer confirmation email -------------------------------
   // Renders the quote PDF + queues a "quote accepted — on your
@@ -2349,6 +2372,16 @@ async function reissueQuote(id, adminId, reason = null) {
   });
 
   const newId = await duplicateQuote(id, adminId, { replacesQuoteId: id, dealUuid: quote.deal_uuid });
+
+  try {
+    if (await db.schema.hasTable('licence_requests')) {
+      await db('licence_requests')
+        .where({ quote_id: id })
+        .update({ quote_id: newId, updated_at: new Date().toISOString() });
+    }
+  } catch (err) {
+    logger.warn('Failed to repoint licence_requests.quote_id on quote reissue', { quoteId: id, newQuoteId: newId, error: err.message });
+  }
 
   try {
     await logActivity('quote_reissued', { quoteId: id, newQuoteId: newId, reason: cleanReason }, null, adminActivityActor(adminId));

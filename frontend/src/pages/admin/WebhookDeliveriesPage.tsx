@@ -17,7 +17,10 @@ const WEBHOOK_EVENT_TYPES = [
   'event.expired',
   'photo.uploaded',
   'photo.deleted',
+  'upload.completed',
+  'upload.failed',
   'selection.submitted',
+  'selection.changed',
   'external_scan.completed',
 ] as const;
 

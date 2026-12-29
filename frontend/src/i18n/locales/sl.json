@@ -998,6 +998,111 @@
       "hint": "Šteje se po urah brez shranjevanja naslovov, žetonov ali kod. Ko je prag presežen, prejmete en e-poštni opomnik na vrsto in uro; pragovi so v Nastavitve → CRM.",
       "modeGlobal": "IP-naslovi se ne shranjujejo, zato se neznane povezave štejejo skupaj za vse obiskovalce.",
       "modePerClient": "Neznane povezave se štejejo za posameznega obiskovalca (kot zgoščena vrednost naslova s ključem) in hkrati za vse obiskovalce skupaj."
+    },
+    "doctor": {
+      "title": "Diagnostika namestitve",
+      "description": "Preveri podatkovno bazo, Redis, poti shrambe, HTTPS, glave povratnega posrednika, piškotke, SMTP, izpostavljenost vrat in vire vsebnika.",
+      "runDiagnostics": "Zaženi diagnostiko",
+      "includeSmtpTest": "Vključi test SMTP",
+      "running": "Izvajanje diagnostike namestitve…",
+      "loadError": "Diagnostike namestitve ni bilo mogoče naložiti. Poskusite znova.",
+      "remediationLabel": "Predlagani popravek:",
+      "summaryCounts": "{{pass}} uspešnih, {{warn}} opozoril, {{fail}} neuspešnih, {{skip}} preskočenih",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "En vsebnik",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Zdravo",
+        "warn": "Uspešno z opozorili",
+        "fail": "Potreben ukrep"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "OPOZ.",
+        "fail": "NAPAKA",
+        "skip": "PRESKOČ."
+      },
+      "checks": {
+        "database": "Podatkovna baza",
+        "redis": "Redis",
+        "paths_and_disk": "Poti shranjevanja in disk",
+        "public_url_https": "Javni URL in HTTPS",
+        "proxy_and_cookies": "Povratni posrednik in piškotki",
+        "health_endpoint": "Končna točka stanja",
+        "smtp": "E-pošta / SMTP",
+        "backend_port_exposure": "Izpostavljenost vrat zaledja",
+        "runtime_and_resources": "Izvajalno okolje in viri"
+      }
+    },
+    "supportBundle": {
+      "title": "Zasebnostno varen paket za podporo",
+      "description": "Ustvarite začasni, samodejno anonimizirani diagnostični arhiv ZIP za poročila o napakah ali zahteve za podporo.",
+      "privacyNotice": "Paketi so shranjeni lokalno na vašem strežniku in se nikoli ne naložijo ali pošljejo samodejno. Zbirajo se samo dovoljeni povzetki izvajalnega okolja, konfiguracije, stanja storitev, migracij in nedavnih dnevnikov — nikoli fotografije, izpisi baze podatkov ali skrivnosti okolja. Samodejno prekrivanje ne more 100 % zagotoviti odstranitve prostega besedila v prilagojenih napakah, zato vsebino vedno preglejte pred deljenjem. Arhivi samodejno potečejo po 24 urah.",
+      "timeWindowLabel": "Časovno obdobje dnevnikov",
+      "timeWindowLogsOnly": "Velja le, kadar so vključeni dnevniki aplikacije.",
+      "componentsLabel": "Vključene komponente",
+      "window": {
+        "1h": "1 h",
+        "6h": "6 h",
+        "24h": "24 h",
+        "72h": "3 d (72 h)",
+        "7d": "7 d"
+      },
+      "component": {
+        "runtime": "Izvajalno okolje",
+        "config": "Prečiščena konfiguracija",
+        "health": "Stanje in čakalne vrste",
+        "migrations": "Migracije",
+        "logs": "Dnevniki aplikacije"
+      },
+      "componentHelp": {
+        "runtime": "Različici PicPeak in Node, OS/arhitektura",
+        "config": "Zastavice funkcij in varne operativne nastavitve",
+        "health": "Preverjanja odvisnosti in števci čakalnih vrst",
+        "migrations": "Zgodovina uveljavljenih migracij baze",
+        "logs": "Nedavni anonimizirani dnevniki aplikacije"
+      },
+      "selectAtLeastOne": "Izberite vsaj eno komponento.",
+      "generatingNotice": "Paket za podporo se trenutno ustvarja…",
+      "estimating": "Ocenjevanje velikosti…",
+      "estimateUnavailable": "Ocena velikosti ni na voljo.",
+      "estimatedSize": "Ocenjena velikost ZIP: ~{{size}}",
+      "createButton": "Ustvari paket za podporo",
+      "createdToast": "Ustvarjanje paketa za podporo se je začelo.",
+      "createFailed": "Ustvarjanja paketa za podporo ni bilo mogoče začeti.",
+      "deletedToast": "Paket za podporo izbrisan.",
+      "deleteFailed": "Paketa za podporo ni bilo mogoče izbrisati.",
+      "deleteConfirmTitle": "Izbrisati paket za podporo?",
+      "deleteConfirmMessage": "S tem trajno izbrišete začasni arhiv ({{id}}) z diska.",
+      "cannotDeletePending": "Pred brisanjem počakajte, da se ustvarjanje zaključi.",
+      "historyTitle": "Nedavni paketi",
+      "listError": "Paketov za podporo ni bilo mogoče naložiti.",
+      "noBundles": "Še ni ustvarjenih paketov za podporo.",
+      "genericFailed": "Ustvarjanje paketa za podporo ni uspelo.",
+      "inspectAndDownload": "Preglej in prenesi",
+      "redactionCount": "{{count}} prekrivanj",
+      "createdAt": "Ustvarjeno {{when}}",
+      "expiresAt": "Poteče {{when}}",
+      "status": {
+        "ready": "Pripravljeno",
+        "pending": "Ustvarjanje",
+        "failed": "Neuspešno"
+      },
+      "modal": {
+        "title": "Pregled paketa za podporo",
+        "loading": "Nalaganje predogleda paketa…",
+        "loadError": "Predogleda paketa ni bilo mogoče naložiti.",
+        "downloadFailed": "Paketa za podporo ni bilo mogoče prenesti.",
+        "truncatedWarning": "Ena ali več datotek presega 64 KB in so v tem predogledu skrajšane. Pred javnim deljenjem arhiv lokalno razpakirajte in preglejte v celoti.",
+        "filesLabel": "Datoteke paketa",
+        "generatedAt": "Ustvarjeno",
+        "fileCount": "Datoteke",
+        "redactions": "Uporabljena prekrivanja",
+        "truncated": "Predogled skrajšan na prvih 64 KB",
+        "emptyFile": "(prazna datoteka)",
+        "confirmCheckbox": "Pregledal sem anonimizirane datoteke in potrjujem, da v njih ni občutljivih podatkov studia ali strank.",
+        "download": "Prenesi ZIP"
+      }
     }
   },
   "common": {
@@ -1212,7 +1317,8 @@
     "accounting": "Računovodstvo",
     "workflows": "Delovni tokovi",
     "automation": "Avtomatizacija",
-    "sharing": "Deljenje"
+    "sharing": "Deljenje",
+    "licences": "Licence"
   },
   "transfers": {
     "title": "PicTransfer",
@@ -1317,7 +1423,11 @@
       "send": "Naloži {{count}} datotek",
       "failed": "Nalaganje ni uspelo. Poskusite znova.",
       "send_one": "Naloži {{count}} datotek",
-      "send_other": "Naloži {{count}} datotek"
+      "send_other": "Naloži {{count}} datotek",
+      "chooseFromGallery": "Izberi iz galerije",
+      "takePhoto": "Posnemi fotografijo",
+      "browseFiles": "Prebrskaj datoteke",
+      "pickerGroup": "Izberi vir nalaganja"
     }
   },
   "workflows": {
@@ -2743,7 +2853,28 @@
       "hiddenRemove": "Odstrani te prevode",
       "hiddenRemoveConfirm": "Odstranim {{count}} prevodov v jeziku {{language}}? Tega ni mogoče razveljaviti.",
       "hiddenRemoveFailed": "Nekaterih prevodov ni bilo mogoče odstraniti. Poskusite znova."
-    }
+    },
+    "protection": {
+      "sectionTitle": "Prenosi in zaščita slik",
+      "allowDownloads": "Dovoli prenos fotografij",
+      "allowDownloadsHelp": "Gostje lahko prenesejo posamezne fotografije ali ZIP-arhive galerije.",
+      "watermarkDownloads": "Vodni žig na prenesenih fotografijah",
+      "watermarkDownloadsHelp": "Na prenesene kopije doda besedilni vodni žig (uporabno za izbirne galerije).",
+      "watermarkText": "Besedilo vodnega žiga",
+      "watermarkTextPlaceholder": "npr. PREDOGLED ali Ime studia",
+      "levelLabel": "Raven zaščite slik",
+      "levelHelp": "Višje ravni dodajo močnejšo zaščito pred zajemanjem in zaščito predogledov.",
+      "levels": {
+        "basic": "Osnovna",
+        "standard": "Standardna",
+        "enhanced": "Napredna",
+        "maximum": "Najvišja"
+      },
+      "disableRightClick": "Onemogoči kontekstni meni desnega klika",
+      "disableRightClickHelp": "Oteži hitro shranjevanje predoglednih slik iz brskalnika."
+    },
+    "allowLicenceRequests": "Dovoli povpraševanja za licence za uporabo slik",
+    "allowLicenceRequestsHelp": "Obiskovalcem omogoči izbiro fotografij in pošiljanje povpraševanja studiu za ponudbo licence po meri."
   },
   "settings": {
     "loadingSettings": "Nalaganje nastavitev...",
@@ -3033,7 +3164,11 @@
       "defaultWalkthroughEnabled": "Ob prvem obisku privzeto prikaži predstavitev",
       "defaultWalkthroughEnabledHelp": "Nove galerije se začnejo z vklopljeno predstavitvijo. Obstoječe galerije obdržijo svojo nastavitev.",
       "defaultAllowSharing": "V novih galerijah prikaži gumb Deli",
-      "defaultAllowSharingHelp": "Nove galerije se začnejo z vklopljenim gumbom Deli. Obstoječe galerije obdržijo svojo nastavitev."
+      "defaultAllowSharingHelp": "Nove galerije se začnejo z vklopljenim gumbom Deli. Obstoječe galerije obdržijo svojo nastavitev.",
+      "defaultNotifyMarksChanged": "Obvesti studio po e-pošti, ko gost spremeni oznake",
+      "defaultNotifyMarksChangedHelp": "Pošlje združen povzetek po e-pošti, ko gost všečka fotografije, jih doda med priljubljene ali jim dodeli barvne oznake, brez zahteve po «Zaključi izbor».",
+      "defaultNotifyMarksDelayMinutes": "Zamik obvestila (minute)",
+      "defaultNotifyMarksDelayHelp": "Čas čakanja po zadnji spremembi pred pošiljanjem povzetka (1–60 minut, privzeto: 2)."
     },
     "imageSecurity": {
       "title": "Zaščita slik",
@@ -3249,7 +3384,7 @@
       "filterHelp": "Pot s pikami → pričakovana vrednost. Ujemati se morajo vsi ključi (AND). Za »katerokoli od« uporabite polje.",
       "filterError": "Filter mora biti veljaven JSON",
       "templatePlaceholder": "Nova galerija: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Nadomesti privzeto ovojnico JSON kot telo zahteve. Zamenjava ${dot.path} uporablja samo podatke iz tovora — brez logike in izrazov.",
+      "templateHelp": "Nadomesti privzeto ovojnico JSON kot telo zahteve. Samo zamenjava ${dot.path} iz vsebine — predloge JSON samodejno ubežijo nize, ali pa uporabite ${json:dot.path}.",
       "copyButton": "Kopiraj",
       "dismiss": "Zapri",
       "copied": "Kopirano",
@@ -3306,7 +3441,31 @@
           "success": "uspešno",
           "failed": "neuspešno"
         }
-      }
+      },
+      "presetLabel": "Prednastavitev",
+      "presetCustom": "Po meri",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Vnaprej izpolni besedilno obvestilo za ntfy.sh ali vaš lastni strežnik ntfy. Zamenjajte ime teme v URL-ju.",
+      "presetTelegramHint": "Vnaprej izpolni JSON-vsebino za Telegram Bot API. Zamenjajte <TOKEN> v URL-ju in YOUR_CHAT_ID v predlogi.",
+      "presetWhatsappHint": "Vnaprej izpolni JSON-vsebino za webhook-most WhatsApp (npr. n8n, Make ali Evolution API). Za neposredna sporočila strankam prek Meta Cloud API nastavite Nastavitve → WhatsApp.",
+      "presetSlackHint": "Vnaprej izpolni JSON-vsebino za Slack Incoming Webhook. Zgoraj prilepite URL svojega Slack webhooka.",
+      "presetDiscordHint": "Vnaprej izpolni JSON-vsebino za Discord webhook. Zgoraj prilepite URL webhooka svojega kanala Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/vasa-picpeak-tema",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Izključi kontaktne podatke stranke in žeton za deljenje",
+      "excludePiiHelp": "Odstrani ime, e-pošto, telefon stranke ter povezavo/žeton za deljenje galerije iz vsebine, obdrži pa ID-je galerije, imena, imena datotek in skrbniške povezave.",
+      "privacyBadge": "Brez PII",
+      "editingNotice": "Urejanje »{{name}}«",
+      "saveChanges": "Shrani spremembe",
+      "updatedToast": "Webhook posodobljen",
+      "edit": "Uredi"
     },
     "eventTypes": {
       "title": "Vrste dogodkov"
@@ -6377,7 +6536,11 @@
       "requireGuestForDownloadDesc": "Gostje pred vsakim prenosom vnesejo svoje ime. Ogledi in prenosi so nato prikazani po gostih pod Gostje.",
       "guestPrivacyText": "Obvestilo o zasebnosti v pozivu za ime",
       "guestPrivacyTextPlaceholder": "npr. Vaše ime uporabljamo samo zato, da vidimo, kdo je prenesel katere fotografije. Kadar koli lahko zahtevate izbris.",
-      "guestPrivacyTextHint": "Neobvezno. Prikaže se gostom, ko jih vprašamo za ime."
+      "guestPrivacyTextHint": "Neobvezno. Prikaže se gostom, ko jih vprašamo za ime.",
+      "notifyMarksChanged": "Obvesti studio po e-pošti, ko gost spremeni oznake",
+      "notifyMarksChangedDesc": "Pošlje združen povzetek po e-pošti, ko gost všečka fotografije, jih doda med priljubljene ali jim dodeli barvne oznake, brez zahteve po «Zaključi izbor».",
+      "notifyMarksDelayMinutes": "Zamik obvestila (minute)",
+      "notifyMarksDelayHint": "Čas čakanja po zadnji spremembi gosta pred pošiljanjem povzetka (1–60 minut, privzeto: 2)."
     },
     "moderated": "Povratne informacije moderirane",
     "deleted": "Povratne informacije izbrisane",
@@ -7184,7 +7347,8 @@
       "bills": "Računi",
       "profile": "Profil",
       "contracts": "Pogodbe",
-      "documents": "Dokumenti"
+      "documents": "Dokumenti",
+      "licences": "Licence"
     },
     "comingSoon": {
       "tag": "Kmalu na voljo"
@@ -7467,6 +7631,19 @@
       "title": "Dejavnost",
       "loadError": "Dejavnosti ni bilo mogoče naložiti. Poskusite znova.",
       "empty": "Zaenkrat se še ni nič zgodilo."
+    },
+    "licences": {
+      "title": "Licence za slike",
+      "subtitle": "Vaše izdane licence za uporabo slik in oddana povpraševanja.",
+      "disabled": "Galerije in licence za slike so za to prijavo onemogočene.",
+      "loadError": "Licenc ni bilo mogoče naložiti.",
+      "issuedHeading": "Izdane licence",
+      "noIssued": "Še ni izdanih licenc za slike.",
+      "licensedPhotos": "Licencirane slike",
+      "downloadPdf": "Prenesi potrdilo PDF",
+      "requestsHeading": "Povpraševanja za licence",
+      "noRequests": "Ni oddanih povpraševanj za licence.",
+      "requestItem": "Povpraševanje za licenco #{{id}}"
     }
   },
   "customers": {
@@ -11043,5 +11220,194 @@
       "square": "Kvadratno",
       "type": "Album"
     }
+  },
+  "photographerPresets": {
+    "title": "Prednastavitve za fotografe",
+    "subtitle": "Začnite s preverjenimi privzetimi nastavitvami za potek, prenose, vodne žige, zaščito slik, izbor, pozdravno sporočilo in postavitev. Vse nastavitve ostanejo uredljive spodaj.",
+    "clearPreset": "Prekliči prednastavitev",
+    "preservedNotice": "Vaše spremembe po meri so bile ohranjene za: {{fields}}.",
+    "applyAllDefaults": "Uporabi vse privzete vrednosti prednastavitve",
+    "badges": {
+      "days": "{{days}} d",
+      "downloadsOn": "Prenosi",
+      "noDownloads": "Brez prenosov",
+      "downloadCap": "Največ {{count}} prenosov",
+      "watermark": "Vodni žig",
+      "proofing": "Izbor"
+    },
+    "fields": {
+      "eventType": "Vrsta dogodka",
+      "expiration": "Potek",
+      "password": "Zaščita z geslom",
+      "downloads": "Prenosi",
+      "downloadLimit": "Omejitev prenosov",
+      "watermark": "Vodni žig pri prenosu",
+      "watermarkText": "Besedilo vodnega žiga",
+      "protectionLevel": "Raven zaščite",
+      "disableRightClick": "Zaščita pred desnim klikom",
+      "welcomeMessage": "Pozdravno sporočilo",
+      "theme": "Tema galerije",
+      "proofing": "Izbor in odzivi"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Poroka",
+        "description": "Dolg 180-dnevni dostop, polni prenosi, priljubljene in komentarji gostov, eleganten poročni slog.",
+        "welcomeMessage": "Dobrodošli v vajini poročni galeriji! Preglejta najlepše trenutke, označita priljubljene fotografije za album in prenesita spomine v polni ločljivosti za družino in prijatelje."
+      },
+      "event": {
+        "label": "Dogodek / Zabava",
+        "description": "60-dnevna masonry galerija s preprostimi prenosi, všečki, odzivi in moderiranimi komentarji.",
+        "welcomeMessage": "Hvala, ker ste praznovali z nami! Preglejte fotografije z dogodka, odzovite se na najljubše trenutke in prenesite kopije za spomin."
+      },
+      "portrait": {
+        "label": "Portret / Družina",
+        "description": "Izbor stranke s prenosi z vodnim žigom (omejitev 20), napredno zaščito in oddajo izbora.",
+        "welcomeMessage": "Vaši portretni predogledi so pripravljeni! Označite priljubljene fotografije in oddajte končni izbor za obdelavo in dostavo v visoki ločljivosti."
+      },
+      "corporate": {
+        "label": "Poslovno / Komercialno",
+        "description": "90-dnevna dostava z neomejenimi prenosi, ocenami, opombami in ekipnim izborom.",
+        "welcomeMessage": "Vaša poslovna fotogalerija je pripravljena za pregled in prenos. Uporabite priljubljene, komentarje ali opombe za označevanje izbora za vašo ekipo."
+      },
+      "school": {
+        "label": "Šola / Vrtec",
+        "description": "Zasebnost na prvem mestu: zahtevano geslo, prenosi izklopljeni, najvišja zaščita, oddaja izbora.",
+        "welcomeMessage": "Dobrodošli! Ta zasebna galerija je za družine zaščitena z geslom. Izberite priljubljene fotografije in oddajte svoje naročilo."
+      },
+      "product": {
+        "label": "Izdelek / Uredniško",
+        "description": "Postavitev Folio s preglednimi prenosi z vodnim žigom, napredno zaščito, barvnimi oznakami in opombami.",
+        "welcomeMessage": "Pregledna galerija za vaše produktno in uredniško fotografiranje. Uporabite ocene, barvne oznake in opombe za potrditev končnega izbora."
+      }
+    }
+  },
+  "licences": {
+    "perpetual": "Neomejeno / Trajno",
+    "status": {
+      "all": "Vse",
+      "pending": "V čakanju",
+      "quoted": "Ponudba poslana",
+      "accepted": "Sprejeto",
+      "declined": "Zavrnjeno",
+      "cancelled": "Preklicano"
+    },
+    "licenceStatus": {
+      "active": "Aktivna",
+      "expired": "Potekla",
+      "revoked": "Preklicana"
+    },
+    "gallery": {
+      "selectedReady": "Izbranih fotografij za licenco: {{count}}",
+      "selectPrompt": "Potrebujete pravice za komercialno ali uredniško uporabo? Izberite fotografije in zaprosite za ponudbo licence po meri.",
+      "requestSelected": "Zaprosi za licenco ({{count}})",
+      "requestLicence": "Zaprosi za licenco",
+      "selectForLicence": "Izberi fotografije za licenco"
+    },
+    "creator": {
+      "title": "Povpraševanje za licenco za uporabo slik",
+      "noPriceNotice": "Spodaj izberite predvideno uporabo. Cena tukaj ni prikazana — studio bo pregledal vaše povpraševanje in vam poslal prilagojeno ponudbo.",
+      "loadError": "Možnosti licenc za to galerijo ni bilo mogoče naložiti.",
+      "summaryTitle": "Povzetek v preprostem jeziku",
+      "summaryImages": "Slike: {{count}} fotografij",
+      "quotePendingTag": "Ceno pripravi studio",
+      "noteLabel": "Podrobnosti projekta ali opomba (neobvezno)",
+      "notePlaceholder": "Časovnica kampanje, kanali, naklada tiska ali posebne zahteve…",
+      "contactTitle": "Vaši kontaktni podatki",
+      "nameLabel": "Polno ime",
+      "companyLabel": "Podjetje (neobvezno)",
+      "emailLabel": "E-poštni naslov",
+      "submit": "Zaprosi za ponudbo licence",
+      "selectPhotosFirst": "Najprej izberite vsaj eno fotografijo.",
+      "missingRequired": "Izberite možnost za »{{label}}«.",
+      "contactRequired": "Vnesite svoje ime in e-poštni naslov.",
+      "submitted": "Vaše povpraševanje za licenco je bilo poslano. Studio ga bo pregledal in vam poslal prilagojeno ponudbo.",
+      "submitError": "Povpraševanja za licenco ni bilo mogoče poslati."
+    },
+    "admin": {
+      "title": "Licence za uporabo slik",
+      "subtitle": "Upravljajte povpraševanja za licence, pošiljajte ponudbe CRM, spremljajte poteke in nastavite lastna merila.",
+      "addOptionGroup": "Dodaj skupino možnosti",
+      "editOptionGroup": "Uredi skupino možnosti",
+      "tabs": {
+        "requests": "Povpraševanja",
+        "licences": "Licence in potek",
+        "options": "Možnosti licenc"
+      },
+      "loadRequestsError": "Povpraševanj za licence ni bilo mogoče naložiti.",
+      "loadLicencesError": "Izdanih licenc ni bilo mogoče naložiti.",
+      "loadOptionsError": "Skupin možnosti licenc ni bilo mogoče naložiti.",
+      "noRequests": "Ni najdenih povpraševanj za licence.",
+      "noRequestsHelp": "Omogočite »Dovoli povpraševanja za licence za uporabo slik« v kateri koli galeriji, da lahko obiskovalci pošljejo povpraševanje.",
+      "guestRequester": "Gost",
+      "quoteBadge": "Ponudba #{{id}}",
+      "galleryLabel": "Galerija",
+      "photoCount": "{{count}} fotografij",
+      "customerNote": "Opomba stranke",
+      "declinedReason": "Razlog zavrnitve",
+      "createQuote": "Ustvari ponudbo",
+      "issueLicence": "Izdaj licenco",
+      "decline": "Zavrni",
+      "expiryFilter": {
+        "all": "Vse",
+        "expiring30": "Poteče v 30 dneh",
+        "expired": "Potekle"
+      },
+      "expiryNote": "Potek nikoli samodejno ne blokira datotek v galeriji — ta pregled uporabite za spremljanje in ponudbo podaljšanj.",
+      "noLicences": "V tem pogledu ni izdanih licenc.",
+      "renewalOf": "Podaljšanje #{{id}}",
+      "validFrom": "Veljavno od",
+      "validUntil": "Veljavno do",
+      "fee": "Cena",
+      "downloadPdf": "Prenesi PDF",
+      "offerRenewal": "Ponudi podaljšanje",
+      "legalNoticeTitle": "Primeri meril in pravno obvestilo",
+      "legalNoticeBody": "Privzete skupine so le primer besedila — preverite jih s pravnikom. Licence zajemajo samo avtorske pravice uporabe, ne pa soglasij modelov ali lastnikov nepremičnin. Urejanje skupin nikoli ne spremeni že izdanih licenc.",
+      "noOptionGroups": "Ni nastavljenih skupin možnosti licenc.",
+      "multiSelect": "Večkratna izbira",
+      "singleSelect": "Enojna izbira",
+      "disable": "Onemogoči",
+      "enable": "Omogoči",
+      "deleteGroupTitle": "Izbriši skupino možnosti",
+      "confirmDeleteGroup": "Izbrisati to skupino možnosti? Že izdane licence ne bodo prizadete.",
+      "quoteCreatedLinked": "Ponudba ustvarjena in povezana s CRM.",
+      "quoteRecorded": "Pogoji ponudbe shranjeni na povpraševanju.",
+      "quoteError": "Ponudbe za povpraševanje licence ni bilo mogoče ustvariti.",
+      "licenceIssued": "Nespremenljiva licenca {{number}} je izdana.",
+      "issueError": "Licence ni bilo mogoče izdati.",
+      "requestDeclined": "Povpraševanje za licenco zavrnjeno.",
+      "declineError": "Povpraševanja za licenco ni bilo mogoče zavrniti.",
+      "licenceRenewed": "Podaljšana licenca {{number}} je ustvarjena.",
+      "renewError": "Podaljšane licence ni bilo mogoče ustvariti.",
+      "optionSaved": "Skupina možnosti licenc shranjena.",
+      "optionSaveError": "Skupine možnosti licenc ni bilo mogoče shraniti.",
+      "optionDeleted": "Skupina možnosti licenc izbrisana.",
+      "optionDeleteError": "Skupine možnosti ni bilo mogoče izbrisati.",
+      "createQuoteTitle": "Ustvari ponudbo za povpraševanje #{{id}}",
+      "issueLicenceTitle": "Izdaj nespremenljivo licenco za povpraševanje #{{id}}",
+      "priceLabel": "Licenčnina",
+      "currencyLabel": "Valuta",
+      "startsAt": "Začetek",
+      "expiresAt": "Konec (prazno = trajno)",
+      "licenceText": "Besedilo / pogoji licence",
+      "adminNotes": "Interne opombe",
+      "saveQuote": "Shrani ponudbo",
+      "issueNow": "Izdaj nespremenljivo licenco",
+      "declineTitle": "Zavrni povpraševanje #{{id}}",
+      "declineReasonLabel": "Razlog (neobvezno)",
+      "confirmDecline": "Zavrni povpraševanje",
+      "renewTitle": "Podaljšaj licenco {{number}}",
+      "renewImmutableNote": "Podaljšanje ustvari nov nespremenljiv zapis licence, povezan z izvirnikom, da zgodovina ostane nedotaknjena.",
+      "createRenewal": "Ustvari podaljšano licenco",
+      "groupLabel": "Naziv skupine",
+      "groupDescription": "Opis (neobvezno)",
+      "selectionMode": "Način izbire",
+      "sortOrder": "Vrstni red",
+      "requireSelection": "Zahtevaj izbiro možnosti od prosilca",
+      "choicesLabel": "Možnosti (ena na vrstico; neobvezno »Naziv | dni« za trajanje)",
+      "atLeastOneChoice": "Vnesite vsaj eno možnost (eno na vrstico)."
+    },
+    "featureTitle": "Licence za uporabo slik",
+    "featureDescription": "Omogočite poslovnim strankam, da iz galerij zahtevajo prilagojene licence za uporabo slik, pripravite ponudbe, zamrznite pogoje in ponudite PDF-potrdila."
   }
 }

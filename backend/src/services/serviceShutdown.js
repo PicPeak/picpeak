@@ -6,6 +6,8 @@ const applicationWork = require('./activeApplicationWork');
 // rolled back restarts those in the same process (resumeServices).
 const resources = [
   ['./printSales/worker', 'stop', 'start'],
+  ['./albumDrafts/worker', 'stop', 'start'],
+  ['./marksDigestWorker', 'stop', 'start'],
   ['../middleware/sessionTimeout', 'dispose', 'startSessionCleanup'], ['./chunkedUploadService', 'stop', 'start'],
   ['../utils/cleanupTempUploads', 'stopTempUploadCleanup', 'startTempUploadCleanup'],
   ['./downloadZipService', 'stop'],

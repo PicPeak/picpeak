@@ -1,5 +1,6 @@
 import { PrintSalesAdminPage } from '../../features/print-sales/AdminPage';
 import { AlbumProductCataloguePage } from '../../features/album-products/CataloguePage';
+import { LicencesPage } from './LicencesPage';
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -70,6 +71,7 @@ import type { FeatureKey } from '../../services/featureFlags.service';
 const TAB_FEATURE: Partial<Record<string, FeatureKey>> = {
   albumProducts: 'albumProducts',
   printSales: 'printSales',
+  licences: 'licences',
   slideshow: 'slideshow',
   transfers: 'transfers',
   whatsapp: 'whatsapp',
@@ -235,6 +237,7 @@ export const SettingsPage: React.FC = () => {
 
           {activeTab === 'albumProducts' && <AlbumProductCataloguePage />}
           {activeTab === 'printSales' && <PrintSalesAdminPage />}
+          {activeTab === 'licences' && <LicencesPage />}
           {activeTab === 'features' && <FeaturesTab />}
 
           {activeTab === 'general' && (

@@ -7,6 +7,7 @@
  * "everything went out".
  */
 import { api } from '../config/api';
+import { getApiBaseUrl } from '../utils/url';
 import type { BackupVerificationSummary } from './backupVerification.service';
 
 export interface StuckEmail {
@@ -119,10 +120,118 @@ export interface DegradationStatus {
   load: { level: number; applied: boolean; throttlePercent: number; resumePercent: number };
 }
 
+export type DoctorCheckStatus = 'pass' | 'warn' | 'fail' | 'skip';
+
+export interface DoctorCheck {
+  id: string;
+  label: string;
+  status: DoctorCheckStatus;
+  summary: string;
+  remediation?: string;
+  details?: Record<string, unknown>;
+}
+
+export interface DoctorReport {
+  status: 'pass' | 'warn' | 'fail';
+  timestamp: string;
+  mode: 'aio' | 'compose';
+  runtime: {
+    arch: string;
+    platform: string;
+    nodeVersion: string;
+  };
+  summary: {
+    pass: number;
+    warn: number;
+    fail: number;
+    skip: number;
+  };
+  checks: DoctorCheck[];
+}
+
+export type SupportBundleComponent = 'runtime' | 'config' | 'health' | 'migrations' | 'logs';
+
+export interface SupportBundle {
+  id: string;
+  status: 'pending' | 'ready' | 'failed' | 'deleted';
+  options: {
+    timeWindowHours?: number;
+    components?: SupportBundleComponent[];
+  };
+  sizeBytes: number | null;
+  redactionCount: number;
+  errorMessage: string | null;
+  createdAt: string;
+  expiresAt: string;
+  downloadedAt: string | null;
+  deletedAt: string | null;
+  manifestSummary?: {
+    schemaVersion: string;
+    fileCount: number;
+    redactionsByRule: Record<string, number>;
+  } | null;
+}
+
+export interface SupportBundleListResponse {
+  bundles: SupportBundle[];
+  metadata: {
+    allowedTimeWindowsHours: number[];
+    allComponents: SupportBundleComponent[];
+    defaultTtlHours: number;
+  };
+}
+
+export interface SupportBundleEstimate {
+  timeWindowHours: number;
+  components: SupportBundleComponent[];
+  estimatedRawBytes: number;
+  estimatedZipBytes: number;
+  breakdown: Record<string, number>;
+}
+
+export interface SupportBundlePreviewFile {
+  name: string;
+  sizeBytes: number;
+  truncated: boolean;
+  content: string;
+}
+
+export interface SupportBundleManifest {
+  schemaVersion: string;
+  correlationId: string;
+  generatedAt: string;
+  options: {
+    timeWindowHours: number;
+    components: SupportBundleComponent[];
+  };
+  files: Array<{ name: string; sizeBytes: number; sha256: string }>;
+  redaction: {
+    totalRedactions: number;
+    byRule: Record<string, number>;
+    rulesApplied: Array<{ id: string; description: string }>;
+  };
+  privacyNotice: string;
+}
+
+export interface SupportBundlePreview {
+  bundle: SupportBundle;
+  manifest: SupportBundleManifest | null;
+  files: SupportBundlePreviewFile[];
+}
+
 export const systemHealthService = {
   async getStatus(): Promise<DegradationStatus> {
     const { data } = await api.get('/admin/system-health/status');
     return data;
+  },
+
+  async getDoctorReport(options?: { testSmtp?: boolean }): Promise<DoctorReport> {
+    if (options?.testSmtp) {
+      const { data } = await api.post('/admin/system-health/doctor', { testSmtp: true });
+      return data.data || data;
+    }
+    const { data } = await api.get('/admin/system-health/doctor');
+    return data.data || data;
   },
 
   async getFailures(): Promise<SystemHealthFailures> {
@@ -149,5 +258,47 @@ export const systemHealthService = {
 
   async dismissEmail(id: number): Promise<void> {
     await api.delete(`/admin/system-health/failures/email/${id}`);
+  },
+
+  async listSupportBundles(): Promise<SupportBundleListResponse> {
+    const { data } = await api.get('/admin/system-health/support-bundles');
+    return data;
+  },
+
+  async estimateSupportBundle(payload: {
+    timeWindowHours: number;
+    components: SupportBundleComponent[];
+  }): Promise<SupportBundleEstimate> {
+    const { data } = await api.post('/admin/system-health/support-bundles/estimate', payload);
+    return data.estimate;
+  },
+
+  async createSupportBundle(payload: {
+    timeWindowHours: number;
+    components: SupportBundleComponent[];
+  }): Promise<SupportBundle> {
+    const { data } = await api.post('/admin/system-health/support-bundles', payload);
+    return data.bundle;
+  },
+
+  async previewSupportBundle(id: string): Promise<SupportBundlePreview> {
+    const { data } = await api.get(`/admin/system-health/support-bundles/${id}/preview`);
+    return data;
+  },
+
+  getSupportBundleDownloadUrl(id: string): string {
+    return `${getApiBaseUrl()}/admin/system-health/support-bundles/${id}/download`;
+  },
+
+  async downloadSupportBundle(id: string): Promise<Blob> {
+    const { data } = await api.get(`/admin/system-health/support-bundles/${id}/download`, {
+      responseType: 'blob',
+    });
+    return data as Blob;
+  },
+
+  async deleteSupportBundle(id: string): Promise<{ deleted: boolean; id: string }> {
+    const { data } = await api.delete(`/admin/system-health/support-bundles/${id}`);
+    return data;
   },
 };

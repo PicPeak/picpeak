@@ -291,6 +291,8 @@ app.use('/api/analytics/tracker', require('./src/routes/analyticsTrackerProxy'))
 app.use('/api/gallery', require('./src/routes/gallery/snipcartWebhook'));
 // Stripe authenticates the original bytes with a timestamped signature.
 app.use('/api/photo-sales/stripe/webhook', require('./src/routes/stripeWebhook'));
+// Print lab connector callbacks authenticate the exact raw JSON bytes (HMAC-SHA256).
+app.use('/api/print-sales/connectors', require('./src/routes/printLabWebhook'));
 
 // Health check endpoint. Public, so it answers only `status` (see
 // src/services/healthCheck.js).
@@ -947,7 +949,10 @@ app.use('/api/admin/quotes',     require('./src/routes/adminQuotes'));
 // Quote catalogue + templates (#1451). Own prefix so its collection paths
 // never collide with /api/admin/quotes/:id.
 app.use('/api/admin/album-products', require('./src/routes/adminAlbumProducts'));
+app.use('/api/admin/album-drafts', require('./src/routes/adminAlbumDrafts'));
 app.use('/api/admin/print-sales', require('./src/routes/adminPrintSales'));
+app.use('/api/admin/licences', require('./src/routes/adminLicences'));
+app.use('/api/print-sales/artwork', require('./src/routes/publicPrintArtwork'));
 app.use('/api/admin/quote-catalog', require('./src/routes/adminQuoteCatalog'));
 app.use('/api/admin/invoices',   require('./src/routes/adminInvoices'));
 app.use('/api/admin/contracts',  require('./src/routes/adminContracts'));
@@ -1332,6 +1337,8 @@ async function startServerInternal() {
     // flush the counts, check the thresholds, alert once per kind per hour.
     require('./src/services/contract/signingSignals').startSigningSignals();
     require('./src/services/printSales/worker').start();
+    require('./src/services/albumDrafts/worker').start();
+    require('./src/services/marksDigestWorker').start();
     // Custom-resolution download archives (#858) are disposable renditions —
     // sweep them once their TTL passes so .download-cache doesn't grow forever.
     // Best-effort, as before the scheduler refactor: a transient DB error on
@@ -1339,6 +1346,8 @@ async function startServerInternal() {
     await require('./src/services/downloadJobService').recoverOrphanedJobs()
       .catch((err) => logger.error('Download job recovery failed', { error: err.message }));
     startDownloadJobCleanup();
+    // Privacy-safe support bundles (#1409): expire and remove temporary ZIPs after TTL.
+    require('./src/services/supportBundleService').startCleanupScheduler();
     // Stale feedback_rate_limits rows (#1585): the per-request delete in
     // consumeFeedbackLimit() only ever clears the event/action-type pair it
     // just handled, so a gallery that goes quiet leaves its rows behind —

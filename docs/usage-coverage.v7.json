@@ -263,6 +263,11 @@
         "print_sales"
       ],
       "reason": "usage.v7 reports only whether print sales are switched on with a gallery offering prints and whether an admin acted on an order; no products, prices or buyers."
+    },
+    "licences": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; optional image usage licences configuration and requests are not collected."
     }
   },
   "reviewed_picpeak_base": "bf00bade (3.212.6-beta.0)",
@@ -1531,13 +1536,21 @@
       "reason": "Bootstrap, passwords/MFA/session/profile, per-person notifications, developer helpers and operational health/update/log polling are outside the prioritization purpose.",
       "route_signatures": [
         "GET /status",
+        "GET /doctor",
+        "POST /doctor",
         "POST /status/recheck",
         "PUT /status/settings",
         "GET /backup-integrity",
         "GET /backup-coverage",
         "GET /failures",
         "POST /failures/email/:id/retry",
-        "DELETE /failures/email/:id"
+        "DELETE /failures/email/:id",
+        "GET /support-bundles",
+        "POST /support-bundles/estimate",
+        "POST /support-bundles",
+        "GET /support-bundles/:id/preview",
+        "GET /support-bundles/:id/download",
+        "DELETE /support-bundles/:id"
       ]
     },
     "adminTaxReport.js": {
@@ -1767,7 +1780,9 @@
         "GET /document-requests",
         "GET /documents/:id",
         "DELETE /documents/:id",
-        "GET /documents/:id/download"
+        "GET /documents/:id/download",
+        "GET /licences",
+        "GET /licences/:id/pdf"
       ]
     },
     "customerAuth.js": {
@@ -2242,6 +2257,36 @@
         "PUT /:slug/album-products/:id"
       ]
     },
+    "adminAlbumDrafts.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Optional metadata-only album draft management (#2251); no telemetry, photo contents, or usage counters are collected.",
+      "route_signatures": [
+        "GET /events/:eventId",
+        "POST /events/:eventId",
+        "GET /events/:eventId/:draftId",
+        "DELETE /events/:eventId/:draftId",
+        "POST /events/:eventId/:draftId/generate",
+        "GET /events/:eventId/:draftId/jobs/:jobId",
+        "POST /events/:eventId/:draftId/jobs/:jobId/cancel",
+        "POST /events/:eventId/:draftId/revisions",
+        "POST /events/:eventId/:draftId/revisions/:revisionId/reflow",
+        "POST /events/:eventId/:draftId/revisions/:revisionId/activate",
+        "POST /events/:eventId/:draftId/revisions/:revisionId/publish",
+        "POST /events/:eventId/:draftId/unpublish",
+        "PATCH /events/:eventId/:draftId/comments/:commentId"
+      ]
+    },
+    "gallery/albumDrafts.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Authenticated client proof review and exact-version approval for published album drafts (#2251); no client activity or photo values are collected.",
+      "route_signatures": [
+        "GET /:slug/album-drafts",
+        "POST /:slug/album-drafts/:draftId/comments",
+        "POST /:slug/album-drafts/:draftId/approve"
+      ]
+    },
     "adminEvents/photoOrders.js": {
       "decision": "excluded",
       "signals": [],
@@ -2294,7 +2339,26 @@
         "POST /orders/:id/actions",
         "POST /orders/:id/files/:kind/downloads",
         "GET /orders/:id/files/:kind/downloads/:downloadId",
-        "GET /orders/:id/files/:kind"
+        "GET /orders/:id/files/:kind",
+        "GET /connection-options",
+        "GET /connections",
+        "GET /connections/:id",
+        "POST /connections",
+        "PUT /connections/:id",
+        "POST /connections/:id/disable",
+        "POST /connections/:id/reactivate",
+        "POST /connections/:id/test",
+        "GET /connections/:id/mappings",
+        "PUT /connections/:id/mappings",
+        "DELETE /connections/:id/mappings/:mappingId",
+        "DELETE /connections/:id/mappings",
+        "GET /orders/:id/lab",
+        "POST /orders/:id/lab-quote",
+        "POST /orders/:id/lab-release",
+        "POST /orders/:id/lab-reconcile",
+        "POST /orders/:id/lab-artwork-reissue",
+        "POST /orders/:id/lab-cancel",
+        "POST /orders/:id/lab-resolve"
       ]
     },
     "gallery/printSales.js": {
@@ -2308,6 +2372,33 @@
         "POST /:slug/print-sales/orders/:id/discard",
         "POST /:slug/print-sales/quotes",
         "POST /:slug/print-sales/orders/:id/accept"
+      ]
+    },
+    "adminLicences.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Image usage licence management handles private licensee details, custom legal wording, pricing, and commercial terms; no usage telemetry is collected.",
+      "route_signatures": [
+        "GET /options",
+        "POST /options",
+        "PUT /options/:id",
+        "DELETE /options/:id",
+        "GET /requests",
+        "POST /requests/:id/quote",
+        "POST /requests/:id/decline",
+        "POST /requests/:id/issue",
+        "GET /",
+        "GET /:id/pdf",
+        "POST /:id/renew"
+      ]
+    },
+    "gallery/licences.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Gallery image usage licence creator and request submission carry private visitor contact details and licensing requests; no usage telemetry is collected.",
+      "route_signatures": [
+        "GET /:slug/licence-options",
+        "POST /:slug/licence-requests"
       ]
     },
     "adminGifts.js": {
@@ -2459,6 +2550,22 @@
       "reason": "Public website image and video delivery: visitor traffic, no product-usage middleware, counters or report triggers.",
       "route_signatures": [
         "GET /:token/:size"
+      ]
+    },
+    "printLabWebhook.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Inbound HMAC-authenticated print lab connector callbacks carry external order, tracking, and cancellation payloads; no product-usage middleware, counters or report triggers.",
+      "route_signatures": [
+        "POST /:connectionId/events"
+      ]
+    },
+    "publicPrintArtwork.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Scoped capability-token artwork download endpoint for connected print labs; serves frozen print assets and never records product-usage telemetry or buyer data.",
+      "route_signatures": [
+        "GET /:token"
       ]
     }
   },
@@ -2640,6 +2747,16 @@
       ],
       "reason": "usage.v7: the effective albumProducts switch is reported through album_products; only a boolean, nothing it holds."
     },
+    "albumDrafts": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; optional albumDrafts switch is not collected."
+    },
+    "licences": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; optional image usage licences feature flag is not collected."
+    },
     "printSales": {
       "signals": [
         "print_sales"
@@ -2681,6 +2798,10 @@
     "multiCategory": {
       "signals": [],
       "reason": "Excluded: several filter categories per photo are reported as part of the gallery capability, not on their own; no flag value, category names, assignments or counts."
+    },
+    "printLabApi": {
+      "signals": [],
+      "reason": "Excluded: usage.v7 wire schema is immutable; print lab API connector endpoints, credentials, quotes, submissions, tracking and webhooks are never reported."
     }
   },
   "excluded_runtime": [

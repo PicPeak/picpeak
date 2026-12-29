@@ -148,7 +148,7 @@ function createWorker({ db, storage, sharp, orders, heartbeatMs = 15000, leaseMs
   }
   return { runOne: () => work.track('print artwork preparation', runOne) };
 }
-let timer, running, cleaning, stopped = true, lastTempSweep = 0;
+let timer, running, cleaning, reconciling, stopped = true, lastTempSweep = 0;
 function start() {
   if (!stopped) return;
   stopped = false;
@@ -158,6 +158,9 @@ function start() {
     if (!running) running = (async () => {
       await createWorker({ db, storage, sharp: require('../isolatedSharp'), orders: require('./orders').application() }).runOne();
     })().catch(error => logger.error('Print worker failed', { error: error.message })).finally(() => { running = null; });
+    if (!reconciling) reconciling = (async () => {
+      await work.track('print lab reconciliation', () => require('./labSubmissions').createService({ db, storage }).reconcileOne());
+    })().catch(error => logger.error('Print lab reconciliation failed', { error: error.message })).finally(() => { reconciling = null; });
     // Expiry and deletion must continue even during a long render.
     if (!cleaning) cleaning = (async () => {
       if (Date.now() - lastTempSweep > 60000) {
@@ -172,5 +175,5 @@ function start() {
   };
   timer = setInterval(tick, 10000); timer.unref();
 }
-async function stop() { stopped = true; clearInterval(timer); await Promise.all([running, cleaning]); }
+async function stop() { stopped = true; clearInterval(timer); await Promise.all([running, cleaning, reconciling]); }
 module.exports = { createWorker, start, stop };

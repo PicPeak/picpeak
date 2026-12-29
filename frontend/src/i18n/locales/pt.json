@@ -180,6 +180,111 @@
       "hint": "Contado por hora sem armazenar nenhum endereço, token ou código. Um limite ultrapassado envia um e-mail a você uma vez por tipo e hora; os limites ficam em Configurações → CRM.",
       "modeGlobal": "Os endereços IP não são armazenados, então os links desconhecidos são contados para todos os visitantes em conjunto.",
       "modePerClient": "Os links desconhecidos são contados por visitante (como um hash com chave do endereço) e para todos os visitantes em conjunto."
+    },
+    "doctor": {
+      "title": "Diagnóstico da implantação",
+      "description": "Verifica banco de dados, Redis, diretórios de armazenamento, HTTPS, cabeçalhos de proxy reverso, cookies, SMTP, exposição de portas e recursos do contêiner.",
+      "runDiagnostics": "Executar diagnóstico",
+      "includeSmtpTest": "Incluir teste SMTP",
+      "running": "Executando diagnóstico da implantação…",
+      "loadError": "Não foi possível carregar o diagnóstico da implantação. Tente novamente.",
+      "remediationLabel": "Correção sugerida:",
+      "summaryCounts": "{{pass}} aprovado(s), {{warn}} aviso(s), {{fail}} falha(s), {{skip}} ignorado(s)",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Contêiner único",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Saudável",
+        "warn": "Aprovado com avisos",
+        "fail": "Ação necessária"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "AVISO",
+        "fail": "FALHA",
+        "skip": "IGNORADO"
+      },
+      "checks": {
+        "database": "Banco de dados",
+        "redis": "Redis",
+        "paths_and_disk": "Caminhos de armazenamento e disco",
+        "public_url_https": "URL público e HTTPS",
+        "proxy_and_cookies": "Proxy reverso e cookies",
+        "health_endpoint": "Endpoint de estado",
+        "smtp": "E-mail / SMTP",
+        "backend_port_exposure": "Exposição da porta do backend",
+        "runtime_and_resources": "Runtime e recursos"
+      }
+    },
+    "supportBundle": {
+      "title": "Pacote de suporte com privacidade",
+      "description": "Gere um arquivo ZIP de diagnóstico temporário e anonimizado automaticamente para relatórios de erro ou solicitações de suporte.",
+      "privacyNotice": "Os pacotes ficam armazenados localmente no seu servidor e nunca são enviados automaticamente. Apenas resumos permitidos de execução, configuração, integridade, migrações e logs recentes são coletados — nunca fotos, dumps do banco de dados ou segredos de ambiente. A anonimização automática não garante 100% de remoção em textos livres de mensagens de erro personalizadas, portanto sempre revise o conteúdo antes de enviar. Os arquivos expiram automaticamente após 24 horas.",
+      "timeWindowLabel": "Período dos logs",
+      "timeWindowLogsOnly": "Aplica-se apenas quando os logs do aplicativo estão incluídos.",
+      "componentsLabel": "Componentes incluídos",
+      "window": {
+        "1h": "1h",
+        "6h": "6h",
+        "24h": "24h",
+        "72h": "3d (72h)",
+        "7d": "7d"
+      },
+      "component": {
+        "runtime": "Ambiente de execução",
+        "config": "Configuração saneada",
+        "health": "Integridade e filas",
+        "migrations": "Migrações",
+        "logs": "Logs do aplicativo"
+      },
+      "componentHelp": {
+        "runtime": "Versões do PicPeak e Node, SO/arquitetura",
+        "config": "Flags de recursos e ajustes operacionais seguros",
+        "health": "Verificações de dependências e contadores de fila",
+        "migrations": "Histórico de migrações do banco de dados",
+        "logs": "Logs recentes do aplicativo anonimizados"
+      },
+      "selectAtLeastOne": "Selecione pelo menos um componente.",
+      "generatingNotice": "Um pacote de suporte está sendo gerado no momento…",
+      "estimating": "Estimando tamanho…",
+      "estimateUnavailable": "Estimativa de tamanho indisponível.",
+      "estimatedSize": "Tamanho estimado do ZIP: ~{{size}}",
+      "createButton": "Criar pacote de suporte",
+      "createdToast": "Geração do pacote de suporte iniciada.",
+      "createFailed": "Não foi possível iniciar a geração do pacote de suporte.",
+      "deletedToast": "Pacote de suporte excluído.",
+      "deleteFailed": "Não foi possível excluir o pacote de suporte.",
+      "deleteConfirmTitle": "Excluir pacote de suporte?",
+      "deleteConfirmMessage": "Isso exclui permanentemente do disco o arquivo temporário ({{id}}).",
+      "cannotDeletePending": "Aguarde o término da geração antes de excluir.",
+      "historyTitle": "Pacotes recentes",
+      "listError": "Não foi possível carregar os pacotes de suporte.",
+      "noBundles": "Nenhum pacote de suporte criado ainda.",
+      "genericFailed": "Falha ao gerar o pacote de suporte.",
+      "inspectAndDownload": "Inspecionar e baixar",
+      "redactionCount": "{{count}} ocultações",
+      "createdAt": "Criado {{when}}",
+      "expiresAt": "Expira {{when}}",
+      "status": {
+        "ready": "Pronto",
+        "pending": "Gerando",
+        "failed": "Falhou"
+      },
+      "modal": {
+        "title": "Inspecionar pacote de suporte",
+        "loading": "Carregando prévia do pacote…",
+        "loadError": "Não foi possível carregar a prévia do pacote.",
+        "downloadFailed": "Não foi possível baixar o pacote de suporte.",
+        "truncatedWarning": "Um ou mais arquivos excedem 64 KB e aparecem truncados nesta prévia. Extraia e revise o arquivo completo localmente antes de divulgar publicamente.",
+        "filesLabel": "Arquivos do pacote",
+        "generatedAt": "Gerado",
+        "fileCount": "Arquivos",
+        "redactions": "Ocultações aplicadas",
+        "truncated": "Prévia truncada aos primeiros 64 KB",
+        "emptyFile": "(arquivo vazio)",
+        "confirmCheckbox": "Inspecionei os arquivos anonimizados e confirmei que não restam dados sensíveis do estúdio ou de clientes.",
+        "download": "Baixar ZIP"
+      }
     }
   },
   "userManagement": {
@@ -540,7 +645,8 @@
     "accounting": "Contabilidade",
     "workflows": "Fluxos de trabalho",
     "openMenu": "Abrir menu",
-    "closeMenu": "Fechar menu"
+    "closeMenu": "Fechar menu",
+    "licences": "Licenças"
   },
   "archives": {
     "title": "Galerias arquivadas",
@@ -2100,7 +2206,28 @@
     "noEventsYet": "Nenhuma galeria ainda",
     "noEventsYetHint": "Crie uma galeria para compartilhar fotos com um cliente.",
     "downloadLimitResetAction": "Redefinir downloads",
-    "notFoundHint": "Ela pode ter sido excluída ou o link está errado."
+    "notFoundHint": "Ela pode ter sido excluída ou o link está errado.",
+    "protection": {
+      "sectionTitle": "Downloads e proteção de imagens",
+      "allowDownloads": "Permitir downloads de fotos",
+      "allowDownloadsHelp": "Permite que convidados baixem fotos individuais ou arquivos ZIP da galeria.",
+      "watermarkDownloads": "Aplicar marca d'água nas fotos baixadas",
+      "watermarkDownloadsHelp": "Aplica uma marca d'água de texto nas cópias baixadas (útil para galerias de seleção).",
+      "watermarkText": "Texto da marca d'água",
+      "watermarkTextPlaceholder": "ex.: PROVA ou Nome do estúdio",
+      "levelLabel": "Nível de proteção de imagens",
+      "levelHelp": "Níveis mais altos adicionam proteção mais forte contra extração e proteção de visualização.",
+      "levels": {
+        "basic": "Básico",
+        "standard": "Padrão",
+        "enhanced": "Avançado",
+        "maximum": "Máximo"
+      },
+      "disableRightClick": "Desativar menu de contexto do botão direito",
+      "disableRightClickHelp": "Desencoraja o salvamento casual das imagens de visualização pelo navegador."
+    },
+    "allowLicenceRequests": "Permitir solicitações de licença de uso de imagem",
+    "allowLicenceRequestsHelp": "Permite que visitantes selecionem fotos e solicitem ao estúdio um orçamento personalizado de licença de uso."
   },
   "settings": {
     "loadingSettings": "Carregando configurações...",
@@ -2375,7 +2502,11 @@
       "lightboxMaxZoom": "Zoom máximo do visualizador",
       "lightboxMaxZoomHelp": "Permite que os visitantes ampliem as imagens além do tamanho original em pixels. Um zoom maior amplia os pixels existentes; não acrescenta detalhes à imagem. Intervalo permitido: 100–1000. Padrão: 100. Vale para todas as galerias, inclusive as existentes.",
       "defaultFeedbackEnabled": "Ativar o feedback dos convidados por padrão",
-      "defaultFeedbackEnabledHelp": "Marca previamente \"Feedback dos convidados\" ao criar novos eventos. As opções individuais de feedback (curtidas, avaliações, comentários) ainda podem ser personalizadas por evento."
+      "defaultFeedbackEnabledHelp": "Marca previamente \"Feedback dos convidados\" ao criar novos eventos. As opções individuais de feedback (curtidas, avaliações, comentários) ainda podem ser personalizadas por evento.",
+      "defaultNotifyMarksChanged": "Enviar e-mail ao estúdio quando as marcações de um convidado mudarem",
+      "defaultNotifyMarksChangedHelp": "Envia um e-mail de resumo agrupado quando um convidado curte, favorita ou aplica etiquetas de cor a fotos, sem exigir «Finalizar seleção».",
+      "defaultNotifyMarksDelayMinutes": "Atraso da notificação (minutos)",
+      "defaultNotifyMarksDelayHelp": "Tempo de espera após a última alteração antes do envio (1–60 minutos, padrão: 2)."
     },
     "imageSecurity": {
       "title": "Proteção de Imagem",
@@ -2594,7 +2725,7 @@
       "filterHelp": "Caminho com pontos → valor esperado. Todas as chaves devem corresponder (E). Use um array para \"qualquer um de\".",
       "filterError": "O filtro deve ser um JSON válido",
       "templatePlaceholder": "Nova galeria: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Substitui o envelope JSON padrão como corpo da requisição. Apenas substituição ${dot.path} a partir do payload — sem lógica, sem expressões.",
+      "templateHelp": "Substitui o envelope JSON padrão como corpo da requisição. Apenas substituição ${dot.path} a partir do payload — modelos JSON escapam strings automaticamente, ou use ${json:dot.path}.",
       "copyButton": "Copiar",
       "dismiss": "Dispensar",
       "copied": "Copiado",
@@ -2657,7 +2788,31 @@
         "notFoundHint": "Ele pode ter sido excluído. Configurações › Webhooks lista os existentes."
       },
       "deleteAction": "Excluir webhook",
-      "loadFailed": "Não foi possível carregar os webhooks"
+      "loadFailed": "Não foi possível carregar os webhooks",
+      "presetLabel": "Predefinição",
+      "presetCustom": "Personalizado",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Preenche um corpo de notificação em texto simples para o ntfy.sh ou seu servidor ntfy próprio. Substitua o nome do tópico na URL.",
+      "presetTelegramHint": "Preenche um payload JSON para a API de Bots do Telegram. Substitua <TOKEN> na URL e YOUR_CHAT_ID no modelo.",
+      "presetWhatsappHint": "Preenche um payload JSON para uma ponte de webhook do WhatsApp (ex.: n8n, Make ou Evolution API). Para mensagens diretas a clientes via Meta Cloud API, configure Configurações → WhatsApp.",
+      "presetSlackHint": "Preenche um payload JSON para um Incoming Webhook do Slack. Cole acima a URL do seu webhook do Slack.",
+      "presetDiscordHint": "Preenche um payload JSON para um webhook do Discord. Cole acima a URL do webhook do canal do Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/seu-topico-picpeak",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Excluir dados de contato do cliente e token de compartilhamento",
+      "excludePiiHelp": "Remove nome, e-mail, telefone do cliente e o link/token de compartilhamento da galeria dos payloads, mantendo IDs da galeria, nomes, nomes de arquivos e links administrativos.",
+      "privacyBadge": "Sem PII",
+      "editingNotice": "Editando «{{name}}»",
+      "saveChanges": "Salvar alterações",
+      "updatedToast": "Webhook atualizado",
+      "edit": "Editar"
     },
     "eventTypes": {
       "title": "Tipos de evento"
@@ -6582,7 +6737,11 @@
       "requireGuestForDownloadDesc": "Os convidados informam o nome antes de qualquer download. Visualizações e downloads aparecem então por convidado em Convidados.",
       "guestPrivacyText": "Aviso de privacidade na solicitação de nome",
       "guestPrivacyTextPlaceholder": "ex.: Usamos seu nome apenas para ver quem baixou quais fotos. Peça a remoção a qualquer momento.",
-      "guestPrivacyTextHint": "Opcional. Exibido aos convidados quando o nome é solicitado."
+      "guestPrivacyTextHint": "Opcional. Exibido aos convidados quando o nome é solicitado.",
+      "notifyMarksChanged": "Enviar e-mail ao estúdio quando as marcações de um convidado mudarem",
+      "notifyMarksChangedDesc": "Envia um e-mail de resumo agrupado quando um convidado curte, favorita ou aplica etiquetas de cor a fotos, sem exigir «Finalizar seleção».",
+      "notifyMarksDelayMinutes": "Atraso da notificação (minutos)",
+      "notifyMarksDelayHint": "Tempo de espera após a última alteração do convidado antes de enviar o resumo (1–60 minutos, padrão: 2)."
     },
     "moderated": "Feedback moderado",
     "deleted": "Feedback excluído",
@@ -7325,7 +7484,8 @@
       "overview": "Visão geral",
       "company": "Empresa",
       "companyById": "Empresa {{id}}",
-      "switchFailed": "Não foi possível trocar de empresa. Tente novamente."
+      "switchFailed": "Não foi possível trocar de empresa. Tente novamente.",
+      "licences": "Licenças"
     },
     "comingSoon": {
       "tag": "Em breve"
@@ -7609,6 +7769,19 @@
       "sharedAt": "Compartilhado em",
       "reviewedAt": "Revisado em",
       "event": "Evento"
+    },
+    "licences": {
+      "title": "Licenças de imagem",
+      "subtitle": "Suas licenças de uso de imagem emitidas e solicitações enviadas.",
+      "disabled": "As galerias e licenças de imagem estão desativadas para este login.",
+      "loadError": "Não foi possível carregar as licenças.",
+      "issuedHeading": "Licenças emitidas",
+      "noIssued": "Nenhuma licença de imagem emitida ainda.",
+      "licensedPhotos": "Imagens licenciadas",
+      "downloadPdf": "Baixar confirmação em PDF",
+      "requestsHeading": "Solicitações de licença",
+      "noRequests": "Nenhuma solicitação de licença enviada.",
+      "requestItem": "Solicitação de licença #{{id}}"
     }
   },
   "customers": {
@@ -9508,7 +9681,11 @@
       "acceptedTypes": "Aceitos: {{types}}",
       "someFailed": "Não foi possível armazenar estes arquivos. Tente enviá-los novamente: {{names}}",
       "removeFile": "Remover {{name}}",
-      "pacing": "O servidor pediu uma breve pausa. Continuando em {{seconds}} segundos…"
+      "pacing": "O servidor pediu uma breve pausa. Continuando em {{seconds}} segundos…",
+      "chooseFromGallery": "Escolher da galeria",
+      "takePhoto": "Tirar uma foto",
+      "browseFiles": "Procurar arquivos",
+      "pickerGroup": "Escolher origem do envio"
     },
     "newSend": "Enviar arquivos",
     "newRequest": "Solicitar arquivos",
@@ -13574,5 +13751,194 @@
     "reachedOn": "Alcançado em {{date}}",
     "lowStock_one": "{{count}} presente pendente, {{stock}} em estoque.",
     "lowStock_other": "{{count}} presentes pendentes, {{stock}} em estoque."
+  },
+  "photographerPresets": {
+    "title": "Predefinições para fotógrafos",
+    "subtitle": "Comece com padrões prontos de expiração, downloads, marcas d'água, proteção de imagens, seleção, mensagem de boas-vindas e layout. Cada ajuste continua editável abaixo.",
+    "clearPreset": "Desmarcar predefinição",
+    "preservedNotice": "Suas alterações personalizadas foram mantidas para: {{fields}}.",
+    "applyAllDefaults": "Aplicar todos os padrões da predefinição",
+    "badges": {
+      "days": "{{days}}d",
+      "downloadsOn": "Downloads",
+      "noDownloads": "Sem downloads",
+      "downloadCap": "Máx. {{count}} downloads",
+      "watermark": "Marca d'água",
+      "proofing": "Seleção"
+    },
+    "fields": {
+      "eventType": "Tipo de evento",
+      "expiration": "Expiração",
+      "password": "Proteção por senha",
+      "downloads": "Downloads",
+      "downloadLimit": "Limite de downloads",
+      "watermark": "Marca d'água no download",
+      "watermarkText": "Texto da marca d'água",
+      "protectionLevel": "Nível de proteção",
+      "disableRightClick": "Proteção contra botão direito",
+      "welcomeMessage": "Mensagem de boas-vindas",
+      "theme": "Tema da galeria",
+      "proofing": "Seleção e comentários"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Casamento",
+        "description": "Acesso longo de 180 dias, downloads completos, favoritos e comentários de convidados, visual elegante de casamento.",
+        "welcomeMessage": "Boas-vindas à sua galeria de casamento! Navegue pelos seus momentos favoritos, favorite as fotos que ama para o álbum e baixe suas lembranças em alta resolução para compartilhar com familiares e amigos."
+      },
+      "event": {
+        "label": "Evento / Festa",
+        "description": "Galeria masonry de 60 dias com downloads fáceis, curtidas, reações e comentários moderados.",
+        "welcomeMessage": "Obrigado por celebrar conosco! Navegue pelas fotos do evento, reaja aos seus momentos favoritos e baixe cópias para guardar."
+      },
+      "portrait": {
+        "label": "Retrato / Família",
+        "description": "Seleção do cliente com downloads com marca d'água (limite 20), proteção avançada e envio de seleção.",
+        "welcomeMessage": "Suas provas de retrato estão prontas! Marque suas favoritas e envie sua seleção final para tratamento e entrega em alta resolução."
+      },
+      "corporate": {
+        "label": "Corporativo / Comercial",
+        "description": "Entrega de 90 dias com downloads ilimitados, avaliações, anotações e seleção em equipe.",
+        "welcomeMessage": "Sua galeria comercial está pronta para revisão e download. Use favoritos, comentários ou anotações para indicar as fotos selecionadas pela sua equipe."
+      },
+      "school": {
+        "label": "Escola / Creche",
+        "description": "Privacidade em primeiro lugar: senha obrigatória, downloads desativados, proteção máxima e envio de seleção.",
+        "welcomeMessage": "Boas-vindas! Esta galeria privada é protegida por senha para as famílias. Selecione suas fotos favoritas para enviar seu pedido."
+      },
+      "product": {
+        "label": "Produto / Editorial",
+        "description": "Layout Folio com downloads de revisão com marca d'água, proteção avançada, etiquetas de cor e anotações.",
+        "welcomeMessage": "Galeria de revisão para seu ensaio de produto e editorial. Use avaliações, etiquetas de cor e anotações para aprovar a seleção final."
+      }
+    }
+  },
+  "licences": {
+    "perpetual": "Ilimitada / Perpétua",
+    "status": {
+      "all": "Todas",
+      "pending": "Pendente",
+      "quoted": "Orçada",
+      "accepted": "Aceita",
+      "declined": "Recusada",
+      "cancelled": "Cancelada"
+    },
+    "licenceStatus": {
+      "active": "Ativa",
+      "expired": "Vencida",
+      "revoked": "Revogada"
+    },
+    "gallery": {
+      "selectedReady": "{{count}} foto(s) selecionada(s) para licenciamento",
+      "selectPrompt": "Precisa de direitos de uso comercial ou editorial? Selecione fotos para solicitar um orçamento de licença sob medida.",
+      "requestSelected": "Solicitar licença ({{count}})",
+      "requestLicence": "Solicitar licença",
+      "selectForLicence": "Selecionar fotos para licenciar"
+    },
+    "creator": {
+      "title": "Solicitar licença de uso de imagem",
+      "noPriceNotice": "Selecione abaixo o uso pretendido. Nenhum preço é exibido aqui — o estúdio analisará sua solicitação e enviará um orçamento personalizado.",
+      "loadError": "Não foi possível carregar as opções de licença desta galeria.",
+      "summaryTitle": "Resumo em linguagem simples",
+      "summaryImages": "Imagens: {{count}} foto(s)",
+      "quotePendingTag": "Preço orçado pelo estúdio",
+      "noteLabel": "Detalhes do projeto ou observação (opcional)",
+      "notePlaceholder": "Cronograma da campanha, canais, tiragem impressa ou requisitos especiais…",
+      "contactTitle": "Seus dados de contato",
+      "nameLabel": "Nome completo",
+      "companyLabel": "Empresa (opcional)",
+      "emailLabel": "E-mail",
+      "submit": "Solicitar orçamento de licença",
+      "selectPhotosFirst": "Selecione pelo menos uma foto primeiro.",
+      "missingRequired": "Escolha uma opção para \"{{label}}\".",
+      "contactRequired": "Informe seu nome e endereço de e-mail.",
+      "submitted": "Sua solicitação de licença foi enviada. O estúdio vai analisá-la e enviar um orçamento personalizado.",
+      "submitError": "Não foi possível enviar a solicitação de licença."
+    },
+    "admin": {
+      "title": "Licenças de uso de imagem",
+      "subtitle": "Gerencie solicitações de licença, envie orçamentos no CRM, acompanhe vencimentos e configure critérios personalizados.",
+      "addOptionGroup": "Adicionar grupo de opções",
+      "editOptionGroup": "Editar grupo de opções",
+      "tabs": {
+        "requests": "Solicitações",
+        "licences": "Licenças e vencimento",
+        "options": "Opções de licença"
+      },
+      "loadRequestsError": "Não foi possível carregar as solicitações de licença.",
+      "loadLicencesError": "Não foi possível carregar as licenças emitidas.",
+      "loadOptionsError": "Não foi possível carregar os grupos de opções de licença.",
+      "noRequests": "Nenhuma solicitação de licença encontrada.",
+      "noRequestsHelp": "Ative \"Permitir solicitações de licença de uso de imagem\" em qualquer galeria para que visitantes possam solicitar licenças.",
+      "guestRequester": "Visitante",
+      "quoteBadge": "Orçamento #{{id}}",
+      "galleryLabel": "Galeria",
+      "photoCount": "{{count}} foto(s)",
+      "customerNote": "Observação do cliente",
+      "declinedReason": "Motivo da recusa",
+      "createQuote": "Criar orçamento",
+      "issueLicence": "Emitir licença",
+      "decline": "Recusar",
+      "expiryFilter": {
+        "all": "Todas",
+        "expiring30": "Vencendo em 30 dias",
+        "expired": "Vencidas"
+      },
+      "expiryNote": "O vencimento nunca bloqueia automaticamente os arquivos da galeria — use esta visão para acompanhar e oferecer renovações.",
+      "noLicences": "Nenhuma licença emitida nesta visualização.",
+      "renewalOf": "Renovação de #{{id}}",
+      "validFrom": "Válida a partir de",
+      "validUntil": "Válida até",
+      "fee": "Valor",
+      "downloadPdf": "Baixar PDF",
+      "offerRenewal": "Oferecer renovação",
+      "legalNoticeTitle": "Critérios de exemplo e aviso jurídico",
+      "legalNoticeBody": "Os grupos padrão são apenas textos de exemplo — revise com um advogado. As licenças cobrem apenas direitos autorais de uso, e não autorizações de uso de imagem ou propriedade. Editar grupos nunca altera licenças já emitidas.",
+      "noOptionGroups": "Nenhum grupo de opções de licença configurado.",
+      "multiSelect": "Múltipla escolha",
+      "singleSelect": "Escolha única",
+      "disable": "Desativar",
+      "enable": "Ativar",
+      "deleteGroupTitle": "Excluir grupo de opções",
+      "confirmDeleteGroup": "Excluir este grupo de opções? As licenças já emitidas não serão afetadas.",
+      "quoteCreatedLinked": "Orçamento criado e vinculado ao CRM.",
+      "quoteRecorded": "Condições do orçamento salvas na solicitação.",
+      "quoteError": "Não foi possível criar o orçamento para a solicitação de licença.",
+      "licenceIssued": "Licença imutável {{number}} emitida.",
+      "issueError": "Não foi possível emitir a licença.",
+      "requestDeclined": "Solicitação de licença recusada.",
+      "declineError": "Não foi possível recusar a solicitação de licença.",
+      "licenceRenewed": "Licença de renovação {{number}} criada.",
+      "renewError": "Não foi possível criar a licença de renovação.",
+      "optionSaved": "Grupo de opções de licença salvo.",
+      "optionSaveError": "Não foi possível salvar o grupo de opções de licença.",
+      "optionDeleted": "Grupo de opções de licença excluído.",
+      "optionDeleteError": "Não foi possível excluir o grupo de opções.",
+      "createQuoteTitle": "Criar orçamento para a solicitação #{{id}}",
+      "issueLicenceTitle": "Emitir licença imutável para a solicitação #{{id}}",
+      "priceLabel": "Valor da licença",
+      "currencyLabel": "Moeda",
+      "startsAt": "Início em",
+      "expiresAt": "Vencimento em (vazio = perpétua)",
+      "licenceText": "Texto / termos da licença",
+      "adminNotes": "Notas internas",
+      "saveQuote": "Salvar orçamento",
+      "issueNow": "Emitir licença imutável",
+      "declineTitle": "Recusar solicitação #{{id}}",
+      "declineReasonLabel": "Motivo (opcional)",
+      "confirmDecline": "Recusar solicitação",
+      "renewTitle": "Renovar licença {{number}}",
+      "renewImmutableNote": "A renovação cria um novo registro de licença imutável vinculado ao original para manter o histórico intacto.",
+      "createRenewal": "Criar licença de renovação",
+      "groupLabel": "Nome do grupo",
+      "groupDescription": "Descrição (opcional)",
+      "selectionMode": "Modo de seleção",
+      "sortOrder": "Ordem de exibição",
+      "requireSelection": "Exigir que o solicitante escolha uma opção",
+      "choicesLabel": "Opções (uma por linha; opcional \"Rótulo | dias\" para duração)",
+      "atLeastOneChoice": "Informe pelo menos uma opção (uma por linha)."
+    },
+    "featureTitle": "Licenças de utilização de imagens",
+    "featureDescription": "Permita que clientes comerciais solicitem licenças personalizadas de utilização de imagens a partir das galerias, envie orçamentos, fixe os termos e disponibilize confirmações em PDF."
   }
 }

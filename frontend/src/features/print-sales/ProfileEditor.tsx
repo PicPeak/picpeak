@@ -3,10 +3,10 @@ import { ConfigurationPicker } from '../album-products/ConfigurationPicker';
 import { DecimalInput } from '../../components/common/DecimalInput';
 import { Input, Switch } from '../../components/common';
 import type { Product } from '../album-products/model';
-import type { Profile, Settings, Output, ColourSpace } from './model';
+import type { Profile, Settings, Output, ColourSpace, ManualLab } from './model';
 import { ProductionStartingPoints } from './ProductionStartingPoints';
-export function ProfileEditor({ value, products, presets, onChange }: {
-  value: Profile; products: Product[]; presets: Settings['presets']; onChange: (value: Profile) => void;
+export function ProfileEditor({ value, products, presets, manualLabs, onChange }: {
+  value: Profile; products: Product[]; presets: Settings['presets']; manualLabs?: ManualLab[]; onChange: (value: Profile) => void;
 }) {
   const { t } = useTranslation(), d = value.definition, m = d.manufacturing;
   const product = products.find(p => p.id === d.selection.productId);
@@ -56,6 +56,12 @@ export function ProfileEditor({ value, products, presets, onChange }: {
     <div className="grid gap-3 sm:grid-cols-2">{(['targetDpi', 'minimumDpi'] as const).map(key =>
       <Input key={key} type="number" min={72} max={600} label={key === 'targetDpi' ? t('printSales.targetDpi', 'Output resolution (DPI)') : t('printSales.minimumDpi', 'Minimum source resolution (DPI)')}
         value={m.resolution[key]} onChange={e => definition({ manufacturing: { ...m, resolution: { ...m.resolution, [key]: Number(e.target.value) } } })} />)}</div>
+    {manualLabs && manualLabs.length > 0 && <label className="block">{t('printSales.manualLabLink', 'Manual print lab (optional)')}
+      <select className="input w-full" value={d.manualLabId || ''} onChange={e => definition({ manualLabId: e.target.value || null })}>
+        <option value="">{t('printSales.noManualLabLink', 'None (use free-text fields below)')}</option>
+        {manualLabs.map(lab => <option key={lab.id} value={lab.id}>{lab.name}{lab.active ? '' : ` · ${t('common.inactive', 'inactive')}`}</option>)}
+      </select>
+    </label>}
     <Input label={t('printSales.labReference', 'Lab reference or production code')} maxLength={200} value={d.labReference}
       onChange={e => definition({ labReference: e.target.value })} />
     <Input label={t('printSales.supplierName', 'Supplier label (optional)')} maxLength={120} value={d.supplierName || ''}

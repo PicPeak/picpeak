@@ -72,6 +72,8 @@ export interface EventFields {
   walkthrough_enabled: boolean;
   // Share button in the gallery header (default off)
   allow_sharing: boolean;
+  // Image usage licence requests (Issue #2349, default off)
+  allow_licence_requests: boolean;
   hero_photo_id: number | null;
   customer_name: string;
   customer_email: string;
@@ -355,6 +357,7 @@ export function eventFieldsFromEvent(event: Event, branding: ThemeConfig | null 
     neutral_photo_labels: truthy(event.neutral_photo_labels),
     walkthrough_enabled: truthy(event.walkthrough_enabled),
     allow_sharing: truthy(event.allow_sharing),
+    allow_licence_requests: truthy(event.allow_licence_requests),
     hero_photo_id: event.hero_photo_id || null,
     customer_name: event.customer_name || '',
     customer_email: event.customer_email || '',
@@ -483,6 +486,7 @@ export const SECTION_OF_FIELD: Record<keyof EventFields, SettingsSectionKey> = {
   neutral_photo_labels: 'guests',
   walkthrough_enabled: 'guests',
   allow_sharing: 'guests',
+  allow_licence_requests: 'guests',
   reveal_mode: 'guests',
   reveal_at: 'guests',
   hero_photo_id: 'appearance',
@@ -642,6 +646,7 @@ function requestFields(f: EventFields): Record<string, unknown> {
     neutral_photo_labels: f.neutral_photo_labels,
     walkthrough_enabled: f.walkthrough_enabled,
     allow_sharing: f.allow_sharing,
+    allow_licence_requests: f.allow_licence_requests,
     reveal_mode: reveal,
     reveal_at: reveal && f.reveal_at ? new Date(f.reveal_at).toISOString() : null,
     protection_level: f.protection_level,

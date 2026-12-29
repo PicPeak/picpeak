@@ -1078,6 +1078,111 @@
       "hint": "Liczone co godzinę bez zapisywania adresów, tokenów ani kodów. Przekroczenie progu powiadamia Cię e-mailem raz na rodzaj i godzinę; progi ustawisz w Ustawienia → CRM.",
       "modeGlobal": "Adresy IP nie są zapisywane, więc nieznane linki są liczone łącznie dla wszystkich odwiedzających.",
       "modePerClient": "Nieznane linki są liczone dla każdego odwiedzającego (jako skrót adresu z kluczem) oraz łącznie dla wszystkich."
+    },
+    "doctor": {
+      "title": "Diagnostyka wdrożenia",
+      "description": "Sprawdza bazę danych, Redis, ścieżki zapisu, HTTPS, nagłówki reverse proxy, pliki cookie, SMTP, wystawienie portów i zasoby kontenera.",
+      "runDiagnostics": "Uruchom diagnostykę",
+      "includeSmtpTest": "Uwzględnij test SMTP",
+      "running": "Uruchamianie diagnostyki wdrożenia…",
+      "loadError": "Nie udało się załadować diagnostyki wdrożenia. Spróbuj ponownie.",
+      "remediationLabel": "Sugerowane rozwiązanie:",
+      "summaryCounts": "{{pass}} zaliczonych, {{warn}} ostrzeżeń, {{fail}} błędów, {{skip}} pominiętych",
+      "runtimeMeta": "{{mode}} · {{platform}}/{{arch}} · Node {{node}} · {{when}}",
+      "modeAio": "Pojedynczy kontener",
+      "modeCompose": "Compose",
+      "overall": {
+        "pass": "Sprawny",
+        "warn": "Zaliczono z ostrzeżeniami",
+        "fail": "Wymagana uwaga"
+      },
+      "status": {
+        "pass": "OK",
+        "warn": "OSTRZ.",
+        "fail": "BŁĄD",
+        "skip": "POMINIĘTO"
+      },
+      "checks": {
+        "database": "Baza danych",
+        "redis": "Redis",
+        "paths_and_disk": "Ścieżki zapisu i dysk",
+        "public_url_https": "Publiczny URL i HTTPS",
+        "proxy_and_cookies": "Reverse proxy i pliki cookie",
+        "health_endpoint": "Punkt końcowy stanu",
+        "smtp": "E-mail / SMTP",
+        "backend_port_exposure": "Ekspozycja portu backendu",
+        "runtime_and_resources": "Środowisko i zasoby"
+      }
+    },
+    "supportBundle": {
+      "title": "Pakiet wsparcia chroniący prywatność",
+      "description": "Wygeneruj tymczasowe, automatycznie zanonimizowane archiwum ZIP z diagnostyką do zgłoszeń błędów lub próśb o wsparcie.",
+      "privacyNotice": "Pakiety są przechowywane lokalnie na Twoim serwerze i nigdy nie są automatycznie przesyłane ani udostępniane. Zbierane są wyłącznie dozwolone podsumowania środowiska, konfiguracji, stanu usług, migracji i ostatnich logów — nigdy zdjęcia, zrzuty bazy danych ani sekrety środowiskowe. Automatyczna anonimizacja nie gwarantuje 100% skuteczności w dowolnym tekście niestandardowych błędów, dlatego zawsze sprawdź zawartość przed udostępnieniem. Archiwa wygasają automatycznie po 24 godzinach.",
+      "timeWindowLabel": "Zakres czasu logów",
+      "timeWindowLogsOnly": "Dotyczy tylko sytuacji, gdy dołączono logi aplikacji.",
+      "componentsLabel": "Dołączone komponenty",
+      "window": {
+        "1h": "1 godz.",
+        "6h": "6 godz.",
+        "24h": "24 godz.",
+        "72h": "3 dni (72 godz.)",
+        "7d": "7 dni"
+      },
+      "component": {
+        "runtime": "Środowisko uruchomieniowe",
+        "config": "Oczyszczona konfiguracja",
+        "health": "Stan i kolejki",
+        "migrations": "Migracje",
+        "logs": "Logi aplikacji"
+      },
+      "componentHelp": {
+        "runtime": "Wersje PicPeak i Node, system/architektura",
+        "config": "Flagi funkcji i bezpieczne ustawienia operacyjne",
+        "health": "Sondy zależności i liczniki kolejek",
+        "migrations": "Historia zastosowanych migracji bazy danych",
+        "logs": "Ostatnie zanonimizowane logi aplikacji"
+      },
+      "selectAtLeastOne": "Wybierz co najmniej jeden komponent.",
+      "generatingNotice": "Trwa generowanie pakietu wsparcia…",
+      "estimating": "Szacowanie rozmiaru…",
+      "estimateUnavailable": "Szacowanie rozmiaru jest niedostępne.",
+      "estimatedSize": "Szacowany rozmiar ZIP: ~{{size}}",
+      "createButton": "Utwórz pakiet wsparcia",
+      "createdToast": "Rozpoczęto generowanie pakietu wsparcia.",
+      "createFailed": "Nie udało się rozpocząć generowania pakietu wsparcia.",
+      "deletedToast": "Pakiet wsparcia został usunięty.",
+      "deleteFailed": "Nie udało się usunąć pakietu wsparcia.",
+      "deleteConfirmTitle": "Usunąć pakiet wsparcia?",
+      "deleteConfirmMessage": "Spowoduje to trwałe usunięcie tymczasowego archiwum ({{id}}) z dysku.",
+      "cannotDeletePending": "Poczekaj na zakończenie generowania przed usunięciem.",
+      "historyTitle": "Ostatnie pakiety",
+      "listError": "Nie udało się załadować pakietów wsparcia.",
+      "noBundles": "Nie utworzono jeszcze żadnych pakietów wsparcia.",
+      "genericFailed": "Generowanie pakietu wsparcia nie powiodło się.",
+      "inspectAndDownload": "Sprawdź i pobierz",
+      "redactionCount": "{{count}} redakcji",
+      "createdAt": "Utworzono {{when}}",
+      "expiresAt": "Wygasa {{when}}",
+      "status": {
+        "ready": "Gotowy",
+        "pending": "Generowanie",
+        "failed": "Błąd"
+      },
+      "modal": {
+        "title": "Sprawdź pakiet wsparcia",
+        "loading": "Ładowanie podglądu pakietu…",
+        "loadError": "Nie udało się załadować podglądu pakietu.",
+        "downloadFailed": "Nie udało się pobrać pakietu wsparcia.",
+        "truncatedWarning": "Co najmniej jeden plik przekracza 64 KB i został skrócony w tym podglądzie. Rozpakuj i sprawdź pełne archiwum lokalnie przed publicznym udostępnieniem.",
+        "filesLabel": "Pliki pakietu",
+        "generatedAt": "Wygenerowano",
+        "fileCount": "Pliki",
+        "redactions": "Zastosowane redakcje",
+        "truncated": "Podgląd skrócony do pierwszych 64 KB",
+        "emptyFile": "(pusty plik)",
+        "confirmCheckbox": "Sprawdziłem zanonimizowane pliki i potwierdzam, że nie zawierają wrażliwych danych studia ani klientów.",
+        "download": "Pobierz ZIP"
+      }
     }
   },
   "common": {
@@ -1360,7 +1465,8 @@
     "sharing": "Udostępnianie",
     "openMenu": "Otwórz menu",
     "closeMenu": "Zamknij menu",
-    "website": "Witryna"
+    "website": "Witryna",
+    "licences": "Licencje"
   },
   "transfers": {
     "title": "PicTransfer",
@@ -1497,7 +1603,11 @@
       "removeFile": "Usuń {{name}}",
       "pacing": "Serwer poprosił o krótką przerwę. Wznowienie za {{seconds}} s…",
       "send_few": "Prześlij {{count}} pliki",
-      "send_many": "Prześlij {{count}} plików"
+      "send_many": "Prześlij {{count}} plików",
+      "chooseFromGallery": "Wybierz z galerii",
+      "takePhoto": "Zrób zdjęcie",
+      "browseFiles": "Przeglądaj pliki",
+      "pickerGroup": "Wybierz źródło przesyłania"
     },
     "newSend": "Wyślij pliki",
     "newRequest": "Poproś o pliki",
@@ -3290,7 +3400,28 @@
     "daysLeft_few": "(zostały {{count}} dni)",
     "daysLeft_many": "(zostało {{count}} dni)",
     "eventsSelected_few": "Zaznaczono {{count}} galerie",
-    "eventsSelected_many": "Zaznaczono {{count}} galerii"
+    "eventsSelected_many": "Zaznaczono {{count}} galerii",
+    "protection": {
+      "sectionTitle": "Pobieranie i ochrona zdjęć",
+      "allowDownloads": "Zezwól na pobieranie zdjęć",
+      "allowDownloadsHelp": "Pozwól gościom pobierać pojedyncze zdjęcia lub archiwa ZIP galerii.",
+      "watermarkDownloads": "Znak wodny na pobieranych zdjęciach",
+      "watermarkDownloadsHelp": "Nakłada tekstowy znak wodny na pobierane kopie (przydatne w galeriach selekcyjnych).",
+      "watermarkText": "Tekst znaku wodnego",
+      "watermarkTextPlaceholder": "np. PODGLĄD lub Nazwa studia",
+      "levelLabel": "Poziom ochrony zdjęć",
+      "levelHelp": "Wyższe poziomy zapewniają silniejszą ochronę przed kopiowaniem i podglądem na canvasie.",
+      "levels": {
+        "basic": "Podstawowy",
+        "standard": "Standardowy",
+        "enhanced": "Rozszerzony",
+        "maximum": "Maksymalny"
+      },
+      "disableRightClick": "Wyłącz menu kontekstowe prawego przycisku myszy",
+      "disableRightClickHelp": "Utrudnia szybkie zapisywanie podglądów zdjęć z poziomu przeglądarki."
+    },
+    "allowLicenceRequests": "Zezwalaj na zapytania o licencje na wykorzystanie zdjęć",
+    "allowLicenceRequestsHelp": "Pozwól odwiedzającym wybierać zdjęcia i wysyłać do studia zapytanie o indywidualną wycenę licencji."
   },
   "settings": {
     "payments": {
@@ -3720,7 +3851,11 @@
       "deliveryDaysHelp": "Gdy pierwsza porcja startuje bez obiecanej daty, pełna galeria ma termin tyle dni po dacie wydarzenia.",
       "defaultAllowDecisions": "Zatwierdź / odrzuć dla każdego zdjęcia",
       "defaultWalkthroughEnabled": "Domyślnie pokazuj przewodnik przy pierwszej wizycie",
-      "defaultWalkthroughEnabledHelp": "Nowe galerie startują z włączonym krótkim przewodnikiem. Istniejące galerie zachowują własne ustawienie."
+      "defaultWalkthroughEnabledHelp": "Nowe galerie startują z włączonym krótkim przewodnikiem. Istniejące galerie zachowują własne ustawienie.",
+      "defaultNotifyMarksChanged": "Powiadom studio e-mailem o zmianie oznaczeń gościa",
+      "defaultNotifyMarksChangedHelp": "Wysyła zbiorcze podsumowanie e-mailem, gdy gość polubi zdjęcia, doda je do ulubionych lub oznaczy kolorem, bez konieczności klikania «Zakończ wybór».",
+      "defaultNotifyMarksDelayMinutes": "Opóźnienie powiadomienia (minuty)",
+      "defaultNotifyMarksDelayHelp": "Czas oczekiwania po ostatniej zmianie przed wysłaniem podsumowania (1–60 minut, domyślnie: 2)."
     },
     "imageSecurity": {
       "title": "Ochrona zdjęć",
@@ -3953,7 +4088,7 @@
       "filterHelp": "Ścieżka z kropkami → oczekiwana wartość. Wszystkie klucze muszą pasować (AND). Użyj tablicy dla „dowolny z”.",
       "filterError": "Filtr musi być poprawnym JSON-em",
       "templatePlaceholder": "Nowa galeria: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Zastępuje domyślną kopertę JSON jako treść żądania. Tylko podstawienia ${ścieżka.z.kropkami} z danych — bez logiki i wyrażeń.",
+      "templateHelp": "Zastępuje domyślną kopertę JSON jako treść żądania. Tylko podstawianie ${dot.path} z ładunku — szablony JSON automatycznie eskejpują ciągi znaków, lub użyj ${json:dot.path}.",
       "copyButton": "Kopiuj",
       "dismiss": "Zamknij",
       "copied": "Skopiowano",
@@ -4020,7 +4155,31 @@
       "deleteAction": "Usuń webhook",
       "loadFailed": "Nie udało się wczytać webhooków",
       "eventsSubscribed_few": "{{count}} subskrypcje",
-      "eventsSubscribed_many": "{{count}} subskrypcji"
+      "eventsSubscribed_many": "{{count}} subskrypcji",
+      "presetLabel": "Szablon",
+      "presetCustom": "Własny",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Wypełnia treść powiadomienia tekstowego dla ntfy.sh lub własnego serwera ntfy. Zmień nazwę tematu w adresie URL.",
+      "presetTelegramHint": "Wypełnia ładunek JSON dla Telegram Bot API. Zastąp <TOKEN> w adresie URL oraz YOUR_CHAT_ID w szablonie.",
+      "presetWhatsappHint": "Wypełnia ładunek JSON dla mostka webhook WhatsApp (np. n8n, Make lub Evolution API). Aby wysyłać bezpośrednie wiadomości do klientów przez Meta Cloud API, skonfiguruj Ustawienia → WhatsApp.",
+      "presetSlackHint": "Wypełnia ładunek JSON dla Slack Incoming Webhook. Wklej powyżej adres URL webhooka Slack.",
+      "presetDiscordHint": "Wypełnia ładunek JSON dla webhooka Discord. Wklej powyżej adres URL webhooka kanału Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/twoj-temat-picpeak",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Wyklucz dane kontaktowe klienta i token udostępniania",
+      "excludePiiHelp": "Usuwa z ładunków imię i nazwisko klienta, e-mail, telefon oraz link/token udostępniania galerii, zachowując identyfikatory galerii, nazwy, nazwy plików i linki administracyjne.",
+      "privacyBadge": "Bez PII",
+      "editingNotice": "Edycja „{{name}}”",
+      "saveChanges": "Zapisz zmiany",
+      "updatedToast": "Webhook zaktualizowany",
+      "edit": "Edytuj"
     },
     "eventTypes": {
       "title": "Typy wydarzeń"
@@ -8113,7 +8272,11 @@
       "requireGuestForDownloadDesc": "Goście podają imię przed każdym pobraniem. Wyświetlenia i pobrania są wtedy widoczne dla każdego gościa w sekcji Goście.",
       "guestPrivacyText": "Informacja o prywatności w oknie dla gości",
       "guestPrivacyTextPlaceholder": "np. Używamy Twojego imienia tylko po to, by wiedzieć, kto pobrał które zdjęcia. W każdej chwili możesz poprosić o jego usunięcie.",
-      "guestPrivacyTextHint": "Opcjonalne. Wyświetlane gościom, gdy są proszeni o podanie imienia."
+      "guestPrivacyTextHint": "Opcjonalne. Wyświetlane gościom, gdy są proszeni o podanie imienia.",
+      "notifyMarksChanged": "Powiadom studio e-mailem o zmianie oznaczeń gościa",
+      "notifyMarksChangedDesc": "Wysyła zbiorcze podsumowanie e-mailem, gdy gość polubi zdjęcia, doda je do ulubionych lub oznaczy kolorem, bez konieczności klikania «Zakończ wybór».",
+      "notifyMarksDelayMinutes": "Opóźnienie powiadomienia (minuty)",
+      "notifyMarksDelayHint": "Czas oczekiwania po ostatniej zmianie gościa przed wysłaniem podsumowania (1–60 minut, domyślnie: 2)."
     },
     "moderated": "Opinia została zmoderowana",
     "deleted": "Opinia została usunięta",
@@ -9170,7 +9333,8 @@
       "overview": "Przegląd",
       "company": "Firma",
       "companyById": "Firma {{id}}",
-      "switchFailed": "Nie udało się przełączyć firmy. Spróbuj ponownie."
+      "switchFailed": "Nie udało się przełączyć firmy. Spróbuj ponownie.",
+      "licences": "Licencje"
     },
     "comingSoon": {
       "tag": "Wkrótce"
@@ -9451,6 +9615,19 @@
       "sharedAt": "Udostępniono",
       "reviewedAt": "Sprawdzono",
       "event": "Wydarzenie"
+    },
+    "licences": {
+      "title": "Licencje na zdjęcia",
+      "subtitle": "Twoje wydane licencje na wykorzystanie zdjęć oraz złożone zapytania licencyjne.",
+      "disabled": "Galerie i licencje na zdjęcia są wyłączone dla tego konta.",
+      "loadError": "Nie udało się załadować licencji.",
+      "issuedHeading": "Wydane licencje",
+      "noIssued": "Brak wydanych licencji na zdjęcia.",
+      "licensedPhotos": "Licencjonowane zdjęcia",
+      "downloadPdf": "Pobierz potwierdzenie PDF",
+      "requestsHeading": "Zapytania o licencje",
+      "noRequests": "Nie złożono żadnych zapytań o licencje.",
+      "requestItem": "Zapytanie o licencję #{{id}}"
     }
   },
   "customers": {
@@ -15290,5 +15467,194 @@
       "invalid": "Tak małej maski lub plamy nie można zachować: zmiana nie została wprowadzona.",
       "tooLarge": "Ta plama jest zbyt duża, by obliczyć ją na serwerze ({{need}} MiB z maksymalnie {{budget}} MiB): zmniejsz ją lub podziel na krótsze pociągnięcia. Zmiana nie została wprowadzona."
     }
+  },
+  "photographerPresets": {
+    "title": "Presety fotografa",
+    "subtitle": "Zacznij od gotowych ustawień czasu wygaśnięcia, pobierania, znaków wodnych, ochrony zdjęć, selekcji, powitania i układu. Każde ustawienie możesz później zmienić poniżej.",
+    "clearPreset": "Odznacz preset",
+    "preservedNotice": "Zachowano Twoje własne zmiany dla: {{fields}}.",
+    "applyAllDefaults": "Zastosuj wszystkie wartości presetu",
+    "badges": {
+      "days": "{{days}} dni",
+      "downloadsOn": "Pobieranie",
+      "noDownloads": "Bez pobierania",
+      "downloadCap": "Maks. {{count}} pobrań",
+      "watermark": "Znak wodny",
+      "proofing": "Selekcja"
+    },
+    "fields": {
+      "eventType": "Typ wydarzenia",
+      "expiration": "Wygaśnięcie",
+      "password": "Ochrona hasłem",
+      "downloads": "Pobieranie",
+      "downloadLimit": "Limit pobrań",
+      "watermark": "Znak wodny przy pobieraniu",
+      "watermarkText": "Tekst znaku wodnego",
+      "protectionLevel": "Poziom ochrony",
+      "disableRightClick": "Blokada prawego przycisku",
+      "welcomeMessage": "Wiadomość powitalna",
+      "theme": "Motyw galerii",
+      "proofing": "Selekcja i opinie"
+    },
+    "presets": {
+      "wedding": {
+        "label": "Ślub",
+        "description": "Długi 180-dniowy dostęp, pełne pobieranie, ulubione i komentarze gości, elegancki styl ślubny.",
+        "welcomeMessage": "Witamy w Waszej galerii ślubnej! Przeglądajcie ulubione chwile, oznaczajcie zdjęcia do albumu i pobierajcie wspomnienia w pełnej rozdzielczości dla rodziny i znajomych."
+      },
+      "event": {
+        "label": "Wydarzenie / Impreza",
+        "description": "60-dniowa galeria masonry z łatwym pobieraniem, polubieniami, reakcjami i moderowanymi komentarzami.",
+        "welcomeMessage": "Dziękujemy za wspólne świętowanie! Przeglądaj zdjęcia z wydarzenia, reaguj na ulubione kadry i pobieraj kopie na pamiątkę."
+      },
+      "portrait": {
+        "label": "Portret / Rodzina",
+        "description": "Selekcja klienta z pobieraniem ze znakiem wodnym (limit 20), rozszerzoną ochroną i wysyłką wyboru.",
+        "welcomeMessage": "Twoje zdjęcia portretowe do wyboru są gotowe! Oznacz ulubione ujęcia i prześlij ostateczną selekcję do retuszu oraz dostarczenia w wysokiej rozdzielczości."
+      },
+      "corporate": {
+        "label": "Biznes / Komercja",
+        "description": "90-dniowe udostępnienie z nielimitowanym pobieraniem, ocenami, adnotacjami i selekcją zespołową.",
+        "welcomeMessage": "Twoja komercyjna galeria zdjęć jest gotowa do przeglądu i pobrania. Użyj ulubionych, komentarzy lub adnotacji, aby wskazać ujęcia dla zespołu."
+      },
+      "school": {
+        "label": "Szkoła / Przedszkole",
+        "description": "Prywatność przede wszystkim: wymagane hasło, pobieranie wyłączone, maksymalna ochrona, wysyłka wyboru.",
+        "welcomeMessage": "Witamy! Ta prywatna galeria jest zabezpieczona hasłem dla rodzin. Wybierz ulubione zdjęcia, aby przesłać swoje zamówienie."
+      },
+      "product": {
+        "label": "Produkt / Editorial",
+        "description": "Układ Folio z podglądowym pobieraniem ze znakiem wodnym, rozszerzoną ochroną, etykietami kolorów i adnotacjami.",
+        "welcomeMessage": "Galeria robocza dla sesji produktowej i editorial. Użyj ocen, etykiet kolorów oraz adnotacji, aby zatwierdzić finalny wybór."
+      }
+    }
+  },
+  "licences": {
+    "perpetual": "Bezterminowa / Wieczysta",
+    "status": {
+      "all": "Wszystkie",
+      "pending": "Oczekujące",
+      "quoted": "Wycenione",
+      "accepted": "Zaakceptowane",
+      "declined": "Odrzucone",
+      "cancelled": "Anulowane"
+    },
+    "licenceStatus": {
+      "active": "Aktywna",
+      "expired": "Wygasła",
+      "revoked": "Cofnięta"
+    },
+    "gallery": {
+      "selectedReady": "Wybrano {{count}} zdjęć do licencjonowania",
+      "selectPrompt": "Potrzebujesz praw do wykorzystania komercyjnego lub redakcyjnego? Wybierz zdjęcia, aby poprosić o indywidualną wycenę licencji.",
+      "requestSelected": "Poproś o licencję ({{count}})",
+      "requestLicence": "Poproś o licencję",
+      "selectForLicence": "Wybierz zdjęcia do licencji"
+    },
+    "creator": {
+      "title": "Zapytanie o licencję na wykorzystanie zdjęć",
+      "noPriceNotice": "Wybierz planowany zakres wykorzystania poniżej. Cena nie jest tutaj wyświetlana — studio sprawdzi zapytanie i wyśle indywidualną wycenę.",
+      "loadError": "Nie udało się wczytać opcji licencji dla tej galerii.",
+      "summaryTitle": "Podsumowanie w prostym języku",
+      "summaryImages": "Zdjęcia: {{count}} szt.",
+      "quotePendingTag": "Wycena przygotowywana przez studio",
+      "noteLabel": "Szczegóły projektu lub uwagi (opcjonalnie)",
+      "notePlaceholder": "Harmonogram kampanii, kanały, nakład druku lub szczególne wymagania…",
+      "contactTitle": "Twoje dane kontaktowe",
+      "nameLabel": "Imię i nazwisko",
+      "companyLabel": "Firma (opcjonalnie)",
+      "emailLabel": "Adres e-mail",
+      "submit": "Wyślij zapytanie o wycenę licencji",
+      "selectPhotosFirst": "Najpierw wybierz co najmniej jedno zdjęcie.",
+      "missingRequired": "Wybierz opcję dla „{{label}}”.",
+      "contactRequired": "Podaj swoje imię i nazwisko oraz adres e-mail.",
+      "submitted": "Twoje zapytanie o licencję zostało wysłane. Studio zapozna się z nim i prześle indywidualną ofertę.",
+      "submitError": "Nie udało się wysłać zapytania o licencję."
+    },
+    "admin": {
+      "title": "Licencje na wykorzystanie zdjęć",
+      "subtitle": "Zarządzaj zapytaniami o licencje, wysyłaj oferty CRM, monitoruj wygasające licencje i konfiguruj własne kryteria.",
+      "addOptionGroup": "Dodaj grupę opcji",
+      "editOptionGroup": "Edytuj grupę opcji",
+      "tabs": {
+        "requests": "Zapytania",
+        "licences": "Licencje i wygasanie",
+        "options": "Opcje licencji"
+      },
+      "loadRequestsError": "Nie udało się załadować zapytań o licencje.",
+      "loadLicencesError": "Nie udało się załadować wydanych licencji.",
+      "loadOptionsError": "Nie udało się załadować grup opcji licencji.",
+      "noRequests": "Nie znaleziono zapytań o licencje.",
+      "noRequestsHelp": "Włącz opcję „Zezwalaj na zapytania o licencje na wykorzystanie zdjęć” w dowolnej galerii, aby umożliwić składanie zapytań.",
+      "guestRequester": "Gość",
+      "quoteBadge": "Oferta #{{id}}",
+      "galleryLabel": "Galeria",
+      "photoCount": "{{count}} zdjęć",
+      "customerNote": "Uwagi klienta",
+      "declinedReason": "Powód odrzucenia",
+      "createQuote": "Utwórz ofertę",
+      "issueLicence": "Wydaj licencję",
+      "decline": "Odrzuć",
+      "expiryFilter": {
+        "all": "Wszystkie",
+        "expiring30": "Wygasają w ciągu 30 dni",
+        "expired": "Wygasłe"
+      },
+      "expiryNote": "Wygaśnięcie nigdy nie blokuje automatycznie plików w galerii — korzystaj z tego widoku, aby przypominać klientom i oferować przedłużenia.",
+      "noLicences": "Brak wydanych licencji w tym widoku.",
+      "renewalOf": "Przedłużenie licencji #{{id}}",
+      "validFrom": "Ważna od",
+      "validUntil": "Ważna do",
+      "fee": "Opłata",
+      "downloadPdf": "Pobierz PDF",
+      "offerRenewal": "Zaproponuj przedłużenie",
+      "legalNoticeTitle": "Przykładowe kryteria i zastrzeżenie prawne",
+      "legalNoticeBody": "Domyślne grupy mają wyłącznie charakter przykładowy — skonsultuj je z prawnikiem. Licencje obejmują jedynie prawa autorskie do wykorzystania zdjęć, bez zgód modeli ani właścicieli obiektów. Edycja grup nigdy nie zmienia już wydanych licencji.",
+      "noOptionGroups": "Brak skonfigurowanych grup opcji licencji.",
+      "multiSelect": "Wielokrotny wybór",
+      "singleSelect": "Pojedynczy wybór",
+      "disable": "Wyłącz",
+      "enable": "Włącz",
+      "deleteGroupTitle": "Usuń grupę opcji",
+      "confirmDeleteGroup": "Usunąć tę grupę opcji? Wydane licencje nie ulegną zmianie.",
+      "quoteCreatedLinked": "Utworzono ofertę i powiązano ją z CRM.",
+      "quoteRecorded": "Zapisano warunki oferty przy zapytaniu.",
+      "quoteError": "Nie udało się utworzyć oferty dla zapytania o licencję.",
+      "licenceIssued": "Wydano niezmienną licencję {{number}}.",
+      "issueError": "Nie udało się wydać licencji.",
+      "requestDeclined": "Zapytanie o licencję zostało odrzucone.",
+      "declineError": "Nie udało się odrzucić zapytania o licencję.",
+      "licenceRenewed": "Utworzono licencję odnowieniową {{number}}.",
+      "renewError": "Nie udało się utworzyć licencji odnowieniowej.",
+      "optionSaved": "Zapisano grupę opcji licencji.",
+      "optionSaveError": "Nie udało się zapisać grupy opcji licencji.",
+      "optionDeleted": "Usunięto grupę opcji licencji.",
+      "optionDeleteError": "Nie udało się usunąć grupy opcji.",
+      "createQuoteTitle": "Utwórz ofertę dla zapytania #{{id}}",
+      "issueLicenceTitle": "Wydaj niezmienną licencję dla zapytania #{{id}}",
+      "priceLabel": "Opłata licencyjna",
+      "currencyLabel": "Waluta",
+      "startsAt": "Data rozpoczęcia",
+      "expiresAt": "Data wygaśnięcia (puste = bezterminowa)",
+      "licenceText": "Treść / warunki licencji",
+      "adminNotes": "Notatki wewnętrzne",
+      "saveQuote": "Zapisz ofertę",
+      "issueNow": "Wydaj niezmienną licencję",
+      "declineTitle": "Odrzuć zapytanie #{{id}}",
+      "declineReasonLabel": "Powód (opcjonalnie)",
+      "confirmDecline": "Odrzuć zapytanie",
+      "renewTitle": "Przedłuż licencję {{number}}",
+      "renewImmutableNote": "Przedłużenie tworzy nowy, niezmienny rekord licencji powiązany z oryginałem, dzięki czemu historia pozostaje nienaruszona.",
+      "createRenewal": "Utwórz licencję odnowieniową",
+      "groupLabel": "Nazwa grupy",
+      "groupDescription": "Opis (opcjonalnie)",
+      "selectionMode": "Tryb wyboru",
+      "sortOrder": "Kolejność sortowania",
+      "requireSelection": "Wymagaj wyboru opcji od pytającego",
+      "choicesLabel": "Opcje (po jednej w linii; opcjonalnie „Etykieta | dni” dla czasu trwania)",
+      "atLeastOneChoice": "Wpisz co najmniej jedną opcję (po jednej w linii)."
+    },
+    "featureTitle": "Licencje na wykorzystanie zdjęć",
+    "featureDescription": "Pozwól klientom komercyjnym składać wnioski o indywidualne licencje na wykorzystanie zdjęć z galerii, wyceniaj je, utrwalaj warunki i udostępniaj potwierdzenia PDF."
   }
 }

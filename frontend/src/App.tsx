@@ -62,6 +62,7 @@ const CalendarPage = lazy(() => import('./pages/admin/clients/CalendarPage').the
 // Its own chunk: the template editor carries the drag-and-drop library (#1445).
 const ContractTemplateEditorPage = lazy(() => import('./pages/admin/contracts/ContractTemplateEditorPage').then((m) => ({ default: m.ContractTemplateEditorPage })));
 const WebsiteBuilderPage = lazy(() => import('./features/website/WebsiteBuilderPage').then((m) => ({ default: m.WebsiteBuilderPage })));
+const AlbumDraftEditorPage = lazy(() => import('./features/album-drafts/AlbumDraftEditorPage').then((m) => ({ default: m.AlbumDraftEditorPage })));
 const MessagesPage = lazy(() => import('./pages/admin/messages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
 import { QuoteResponsePage } from './pages/public/QuoteResponsePage';
 import { ContractResponsePage, ContractSigningSessionPage } from './pages/public/ContractResponsePage';
@@ -105,6 +106,7 @@ import {
   CustomerDocumentsPage,
   CustomerDocumentPage,
   CustomerEventPage,
+  CustomerLicencesPage,
 } from './pages/customer';
 import { CustomerAuthProvider } from './contexts/CustomerAuthContext';
 import { AdminLayout, AdminAuthWrapper } from './components/admin';
@@ -277,11 +279,19 @@ const router = createBrowserRouter(
         <Route path="events" element={<EventsListPage />} />
         <Route path="events/new" element={<CreateEventPage />} />
         <Route path="events/:id" element={<EventDetailsPage />} />
+        <Route element={<RequireFeature flag="albumDrafts" />}>
+          <Route path="events/:id/album-drafts/:draftId" element={
+            <Suspense fallback={<Loading />}>
+              <AlbumDraftEditorPage />
+            </Suspense>
+          } />
+        </Route>
         <Route path="events/:id/feedback" element={<EventFeedbackPage />} />
         {/* Archives is a sub-page of the Events section now —
             an archived event is still an event. Static segment,
             so it outranks events/:id. */}
         <Route path="events/archives" element={<ArchivesPage />} />
+        <Route path="licences" element={<Navigate to="/admin/settings?tab=licences" replace />} />
 
         {/* PicTransfer (#997) — cross-event file transfers.
             Gated by the `transfers` flag (strictly opt-in). It
@@ -590,6 +600,7 @@ const router = createBrowserRouter(
               unauthenticated visitors to /customer/login. */}
           <Route element={<CustomerLayout />}>
             <Route path="dashboard" element={<CustomerDashboardPage />} />
+            <Route path="licences" element={<CustomerLicencesPage />} />
             <Route path="activity" element={<CustomerActivityPage />} />
             <Route path="calendar" element={<CustomerCalendarPage />} />
             <Route path="agreements" element={<CustomerAgreementsPage />} />

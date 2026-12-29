@@ -415,6 +415,9 @@ async function deleteEventRows(trx, eventId, { notificationDismissals = false, s
   await trx('feedback_rate_limits').where('event_id', eventId).del();
   // Finished selections and approvals (migration 291): the same reason.
   await trx('selection_submissions').where('event_id', eventId).del();
+  // Marks-changed snapshots and upload batch notifications (migration 412).
+  await trx('guest_mark_snapshots').where('event_id', eventId).del();
+  await trx('upload_batch_notifications').where('event_id', eventId).del();
   // Branded short URLs (issue 2708): the same inert-cascade reason. Left in
   // place they keep the slug taken with no admin screen that lists them.
   await require('../../services/galleryShortUrlService').releaseForEvent(trx, eventId);
@@ -425,6 +428,14 @@ async function deleteEventRows(trx, eventId, { notificationDismissals = false, s
   await trx('album_product_choice_history').whereIn('offer_id', trx('event_album_products').where({ event_id: eventId }).select('id')).del();
   await trx('album_shipments').whereIn('offer_id', trx('event_album_products').where({ event_id: eventId }).select('id')).del();
   await trx('event_album_products').where({ event_id: eventId }).del();
+  // Album drafts (#2251): SQLite FK cascades are off, so delete children
+  // before the draft rows and before the photos they reference.
+  const draftIds = trx('album_drafts').where({ event_id: eventId }).select('id');
+  await trx('album_draft_comments').whereIn('draft_id', draftIds).del();
+  await trx('album_draft_approvals').whereIn('draft_id', draftIds).del();
+  await trx('album_draft_jobs').where({ event_id: eventId }).del();
+  await trx('album_draft_revisions').whereIn('draft_id', draftIds).del();
+  await trx('album_drafts').where({ event_id: eventId }).del();
 
   await trx('photos').where('event_id', eventId).del();
   // Favourite lists (issue 2303) carry the names guests gave them: the same

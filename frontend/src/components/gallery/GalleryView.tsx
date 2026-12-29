@@ -1,5 +1,6 @@
 import { PrintSalesProvider, PrintShopEntry } from '../../features/print-sales/GalleryPrintShop';
 import { GalleryProductPanel } from '../../features/album-products/GalleryProductPanel';
+import { GalleryAlbumDraftPanel } from '../../features/album-drafts/GalleryAlbumDraftPanel';
 import { isGalleryTemporarilyDisabled } from '../../utils/galleryAvailability';
 import { GalleryUnavailableNotice } from './GalleryUnavailableNotice';
 import { useGalleryFiltering, resolveMediaType } from './hooks/useGalleryFiltering';
@@ -100,7 +101,8 @@ import type { FilterType, FeedbackFilterType } from './GalleryFilter';
 import { analyticsService } from '../../services/analytics.service';
 import { useDevToolsProtection } from '../../hooks/useDevToolsProtection';
 import { beginPhotoDownload, endPhotoDownload, touchPhotoDownload, PHOTO_DOWNLOAD_STALE_MS } from '../../hooks/usePhotoDownloadPending';
-import { Upload, Menu, Eye, EyeOff, Shield, X, Download, ClipboardList, AlertCircle, Camera } from 'lucide-react';
+import { Upload, Menu, Eye, EyeOff, Shield, X, Download, ClipboardList, AlertCircle, Camera, FileCheck2 } from 'lucide-react';
+import { LicenceCreatorModal } from './LicenceCreatorModal';
 import { galleryService, splitIntoArchives } from '../../services/gallery.service';
 import { cancelShareTap } from '../../services/shareTapPrompt';
 import { feedbackService, type ColorLabel } from '../../services/feedback.service';
@@ -142,6 +144,7 @@ interface GalleryViewProps {
     color_theme?: string;
     expires_at: string | null;
     allow_user_uploads?: boolean;
+    allow_licence_requests?: boolean;
     upload_category_id?: number | null;
     hero_photo_id?: number | null;
     allow_downloads?: boolean;
@@ -358,6 +361,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     : null;
   const handleFeedbackChange = useFeedbackChange(slug, refetch, { patchRows: !isClient });
   const { isSelectionMode, setIsSelectionMode, selectedPhotos, setSelectedPhotos } = useGallerySelection(data?.photos);
+  const [showLicenceCreator, setShowLicenceCreator] = useState(false);
   
   // Protection level from the payload; keeps its last value while the
   // payload lacks the field.
@@ -1336,6 +1340,9 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   const allowUploads = data?.event
     ? data.event.allow_user_uploads === true
     : event?.allow_user_uploads === true;
+  const allowLicenceRequests = data?.event
+    ? (data.event as { allow_licence_requests?: boolean }).allow_licence_requests === true
+    : event?.allow_licence_requests === true;
 
   // Resolution picker choices (#858). More than one option means there is an
   // actual choice to make; a single option is just the standard size, so skip
@@ -2413,6 +2420,12 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
             className={theme.galleryLayout === 'gallery-story' && !selectionBarShown ? 'pt-20' : undefined}
           />
         )}
+        {(isClient || viaCustomer) && data.event.album_drafts_enabled === true && (
+          <GalleryAlbumDraftPanel
+            slug={slug}
+            className={theme.galleryLayout === 'gallery-story' && !selectionBarShown ? 'pt-20' : undefined}
+          />
+        )}
         </>)}
         <PhotoGridWithLayouts
           // Remount on a scope change (#1160): layout state such as the
@@ -2750,6 +2763,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         {clientAccessDialog}
         <GalleryWalkthroughHost walkthrough={walkthrough} ready={walkthroughReady} albumLinkPending={walkthroughAlbumPending} steps={walkthroughSteps} anchored />
         {(isClient || viaCustomer) && <GalleryProductPanel slug={slug} />}
+        {(isClient || viaCustomer) && data.event.album_drafts_enabled === true && <GalleryAlbumDraftPanel slug={slug} />}
         <PrintShopEntry />
         {/* Expiration Banner */}
         {showUrgentWarning && event.expires_at && (
@@ -2846,6 +2860,41 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
             }}
           />
         ) : null}
+
+        {allowLicenceRequests && filteredPhotos.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-token bg-elevated px-3.5 py-2.5">
+            <span className="text-xs text-muted-theme">
+              {selectedPhotos.size > 0
+                ? t('licences.gallery.selectedReady', '{{count}} photo(s) selected for licensing', {
+                    count: selectedPhotos.size,
+                  })
+                : t(
+                    'licences.gallery.selectPrompt',
+                    'Need commercial or editorial usage rights? Select photos to request a custom licence quote.',
+                  )}
+            </span>
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<FileCheck2 className="w-4 h-4" />}
+              onClick={() => {
+                if (selectedPhotos.size > 0 || filteredPhotos.length === 1) {
+                  setShowLicenceCreator(true);
+                } else {
+                  setIsSelectionMode(true);
+                }
+              }}
+            >
+              {selectedPhotos.size > 0
+                ? t('licences.gallery.requestSelected', 'Request licence ({{count}})', {
+                    count: selectedPhotos.size,
+                  })
+                : filteredPhotos.length === 1
+                  ? t('licences.gallery.requestLicence', 'Request licence')
+                  : t('licences.gallery.selectForLicence', 'Select photos to license')}
+            </Button>
+          </div>
+        )}
 
         {/* Categories stay on the page, under the toolbar: they are how a
             guest finds "the ceremony". Folders are navigation, not a filter
@@ -2965,6 +3014,25 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         {/* "Show all" people (#1074) — a bottom sheet on mobile. */}
         {peopleSheet}
         {selfieSearchDialog}
+
+        {/* Image usage licence creator (Issue #2349) */}
+        {allowLicenceRequests && (
+          <LicenceCreatorModal
+            isOpen={showLicenceCreator}
+            slug={slug}
+            photoIds={
+              selectedPhotos.size > 0
+                ? Array.from(selectedPhotos)
+                : filteredPhotos.slice(0, 1).map((p) => p.id)
+            }
+            viaCustomer={viaCustomer}
+            onClose={() => setShowLicenceCreator(false)}
+            onSubmitted={() => {
+              setSelectedPhotos(new Set());
+              setIsSelectionMode(false);
+            }}
+          />
+        )}
       </GalleryLayout>
       </PhotoSalesProvider>
       </GridDensityOffered.Provider>

@@ -119,24 +119,37 @@ function createService({ db, storage, sharp }) {
       throw error;
     }
   }
-  function shape(row) {
+  function shape(row, labSummary = null) {
     const s = P.parse(row.snapshot), contact = P.parse(row.contact);
     return { id: row.id, status: row.status, renderStatus: row.render_status,
       invoiceId: row.invoice_id, acceptedAt: row.accepted_at, expiresAt: row.expires_at,
       snapshotHash: row.snapshot_hash, artworkVersion: row.artwork_version,
       reviewedAt: row.reviewed_at, submittedAt: row.submitted_at, dispatchedAt: row.dispatched_at,
       supplierReference: row.supplier_reference, tracking: row.tracking,
-      needsAttention: !!row.error, purgedAt: row.purged_at,
+      needsAttention: !!row.error || !!labSummary?.needsAttention, purgedAt: row.purged_at,
       ...(s && { currency: s.currency, totalMinor: s.totalMinor, netMinor: s.netMinor, vatMinor: s.vatMinor,
         delivery: contact?.delivery, policy: s.policy, buyerEmail: contact?.buyerEmail,
         items: s.items.map(i => ({ photoId: i.photoId, filename: i.source.filename, quantity: i.quantity,
           crop: i.crop, fit: i.fit, profileId: i.profile.id, selection: i.profile.selection,
-          artwork: i.profile.artwork, background: i.profile.manufacturing.background ?? '#ffffff', manufacturing: i.profile.manufacturing, unitPriceMinor: i.unitPriceMinor })) }) };
+          artwork: i.profile.artwork, background: i.profile.manufacturing.background ?? '#ffffff', manufacturing: i.profile.manufacturing, unitPriceMinor: i.unitPriceMinor })) }),
+      ...(labSummary ? { apiFulfilment: {
+        latestStatus: labSummary.latestStatus,
+        mode: labSummary.mode,
+        connectionStatus: labSummary.connectionStatus,
+        needsAttention: labSummary.needsAttention,
+        dispatchCoverage: labSummary.dispatchCoverage,
+        submissions: labSummary.submissions,
+        shipments: labSummary.shipments,
+      } } : {}) };
   }
-  /** The lab reference is the studio's own bookkeeping, not the buyer's. */
-  function customerShape(row) {
-    const { supplierReference, ...rest } = shape(row);
-    return rest;
+  /** The lab reference, provider IDs, raw statuses, and supplier costs stay strictly studio-only. */
+  function customerShape(row, labSummary = null) {
+    const { supplierReference, apiFulfilment, ...rest } = shape(row, labSummary);
+    const shipments = labSummary?.customerShipments;
+    return {
+      ...rest,
+      ...(Array.isArray(shipments) && shipments.length > 0 ? { shipments } : {}),
+    };
   }
   async function owned(id, customerId, eventId) {
     const row = await db('print_sales_orders').where({ id: V.uuid(id), customer_account_id: customerId, event_id: eventId }).first();
@@ -176,7 +189,8 @@ function createService({ db, storage, sharp }) {
       : ready ? 'ready' : row.render_status !== 'running' ? 'queued'
         : captured < sources ? 'capturing' : rendered < items.length ? 'rendering' : 'packaging';
     const completed = Math.min(total, captured + rendered + packaged);
-    return { ...customerShape(row), preparation: { stage, completed, total,
+    const labSummaries = await require('./labEvents').loadOrderLabSummaries(db, [row]);
+    return { ...customerShape(row, labSummaries.get(row.id) || null), preparation: { stage, completed, total,
       percent: ready ? 100 : Math.min(99, Math.floor(completed * 100 / total)) } };
   }
   async function status(eventId, customerId, id) {

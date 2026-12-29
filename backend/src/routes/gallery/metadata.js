@@ -189,6 +189,7 @@ router.get('/:slug/info', noStoreCache, async (req, res) => {
         'photo_price',
         'purchase_access_days',
         'allow_user_uploads',
+        'allow_licence_requests',
         'reveal_mode',
         'reveal_at',
         'revealed_at',
@@ -294,6 +295,7 @@ router.get('/:slug/info', noStoreCache, async (req, res) => {
       photo_price: event.photo_price != null ? Number(event.photo_price) : null,
       purchase_access_days: Number(event.purchase_access_days || 30),
       allow_user_uploads: isTrue(event.allow_user_uploads),
+      allow_licence_requests: isTrue(event.allow_licence_requests) && await require('../../middleware/requireFeatureFlag').isFeatureEnabled('licences'),
       // Reveal mode (#838): effective hidden state (computed, time-exact) so
       // the landing page can hint at the reveal before login too.
       hidden_until_reveal: isGalleryHidden(event),

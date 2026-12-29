@@ -15,3 +15,5 @@ export { CustomerDocumentsPage } from './CustomerDocumentsPage';
 export { CustomerDocumentPage } from './CustomerDocumentPage';
 export { CustomerEventPage } from './CustomerEventPage';
 export { CustomerAgreementsPage } from './CustomerAgreementsPage';
+export { CustomerLicencesPage } from './CustomerLicencesPage';
+
